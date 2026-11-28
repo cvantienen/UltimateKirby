@@ -198,6 +198,18 @@ class HistoryAndLauncherTests(unittest.TestCase):
                         self.fail("second instance admitted")
 
     def test_helpers_keep_fixed_scripts_and_upload_routes(self):
+        for name in workbench.HELPERS:
+            with self.subTest(helper=name):
+                argv = workbench.helper(name, "--help")
+                self.assertEqual(Path(argv[1]), workbench.TOOLS_DIR / name)
+                self.assertTrue(Path(argv[1]).is_file())
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            script = project / "tools" / "build_variants.py"
+            script.parent.mkdir()
+            script.write_text("# selected project helper\n")
+            with patch.object(workbench, "PROJECT_ROOT", project):
+                self.assertEqual(Path(workbench.helper(script.name)[1]), script)
         self.assertEqual(workbench.helper("upload_switch.py", "$(not-a-shell)")[-1], "$(not-a-shell)")
         with self.assertRaises(ValueError):
             workbench.helper("../bad.py")

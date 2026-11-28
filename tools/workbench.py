@@ -136,7 +136,7 @@ def version():
 def helper(name, *args):
     if name not in HELPERS:
         raise ValueError("Unknown helper")
-    script_root = PROJECT_ROOT if (PROJECT_ROOT / "tools" / name).is_file() else TOOLS_DIR
+    script_root = PROJECT_ROOT / "tools" if (PROJECT_ROOT / "tools" / name).is_file() else TOOLS_DIR
     if IS_FROZEN:
         helper_module = {"build_variants.py": "build_variants", "upload_all_switches.py": "upload_all_switches",
                          "upload_switch.py": "upload_switch", "upload_sequences.py": "upload_sequences",
@@ -335,11 +335,14 @@ class LanClient:
             raise RuntimeError(messages.get(code, f'HTTP {code}; redirects and retries are disabled'))
         return payload, fields
 
-    def perform(self, operation, **data):
+    def perform(self, operation, *, background=False, **data):
         if operation == 'disconnect':
             return self.disconnect()
-        if not self.lock.acquire(blocking=False):
-            raise RuntimeError('A LAN request is already running')
+        if background:
+            if not self.lock.acquire(blocking=False):
+                return None
+        elif not self.lock.acquire(timeout=12):
+            raise RuntimeError('A LAN request is still running; wait before retrying')
         save_started = False
         generation = self.generation
         try:
@@ -965,14 +968,17 @@ class Workbench:
 
     def lan_editor(self):
         state = self.lan_editor_state()
-        print("TRAINING LAN: activate Diagnostic server in Training; edits require editor open.")
+        print("NETWORK: enable the Switch UDP server in Training. Sending edits requires the live editor open.")
+        print("Game logs are pulled from the Switch; telemetry is a separate read-only connection. FTP is separate.")
         host = ask("Switch private IPv4 (empty cancels)", state["host"])
         if not host:
             return
-        port = ask("Diagnostic LAN port (not FTP)", state["port"])
+        port = ask("Switch UDP editor/log port (not FTP)", state["port"])
         self.configure_lan_editor(host, port)
+        import getpass
+        token = getpass.getpass("Session token (hidden; leave empty only if the Switch does not require one): ").strip()
         try:
-            print(self.lan.perform('connect', host=host, port=port, transport='udp'))
+            print(self.lan.perform('connect', host=host, port=port, transport='udp', token=token))
             while self.lan.connected:
                 action = choose("LAN actions", ["Read complete file to computer", "Preview and save computer file", "Read new logs", "Disconnect"])
                 if action is None or action == 3:
@@ -1066,6 +1072,8 @@ def main():
                 project_root = project_file.read_text().strip()
         if project_root:
             os.environ["KIRBY_ASSIST_PROJECT_ROOT"] = project_root
+            import sequence_validation
+            sequence_validation.PROJECT_ROOT = Path(project_root).expanduser().resolve()
         sys.argv = [module, *sys.argv[3:]]
         runpy.run_module(module, run_name="__main__")
         return
@@ -1136,6 +1144,8 @@ def main():
         upload_switch.PROJECT_ROOT = project
         upload_switch.DEFAULT_RELEASE_ROOT = project.parent
         upload_switch.DEPLOYMENT_SEQUENCES = sequence_sources.SOURCE
+        import sequence_validation
+        sequence_validation.PROJECT_ROOT = project
         import build_variants
         build_variants.ROOT = project
         build_variants.RELEASE_VERSION = version()

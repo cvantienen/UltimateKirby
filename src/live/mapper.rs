@@ -74,7 +74,6 @@ struct MapperOutputAdjustments {
     /// Optional literal native button request bypassing normal filtering.
     literal_request: Option<u32>,
     spacing_attack: Option<(bool, [f32; 2], [f32; 2])>,
-    spacing_walk_cap: Option<f32>,
     release_guard: bool,
     /// Optional tech-specific native output adjustment.
     tech_output: Option<TechOutput>,
@@ -274,9 +273,6 @@ unsafe fn apply_mapper_output_adjustments(
     }
     if adjustments.release_guard {
         (*mapped).buttons = kirby_assist_core::native_input::mapped_guard_release((*mapped).buttons);
-    }
-    if let Some(cap) = adjustments.spacing_walk_cap {
-        (*mapped).left_x = kirby_assist_core::auto_spacing::mapped_walk_axis((*mapped).left_x, cap);
     }
 }
 /// Records a manual jump input for the given state and mapped inputs, updating the manual jump fence if applicable.
@@ -1672,8 +1668,6 @@ struct ToolSamples {
     pivot_stick: Option<[f32; 2]>,
     /// Manual ledge-walk helper's left-stick proposal.
     manual_walk_stick: Option<[f32; 2]>,
-    spacing_walk_cap: Option<f32>,
-    spacing_manual_action: bool,
     /// Snapshot of the current native action context.
     manual_context: Option<ManualContext>,
     /// Posture helper output and targeting metadata.
@@ -1784,21 +1778,7 @@ fn sample_tools(
     } = *gate;
     let (turbo_output, pivot_stick) = sample_turbo_and_pivot(state, frame, gate);
     let turbo_stick = turbo_output.stick;
-    let spacing_manual_action = state.manual_context.map_or_else(
-        || kirby_assist_core::auto_spacing::manual_action(gate.policy_buttons, frame.physical_right_stick),
-        |c| kirby_assist_core::auto_spacing::manual_action_pending(
-            gate.policy_buttons, frame.physical_right_stick,
-            frame.config.control_layout.policy_buttons(frame.physical.pressed & !MAPPER_L), c.status, c.motion, c.frame));
-    let spacing_caps = (fresh && manual_scope && !spacing_manual_action
-        && state.settings_menu.as_ref().is_some_and(|m| m.auto_spacing_held()))
-        .then_some(state.spacing_output.movement_caps).flatten();
-    let manual_walk_stick = spacing_caps
-        .map(|caps| if state.spacing_output.walk_cap.is_some() {
-            kirby_assist_core::auto_spacing::manual_movement(physical_stick, caps)
-        } else {
-            physical_stick
-        })
-        .or_else(|| manual_ledge_walk(state, frame, gate, turbo_output));
+    let manual_walk_stick = manual_ledge_walk(state, frame, gate, turbo_output);
     let manual_context = state.manual_context;
     let posture = sample_mapper_posture(state, frame, gate, manual_context);
     // Menu input is reserved during entry/respawn too.
@@ -1823,9 +1803,6 @@ fn sample_tools(
         turbo_stick,
         pivot_stick,
         manual_walk_stick,
-        spacing_walk_cap: spacing_caps.and(state.spacing_output.walk_cap)
-            .map(|cap| ledge_walk_stick(physical_stick, cap)[0].abs()),
-        spacing_manual_action,
         manual_context,
         posture,
         menu_consumed,
@@ -1895,17 +1872,6 @@ fn arbitrate_owner(
             posture_active: posture.stick.is_some() || posture.owned != 0,
         },
     );
-    if samples.spacing_manual_action {
-        if let Some(spacing) = state.spacing.as_mut() {
-            spacing.reset();
-        }
-        state.action_owner.release(Owner::Spacing);
-        for intent in &mut intents {
-            if intent.owner == Owner::Spacing {
-                intent.present = false;
-            }
-        }
-    }
     let handoff_status = manual_context.map_or(-1, |c| c.status);
     let handoff_situation = manual_context.map_or(
         kirby_assist_core::native_states::situation::UNAVAILABLE,
@@ -2344,9 +2310,7 @@ fn compose_native_request(
         // A moving grab retains raw horizontal input; it is not a file Walk.
         Some(Owner::OutOfShield) => false,
         Some(Owner::OptionRead) => state.spot_dodge.as_ref().is_some_and(|s| s.walking()),
-        Some(Owner::Spacing) =>
-            handoff_situation == kirby_assist_core::native_states::situation::GROUND
-                && !samples.spacing_manual_action,
+        Some(Owner::Spacing) => false,
         _ => false,
     };
     let exclusive_sequence = selected.owned & kirby_assist_core::native_input::GAMEPLAY_BUTTONS
@@ -2370,11 +2334,7 @@ fn compose_native_request(
     ) | prep.reserved_dpad
         | menu_consumed
         | mask_if(
-            winner != Some(Owner::Spacing) && (owned_direction_flick || walk_cap_flick)
-                || handoff_situation == kirby_assist_core::native_states::situation::GROUND
-                    && (winner == Some(Owner::Spacing)
-                        || winner != Some(Owner::Spacing)
-                            && !exclusive_sequence && samples.spacing_walk_cap.is_some()),
+            winner != Some(Owner::Spacing) && (owned_direction_flick || walk_cap_flick),
             LEFT_STICK_SIDE_FLICKS,
         );
     let requested =
@@ -2512,14 +2472,6 @@ fn plan_stick_overlay(
         && canonical_requested & kirby_assist_core::native_input::SEQUENCE_GUARD_INPUTS == 0
         && !physical_held(config, manual.buttons, kirby_assist_core::native_input::MAPPER_ZR)
         && !physical_held(config, manual.buttons, kirby_assist_core::native_input::MAPPER_R);
-    if fresh && manual_scope && matches!(winner, None | Some(Owner::Spacing))
-        && arbitration.situation == kirby_assist_core::native_states::situation::GROUND
-        && !exclusive_sequence
-        && selected.owned & kirby_assist_core::native_input::MAPPER_A == 0
-        && !(winner == Some(Owner::Spacing) && selected.stick.is_some())
-    {
-        adjustments.spacing_walk_cap = samples.spacing_walk_cap;
-    }
     if fresh && manual_scope && winner == Some(Owner::Counter) {
         adjustments.left_stick = Some(selected.stick.unwrap_or([0.; 2]));
         adjustments.right_stick = Some([0.; 2]);

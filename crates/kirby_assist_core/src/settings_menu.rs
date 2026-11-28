@@ -469,6 +469,9 @@ pub struct MenuSelection {
     pub lan_toggle_requested: bool,
     pub lan_enabled: bool,
     pub lan_status: Option<String>,
+    pub network_row: usize,
+    pub lan_receive_requested: bool,
+    pub lan_receiving: bool,
     pub telemetry_toggle_requested: bool,
     pub telemetry_enabled: bool,
     pub telemetry_status: Option<String>,
@@ -627,8 +630,12 @@ impl MenuSelection {
         MenuRow::TestLatency,
     ];
     /// Category names shown by the Training menu's tab strip.
-    pub const TRAINING_CATEGORIES: [&'static str; 5] =
-        ["LEDGE", "BUTTONS", "REACTIONS", "ASSISTS", "FIGHTER"];
+    pub const TRAINING_CATEGORIES: [&'static str; 6] =
+        ["LEDGE", "BUTTONS", "REACTIONS", "ASSISTS", "FIGHTER", "NETWORK"];
+
+    pub fn network_page(&self) -> bool {
+        !self.lightweight && self.training_categories_active && self.training_category == 5
+    }
     /// Numeric settings available on the final Training category.
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];
     /// `ASSIST_ROWS` is a configuration value used by the Smash runtime.
@@ -683,7 +690,7 @@ impl MenuSelection {
             } else {
                 &Self::LEDGE_ROWS
             }
-        } else if self.training_categories_active && self.training_tab_focus {
+        } else if self.training_categories_active && self.training_tab_focus || self.network_page() {
             &[]
         } else if self.training_categories_active && self.training_category == 4 && self.tuning_page
         {
@@ -707,7 +714,7 @@ impl MenuSelection {
             }
         }
     }
-    /// Selects one of Training's five navigation categories.
+    /// Selects one of Training's navigation categories.
     pub fn set_training_category(&mut self, category: u8) {
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;
@@ -716,6 +723,7 @@ impl MenuSelection {
         self.quick_menu = false;
         self.recipe_editing = false;
         self.tuning_page = self.training_category == 4;
+        self.network_row = 0;
         self.training_tab_focus = false;
         self.hold.reset();
         self.row = match self.training_category {
@@ -937,13 +945,13 @@ impl MenuSelection {
     /// Checks whether the tuning section is visible.
     fn tuning_visible(&self, i: usize) -> bool {
         if i >= crate::fighter_tuning::COUNT {
-            return i < crate::fighter_tuning::COUNT + 2 && !self.lightweight;
+            return false;
         }
         crate::fighter_tuning::Tuning::visible(self.y_fighter_kind, i)
             && i != crate::fighter_tuning::AUTO_GRAB_FAR
             && !(i == crate::fighter_tuning::AUTO_GRAB_CLOSE && self.auto_grab_configured != 0)
     }
-    pub const TUNING_GROUPS: [&'static str; 12] = [
+    pub const TUNING_GROUPS: [&'static str; 11] = [
         "Movement & facing",
         "Ledge positioning",
         "Grabs & avoidance",
@@ -955,7 +963,6 @@ impl MenuSelection {
         "Auto-spacing ground attacks",
         "Auto-spacing aerial attacks",
         "Fighter-specific",
-        "Developer tools",
     ];
 
     fn tuning_row_group(i: usize) -> usize {
@@ -967,7 +974,7 @@ impl MenuSelection {
             23..=30 | 73..=74 => 4,
             44..=50 => 5,
             54..=59 | 82 => 6,
-            60 | 75..=81 | 83..=84 => 7,
+            60 | 75..=81 | 83..=85 => 7,
             61..=66 => 8,
             67..=72 => 9,
             31..=39 => 10,
@@ -982,7 +989,7 @@ impl MenuSelection {
     fn change_tuning_group(&mut self, forward: bool) {
         for _ in 0..Self::TUNING_GROUPS.len() {
             self.tuning_group = cycle(self.tuning_group, Self::TUNING_GROUPS.len(), forward);
-            if (0..crate::fighter_tuning::COUNT + 2).any(|i| self.tuning_group_visible(i)) {
+            if (0..crate::fighter_tuning::COUNT).any(|i| self.tuning_group_visible(i)) {
                 break;
             }
         }
@@ -993,9 +1000,9 @@ impl MenuSelection {
 
     /// The first visible fighter-setting row at or after `row`, wrapping to the first one.
     fn tuning_visible_index(&self, row: usize) -> usize {
-        (row..crate::fighter_tuning::COUNT + 2)
+        (row..crate::fighter_tuning::COUNT)
             .find(|i| self.tuning_group_visible(*i))
-            .or_else(|| (0..crate::fighter_tuning::COUNT + 2).find(|i| self.tuning_group_visible(*i)))
+            .or_else(|| (0..crate::fighter_tuning::COUNT).find(|i| self.tuning_group_visible(*i)))
             .unwrap_or(0)
     }
     /// Returns the current recipe-input validation error, if any.

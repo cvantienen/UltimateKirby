@@ -2,30 +2,8 @@
 use crate::{
     gameplay::{ControllerOutput, GameplayContext, Opponent},
     native_input::{GAMEPLAY_BUTTONS, MAPPER_A, SEQUENCE_JUMP_BUTTONS},
-    native_states::{self, situation, status},
+    native_states::situation,
 };
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Attack {
-    #[default]
-    Disabled,
-    Neutral,
-    Forward,
-    Up,
-    Down,
-    Back,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct AttackConfig {
-    pub attack: Attack,
-    pub startup: f32,
-    pub active_frames: f32,
-    pub reach: f32,
-    pub height: f32,
-    /// Retired saved estimate; native readiness controls repetition.
-    pub commitment: f32,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Config {
@@ -33,13 +11,10 @@ pub struct Config {
     /// Retained configuration identity; move selection is fighter-independent.
     pub fighter_kind: i32,
     pub engagement_range: f32,
-    /// Independent baseline for the shared ledge walking input curve.
-    pub ground_speed: f32,
+    pub engagement_height: f32,
     /// Horizontal automatic-retreat stick caps; attack selection remains uncapped.
     pub ground_retreat_stick: f32,
     pub air_retreat_stick: f32,
-    pub ground: AttackConfig,
-    pub aerial: AttackConfig,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -47,11 +22,9 @@ impl Default for Config {
             minimum_distance: 15.,
             fighter_kind: -1,
             engagement_range: 20.,
-            ground_speed: 0.49,
+            engagement_height: 12.,
             ground_retreat_stick: 1.,
             air_retreat_stick: 1.,
-            ground: AttackConfig::default(),
-            aerial: AttackConfig::default(),
         }
     }
 }
@@ -61,69 +34,20 @@ pub struct Output {
     pub controller: ControllerOutput,
     pub right_stick: [f32; 2],
     pub attack: bool,
-    pub walk_cap: Option<f32>,
-    /// Horizontal magnitude caps for leftward and rightward manual movement.
-    pub movement_caps: Option<[f32; 2]>,
 }
 
 #[derive(Default)]
 pub struct Spacing {
     tick: Option<i64>,
     output: Output,
-    pending: bool,
-    pending_target: Option<u32>,
-    pending_frames: u8,
     delivered_tick: Option<i64>,
-    pending_airborne: bool,
-    pending_side: f32,
-    pending_attack: AttackConfig,
-    pending_output: Output,
-    retreat_side: Option<f32>,
-    threat_retreat: Option<(u32, f32)>,
-    ground_retreat: Option<GroundRetreat>,
-    recovery_input: bool,
+    release_tick: Option<i64>,
+    last_direction: Option<(u32, [f32; 2])>,
 }
-
-struct GroundRetreat {
-    target: u32,
-    side: f32,
-    start_x: f32,
-}
-
-const RETREAT_STEP: f32 = 3.;
 
 pub fn manual_walk(stick: [f32; 2], cap: f32) -> [f32; 2] {
     let cap = if cap.is_finite() { cap.clamp(0., 1.) } else { 0. };
     [if stick[0].is_finite() { stick[0].clamp(-cap, cap) } else { 0. }, stick[1]]
-}
-
-pub fn manual_movement(stick: [f32; 2], caps: [f32; 2]) -> [f32; 2] {
-    crate::manual_controls::ledge_walk_stick(stick, caps[usize::from(stick[0] >= 0.)])
-}
-
-pub fn mapped_walk_axis(axis: i8, cap: f32) -> i8 {
-    let limit = crate::native_input::mapped_stick_axis(cap).max(0);
-    axis.clamp(-limit, limit)
-}
-
-fn ground_cap(config: Config, _c: GameplayContext) -> f32 {
-    config.ground_speed
-}
-
-fn retreat_stick(config: Config, airborne: bool, side: f32) -> [f32; 2] {
-    let cap = if airborne {
-        config.air_retreat_stick
-    } else {
-        config.ground_retreat_stick
-    };
-    let stick = [-side * cap, 0.];
-    if airborne { stick } else {
-        crate::manual_controls::ledge_walk_stick(stick, config.ground_speed)
-    }
-}
-
-fn movement_caps(config: Config, c: GameplayContext, _target: Option<Opponent>) -> [f32; 2] {
-    [if c.situation == situation::AIR { 1. } else { ground_cap(config, c) }; 2]
 }
 
 impl Spacing {
@@ -131,73 +55,9 @@ impl Spacing {
         *self = Self::default();
     }
 
-    /// Only a winning mapper packet starts the acceptance wait.
     pub fn mapped(&mut self, tick: i64) {
-        if self.tick == Some(tick) && self.output.attack && self.delivered_tick != Some(tick) {
-            if !self.pending {
-                self.pending_frames = 0;
-            }
-            self.pending = true;
+        if self.tick == Some(tick) && self.output.attack {
             self.delivered_tick = Some(tick);
-        }
-    }
-
-    fn sample_retreat(
-        &mut self,
-        config: Config,
-        c: GameplayContext,
-        enemy: Opponent,
-        side: f32,
-        out: &mut Output,
-    ) -> bool {
-        let distance = (enemy.position[0] - c.position[0]).abs();
-        let projected = distance + (enemy.velocity[0] - c.velocity[0]) * side * 5.;
-        if c.situation == situation::AIR {
-            self.ground_retreat = None;
-            let boundary = config.minimum_distance;
-            let retreat = projected.min(distance) < (boundary - RETREAT_STEP).max(0.)
-                || self.retreat_side == Some(side) && distance < boundary + RETREAT_STEP;
-            self.retreat_side = retreat.then_some(side);
-            if retreat && !c.stopped {
-                out.controller.stick = Some(retreat_stick(config, true, side));
-            }
-            retreat
-        } else {
-            self.retreat_side = None;
-            if self.ground_retreat.as_ref().is_some_and(|retreat| {
-                retreat.target != enemy.id
-                    || retreat.side != side
-                    || (retreat.start_x - c.position[0]) * retreat.side >= RETREAT_STEP
-                        && distance >= config.minimum_distance + RETREAT_STEP
-                    || distance >= (config.minimum_distance + RETREAT_STEP).max(32.)
-            }) {
-                self.ground_retreat = None;
-            }
-            // Finish a full outward step before releasing the retreat input.
-            if self.ground_retreat.is_none()
-                && projected.min(distance) < (config.minimum_distance - RETREAT_STEP).max(0.)
-            {
-                self.ground_retreat = Some(GroundRetreat {
-                    target: enemy.id,
-                    side,
-                    start_x: c.position[0],
-                });
-            }
-            let retreat = self
-                .ground_retreat
-                .as_ref()
-                .is_some_and(|retreat| retreat.side == side);
-            if retreat {
-                self.pending = false;
-                if !c.stopped {
-                    out.controller.stick = Some(if c.safe_ground[usize::from(side < 0.)] {
-                        retreat_stick(config, false, side)
-                    } else {
-                        [0.; 2]
-                    });
-                }
-            }
-            retreat
         }
     }
 
@@ -209,289 +69,81 @@ impl Spacing {
         c: GameplayContext,
         target: Option<Opponent>,
     ) -> Output {
-        self.sample_threat(tick, held, config, c, target, false)
-    }
-
-    pub fn sample_threat(
-        &mut self,
-        tick: i64,
-        held: bool,
-        config: Config,
-        c: GameplayContext,
-        target: Option<Opponent>,
-        damaging_startup: bool,
-    ) -> Output {
         if !held || !valid_context(config, c) {
             self.reset();
             return Output::default();
         }
-        let recovery_input = c.can_air_attack
-            && native_states::airborne_damage_input(c.status, c.situation, Some(0.0));
-        if recovery_input && !self.recovery_input {
+        if self.tick.is_some_and(|previous| tick < previous) {
             self.reset();
         }
-        self.recovery_input = recovery_input;
-        let new_tick = self.tick != Some(tick);
         self.tick = Some(tick);
-        let airborne = c.situation == situation::AIR;
-        let caps = movement_caps(config, c, target);
-        let walk_cap = (!airborne).then_some(ground_cap(config, c));
         let Some(enemy) = target.filter(valid_target) else {
-            self.pending = false;
-            self.pending_frames = 0;
-            self.retreat_side = None;
-            self.threat_retreat = None;
-            self.ground_retreat = None;
-            self.output = Output { walk_cap, movement_caps: Some(caps),
-                ..Output::default() };
+            self.output = Output::default();
+            self.last_direction = None;
             return self.output;
         };
-        let mut out = Output {
-            controller: ControllerOutput {
-                owned: crate::native_input::MAPPER_LEFT_STICK_DIRECTIONS,
-                stick: None,
-                ..ControllerOutput::NONE
-            },
-            walk_cap,
-            movement_caps: Some(caps),
-            ..Output::default()
-        };
-        let ready = if airborne { c.can_air_attack } else { c.can_act };
         let dx = enemy.position[0] - c.position[0];
-        let side = if dx.abs() > 0.001 { dx.signum() } else { 1. };
-        let selected_attack = if airborne { config.aerial } else { config.ground };
-        let engaged = config.engagement_range > 0. && dx.abs() <= config.engagement_range;
-        if self.pending {
-            if !engaged
-                || !ready && !attack_ready(c.status, c.situation, false)
-                || self.pending_target != Some(enemy.id)
-                || airborne != self.pending_airborne
-                || self.pending_side != side
-                || self.pending_attack.attack != selected_attack.attack
-                || !attack_valid(selected_attack, airborne)
-                || is_attack(c.status)
-            {
-                self.pending = false;
-            } else if new_tick && !c.stopped {
-                self.pending_frames = self.pending_frames.saturating_add(1);
-                if self.pending_frames >= 24 {
-                    self.pending = false;
-                }
-            }
+        let dy = enemy.position[1] - c.position[1];
+        let side = if dx < 0. { -1. } else { 1. };
+        let airborne = c.situation == situation::AIR;
+        let magnitude = dx.abs().max(dy.abs());
+        if magnitude > 0.001 {
+            self.last_direction = Some((enemy.id, [dx / magnitude, dy / magnitude]));
+        } else if self.last_direction.is_some_and(|(id, _)| id != enemy.id) {
+            self.last_direction = None;
         }
-        let attack_in_range = engaged && attack_valid(selected_attack, airborne);
-        let attack_priority = attack_in_range && !is_attack(c.status);
-        if attack_priority {
-            self.threat_retreat = None;
-            self.ground_retreat = None;
-            self.retreat_side = None;
-            out.controller.stick = Some([0.; 2]);
-        }
-        let incoming = !attack_priority && incoming_retreat(c, enemy, damaging_startup);
-        if incoming {
-            self.threat_retreat = Some((enemy.id, side));
-        } else if self.threat_retreat.is_some_and(|(id, direction)| {
-            id != enemy.id || direction != side
-                || dx.abs() >= config.minimum_distance.max(30.) + 2.
-        }) {
-            self.threat_retreat = None;
-        }
-        if self.threat_retreat.is_some() {
-            self.pending = false;
-            self.ground_retreat = None;
-            self.retreat_side = None;
-            out.controller.stick = (!c.stopped).then_some(
-                if airborne || c.safe_ground[usize::from(side < 0.)] {
-                    retreat_stick(config, airborne, side)
-                } else {
-                    [0.; 2]
-                });
-            self.output = out;
-            return out;
-        }
-        if !attack_priority {
-            self.sample_retreat(config, c, enemy, side, &mut out);
-        }
-        let attack = selected_attack;
-        if !self.pending
-            && !c.stopped
-            && ready
-            && !is_attack(c.status)
-            && attack_valid(attack, airborne)
-            && attack_in_range
-        {
-            out.attack = true;
-            let direction = match attack.attack {
-                Attack::Neutral => [0.; 2],
-                Attack::Forward | Attack::Back => [side, 0.],
-                Attack::Up => [0., 1.],
-                Attack::Down => [0., -1.],
-                Attack::Disabled => unreachable!(),
-            };
-            out.controller.stick = Some([0.; 2]);
-            out.right_stick = direction;
-            out.controller.requested = if attack.attack == Attack::Neutral {
-                MAPPER_A
-            } else {
-                match attack.attack {
-                    Attack::Forward | Attack::Back if side > 0. => crate::native_input::MAPPER_RIGHT_STICK_RIGHT,
-                    Attack::Forward | Attack::Back => crate::native_input::MAPPER_RIGHT_STICK_LEFT,
-                    Attack::Up => crate::native_input::MAPPER_RIGHT_STICK_UP,
-                    Attack::Down => crate::native_input::MAPPER_RIGHT_STICK_DOWN,
-                    _ => unreachable!(),
-                }
-            };
-            self.pending_target = Some(enemy.id);
-            self.pending_airborne = airborne;
-            self.pending_side = side;
-            self.pending_attack = attack;
-            self.pending_output = out;
-        }
-        if self.pending && !c.stopped {
-            // Release between retries to create fresh A/C-stick edges. A mapped
-            // Attack bit is delivery, not proof the configured move started.
-            if self.pending_frames % 2 == 0 {
-                out.controller.requested = self.pending_output.controller.requested;
-                out.right_stick = self.pending_output.right_stick;
-                out.attack = true;
-            }
-            out.controller.stick = if airborne || out.attack {
-                self.pending_output.controller.stick
-            } else {
-                Some([0.; 2])
-            };
-        }
-        if out.attack || self.pending {
-            out.controller.owned |= (GAMEPLAY_BUTTONS & !SEQUENCE_JUMP_BUTTONS)
+        let direction = self.last_direction.map_or([0.; 2], |(_, direction)| direction);
+        let attack_range = config.engagement_range > 0.
+            && dx.abs() <= config.engagement_range && dy.abs() <= config.engagement_height;
+        let mut out = Output::default();
+        if attack_range {
+            out.controller.owned = GAMEPLAY_BUTTONS & !SEQUENCE_JUMP_BUTTONS
+                | crate::native_input::MAPPER_LEFT_STICK_DIRECTIONS
                 | crate::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
+            out.controller.stick = Some([0.; 2]);
+            // Each delivered press gets one observed release frame, even when
+            // the game rejects it. Duplicate mapper polls cannot spend the edge.
+            if !c.stopped && self.delivered_tick.is_some_and(|last| tick > last)
+                && self.release_tick.map_or(true, |release| release < self.delivered_tick.unwrap())
+            {
+                self.release_tick = Some(tick);
+            }
+            let release = self.release_tick == Some(tick);
+            if !c.stopped && !release {
+                out.attack = true;
+                out.right_stick = direction;
+                out.controller.requested = if direction == [0.; 2] {
+                    MAPPER_A
+                } else {
+                    let horizontal = if direction[0] > 0.5 { crate::native_input::MAPPER_RIGHT_STICK_RIGHT }
+                        else if direction[0] < -0.5 { crate::native_input::MAPPER_RIGHT_STICK_LEFT } else { 0 };
+                    let vertical = if direction[1] > 0.5 { crate::native_input::MAPPER_RIGHT_STICK_UP }
+                        else if direction[1] < -0.5 { crate::native_input::MAPPER_RIGHT_STICK_DOWN } else { 0 };
+                    horizontal | vertical
+                };
+            }
+        } else if dx.abs() < config.minimum_distance {
+            let strength = if airborne { config.air_retreat_stick } else { config.ground_retreat_stick };
+            out.controller.owned = crate::native_input::MAPPER_LEFT_STICK_DIRECTIONS;
+            out.controller.stick = Some([-side * strength, 0.]);
         }
         self.output = out;
         out
     }
 }
 
-/// Manual action selection must not inherit spacing's movement-only axis caps.
-pub fn manual_action(buttons: u32, right_stick: [f32; 2]) -> bool {
-    buttons & (MAPPER_A | crate::native_input::MAPPER_B | crate::native_input::MAPPER_R
-        | crate::native_input::MAPPER_ZR | crate::native_input::MAPPER_RIGHT_STICK_DIRECTIONS) != 0
-        || right_stick.iter().any(|v| v.is_finite() && v.abs() > 0.1)
-}
-
-pub fn manual_action_pending(
-    buttons: u32,
-    right_stick: [f32; 2],
-    pressed: u32,
-    status: i32,
-    motion: u64,
-    frame: f32,
-) -> bool {
-    let started = is_attack(status)
-        && frame.is_finite()
-        && frame > 0.
-        && (status != status::ATTACK_AIR
-            || aerial_started(GameplayContext {
-                status,
-                motion_kind: motion,
-                motion_frame: frame,
-                ..Default::default()
-            }));
-    manual_action(buttons, right_stick)
-        && (!started
-            || manual_action(pressed, [0.; 2])
-            || buttons
-                & (crate::native_input::MAPPER_B
-                    | crate::native_input::MAPPER_R
-                    | crate::native_input::MAPPER_ZR)
-                != 0)
-}
-
 fn valid_context(config: Config, c: GameplayContext) -> bool {
     c.gameplay
-        && c.can_control
-        && (!native_states::sequence_interrupted(c.status)
-            || c.can_air_attack
-                && native_states::airborne_damage_input(c.status, c.situation, Some(0.0)))
-        && !crate::action_owner::native_grab_active(c.status)
-        && (!(status::CLIFF_CATCH_MOVE..=status::CLIFF_JUMP3).contains(&c.status)
-            || c.can_act || c.can_air_attack)
         && matches!(c.situation, situation::GROUND | situation::AIR)
-        && config.minimum_distance.is_finite()
-        && config.minimum_distance >= 0.
-        && config.engagement_range.is_finite()
-        && config.engagement_range >= 0.
-        && config.ground_speed.is_finite()
-        && (0. ..=1.).contains(&config.ground_speed)
+        && [config.minimum_distance, config.engagement_range, config.engagement_height]
+            .into_iter().all(|v| v.is_finite() && v >= 0.)
         && [config.ground_retreat_stick, config.air_retreat_stick]
-            .into_iter()
-            .all(|cap| cap.is_finite() && (0. ..=1.).contains(&cap))
-        && c.position
-            .iter()
-            .chain(c.velocity.iter())
-            .all(|v| v.is_finite())
-}
-
-pub fn damaging_startup(kind: i32, status: i32, motion: u64, frame: f32) -> bool {
-    if matches!(status, native_states::status::ESCAPE..=native_states::status::ESCAPE_AIR_SLIDE
-        | native_states::status::GUARD_ON..=native_states::status::GUARD_OFF)
-        || !frame.is_finite()
-        || frame < 0.
-    {
-        return false;
-    }
-    crate::fighter_data::fighter(kind)
-        .and_then(|fighter| fighter.move_for_motion(motion))
-        .is_some_and(|data| {
-            data.has_damage_data()
-                && data
-                    .active
-                    .iter()
-                    .any(|window| frame < f32::from(window.first))
-        })
-}
-
-fn incoming_retreat(c: GameplayContext, enemy: Opponent, damaging_startup: bool) -> bool {
-    let dx = enemy.position[0] - c.position[0];
-    let approach = enemy.velocity[0] * dx.signum() < -0.01
-        && !matches!(enemy.status, status::ESCAPE..=status::ESCAPE_AIR_SLIDE
-            | status::GUARD_ON..=status::GUARD_OFF);
-    dx.abs() <= 30. && (damaging_startup || approach)
-}
-
-pub fn shielding(s: i32) -> bool {
-    matches!(s, status::GUARD_ON | status::GUARD | status::GUARD_DAMAGE)
+            .into_iter().all(|v| v.is_finite() && (0. ..=1.).contains(&v))
+        && c.position.iter().all(|v| v.is_finite())
 }
 
 fn valid_target(e: &Opponent) -> bool {
-    e.position
-        .iter()
-        .chain(e.velocity.iter())
-        .all(|v| v.is_finite())
-}
-
-/// Locomotion states with ordinary attack transitions, independent of cancel windows.
-pub fn attack_ready(s: i32, situation: i32, cancel_enabled: bool) -> bool {
-    match situation {
-        situation::GROUND => cancel_enabled || matches!(s,
-            status::WAIT | status::WALK | status::WALK_BRAKE | status::TURN
-                | status::SQUAT..=status::SQUAT_RV),
-        situation::AIR => cancel_enabled || matches!(s,
-            status::JUMP | status::JUMP_AERIAL | status::FALL | status::FALL_AERIAL),
-        _ => false,
-    }
-}
-
-fn aerial_started(c: GameplayContext) -> bool {
-    c.status == status::ATTACK_AIR && c.motion_frame > 0.
-        && ["attack_air_n", "attack_air_f", "attack_air_b", "attack_air_hi", "attack_air_lw"]
-            .into_iter().any(|motion| c.motion_kind == crate::timing::motion_hash(motion))
-}
-
-fn is_attack(s: i32) -> bool {
-    (status::ATTACK..=status::ATTACK_AIR).contains(&s)
-}
-
-fn attack_valid(a: AttackConfig, _airborne: bool) -> bool {
-    a.attack != Attack::Disabled
+    e.position.iter().all(|v| v.is_finite())
 }
 
 #[cfg(test)]

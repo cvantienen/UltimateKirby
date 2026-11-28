@@ -409,6 +409,8 @@ fn navigation_text(
     let name = profile.name;
     if selection.assist_rule_page() {
         format!("{name} / ASSIST RULES")
+    } else if selection.network_page() {
+        "NETWORK / Training only".into()
     } else if selection.tuning_page {
         format!("{name} / FIGHTER SETTINGS")
     } else if selection.training_categories_active && selection.training_tab_focus {
@@ -439,7 +441,7 @@ fn navigation_text(
 fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePanel {
     if selection.lightweight {
         RecipePanel::default()
-    } else if selection.tuning_page || selection.training_tab_focus {
+    } else if selection.tuning_page || selection.network_page() || selection.training_tab_focus {
         selection.recipe_panel(&profile.menu_options)
     } else if selection.quick_menu {
         let mut header = Vec::new();

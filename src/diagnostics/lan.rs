@@ -17,6 +17,8 @@ use std::{
 
 const LEASE: Duration = Duration::from_millis(100);
 static ENABLED: AtomicBool = AtomicBool::new(false);
+static RECEIVING: AtomicBool = AtomicBool::new(false);
+static RECEIVE_GENERATION: AtomicU64 = AtomicU64::new(0);
 static STATUS: Mutex<Option<String>> = Mutex::new(None);
 static RELOAD: AtomicBool = AtomicBool::new(false);
 // Revocation must invalidate leases even when their mutex cannot be acquired.
@@ -54,6 +56,7 @@ pub(crate) fn observe(training: bool, editing: bool) {
 pub(crate) fn revoke() {
     GENERATION.fetch_add(1, Ordering::AcqRel);
     ENABLED.store(false, Ordering::Release);
+    RECEIVING.store(false, Ordering::Release);
     if let Ok(mut observation) = OBSERVATION.try_lock() {
         *observation = None;
     }
@@ -62,6 +65,37 @@ pub(crate) fn revoke() {
 pub(crate) fn enabled() -> bool {
     ENABLED.load(Ordering::Acquire)
         && ACTIVATION.load(Ordering::Acquire) == GENERATION.load(Ordering::Acquire)
+}
+
+pub(crate) fn receiving() -> bool {
+    enabled() && RECEIVING.load(Ordering::Acquire)
+}
+
+pub(crate) fn toggle_receiving() -> Result<(), String> {
+    let result = toggle_receiving_inner();
+    if let Err(error) = &result {
+        set_status(error.clone());
+    } else {
+        listener_ready();
+    }
+    result
+}
+
+fn toggle_receiving_inner() -> Result<(), String> {
+    RECEIVE_GENERATION.fetch_add(1, Ordering::AcqRel);
+    if RECEIVING.swap(false, Ordering::AcqRel) {
+        return Ok(());
+    }
+    let generation = GENERATION.load(Ordering::Acquire);
+    if !authorized(generation) || !fresh(true) {
+        return Err("Connect first; open Training editor and save/discard local drafts".into());
+    }
+    RECEIVING.store(true, Ordering::Release);
+    if !authorized(generation) || !fresh(true) {
+        RECEIVING.store(false, Ordering::Release);
+        return Err("Training editor permission expired".into());
+    }
+    Ok(())
 }
 
 pub(crate) fn status() -> Option<String> {
@@ -130,6 +164,7 @@ fn toggle_inner() -> Result<(), String> {
         let _ = handle.join();
     }
     set_status("STARTING — opening UDP listener (default port 4242)");
+    RECEIVING.store(false, Ordering::Release);
     ACTIVATION.store(generation, Ordering::Release);
     ENABLED.store(true, Ordering::Release);
     if !authorized(generation) || !fresh(true) {
@@ -319,8 +354,8 @@ fn dispatch<W: std::io::Write>(
     match (request.method, request.route) {
         (Method::Get, Route::Status) => {
             let body = format!(
-                "{{\"protocol\":1,\"training\":true,\"udp_port\":4242,\"telemetry_port\":4243,\"editing\":{}}}",
-                fresh(true)
+                "{{\"protocol\":1,\"training\":true,\"udp_port\":4242,\"telemetry_port\":4243,\"editing\":{},\"receiving\":{}}}",
+                fresh(true), receiving()
             );
             respond(stream, 200, body.as_bytes(), None, allowed)
         }
@@ -339,11 +374,12 @@ fn dispatch<W: std::io::Write>(
             ),
         },
         (Method::Put, Route::Sequences) => {
-            if !fresh(true) {
+            let receive_generation = RECEIVE_GENERATION.load(Ordering::Acquire);
+            if !fresh(true) || !receiving() {
                 return respond(
                     stream,
                     403,
-                    b"{\"error\":\"Open the Training editor before saving\"}",
+                    b"{\"error\":\"Enable Receive config edits and open the Training editor before saving\"}",
                     None,
                     allowed,
                 );
@@ -353,7 +389,8 @@ fn dispatch<W: std::io::Write>(
             match crate::live::settings_menu::lan_write(
                 &request.body,
                 request.revision.as_deref().unwrap_or(""),
-                || save_allowed() && fresh(true),
+                || save_allowed() && fresh(true) && receiving()
+                    && receive_generation == RECEIVE_GENERATION.load(Ordering::Acquire),
             ) {
                 Ok(()) => respond(
                     stream,
@@ -452,6 +489,41 @@ mod tests {
         ));
         finish(Ok(()));
         assert!(status().unwrap().contains("observation expired"));
+    }
+
+    #[test]
+    fn receive_permission_is_explicit_and_separate_from_read_access() {
+        let _serial = TEST_GATE.lock().unwrap();
+        revoke();
+        observe(true, true);
+        assert!(toggle_receiving().is_err());
+        ACTIVATION.store(GENERATION.load(Ordering::Acquire), Ordering::Release);
+        ENABLED.store(true, Ordering::Release);
+        let send = |wire: &[u8]| {
+            let request = kirby_assist_core::diagnostic_http::read_request(
+                &mut std::io::Cursor::new(wire), || true,
+            ).unwrap();
+            let mut output = Vec::new();
+            dispatch(&mut output, &Config::default(), request, Instant::now(), GENERATION.load(Ordering::Acquire)).unwrap();
+            String::from_utf8(output).unwrap()
+        };
+        assert!(!receiving());
+        assert!(send(b"GET /sequences HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 200"));
+        assert!(send(b"GET /status HTTP/1.1\r\n\r\n").contains("\"receiving\":false"));
+        let put = b"PUT /sequences HTTP/1.1\r\nContent-Length: 0\r\n\r\n";
+        assert!(send(put).starts_with("HTTP/1.1 403"));
+        toggle_receiving().unwrap();
+        assert!(receiving());
+        assert!(send(put).starts_with("HTTP/1.1 200"));
+        observe(true, false);
+        assert!(send(put).starts_with("HTTP/1.1 403"));
+        toggle_receiving().unwrap();
+        assert!(!receiving());
+        assert!(toggle_receiving().is_err());
+        observe(true, true);
+        toggle_receiving().unwrap();
+        observe(false, false);
+        assert!(!receiving() && !enabled());
     }
 
     #[test]
@@ -618,6 +690,7 @@ mod tests {
         observe(true, true);
         ACTIVATION.store(GENERATION.load(Ordering::Acquire), Ordering::Release);
         ENABLED.store(true, Ordering::Release);
+        toggle_receiving().unwrap();
         let packet = |kind: u8, id: u64, index: u16, total: u16, body: &[u8]| {
             let mut bytes = b"KALE".to_vec();
             bytes.push(kind);
@@ -737,7 +810,7 @@ mod tests {
                 false,
                 &source[..],
                 "403 Forbidden",
-                "Open the Training editor",
+                "open the Training editor",
             ),
             (
                 "PUT",
@@ -756,6 +829,9 @@ mod tests {
             observe(true, editing);
             ACTIVATION.store(GENERATION.load(Ordering::Acquire), Ordering::Release);
             ENABLED.store(true, Ordering::Release);
+            if editing {
+                toggle_receiving().unwrap();
+            }
             let config = Config {
                 local: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 4242),
                 peer: Ipv4Addr::LOCALHOST,

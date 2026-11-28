@@ -279,6 +279,7 @@ async def test_upload_confirmation_includes_sequence_sync_consent(model):
     ('helper-help', 'run', 'helper', False), ('helper-run', 'run', 'helper', True),
     ('lan-connect', 'lan', 'connect', False), ('lan-disconnect', 'lan', 'disconnect', False),
     ('lan-load', 'lan', 'load', False), ('lan-preview', 'lan', 'preview', False),
+    ('lan-receive-logs', 'lan', 'receive-logs', False), ('lan-pause-logs', 'lan', 'receive-logs', False),
     ('telemetry-start', 'telemetry-start', None, True),
     ('telemetry-stop', 'telemetry-stop', None, False),
     ('telemetry-connect', 'telemetry-connect', None, True),
@@ -288,6 +289,8 @@ async def test_menu_actions_route_to_expected_services(model, button, kind, acti
     app = TerminalWorkbench(model)
     app.execute = Mock()
     async with app.run_test(size=(130, 55)) as pilot:
+        if button == 'lan-connect':
+            app.query_one('#lan_token', Input).value = 'A' * 32
         app.query_one('#' + button, Button).press()
         await pilot.pause()
         if confirmed:
@@ -299,6 +302,11 @@ async def test_menu_actions_route_to_expected_services(model, button, kind, acti
         assert actual_kind == kind
         if action:
             assert payload.get('action', payload.get('operation')) == action
+        if button in {'lan-receive-logs', 'lan-pause-logs'}:
+            assert payload['enabled'] is (button == 'lan-receive-logs')
+        if button == 'lan-connect':
+            assert payload['token'] == 'A' * 32
+            assert app.query_one('#lan_token', Input).value == ''
     app.backend.close()
 
 
@@ -333,6 +341,18 @@ async def test_split_and_lan_save_require_current_previews(model):
         await pilot.pause()
         assert app.execute.call_args.args == ('lan', {'operation': 'save', 'text': 'complete file', 'confirmed': True})
     app.backend.close()
+
+
+def test_receive_logs_routes_to_capture_not_device(model):
+    backend = Backend(model)
+    backend.live.configure = Mock(return_value={'receiving': True})
+    model.lan.perform = Mock(side_effect=AssertionError('Receiver configuration is local'))
+    assert backend.lan('receive-logs', enabled=True) == {'receiving': True}
+    backend.live.configure.assert_called_once_with(True)
+    backend.lan('receive-logs', enabled=False)
+    backend.live.configure.assert_called_with(False)
+    model.lan.perform.assert_not_called()
+    backend.close()
 
 
 def test_lan_reconnect_reuses_capture_thread_and_never_persists_token(model):
@@ -425,13 +445,18 @@ async def test_clear_survives_rotated_tail_and_expand_uses_full_screen(model):
     app = TerminalWorkbench(model)
     async with app.run_test(size=(80, 24)) as pilot:
         pane = app.query_one('#operation-log', LogPane)
-        pane.update_text('old prefix\nretained boundary')
+        def publish(text):
+            with app.backend.controller.output.lock:
+                app.backend.controller.output.text = text
+            pane.update_text(text)
+        publish('old prefix\nretained boundary')
         pane.query_one('#operation-log-clear', Button).press()
         await pilot.pause()
-        pane.update_text('old prefix\nretained boundary\nnew entry')
+        app.update_state()
+        publish('old prefix\nretained boundary\nnew entry')
         assert pane.display_text.strip() == 'new entry'
-        pane.update_text('old prefix\nretained boundary\nnew entry\nnext entry')
-        pane.update_text('retained boundary\nnew entry\nnext entry')
+        publish('old prefix\nretained boundary\nnew entry\nnext entry')
+        publish('retained boundary\nnew entry\nnext entry')
         assert 'retained boundary' not in pane.display_text
         assert 'next entry' in pane.display_text
         first = pane.display_text

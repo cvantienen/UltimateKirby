@@ -276,8 +276,7 @@ class LanTests(unittest.TestCase):
         self.connect()
         self.assertTrue(self.client.lock.acquire(False))
         try:
-            with self.assertRaisesRegex(RuntimeError, 'already running'):
-                self.client.perform('logs')
+            self.assertIsNone(self.client.perform('logs', background=True))
             self.assertTrue(self.client.connected)
             self.client.disconnect()
             self.assertFalse(self.client.connected)

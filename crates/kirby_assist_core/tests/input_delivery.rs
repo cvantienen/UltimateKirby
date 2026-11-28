@@ -9,16 +9,13 @@ use kirby_assist_core::{
 };
 #[test]
 fn spacing_cstick_delivery_preserves_direction_jump_and_retry_edges() {
-    use kirby_assist_core::{auto_spacing::{Spacing, Config, Attack, AttackConfig},
+    use kirby_assist_core::{auto_spacing::{Spacing, Config},
         native_states::{situation, status}};
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         for airborne in [false, true] {
             for side in [-1., 1.] {
-                for (attack, direction) in [(Attack::Forward, [side, 0.]),
-                    (Attack::Back, [side, 0.]), (Attack::Up, [0., 1.]),
-                    (Attack::Down, [0., -1.]), (Attack::Neutral, [0.; 2])] {
-                    let move_config = AttackConfig { attack, ..Default::default() };
-                    let cfg = Config { ground: move_config, aerial: move_config, ..Default::default() };
+                for direction in [[side, 0.], [side, 0.5], [0., 1.], [0., -1.], [0.; 2]] {
+                    let cfg = Config::default();
                     let c = GameplayContext { gameplay: true, can_control: true,
                         can_act: true, can_air_attack: true, facing: -side,
                         situation: if airborne { situation::AIR } else { situation::GROUND },
@@ -28,7 +25,7 @@ fn spacing_cstick_delivery_preserves_direction_jump_and_retry_edges() {
                     let mut overlay = ManualOverlay::default();
                     for tick in 1..=5 {
                         let out = spacing.sample(tick, true, cfg, c,
-                            Some(Opponent { position: [side * 18., 0.], ..Default::default() }));
+                            Some(Opponent { position: [direction[0] * 10., direction[1] * 10.], ..Default::default() }));
                         let raw = overlay.apply_reaction_controls(
                             ButtonTrace { held: layout.physical_buttons(MAPPER_X | MAPPER_B),
                                 ..Default::default() }, [side, -1.],
@@ -52,7 +49,7 @@ fn spacing_cstick_delivery_preserves_direction_jump_and_retry_edges() {
                         assert_eq!(left, [0.; 2]);
                         assert_eq!(right, if firing { direction } else { [0.; 2] });
                         assert_eq!(buttons, MAPPED_JUMP | if firing {
-                            mapped_spacing_attack(0, true, attack != Attack::Neutral)
+                            mapped_spacing_attack(0, true, direction != [0.; 2])
                         } else { 0 });
                         if firing { spacing.mapped(tick); }
                     }
@@ -62,20 +59,33 @@ fn spacing_cstick_delivery_preserves_direction_jump_and_retry_edges() {
     }
 }
 
+
+
 #[test]
-fn spacing_walk_delivery_matches_ledge_walk_and_clears_dash_flicks() {
-    for side in [-1., 1.] {
-        for speed in [0.1, 0.35, 0.45, 1.] {
-            for physical_stick in [[side, 0.], [side * 0.8, 0.], [side, -1.]] {
-                let walk = kirby_assist_core::auto_spacing::manual_movement(physical_stick, [speed; 2]);
+fn spacing_retreat_delivers_exact_percentage_and_allows_full_stick_dash() {
+    use kirby_assist_core::{auto_spacing::{Config, Spacing}, native_states::{situation, status}};
+    for airborne in [false, true] {
+        for side in [-1., 1.] {
+            for strength in [0., 0.25, 0.5, 1.] {
+                let c = GameplayContext { gameplay: true,
+                    situation: if airborne { situation::AIR } else { situation::GROUND },
+                    status: if airborne { status::DAMAGE_AIR } else { status::RUN },
+                    ..Default::default() };
+                let cfg = Config { minimum_distance: 30., ground_retreat_stick: strength,
+                    air_retreat_stick: strength, ..Default::default() };
+                let out = Spacing::default().sample(1, true, cfg, c,
+                    Some(Opponent { position: [side * 25., 0.], ..Default::default() }));
                 let raw = ManualOverlay::default().apply_reaction_controls(
-                    ButtonTrace { held: MAPPER_X | MAPPER_LEFT_STICK_HORIZONTAL,
-                        ..Default::default() }, physical_stick, TurboOutput { stick: Some(walk) },
-                    MAPPER_LEFT_STICK_HORIZONTAL, 0, MAPPER_LEFT_STICK_DIRECTIONS, true);
-                assert_eq!(raw.stick, kirby_assist_core::manual_controls::ledge_walk_stick(physical_stick, speed));
-                assert_eq!(raw.buttons.held & MAPPER_LEFT_STICK_HORIZONTAL, 0);
-                assert_eq!(raw.buttons.pressed & MAPPER_LEFT_STICK_HORIZONTAL, 0);
-                assert_eq!(raw.buttons.held & MAPPER_X, MAPPER_X);
+                    ButtonTrace::default(), [side, 0.], TurboOutput { stick: out.controller.stick },
+                    sequence_flick_consumption(out.controller.owned, false),
+                    out.controller.requested, out.controller.owned, true);
+                assert!(!out.attack);
+                assert_eq!(raw.stick, [-side * strength, 0.]);
+                assert_eq!(mapped_stick_axis(raw.stick[0]), mapped_stick_axis(-side * strength));
+                if strength == 1. {
+                    let direction = if side > 0. { MAPPER_LEFT_STICK_LEFT } else { MAPPER_LEFT_STICK_RIGHT };
+                    assert_ne!(raw.buttons.pressed & direction, 0);
+                }
             }
         }
     }
@@ -143,22 +153,7 @@ fn partial_spacing_walk_suppresses_generated_direction_flicks() {
     }
 }
 
-#[test]
-fn spacing_final_walk_cap_blocks_full_strength_reversals_after_mapping() {
-    for dash_threshold in [0.5, 0.66, 0.8, 1.] {
-        let cap = fastest_walk_stick(0.2, dash_threshold).unwrap();
-        for input in [127, -127, 127, -127, 0, 12, -12] {
-            let axis = kirby_assist_core::auto_spacing::mapped_walk_axis(input, cap);
-            assert!((f32::from(axis) / 120.).abs() < dash_threshold);
-            assert_eq!(axis.signum(), input.signum());
-            if input.abs() <= 12 { assert_eq!(axis, input); }
-        }
-    }
-    for cap in [0., f32::NAN, -1.] {
-        assert_eq!(kirby_assist_core::auto_spacing::mapped_walk_axis(127, cap), 0);
-        assert_eq!(kirby_assist_core::auto_spacing::mapped_walk_axis(-127, cap), 0);
-    }
-}
+
 
 #[test]
 fn shared_defense_walks_between_threats_without_consuming_attacks_or_air_drift() {

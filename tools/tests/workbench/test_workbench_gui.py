@@ -41,10 +41,13 @@ class GuiTests(unittest.TestCase):
         def serve():
             try:
                 gui.launch(self.app)
-            except BaseException as error:
-                errors.append(error)
+            except BaseException:
+                import traceback
+                errors.append(traceback.format_exc())
         with patch.object(gui.webbrowser, 'open', side_effect=urls.put), \
              patch.object(gui, 'TelemetryViewer') as viewer_type, \
+             patch.object(gui, 'version', return_value='1.2.3'), \
+             patch('workbench_capture.LiveLogs.poll'), \
              patch.object(gui, 'ThreadingHTTPServer', side_effect=create_server), \
              patch.object(self.app.lan, 'perform', return_value={'next': 0, 'dropped': 0, 'entries': []}) as perform, \
              contextlib.redirect_stdout(io.StringIO()):
@@ -54,7 +57,10 @@ class GuiTests(unittest.TestCase):
             viewer.stop.return_value = viewer.snapshot.return_value
             thread = threading.Thread(target=serve)
             thread.start()
-            address = urlsplit(urls.get(timeout=3))
+            try:
+                address = urlsplit(urls.get(timeout=3))
+            except queue.Empty:
+                self.fail(f'GUI failed to launch: {errors}')
             def request(method, path, data=None, token=None, host=None):
                 with contextlib.closing(http.client.HTTPConnection(address.hostname, address.port, timeout=3)) as connection:
                     headers = {'Host': host or address.netloc}
@@ -87,17 +93,34 @@ class GuiTests(unittest.TestCase):
                 self.assertEqual(request('POST', '/api/lan', {'operation': 'logs'}, token)[0], 200)
                 perform.assert_called_once_with('logs')
                 perform.reset_mock()
+                self.assertEqual(request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': True})[0], 403)
+                self.assertEqual(request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': True}, token)[0], 400)
+                code, body = request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': False}, token)
+                self.assertEqual(code, 200)
+                self.assertFalse(json.loads(body)['receiving'])
+                perform.assert_not_called()
+                self.assertEqual(request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': 'yes'}, token)[0], 400)
                 self.assertEqual(request('POST', '/api/lan', {'operation': 'connect',
                                         'host': '10.0.0.20', 'port': 4242, 'transport': 'udp'}, token)[0], 200)
                 perform.assert_called_once_with('connect', host='10.0.0.20', port=4242, transport='udp')
+                perform.reset_mock()
+                self.app.lan.connected = True
+                for enabled in (True, False):
+                    code, body = request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': enabled}, token)
+                    self.assertEqual(code, 200)
+                    self.assertEqual(json.loads(body)['receiving'], enabled)
+                self.assertEqual(request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': 'yes'}, token)[0], 400)
+                self.assertTrue(self.app.lan.connected)
+                perform.assert_not_called()
+                self.app.lan.connected = False
                 self.assertIn("transport:'udp'", html)
                 self.assertNotIn('lanTransport', html)
                 self.assertIn("INITIAL.project_root", html)
                 self.assertIn('id="projectRoot"', html)
-                self.assertNotIn('lanToken', html)
+                self.assertIn('id="lanToken" type="password"', html)
                 self.assertFalse(self.app.history.path.exists())
                 self.assertEqual(request('POST', '/api/lan', [], token)[0], 400)
-                viewer.start.assert_called_once_with()
+                viewer.start.assert_not_called()
                 viewer.request.return_value = (200, 'text/html', b"const API_BASE = '', API_HEADERS = {};")
                 self.assertEqual(request('GET', '/telemetry/?session=wrong')[0], 403)
                 code, embedded = request('GET', '/telemetry/?session=' + token)
@@ -175,6 +198,16 @@ await lanDisconnect();
 pending({connected:true,editing:true});
 await connect;
 if(lanConnected)throw Error('Late connect resurrected session');
+lanConnected=true;lanLoaded=true;$('lanText').value='validated draft';lanValidated=$('lanText').value;
+const receive=lanReceiveLogs(true);
+if(!$('lanReceiveLogs').disabled)throw Error('Receiver controls remain enabled during request');
+pending({receiving:true});await receive;
+if(!lanReceiving || !lanConnected)throw Error('Explicit log receive did not preserve connection');
+const pause=lanReceiveLogs(false);pending({receiving:false});await pause;
+if(lanReceiving || !lanConnected || !lanLoaded || lanValidated!==$('lanText').value)throw Error('Pause changed connection or validated draft');
+let asked=false;globalThis.confirm=()=>{asked=true;return false};
+const lastPending=pending;await lanSave();
+if(!asked || pending!==lastPending || !lanLoaded)throw Error('Cancelled confirmation sent edits or cleared draft');
 busy=true;lanConnected=true;lanControls();
 if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls ignore main job');
 })().catch(error=>{console.error(error);process.exitCode=1});
@@ -234,12 +267,13 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
     def test_terminal_lan_explicit_connect_disconnect_without_transfer(self):
         with patch.object(workbench, 'ask', side_effect=['172.16.1.20', '4242', 'udp']), \
              patch.object(workbench, 'choose', return_value=3), \
+             patch('getpass.getpass', return_value=''), \
              patch.object(self.app.lan, 'perform', return_value={'connected': True}) as perform, \
              contextlib.redirect_stdout(io.StringIO()):
             self.app.lan.connected = True
             self.app.lan_editor()
         self.assertEqual(self.app.lan_editor_state()['host'], '172.16.1.20')
-        perform.assert_called_once_with('connect', host='172.16.1.20', port='4242', transport='udp')
+        perform.assert_called_once_with('connect', host='172.16.1.20', port='4242', transport='udp', token='')
         self.assertFalse(self.app.lan.connected)
         self.assertNotIn('token', self.app.preferences_path.read_text())
 

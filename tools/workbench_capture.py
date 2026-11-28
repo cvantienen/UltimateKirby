@@ -55,17 +55,43 @@ class LiveLogs:
         self.dropped = 0
         self.error = ''
         self.generation = None
+        self.enabled = False
+        self.receive_generation = None
         self.epoch = 0
         self.stop_event = threading.Event()
         self.thread = threading.Thread(target=self.run, daemon=True)
 
+    def configure(self, enabled):
+        if type(enabled) is not bool:
+            raise ValueError('Choose whether to receive game logs')
+        with self.lock:
+            if enabled and not self.client.connected:
+                raise RuntimeError('Connect to the Switch before receiving game logs')
+            self.enabled = enabled
+            self.receive_generation = self.client.generation if enabled else None
+            if enabled:
+                self.error = ''
+                if self.generation != self.client.generation:
+                    self.entries.clear()
+                    self.dropped = 0
+                    self.epoch += 1
+                    self.generation = self.client.generation
+        return self.snapshot()
+
     def poll(self):
-        if not self.client.connected or self.client.lock.locked():
-            return
+        with self.lock:
+            if self.receive_generation != self.client.generation or not self.client.connected:
+                self.enabled = False
+            if not self.enabled:
+                return
         generation = self.client.generation
         try:
-            result = self.client.perform('logs')
+            result = self.client.perform('logs', background=True)
+            if result is None:
+                return
             with self.lock:
+                if generation != self.client.generation:
+                    return
                 if self.generation != generation or result['restarted']:
                     self.entries.clear()
                     self.epoch += 1
@@ -81,8 +107,11 @@ class LiveLogs:
 
     def snapshot(self):
         with self.lock:
+            if self.receive_generation != self.client.generation or not self.client.connected:
+                self.enabled = False
             return {'entries': list(self.entries), 'dropped': self.dropped, 'error': self.error,
-                    'epoch': self.epoch, 'connected': self.client.connected}
+                    'epoch': self.epoch, 'connected': self.client.connected,
+                    'receiving': self.enabled}
 
     def run(self):
         while not self.stop_event.wait(0.1):

@@ -796,10 +796,18 @@ impl SettingsMenu {
                 selection.lan_status = crate::diagnostics::lan::toggle().err();
                 bump_content(selection);
             }
+            if std::mem::take(&mut selection.lan_receive_requested) {
+                if let Err(error) = crate::diagnostics::lan::toggle_receiving() {
+                    selection.lan_status = Some(error);
+                }
+                bump_content(selection);
+            }
             let enabled = crate::diagnostics::lan::enabled();
+            let receiving = crate::diagnostics::lan::receiving();
             let status = crate::diagnostics::lan::status().or_else(|| selection.lan_status.clone());
-            if selection.lan_enabled != enabled || selection.lan_status != status {
+            if selection.lan_enabled != enabled || selection.lan_receiving != receiving || selection.lan_status != status {
                 selection.lan_enabled = enabled;
+                selection.lan_receiving = receiving;
                 selection.lan_status = status;
                 bump_content(selection);
             }

@@ -112,13 +112,13 @@ fn fighter_setting_navigation_repeats_and_jumps_only_visible_rows() {
     m.input(MAPPER_R | DPAD_DOWN, &p);
     assert_eq!(
         m.tuning_row,
-        *visible.last().unwrap(),
-        "page jumps stop at the end"
+        visible[(visible.len() - 1 + 8.min(visible.len() - 1)) % visible.len()],
+        "page jumps wrap within the visible group"
     );
     m.input(0, &p);
     m.tuning_row = visible[0];
     m.input(MAPPER_R | DPAD_UP, &p);
-    assert_eq!(m.tuning_row, visible[0], "page jumps stop at the beginning");
+    assert_eq!(m.tuning_row, visible[(visible.len() - 8.min(visible.len() - 1)) % visible.len()], "page jumps wrap backward within the visible group");
 }
 
 #[test]
@@ -422,7 +422,7 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
     m.input(DPAD_UP, &p);
     assert!(m.training_categories_active && m.training_tab_focus);
     assert!(m.display_rows().is_empty());
-    for category in [1, 2, 3, 4, 0] {
+    for category in [1, 2, 3, 4, 5, 0] {
         m.input(0, &p);
         m.input(DPAD_RIGHT, &p);
         assert_eq!(m.training_category, category);
@@ -440,6 +440,9 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
     }
     m.input(0, &p);
     m.input(DPAD_LEFT, &p);
+    assert_eq!(m.training_category, 5);
+    m.input(0, &p);
+    m.input(DPAD_LEFT, &p);
     assert_eq!(m.training_category, 4);
     m.input(0, &p);
     m.input(MAPPER_B, &p);
@@ -447,6 +450,9 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
     m.input(0, &p);
     m.input(DPAD_UP, &p);
     assert!(m.training_tab_focus, "fighter settings can return to tabs");
+    m.input(0, &p);
+    m.input(DPAD_RIGHT, &p);
+    assert_eq!(m.training_category, 5);
     m.input(0, &p);
     m.input(DPAD_RIGHT, &p);
     m.input(0, &p);

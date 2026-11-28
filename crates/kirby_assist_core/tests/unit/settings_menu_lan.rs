@@ -1,106 +1,83 @@
 use super::*;
 
 #[test]
-fn lan_switch_is_training_only_and_never_autoactivates() {
-    let presets = MenuPresets::EMPTY;
-    let mut m = MenuSelection::new(&presets);
-    m.begin_match();
-    m.input_with_editing(0, &presets, true);
-    assert!(m.menu_hidden);
-    m.input(MAPPER_MINUS, &presets);
-    m.input(0, &presets);
-    m.set_training_category(4);
-    m.change_tuning_group(false);
-    let panel = m.recipe_panel(&presets);
-    assert!(panel.body.iter().any(|line| line.contains("LAN editor HTTP")));
-    {
-        assert!(!m.lan_enabled && !m.lan_toggle_requested);
-        for _ in 0..crate::fighter_tuning::COUNT {
-            m.input(0, &presets);
-            m.input(DPAD_DOWN, &presets);
-            if m.tuning_row == crate::fighter_tuning::COUNT {
-                break;
-            }
-        }
-        assert_eq!(m.tuning_row, crate::fighter_tuning::COUNT);
-        m.input(0, &presets);
-        let tuning = m.tuning;
-        let consumed = m.input(MAPPER_A, &presets);
-        assert!(m.lan_toggle_requested);
-        assert_ne!(consumed & MAPPER_A, 0);
-        m.input(MAPPER_A, &presets);
-        assert!(!m.lan_toggle_requested, "held confirm must not retrigger");
-        m.input(0, &presets);
-        m.input(DPAD_RIGHT, &presets);
-        assert!(m.lan_toggle_requested);
+fn network_category_has_explicit_independent_session_controls() {
+    let p = MenuPresets::EMPTY;
+    let mut m = MenuSelection::new(&p);
+    m.input(0, &p);
+    m.input(MAPPER_MINUS, &p);
+    m.input(0, &p);
+    m.set_training_category(5);
+    assert!(m.network_page() && !m.tuning_page);
+    assert!(m.display_rows().is_empty());
+    assert!(!m.lan_enabled && !m.lan_receiving && !m.telemetry_enabled);
+    assert_eq!(m.recipe_panel(&p).body.len(), 3);
+    let tuning = m.tuning;
+    for row in 0..3 {
+        m.network_row = row;
+        m.input(0, &p);
+        assert_ne!(m.input(MAPPER_A, &p) & MAPPER_A, 0);
+        assert_eq!(m.lan_toggle_requested, row == 0);
+        assert_eq!(m.lan_receive_requested, row == 1);
+        assert_eq!(m.telemetry_toggle_requested, row == 2);
+        m.input(MAPPER_A, &p);
+        assert!(!m.lan_toggle_requested && !m.lan_receive_requested && !m.telemetry_toggle_requested);
+        m.input(0, &p);
+        m.input(DPAD_RIGHT, &p);
+        assert!(m.lan_toggle_requested || m.lan_receive_requested || m.telemetry_toggle_requested);
         for _ in 0..120 {
-            m.input(DPAD_RIGHT, &presets);
-            assert!(!m.lan_toggle_requested);
+            m.input(DPAD_RIGHT, &p);
+            assert!(!m.lan_toggle_requested && !m.lan_receive_requested && !m.telemetry_toggle_requested);
         }
-        m.input(0, &presets);
-        m.input(MAPPER_Y, &presets);
-        assert!(!m.tuning_save_requested);
-        m.input(0, &presets);
-        m.input(MAPPER_X, &presets);
-        assert_eq!(m.tuning, tuning);
-        m.lan_enabled = true;
-        m.lan_status = Some("Listener unavailable".into());
-        let panel = m.recipe_panel(&presets);
-        assert!(panel
-            .body
-            .iter()
-            .any(|s| s.contains("HTTP + UDP: ON") && s.contains("Listener unavailable")));
-        m.input_with_editing(0, &presets, false);
-        assert!(!m.lan_toggle_requested && !m.lan_editing_allowed());
-        assert!(!m.lan_enabled && m.lan_status.is_none());
-        assert!(!m
-            .recipe_panel(&presets)
-            .body
-            .iter()
-            .any(|s| s.contains("LAN editor")));
+        for button in [MAPPER_X, MAPPER_Y] {
+            m.input(0, &p);
+            m.input(button, &p);
+            assert_eq!(m.tuning, tuning);
+            assert!(!m.tuning_save_requested && !m.save_requested);
+        }
+    }
+    m.row = MenuRow::FighterSettings;
+    m.input(0, &p);
+    m.input(MENU_STICK_CLICK, &p);
+    assert_eq!(m.training_category, 0, "Network back must not reopen fighter tuning");
+    m.set_training_category(5);
+    m.network_row = 2;
+    m.input(0, &p);
+    m.input(DPAD_DOWN, &p);
+    assert_eq!(m.network_row, 0);
+    m.input(0, &p);
+    m.input(DPAD_UP, &p);
+    assert!(m.training_tab_focus);
+    m.input(0, &p);
+    m.input(DPAD_LEFT, &p);
+    assert_eq!(m.training_category, 4);
+    m.input(0, &p);
+    m.input(DPAD_DOWN, &p);
+    assert!(m.tuning_page);
+    for group in 0..MenuSelection::TUNING_GROUPS.len() {
+        m.tuning_group = group;
+        assert!(!m.recipe_panel(&p).body.iter().any(|s| s.contains("UDP") || s.contains("Receive config")));
     }
 }
 
 #[test]
-fn telemetry_switch_is_training_only_and_does_not_edit_saved_tuning() {
-    let presets = MenuPresets::EMPTY;
-    let mut m = MenuSelection::new(&presets);
-    m.begin_match();
-    m.input(0, &presets);
-    m.input(MAPPER_MINUS, &presets);
-    m.input(0, &presets);
-    m.set_training_category(4);
-    {
-        m.change_tuning_group(false);
-        m.tuning_row = crate::fighter_tuning::COUNT + 1;
-        let tuning = m.tuning;
-        assert!(m.recipe_panel(&presets).body.iter().any(|s| s.contains("Live telemetry UDP: OFF")));
-        m.input(MAPPER_A, &presets);
-        assert!(m.telemetry_toggle_requested && !m.lan_toggle_requested);
-        m.input(MAPPER_A, &presets);
-        assert!(!m.telemetry_toggle_requested);
-        for button in [MAPPER_X, MAPPER_Y] {
-            m.input(0, &presets);
-            m.input(button, &presets);
-            assert_eq!(m.tuning, tuning);
-            assert!(!m.tuning_save_requested);
-        }
-        m.input(0, &presets);
-        m.input(DPAD_DOWN, &presets);
-        assert_eq!(m.tuning_row, crate::fighter_tuning::COUNT);
-        m.input(0, &presets);
-        m.input(DPAD_DOWN, &presets);
-        assert_eq!(m.tuning_row, crate::fighter_tuning::COUNT + 1);
-        m.telemetry_enabled = true;
-        m.telemetry_status = Some("Streaming".into());
-        m.input_with_editing(0, &presets, false);
-        m.input_with_editing(MAPPER_A, &presets, false);
-        assert!(!m.telemetry_toggle_requested);
-        assert!(!m.telemetry_enabled && m.telemetry_status.is_none());
-        m.input_with_editing(0, &presets, true);
-        assert!(!m.telemetry_enabled && !m.lan_enabled, "re-entry does not reactivate transports");
-    }
-    assert!(!m.recipe_panel(&presets).body.iter().any(|s| s.contains("telemetry")));
+fn network_controls_are_not_accessible_outside_training() {
+    let p = MenuPresets::EMPTY;
+    let mut m = MenuSelection::new(&p);
+    m.input(0, &p);
+    m.input(MAPPER_MINUS, &p);
+    m.input(0, &p);
+    m.set_training_category(5);
+    m.lan_enabled = true;
+    m.lan_receiving = true;
+    m.telemetry_enabled = true;
+    m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_A, &p, false);
+    assert!(!m.network_page());
+    assert!(!m.lan_toggle_requested && !m.lan_receive_requested && !m.telemetry_toggle_requested);
+    assert!(!m.lan_enabled && !m.lan_receiving && !m.telemetry_enabled);
+    m.input_with_editing(0, &p, true);
+    assert!(!m.lan_enabled && !m.lan_receiving && !m.telemetry_enabled);
 }
 
 #[test]

@@ -37,6 +37,8 @@ class Backend:
         if not self.lock.acquire(blocking=False):
             raise RuntimeError("An operation is already running")
         try:
+            if operation == 'receive-logs':
+                return self.live.configure(data.get('enabled'))
             if operation == 'connect':
                 self.app.lan.disconnect()
                 self.app.configure_lan_editor(data['host'], data['port'])

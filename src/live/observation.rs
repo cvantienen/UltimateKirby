@@ -1059,7 +1059,6 @@ struct Collected {
     spacing_observation: Option<(
         GameplayContext,
         Option<kirby_assist_core::gameplay::Opponent>,
-        bool,
     )>,
     counter_aim_direction: Option<f32>,
     /// Optional native activity flag used only by diagnostic reporting.
@@ -1195,97 +1194,28 @@ unsafe fn collect_observations(p: &Pass) -> Collected {
 
 unsafe fn collect_spacing(
     p: &Pass,
-) -> Option<(
-    GameplayContext,
-    Option<kirby_assist_core::gameplay::Opponent>,
-    bool,
-)> {
-    use kirby_assist_core::native_states::situation;
+) -> Option<(GameplayContext, Option<kirby_assist_core::gameplay::Opponent>)> {
     let held = STATE.lock().ok()?.settings_menu.as_ref()
         .is_some_and(|menu| menu.auto_spacing_held());
-    if !held {
-        return None;
-    }
-    let reads = p.reads;
-    let object = p.object;
-    let own = p.own;
-    let position = [reads.pos_x(object), reads.pos_y(object)];
-    let velocity = [reads.speed_x(object), reads.speed_y(object)];
-    let recovery_input = kirby_assist_core::native_states::airborne_damage_input(
-        own.status, own.situation,
-        (own.situation == situation::AIR
-            && (kirby_assist_core::native_states::status::DAMAGE_AIR
-                ..=kirby_assist_core::native_states::status::DAMAGE_FALL).contains(&own.status))
-        .then(|| game::work_float(object,
-            kirby_assist_core::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME)));
-    let controllable = !p.tech_obs.clatter && !reads.capture_link(object)
-        && (recovery_input || !kirby_assist_core::native_states::fighter_sequence_interrupted(p.fighter_kind, own.status));
-    let attack_ready = recovery_input || kirby_assist_core::auto_spacing::attack_ready(
-        own.status, own.situation, game::cancel_enabled(object))
-        || own.situation == situation::GROUND && game::transition_enabled(
-            object, kirby_assist_core::native_states::transition_terms::CONT_ATTACK);
+    if !held { return None; }
     let context = GameplayContext {
         held: true,
-        can_control: controllable,
-        can_act: own.situation == situation::GROUND && attack_ready && !own.stopped,
-        can_air_attack: own.situation == situation::AIR && attack_ready && !own.stopped,
-        position,
-        velocity,
-        facing: reads.facing(object),
-        ground_brake: reads.ground_brake(object),
-        walk_stick: kirby_assist_core::native_input::fastest_walk_stick(
-            game::param_float(object, kirby_assist_core::timing::motion_hash("common"),
-                kirby_assist_core::timing::motion_hash("walk_stick_x")),
-            game::param_float(object, kirby_assist_core::timing::motion_hash("common"),
-                kirby_assist_core::timing::motion_hash("dash_stick_x")),
-        ),
-        air_physics: (own.situation == situation::AIR)
-            .then(|| observations::native_air_physics(object)).flatten(),
-        safe_ground: if own.situation == situation::GROUND {
-            reads.ground_support(object, position, velocity[0])
-        } else { [false; 2] },
-        ..own.gameplay_context()
+        position: [p.reads.pos_x(p.object), p.reads.pos_y(p.object)],
+        ..p.own.gameplay_context()
     };
-    let target = observations::spacing_opponent(reads, object, p.object_id);
-    let damaging_startup = target.is_some_and(|target| {
-        let enemy = game::module_accessor(target.id);
-        !enemy.is_null()
-            && game::is_active(target.id)
-            && game::battle_object_id(enemy) == target.id
-            && (!reads.is_stop(enemy)
-                && target.motion.is_some_and(|motion| {
-                    kirby_assist_core::auto_spacing::damaging_startup(
-                        reads.fighter_kind(enemy),
-                        target.status,
-                        motion.kind,
-                        motion.frame,
-                    )
-                })
-                || (0..8).any(|slot| {
-                    if !game::attack_active(enemy, slot, false) {
-                        return false;
-                    }
-                    let geometry = game::attack_geometry(enemy, slot, false);
-                    !geometry.is_null() && (*geometry).power.is_finite() && (*geometry).power > 0.
-                })
-                || matches!(
-                    target.status,
-                    kirby_assist_core::native_states::status::DASH
-                        | kirby_assist_core::native_states::status::TURN_DASH
-                ) && reads.facing(enemy) * (target.position[0] - position[0]) < 0.)
-    });
-    Some((context, target, damaging_startup))
+    let target = observations::spacing_opponent(p.reads, p.object, p.object_id);
+    Some((context, target))
 }
 
 fn sample_spacing(state: &mut State, p: &Pass, c: &Collected, tick: i64) {
     let held = state.settings_menu.as_ref().is_some_and(|m| m.auto_spacing_held())
         && state.action_owner.allows(Owner::Spacing);
-    if let Some((context, target, damaging_startup)) = c.spacing_observation.filter(|_| held) {
+    if let Some((context, target)) = c.spacing_observation.filter(|_| held) {
         let config = state.settings_menu.as_ref()
             .map_or(Default::default(), |m| m.fighter_tuning(p.fighter_kind))
             .auto_spacing(p.fighter_kind);
         state.spacing_output = state.spacing.get_or_insert_with(Default::default)
-            .sample_threat(tick, true, config, context, target, damaging_startup);
+            .sample(tick, true, config, context, target);
     } else {
         state.spacing = None;
         state.spacing_output = Default::default();

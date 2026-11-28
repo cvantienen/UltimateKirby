@@ -56,6 +56,7 @@ impl MenuSelection {
         allow_editing: bool,
     ) -> u32 {
         self.lan_toggle_requested = false;
+        self.lan_receive_requested = false;
         self.telemetry_toggle_requested = false;
         if self.rule_binding_stamp != Some(self.recipe_revision) {
             self.refresh_rule_bindings(presets, buttons);
@@ -102,6 +103,9 @@ impl MenuSelection {
         }
         if s.editing && !self.lightweight && !self.recipe_editing && s.pad != 0 {
             self.pad_quarantine |= s.buttons & MAPPER_R;
+        }
+        if let Some(mask) = self.network_input(&s) {
+            return mask;
         }
         if let Some(mask) = self.tuning_input(&s) {
             return mask;
@@ -153,6 +157,7 @@ impl MenuSelection {
             || self.held_binding.is_some()
             || self.recipe_editing
             || self.tuning_page
+            || self.network_page()
             || self.mode_editor_origin.is_some()
             || self.managing()
             || self.editor.as_ref().is_some_and(|e| e.command_active())
@@ -162,6 +167,7 @@ impl MenuSelection {
         self.lightweight = !allow_editing;
         if self.lightweight {
             self.lan_enabled = false;
+            self.lan_receiving = false;
             self.lan_status = None;
             self.telemetry_enabled = false;
             self.telemetry_status = None;
@@ -308,7 +314,7 @@ impl MenuSelection {
     }
     /// A, R3 or a side press on a page link opens that page.
     fn page_shortcuts(&mut self, s: &Sample) -> Option<u32> {
-        if !s.editing || s.toggled || self.tuning_page {
+        if !s.editing || s.toggled || self.tuning_page || self.network_page() {
             return None;
         }
         if self.training_categories_active && Self::page_link(self.row) {
@@ -335,6 +341,29 @@ impl MenuSelection {
         }
         None
     }
+    fn network_input(&mut self, s: &Sample) -> Option<u32> {
+        if !(s.editing && s.allow_editing && self.network_page()) {
+            return None;
+        }
+        self.trigger_ready &= !(MAPPER_L | bindings::BUTTON_MASK);
+        let repeat = self.hold.step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
+        if s.pressed & (MAPPER_B | MENU_STICK_CLICK) != 0 {
+            self.set_training_category(0);
+        } else if !s.toggled && (s.pressed & MAPPER_A != 0 || s.pad_pressed() && s.pad & DPAD_SIDES != 0) {
+            match self.network_row {
+                0 => self.lan_toggle_requested = true,
+                1 => self.lan_receive_requested = true,
+                _ => self.telemetry_toggle_requested = true,
+            }
+            self.changed();
+        } else if !s.toggled && (s.pad_pressed() || repeat) && s.pad & (DPAD_UP | DPAD_DOWN) != 0 {
+            self.network_row = cycle(self.network_row, 3, s.pad == DPAD_DOWN);
+            self.view_changed();
+        }
+        self.pad_quarantine |= s.buttons & EDITOR_OWNED_BUTTONS;
+        Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS))
+    }
+
     /// Returns an optional `tuning_input` value.
     fn tuning_input(&mut self, s: &Sample) -> Option<u32> {
         if !(s.editing && s.allow_editing && self.tuning_page) {
@@ -365,19 +394,6 @@ impl MenuSelection {
         let repeat = self
             .hold
             .step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
-        if self.tuning_row >= crate::fighter_tuning::COUNT
-            && !s.toggled
-            && (s.pressed & MAPPER_A != 0 || s.pad_pressed() && s.pad & DPAD_SIDES != 0)
-        {
-            if self.tuning_row == crate::fighter_tuning::COUNT {
-                self.lan_toggle_requested = true;
-            } else {
-                self.telemetry_toggle_requested = true;
-            }
-            self.pad_quarantine |= s.buttons & EDITOR_OWNED_BUTTONS;
-            self.changed();
-            return Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS));
-        }
         if s.pressed & (MENU_STICK_CLICK | MAPPER_B) != 0 {
             self.pad_quarantine |= s.buttons & EDITOR_OWNED_BUTTONS;
             self.open_page(MenuRow::LedgePage);
@@ -398,8 +414,6 @@ impl MenuSelection {
                 self.adjust_tuning(s.pad == DPAD_RIGHT);
             }
             self.changed();
-        } else if self.tuning_row >= crate::fighter_tuning::COUNT {
-            // Transport switches are session-only, never a tuning save/reset.
         } else if s.pressed & MAPPER_X != 0 {
             self.tuning.0[self.tuning_row] = None;
             self.recipes_edited("Default restored — Y: Save");
@@ -417,7 +431,7 @@ impl MenuSelection {
     /// Next visible fighter-setting row, wrapping; stays put when none is visible.
     fn next_tuning_row(&self, forward: bool) -> usize {
         let mut row = self.tuning_row;
-        let count = crate::fighter_tuning::COUNT + 2;
+        let count = crate::fighter_tuning::COUNT;
         for _ in 0..count {
             row = cycle(row, count, forward);
             if self.tuning_group_visible(row) {
@@ -747,7 +761,9 @@ impl MenuSelection {
         if !s.pad_pressed() || s.pad != DPAD_UP || s.buttons & MAPPER_R != 0 {
             return None;
         }
-        let first = if self.tuning_page {
+        let first = if self.network_page() {
+            self.network_row == 0
+        } else if self.tuning_page {
             self.tuning_row == self.tuning_visible_index(0)
         } else {
             self.display_rows()

@@ -13,7 +13,7 @@ impl MenuSelection {
                 header: vec![format!(
                     "{} | {}",
                     self.row.label(),
-                    Self::TRAINING_CATEGORIES[self.training_category.min(4) as usize]
+                    Self::TRAINING_CATEGORIES[self.training_category.min(5) as usize]
                 )],
                 body: vec!["Up/Down: return to category settings".into()],
                 footer: vec![
@@ -21,6 +21,9 @@ impl MenuSelection {
                 ],
                 focus: None,
             };
+        }
+        if self.network_page() {
+            return self.network_panel();
         }
         if self.tuning_page {
             return self.tuning_panel();
@@ -100,15 +103,9 @@ impl MenuSelection {
                     "FIGHTER SETTINGS / {} / Training only",
                     Self::TUNING_GROUPS[self.tuning_group]
                 ),
-                if row == fighter_tuning::COUNT + 1 {
-                    "Read-only live telemetry | Left/Right or A: toggle".into()
-                } else if row == fighter_tuning::COUNT {
-                    "Left/Right or A: toggle LAN editor UDP (4242)".into()
-                } else {
-                    fighter_tuning::HINTS[row].into()
-                },
+                fighter_tuning::HINTS[row].into(),
             ],
-            body: (0..fighter_tuning::COUNT + 2)
+            body: (0..fighter_tuning::COUNT)
                 .filter(|i| self.tuning_group_visible(*i))
                 .map(|i| self.tuning_line(i, i == row))
                 .collect(),
@@ -127,37 +124,33 @@ impl MenuSelection {
             focus: Some((0..row).filter(|i| self.tuning_group_visible(*i)).count()),
         }
     }
+    fn network_panel(&self) -> RecipePanel {
+        let states = [self.lan_enabled, self.lan_receiving, self.telemetry_enabled];
+        let labels = ["Computer connection UDP (4242)", "Receive config edits", "Send live telemetry UDP (4243)"];
+        let hints = [
+            "Start listener explicitly, then connect Workbench to this Switch's private IPv4 address.",
+            "Separate permission: enable to accept confirmed computer edits. Keep Training editor open; save/discard local drafts first.",
+            "Read-only stream: enable here, then start receiving telemetry in Workbench.",
+        ];
+        RecipePanel {
+            header: vec!["NETWORK / Training only".into(), hints[self.network_row.min(2)].into()],
+            body: labels.iter().enumerate().map(|(i, label)| {
+                format!("{} {}: {}", if i == self.network_row { ">" } else { " " }, label, if states[i] { "ON" } else { "OFF" })
+            }).collect(),
+            footer: [
+                Some("Up/Down: select | Left/Right or A: toggle | ZL/ZR: category".into()),
+                Some("Session-only; all OFF on Training exit. X/Y do not reset/save network controls.".into()),
+                Some("B/R3: ledge category | Minus: close | Logs fetched separately in Workbench".into()),
+                (!self.lan_editing_allowed()).then(|| "Remote edits blocked: open Training editor and save/discard all local drafts".into()),
+                self.lan_status.clone(),
+                self.telemetry_status.clone(),
+            ].into_iter().flatten().collect(),
+            focus: Some(self.network_row.min(2)),
+        }
+    }
+
     /// One fighter-setting row: value plus where that value comes from.
     fn tuning_line(&self, i: usize, selected: bool) -> String {
-        if i == fighter_tuning::COUNT + 1 {
-            return format!(
-                "{} Live telemetry UDP: {} | port 4243 | read-only{}",
-                if selected { ">" } else { " " },
-                if self.telemetry_enabled {
-                    "STREAMING"
-                } else {
-                    "OFF"
-                },
-                self.telemetry_status
-                    .as_ref()
-                    .map_or(String::new(), |s| format!(" | {s}"))
-            );
-        }
-        if i == fighter_tuning::COUNT {
-            return format!(
-                "{} LAN editor UDP: {} | port 4242 | Left/Right or A: toggle{}{}",
-                if selected { ">" } else { " " },
-                if self.lan_enabled { "ON" } else { "OFF" },
-                if self.lan_editing_allowed() {
-                    ""
-                } else {
-                    " | Save/discard local drafts before remote editing"
-                },
-                self.lan_status
-                    .as_ref()
-                    .map_or(String::new(), |s| format!(" | {s}"))
-            );
-        }
         let custom = self.tuning.0[i];
         let value = custom.unwrap_or(self.tuning_values[i]);
         let (_, _, step) = Tuning::bounds(i);

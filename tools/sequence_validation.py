@@ -1,11 +1,12 @@
 """Shared host-only validation of the exact sequence bytes selected for upload."""
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", Path(__file__).resolve().parents[1])).expanduser().resolve()
 MAX_BYTES = 512 * 1024
 
 

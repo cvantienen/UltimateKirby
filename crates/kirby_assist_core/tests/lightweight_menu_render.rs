@@ -370,7 +370,7 @@ fn training_categories_publish_only_their_options_and_restore_after_tab_focus() 
     let mut m = MenuSelection::new(&p.menu_options);
     input(&mut m, p, 0, true);
     input(&mut m, p, MAPPER_MINUS, true);
-    for category in 0..5 {
+    for category in 0..MenuSelection::TRAINING_CATEGORIES.len() as u8 {
         m.set_training_category(category);
         let snapshot = view::build(p, &m, false, 0).unwrap();
         assert!(snapshot.training_categories_active && !snapshot.training_tab_focus);
@@ -387,9 +387,14 @@ fn training_categories_publish_only_their_options_and_restore_after_tab_focus() 
             } else {
                 MenuSelection::TRAINING_CATEGORIES[category as usize]
             }));
-        if category == 4 {
+        if category >= 4 {
             assert!(snapshot.values.is_empty());
             assert!(!snapshot.body.is_empty());
+            if category == 5 {
+                assert_eq!(snapshot.body.len(), 3);
+                assert!(snapshot.body.iter().any(|s| s.to_str().unwrap().contains("Receive config edits: OFF")));
+                assert_eq!(snapshot.focus, Some(0));
+            }
         } else {
             assert!(!snapshot.values.is_empty());
             assert!(snapshot.values.iter().any(|value| value.row == m.row));

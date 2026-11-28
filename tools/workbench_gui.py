@@ -530,6 +530,7 @@ def launch(app):
         def do_POST(self):
             if not self.allowed():
                 return
+            data = None
             try:
                 route = urlsplit(self.path)
                 if route.path == '/api/telemetry/view/connect':
@@ -547,6 +548,9 @@ def launch(app):
                     if not isinstance(data, dict):
                         raise ValueError('Invalid LAN request')
                     operation = data.get('operation')
+                    if operation == 'receive-logs':
+                        self.respond(200, live_logs.configure(data.get('enabled')))
+                        return
                     if operation == 'connect':
                         app.lan.disconnect()
                         app.configure_lan_editor(data.get('host'), data.get('port'))
@@ -573,7 +577,7 @@ def launch(app):
                 else:
                     self.respond(404, {'error': 'Not found'})
             except (ValueError, RuntimeError, OSError) as error:
-                if self.path == '/api/lan':
+                if self.path == '/api/lan' and not (isinstance(data, dict) and data.get('operation') == 'receive-logs'):
                     app.lan.disconnect()
                 self.respond(400, {'error': str(error)})
 
@@ -584,7 +588,6 @@ def launch(app):
             print('Workbench GUI:', url, flush=True)
             print('Keep this terminal open. Use Close workbench in the window to exit.', flush=True)
         try:
-            telemetry.start()
             live_logs.thread.start()
             webbrowser.open(url)
             idle_watcher = threading.Thread(

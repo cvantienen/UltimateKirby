@@ -195,21 +195,23 @@ class TerminalWorkbench(App):
                             yield TextArea('', id='split_diff', read_only=True)
             with TabPane('◈ Monitor', id='monitor'):
                 with TabbedContent(id='monitor-menu'):
-                    with TabPane('Training LAN editor', id='lan-editor'):
+                    with TabPane('Network · connection & edits', id='lan-editor'):
                         with VerticalScroll():
-                            yield Static('Diagnostic Training only. Connect explicitly; complete-file save requires validation and exact-draft confirmation.', markup=False)
+                            yield Static('Diagnostic Training → Network: enable Computer connection for this session. Receive config edits is a separate Switch permission; saves also require the editor open and exact-draft confirmation. Connecting does not start game logs or telemetry.', markup=False)
                             yield from field('Numeric private Switch IPv4', 'lan_host', p.get('lan_editor_host', ''))
-                            yield from field('LAN port', 'lan_port', p.get('lan_editor_port', 4242))
+                            yield from field('Switch editor/logs UDP port', 'lan_port', p.get('lan_editor_port', 4242))
                             yield from field('Optional shared token (never persisted)', 'lan_token', '', password=True)
                             yield from buttons(('lan-connect', 'Connect explicitly'), ('lan-disconnect', 'Disconnect'),
-                                               ('lan-load', 'Load complete file'), ('lan-preview', 'Validate + preview'), ('lan-save', 'Save + reload…'))
+                                               ('lan-load', 'Receive complete file'), ('lan-preview', 'Validate + preview'), ('lan-save', 'Send edits + reload…'))
+                            yield from buttons(('lan-receive-logs', 'Receive game logs'), ('lan-pause-logs', 'Pause game log reception'))
+                            yield Static('Log reception is separate from telemetry. Pause stops polling without disconnecting; display freeze/clear do not stop capture. Received logs persist in tools/logs/diagnostic.txt.', markup=False)
                             yield Static('', id='lan_status', markup=False)
                             yield TextArea('', id='lan_text', show_line_numbers=True, tab_behavior='indent')
                             yield TextArea('', id='lan_diff', read_only=True)
                     with TabPane('◈ Telemetry', id='telemetry'):
                         with VerticalScroll():
-                            yield Static('Read-only · trusted private LAN · default packets are unauthenticated and unencrypted. Receiver startup is explicit; Switch streaming is never activated here.', classes='safety-note', markup=False)
-                            yield from field('Switch IPv4:port', 'telemetry_endpoint', '192.168.1.142:4243')
+                            yield Static('Read-only · trusted private LAN · default packets are unauthenticated and unencrypted. Start reception, then subscribe. On Diagnostic Training → Network, explicitly enable Send live telemetry each session. Switch port 4243 replies to this computer’s ephemeral subscriber socket; it is separate from editor/logs port 4242. Captures persist in tools/logs/telemetry.txt; Stop receiver stops reception.', classes='safety-note', markup=False)
+                            yield from field('Switch telemetry endpoint IPv4:port (not computer receive port)', 'telemetry_endpoint', '192.168.1.142:4243')
                             yield from buttons(('telemetry-start', 'Start receiver…'), ('telemetry-stop', 'Stop receiver'), ('telemetry-connect', 'Subscribe…'))
                             yield Static('Receiver not started', id='telemetry_status', markup=False)
                             yield Static('Packets/s — · KiB/s — · Objects 0 · Gaps 0', id='telemetry_metrics', markup=False)
@@ -419,6 +421,8 @@ class TerminalWorkbench(App):
             return
         if kind == 'lan':
             operation = payload['operation']
+            if operation == 'receive-logs':
+                return
             if operation == 'load':
                 self.text('lan_text', result['text'])
                 self.lan_preview_text = None
@@ -547,9 +551,12 @@ class TerminalWorkbench(App):
         elif name and name.startswith('lan-'):
             operation = name.removeprefix('lan-')
             data = {'operation': operation}
+            if operation in {'receive-logs', 'pause-logs'}:
+                data = {'operation': 'receive-logs', 'enabled': operation == 'receive-logs'}
             if operation == 'connect':
                 data.update(host=self.value('lan_host'), port=self.value('lan_port'),
                             transport='udp', token=self.value('lan_token'))
+                self.query_one('#lan_token', Input).value = ''
             elif operation in {'preview', 'save'}:
                 data['text'] = self.value('lan_text')
             if operation == 'save':
@@ -693,8 +700,9 @@ class TerminalWorkbench(App):
             self.query_one('#operation-log', LogPane).update_text(state['output'])
         lan = state['lan_editor']
         live = self.backend.live.snapshot()
-        self.query_one('#lan_status', Static).update(f"{lan['status']} · editing={lan['editing']} · dropped={live['dropped']}\n{live['error']}")
-        self.query_one('#live_log_status', Static).update(f"Native live-ring loss: {live['dropped']} · {live['error']} · display controls do not stop capture")
+        self.query_one('#lan_status', Static).update(f"{lan['status']} · editing={lan['editing']} · receive edits={lan.get('receiving', 'unknown')} · game logs={'receiving' if live.get('receiving', False) else 'paused'} · dropped={live['dropped']}\n{live['error']}")
+        receiving = live.get('receiving', False)
+        self.query_one('#live_log_status', Static).update(f"Game log reception: {'receiving' if receiving else 'paused'} · native live-ring loss: {live['dropped']} · {live['error']} · display controls do not stop capture")
         shipped = '\n'.join(f"{name}: verified {row['details'].get('version', '')} · {row['time']}" for name, row in state['shipped'].items())
         self.query_one('#overview-state', Static).update(f"{state['status']}\nLAN: {lan['status']}\nLast verified deployment:\n{shipped or 'None recorded'}")
         self.update_history()
@@ -983,5 +991,5 @@ class TerminalWorkbench(App):
 OPERATION_BUTTONS = {'ship', 'build', 'upload', 'verify', 'editor-load', 'editor-fighter',
                      'editor-preview', 'editor-commit', 'editor-discard', 'validate', 'preview', 'commit',
                      'breakdown-preview', 'breakdown-commit', 'lan-connect', 'lan-disconnect', 'lan-load',
-                     'lan-preview', 'lan-save', 'telemetry-start', 'telemetry-stop', 'telemetry-connect',
+                     'lan-preview', 'lan-save', 'lan-receive-logs', 'lan-pause-logs', 'telemetry-start', 'telemetry-stop', 'telemetry-connect',
                      'helper-help', 'helper-run', 'settings-save', 'current-log'}

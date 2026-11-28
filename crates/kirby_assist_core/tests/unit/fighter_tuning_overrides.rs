@@ -5,6 +5,7 @@ fn retreat_stick_settings_round_trip_and_display_as_percentages() {
     let mut tuning = Tuning::default();
     tuning.set("auto_spacing_ground_retreat_stick", "0.35").unwrap();
     tuning.set("auto_spacing_air_retreat_stick", "0").unwrap();
+    tuning.set("auto_spacing_engagement_height", "7.5").unwrap();
     let saved = persist::update_tuning(SOURCE, crate::fighter_kinds::KIRBY, tuning).unwrap();
     let catalog = Catalog::parse(&saved).unwrap();
     let loaded = catalog.tuning[&crate::fighter_kinds::KIRBY];
@@ -12,7 +13,7 @@ fn retreat_stick_settings_round_trip_and_display_as_percentages() {
     let config = loaded.auto_spacing(crate::fighter_kinds::KIRBY);
     assert_eq!(config.ground_retreat_stick, 0.35);
     assert_eq!(config.air_retreat_stick, 0.);
-    assert_eq!(config.ground_speed, 0.49);
+    assert_eq!(config.engagement_height, 7.5);
     assert_eq!(Tuning::default().auto_spacing(crate::fighter_kinds::YOSHI).air_retreat_stick, 1.);
     for key in ["auto_spacing_ground_retreat_stick", "auto_spacing_air_retreat_stick"] {
         for invalid in ["-0.01", "1.01", "NaN", "inf"] {
@@ -23,9 +24,11 @@ fn retreat_stick_settings_round_trip_and_display_as_percentages() {
     let mut menu = crate::settings_menu::MenuSelection::new(&p);
     menu.tuning = loaded;
     menu.set_training_category(4);
+    menu.tuning_group = 7;
     let body = menu.recipe_panel(&p).body.join("\n");
     assert!(body.contains("Spacing: max ground retreat stick %: 35%"), "{body}");
     assert!(body.contains("Spacing: max air retreat stick %: 0%"), "{body}");
+    assert!(body.contains("Spacing: attack vertical gap (units): 7.5"), "{body}");
 }
 
 /// Startup-loaded per-fighter tuning overrides.
@@ -91,7 +94,6 @@ fn invalid_settings_reject_before_loading() {
 }
 #[test]
 fn auto_spacing_overrides_roundtrip_independently() {
-    use crate::auto_spacing::Attack;
     let mut tuning = Tuning::default();
     for (key, value) in [
         ("auto_spacing_minimum_distance", "14.5"),
@@ -123,42 +125,16 @@ fn auto_spacing_overrides_roundtrip_independently() {
     let config = loaded.auto_spacing(crate::fighter_kinds::YOSHI);
     assert_eq!(config.minimum_distance, 14.5);
     assert_eq!(config.engagement_range, 23.5);
-    assert_eq!(config.ground_speed, 1.);
+    assert_eq!(loaded.get(AUTO_SPACING_GROUND_SPEED), 1.);
     assert_eq!(loaded.get(AUTO_SPACING_MAXIMUM_DRIFT), 0.6);
     assert_eq!(loaded.get(AUTO_SPACING_MINIMUM_DRIFT), 0.15);
     assert_eq!(loaded.get(AUTO_SPACING_GROUND_BRAKING), 0.);
     assert_eq!(loaded.get(AUTO_SPACING_AIR_BRAKING), 1.);
     assert_eq!(loaded.get(AUTO_SPACING_BRAKING_DISTANCE), 3.5);
-    assert!(matches!(config.ground.attack, Attack::Up));
-    assert!(matches!(config.aerial.attack, Attack::Back));
-    assert_eq!(
-        [
-            config.ground.startup,
-            config.ground.active_frames,
-            config.ground.reach,
-            config.ground.height,
-            config.ground.commitment
-        ],
-        [9., 2., 18.5, 21., 40.]
-    );
-    assert_eq!(
-        [
-            config.aerial.startup,
-            config.aerial.active_frames,
-            config.aerial.reach,
-            config.aerial.height,
-            config.aerial.commitment
-        ],
-        [7., 4., 22., 13.5, 31.]
-    );
-    let mut back = Tuning::default();
-    back.set("auto_spacing_ground_move", "5").unwrap();
-    assert!(matches!(
-        back.auto_spacing(crate::fighter_kinds::LUCINA)
-            .ground
-            .attack,
-        Attack::Disabled
-    ));
+    assert_eq!(loaded.get(AUTO_SPACING_GROUND_MOVE), 3.);
+    assert_eq!(loaded.get(AUTO_SPACING_AERIAL_MOVE), 5.);
+    assert!(!Tuning::visible(crate::fighter_kinds::LUCINA, AUTO_SPACING_GROUND_MOVE));
+    assert!(!Tuning::visible(crate::fighter_kinds::LUCINA, AUTO_SPACING_AERIAL_MOVE));
 }
 #[test]
 fn auto_spacing_rejects_invalid_fields() {
@@ -193,10 +169,10 @@ fn auto_spacing_saved_lucina_values_survive_new_defaults() {
     let catalog = Catalog::parse("[lucina.settings]\nauto_spacing_ground_move=2\nauto_spacing_aerial_move=2\nauto_spacing_minimum_distance=12\nauto_spacing_ground_speed=0\nauto_spacing_maximum_drift=0.45\n").unwrap();
     let tuning = catalog.tuning[&crate::fighter_kinds::LUCINA];
     let config = tuning.auto_spacing(crate::fighter_kinds::LUCINA);
-    assert_eq!(config.ground.attack, crate::auto_spacing::Attack::Forward);
-    assert_eq!(config.aerial.attack, crate::auto_spacing::Attack::Forward);
+    assert_eq!(tuning.get(AUTO_SPACING_GROUND_MOVE), 2.);
+    assert_eq!(tuning.get(AUTO_SPACING_AERIAL_MOVE), 2.);
     assert_eq!(config.minimum_distance, 12.);
-    assert_eq!(config.ground_speed, 0.);
+    assert_eq!(tuning.get(AUTO_SPACING_GROUND_SPEED), 0.);
     assert_eq!(tuning.get(AUTO_SPACING_MAXIMUM_DRIFT), 0.45);
     assert_eq!(config.fighter_kind, crate::fighter_kinds::LUCINA);
     let source = persist::update_tuning("", crate::fighter_kinds::LUCINA, tuning).unwrap();
@@ -210,7 +186,6 @@ fn auto_spacing_saved_lucina_values_survive_new_defaults() {
 
 #[test]
 fn auto_spacing_defaults_resolve_by_fighter_and_match_menu() {
-    use crate::auto_spacing::Attack;
     for kind in [
         crate::fighter_kinds::LUCINA,
         crate::fighter_kinds::YOSHI,
@@ -222,12 +197,12 @@ fn auto_spacing_defaults_resolve_by_fighter_and_match_menu() {
             ..AssistSettings::default()
         });
         assert_eq!(config.minimum_distance, menu[AUTO_SPACING_MINIMUM_DISTANCE]);
-        assert_eq!(config.ground_speed, menu[AUTO_SPACING_GROUND_SPEED]);
-        assert_eq!(config.ground_speed, 0.49);
+        assert_eq!(config.engagement_height, menu[AUTO_SPACING_ENGAGEMENT_HEIGHT]);
+        assert_eq!(config.engagement_height, 12.);
         assert_eq!(config.minimum_distance, 15.);
         assert_eq!(config.engagement_range, 20.);
-        assert!(matches!(config.ground.attack, Attack::Disabled));
-        assert!(matches!(config.aerial.attack, Attack::Disabled));
+        assert!(Tuning::visible(kind, AUTO_SPACING_ENGAGEMENT_HEIGHT));
+        assert!(!Tuning::visible(kind, AUTO_SPACING_GROUND_SPEED));
         assert_eq!(menu[AUTO_SPACING_GROUND_MOVE], 0.);
         assert_eq!(menu[AUTO_SPACING_AERIAL_MOVE], 0.);
     }
