@@ -1,7 +1,0 @@
-# Keep compiled Switch binaries and local tooling output out of template source.
-/target/
-*.nro
-/dashboard/node_modules/
-# Local downloaded reference media is not licensed for automatic redistribution.
-/ultimateframedata.com/
-.DS_Store
