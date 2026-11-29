@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pytest
-from textual.widgets import Input, Select, TextArea, TabbedContent, Button, Checkbox, DataTable
+from textual.widgets import Input, Select, TextArea, TabbedContent, TabPane, Button, Checkbox, Collapsible, DataTable, Static
 from workbench import Workbench
 from workbench_history import History
 from workbench_reminal_ui.app import TerminalWorkbench
@@ -32,15 +32,18 @@ async def test_idle_start_and_navigation(model):
         await pilot.pause()
         assert app.backend.controller.thread is None
         assert not app.backend.live.thread.is_alive()
-        for tab in ['deploy', 'sequences', 'monitor', 'activity', 'helpers', 'settings']:
+        for tab in ['overview', 'monitor', 'sequences', 'deploy']:
             app.query_one('#menu', TabbedContent).active = tab
             await pilot.pause()
-        for widget_id in ['silent_host', 'diagnostic_host', 'lan_host', 'telemetry_endpoint', 'lan-connect', 'telemetry-connect']:
+        for widget_id in ['lan_host', 'telemetry_endpoint', 'lan-connect', 'telemetry-connect']:
             assert any(ancestor.id == 'settings' for ancestor in app.query_one('#' + widget_id).ancestors_with_self)
+        for widget_id in ['silent_host', 'diagnostic_host']:
+            assert any(ancestor.id == 'ftp-settings' for ancestor in app.query_one('#' + widget_id).ancestors_with_self)
         app.query_one('#menu', TabbedContent).active = 'monitor'
         app.query_one('#telemetry-connections-open', Button).press()
         await pilot.pause()
-        assert app.query_one('#menu', TabbedContent).active == 'settings'
+        assert app.query_one('#menu', TabbedContent).active == 'monitor'
+        assert app.query_one('#monitor-menu', TabbedContent).active == 'settings'
         await pilot.press('f1')
         await pilot.pause()
         assert isinstance(app.screen, Confirm)
@@ -50,6 +53,24 @@ async def test_idle_start_and_navigation(model):
     app.backend.close()
     app.backend.telemetry.start.assert_not_called()
     model.lan.perform.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_benchmark_controls_route_explicitly_and_stop_on_backend_close(model):
+    app = TerminalWorkbench(model)
+    app.backend.benchmark.start = Mock(return_value={'status': 'Running'})
+    app.backend.benchmark.stop = Mock(return_value={'status': 'Stopped'})
+    async with app.run_test(size=(110, 45)) as pilot:
+        app.query_one('#menu', TabbedContent).active = 'monitor'
+        app.query_one('#monitor-menu', TabbedContent).active = 'settings'
+        await pilot.pause()
+        assert app.query_one('#benchmark_rate', Input).value == '1000'
+        assert app.dispatch('benchmark-start', {'host': '192.168.1.128', 'rate': 1000})['status'] == 'Running'
+        app.backend.benchmark.start.assert_called_once_with('192.168.1.128', rate=1000)
+        app.dispatch('benchmark-stop', {})
+        app.backend.benchmark.stop.assert_called_once()
+    app.backend.close()
+    assert app.backend.benchmark.stop.call_count == 2
 
 
 @pytest.mark.asyncio
@@ -370,7 +391,7 @@ def test_lan_reconnect_reuses_capture_thread_and_never_persists_token(model):
     backend.live.thread = Mock()
     backend.live.thread.is_alive.side_effect = [False, True]
     model.lan.perform = Mock(return_value={'connected': True, 'editing': True})
-    payload = {'host': '10.0.0.8', 'port': 4242, 'transport': 'udp', 'token': 'A' * 32}
+    payload = {'host': '10.0.0.8', 'port': 4244, 'transport': 'udp', 'token': 'A' * 32}
     backend.lan('connect', **payload)
     backend.lan('connect', **payload)
     backend.live.thread.start.assert_called_once()
@@ -716,4 +737,225 @@ async def test_compact_dashboard_preserves_safe_actions_and_navigation(model):
             app.query_one('#stream-pages', TabbedContent).active = page
             await pilot.pause()
             assert app.query_one('#stream-pages', TabbedContent).region.width <= 80
+    app.backend.close()
+
+
+def test_connection_states_distinguish_channels_capture_and_stale_evidence():
+    from workbench_reminal_ui.connections import connection_summary, telemetry_channel
+    lan = {'host': '192.168.1.2', 'port': 4242, 'connected': False}
+    live = {'receiving': True, 'dropped': 3}
+    data = {'status': 'streaming', 'session': 'old', 'objects': []}
+    summary = connection_summary(lan, live, True, 'Ready', '192.168.1.2:4244', data, 1000, True)
+    assert 'Unified Kirby telemetry · Switch UDP 4244' in summary
+    assert 'Event capture: Paused / inactive' in summary
+    assert 'Stale / retained observations' in summary
+    assert 'FROZEN snapshot' in summary
+    assert 'Fresh observations' not in summary
+    assert 'unknown' in telemetry_channel('192.168.1.2:4243')
+    assert 'unknown' in telemetry_channel(None)
+
+
+def test_archive_source_is_recorded_endpoint_not_filename_or_live_state():
+    from workbench_reminal_ui.connections import archive_summary
+    summary = archive_summary('{"source":"192.168.1.2:4244","received_unix_us":123,"decoded":{}}\npartial')
+    assert '192.168.1.2:4244' in summary
+    assert '123' in summary
+    assert 'ARCHIVE' in summary and 'Not a live connection indicator' in summary
+    assert 'Training' not in summary
+    event = archive_summary('{"source":"192.168.1.2:4242","received_at":"old","entries":[]}')
+    assert '4242' in event and 'old' in event
+    assert 'unavailable' in archive_summary('unstructured text')
+
+
+@pytest.mark.asyncio
+async def test_connection_summary_uses_confirmed_subscription_and_log_thaw(model):
+    from textual.widgets import Static
+    app = TerminalWorkbench(model)
+    app.polling = True
+    async with app.run_test(size=(90, 45)) as pilot:
+        app.query_one('#telemetry_endpoint', Input).value = '192.168.1.8:4244'
+        app.update_connection_summary()
+        assert 'none confirmed' in str(app.query_one('#home-connections', Static).content)
+        app.consume_result('telemetry-connect', {'endpoint': '192.168.1.8:4244'}, {})
+        app.query_one('#telemetry_endpoint', Input).value = '192.168.1.9:4243'
+        app.update_connection_summary()
+        summary = str(app.query_one('#monitor-connections', Static).content)
+        assert '192.168.1.8:4244' in summary and '192.168.1.9' not in summary
+        assert 'Continuous diagnostic' in summary
+        pane = app.query_one('#operation-log', LogPane)
+        pane.update_text('old')
+        app.query_one('#operation-log-freeze', Checkbox).value = True
+        await pilot.pause()
+        pane.update_text('old\nnew during freeze')
+        assert pane.display_text == 'old'
+        app.query_one('#operation-log-freeze', Checkbox).value = False
+        await pilot.pause()
+        assert pane.display_text == 'old\nnew during freeze'
+        assert app.screen.has_class('compact')
+    app.backend.close()
+
+
+@pytest.mark.asyncio
+async def test_four_workflows_relocate_controls_once_and_keep_keyboard_access(model):
+    app = TerminalWorkbench(model)
+    app.polling = True
+    async with app.run_test(size=(110, 45)) as pilot:
+        menu = app.query_one('#menu', TabbedContent)
+        assert [pane.id for pane in menu.query(TabPane) if pane.parent.parent == menu] == [
+            'overview', 'monitor', 'sequences', 'deploy']
+        groups = {
+            ('monitor', 'settings'): ['lan_host', 'lan_port', 'lan_token', 'lan-connect', 'lan-disconnect',
+                                      'telemetry_endpoint', 'telemetry-start', 'telemetry-stop', 'telemetry-connect'],
+            ('monitor', 'streams'): ['lan-receive-logs', 'lan-pause-logs', 'live-log', 'telemetry-log', 'diagnostic-log'],
+            ('sequences', 'fighter-editor'): ['editor_endpoint', 'editor_file', 'editor-load', 'editor_fighter',
+                                             'editor-fighter', 'editor-preview', 'editor-commit', 'editor-discard', 'editor_text', 'editor_diff'],
+            ('sequences', 'lan-editor'): ['connections-open', 'lan-load', 'lan-preview', 'lan-save', 'lan_status', 'lan_text', 'lan_diff'],
+            ('sequences', 'transfer'): ['source', 'source_file', 'destination', 'destination_file', 'fighter', 'validate', 'preview', 'commit'],
+            ('sequences', 'advanced'): ['breakdown_endpoint', 'breakdown_file', 'breakdown_destination',
+                                       'breakdown-preview', 'breakdown-commit', 'helper', 'arguments', 'helper-help', 'helper-run'],
+            ('deploy', 'release-pipeline'): ['version', 'bump', 'target', 'ship', 'build', 'upload', 'verify'],
+            ('deploy', 'ftp-settings'): ['silent_host', 'silent_port', 'diagnostic_host', 'diagnostic_port', 'cargo_home', 'settings-save'],
+            ('deploy', 'activity'): ['activity-chart', 'history_filter', 'history_table', 'current-log', 'history_details'],
+        }
+        for (section, page), controls in groups.items():
+            for control in controls:
+                assert len(app.query('#' + control)) == 1
+                widget = app.query_one('#' + control)
+                ancestors = {ancestor.id for ancestor in widget.ancestors_with_self}
+                assert {section, page} <= ancestors, control
+        assert app.query_one('#split', Collapsible).collapsed
+        assert app.query_one('#helpers', Collapsible).collapsed
+        for key, section in [('ctrl+2', 'monitor'), ('ctrl+3', 'sequences'), ('ctrl+4', 'deploy'), ('ctrl+1', 'overview')]:
+            await pilot.press(key)
+            await pilot.pause()
+            assert menu.active == section
+            assert app.focused == app.query_one('#menu > ContentTabs')
+        for button, section in [('home-monitor', 'monitor'), ('home-edit', 'sequences'), ('home-build', 'deploy')]:
+            app.action_section('overview')
+            app.query_one('#' + button, Button).press()
+            await pilot.pause()
+            assert menu.active == section
+        app.action_section('sequences')
+        app.query_one('#sequence-menu', TabbedContent).active = 'lan-editor'
+        app.query_one('#connections-open', Button).press()
+        await pilot.pause()
+        assert menu.active == 'monitor'
+        assert app.query_one('#monitor-menu', TabbedContent).active == 'settings'
+    app.backend.close()
+
+
+@pytest.mark.asyncio
+async def test_preview_shortcut_tracks_relocated_editor_and_advanced_split(model):
+    app = TerminalWorkbench(model)
+    app.execute = Mock()
+    app.polling = True
+    async with app.run_test(size=(100, 40)) as pilot:
+        app.action_section('sequences')
+        editor = app.query_one('#sequence-menu', TabbedContent)
+        for page, kind, action in [('transfer', 'run', 'preview'), ('lan-editor', 'lan', 'preview')]:
+            editor.active = page
+            await pilot.press('ctrl+s')
+            await pilot.pause()
+            assert app.execute.call_args.args[0] == kind
+            payload = app.execute.call_args.args[1]
+            assert payload.get('action', payload.get('operation')) == action
+        editor.active = 'advanced'
+        app.execute.reset_mock()
+        await pilot.press('ctrl+s')
+        await pilot.pause()
+        app.execute.assert_not_called()
+        app.query_one('#split', Collapsible).collapsed = False
+        await pilot.press('ctrl+s')
+        await pilot.pause()
+        assert app.execute.call_args.args[1]['action'] == 'breakdown-preview'
+        app.action_section('overview')
+        app.execute.reset_mock()
+        await pilot.press('ctrl+s')
+        await pilot.pause()
+        app.execute.assert_not_called()
+    app.backend.close()
+
+
+@pytest.mark.asyncio
+async def test_home_refresh_is_live_evidence_not_last_operation_or_archive(model):
+    import time
+    app = TerminalWorkbench(model)
+    app.polling = True
+    app.backend.streams = Mock(return_value={'telemetry': '', 'diagnostic': '', 'live': ''})
+    async with app.run_test(size=(110, 45)) as pilot:
+        state = app.backend.controller.snapshot()
+        state['status'] = 'Complete: old build'
+        state['shipped'] = {'silent': {'details': {'version': '1.2.3'}, 'time': 'yesterday'}}
+        state['lan_editor'] = {**state['lan_editor'], 'connected': False}
+        app.backend.controller.snapshot = Mock(return_value=state)
+        app.backend.live.snapshot = Mock(return_value={'receiving': True, 'dropped': 2, 'error': ''})
+        app.telemetry_endpoint = '192.168.1.2:4244'
+        app.telemetry_data = {'status': 'streaming', 'session': 'retained', 'objects': []}
+        app.receiver_available = True
+        app.telemetry_received = time.monotonic() - 2
+        app.update_state()
+        home = str(app.query_one('#overview-state', Static).content)
+        summary = str(app.query_one('#home-connections', Static).content)
+        assert 'Idle · no active operation' in home
+        assert 'historical receipt, not current device status' in home
+        assert 'yesterday' in home
+        assert 'Stale / retained observations' in summary
+        assert 'Event capture: Paused / inactive' in summary
+        assert 'paused / inactive' in str(app.query_one('#live_log_status', Static).content)
+        app.running_operation = True
+        app.update_state()
+        assert 'Current work: Running' in str(app.query_one('#overview-state', Static).content)
+        app.running_operation = False
+        app.polling = False
+        app.backend.telemetry.snapshot = Mock(return_value={'ready': True, 'status': 'Ready'})
+        app.backend.telemetry_request = Mock(side_effect=[{'object': []}, {'status': 'streaming', 'session': 'new', 'objects': []}])
+        app.refresh_backend()
+        await app.workers.wait_for_complete()
+        assert 'Fresh observations' in str(app.query_one('#home-connections', Static).content)
+        app.backend.telemetry.snapshot = Mock(side_effect=RuntimeError('refresh failed'))
+        app.refresh_backend()
+        await app.workers.wait_for_complete()
+        assert 'Inactive / unavailable' in str(app.query_one('#home-connections', Static).content)
+        assert 'refresh failed' in str(app.query_one('#home-connections', Static).content)
+        app.backend.telemetry.snapshot.side_effect = None
+    app.backend.close()
+
+
+@pytest.mark.asyncio
+async def test_compact_relocated_forms_and_advanced_controls_remain_focusable(model):
+    app = TerminalWorkbench(model)
+    app.polling = True
+    async with app.run_test(size=(110, 45)) as pilot:
+        app.action_toggle_output()
+        for width in (80, 50):
+            await pilot.resize_terminal(width, 28)
+            await pilot.pause()
+            for section, submenu, page, control in [
+                ('monitor', 'monitor-menu', 'settings', 'telemetry_endpoint'),
+                ('sequences', 'sequence-menu', 'lan-editor', 'lan-save'),
+                ('sequences', 'sequence-menu', 'advanced', 'helper-run'),
+                ('deploy', 'release-menu', 'ftp-settings', 'diagnostic_host'),
+                ('deploy', 'release-menu', 'release-pipeline', 'upload'),
+            ]:
+                app.action_section(section)
+                app.query_one('#' + submenu, TabbedContent).active = page
+                if page == 'advanced':
+                    app.query_one('#helpers', Collapsible).collapsed = False
+                await pilot.pause()
+                widget = app.query_one('#' + control)
+                widget.focus()
+                widget.scroll_visible(animate=False)
+                await pilot.pause()
+                assert app.focused == widget
+                assert widget.region.width > 0
+                assert widget.region.right <= width
+                assert widget.region.y >= 0 and widget.region.bottom <= app.size.height
+            app.action_section('overview')
+            await pilot.pause()
+            app.query_one('#outcome-cards').scroll_visible(animate=False)
+            await pilot.pause()
+            assert app.query_one('#outcome-cards').region.height == 8
+        await pilot.resize_terminal(110, 45)
+        await pilot.pause()
+        assert not app.screen.has_class('compact')
     app.backend.close()

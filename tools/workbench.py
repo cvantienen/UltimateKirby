@@ -37,8 +37,8 @@ sequences.txt, and restarting does not activate the staged copy.
 The prompt stays open until Exit. Local history/preferences/backups live in
 .mod-workbench/ (override with --state-dir). Existing standalone helpers remain
 available; no Switch release build or device write occurs merely by opening this
-launcher. The GUI also starts the read-only telemetry receiver (offline Cargo may
-compile its host example). Training telemetry has its own sidebar dashboard;
+launcher. Telemetry views attach to the separately launched Node broker; no
+additional UDP receiver or host compilation is launched. Training telemetry has its own sidebar dashboard;
 Switch streaming still requires explicit activation. Closing the GUI stops its
 receiver. --cli and --history do not start it. The macOS app uses a saved project
 checkout and keeps logs/history outside the selected checkout.
@@ -54,9 +54,7 @@ import json
 import os
 import ipaddress
 import secrets
-import struct
 import subprocess
-import socket
 import threading
 import time
 import difflib
@@ -149,90 +147,7 @@ def helper(name, *args):
     return [sys.executable, str(script_root / name), *map(str, args)]
 
 
-class LanDatagramPeer:
-    """Carry one framed editor request over acknowledged, bounded UDP fragments."""
-    header = struct.Struct('>4sBQHH')
-
-    def __init__(self, remaining, response_limit):
-        self.remaining = remaining
-        self.response_limit = response_limit
-        self.transfer_id = secrets.randbelow(2**64 - 1) + 1
-        self.response_total = None
-        self.response_index = 0
-        self.received_size = 0
-        self.buffer = b''
-
-    def __enter__(self):
-        self.peer = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        return self
-
-    def __exit__(self, *args):
-        self.peer.close()
-
-    def settimeout(self, value):
-        self.peer.settimeout(value)
-
-    def connect(self, address):
-        from lan_network import require_direct_lan_route
-        require_direct_lan_route(address[0])
-        self.peer.setsockopt(socket.IPPROTO_IP, socket.IP_TTL, 1)
-        self.peer.connect(address)
-
-    def exchange(self, kind, index, total, payload, response_kind, attempts=None):
-        packet = self.header.pack(b'KALE', kind, self.transfer_id, index, total) + payload
-        attempt = 0
-        while attempts is None or attempt < attempts:
-            attempt += 1
-            self.peer.settimeout(self.remaining())
-            if self.peer.send(packet) != len(packet):
-                raise OSError('Incomplete UDP datagram send')
-            fragment_deadline = time.monotonic() + min(.15, self.remaining())
-            while True:
-                wait = min(fragment_deadline - time.monotonic(), self.remaining())
-                if wait <= 0:
-                    break
-                self.peer.settimeout(wait)
-                try:
-                    response = self.peer.recv(1042)
-                except TimeoutError:
-                    break
-                if not 17 <= len(response) <= 1041:
-                    continue
-                magic, received_kind, transfer_id, received_index, received_total = self.header.unpack(response[:17])
-                if (magic, received_kind, transfer_id, received_index) != (b'KALE', response_kind, self.transfer_id, index):
-                    continue
-                if response_kind in (2, 6):
-                    if received_total == total and len(response) == 17:
-                        return b'', received_total
-                elif 1 <= received_total <= 520 and index < received_total:
-                    if self.response_total is not None and received_total != self.response_total:
-                        raise ValueError('Inconsistent LAN response fragments')
-                    return response[17:], received_total
-        raise TimeoutError()
-
-    def sendall(self, body):
-        if not body or len(body) > 512 * 1024 + 4096:
-            raise ValueError('Oversized LAN request')
-        total = (len(body) + 1023) // 1024
-        for index in range(total):
-            self.exchange(1, index, total, body[index * 1024:(index + 1) * 1024], 2, attempts=3)
-
-    def recv(self, size):
-        if not self.buffer:
-            if self.response_total is not None and self.response_index == self.response_total:
-                self.exchange(5, self.response_index, 0, b'', 6, attempts=3)
-                return b''
-            chunk, total = self.exchange(3, self.response_index, 0, b'', 4)
-            if not chunk or (self.response_index + 1 < total and len(chunk) != 1024):
-                raise ValueError('Invalid LAN response fragment size')
-            self.response_total = total
-            self.response_index += 1
-            self.received_size += len(chunk)
-            if self.received_size > self.response_limit:
-                raise ValueError('Oversized LAN response')
-            self.buffer = chunk
-        result, self.buffer = self.buffer[:size], self.buffer[size:]
-        return result
+from workbench_broker import BrokerEditorPeer
 
 
 class LanClient:
@@ -240,10 +155,11 @@ class LanClient:
     def __init__(self):
         self.capture_path = None
         self.capture_dropped = None
+        self.log_session = None
         self.lock = threading.Lock()
         self.state_lock = threading.RLock()
         self.connected = False
-        self.host, self.port, self.token = '', 4242, ''
+        self.host, self.port, self.token = '', 4244, ''
         self.transport = 'udp'
         self.editing = False
         self.revision = None
@@ -271,7 +187,7 @@ class LanClient:
 
     def _request(self, method, path, limit, body=b'', revision=None):
         generation = self.generation
-        deadline = time.monotonic() + (10 if method == 'PUT' or limit >= 512 * 1024 else 2)
+        deadline = time.monotonic() + 12
         def remaining():
             if generation != self.generation:
                 raise RuntimeError('Session disconnected')
@@ -285,7 +201,7 @@ class LanClient:
             headers += f'X-Kirby-Token: {self.token}\r\n'
         if revision is not None:
             headers += f'X-Kirby-Revision: {revision}\r\n'
-        connection = LanDatagramPeer(remaining, limit + 8196)
+        connection = BrokerEditorPeer(remaining, limit + 8196)
         with connection as peer:
             peer.settimeout(remaining())
             peer.connect((self.host, self.port))
@@ -354,6 +270,8 @@ class LanClient:
                     self.disconnect()
                     generation = self.generation
                     self.host, self.port = lan_endpoint(data.get('host'), data.get('port'))
+                    if self.port != 4244:
+                        raise ValueError('Unified Switch UDP endpoint is 4244; desktop broker receives 4245')
                     token = data.get('token', '')
                     if not isinstance(token, str) or (token and not re.fullmatch(r'[A-Za-z0-9_-]{32,128}', token)):
                         raise ValueError('Token must be 32..128 ASCII letters, digits, hyphens or underscores')
@@ -363,7 +281,7 @@ class LanClient:
                     self.token, self.transport = token, transport
                 payload, _ = self._request('GET', '/status', 8191)
                 status = json.loads(payload)
-                if not isinstance(status, dict) or type(status.get('protocol')) is not int or status['protocol'] != 1 or status.get('training') is not True or type(status.get('editing')) is not bool:
+                if not isinstance(status, dict) or type(status.get('protocol')) is not int or status['protocol'] != 2 or status.get('training') is not True or type(status.get('editing')) is not bool:
                     raise ValueError('Unsupported protocol or Training not active')
                 with self.publish(generation):
                     self.connected, self.editing = True, status['editing']
@@ -409,7 +327,17 @@ class LanClient:
                     self.revision = self.original = self.preview_text = None
                 return result
             if operation == 'logs':
-                payload, _ = self._request('GET', f'/logs?after={self.next}', 65536)
+                from workbench_broker import BrokerClient
+                batch = BrokerClient().request('/api/workbench/logs')
+                cursor = int(batch['next'])
+                session_changed = self.log_session is not None and batch.get('session') != self.log_session
+                after = 0 if session_changed or cursor < self.next else self.next
+                if session_changed:
+                    self.next = 0
+                self.log_session = batch.get('session')
+                entries = [{'id': int(entry['id']), 'text': entry['text']} for entry in batch['entries'] if int(entry['id']) > after][:64]
+                payload = json.dumps({'entries': entries, 'next': entries[-1]['id'] if entries else cursor,
+                                      'dropped': int(batch['dropped'])}).encode()
                 result = json.loads(payload)
                 def u64(value):
                     return type(value) is int and 0 <= value <= 2**64 - 1
@@ -946,7 +874,7 @@ class Workbench:
                 "editing": self.lan.editing,
                 "status": "Connected" if self.lan.connected else "Disconnected; connect manually",
                 "host": self.preferences.get("lan_editor_host", ""),
-                "port": self.preferences.get("lan_editor_port", 4242)}
+                "port": self.preferences.get("lan_editor_port", 4244)}
 
     def configure_lan_editor(self, host, port):
         """Persist only the numeric Switch endpoint; never the shared secret."""
@@ -1004,6 +932,11 @@ class Workbench:
     def validate(self):
         self.run("validate", helper("sequence_validation.py", self.local_path("File to validate")))
 
+    def roundtrip_benchmark(self):
+        from workbench_roundtrip import terminal_benchmark
+        host = ask('Diagnostic Switch private IPv4', self.host('diagnostic'))
+        terminal_benchmark(host)
+
     def menu(self):
         """Named menu so adding an operation cannot renumber the others."""
         return (
@@ -1019,6 +952,7 @@ class Workbench:
             ("Preferences", self.settings),
             ("Original helpers / advanced options", self.advanced),
             ("Training LAN editor / live logs", self.lan_editor),
+            ("Shared ASMS heartbeat round-trip timing", self.roundtrip_benchmark),
         )
 
     def loop(self):

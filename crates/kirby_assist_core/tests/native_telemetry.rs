@@ -107,6 +107,11 @@ struct World {
     null_geometry: bool,
     world_geometry: bool,
     invalidate_after_reads: Option<usize>,
+    manager_entry_count: i32,
+    manager_fighter_id: Option<u32>,
+    forbid_manager_context_reads: bool,
+    forbidden_scalar_object_id: Option<u32>,
+    continuous_worker_start_count: usize,
 }
 impl World {
     fn new() -> Self {
@@ -140,6 +145,11 @@ impl World {
             null_geometry: false,
             world_geometry: true,
             invalidate_after_reads: None,
+            manager_entry_count: 1,
+            manager_fighter_id: None,
+            forbid_manager_context_reads: false,
+            forbidden_scalar_object_id: None,
+            continuous_worker_start_count: 0,
         }
     }
 }
@@ -187,6 +197,15 @@ mod diagnostics {
     #[allow(dead_code)]
     pub mod continuous {
         use super::super::{with_world, Sample};
+        pub static FIGHTER_OBSERVATIONS: std::sync::Mutex<
+            [Option<kirby_assist_core::unified_udp::TimedFighterObservation>; 8],
+        > = std::sync::Mutex::new([None; 8]);
+        pub static GAME_CONTEXT: std::sync::Mutex<
+            Option<kirby_assist_core::unified_udp::GameContextObservation>,
+        > = std::sync::Mutex::new(None);
+        pub fn start() {
+            with_world(|w| w.continuous_worker_start_count += 1);
+        }
         pub fn ready() -> bool {
             with_world(|w| {
                 w.continuous_admissions += 1;
@@ -247,7 +266,14 @@ mod game {
     use super::{with_world, Actor};
     unsafe fn read<R>(o: *mut Object, f: impl FnOnce(&Actor) -> R) -> R {
         assert!(!o.is_null());
-        with_world(|w| w.reads += 1);
+        with_world(|w| {
+            assert_ne!(
+                w.forbidden_scalar_object_id,
+                Some((*o.cast::<Actor>()).id),
+                "Scalar reads must remain on the native callback accessor"
+            );
+            w.reads += 1;
+        });
         f(&*o.cast::<Actor>())
     }
     pub unsafe fn is_training_mode() -> bool {
@@ -290,6 +316,37 @@ mod game {
     pub unsafe fn fighter_kind(_: u32) -> i32 {
         6
     }
+    // Used only by the continuous observer's explicit manager fixture.
+    pub unsafe fn entry_count(_: *mut Object) -> i32 {
+        with_world(|w| w.manager_entry_count)
+    }
+    pub unsafe fn entry_id(_: *mut Object, _: i32) -> i32 {
+        0
+    }
+    pub unsafe fn fighter_entry(_: *mut Object, _: i32) -> u64 {
+        with_world(|w| w.actor.object() as u64)
+    }
+    pub unsafe fn current_fighter_id(_: *mut Object) -> u64 {
+        with_world(|w| u64::from(w.manager_fighter_id.unwrap_or(w.actor.id)))
+    }
+    pub unsafe fn fighter_information(_: *mut Object, _: i32) -> *mut Object {
+        std::ptr::null_mut()
+    }
+    pub unsafe fn stock_count(_: *mut Object) -> u64 {
+        3
+    }
+    pub unsafe fn is_ready_go(_: *mut Object) -> bool {
+        with_world(|w| assert!(!w.forbid_manager_context_reads));
+        true
+    }
+    pub unsafe fn is_result(_: *mut Object) -> bool {
+        with_world(|w| assert!(!w.forbid_manager_context_reads));
+        false
+    }
+    pub unsafe fn stage_id() -> i32 {
+        with_world(|w| assert!(!w.forbid_manager_context_reads));
+        42
+    }
     pub unsafe fn status_kind(o: *mut Object) -> i32 {
         read(o, |a| a.status)
     }
@@ -305,6 +362,27 @@ mod game {
     }
     pub unsafe fn motion_frame(o: *mut Object) -> f32 {
         read(o, |a| a.frame)
+    }
+    pub unsafe fn previous_motion_frame(o: *mut Object) -> f32 {
+        read(o, |a| a.frame - 1.)
+    }
+    pub unsafe fn motion_ended(o: *mut Object) -> bool {
+        read(o, |_| false)
+    }
+    pub unsafe fn motion_looped(o: *mut Object) -> bool {
+        read(o, |_| true)
+    }
+    pub unsafe fn next_status(o: *mut Object) -> i32 {
+        read(o, |_| -3)
+    }
+    pub unsafe fn status_changing(o: *mut Object) -> bool {
+        read(o, |_| true)
+    }
+    pub unsafe fn previous_situation(o: *mut Object) -> i32 {
+        read(o, |_| -1)
+    }
+    pub unsafe fn kinetic_type(o: *mut Object) -> i32 {
+        read(o, |_| 7)
     }
     pub unsafe fn motion_rate(o: *mut Object) -> f32 {
         read(o, |_| 1.25)
@@ -562,6 +640,7 @@ fn policy_publication_is_bounded_read_only_and_requires_an_active_lease() {
     };
     with_world(|w| {
         w.ready = false;
+        w.continuous_ready = false;
         w.session = 1234;
     });
     sampler::publish_policy(42, 6, snapshot, [None; 18]);
@@ -597,6 +676,7 @@ fn feature_detail_batches_are_throttled_and_revocation_blocks_publication() {
     with_world(|w| {
         w.session = 9876;
         w.ready = false;
+        w.continuous_ready = false;
     });
     assert!(!sampler::feature_details_due(42));
     with_world(|w| w.ready = true);

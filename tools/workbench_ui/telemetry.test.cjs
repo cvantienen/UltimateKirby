@@ -69,6 +69,16 @@ async function mount({ age = 0, schemaData = schema, stateData = fixtureState({ 
   return { dom, window, document: window.document };
 }
 
+test('stream preset selects the continuous endpoint without connecting or enabling gameplay', async t => {
+  const { dom, document, window } = await mount();
+  t.after(() => dom.window.close());
+  const select = document.getElementById('stream-mode');
+  select.value = '4244'; select.dispatchEvent(new window.Event('change'));
+  assert.equal(document.getElementById('switch-port').value, '4244');
+  assert.match(document.getElementById('connect-status').textContent, /4242 are separate/);
+  assert.match(document.getElementById('log-lines').previousElementSibling.previousElementSibling.textContent, /selected KATM stream/);
+  assert.equal(document.getElementById('connect-submit').disabled, false);
+});
 test('renders feature and observation cards with exact raw bits and unavailable values, without tables', async t => {
   const { dom, document } = await mount();
   t.after(() => dom.window.close());

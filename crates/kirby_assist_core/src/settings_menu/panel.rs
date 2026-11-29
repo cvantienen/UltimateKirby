@@ -129,13 +129,13 @@ impl MenuSelection {
         {
             let row = self.network_row.min(1);
             return RecipePanel {
-                header: vec!["NETWORK / Training config transfer only".into()],
-                body: ["Send saved fighter configs to computer (UDP 4242)", "Receive fighter configs from computer (UDP 4242)"]
+                header: vec!["NETWORK / UDP stream always on".into()],
+                body: ["Allow saved-config reads (shared UDP 4244)", "Allow computer config saves (shared UDP 4244)"]
                     .iter().enumerate().map(|(i, label)| format!("{} {}", if i == row { ">" } else { " " }, label)).collect(),
                 footer: [
                     Some("A or Left/Right: start transfer | Up/Down: select".into()),
                     Some("Connect/load after Send; preview edits, then Receive before computer Save.".into()),
-                    Some("Closes after transfer; 10-second safety timeout. No logs or telemetry.".into()),
+                    Some("Transfer permission expires; observations and live UDP logs continue.".into()),
                     Some("Trusted home LAN only; unencrypted. Keep Training editor open.".into()),
                     (!self.lan_editing_allowed()).then(|| "Save/discard local drafts before transferring".into()),
                     self.lan_status.clone(),
@@ -150,20 +150,24 @@ impl MenuSelection {
     #[cfg(feature = "diagnostic-stream")]
     fn diagnostic_network_panel(&self) -> RecipePanel {
         let states = [self.lan_enabled, self.lan_receiving, self.telemetry_enabled];
-        let labels = ["Workbench connection / logs (UDP 4242)", "Allow computer to save config edits", "Read-only telemetry listener (UDP 4243)"];
+        let labels = [
+            "Allow Workbench editor reads (UDP 4244)",
+            "Allow computer to save config edits",
+            "Always-on observation stream (UDP 4244)",
+        ];
         let hints = [
-            "Start listener here, then use Workbench Connections with this Switch's home-LAN IPv4 address.",
-            "Optional write permission; OFF still allows reads/logs. Keep Training editor open; save/discard local drafts first.",
-            "ON enables the listener; STREAMING means Workbench subscribed. No computer config-write permission is needed.",
+            "Authorize editor reads here; the shared UDP socket and stream are already running.",
+            "Optional write permission; OFF still allows telemetry/logs. Keep Training editor open; save/discard local drafts first.",
+            "Observations/logs continue independently of this menu; the desktop listens on UDP 4245.",
         ];
         RecipePanel {
-            header: vec!["NETWORK / Training only".into(), hints[self.network_row.min(2)].into()],
+            header: vec!["NETWORK / Training edit permissions".into(), hints[self.network_row.min(2)].into()],
             body: labels.iter().enumerate().map(|(i, label)| {
                 format!("{} {}: {}", if i == self.network_row { ">" } else { " " }, label, if states[i] { "ON" } else { "OFF" })
             }).collect(),
             footer: [
                 Some("Up/Down: select | Left/Right or A: toggle | ZL/ZR: category".into()),
-                Some("Session-only; all OFF on Training exit. X/Y do not reset/save network controls.".into()),
+                Some("Editor permissions expire on Training exit; UDP observations/logs remain on.".into()),
                 Some("Trusted home LAN only; unencrypted. One-hop UDP does not replace router/firewall isolation.".into()),
                 Some("B/R3: ledge category | Minus: close | Logs fetched separately in Workbench".into()),
                 (!self.lan_editing_allowed()).then(|| "Remote edits blocked: open Training editor and save/discard all local drafts".into()),

@@ -13,6 +13,14 @@ static LAST: Mutex<Option<Instant>> = Mutex::new(None);
 static LAST_POLICY: Mutex<PublicationGate> = Mutex::new(PublicationGate::new());
 static LAST_DETAILS: Mutex<PublicationGate> = Mutex::new(PublicationGate::new());
 
+fn publication_session() -> Option<u64> {
+    #[cfg(feature = "diagnostic-stream")]
+    if crate::diagnostics::continuous::ready() {
+        return Some(crate::diagnostics::continuous::session());
+    }
+    transport::ready().then(transport::session)
+}
+
 struct PublicationGate {
     session: u64,
     objects: [Option<(u32, Instant)>; 16],
@@ -52,10 +60,9 @@ impl PublicationGate {
 
 /// Admit copied labels before constructing them; no native reads or blocking.
 pub(super) fn feature_details_due(object_id: u32) -> bool {
-    if !transport::ready() {
+    let Some(session) = publication_session() else {
         return false;
-    }
-    let session = transport::session();
+    };
     let Ok(mut last) = LAST_DETAILS.try_lock() else {
         return false;
     };
@@ -69,14 +76,18 @@ pub(super) fn publish_feature_details(
     details: [kirby_assist_core::telemetry::FeatureDetail;
         kirby_assist_core::telemetry::POLICY_FEATURE_COUNT],
 ) {
-    if !transport::ready() {
+    if publication_session().is_none() {
         return;
     }
     for (index, detail) in details.into_iter().enumerate() {
         if let Some(sample) = detail.sample(object_id, kind, index) {
-            transport::publish(sample);
+            if transport::ready() {
+                transport::publish(sample);
+            }
             #[cfg(feature = "diagnostic-stream")]
-            crate::diagnostics::continuous::publish(sample);
+            if crate::diagnostics::continuous::ready() {
+                crate::diagnostics::continuous::publish(sample);
+            }
         }
     }
 }
@@ -89,10 +100,9 @@ pub(super) fn publish_policy(
     snapshot: kirby_assist_core::diagnostics::modes::Snapshot,
     configured: [Option<bool>; kirby_assist_core::telemetry::POLICY_FEATURE_COUNT],
 ) {
-    if !transport::ready() {
+    let Some(session) = publication_session() else {
         return;
-    }
-    let session = transport::session();
+    };
     let Ok(mut last) = LAST_POLICY.try_lock() else {
         return;
     };
@@ -101,9 +111,13 @@ pub(super) fn publish_policy(
     }
     drop(last);
     let sample = kirby_assist_core::telemetry::policy_sample(object_id, kind, snapshot, configured);
-    transport::publish(sample);
+    if transport::ready() {
+        transport::publish(sample);
+    }
     #[cfg(feature = "diagnostic-stream")]
-    crate::diagnostics::continuous::publish(sample);
+    if crate::diagnostics::continuous::ready() {
+        crate::diagnostics::continuous::publish(sample);
+    }
 }
 static PROJECTILES: Mutex<ProjectileRoster> = Mutex::new(ProjectileRoster {
     session: 0,
@@ -486,6 +500,23 @@ pub(super) unsafe fn collect_object(
         return;
     }
     publish(sample);
+    #[cfg(feature = "diagnostic-stream")]
+    if fighter {
+        let mut extended = sample;
+        extended.group = kirby_assist_core::telemetry::EXTENDED_OBJECT_GROUP;
+        extended.values = [None; 64];
+        float(&mut extended.values, 0, game::previous_motion_frame(object));
+        boolean(&mut extended.values, 1, game::motion_ended(object));
+        boolean(&mut extended.values, 2, game::motion_looped(object));
+        integer(&mut extended.values, 3, game::next_status(object));
+        boolean(&mut extended.values, 4, game::status_changing(object));
+        integer(&mut extended.values, 5, game::previous_situation(object));
+        integer(&mut extended.values, 6, game::kinetic_type(object));
+        if !admit() || !game::is_active(id) || game::module_accessor(id) != object {
+            return;
+        }
+        publish(extended);
+    }
     for slot in 0..8 {
         let mut attack = sample;
         attack.group = slot + 1;

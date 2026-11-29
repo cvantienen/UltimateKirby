@@ -82,15 +82,93 @@ function paintActivity(rows) {
   outcomeChart.data.datasets[0].data = totals;
   activityChart.update('none'); outcomeChart.update('none');
 }
+const workspaceSections = {
+  home: { label: 'Home', pages: [] },
+  live: { label: 'Live monitor', pages: [['connections', 'Connection setup'], ['telemetry', 'Battle telemetry'], ['gameLogs', 'Game event logs'], ['raw', 'Raw evidence']] },
+  workshop: { label: 'Edit & transfer', pages: [['editor', 'Fighter editor'], ['lanEditor', 'Live config editor'], ['sequences', 'Sequence transfers']] },
+  releases: { label: 'Build & releases', pages: [['ship', 'Build & upload'], ['history', 'Release activity']] }
+};
+const sectionPages = new Map(Object.entries(workspaceSections).flatMap(([section, info]) => info.pages.map(([page]) => [page, section])));
+sectionPages.set('breakdown', 'workshop'); sectionPages.set('helpers', 'releases');
+const lastWorkspacePages = { live: 'connections', workshop: 'editor', releases: 'ship' };
+function navigateWorkspace(name) {
+  const section = Object.hasOwn(workspaceSections, name) ? name : sectionPages.get(name);
+  if (!section) name = 'home';
+  const current = section || 'home';
+  const page = current === 'home' ? 'home' : Object.hasOwn(workspaceSections, name) ? lastWorkspacePages[current] : name;
+  if (current !== 'home') lastWorkspacePages[current] = page;
+  document.body.dataset.workspace = current;
+  for (const button of document.querySelectorAll('#workbenchNav button')) {
+    const active = button.dataset.section === current; button.classList.toggle('active', active); button.setAttribute('aria-current', active ? 'page' : 'false');
+  }
+  for (const panel of document.querySelectorAll('.tab')) panel.classList.toggle('active', panel.id === page);
+  $('workspace-title').textContent = workspaceSections[current].label;
+  const pages = $('workspace-pages'); pages.replaceChildren(); pages.hidden = current === 'home';
+  for (const [id, label] of workspaceSections[current].pages) {
+    const button = document.createElement('button'); button.textContent = label; button.dataset.page = id;
+    button.classList.toggle('active', id === page); button.setAttribute('aria-current', id === page ? 'page' : 'false'); button.onclick = () => tab(id); pages.append(button);
+  }
+  $('workspace-advanced').hidden = !['workshop', 'releases'].includes(current);
+  $('workspace-advanced').open = ['breakdown', 'helpers'].includes(page);
+  $('workspace-advanced-button').textContent = current === 'workshop' ? 'Split combined source files…' : 'Run advanced helper…';
+  $('workspace-advanced-button').onclick = () => tab(current === 'workshop' ? 'breakdown' : 'helpers');
+  if (page !== 'raw') { document.body.classList.remove('raw-focus'); document.querySelectorAll('.raw-pane').forEach(p => p.classList.remove('focused')); }
+  try { localStorage.setItem('wb-tab', page); } catch (_) {}
+}
+function initWorkspace() {
+  const home = document.createElement('section'); home.id = 'home'; home.className = 'tab';
+  home.innerHTML = '<div class="home-hero"><div class="eyebrow">KIRBY ASSIST / CONTROL ROOM</div><h2>One workspace. Three clear workflows.</h2><p>Inspect live evidence, refine fighter settings, or prepare a release. Nothing connects or writes to a Switch until you explicitly choose it.</p></div><div class="home-workflows"><button onclick="tab(\'live\')"><i data-lucide="radio"></i><strong>Live monitor</strong><span>Connect once, identify each stream, then inspect telemetry, events and raw evidence.</span></button><button onclick="tab(\'workshop\')"><i data-lucide="square-pen"></i><strong>Edit &amp; transfer</strong><span>Edit one fighter or a complete configuration. Preview and validate before saving.</span></button><button onclick="tab(\'releases\')"><i data-lucide="rocket"></i><strong>Build &amp; releases</strong><span>Prepare a version, verify device readiness, and review recorded release outcomes.</span></button></div><div class="home-summary"><h3>Workspace now</h3><p id="home-operation" role="status">Checking local operation status…</p><p id="home-receiver">Telemetry receiver state unknown.</p><p id="home-events">Event connection state unknown.</p><p class="help">Live evidence shares computer UDP 4245 ↔ Switch UDP 4244 through the Node broker. Release file transfers use FTP with Smash closed. These are independent connections.</p></div>';
+  $('error').after(home);
+  const bar = document.createElement('section'); bar.id = 'workspace-heading';
+  bar.innerHTML = '<div class="workspace-heading-row"><h2 id="workspace-title">Home</h2><details id="workspace-advanced" hidden><summary>Advanced tools</summary><button id="workspace-advanced-button"></button><p class="help">Use only when needed; previews and write confirmations still apply.</p></details></div><div id="workspace-pages" role="navigation" aria-label="Tools in this section"></div>';
+  home.before(bar);
+  const gameLogs = document.createElement('section'); gameLogs.id = 'gameLogs'; gameLogs.className = 'tab';
+  const logPanel = $('lanLogs').closest('.card'); gameLogs.append(logPanel); $('lanEditor').after(gameLogs);
+  $('lanEditor').querySelector('.card').remove();
+  const connectionPanel = $('connections').querySelector('.card');
+  const headings = Array.from(connectionPanel.querySelectorAll('h3'));
+  for (const [index, heading] of headings.entries()) {
+    const details = document.createElement('details'); details.className = 'connection-group'; details.open = index !== 0;
+    const summary = document.createElement('summary'); summary.textContent = heading.textContent;
+    heading.before(details); details.append(summary);
+    let next = heading.nextSibling;
+    while (next && next !== headings[index + 1]) { const node = next; next = node.nextSibling; details.append(node); }
+    heading.remove();
+  }
+  const ftp = connectionPanel.querySelector('.connection-group'); ftp.id = 'ftp-settings';
+  ftp.querySelector('summary').textContent = 'FTP destinations · release & sequence file transfers';
+  $('ship').querySelector('.card').append(ftp);
+  for (const button of document.querySelectorAll('[onclick]')) {
+    if (button.textContent.includes('FTP destinations')) {
+      button.textContent = 'Configure FTP destinations'; button.onclick = () => { tab('ship'); ftp.open = true; ftp.scrollIntoView?.({ block: 'nearest' }); };
+    }
+  }
+  for (const page of ['connections', 'gameLogs', 'lanEditor', 'editor', 'sequences', 'helpers']) {
+    for (const paragraph of $(page).querySelectorAll('.card > p.help')) {
+      if (paragraph.textContent.length < 280 || paragraph.id) continue;
+      const details = document.createElement('details'); details.className = 'workflow-help';
+      const summary = document.createElement('summary'); summary.textContent = 'Permissions, safety & interpretation';
+      paragraph.before(details); details.append(summary, paragraph);
+    }
+  }
+  for (const button of document.querySelectorAll('#workbenchNav button')) button.onclick = () => tab(button.dataset.section);
+  let saved = 'home';
+  try { saved = new URLSearchParams(location.search).get('page') || localStorage.getItem('wb-tab') || 'home'; } catch (_) {}
+  navigateWorkspace(saved);
+}
+function updateHome(state) {
+  $('home-operation').textContent = `${state.busy ? 'Operation running' : 'No operation running'} · ${state.status}`;
+  $('home-receiver').textContent = `Telemetry receiver: ${state.telemetry?.status || 'unknown'}`;
+  $('home-events').textContent = state.lan_editor?.connected ? `Event/config connection: ${state.lan_editor.host}:${state.lan_editor.port} · connected (capture independent)` : 'Event/config connection: disconnected';
+}
 function initDashboard() {
-  const icons = { ship: 'rocket', editor: 'square-pen', telemetry: 'activity', lanEditor: 'radio', raw: 'terminal', breakdown: 'files', sequences: 'arrow-left-right', history: 'history', helpers: 'terminal' };
+  initWorkspace();
+  const icons = { ship: 'rocket', editor: 'square-pen', telemetry: 'activity', connections: 'plug', lanEditor: 'square-pen', gameLogs: 'radio', raw: 'terminal', breakdown: 'files', sequences: 'arrow-left-right', history: 'history', helpers: 'terminal', home: 'house' };
+  initStreamCenter();
   try { setSidebar(localStorage.getItem('wb-sidebar-hidden') === 'true'); } catch (_) {}
   initRaw();
   const rawWindow = new URLSearchParams(location.search).get('raw');
   if (Object.hasOwn(rawStreams, rawWindow)) { tab('raw'); focusRaw(rawWindow); setSidebar(true); }
-  for (const button of document.querySelectorAll('nav button')) {
-    const icon = document.createElement('i'); icon.dataset.lucide = icons[button.dataset.tab]; button.prepend(icon);
-  }
   for (const heading of document.querySelectorAll('.tab h2')) {
     heading.classList.add('page-heading');
     const icon = document.createElement('i'); icon.dataset.lucide = icons[heading.closest('.tab').id]; heading.prepend(icon);
@@ -117,11 +195,83 @@ const rawStreams = {
   diagnostic: { text: '', bytes: 0, frozen: false, cleared: 0 }
 };
 let rawPolling = false;
+function streamName(source, kind) {
+  if (kind === 'diagnostic') return 'Native ASLG logs · shared UDP 4244';
+  const port = String(source || '').split(':').at(-1);
+  return port === '4244' ? 'Shared ASDT diagnostics · Switch UDP 4244' : 'Unified stream · endpoint not yet observed';
+}
+function archiveEvidence(incoming, kind) {
+  const lines = incoming.text.split('\n').filter(Boolean).slice(-20);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try {
+      const record = JSON.parse(lines[i]);
+      const time = kind === 'diagnostic' ? Date.parse(record.received_at) : Number(record.received_unix_us) / 1000;
+      return { source: record.source || 'Unknown source', time, record };
+    } catch (_) {}
+  }
+  return { source: 'No source record in bounded tail', time: NaN, record: null };
+}
+function initStreamCenter() {
+  const center = document.createElement('section');
+  center.id = 'stream-center'; center.className = 'stream-center';
+  center.setAttribute('aria-label', 'Incoming stream connection center');
+  const heading = document.createElement('h2'); heading.textContent = 'Stream connection center';
+  const guide = document.createElement('p'); guide.className = 'muted';
+  guide.textContent = 'All views share the broker on computer UDP 4245 ↔ Switch UDP 4244. Receiver ready is not proof of incoming data.';
+  center.append(heading, guide);
+  for (const kind of ['telemetry', 'diagnostic']) {
+    const row = document.createElement('div'); row.className = 'stream-row';
+    const info = document.createElement('div'), name = document.createElement('strong'), detail = document.createElement('p');
+    name.id = 'stream-' + kind + '-name'; name.textContent = streamName('', kind);
+    detail.id = 'stream-' + kind + '-detail'; detail.textContent = 'Checking receiver and archive…';
+    info.append(name, detail);
+    const state = document.createElement('span'); state.id = 'stream-' + kind + '-state'; state.className = 'badge'; state.textContent = 'Unknown'; state.setAttribute('role', 'status');
+    const setup = document.createElement('button'); setup.textContent = 'Connection setup'; setup.onclick = () => tab('connections');
+    const raw = document.createElement('button'); raw.textContent = 'Inspect raw'; raw.onclick = () => { tab('raw'); focusRaw(kind); };
+    row.append(info, state, setup, raw); center.append(row);
+  }
+  document.getElementById('error').after(center);
+  for (const kind of ['telemetry', 'diagnostic']) {
+    const summary = document.createElement('p'); summary.id = 'raw-' + kind + '-summary'; summary.className = 'stream-evidence';
+    $('raw-' + kind + '-meta').before(summary);
+    const label = document.createElement('label'); label.textContent = 'Evidence view'; label.htmlFor = 'raw-' + kind + '-format';
+    const format = document.createElement('select'); format.id = label.htmlFor;
+    for (const [value, name] of [['raw', 'Exact archive text'], ['readable', 'Readable latest records (20 max)']]) {
+      const option = document.createElement('option'); option.value = value; option.textContent = name; format.append(option);
+    }
+    format.onchange = () => renderRaw(kind); label.append(format);
+    $('raw-' + kind + '-pane').querySelector('.log-toolbar').before(label);
+  }
+}
+function updateStreamCenter(data) {
+  for (const kind of ['telemetry', 'diagnostic']) {
+    const incoming = data[kind], evidence = archiveEvidence(incoming, kind), age = Date.now() - evidence.time;
+    const enabled = kind === 'telemetry' ? data.receiver.running && data.receiver.ready : data.logs.connected && data.logs.receiving;
+    const fresh = Number.isFinite(age) && age >= 0 && age < 2000;
+    const status = enabled ? fresh ? 'Incoming · recent data' : 'Open · waiting / stale' : incoming.bytes ? 'Closed / paused · archive retained' : 'Closed · no data';
+    $('stream-' + kind + '-name').textContent = streamName(evidence.source, kind);
+    $('raw-' + kind + '-pane').querySelector('h3').textContent = streamName(evidence.source, kind);
+    const badge = $('stream-' + kind + '-state'); badge.textContent = status; badge.classList.toggle('ok', enabled && fresh);
+    $('stream-' + kind + '-detail').textContent = `${evidence.source} · last archived receipt ${Number.isFinite(evidence.time) ? new Date(evidence.time).toLocaleString() : 'unknown'} · ${incoming.bytes.toLocaleString()} bytes retained${rawStreams[kind].frozen ? ' · display frozen (capture unchanged)' : ''}`;
+    const record = evidence.record;
+    $('raw-' + kind + '-summary').textContent = kind === 'diagnostic' ? record ? `Latest batch: ${record.entries?.length ?? 0} events · native ring dropped ${record.dropped ?? 'unknown'} · session ${record.generation ?? 'unknown'}. Events are requests/observations, not confirmed game actions.` : 'No decoded event batch in tail.' : record?.decoded ? `Latest publication: object ${record.decoded.object_id} · group ${record.decoded.group} · kind ${record.decoded.kind} · sequence ${record.decoded.sequence}. Hex values below are exact wire bits; null means unavailable.` : 'No decoded publication in tail.';
+  }
+}
 function renderRaw(kind) {
   const stream = rawStreams[kind], out = $('raw-' + kind);
   const include = $('raw-' + kind + '-filter').value.trim().toLowerCase();
   const exclude = $('raw-' + kind + '-exclude').value.trim().toLowerCase();
-  const lines = stream.text.split('\n').filter(line => (!include || line.toLowerCase().includes(include)) && (!exclude || !line.toLowerCase().includes(exclude)));
+  let text = stream.text;
+  if ($('raw-' + kind + '-format')?.value === 'readable') {
+    text = stream.text.split('\n').filter(Boolean).slice(-20).map(line => {
+      try {
+        const record = JSON.parse(line);
+        if (kind === 'diagnostic') return `${record.received_at ?? 'Unknown receipt'} · ${record.source ?? 'Unknown source'}\n` + (record.entries || []).map(entry => `[${entry.id}] ${entry.text}`).join('\n');
+        return JSON.stringify(record, null, 2);
+      } catch (_) { return line; }
+    }).join('\n\n');
+  }
+  const lines = text.split('\n').filter(line => (!include || line.toLowerCase().includes(include)) && (!exclude || !line.toLowerCase().includes(exclude)));
   const value = lines.join('\n');
   if (out.textContent !== value) out.textContent = value;
   if ($('raw-' + kind + '-follow').checked) out.scrollTop = out.scrollHeight;
@@ -142,11 +292,12 @@ function focusRaw(kind) {
   for (const pane of document.querySelectorAll('.raw-pane')) pane.classList.toggle('focused', pane.id === 'raw-' + kind + '-pane');
 }
 async function pollRaw() {
-  if (rawPolling || !$('raw')?.classList.contains('active')) return;
+  if (rawPolling || !['raw', 'connections', 'telemetry', 'gameLogs'].some(id => $(id)?.classList.contains('active'))) return;
   rawPolling = true;
   try {
     const data = await api('/api/raw');
-    $('rawStatus').textContent = `${data.receiver.status} · Diagnostic ${data.logs.connected ? 'connected' : 'disconnected'} · Native ring dropped ${data.logs.dropped ?? 'unknown'} · Log session ${data.logs.epoch ?? 'unknown'}${data.logs.error ? ' · ' + data.logs.error : ''}`;
+    updateStreamCenter(data);
+    $('rawStatus').textContent = `Local receiver: ${data.receiver.status} · Event log connection ${data.logs.connected ? 'open' : 'closed'} · capture ${data.logs.receiving ? 'enabled' : 'paused'} · native ring dropped ${data.logs.dropped ?? 'unknown'}${data.logs.error ? ' · ' + data.logs.error : ''}`;
     for (const kind of Object.keys(rawStreams)) {
       const stream = rawStreams[kind], incoming = data[kind];
       if (stream.frozen) continue;
@@ -158,7 +309,12 @@ async function pollRaw() {
       stream.text = new TextDecoder().decode(bytes.slice(offset));
       renderRaw(kind);
     }
-  } catch (e) { $('rawStatus').textContent = e.message; }
+  } catch (e) {
+    $('rawStatus').textContent = e.message;
+    for (const kind of Object.keys(rawStreams)) {
+      const badge = $('stream-' + kind + '-state'); badge.textContent = 'Workbench unavailable · state unknown'; badge.classList.remove('ok');
+    }
+  }
   finally { rawPolling = false; }
 }
 function initRaw() {

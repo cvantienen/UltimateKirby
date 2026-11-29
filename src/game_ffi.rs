@@ -317,6 +317,28 @@ extern "C" {
     #[link_name = "\u{1}_ZN3app8lua_bind28MotionModule__end_frame_implEPNS_26BattleObjectModuleAccessorE"]
     /// Reads the native end-frame value for the current motion.
     pub fn motion_end_frame(module_accessor: *mut Object) -> f32;
+    // Read-only scalar ABIs verified against skyline-smash d2ca90d9, cpp.rs.
+    #[cfg(feature = "diagnostic-stream")]
+    #[link_name = "\u{1}_ZN3app8lua_bind29MotionModule__prev_frame_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn previous_motion_frame(module_accessor: *mut Object) -> f32;
+    #[cfg(feature = "diagnostic-stream")]
+    #[link_name = "\u{1}_ZN3app8lua_bind25MotionModule__is_end_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn motion_ended(module_accessor: *mut Object) -> bool;
+    #[cfg(feature = "diagnostic-stream")]
+    #[link_name = "\u{1}_ZN3app8lua_bind28MotionModule__is_looped_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn motion_looped(module_accessor: *mut Object) -> bool;
+    #[cfg(feature = "diagnostic-stream")]
+    #[link_name = "\u{1}_ZN3app8lua_bind35StatusModule__status_kind_next_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn next_status(module_accessor: *mut Object) -> i32;
+    #[cfg(feature = "diagnostic-stream")]
+    #[link_name = "\u{1}_ZN3app8lua_bind30StatusModule__is_changing_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn status_changing(module_accessor: *mut Object) -> bool;
+    #[cfg(feature = "diagnostic-stream")]
+    #[link_name = "\u{1}_ZN3app8lua_bind38StatusModule__prev_situation_kind_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn previous_situation(module_accessor: *mut Object) -> i32;
+    #[cfg(feature = "diagnostic-stream")]
+    #[link_name = "\u{1}_ZN3app8lua_bind36KineticModule__get_kinetic_type_implEPNS_26BattleObjectModuleAccessorE"]
+    pub fn kinetic_type(module_accessor: *mut Object) -> i32;
     // Infliction asks whether Kirby registered a hit; is_attack asks whether
     // an opponent currently has an active attack slot. Starting an animation
     // alone proves neither a successful hit nor a safely ended get-up attack.
@@ -413,6 +435,13 @@ extern "C" {
     #[link_name = "\u{1}_ZN3app8lua_bind44FighterManager__get_fighter_information_implEPNS_14FighterManagerENS_14FighterEntryIDE"]
     /// Resolves native fighter-information data for a player entry.
     pub fn fighter_information(manager: *mut Object, entry_id: i32) -> *mut Object;
+    // Same pinned public bindings used by the AutoSmash observation schema.
+    #[link_name = "\u{1}_ZN3app8lua_bind36FighterInformation__stock_count_implEPNS_18FighterInformationE"]
+    /// Reads stocks without retaining the borrowed information pointer.
+    pub fn stock_count(information: *mut Object) -> u64;
+    #[link_name = "\u{1}_ZN3app14sv_information8stage_idEv"]
+    /// Reads the numeric stage identity without interpreting menu memory.
+    pub fn stage_id() -> i32;
     #[link_name = "\u{1}_ZN3app8lua_bind41FighterInformation__is_operation_cpu_implEPNS_18FighterInformationE"]
     /// Reads the CPU-control flag from native fighter information.
     pub fn is_cpu(fighter_information: *mut Object) -> bool;

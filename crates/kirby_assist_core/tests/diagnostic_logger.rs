@@ -4,6 +4,11 @@
 #[path = "../../../src/diagnostics/logging.rs"]
 mod diagnostic_logger;
 use diagnostic_logger as logging;
+
+// Logger tests exercise RAM output without starting the separate UDP worker.
+mod continuous {
+    pub fn publish_log(_: &str) {}
+}
 #[allow(dead_code)]
 #[path = "../../../src/diagnostics/calibration.rs"]
 mod calibration;

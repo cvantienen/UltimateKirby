@@ -55,6 +55,21 @@ fn roundtrip_preserves_validity_raw_bits_and_little_endian() {
     assert_eq!(decode(&buffer[..len], KEY).unwrap().values[4], None);
 }
 #[test]
+fn extended_fighter_fields_roundtrip_without_becoming_feature_labels() {
+    use kirby_assist_core::telemetry::{fields, feature_label, EXTENDED_OBJECT_GROUP};
+    let mut extended = sample();
+    extended.group = EXTENDED_OBJECT_GROUP;
+    extended.values[0] = Some(u64::from(6.5f32.to_bits()));
+    extended.values[3] = Some(-3i64 as u64);
+    let mut buffer = [0; 1200];
+    let length = encode(&extended, KEY, &mut buffer).unwrap();
+    let decoded = decode(&buffer[..length], KEY).unwrap();
+    assert_eq!(decoded, extended);
+    assert_eq!(fields(decoded.group)[0].name, "previous_motion_frame");
+    assert!(feature_label(&decoded, false).is_none());
+}
+
+#[test]
 fn rejects_tampering_wrong_keys_lengths_versions_and_groups() {
     let mut buffer = [0u8; 1200];
     let len = encode(&sample(), KEY, &mut buffer).unwrap();
@@ -76,7 +91,7 @@ fn rejects_tampering_wrong_keys_lengths_versions_and_groups() {
     resign(&mut changed[..len]);
     assert!(decode(&changed[..len], KEY).is_err());
     changed = buffer;
-    changed[6] = 29;
+    changed[6] = (kirby_assist_core::telemetry::MAX_GROUP + 1) as u8;
     resign(&mut changed[..len]);
     assert!(decode(&changed[..len], KEY).is_err());
     changed = buffer;
@@ -84,7 +99,7 @@ fn rejects_tampering_wrong_keys_lengths_versions_and_groups() {
     resign(&mut changed[..len]);
     assert!(decode(&changed[..len], KEY).is_err());
     let mut invalid = sample();
-    invalid.group = 29;
+    invalid.group = kirby_assist_core::telemetry::MAX_GROUP + 1;
     assert!(encode(&invalid, KEY, &mut buffer).is_err());
     assert!(encode(&sample(), b"short", &mut buffer).is_err());
 }

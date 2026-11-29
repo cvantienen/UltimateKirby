@@ -2099,7 +2099,7 @@ fn report_mode_snapshot(
     };
     #[cfg(feature = "diagnostic-stream")]
     if let Some((object_id, kind)) = state.associated_object.zip(state.fighter_kind)
-        .filter(|_| crate::diagnostics::telemetry::ready()) {
+        .filter(|_| crate::diagnostics::telemetry::ready() || crate::diagnostics::continuous::ready()) {
         let config = frame.config;
         let menu = state.settings_menu.as_ref();
         let [di, sdi] = menu.map_or([config.auto_di.enabled, config.auto_sdi], |m| {

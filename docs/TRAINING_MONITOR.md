@@ -30,8 +30,9 @@ recipe or force a paused native move. Global/mode/fighter selection still applie
 ## Enable diagnostic observation, not a physics experiment
 
 Silent and diagnostic builds share input-only behavior and Training RAM
-logging/instrumentation. Silent excludes only the independent continuous UDP
-stream. Use the Performance gauge/diagnostic controls documented in
+logging/instrumentation. Silent networking is limited to manually activated,
+time-bounded fighter-config transfers; both telemetry transports and remote log
+access are diagnostic-only. Use the Performance gauge/diagnostic controls documented in
 [Controls](CONTROLS.md) and [Settings reference](SETTINGS_REFERENCE.md).
 There are no plugin SD/console diagnostic log files. RAM logs reset across
 Training sessions; copy evidence before leaving. Buffered queues can drop
@@ -60,10 +61,38 @@ socket and renews at least once per second. Only one private IPv4 subscriber is
 accepted; it expires after three seconds without renewal. No broadcast or data
 transmission occurs without a subscriber. Replies use IPv4 TTL 1.
 
-Packets use the existing unauthenticated `KATM` telemetry format. This initial
-safe snapshot includes validated fighters' status, situation, motion/frame,
-position, facing, damage, and stop state, sampled at most every 16 ms. It does
-**not** expose every native field or arbitrary memory. In menus/loading or when
+Packets use the unauthenticated `KATM` telemetry format. Callback-driven collection
+has an **8 ms minimum interval** (at most 125 batches/second; actual callback timing
+can be slower). This is not an engine-frame counter or guaranteed once-per-frame
+capture. UDP work runs on its separate nonblocking worker with a 1 ms polling
+sleep and at most 64 snapshot packets plus four log packets per iteration.
+A preallocated 512-packet FIFO replaces the old 32-packet queue, which could not
+hold a complete 16-fighter/32-projectile observation batch. Queue saturation,
+producer contention and send/encoding failures increment the snapshot drop counter;
+log drops remain separate. No retransmission or unbounded buffering is added.
+
+The shared validated collector sends common object state, all eight attack-slot
+groups (including inactive slots), fighter-specific guarded work/transition facts,
+and discovered weapon/item state and geometry. Diagnostic fighter group **29** adds
+previous motion frame, motion-ended/looped flags, next status, status-changing,
+previous situation and kinetic type. Controller/mapped-input publications and
+available assist policy/resolved feature details now reach UDP 4244 without
+requiring the separate Training UDP 4243 subscription. Policy remains throttled
+at 16 ms and resolved labels at 100 ms; those are copied existing evidence, not
+new native probing. Unavailable fields remain null.
+
+This does **not** expose every native field, arbitrary memory, every collision
+event, or every weapon/item: discovery is bounded to existing validated roster
+and attack callbacks. No new game hook or physics/input change is introduced.
+Public [skyline-smash getter bindings](https://github.com/ultimate-research/skyline-smash/blob/d2ca90d9ecffdf9bf58efe6bcf4dd49f62ea1435/src/cpp.rs)
+verify the added scalar ABIs, not universal runtime safety. The inspected
+[sv_information bindings](https://github.com/blu-dev/smash-rs/blob/ddacc5e19ccf8616783b6ad29265a99afd59e83b/src/app/sv_information.rs)
+do not supply a verified global frame identity. Small existing packets avoid
+large UDP fragmentation; [RFC 8085](https://www.rfc-editor.org/rfc/rfc8085.html#section-3.2)
+still requires accounting for path limits and loss. Safe maximum throughput and
+native ABI compatibility must be validated on-device. Rebuild the diagnostic
+plugin and restart the updated Workbench receiver for group 29; an old receiver
+rejects that group. In menus/loading or when
 no validated fighter callback exists, a once-per-second empty heartbeat uses
 object ID `4294967295` and kind `-1`; it is not a fighter observation. The
 listener stays available outside Training, including battles, but online
@@ -71,6 +100,40 @@ compatibility and performance require device validation. No gameplay inputs or
 native state changes are issued. UDP loss is possible and no zero-overhead
 claim is made. Network-level isolation remains necessary for an absolute home
 network boundary.
+
+## Diagnostic UDP round-trip benchmark
+
+Diagnostic builds also start an independent **UDP 4245** echo listener when the
+plugin loads. It stays available outside Training and never invokes game APIs,
+changes input, or accepts gameplay/config commands. Silent builds do not compile
+this listener. Only explicitly started computer probes produce replies.
+
+In browser Workbench, open **Connections → Diagnostic UDP round-trip benchmark**.
+In terminal Workbench, open **Live monitor → Connection setup → Diagnostic UDP
+round-trip benchmark**. The plain `--cli` menu also has a named UDP 4245 speed test.
+Enter the Diagnostic Switch's numeric private IPv4, choose **60–1000 probes/sec**
+(default 1000), and explicitly start. Stop ends probes and closes the client socket;
+Workbench shutdown also stops it. Three seconds without valid replies stops the
+client without reconnecting. Keep the computer and Switch on a trusted direct LAN;
+no pairing, encryption, discovery, or router port forwarding is provided.
+
+Fixed **32-byte** request/reply packets carry magic `KART`, version 1, request type
+1/reply type 2, zero reserved bits, random session ID, sequence and echoed computer
+monotonic timestamp. The Switch accepts one private IPv4 sender at a time (three
+second inactivity lease), replies without amplification, caps replies at 200 per
+100 ms and processes at most 64 requests per worker iteration. Nonblocking socket
+I/O and a 1 ms worker sleep keep all benchmark work off game callbacks. Neither
+side retries old probes or sends catch-up bursts.
+
+The displays report sent/received/lost/pending counts, median/p95/p99/maximum RTT,
+mean adjacent RTT difference (jitter), payload throughput and replies within
+**16.67 ms**. RTT uses one computer clock and includes both network directions,
+Switch worker scheduling and computer receive scheduling; it is not one-way delay
+or snapshot-to-input-consumption time. Percentiles/jitter/frame percentage use the
+most recent 4096 valid replies. Counts and throughput cover the current run; a
+250 ms unanswered probe is classified lost, and pending probes are classified
+unanswered on stop. OS scheduling may reduce the actual probe rate below the
+selected rate. Under-frame timing and hardware safety require on-device testing.
 
 ## Read-only telemetry dashboard
 
@@ -116,6 +179,49 @@ router/firewall isolation; private addresses alone cannot guarantee no internet 
   synchronized clock, ping or end-to-end latency. Sequence gaps count unseen
   positions; sender drops report a separate queue/worker counter. Do not add them
   into a purported network-loss percentage.
+
+## Centralized stream views
+
+The web Workbench **Stream connection center** appears on Connections, telemetry,
+game logs and raw-data pages. It identifies the last archived source endpoint,
+receipt time, capture state and archive size together:
+
+- **UDP 4242 — game event logs:** native event batches received through the
+  Training computer connection. Connecting alone does not enable log capture.
+- **UDP 4243 — Training KATM telemetry:** explicitly enabled in Training → Network.
+- **UDP 4244 — continuous diagnostic KATM telemetry:** independent diagnostic
+  listener. Choose its preset instead of 4243 when inspecting this stream.
+
+Telemetry selects one endpoint at a time; event-log reception remains independent.
+Presets change the destination port only; they never connect or activate a Switch
+setting. The embedded dashboard also offers these two telemetry presets.
+
+**Receiver ready** only means the local receiver is available. **Open · waiting /
+stale** means capture is enabled without a recent archived receipt. **Closed /
+paused · archive retained** means old data remains available, not that the Switch
+listener is off. The connection center labels receipts within two seconds as
+recent archive activity; detailed telemetry still uses its stricter 250 ms stale
+and one-second expiry limits. The source label describes the last archived packet,
+not proof that a newly selected endpoint has sent data. Workbench polling failures
+replace connectivity badges with an unknown-state warning.
+
+The terminal **Connections** and **Monitor** views share Connection, Event capture,
+Receiver, Telemetry capture and Telemetry display indicators. Confirmed subscription
+endpoints remain separate from archive **Source** and **Received timestamp**.
+**Freeze display only** does not stop telemetry; thawing a frozen log immediately
+shows buffered updates. Compact observation rows and a neighboring inspector keep
+live values and explanations together, with existing local Kirby artwork.
+
+Raw panes retain independent filters, freeze, clear, copy/export and expansion.
+The web **Evidence view** switches between exact archive text and readable latest
+records (at most 20): event batches expand into event text, telemetry JSON is
+indented with exact values preserved. Copy/export always uses the visible view.
+Their latest-record summaries identify object/group/sequence or event batch and
+native ring drops without converting unknown IDs into invented names. Freeze,
+clear and filters do not stop capture or erase archives. Exact hexadecimal words
+are wire bits, not decoded decimal values; null is unavailable, not zero.
+The telemetry view uses compact assist rows and a shared rate strip, with field
+selection, exact-bit reference and charts kept alongside the observations.
 
 ## What measurements mean
 

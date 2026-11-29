@@ -1,22 +1,25 @@
 # Silent and diagnostic builds
 
-The variants share gameplay source, local Training tools, RAM logging, and runtime
-configuration. Silent networking is limited to manually activated fighter-config
-transfer on **UDP 4242**: separate Send and Receive buttons, automatic closure after
-one completed config response, and a ten-second safety timeout. Logs cannot be
-fetched over this connection. Telemetry transports on **UDP 4243/4244** are compiled
-only with `diagnostic-stream` in the diagnostic variant. `diagnostic-logging` remains a
-compatibility alias that also enables this stream; it never enables SD/console
-logging. The default feature set is silent (`imgui-menu` only). Both use optimized
-`--release` builds. Existing supplied NROs must be rebuilt to reflect these rules.
+The variants share gameplay source, local Training tools, RAM logging, runtime
+configuration, and the **always-on unified UDP stream**. Kirby alone binds Switch
+**4244** and sends to the computer's **4245**. AutoSmash-compatible connection,
+game-context and fighter-observation packets, bounded live logs, and reliable
+editor transactions share that transport; no separate 4242/4243/4245 Switch
+listener is needed. Training/editor permissions still protect remote changes,
+not the continuous observation stream. `diagnostic-stream` enables extended
+diagnostic detail; `diagnostic-logging` remains its compatibility alias and never
+enables SD/console logging. Default features remain silent (`imgui-menu` only).
+Existing NROs must be rebuilt before these networking changes take effect.
+See [unified networking](UNIFIED_NETWORKING.md) for clients, packet types and limits.
 
 | Capability | Silent | Diagnostic |
 | --- | --- | --- |
 | Gameplay and config reading | Same | Same |
-| Training config transfer UDP 4242 | Send/Receive only; bounded one-shot | Persistent editor/log access; explicit activation |
-| Read-only Training telemetry UDP 4243 | Excluded | Explicit activation |
+| Training config/sequence transfer over unified UDP | Explicit edit authorization | Explicit edit authorization |
+| AutoSmash-compatible observations and connection stream | Always on | Always on |
 | Training RAM logs and `tech_debug` behavior | Same | Same |
-| Automatic independent read-only UDP 4244 | Excluded | Included |
+| Bounded live logs over unified UDP | Included when produced | Included when produced |
+| Extended diagnostic fields | Excluded | Included |
 | Plugin SD/console diagnostic logs | None | None |
 
 The packager copies identical config bytes for both variants; it does not toggle
@@ -27,11 +30,11 @@ and separate ledge, button and assist-rule lists. Explicit saves use the existin
 Worker completion and publication into the current live menu/library are separate
 stages; consult [sequence saves](SEQUENCE_FILES.md) for admission and lifecycle.
 Do not infer an atomic cross-file/runtime transaction from a successful write. Silent
-excludes both telemetry transports and network log access; local Training logger
-and performance instrumentation remain shared.
+excludes extended diagnostic detail; basic observations and network log transport,
+local Training logger and performance instrumentation remain shared.
 
-Silent means this plugin has no automatically listening network service; UDP 4242
-opens only for an explicit config-transfer action. It does **not** hide the loaded NRO or hooks, erase old logs, suppress crashes, or control Skyline/OS/game reporting. It is not a ban-prevention or hardware-indistinguishability guarantee.
+Silent is a compatibility build label, **not a network-off mode**: the unified
+UDP listener starts automatically in both variants. It does **not** hide the loaded NRO or hooks, erase old logs, suppress crashes, or control Skyline/OS/game reporting. It is not a ban-prevention or hardware-indistinguishability guarantee.
 
 Keep maintained docs aligned with changes. Only for an explicitly requested
 release, append a short change summary to `[package].description` in `Cargo.toml`,
@@ -375,8 +378,8 @@ that is not certification of every battle mode or online environment. No build o
 
 ## Live diagnostic results in Workbench
 
-Both builds provide bounded live UDP logs through the explicitly enabled
-Training LAN service. The former in-game diagnostic/result HUD is removed;
+Both builds provide bounded live UDP logs through the always-on shared stream;
+Training permissions gate editing, not log delivery. The former in-game diagnostic/result HUD is removed;
 ordinary menu and assist-state indicators remain. Use the
 [Workbench setup and log guide](WORKBENCH.md#training-lan-editor-and-live-diagnostic-logs)
 for activation, viewing, and safe saves. The Switch service uses UDP only;

@@ -3,7 +3,31 @@ Header, Footer { background: #101216; }
 #status { height: 1; padding: 0 1; background: #14231d; color: #78e2b0; }
 #menu { height: 1fr; }
 TabbedContent TabbedContent { height: auto; min-height: 12; }
-#sequence-menu, #monitor-menu { height: 1fr; }
+#sequence-menu, #release-menu { height: 1fr; }
+#monitor-menu { height: auto; min-height: 28; }
+#workflow-overview { height: auto; padding: 1 0; }
+#workflow-overview Static, #overview-state { height: auto; }
+Screen.compact .form-row { layout: vertical; }
+Screen.compact .form-row Label { width: 1fr; height: auto; padding: 0; }
+Screen.compact .form-row Input, Screen.compact .form-row Select { width: 1fr; }
+Screen.compact #welcome-banner { height: auto; min-height: 5; }
+Screen.compact #outcome-cards { layout: grid; grid-size: 2; height: 8; }
+Screen.compact .stat-card { width: 1fr; }
+Screen.compact #operation-log { height: 5; min-height: 5; }
+#telemetry_metrics, .log-meta { height: auto; min-height: 1; }
+#monitor > VerticalScroll { height: 1fr; }
+.connection-summary { height: auto; padding: 0 1; background: #14202b; border-left: thick #70d7ff; color: #edf1f7; }
+.archive-source { height: auto; color: #ffd078; padding: 0 1; }
+#telemetry-pages { height: auto; min-height: 24; }
+#observation-workspace { height: 24; }
+#telemetry_table { width: 2fr; height: 1fr; }
+#observation-inspector { width: 1fr; height: 1fr; padding-left: 1; }
+#observation-inspector #telemetry_details { height: 1fr; }
+Screen.compact #observation-workspace { layout: vertical; height: 32; }
+Screen.compact #telemetry_table { width: 1fr; height: 18; }
+Screen.compact #observation-inspector { width: 1fr; height: 14; padding-left: 0; }
+#stream-pages { height: auto; min-height: 26; }
+#stream-pages .log-pane { height: 28; }
 TabPane { padding: 0 1; }
 VerticalScroll { padding: 0; }
 Label { margin: 0; color: #a3adbc; }
@@ -22,6 +46,7 @@ Checkbox { height: 1; min-height: 1; border: none; padding: 0; margin: 0; }
 .buttons Checkbox { width: auto; margin-right: 2; }
 .filters { height: 1; margin: 0; }
 .filters Input { width: 1fr; margin-right: 1; }
+.filters Label { width: auto; margin-right: 1; }
 TextArea { height: 16; min-height: 5; border: round #43526b; margin: 0; }
 #editor_text, #lan_text { border: round #bcacff; }
 #editor_diff, #transfer_diff, #split_diff, #lan_diff, #history_details, #telemetry_details { height: 8; border: round #78e2b0; }
@@ -47,7 +72,9 @@ DataTable { height: 18; border: round #70d7ff; margin: 0; background: #08090b; }
 PlotextPlot { height: 10; border: round #70d7ff; margin: 0; }
 #telemetry-chart { border: round #78e2b0; }
 #activity-chart { border: round #bcacff; }
-#welcome-text { height: 2; color: #f3a2d6; padding: 0; }
+#welcome-banner { height: 5; align-vertical: middle; }
+#kirby-art { width: 20; height: 5; }
+#welcome-text { width: 1fr; height: auto; color: #f3a2d6; padding: 0; }
 #outcome-cards { height: 4; }
 .stat-card { width: 1fr; height: 4; border: round #70d7ff; padding: 0 1; }
 .stat-card Static { text-style: bold; }
@@ -58,7 +85,7 @@ PlotextPlot { height: 10; border: round #70d7ff; margin: 0; }
 Sparkline { width: 1fr; height: 1; margin-right: 1; }
 #packet-trend { color: #70d7ff; }
 #byte-trend { color: #78e2b0; }
-#telemetry_metrics { height: 1; color: #70d7ff; text-style: bold; }
+#telemetry_metrics { height: auto; min-height: 1; color: #70d7ff; text-style: bold; }
 .safety-note { color: #a3adbc; height: auto; }
 Collapsible { padding: 0; margin: 0; border: none; }
 Collapsible > Contents { padding: 0; }

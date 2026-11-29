@@ -8,12 +8,12 @@ python3 tools/workbench.py
 
 This opens a responsive dashboard served only on your computer, using Python's
 standard library. Keep the terminal open; **Close** stops the launcher and its
-managed telemetry receiver. No build/upload or FTP connection happens merely by
+attached telemetry view (the separately launched broker stays running). No build/upload or FTP connection happens merely by
 opening it. In **Connections**, explicitly start telemetry reception when needed;
-this may compile its **host** viewer with the existing offline Cargo cache. All
+start the shared Node broker first; no host Cargo build is launched. All
 original helper commands still work independently. Training LAN connects only on
-explicit request to the separately activated Diagnostic server. Starting the
-computer receiver never activates the Switch stream.
+explicit request through the shared broker and Training edit permissions.
+Starting a telemetry view does not grant write permission.
 
 Ten icon-labelled pages are available in the compact left sidebar (a horizontally
 scrollable navigation strip on narrow screens). **Sidebar** hides or restores navigation;
@@ -73,31 +73,37 @@ still require the session token. Telemetry remains self-contained for standalone
 
 ## Read-only Training telemetry dashboard
 
-The GUI does not start the receiver automatically. In **Connections**, choose
-**Start telemetry receiver**, wait for readiness, enter the Diagnostic Switch's
-current private IPv4 and telemetry UDP port (default 4243), then choose
-**Subscribe explicitly**. No pairing file or manual key is required. First startup
-may compile the host example using offline Cargo; missing dependencies are
-reported, not downloaded. **Training telemetry** reports receiver status and links
-to setup rather than duplicating connection controls. **Open full dashboard**
-opens the same token-protected Workbench dashboard in another window, with setup
-still linked to **Connections**. Closing Workbench stops its owned receiver; it
-does not toggle the Switch mode. The terminal UI likewise puts FTP, editor/logs
-and telemetry setup together under **Connections**.
+Start the shared dashboard broker **once** from the repository root (Node.js 22+):
 
-Explicitly enable **Send live telemetry** in Diagnostic Training → Network each
-session. No FTP/build-ready checkbox is needed. Computer connection, Receive
-config edits and Send live telemetry are independent permissions. FTP transfers
-use TCP; Training editor/logs and telemetry use UDP. Desktop tooling requires
-numeric RFC1918 IPv4 destinations and checks for a direct physical LAN route
-before sending traffic, rejecting gateways and VPN interfaces when detected.
-These checks are not an absolute isolation guarantee against bridging,
-transparent tunnels or route changes. The independently launched standalone
-Rust viewer does not perform the desktop route checks. Traffic is **not
-authenticated or encrypted by default**; use a trusted private LAN and never
-forward router ports. Embedded and full Workbench views use token-protected
-same-origin routes; the standalone receiver retains localhost Host/Origin
-protections. Neither view can send gameplay commands.
+```sh
+node autosmash/dashboard/server.mjs --switch 192.168.1.142
+python3 tools/workbench.py
+```
+
+The broker alone receives **computer UDP 4245** and sends to **Switch UDP 4244**.
+Open http://127.0.0.1:8080 for AutoSmash. In Workbench **Connections**, choose
+**Start telemetry receiver** (now attaches a view), enter the same Switch private
+IPv4 with port **4244**, then **Subscribe explicitly**. Terminal, GUI, editor,
+logs and timing reuse this broker; none creates another UDP receiver. If the
+HTTP port changes, launch with `--port 8081` and set
+`KIRBY_BROKER_URL=http://127.0.0.1:8081` for every Python client.
+Missing broker/occupied UDP port errors are visible; existing services are never
+killed. Stop competing old clients yourself before launching the broker.
+Closing Workbench detaches its views; stop the broker separately with Ctrl+C.
+
+ASMS heartbeats establish the shared peer lease. ASOBv2 supplies basic fighter
+observations, ASCT context, ASLG native logs and optional ASDT typed diagnostic
+fields. The detailed embedded viewer and terminal field/assist tables remain
+available through the protected local bridge; absent ASDT fields stay unknown.
+The old standalone Rust UDP receiver exits with migration instructions instead
+of binding a competing socket. Editor access still requires explicit Training
+permissions; observing heartbeats/logs never grants write access.
+
+The bridge is loopback-only with exact Host/Origin and launch-capability checks,
+fixed editor operations, bounded bodies and no arbitrary forwarding endpoint.
+UDP remains unauthenticated and unencrypted: use only a trusted private LAN,
+allow inbound computer UDP 4245, and never forward router ports. FTP release
+transfers remain separate and require Smash closed. No view sends gameplay commands.
 
 Object and publication-group selectors determine which observation is displayed.
 The field search filters names, wire types and source labels, not collection on
@@ -118,31 +124,19 @@ field reference and exports.
 
 ### Durable incoming stream archives
 
-Workbench appends two independent newline-delimited JSON text archives (never truncates
-on launch), ignored by Git:
+Native ASLG logs have bounded broker retention (256 records; dashboard shows the
+latest 128). Explicitly connected Workbench log capture still appends validated
+batches to `tools/logs/diagnostic.txt`, syncing before advancing its cursor.
+Sender drops and truncated records are reported; dropped UDP packets cannot be
+recovered from this live tail. Existing archive readers remain available.
 
-- `tools/logs/telemetry.txt`: every datagram from the explicitly selected telemetry
-  endpoint after subscription, including invalid/reordered packets, exact `wire_hex`,
-  receive wall-clock timestamp, and decoded IDs/field words when valid. Recording occurs
-  in the Rust receiver, not browser snapshot polling. Standalone receiver capture can be
-  enabled with `KIRBY_TELEMETRY_CAPTURE=/absolute/path/telemetry.txt`.
-- `tools/logs/diagnostic.txt`: validated native event batches, source, receive UTC timestamp,
-  connection generation, cursor/restart and native dropped counters. A server-side worker
-  drains the native ring about every 100 ms while explicitly connected, independently of
-  selected pages, filters or frozen displays. CLI log reads append through the same client.
-
-Each completed record is appended and synced before continuing (Diagnostic cursor advances
-only after a successful sync). New files use owner-only permissions. Capture failures stop
-telemetry or disconnect Diagnostic and surface an error rather than silently dropping data.
-Already synced records survive abrupt process termination; a crash during a write can leave
-an incomplete final JSON line. Filesystem/hardware failures cannot be guaranteed away.
-Native queue loss, packets never delivered to the computer, and observations before connection
-cannot be recovered. Per-packet syncing prioritizes durability and can reduce throughput;
-watch the stream counters. Archives grow until you manage them manually; no automatic rotation
-or deletion occurs. Raw panes read bounded 256 KiB tails while archives retain earlier records.
-Do not share captures casually: they contain game activity and private device addresses.
-
-See [Training monitor](TRAINING_MONITOR.md) for measurement interpretation.
+Starting a Workbench telemetry view enables the broker-owned append-only
+`tools/logs/telemetry.txt` raw datagram archive. Records retain exact `wire_hex`,
+receipt timestamp, source, ASMS/ASOB/ASCT/ASDT/ASLG family and decoded fields,
+including malformed/reordered packets from the selected peer. The bounded writer
+syncs completed batches and reports queue drops/write errors. Capture keeps
+running when one view detaches, since other views share the broker; broker
+shutdown flushes and closes it. Archives and importer formats remain compatible.
 
 ## Choose the workflow before pressing a button
 
@@ -198,47 +192,32 @@ whose count and read-back paths match the planned SHA-256 manifest; a completion
 marker alone is not proof of upload. A partial upload is reported as a failure with individual
 target results; the other Switch is still attempted.
 
+## Shared heartbeat timing
+
+Connections and CLI timing actions now observe ASMS acknowledgments from the
+same broker socket, not KART probes on a second port. The action selects a
+60–1000 Hz shared heartbeat rate and shows bounded RTT percentiles, jitter,
+throughput and observed sequence gaps. This changes the shared stream rate;
+stopping a timing view does not stop the broker. RTT includes both network
+directions and scheduling, not one-way latency or game input delivery.
+Sequence gaps are not proven permanent packet loss.
+
 ## Training LAN editor and live Diagnostic logs
 
-Diagnostic builds provide the editor/status/log service on **UDP 4242** and
-read-only telemetry on **UDP 4243**. Silent builds provide only two NETWORK actions:
-**Send saved fighter configs to computer** and **Receive fighter configs from computer**,
-both using UDP 4242. Press Send, connect explicitly in Workbench, and load the saved
-file. Edit/validate/preview locally; then press Receive in-game immediately before
-confirming Save on the computer. Receive can start without enabling Send first.
-Each action closes after one config response (with a 500 ms completion-ack retry
-window) or a ten-second safety timeout, including incomplete/malformed traffic.
-The status handshake is retained solely for editor compatibility, never extends
-the timeout, and exposes no telemetry port. Network log access and UDP 4243/4244
-are absent from silent builds. Keep the Training editor open and local drafts clean;
-closing it, leaving Training, or losing fresh observations stops transfer.
+All builds use the same broker connection: Switch **UDP 4244** ↔ computer
+**UDP 4245**. ASRQ carries the existing bounded HTTP-style status/load/save
+payloads through the established heartbeat peer, not a Switch TCP listener.
+No old KALE 4242 or KATM 4243 listener/client is retained.
 
-The steps below describe the persistent **diagnostic** connection. There is no Switch TCP/HTTP listener,
-transport selector, fallback, DNS, proxy, discovery, or automatic reconnect.
-The browser Workbench and local telemetry viewer still use loopback HTTP;
-HTTP-style request/response framing inside UDP is not a TCP service.
-
-1. Use the Switch's current numeric RFC1918 IPv4 address on a trusted LAN.
-   No SD pairing/setup file or manual key is required. Guest Wi-Fi/client
-   isolation or firewall rules can block UDP 4242/4243. Private addressing is
-   not authentication, encryption, or proof of internet isolation. Switch replies
-   and telemetry use IPv4 TTL 1: ordinary IP routers cannot forward them beyond
-   the local link. Tunnels, bridging, and other software traffic still require
-   network-level isolation; this is not a guarantee about all Switch traffic.
-2. In the diagnostic build, enter Training, open the Kirby Assist menu with Minus,
-   select the **NETWORK** category, and enable **Workbench connection / logs
-   (UDP 4242)**. All Switch connection controls live in that category, not in
-   fighter tuning or button settings. Finish/discard local unsaved drafts first.
-   **Allow computer to save config edits** is separate optional write permission;
-   leave it OFF for status, sequence reads, and live logs.
-   STARTING means worker/network initialization is in progress; LISTENING means
-   the UDP socket is ready. If activation stops, inspect the retained status
-   and reactivate manually. Leaving Training revokes permission. Network/SD
-   work stays off controller/render callbacks; OS socket initialization cannot
-   be forcibly cancelled, so authorization is checked again before requests.
-3. Open Training LAN, enter the Switch address and UDP port 4242, and connect
-   explicitly. Workbench saves only host/port. Legacy HTTP transport requests
-   are rejected rather than silently routed through another transport.
+1. Start the shared Node broker and attach Workbench as described above.
+2. In Training, explicitly enable the NETWORK send/read or receive/write action
+   appropriate to the installed build. Write permission, open editor, matching
+   loaded revision and exact local preview/confirmation remain mandatory.
+   Leaving Training or revoking permission cancels pending edits.
+3. Open Training LAN, enter the same private Switch IPv4 and port **4244**, then
+   connect explicitly. Only host/port preferences persist; optional token stays
+   in memory. An active broker targeting another Switch rejects the connection:
+   change its target explicitly in AutoSmash rather than silently stealing it.
 4. Load the complete file, preserve unknown/unrelated sections, edit fighter
    recipes or tuning, then validate and preview. Universal settings and
    templates are startup contracts and cannot be changed through live saves.
@@ -250,42 +229,14 @@ HTTP-style request/response framing inside UDP is not a TCP service.
    acknowledgment is lost, disk may have changed: reconnect and reload manually,
    never automatically resubmit a save.
 
-UDP uses bounded 1024-byte chunks, same-ID fragment retries, and complete-response
-validation. Status/log reads have a two-second total deadline; full-file reads
-and saves allow ten seconds. Disconnect cancels pending fragment retries and
-invalidates delayed results. Sequence files are at most 512 KiB, status/save
-replies below 8 KiB, and logs at most 64 KiB / 64 entries. An unfinished transfer
-or unconfirmed download holds its slot for at most 12 seconds; another client
-cannot evict its reply. The updated client retries an acknowledged completion notice after
-validating the entire framed response. Use matching updated app/game versions:
-older clients lack completion notices and older servers lack completion ACKs.
-Lost completion acknowledgments disconnect safely; reconnect and reload manually,
-without resubmitting saves.
-Completed request IDs are retained throughout activation, up to 4096 requests;
-at capacity the service stops and requires explicit reactivation instead of
-forgetting IDs and risking duplicate saves. This is bounded replay protection,
-not authenticated networking. Use a trusted isolated LAN.
-
-Backend loopback Host/Origin/session-token protections remain intact. State
-polling uses a separate lock and is not held during Switch I/O. Host regression
-tests do not certify Switch networking or guarantee absence of hardware crashes.
-
-Logs poll while explicitly connected and not paused, including startup/errors.
-**Clear view** is local only; **Pause polling** stops log reads, not gameplay.
-The text filter and log renderer use plain text, never peer-supplied HTML. The
-browser view keeps at most 512 entries / 128 KiB. **Native live-ring loss
-(overwrites/truncation)** counts loss in the bounded native live ring, not the
-source queues. Source queue losses appear as separate event lines. A lower valid native cursor indicates a server
-restart; Workbench resets its view/cursor and accepts the sorted retained batch.
-An **event** means an assist decision/request;
-**mapper delivery** means controller input reached the mapper, not that the game
-accepted a move. **Game confirmation** needs a later observed state. Missing
-observations or dropped/gapped queue entries cannot prove success or failure.
-
-`python3 tools/workbench.py --cli` also offers **Training LAN editor / live logs**:
-explicit connect, read a complete file to a new computer file, preview/save that
-edited file, read one new log batch, and disconnect. No secret command-line
-argument is used; the terminal asks privately. No automatic writes or retries.
+ASRQ uses bounded 1024-byte stop/wait chunks, same-transaction retries at
+150 ms, and Switch heartbeat session identity. Request IDs increase monotonically;
+completed IDs have a bounded replay cache and high-water protection. One editor
+transaction runs at a time; replies expire within 12 seconds. Status/load/save
+allow a bounded 12-second client budget. Sequence files remain at most 512 KiB.
+A response proves the final upload arrived even if its ACK was lost; duplicated
+response chunks are acknowledged without reexecuting the edit. If a save result
+is lost or invalid, disconnect and reload manually—never resubmit automatically.
 
 ## Editing one fighter
 

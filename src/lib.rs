@@ -25,23 +25,11 @@ mod diagnostics {
     /// Provides the diagnostic logging backend.
     pub(crate) mod logging;
     pub(crate) mod lan;
-    #[cfg(feature = "diagnostic-stream")]
+    /// Compatibility wrappers delegate to the one always-on worker.
     pub(crate) mod telemetry;
-    #[cfg(not(feature = "diagnostic-stream"))]
-    pub(crate) mod telemetry {
-        pub(crate) fn ready() -> bool { false }
-        pub(crate) fn enabled() -> bool { false }
-        pub(crate) fn status() -> Option<String> { None }
-        pub(crate) fn session() -> u64 { 0 }
-        pub(crate) fn observe(_: bool) {}
-        pub(crate) fn revoke() {}
-        pub(crate) fn publish(_: kirby_assist_core::telemetry::Sample) {}
-        pub(crate) fn toggle() -> Result<(), String> {
-            Err("Telemetry is excluded from silent builds".into())
-        }
-    }
-    #[cfg(feature = "diagnostic-stream")]
+    /// Owns the only UDP socket in every build.
     pub(crate) mod continuous;
+    pub(crate) mod roundtrip;
     /// Provides runtime performance measurements and reports.
     pub(crate) mod performance;
 }
@@ -54,6 +42,4 @@ use diagnostics::{calibration, grab_diagnostics, logging, performance};
 /// Initializes the live plugin integration when Skyline loads the module.
 pub fn main() {
     live::install();
-    #[cfg(feature = "diagnostic-stream")]
-    diagnostics::continuous::start();
 }

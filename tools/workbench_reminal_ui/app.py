@@ -11,9 +11,6 @@ from copy import deepcopy
 
 from PIL import Image, ImageDraw
 from rich_pixels import Pixels
-
-from PIL import Image, ImageDraw
-from rich_pixels import Pixels
 from textual import work
 from textual.app import App, ComposeResult
 from rich.text import Text
@@ -29,6 +26,7 @@ import sequence_sources
 from .backend import Backend
 from .widgets import Confirm, LogPane
 from .telemetry import assistance_summary, observation_rows, schema_key
+from .connections import archive_summary, connection_summary
 
 ENDPOINTS = [(label, value) for label, value in (
     ('Local file', 'local'), ('Silent · active', 'silent'),
@@ -36,7 +34,7 @@ ENDPOINTS = [(label, value) for label, value in (
     ('Diagnostic · staged', 'diagnostic-staged'))]
 
 
-def mascot():
+def mascot_image():
     image = Image.new('RGB', (36, 20), '#101827')
     draw = ImageDraw.Draw(image)
     draw.ellipse((2, 12, 17, 18), fill='#e54d88')
@@ -47,21 +45,7 @@ def mascot():
     draw.point((14, 6), fill='white')
     draw.point((22, 6), fill='white')
     draw.arc((16, 10, 21, 14), 0, 180, fill='#8d3657')
-    return Pixels.from_image(image)
-
-
-def mascot():
-    image = Image.new('RGB', (36, 20), '#101827')
-    draw = ImageDraw.Draw(image)
-    draw.ellipse((2, 12, 17, 18), fill='#e54d88')
-    draw.ellipse((19, 12, 34, 18), fill='#e54d88')
-    draw.ellipse((6, 1, 30, 17), fill='#f4a7c6')
-    draw.ellipse((13, 5, 15, 11), fill='#18203b')
-    draw.ellipse((21, 5, 23, 11), fill='#18203b')
-    draw.point((14, 6), fill='white')
-    draw.point((22, 6), fill='white')
-    draw.arc((16, 10, 21, 14), 0, 180, fill='#8d3657')
-    return Pixels.from_image(image)
+    return image.resize((18, 10))
 
 
 def field(label, name, value='', *, password=False):
@@ -91,7 +75,11 @@ class TerminalWorkbench(App):
     CSS_PATH = 'app.tcss'
     BINDINGS = [('ctrl+q', 'safe_quit', 'Quit safely'), ('ctrl+l', 'current_log', 'Current log'),
                 ('ctrl+o', 'toggle_output', 'Toggle output'),
-                ('f1', 'help', 'Help'), ('ctrl+s', 'preview_draft', 'Preview draft')]
+                ('f1', 'help', 'Help'), ('ctrl+s', 'preview_draft', 'Preview draft'),
+                ('ctrl+1', "section('overview')", 'Home'),
+                ('ctrl+2', "section('monitor')", 'Monitor'),
+                ('ctrl+3', "section('sequences')", 'Edit'),
+                ('ctrl+4', "section('deploy')", 'Releases')]
 
     def __init__(self, backend_app, *, backend=None):
         super().__init__()
@@ -115,6 +103,7 @@ class TerminalWorkbench(App):
         self.telemetry_received = None
         self.receiver_status = 'Receiver not started'
         self.receiver_available = False
+        self.telemetry_endpoint = None
         self.telemetry_samples = deque(maxlen=120)
         self.telemetry_frozen = None
         self.telemetry_rows = []
@@ -135,36 +124,115 @@ class TerminalWorkbench(App):
         p = self.model.preferences
         default = str(workbench.DEFAULT_FILE)
         yield Header()
-        yield Static('Ready · no build, upload, receiver or device connection on startup', id='status', markup=False)
+        yield Static('Ready · no automatic build, upload or device connection', id='status', markup=False)
         with TabbedContent(id='menu'):
-            with TabPane('◆ Overview', id='overview'):
+            with TabPane('Home', id='overview'):
                 with VerticalScroll():
-                    yield Static('◆ KIRBY ASSIST / WORKBENCH\nDeploy · Sequences · Training monitors · Activity · Helpers', id='welcome-text')
+                    with Horizontal(id='welcome-banner'):
+                        yield Static(Pixels.from_image(mascot_image()), id='kirby-art')
+                        yield Static('KIRBY ASSIST / WORKBENCH\nMonitor → Edit & transfer → Build & releases\nInput-only assistance. Nothing connects or builds automatically.', id='welcome-text', markup=False)
+                    yield Static('', id='overview-state', classes='connection-summary', markup=False)
+                    yield Static('', id='home-connections', classes='connection-summary', markup=False)
+                    with Vertical(id='workflow-overview'):
+                        yield Label('Choose a workflow', classes='section-title')
+                        yield Static('1 · Live monitor: configure connections, inspect telemetry and retained event evidence.\n2 · Edit & transfer: read a snapshot, edit, preview the exact draft, then confirm replacement.\n3 · Build & releases: review version, target and FTP readiness before confirming a release.', markup=False)
+                        yield from buttons(('home-monitor', 'Live monitor'), ('home-edit', 'Edit & transfer'), ('home-build', 'Build & releases'))
+                    yield Label('Recorded outcomes · historical, not device status', classes='section-title')
                     with Horizontal(id='outcome-cards'):
                         for name, caption in [('runs', '≡ Recorded'), ('success', '✓ Successful'), ('failed', '! Failed'), ('other', '◷ Other')]:
                             with Vertical(classes='stat-card', id=f'card-{name}'):
                                 yield Label(caption)
                                 yield Static('0', id=f'outcome-{name}', markup=False)
-                    yield Static(f'Project: {workbench.PROJECT_ROOT}\nJournal: {self.model.history.directory}', markup=False)
-                    yield Static('', id='overview-state', markup=False)
-                    yield Label('Recorded outcomes · recent 30 operations', classes='section-title')
-                    yield PlotextPlot(id='activity-chart')
-                    yield Static('Safety: opening this app does not start Cargo or connect to a Switch.\n'
-                                 'Build writes the requested version to Cargo.toml. Upload may synchronize Silent sources.\n'
-                                 'All replacements retain the existing backend validation, backups and verification.\n'
-                                 'Ctrl+S previews the current editor draft. Ctrl+Q waits for active work.', markup=False)
-            with TabPane('↗ Deploy', id='deploy'):
+                    with Collapsible(title='Project paths & safety'):
+                        yield Static(f'Project: {workbench.PROJECT_ROOT}\nJournal: {self.model.history.directory}', markup=False)
+                        yield Static('Build writes the requested version to Cargo.toml. Upload may synchronize Silent sources.\nAll replacements retain backend validation, backups and verification.\nLast verified deployments are historical receipts, not a current device probe.', classes='safety-note', markup=False)
+            with TabPane('Live monitor', id='monitor'):
                 with VerticalScroll():
-                    yield Label('Release pipeline', classes='section-title')
-                    yield from field('Release version (written only when you build)', 'version', workbench.version() or '')
-                    yield from buttons(('bump', 'Increment patch'))
-                    yield Label('Target')
-                    yield Select([('Both Switches', 'all'), ('Silent only', 'silent'), ('Diagnostic only', 'diagnostic')],
-                                 value=p.get('gui_target', 'all'), allow_blank=False, id='target')
-                    yield Static('Diagnostic-only uploads preserve sequences. Other uploads use the authoritative Silent snapshot.', markup=False)
-                    yield from buttons(('ship', 'Build + upload…'), ('build', 'Build only…'),
-                                       ('upload', 'Upload built…'), ('verify', 'Verify installed'))
-            with TabPane('≡ Sequences', id='sequences'):
+                    yield Static('', id='monitor-connections', classes='connection-summary', markup=False)
+                    with TabbedContent(id='monitor-menu'):
+                        with TabPane('Connection setup', id='settings'):
+                            with VerticalScroll():
+                                yield Label('Connections · trusted private LAN only', classes='section-title')
+                                yield Static('One location for all Switch endpoints. Numeric RFC1918 IPv4 only; no discovery or automatic reconnect. Direct physical LAN routes required; gateways/VPN routes fail closed. Bridging, transparent tunnels and route changes prevent an absolute isolation guarantee. FTP uses TCP; Training editor/logs and telemetry use UDP. Permissions are independent.', markup=False)
+                                yield Label('Training editor and game logs', classes='section-title')
+                                yield from field('Numeric private Switch IPv4', 'lan_host', p.get('lan_editor_host', ''))
+                                yield from field('Switch editor/logs UDP port', 'lan_port', p.get('lan_editor_port', 4244))
+                                yield from field('Optional shared token (never persisted)', 'lan_token', '', password=True)
+                                yield from buttons(('lan-connect', 'Connect explicitly'), ('lan-disconnect', 'Disconnect'))
+                                yield Label('Shared ASMS heartbeat timing · Switch 4244 / desktop 4245', classes='section-title')
+                                yield from field('Diagnostic Switch private IPv4', 'benchmark_host', self.model.host('diagnostic'))
+                                yield from field('Probes/sec · 60–1000', 'benchmark_rate', 1000)
+                                yield from buttons(('benchmark-start', 'Start speed test'), ('benchmark-stop', 'Stop speed test'))
+                                yield Static('Stopped · no test traffic', id='benchmark_status', markup=False)
+                                yield Static('Shared 64-byte heartbeat timing; no gameplay commands. RTT includes scheduling and both directions. Stale peers are reported; stopping this view leaves the broker running.', markup=False)
+                                yield Label('Shared read-only telemetry · Switch 4244 / desktop 4245', classes='section-title')
+                                yield from field('Switch telemetry IPv4:UDP port · not computer receive port', 'telemetry_endpoint', (p.get('lan_editor_host') or self.model.host('diagnostic')) + ':4244')
+                                yield from buttons(('telemetry-start', 'Start receiver…'), ('telemetry-stop', 'Stop receiver'), ('telemetry-connect', 'Subscribe…'))
+                                yield Static('Start the Node dashboard broker once. All views share computer UDP 4245 ↔ Switch UDP 4244. Typed ASDT detail is optional; missing detail stays unavailable. Endpoint text remains a draft until attachment succeeds.', markup=False)
+                        with TabPane('Telemetry analysis', id='telemetry'):
+                            with VerticalScroll():
+                                yield Static('Telemetry, heartbeat timing, native logs and editing share the Node broker. Start receiver attaches this view; Stop detaches only this view. Editor saves still require Training, token/revision checks and exact preview confirmation. Trusted private LAN only; UDP is unauthenticated and unencrypted.', classes='safety-note', markup=False)
+                                yield from buttons(('telemetry-connections-open', 'Open Connections · telemetry setup'))
+                                yield Static('Receiver not started', id='telemetry_status', markup=False)
+                                yield Static('Packets/s — · KiB/s — · Objects 0 · Gaps 0', id='telemetry_metrics', markup=False)
+                                with Horizontal(classes='metric-trends'):
+                                    yield Sparkline([], id='packet-trend')
+                                    yield Sparkline([], id='byte-trend')
+                                with Horizontal(classes='form-row'):
+                                    yield Label('Object / publication')
+                                    yield Select([('All objects', '*')], value='*', allow_blank=False, id='telemetry_object_select')
+                                    yield Select([('All groups', '*')], value='*', allow_blank=False, id='telemetry_group')
+                                with HorizontalScroll(classes='buttons'):
+                                    yield Checkbox('Freeze display only', id='telemetry_freeze')
+                                    yield Checkbox('Schema reference', id='telemetry_schema_mode')
+                                    yield Checkbox('Available only', id='telemetry_available')
+                                with TabbedContent(id='telemetry-pages'):
+                                    with TabPane('Observations & field inspector', id='observations'):
+                                        yield Input(placeholder='Filter name, source, type, value, mode or recipe', id='telemetry_filter')
+                                        yield Static('', id='telemetry_row_count', markup=False)
+                                        with Horizontal(id='observation-workspace'):
+                                            yield DataTable(id='telemetry_table', cursor_type='row', zebra_stripes=True)
+                                            with Vertical(id='observation-inspector'):
+                                                yield Label('Selected field · exact bits & source', classes='section-title')
+                                                yield TextArea('', id='telemetry_details', read_only=True)
+                                                yield from buttons(('telemetry-copy', 'Copy exact raw bits'))
+                                        with Collapsible(title='↓ Export visible observations'):
+                                            yield Input(placeholder='New CSV file path · existing files are never overwritten', id='telemetry_export_path')
+                                            yield from buttons(('telemetry-export', 'Export visible CSV'))
+                                    with TabPane('Assistance evidence', id='assistance'):
+                                        yield Input(placeholder='Find assistance tool', id='feature_filter')
+                                        yield Checkbox('Only enabled / proposing tools', id='feature_active')
+                                        yield TextArea('', id='fighter_summary', read_only=True)
+                                        yield DataTable(id='feature_table', cursor_type='row', zebra_stripes=True)
+                                        yield Static('Selection is a proposal, not delivery. Final mapper output is separate evidence, not proof Smash executed the action. Short pulses can be missed.', classes='safety-note', markup=False)
+                                    with TabPane('Trends & charts', id='charts'):
+                                        yield Select([('Accepted packets / second', 'packets_per_second'), ('Accepted payload KiB / second', 'bytes_per_second')],
+                                                     value='packets_per_second', allow_blank=False, id='telemetry_metric')
+                                        yield PlotextPlot(id='telemetry-chart')
+                                        yield Select([('Select a numeric field', '')], value='', allow_blank=False, id='telemetry_graph')
+                                        yield PlotextPlot(id='field-chart')
+                                        yield from buttons(('telemetry-clear-charts', 'Clear charts'))
+                                        yield Static('Receiver time · not game FPS or network latency. Gaps are unavailable/stale observations; missing values are never plotted as zero.', markup=False)
+                                    with TabPane('Wire schema & counters', id='wire-reference'):
+                                        yield Static('', id='telemetry_diagnostics', markup=False)
+                                        yield TextArea('', id='telemetry_schema', read_only=True)
+                                        yield Static('Fresh <250 ms; expired ≥1 s. Frozen values retain their snapshot while ages advance. sample_us is a sender publication timestamp, not a game frame or synchronized latency. Sequence gaps are unseen positions, not confirmed network loss; sender queue drops are separate. Object IDs are not player slots. All groups and exact wire types come from the receiver schema.', classes='safety-note', markup=False)
+                        with TabPane('Event logs & raw evidence', id='streams'):
+                            with VerticalScroll():
+                                yield Static('Filters, freeze and clear affect display only; durable captures continue. Export never overwrites files.', markup=False)
+                                with TabbedContent(id='stream-pages'):
+                                    with TabPane('◆ Live game log', id='live-stream'):
+                                        yield from buttons(('lan-receive-logs', 'Receive game logs'), ('lan-pause-logs', 'Pause game log reception'))
+                                        yield Static('Pause stops reception without disconnecting. Freeze and clear affect only the display. Capture persists in tools/logs/diagnostic.txt.', classes='safety-note', markup=False)
+                                        yield Static('', id='live_log_status', markup=False)
+                                        yield LogPane('Diagnostic · live game logs', 'live-log')
+                                    with TabPane('Telemetry archive', id='raw-telemetry-stream'):
+                                        yield Static(archive_summary(''), id='telemetry-archive-source', classes='archive-source', markup=False)
+                                        yield LogPane('Retained telemetry · exact UDP payload and decoded fields', 'telemetry-log')
+                                    with TabPane('Native event archive', id='raw-diagnostic-stream'):
+                                        yield Static(archive_summary(''), id='diagnostic-archive-source', classes='archive-source', markup=False)
+                                        yield LogPane('Retained native event batches · source endpoint recorded per batch', 'diagnostic-log')
+            with TabPane('Edit & transfer', id='sequences'):
                 with TabbedContent(id='sequence-menu'):
                     with TabPane('Fighter editor', id='fighter-editor'):
                         with VerticalScroll():
@@ -177,6 +245,14 @@ class TerminalWorkbench(App):
                                                ('editor-commit', 'Save fighter…'), ('editor-discard', 'Revert draft'))
                             yield TextArea('', id='editor_text', show_line_numbers=True, tab_behavior='indent')
                             yield TextArea('', id='editor_diff', read_only=True)
+                    with TabPane('Live config', id='lan-editor'):
+                        with VerticalScroll():
+                            yield Static('Diagnostic Training → Network: enable Computer connection for this session. Receive config edits is a separate Switch permission; saves also require the editor open and exact-draft confirmation. Connecting does not start game logs or telemetry.', markup=False)
+                            yield from buttons(('connections-open', 'Open Connections · editor/log setup'))
+                            yield from buttons(('lan-load', 'Receive complete file'), ('lan-preview', 'Validate + preview'), ('lan-save', 'Send edits + reload…'))
+                            yield Static('', id='lan_status', markup=False)
+                            yield TextArea('', id='lan_text', show_line_numbers=True, tab_behavior='indent')
+                            yield TextArea('', id='lan_diff', read_only=True)
                     with TabPane('Transfer & validate', id='transfer'):
                         with VerticalScroll():
                             yield from endpoint('Source', 'source', p.get('gui_source', 'local'))
@@ -186,115 +262,48 @@ class TerminalWorkbench(App):
                             yield from field('Fighter (blank transfers whole file)', 'fighter', p.get('gui_fighter', ''))
                             yield from buttons(('validate', 'Validate local source'), ('preview', 'Preview transfer'), ('commit', 'Replace destination…'))
                             yield TextArea('', id='transfer_diff', read_only=True)
-                    with TabPane('Split source files', id='split'):
+                    with TabPane('Advanced', id='advanced'):
                         with VerticalScroll():
-                            yield from endpoint('Combined file source', 'breakdown_endpoint', p.get('gui_breakdown_endpoint', 'silent'))
-                            yield from field('Local combined file', 'breakdown_file', p.get('gui_breakdown_file', default))
-                            yield from field('Per-fighter destination', 'breakdown_destination', p.get('gui_breakdown_destination', str(sequence_sources.SOURCE)))
-                            yield from buttons(('breakdown-preview', 'Preview split'), ('breakdown-commit', 'Write source files…'))
-                            yield TextArea('', id='split_diff', read_only=True)
-            with TabPane('◈ Monitor', id='monitor'):
-                with TabbedContent(id='monitor-menu'):
-                    with TabPane('Network · connection & edits', id='lan-editor'):
+                            with Collapsible(title='Split combined file into per-fighter sources', id='split'):
+                                yield from endpoint('Combined file source', 'breakdown_endpoint', p.get('gui_breakdown_endpoint', 'silent'))
+                                yield from field('Local combined file', 'breakdown_file', p.get('gui_breakdown_file', default))
+                                yield from field('Per-fighter destination', 'breakdown_destination', p.get('gui_breakdown_destination', str(sequence_sources.SOURCE)))
+                                yield from buttons(('breakdown-preview', 'Preview split'), ('breakdown-commit', 'Write source files…'))
+                                yield TextArea('', id='split_diff', read_only=True)
+                            with Collapsible(title='Original helper scripts', id='helpers'):
+                                yield Static('Original helper scripts. Arguments are parsed without a shell. Review write actions before confirming.', markup=False)
+                                yield Label('Helper')
+                                yield Select([(name, name) for name in workbench.HELPERS], value=workbench.HELPERS[0], allow_blank=False, id='helper')
+                                yield from field('Arguments', 'arguments', '--help')
+                                yield from buttons(('helper-help', 'Show help'), ('helper-run', 'Run helper…'))
+            with TabPane('Build & releases', id='deploy'):
+                with TabbedContent(id='release-menu'):
+                    with TabPane('Release pipeline', id='release-pipeline'):
                         with VerticalScroll():
-                            yield Static('Diagnostic Training → Network: enable Computer connection for this session. Receive config edits is a separate Switch permission; saves also require the editor open and exact-draft confirmation. Connecting does not start game logs or telemetry.', markup=False)
-                            yield from buttons(('connections-open', 'Open Connections · editor/log setup'))
-                            yield from buttons(('lan-load', 'Receive complete file'), ('lan-preview', 'Validate + preview'), ('lan-save', 'Send edits + reload…'))
-                            yield from buttons(('lan-receive-logs', 'Receive game logs'), ('lan-pause-logs', 'Pause game log reception'))
-                            yield Static('Log reception is separate from telemetry. Pause stops polling without disconnecting; display freeze/clear do not stop capture. Received logs persist in tools/logs/diagnostic.txt.', markup=False)
-                            yield Static('', id='lan_status', markup=False)
-                            yield TextArea('', id='lan_text', show_line_numbers=True, tab_behavior='indent')
-                            yield TextArea('', id='lan_diff', read_only=True)
-                    with TabPane('◈ Telemetry', id='telemetry'):
+                            yield from field('Release version (written only when you build)', 'version', workbench.version() or '')
+                            yield from buttons(('bump', 'Increment patch'))
+                            yield Label('Target')
+                            yield Select([('Both Switches', 'all'), ('Silent only', 'silent'), ('Diagnostic only', 'diagnostic')],
+                                         value=p.get('gui_target', 'all'), allow_blank=False, id='target')
+                            yield Static('Diagnostic-only uploads preserve sequences. Other uploads use the authoritative Silent snapshot.', markup=False)
+                            yield from buttons(('ship', 'Build + upload…'), ('build', 'Build only…'),
+                                               ('upload', 'Upload built…'), ('verify', 'Verify installed'))
+                    with TabPane('FTP & build settings', id='ftp-settings'):
                         with VerticalScroll():
-                            yield Static('Read-only · trusted private LAN · default packets are unauthenticated and unencrypted. Start reception, then subscribe. On Diagnostic Training → Network, explicitly enable Send live telemetry each session. Switch port 4243 replies to this computer’s ephemeral subscriber socket; it is separate from editor/logs port 4242. Captures persist in tools/logs/telemetry.txt; Stop receiver stops reception.', classes='safety-note', markup=False)
-                            yield from buttons(('telemetry-connections-open', 'Open Connections · telemetry setup'))
-                            yield Static('Receiver not started', id='telemetry_status', markup=False)
-                            yield Static('Packets/s — · KiB/s — · Objects 0 · Gaps 0', id='telemetry_metrics', markup=False)
-                            with Horizontal(classes='metric-trends'):
-                                yield Sparkline([], id='packet-trend')
-                                yield Sparkline([], id='byte-trend')
-                            with Horizontal(classes='form-row'):
-                                yield Label('Object / publication')
-                                yield Select([('All objects', '*')], value='*', allow_blank=False, id='telemetry_object_select')
-                                yield Select([('All groups', '*')], value='*', allow_blank=False, id='telemetry_group')
-                            with HorizontalScroll(classes='buttons'):
-                                yield Checkbox('Freeze values', id='telemetry_freeze')
-                                yield Checkbox('Schema reference', id='telemetry_schema_mode')
-                                yield Checkbox('Available only', id='telemetry_available')
-                            with TabbedContent(id='telemetry-pages'):
-                                with TabPane('≡ Observations', id='observations'):
-                                    yield Input(placeholder='Filter name, source, type, value, mode or recipe', id='telemetry_filter')
-                                    yield Static('', id='telemetry_row_count', markup=False)
-                                    yield DataTable(id='telemetry_table', cursor_type='row', zebra_stripes=True)
-                                    with Collapsible(title='◇ Selected field · exact bits & source', collapsed=False):
-                                        yield TextArea('', id='telemetry_details', read_only=True)
-                                        yield from buttons(('telemetry-copy', 'Copy exact raw bits'))
-                                    with Collapsible(title='↓ Export visible observations'):
-                                        yield Input(placeholder='New CSV file path · existing files are never overwritten', id='telemetry_export_path')
-                                        yield from buttons(('telemetry-export', 'Export visible CSV'))
-                                with TabPane('◆ Assistance', id='assistance'):
-                                    yield Input(placeholder='Find assistance tool', id='feature_filter')
-                                    yield Checkbox('Only enabled / proposing tools', id='feature_active')
-                                    yield TextArea('', id='fighter_summary', read_only=True)
-                                    yield DataTable(id='feature_table', cursor_type='row', zebra_stripes=True)
-                                    yield Static('Selection is a proposal, not delivery. Final mapper output is separate evidence, not proof Smash executed the action. Short pulses can be missed.', classes='safety-note', markup=False)
-                                with TabPane('▥ Charts', id='charts'):
-                                    yield Select([('Accepted packets / second', 'packets_per_second'), ('Accepted payload KiB / second', 'bytes_per_second')],
-                                                 value='packets_per_second', allow_blank=False, id='telemetry_metric')
-                                    yield PlotextPlot(id='telemetry-chart')
-                                    yield Select([('Select a numeric field', '')], value='', allow_blank=False, id='telemetry_graph')
-                                    yield PlotextPlot(id='field-chart')
-                                    yield from buttons(('telemetry-clear-charts', 'Clear charts'))
-                                    yield Static('Receiver time · not game FPS or network latency. Gaps are unavailable/stale observations; missing values are never plotted as zero.', markup=False)
-                                with TabPane('◇ Reference', id='wire-reference'):
-                                    yield Static('', id='telemetry_diagnostics', markup=False)
-                                    yield TextArea('', id='telemetry_schema', read_only=True)
-                                    yield Static('Fresh <250 ms; expired ≥1 s. Frozen values retain their snapshot while ages advance. sample_us is a sender publication timestamp, not a game frame or synchronized latency. Sequence gaps are unseen positions, not confirmed network loss; sender queue drops are separate. Object IDs are not player slots. All groups and exact wire types come from the receiver schema.', classes='safety-note', markup=False)
-                    with TabPane('Live & raw logs', id='streams'):
+                            yield Static('FTP settings are shared by release and sequence-transfer workflows. Changes are drafts until saved; no connection is opened by saving.', classes='safety-note', markup=False)
+                            for name in ('silent', 'diagnostic'):
+                                yield from field(f'{name.title()} FTP IPv4', f'{name}_host', self.model.host(name))
+                                yield from field(f'{name.title()} FTP port', f'{name}_port', self.model.port(name))
+                            yield from field('Cargo cache', 'cargo_home', p.get('cargo_home', '/private/tmp/kirby-assist-build-cargo'))
+                            yield from buttons(('settings-save', 'Save settings'))
+                            yield Static('Settings use the same preferences as the browser GUI. Tokens and editor drafts are never saved as preferences.', markup=False)
+                    with TabPane('◷ Activity', id='activity'):
                         with VerticalScroll():
-                            yield Static('Filters, freeze and clear affect display only; durable captures continue. Export never overwrites files.', markup=False)
-                            with TabbedContent(id='stream-pages'):
-                                with TabPane('◆ Live game log', id='live-stream'):
-                                    yield Static('', id='live_log_status', markup=False)
-                                    yield LogPane('Diagnostic · live game logs', 'live-log')
-                                with TabPane('◈ Raw telemetry', id='raw-telemetry-stream'):
-                                    yield LogPane('Telemetry · exact UDP payload and decoded fields', 'telemetry-log')
-                                with TabPane('◇ Raw events', id='raw-diagnostic-stream'):
-                                    yield LogPane('Diagnostic · raw native event batches', 'diagnostic-log')
-            with TabPane('◷ Activity', id='activity'):
-                with VerticalScroll():
-                    yield Input(placeholder='Find action, target, version or outcome', id='history_filter')
-                    yield DataTable(id='history_table', cursor_type='row', zebra_stripes=True)
-                    yield from buttons(('current-log', 'Return to current operation'))
-                    yield TextArea('', id='history_details', read_only=True)
-            with TabPane('› Helpers', id='helpers'):
-                with VerticalScroll():
-                    yield Static('Original helper scripts. Arguments are parsed without a shell. Review write actions before confirming.', markup=False)
-                    yield Label('Helper')
-                    yield Select([(name, name) for name in workbench.HELPERS], value=workbench.HELPERS[0], allow_blank=False, id='helper')
-                    yield from field('Arguments', 'arguments', '--help')
-                    yield from buttons(('helper-help', 'Show help'), ('helper-run', 'Run helper…'))
-            with TabPane('◇ Connections', id='settings'):
-                with VerticalScroll():
-                    yield Label('Connections · trusted private LAN only', classes='section-title')
-                    yield Static('One location for all Switch endpoints. Numeric RFC1918 IPv4 only; no discovery or automatic reconnect. Direct physical LAN routes required; gateways/VPN routes fail closed. Bridging, transparent tunnels and route changes prevent an absolute isolation guarantee. FTP uses TCP; Training editor/logs and telemetry use UDP. Permissions are independent.', markup=False)
-                    yield Label('Training editor and game logs', classes='section-title')
-                    yield from field('Numeric private Switch IPv4', 'lan_host', p.get('lan_editor_host', ''))
-                    yield from field('Switch editor/logs UDP port', 'lan_port', p.get('lan_editor_port', 4242))
-                    yield from field('Optional shared token (never persisted)', 'lan_token', '', password=True)
-                    yield from buttons(('lan-connect', 'Connect explicitly'), ('lan-disconnect', 'Disconnect'))
-                    yield Label('Read-only telemetry subscription', classes='section-title')
-                    yield from field('Switch telemetry IPv4:UDP port · not computer receive port', 'telemetry_endpoint', (p.get('lan_editor_host') or self.model.host('diagnostic')) + ':4243')
-                    yield from buttons(('telemetry-start', 'Start receiver…'), ('telemetry-stop', 'Stop receiver'), ('telemetry-connect', 'Subscribe…'))
-                    yield Static('Enable Send live telemetry in Diagnostic Training → Network each session. Starting this receiver or subscribing does not activate Switch telemetry.', markup=False)
-                    yield Label('FTP routing & build cache', classes='section-title')
-                    for name in ('silent', 'diagnostic'):
-                        yield from field(f'{name.title()} FTP IPv4', f'{name}_host', self.model.host(name))
-                        yield from field(f'{name.title()} FTP port', f'{name}_port', self.model.port(name))
-                    yield from field('Cargo cache', 'cargo_home', p.get('cargo_home', '/private/tmp/kirby-assist-build-cargo'))
-                    yield from buttons(('settings-save', 'Save settings'))
-                    yield Static('Settings use the same preferences as the browser GUI. Tokens and editor drafts are never saved as preferences.', markup=False)
+                            yield PlotextPlot(id='activity-chart')
+                            yield Input(placeholder='Find action, target, version or outcome', id='history_filter')
+                            yield DataTable(id='history_table', cursor_type='row', zebra_stripes=True)
+                            yield from buttons(('current-log', 'Return to current operation'))
+                            yield TextArea('', id='history_details', read_only=True)
         yield Checkbox('FTP ready: Smash closed; FTP open on the involved Switches', id='ready')
         yield LogPane('Operation output · current or selected history log', 'operation-log')
         yield Footer()
@@ -316,6 +325,9 @@ class TerminalWorkbench(App):
         self.update_state()
         self.set_interval(0.5, self.refresh_backend)
         self.set_interval(0.2, self.refresh_output)
+
+    def on_resize(self, event):
+        self.screen.set_class(event.size.width < 100, 'compact')
 
     def refresh_output(self):
         if self.closing or not self.query('#telemetry_table'):
@@ -366,6 +378,7 @@ class TerminalWorkbench(App):
         self.history_selection = None
         self.query_one('#status', Static).update('Running: ' + str(payload.get('action', kind)))
         self.set_operation_buttons(True)
+        self.update_state()
         try:
             import asyncio
             result = await asyncio.to_thread(self.dispatch, kind, payload)
@@ -391,6 +404,10 @@ class TerminalWorkbench(App):
             return self.backend.run(payload)
         if kind == 'lan':
             return self.backend.lan(payload['operation'], **{k: v for k, v in payload.items() if k != 'operation'})
+        if kind == 'benchmark-start':
+            return self.backend.benchmark.start(payload['host'], rate=payload['rate'])
+        if kind == 'benchmark-stop':
+            return self.backend.benchmark.stop()
         if kind == 'telemetry-start':
             return self.backend.telemetry.start()
         if kind == 'telemetry-stop':
@@ -419,6 +436,10 @@ class TerminalWorkbench(App):
         raise ValueError('Unknown terminal operation')
 
     def consume_result(self, kind, payload, result):
+        if kind in {'benchmark-start', 'benchmark-stop'}:
+            from workbench_roundtrip import summary
+            self.text('benchmark_status', summary(result))
+            return
         if kind == 'history':
             self.history_selection = payload['id']
             self.query_one('#operation-log', LogPane).update_text(result)
@@ -440,10 +461,12 @@ class TerminalWorkbench(App):
             self.receiver_status = result['status']
             self.receiver_available = result['ready']
             if kind == 'telemetry-start':
+                self.telemetry_endpoint = None
                 self.telemetry_schema = {}
                 self.reset_telemetry()
             self.update_telemetry()
         if kind == 'telemetry-connect':
+            self.telemetry_endpoint = payload['endpoint'].strip()
             self.reset_telemetry()
             self.update_telemetry()
         if kind != 'run':
@@ -595,9 +618,16 @@ class TerminalWorkbench(App):
                 self.notify('Copied exact raw bits (terminal clipboard support required)')
             else:
                 self.notify('Select an available field first', severity='warning')
+        elif name == 'benchmark-start':
+            data = {'host': self.value('benchmark_host'), 'rate': self.value('benchmark_rate')}
+            self.ask_confirmation('Diagnostic UDP speed test',
+                                  'Observe shared heartbeat timing; no extra socket or gameplay commands. ' + str(data),
+                                  lambda: self.execute(name, data))
+        elif name == 'benchmark-stop':
+            self.execute(name, {})
         elif name in {'telemetry-start', 'telemetry-connect'}:
             data = {'endpoint': self.value('telemetry_endpoint')}
-            details = ('Start the existing offline Cargo telemetry receiver. It may compile the host example.'
+            details = ('Attach to the existing Node dashboard broker without opening another UDP socket.'
                        if name == 'telemetry-start' else 'Activate read-only telemetry subscription to ' + data['endpoint'])
             self.ask_confirmation('Telemetry', details, lambda: self.execute(name, data))
         elif name == 'telemetry-stop':
@@ -611,7 +641,10 @@ class TerminalWorkbench(App):
                 self.ask_confirmation('Run original helper', json.dumps(data, indent=2) + '\n\nReview flags and destinations. Backend readiness checks still apply.',
                                       lambda: self.request_run('helper', data))
         elif name in {'connections-open', 'telemetry-connections-open'}:
-            self.query_one('#menu', TabbedContent).active = 'settings'
+            self.action_section('monitor')
+            self.query_one('#monitor-menu', TabbedContent).active = 'settings'
+        elif name in {'home-monitor', 'home-edit', 'home-build'}:
+            self.action_section({'home-monitor': 'monitor', 'home-edit': 'sequences', 'home-build': 'deploy'}[name])
         elif name == 'settings-save':
             self.execute('settings', {k: self.value(k) for k in ('silent_host', 'silent_port', 'diagnostic_host', 'diagnostic_port', 'cargo_home')})
         elif name == 'current-log':
@@ -708,10 +741,23 @@ class TerminalWorkbench(App):
         live = self.backend.live.snapshot()
         self.query_one('#lan_status', Static).update(f"{lan['status']} · editing={lan['editing']} · receive edits={lan.get('receiving', 'unknown')} · game logs={'receiving' if live.get('receiving', False) else 'paused'} · dropped={live['dropped']}\n{live['error']}")
         receiving = live.get('receiving', False)
-        self.query_one('#live_log_status', Static).update(f"Game log reception: {'receiving' if receiving else 'paused'} · native live-ring loss: {live['dropped']} · {live['error']} · display controls do not stop capture")
+        self.query_one('#live_log_status', Static).update(f"Game log reception: {'receiving' if receiving and lan.get('connected') else 'paused / inactive'} · native live-ring loss: {live['dropped']} · {live['error']} · display controls do not stop capture")
         shipped = '\n'.join(f"{name}: verified {row['details'].get('version', '')} · {row['time']}" for name, row in state['shipped'].items())
-        self.query_one('#overview-state', Static).update(f"{state['status']}\nLAN: {lan['status']}\nLast verified deployment:\n{shipped or 'None recorded'}")
+        operation = 'Running' if self.running_operation else 'Idle · no active operation'
+        self.query_one('#overview-state', Static).update(
+            f"Current work: {operation}\nLast operation: {self.operation_status or state['status']}\n"
+            f"Last verified deployment (historical receipt, not current device status):\n{shipped or 'None recorded'}")
+        self.update_connection_summary(lan, live)
         self.update_history()
+
+    def update_connection_summary(self, lan=None, live=None):
+        lan = lan if lan is not None else self.backend.controller.snapshot()['lan_editor']
+        live = live if live is not None else self.backend.live.snapshot()
+        summary = connection_summary(lan, live, self.receiver_available, self.receiver_status,
+                                     self.telemetry_endpoint, self.telemetry_data,
+                                     self.telemetry_elapsed(), bool(self.telemetry_frozen))
+        for name in ('monitor-connections', 'home-connections'):
+            self.query_one('#' + name, Static).update(summary)
 
     def update_history(self):
         rows = self.backend.controller.rows
@@ -753,6 +799,11 @@ class TerminalWorkbench(App):
                 return
             for name, text in streams.items():
                 self.query_one('#' + name + '-log', LogPane).update_text(text)
+                if name in {'telemetry', 'diagnostic'}:
+                    self.query_one('#' + name + '-archive-source', Static).update(archive_summary(text))
+            if hasattr(self.backend, 'benchmark'):
+                from workbench_roundtrip import summary
+                self.text('benchmark_status', summary(self.backend.benchmark.snapshot()))
             self.receiver_status = receiver['status']
             self.receiver_available = receiver['ready']
             if schema:
@@ -885,6 +936,7 @@ class TerminalWorkbench(App):
         self.query_one('#telemetry_metrics', Static).update(f"Packets/s {rate if rate is not None else '—'} · KiB/s {round(byte_rate / 1024, 2) if byte_rate is not None else '—'} · Objects {object_count} · Gaps {data.get('gaps', '—')}")
         self.query_one('#packet-trend', Sparkline).data = [s['packets_per_second'] for s in self.telemetry_samples if isinstance(s.get('packets_per_second'), (int, float)) and math.isfinite(s['packets_per_second'])]
         self.query_one('#byte-trend', Sparkline).data = [s['bytes_per_second'] / 1024 for s in self.telemetry_samples if isinstance(s.get('bytes_per_second'), (int, float)) and math.isfinite(s['bytes_per_second'])]
+        self.update_connection_summary()
         self.query_one('#telemetry_diagnostics', Static).update('\n'.join(f'{name}: {data.get(name, "—")}' for name in
             ['packets', 'bytes', 'gaps', 'sender_dropped', 'reordered', 'rejected', 'wrong_source', 'session_changes', 'session', 'uptime_seconds', 'session_history_full']))
         self.query_one('#telemetry_status', Static).update(self.receiver_status)
@@ -957,14 +1009,17 @@ class TerminalWorkbench(App):
         self.query_one('#operation-log', LogPane).remove_class('hidden')
         self.update_state()
 
+    def action_section(self, section):
+        self.query_one('#menu > ContentTabs').focus()
+        self.query_one('#menu', TabbedContent).active = section
+
     def action_preview_draft(self):
         menu = self.query_one('#menu', TabbedContent).active
-        if menu == 'sequences':
-            active = self.query_one('#sequence-menu', TabbedContent).active
-            action = {'fighter-editor': 'editor-preview', 'transfer': 'preview', 'split': 'breakdown-preview'}[active]
-        elif menu == 'monitor' and self.query_one('#monitor-menu', TabbedContent).active == 'lan-editor':
-            action = 'lan-preview'
-        else:
+        active = self.query_one('#sequence-menu', TabbedContent).active
+        action = {'fighter-editor': 'editor-preview', 'transfer': 'preview', 'lan-editor': 'lan-preview'}.get(active)
+        if menu == 'sequences' and active == 'advanced' and not self.query_one('#split', Collapsible).collapsed:
+            action = 'breakdown-preview'
+        if menu != 'sequences' or not action:
             self.notify('Open an editor or sequence tool to preview a draft')
             return
         self.query_one('#' + action, Button).press()
@@ -972,7 +1027,8 @@ class TerminalWorkbench(App):
     def action_help(self):
         self.ask_confirmation('Keyboard & safety guide',
                               'Tab / Shift+Tab: move focus\nArrow keys: choose tabs, rows and select options\nEnter: activate\n'
-                              'Ctrl+S: preview active draft\nCtrl+L: current operation log\nCtrl+Q: safe exit\nEscape: cancel dialog\n\n'
+                              'Ctrl+1 / 2 / 3 / 4: Home / Live monitor / Edit & transfer / Build & releases\n'
+                              'Ctrl+S: preview active draft\nCtrl+L: current operation log\nCtrl+O: toggle output\nCtrl+Q: safe exit\nEscape: cancel dialog\n\n'
                               'Select a history row to inspect its receipt and retained log.\n'
                               'Telemetry rows expose exact raw values in the detail pane.\n'
                               'Drafts must be previewed again after edits. FTP readiness never bypasses confirmation.\n'

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 def schema_key(group):
     return ('attack' if 1 <= group <= 8 else
-            {0: 'object', 9: 'input', 10: 'policy'}.get(group, 'feature' if group >= 11 else ''))
+            {0: 'object', 9: 'input', 10: 'policy', 29: 'extended_object'}.get(group, 'feature' if group >= 11 else ''))
 
 
 def observation_rows(schema, data, elapsed_ms, available, *, object_id='*', group='*', reference=False, available_only=False):

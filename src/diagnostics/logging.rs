@@ -108,7 +108,8 @@ fn live_output(session: usize, text: &str) {
     if !current(session) {
         return;
     }
-    #[cfg(feature = "diagnostic-stream")]
+    // Every build publishes existing live log output through the shared UDP worker.
+    // This only queues a bounded copy; it never creates an SD log or waits on the socket.
     super::continuous::publish_log(text);
     let logs = LIVE_LOGS.get_or_init(|| Mutex::new(LiveLogs::default()));
     let mut logs = logs.lock().unwrap_or_else(|e| e.into_inner());

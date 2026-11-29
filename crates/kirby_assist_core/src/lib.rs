@@ -21,6 +21,8 @@ pub mod config;
 pub mod diagnostics;
 pub mod diagnostic_http;
 pub mod telemetry;
+/// Shared AutoSmash-compatible UDP packet encoding for the Kirby worker.
+pub mod unified_udp;
 /// Fighter reference facts, profiles, native state tables and fighter-specific policies.
 pub mod fighters {
     pub mod auto_counter;

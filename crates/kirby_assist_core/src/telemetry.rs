@@ -9,7 +9,9 @@ pub const FIELD_COUNT: usize = 64;
 pub const POLICY_GROUP: u16 = 10;
 pub const POLICY_FEATURE_COUNT: usize = 18;
 pub const FEATURE_GROUP_START: u16 = 11;
-pub const MAX_GROUP: u16 = FEATURE_GROUP_START + POLICY_FEATURE_COUNT as u16 - 1;
+pub const FEATURE_GROUP_END: u16 = FEATURE_GROUP_START + POLICY_FEATURE_COUNT as u16 - 1;
+pub const EXTENDED_OBJECT_GROUP: u16 = FEATURE_GROUP_END + 1;
+pub const MAX_GROUP: u16 = EXTENDED_OBJECT_GROUP;
 const LABEL_BYTES: usize = 96;
 
 /// Fixed-size copied labels: no native pointers, allocations, or arbitrary queries.
@@ -97,7 +99,7 @@ impl FeatureDetail {
 }
 /// Decode only complete, valid UTF-8 copied labels; malformed/missing is unknown.
 pub fn feature_label(sample: &Sample, recipe: bool) -> Option<String> {
-    if !(FEATURE_GROUP_START..=MAX_GROUP).contains(&sample.group) {
+    if !(FEATURE_GROUP_START..=FEATURE_GROUP_END).contains(&sample.group) {
         return None;
     }
     let offset = if recipe { 20 } else { 8 };
@@ -505,13 +507,26 @@ pub const FEATURE_FIELDS: [Field; FIELD_COUNT] = {
     f
 };
 
+pub const EXTENDED_OBJECT_FIELDS: [Field; FIELD_COUNT] = {
+    let mut f = [RESERVED; FIELD_COUNT];
+    f[0] = field!("previous_motion_frame", Float);
+    f[1] = field!("motion_ended", Boolean);
+    f[2] = field!("motion_looped", Boolean);
+    f[3] = field!("next_status", Signed);
+    f[4] = field!("status_changing", Boolean);
+    f[5] = field!("previous_situation", Signed);
+    f[6] = field!("kinetic_type", Signed);
+    f
+};
+
 pub fn fields(group: u16) -> &'static [Field; FIELD_COUNT] {
     match group {
         0 => &FIELDS,
         1..=8 => &ATTACK_FIELDS,
         9 => &INPUT_FIELDS,
         POLICY_GROUP => &POLICY_FIELDS,
-        FEATURE_GROUP_START..=MAX_GROUP => &FEATURE_FIELDS,
+        FEATURE_GROUP_START..=FEATURE_GROUP_END => &FEATURE_FIELDS,
+        EXTENDED_OBJECT_GROUP => &EXTENDED_OBJECT_FIELDS,
         _ => &[RESERVED; FIELD_COUNT],
     }
 }

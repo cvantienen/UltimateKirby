@@ -17,6 +17,66 @@ function dashboard() {
   vm.runInContext([...window.document.scripts].find(script => script.textContent.includes('const TOKEN=')).textContent, dom.getInternalVMContext());
   return window;
 }
+test('four-section navigation defaults to Home and groups all tools without duplicating controls', () => {
+  const w = dashboard(), d = w.document;
+  assert.equal(d.body.dataset.workspace, 'home');
+  assert.equal(d.querySelectorAll('#workbenchNav button').length, 4);
+  assert.equal(d.querySelector('.tab.active').id, 'home');
+  w.tab('live'); assert.equal(d.querySelector('.tab.active').id, 'connections');
+  assert.equal(d.querySelectorAll('#workspace-pages button').length, 4);
+  w.tab('gameLogs'); assert.equal(d.getElementById('lanLogs').closest('.tab').id, 'gameLogs');
+  assert.equal(d.getElementById('lanText').closest('.tab').id, 'lanEditor');
+  w.tab('workshop'); assert.equal(d.querySelector('.tab.active').id, 'editor');
+  d.getElementById('workspace-advanced-button').click(); assert.equal(d.querySelector('.tab.active').id, 'breakdown');
+  assert.equal(d.getElementById('workspace-advanced').open, true);
+  w.tab('releases'); assert.equal(d.querySelector('.tab.active').id, 'ship');
+  assert.equal(d.getElementById('silentHost').closest('.tab').id, 'ship');
+  d.getElementById('workspace-advanced-button').click(); assert.equal(d.querySelector('.tab.active').id, 'helpers');
+  w.tab('history'); assert.equal(d.body.dataset.workspace, 'releases');
+  w.tab('raw'); w.focusRaw('telemetry'); w.tab('editor'); w.tab('raw');
+  assert.equal(d.body.classList.contains('raw-focus'), false);
+  w.tab('missing-page'); assert.equal(d.querySelector('.tab.active').id, 'home');
+  const ids = [...d.querySelectorAll('[id]')].map(e => e.id); assert.equal(new Set(ids).size, ids.length);
+  for (const link of d.querySelectorAll('[onclick]')) {
+    const match = link.getAttribute('onclick').match(/tab\('([^']+)'\)/);
+    if (match) { w.tab(match[1]); assert.equal(d.querySelectorAll('.tab.active').length, 1); }
+  }
+  w.close();
+});
+test('Home uses actual local states and navigation does not trigger writes', () => {
+  const w = dashboard(), d = w.document;
+  let requests = 0; w.fetch = () => { requests++; return new Promise(() => {}); };
+  w.updateHome({busy:true,status:'Validating local file',telemetry:{status:'Stopped'},lan_editor:{connected:true,host:'192.168.1.10',port:4242}});
+  assert.match(d.getElementById('home-operation').textContent, /running.*Validating/);
+  assert.match(d.getElementById('home-receiver').textContent, /Stopped/);
+  assert.match(d.getElementById('home-events').textContent, /4242.*capture independent/);
+  for (const button of d.querySelectorAll('#workbenchNav button')) button.click();
+  assert.equal(requests, 0);
+  w.close();
+});
+test('grouped editing, transfer and release controls preserve preview and confirmation gates', async () => {
+  const w = dashboard(), d = w.document, calls = [];
+  w.run = (action, extra = {}) => calls.push({action, extra});
+  w.tab('editor'); w.editorLoad(); assert.equal(calls.at(-1).action, 'editor-load');
+  w.applyResult({result_id:'load',action:'editor-load',result:{load_id:'l',fighters:['kirby'],bytes:12,source:'local',sha256:'abc'}});
+  w.editorOpenFighter(); assert.equal(calls.at(-1).action, 'editor-fighter');
+  w.applyResult({result_id:'fighter',action:'editor-fighter',result:{fighter:'kirby',text:'original'}});
+  d.getElementById('editorText').value='updated'; w.editorPreviewEdit(); assert.equal(calls.at(-1).action,'editor-preview');
+  w.applyResult({result_id:'preview',action:'editor-preview',result:{plan_id:'p',fighter:'kirby',destination:'local',requires_ready:false,diff:'+updated',changes:{added:[],changed:['x'],removed:[]}}});
+  w.confirm=()=>false; const count=calls.length; w.editorCommit(); assert.equal(calls.length,count);
+  w.confirm=()=>true; w.editorCommit(); assert.equal(calls.at(-1).action,'editor-commit'); assert.equal(calls.at(-1).extra.confirmed,true);
+  d.getElementById('editorText').dispatchEvent(new w.Event('input')); w.editorCommit(); assert.equal(calls.length,count+1);
+  w.tab('sequences'); w.previewTransfer(); assert.equal(calls.at(-1).action,'preview');
+  assert.equal(d.getElementById('commit').disabled,true); w.commitTransfer(); assert.equal(calls.at(-1).action,'preview');
+  w.tab('breakdown'); w.breakdownPreview(); assert.equal(calls.at(-1).action,'breakdown-preview');
+  w.tab('helpers'); d.getElementById('helper').add(new w.Option('sync_sequences.py','sync_sequences.py')); d.getElementById('helper').value='sync_sequences.py'; d.getElementById('arguments').value='--write';
+  w.confirm=()=>false; const before=calls.length; w.runHelper(); assert.equal(calls.length,before);
+  d.getElementById('arguments').value='--help'; w.runHelper(); assert.equal(calls.at(-1).action,'helper');
+  w.tab('ship'); d.getElementById('release').value='1.2.3'; w.bump(); assert.equal(d.getElementById('release').value,'1.2.4');
+  const ftpButton=[...d.querySelectorAll('button')].find(b=>b.textContent==='Configure FTP destinations'); ftpButton.click();
+  assert.equal(d.getElementById('ftp-settings').open,true); assert.equal(d.querySelector('.tab.active').id,'ship');
+  w.close();
+});
 test('compact console filters, freezes latest output and preserves literal log content', () => {
   const w = dashboard(), d = w.document;
   w.setConsoleOutput('build ok\nERROR <img src=x>\nlast line');
@@ -64,6 +124,30 @@ test('history cards and charts use actual outcomes, and timeline search hides un
   d.getElementById('historyFilter').value = 'silent'; w.filterHistory();
   assert.equal([...d.getElementById('historyRows').children].filter(row => !row.hidden).length, 1);
   assert.equal(d.querySelectorAll('table').length, 0);
+  w.close();
+});
+test('stream center identifies actual endpoints and never treats old archives as live', async () => {
+  const w = dashboard(), d = w.document;
+  w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder; w.tab('connections');
+  let receipt = '1';
+  w.fetch = async () => ({ok:true,json:async()=>({
+    telemetry:{text:JSON.stringify({source:'192.168.1.10:4244',received_unix_us:receipt,decoded:{object_id:'0x00000000',group:9,kind:22,sequence:'42'}})+'\n',bytes:400,truncated:false},
+    diagnostic:{text:JSON.stringify({source:'192.168.1.10:4242',received_at:'2000-01-01',entries:[],dropped:2})+'\n',bytes:100,truncated:false},
+    receiver:{running:true,ready:true,status:'Ready'},logs:{connected:true,receiving:false}
+  })});
+  await w.pollRaw();
+  assert.match(d.getElementById('stream-telemetry-name').textContent, /Continuous diagnostic.*4244/);
+  assert.match(d.getElementById('stream-telemetry-state').textContent, /waiting \/ stale/);
+  assert.match(d.getElementById('stream-diagnostic-state').textContent, /paused.*archive retained/);
+  assert.match(d.getElementById('raw-telemetry-summary').textContent, /group 9.*sequence 42/);
+  const format = d.getElementById('raw-telemetry-format'); format.value = 'readable'; format.dispatchEvent(new w.Event('change'));
+  assert.match(d.getElementById('raw-telemetry').textContent, /\n  "source"/);
+  assert.equal(d.getElementById('raw-telemetry').children.length, 0);
+  receipt = String(Date.now() * 1000); await w.pollRaw();
+  assert.match(d.getElementById('stream-telemetry-state').textContent, /Incoming/);
+  w.fetch = async () => { throw Error('offline'); }; await w.pollRaw();
+  assert.match(d.getElementById('stream-telemetry-state').textContent, /state unknown/);
+  assert.equal(d.getElementById('stream-telemetry-state').classList.contains('ok'), false);
   w.close();
 });
 test('raw panes filter independently, freeze display, clear by byte cursor and retain literal text', async () => {

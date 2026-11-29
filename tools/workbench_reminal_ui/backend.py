@@ -16,6 +16,8 @@ class Backend:
         self.app = app
         self.controller = Controller(app)
         self.telemetry = TelemetryViewer(workbench.PROJECT_ROOT)
+        from workbench_roundtrip import RoundTripBenchmark
+        self.benchmark = RoundTripBenchmark()
         self.live = LiveLogs(app.lan)
         self.lock = threading.Lock()
         self.closed = False
@@ -75,6 +77,7 @@ class Backend:
         if self.controller.thread:
             self.controller.thread.join()
         with self.lock:
+            self.benchmark.stop()
             self.telemetry.stop()
             self.app.lan.disconnect()
             if self.live.thread.is_alive():

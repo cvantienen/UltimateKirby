@@ -88,7 +88,6 @@ use tech::assess_tech;
 mod training;
 #[cfg(feature = "diagnostic-stream")]
 mod telemetry;
-#[cfg(feature = "diagnostic-stream")]
 mod continuous;
 
 use crate::game_ffi as game;
@@ -351,7 +350,9 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     if category != 0 || object.is_null() {
         return flags;
     }
-    #[cfg(feature = "diagnostic-stream")]
+    // Defer thread/socket startup until a validated fighter callback proves the game loop is active.
+    // Beginner explanation: plugin loading and early title-screen startup stay free of UDP worker creation.
+    continuous::start_after_validated_callback(object);
     continuous::observe(object);
     let training = game::is_training_mode();
     observe_training_tools(training);
@@ -489,6 +490,7 @@ pub fn install() {
         }
         skyline::install_hook!(observe_commands);
         settings_menu::install();
+        crate::diagnostics::continuous::start();
         log!(&format!("observer installed; mapper={offset:#x} deferred until fighter callback; training_modpack_present={}; config={config:?}; physical-controller routing; pre-map fighter refresh; callback-only fighter discovery", TRAINING_MODPACK_PRESENT.load(Ordering::Relaxed)));
     }
 }

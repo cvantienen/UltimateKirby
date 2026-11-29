@@ -402,6 +402,8 @@ def track_gui_activity(last_activity):
 def launch(app):
     controller = Controller(app)
     telemetry = TelemetryViewer(workbench.PROJECT_ROOT)
+    from workbench_roundtrip import RoundTripBenchmark
+    benchmark = RoundTripBenchmark()
     from workbench_capture import LiveLogs, LOG_DIRECTORY, tail
     live_logs = LiveLogs(app.lan)
     token = secrets.token_hex(32)
@@ -512,7 +514,7 @@ def launch(app):
                 except OSError:
                     self.respond(503, {'error': 'Capture files could not be read'})
             elif route.path == '/api/state':
-                self.respond(200, {**controller.snapshot(), 'telemetry': telemetry.snapshot()})
+                self.respond(200, {**controller.snapshot(), 'telemetry': telemetry.snapshot(), 'benchmark': benchmark.snapshot()})
             elif route.path == '/api/log':
                 id = parse_qs(route.query).get('id', [''])[0]
                 row = next((r for r in controller.rows if r['id'] == id), None)
@@ -563,6 +565,15 @@ def launch(app):
                         app.configure_lan_editor(data.get('host'), data.get('port'))
                     arguments = {key: data[key] for key in ('host', 'port', 'transport', 'token', 'text', 'confirmed') if key in data}
                     self.respond(200, app.lan.perform(operation, **arguments))
+                elif self.path == '/api/benchmark':
+                    if not isinstance(data, dict):
+                        raise ValueError('Invalid benchmark request')
+                    if data.get('operation') == 'start':
+                        self.respond(200, benchmark.start(data.get('host'), data.get('port', 4244), data.get('rate', 1000)))
+                    elif data.get('operation') == 'stop':
+                        self.respond(200, benchmark.stop())
+                    else:
+                        raise ValueError('Unknown benchmark operation')
                 elif self.path == '/api/telemetry':
                     if not isinstance(data, dict):
                         raise ValueError('Invalid telemetry request')
@@ -605,6 +616,7 @@ def launch(app):
         except KeyboardInterrupt:
             print('\nClosing after any active operation finishes; transfers are not interrupted.', flush=True)
         finally:
+            benchmark.stop()
             telemetry.stop()
             app.lan.disconnect()
             live_logs.stop()

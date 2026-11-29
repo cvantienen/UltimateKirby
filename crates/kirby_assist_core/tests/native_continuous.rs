@@ -2,11 +2,18 @@
 #![allow(dead_code, unused_imports)]
 include!("native_telemetry.rs");
 use sampler as telemetry;
+include!("transport_startup_tests.rs");
+// A null validated-manager slot keeps older rich-sampling fixtures unchanged.
+static MANAGER_SLOT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 #[path = "../../../src/live/continuous.rs"]
 mod continuous_sampler;
 
 fn reset_continuous() {
     reset();
+    *diagnostics::continuous::FIGHTER_OBSERVATIONS
+        .lock()
+        .unwrap() = [None; 8];
+    *diagnostics::continuous::GAME_CONTEXT.lock().unwrap() = None;
     with_world(|w| {
         w.training = false;
         w.ready = false;
@@ -32,6 +39,37 @@ fn remember_continuous() {
     unsafe { continuous_sampler::remember_attack(object) };
 }
 
+#[cfg(feature = "diagnostic-stream")]
+#[cfg(feature = "diagnostic-stream")]
+#[test]
+fn continuous_only_subscription_publishes_policy_labels_and_extended_fighter_state() {
+    let _serial = SERIAL.lock().unwrap();
+    reset_continuous();
+    assert!(sampler::feature_details_due(777));
+    sampler::publish_feature_details(
+        777,
+        6,
+        [kirby_assist_core::telemetry::FeatureDetail::new(Some(true), "Held", "Example"); 18],
+    );
+    with_world(|w| {
+        assert_eq!(w.samples.len(), 18);
+        assert_eq!(w.reads, 0);
+        w.samples.clear();
+    });
+    observe_continuous();
+    with_world(|w| {
+        let extended = w.samples.iter().find(|s| s.group == 29).unwrap();
+        assert_eq!(float(extended, 0), Some(6.5));
+        assert_eq!(extended.values[1], Some(0));
+        assert_eq!(extended.values[2], Some(1));
+        assert_eq!(extended.values[3], Some(-3i64 as u64));
+        assert_eq!(extended.values[4], Some(1));
+        assert_eq!(extended.values[5], Some(-1i64 as u64));
+        assert_eq!(extended.values[6], Some(7));
+    });
+}
+
+#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_unsubscribed_and_null_callbacks_do_not_read_native_state() {
     let _serial = SERIAL.lock().unwrap();
@@ -50,6 +88,7 @@ fn continuous_unsubscribed_and_null_callbacks_do_not_read_native_state() {
     });
 }
 
+#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_rejects_invalid_callback_objects() {
     let _serial = SERIAL.lock().unwrap();
@@ -73,6 +112,7 @@ fn continuous_rejects_invalid_callback_objects() {
     with_world(|w| assert!(w.samples.is_empty()));
 }
 
+#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_copies_shared_fields_without_training_state_or_api() {
     let _serial = SERIAL.lock().unwrap();
@@ -111,16 +151,28 @@ fn continuous_copies_shared_fields_without_training_state_or_api() {
     }
     assert_eq!(sample.values[16], Some(1));
     with_world(|w| {
-        assert_eq!(w.samples.len(), 9);
+        assert_eq!(
+            w.samples.len(),
+            if cfg!(feature = "diagnostic-stream") {
+                10
+            } else {
+                9
+            }
+        );
         assert_eq!(
             w.samples.iter().map(|s| s.group).collect::<Vec<_>>(),
-            (0..=8).collect::<Vec<_>>()
+            if cfg!(feature = "diagnostic-stream") {
+                [0, 29, 1, 2, 3, 4, 5, 6, 7, 8].to_vec()
+            } else {
+                (0..=8).collect::<Vec<_>>()
+            }
         );
         assert_eq!(w.revoked, 0);
         assert!(!w.training && !w.ready && !w.enabled && !w.human);
     });
 }
 
+#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_skips_unavailable_roster_and_invalid_entries() {
     let _serial = SERIAL.lock().unwrap();
@@ -150,11 +202,19 @@ fn continuous_skips_unavailable_roster_and_invalid_entries() {
     });
     observe_continuous();
     with_world(|w| {
-        assert_eq!(w.samples.len(), 9);
+        assert_eq!(
+            w.samples.len(),
+            if cfg!(feature = "diagnostic-stream") {
+                10
+            } else {
+                9
+            }
+        );
         assert!(w.samples.iter().all(|s| s.object_id == 1));
     });
 }
 
+#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_omits_nonfinite_copied_fields() {
     let _serial = SERIAL.lock().unwrap();
@@ -171,6 +231,7 @@ fn continuous_omits_nonfinite_copied_fields() {
     }
 }
 
+#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_rechecks_admission_session_and_object_before_publication() {
     let _serial = SERIAL.lock().unwrap();
@@ -189,6 +250,7 @@ fn continuous_rechecks_admission_session_and_object_before_publication() {
     }
 }
 
+#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_skips_remembered_projectiles_that_are_no_longer_active() {
     let _serial = SERIAL.lock().unwrap();
@@ -218,34 +280,64 @@ fn continuous_skips_remembered_projectiles_that_are_no_longer_active() {
         });
         observe_continuous();
         with_world(|w| {
-            assert_eq!(w.samples.len(), 9);
+            assert_eq!(
+                w.samples.len(),
+                if cfg!(feature = "diagnostic-stream") {
+                    10
+                } else {
+                    9
+                }
+            );
             assert!(w.samples.iter().all(|s| s.object_id == 1));
         });
     }
 }
 
+#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_throttle_skips_collection_until_next_interval() {
     let _serial = SERIAL.lock().unwrap();
     reset_continuous();
     observe_continuous();
     let reads = with_world(|w| {
-        assert_eq!(w.samples.len(), 9);
+        assert_eq!(
+            w.samples.len(),
+            if cfg!(feature = "diagnostic-stream") {
+                10
+            } else {
+                9
+            }
+        );
         w.reads
     });
     let object = with_world(|w| w.actor.object());
     unsafe { continuous_sampler::observe(object) };
     with_world(|w| {
-        assert_eq!(w.samples.len(), 9);
+        assert_eq!(
+            w.samples.len(),
+            if cfg!(feature = "diagnostic-stream") {
+                10
+            } else {
+                9
+            }
+        );
         assert_eq!(w.reads, reads);
     });
     observe_continuous();
     with_world(|w| {
-        assert_eq!(w.samples.len(), 18);
+        assert_eq!(
+            w.samples.len(),
+            if cfg!(feature = "diagnostic-stream") {
+                20
+            } else {
+                18
+            }
+        );
         assert!(w.reads > reads);
     });
 }
 
+#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_discovers_projectile_geometry_and_forgets_it_on_session_change() {
     let _serial = SERIAL.lock().unwrap();
@@ -272,7 +364,14 @@ fn continuous_discovers_projectile_geometry_and_forgets_it_on_session_change() {
     }
     observe_continuous();
     with_world(|w| {
-        assert_eq!(w.samples.len(), 18);
+        assert_eq!(
+            w.samples.len(),
+            if cfg!(feature = "diagnostic-stream") {
+                19
+            } else {
+                18
+            }
+        );
         for id in [1, projectile_id] {
             assert_eq!(
                 w.samples
@@ -280,7 +379,11 @@ fn continuous_discovers_projectile_geometry_and_forgets_it_on_session_change() {
                     .filter(|s| s.object_id == id)
                     .map(|s| s.group)
                     .collect::<Vec<_>>(),
-                (0..=8).collect::<Vec<_>>()
+                if cfg!(feature = "diagnostic-stream") && id == 1 {
+                    [0, 29, 1, 2, 3, 4, 5, 6, 7, 8].to_vec()
+                } else {
+                    (0..=8).collect::<Vec<_>>()
+                }
             );
         }
         let projectile = w
@@ -311,8 +414,101 @@ fn continuous_discovers_projectile_geometry_and_forgets_it_on_session_change() {
     });
     observe_continuous();
     with_world(|w| {
-        assert_eq!(w.samples.len(), 9);
+        assert_eq!(
+            w.samples.len(),
+            if cfg!(feature = "diagnostic-stream") {
+                10
+            } else {
+                9
+            }
+        );
         assert!(w.samples.iter().all(|s| s.object_id == 1));
         assert!(w.projectile.as_ref().unwrap().active);
     });
+}
+
+#[test]
+fn basic_always_on_observer_copies_motion_velocity_and_context_without_training() {
+    let _serial = SERIAL.lock().unwrap();
+    reset_continuous();
+    let mut manager_pointer = with_world(|world| world.actor.object());
+    MANAGER_SLOT.store(
+        (&mut manager_pointer as *mut *mut game::Object) as usize,
+        std::sync::atomic::Ordering::Release,
+    );
+    *diagnostics::continuous::FIGHTER_OBSERVATIONS
+        .lock()
+        .unwrap() = [None; 8];
+    observe_continuous();
+    MANAGER_SLOT.store(0, std::sync::atomic::Ordering::Release);
+    let observations = diagnostics::continuous::FIGHTER_OBSERVATIONS
+        .lock()
+        .unwrap();
+    let observation = observations[0].unwrap().observation;
+    assert_eq!(observation.motion_identifier, 0x123456789abcdef);
+    assert_eq!(observation.remaining_stocks, None);
+    assert!(observation.velocity_x.is_finite() && observation.velocity_y.is_finite());
+    let context = diagnostics::continuous::GAME_CONTEXT
+        .lock()
+        .unwrap()
+        .unwrap();
+    assert!(context.ready_go);
+    assert_eq!(context.stage_identifier, 42);
+}
+
+#[test]
+fn basic_observer_invalid_roster_clears_snapshots_before_context_reads() {
+    let _serial = SERIAL.lock().unwrap();
+    reset_continuous();
+    let mut manager_pointer = with_world(|world| world.actor.object());
+    MANAGER_SLOT.store(
+        (&mut manager_pointer as *mut *mut game::Object) as usize,
+        std::sync::atomic::Ordering::Release,
+    );
+    observe_continuous();
+    assert!(diagnostics::continuous::FIGHTER_OBSERVATIONS
+        .lock()
+        .unwrap()[0]
+        .is_some());
+    with_world(|world| {
+        world.manager_entry_count = 9;
+        world.forbid_manager_context_reads = true;
+    });
+    observe_continuous();
+    MANAGER_SLOT.store(0, std::sync::atomic::Ordering::Release);
+    assert!(diagnostics::continuous::GAME_CONTEXT
+        .lock()
+        .unwrap()
+        .is_none());
+    assert!(diagnostics::continuous::FIGHTER_OBSERVATIONS
+        .lock()
+        .unwrap()
+        .iter()
+        .all(Option::is_none));
+}
+
+#[test]
+fn basic_observer_does_not_read_another_objects_accessor_from_a_fighter_callback() {
+    let _serial = SERIAL.lock().unwrap();
+    reset_continuous();
+    let mut manager_pointer = with_world(|world| world.actor.object());
+    MANAGER_SLOT.store(
+        (&mut manager_pointer as *mut *mut game::Object) as usize,
+        std::sync::atomic::Ordering::Release,
+    );
+    *diagnostics::continuous::FIGHTER_OBSERVATIONS
+        .lock()
+        .unwrap() = [None; 8];
+    with_world(|world| {
+        let other_fighter = Actor::new(2);
+        world.projectile = Some(Box::new(other_fighter));
+        world.manager_fighter_id = Some(2);
+        world.forbidden_scalar_object_id = Some(2);
+    });
+    observe_continuous();
+    MANAGER_SLOT.store(0, std::sync::atomic::Ordering::Release);
+    assert!(diagnostics::continuous::FIGHTER_OBSERVATIONS
+        .lock()
+        .unwrap()[0]
+        .is_none());
 }

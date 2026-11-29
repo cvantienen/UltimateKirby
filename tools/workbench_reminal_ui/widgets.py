@@ -88,14 +88,17 @@ class LogPane(Vertical):
         self.rendered = None
         self.display_text = ''
         self.frozen = False
+        self.pending_text = None
 
     def compose(self):
         yield Label(self.caption, classes='section-title')
         with Horizontal(classes='filters'):
-            yield Input(placeholder='Include text', id=f'{self.id}-include')
-            yield Input(placeholder='Exclude text', id=f'{self.id}-exclude')
+            yield Label('Include:')
+            yield Input(placeholder='Matching text', id=f'{self.id}-include')
+            yield Label('Exclude:')
+            yield Input(placeholder='Hidden text', id=f'{self.id}-exclude')
         with HorizontalScroll(classes='buttons'):
-            yield Checkbox('Freeze', id=f'{self.id}-freeze')
+            yield Checkbox('Freeze display', id=f'{self.id}-freeze')
             yield Checkbox('Wrap', value=True, id=f'{self.id}-wrap')
             yield Checkbox('Follow', value=True, id=f'{self.id}-follow')
             yield Button('↻ Clear view', id=f'{self.id}-clear')
@@ -109,6 +112,7 @@ class LogPane(Vertical):
 
     def update_text(self, text):
         if self.frozen:
+            self.pending_text = text[-256 * 1024:]
             return
         current = text[-256 * 1024:]
         if current != self.raw and self.clear_offset:
@@ -148,7 +152,11 @@ class LogPane(Vertical):
         if event.checkbox.id == f'{self.id}-freeze':
             self.frozen = event.value
             self.rendered = None
-            self.redraw()
+            if not self.frozen and self.pending_text is not None:
+                pending, self.pending_text = self.pending_text, None
+                self.update_text(pending)
+            else:
+                self.redraw()
         else:
             self.redraw()
         event.stop()

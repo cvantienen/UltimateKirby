@@ -140,7 +140,7 @@ def build(icon: Path, name: str):
         hidden_imports = [
             "tomllib", "fighter_editor", "sequence_sources", "sequence_transfer", "sequence_validation",
             "sync_sequences", "toml_compat", "upload_switch", "upload_all_switches",
-            "workbench_history", "workbench_capture", "workbench_telemetry", "workbench_gui",
+            "workbench_history", "workbench_capture", "workbench_telemetry", "workbench_roundtrip", "workbench_gui",
             "build_variants", "upload_sequences", "sync_sequences", "validate_fighter_data",
             "workbench_reminal_ui.launcher", "workbench_reminal_ui.app", "workbench_reminal_ui.backend",
             "workbench_reminal_ui.widgets", "workbench_reminal_ui.telemetry",
