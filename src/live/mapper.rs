@@ -150,8 +150,22 @@ pub(super) unsafe fn admit_mapper_callback(
         session_ticket,
     })
 }
+#[cfg(not(feature = "diagnostic-stream"))]
+pub(super) unsafe fn capture_telemetry_input(_: *mut c_void, _: i32) -> Option<kirby_assist_core::telemetry::Sample> {
+    None
+}
+#[cfg(not(feature = "diagnostic-stream"))]
+pub(super) unsafe fn publish_telemetry_input(_: Option<kirby_assist_core::telemetry::Sample>, _: *mut c_void) {}
+
+#[cfg(feature = "diagnostic-stream")]
 pub(super) unsafe fn capture_telemetry_input(wrapper: *mut c_void, index: i32) -> Option<kirby_assist_core::telemetry::Sample> {
-    if !game::is_training_mode() || !crate::logging::active() || !crate::diagnostics::telemetry::ready() { return None; }
+    let training_stream = game::is_training_mode() && crate::logging::active()
+        && crate::diagnostics::telemetry::ready();
+    #[cfg(feature = "diagnostic-stream")]
+    let continuous_stream = crate::diagnostics::continuous::ready();
+    #[cfg(not(feature = "diagnostic-stream"))]
+    let continuous_stream = false;
+    if !training_stream && !continuous_stream { return None; }
     let config = CONFIG.get().map(Box::as_ref)?;
     let controller = selected_controller(wrapper, index, config.player_index)?;
     if (*controller).connected == 0 { return None; }
@@ -162,11 +176,16 @@ pub(super) unsafe fn capture_telemetry_input(wrapper: *mut c_void, index: i32) -
     })?;
     Some(super::controller::telemetry_input(controller, id, game::fighter_kind(id)))
 }
+#[cfg(feature = "diagnostic-stream")]
 pub(super) unsafe fn publish_telemetry_input(sample: Option<kirby_assist_core::telemetry::Sample>, output: *mut c_void) {
     let Some(mut sample) = sample else { return; };
-    if output.is_null() || !game::is_training_mode() || !crate::logging::active() || !game::is_active(sample.object_id) { return; }
+    if output.is_null() || !game::is_active(sample.object_id) { return; }
     super::controller::telemetry_mapped(&mut sample, &*output.cast::<MappedInputs>());
-    crate::diagnostics::telemetry::publish(sample);
+    if game::is_training_mode() && crate::logging::active() {
+        crate::diagnostics::telemetry::publish(sample);
+    }
+    #[cfg(feature = "diagnostic-stream")]
+    crate::diagnostics::continuous::publish(sample);
 }
 
 /// Diagnostic menu-only path. It consumes menu input but never evaluates assistance.
@@ -2078,6 +2097,7 @@ fn report_mode_snapshot(
             0
         }),
     };
+    #[cfg(feature = "diagnostic-stream")]
     if let Some((object_id, kind)) = state.associated_object.zip(state.fighter_kind)
         .filter(|_| crate::diagnostics::telemetry::ready()) {
         let config = frame.config;
@@ -2140,6 +2160,7 @@ fn report_mode_snapshot(
 }
 
 /// Publishes copied configuration labels without deriving preferences from proposals.
+#[cfg(feature = "diagnostic-stream")]
 fn publish_feature_details(
     state: &State,
     frame: &OverlayFrame,

@@ -4,6 +4,11 @@ import workbench
 
 
 @pytest.fixture(autouse=True)
+def offline_lan_routes(monkeypatch):
+    monkeypatch.setattr('lan_network.require_direct_lan_route', lambda host: host)
+
+
+@pytest.fixture(autouse=True)
 def isolate_repository_sequence_sources(tmp_path, monkeypatch):
     """Prevent CLI import tests from modifying the developer checkout sources."""
     sequences = tmp_path / "deployment" / "ultimate" / "kirby_assist" / "sequences.txt"

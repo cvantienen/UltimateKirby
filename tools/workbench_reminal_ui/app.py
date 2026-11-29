@@ -198,11 +198,8 @@ class TerminalWorkbench(App):
                     with TabPane('Network · connection & edits', id='lan-editor'):
                         with VerticalScroll():
                             yield Static('Diagnostic Training → Network: enable Computer connection for this session. Receive config edits is a separate Switch permission; saves also require the editor open and exact-draft confirmation. Connecting does not start game logs or telemetry.', markup=False)
-                            yield from field('Numeric private Switch IPv4', 'lan_host', p.get('lan_editor_host', ''))
-                            yield from field('Switch editor/logs UDP port', 'lan_port', p.get('lan_editor_port', 4242))
-                            yield from field('Optional shared token (never persisted)', 'lan_token', '', password=True)
-                            yield from buttons(('lan-connect', 'Connect explicitly'), ('lan-disconnect', 'Disconnect'),
-                                               ('lan-load', 'Receive complete file'), ('lan-preview', 'Validate + preview'), ('lan-save', 'Send edits + reload…'))
+                            yield from buttons(('connections-open', 'Open Connections · editor/log setup'))
+                            yield from buttons(('lan-load', 'Receive complete file'), ('lan-preview', 'Validate + preview'), ('lan-save', 'Send edits + reload…'))
                             yield from buttons(('lan-receive-logs', 'Receive game logs'), ('lan-pause-logs', 'Pause game log reception'))
                             yield Static('Log reception is separate from telemetry. Pause stops polling without disconnecting; display freeze/clear do not stop capture. Received logs persist in tools/logs/diagnostic.txt.', markup=False)
                             yield Static('', id='lan_status', markup=False)
@@ -211,8 +208,7 @@ class TerminalWorkbench(App):
                     with TabPane('◈ Telemetry', id='telemetry'):
                         with VerticalScroll():
                             yield Static('Read-only · trusted private LAN · default packets are unauthenticated and unencrypted. Start reception, then subscribe. On Diagnostic Training → Network, explicitly enable Send live telemetry each session. Switch port 4243 replies to this computer’s ephemeral subscriber socket; it is separate from editor/logs port 4242. Captures persist in tools/logs/telemetry.txt; Stop receiver stops reception.', classes='safety-note', markup=False)
-                            yield from field('Switch telemetry endpoint IPv4:port (not computer receive port)', 'telemetry_endpoint', '192.168.1.142:4243')
-                            yield from buttons(('telemetry-start', 'Start receiver…'), ('telemetry-stop', 'Stop receiver'), ('telemetry-connect', 'Subscribe…'))
+                            yield from buttons(('telemetry-connections-open', 'Open Connections · telemetry setup'))
                             yield Static('Receiver not started', id='telemetry_status', markup=False)
                             yield Static('Packets/s — · KiB/s — · Objects 0 · Gaps 0', id='telemetry_metrics', markup=False)
                             with Horizontal(classes='metric-trends'):
@@ -279,8 +275,19 @@ class TerminalWorkbench(App):
                     yield Select([(name, name) for name in workbench.HELPERS], value=workbench.HELPERS[0], allow_blank=False, id='helper')
                     yield from field('Arguments', 'arguments', '--help')
                     yield from buttons(('helper-help', 'Show help'), ('helper-run', 'Run helper…'))
-            with TabPane('◇ Settings', id='settings'):
+            with TabPane('◇ Connections', id='settings'):
                 with VerticalScroll():
+                    yield Label('Connections · trusted private LAN only', classes='section-title')
+                    yield Static('One location for all Switch endpoints. Numeric RFC1918 IPv4 only; no discovery or automatic reconnect. Direct physical LAN routes required; gateways/VPN routes fail closed. Bridging, transparent tunnels and route changes prevent an absolute isolation guarantee. FTP uses TCP; Training editor/logs and telemetry use UDP. Permissions are independent.', markup=False)
+                    yield Label('Training editor and game logs', classes='section-title')
+                    yield from field('Numeric private Switch IPv4', 'lan_host', p.get('lan_editor_host', ''))
+                    yield from field('Switch editor/logs UDP port', 'lan_port', p.get('lan_editor_port', 4242))
+                    yield from field('Optional shared token (never persisted)', 'lan_token', '', password=True)
+                    yield from buttons(('lan-connect', 'Connect explicitly'), ('lan-disconnect', 'Disconnect'))
+                    yield Label('Read-only telemetry subscription', classes='section-title')
+                    yield from field('Switch telemetry IPv4:UDP port · not computer receive port', 'telemetry_endpoint', (p.get('lan_editor_host') or self.model.host('diagnostic')) + ':4243')
+                    yield from buttons(('telemetry-start', 'Start receiver…'), ('telemetry-stop', 'Stop receiver'), ('telemetry-connect', 'Subscribe…'))
+                    yield Static('Enable Send live telemetry in Diagnostic Training → Network each session. Starting this receiver or subscribing does not activate Switch telemetry.', markup=False)
                     yield Label('FTP routing & build cache', classes='section-title')
                     for name in ('silent', 'diagnostic'):
                         yield from field(f'{name.title()} FTP IPv4', f'{name}_host', self.model.host(name))
@@ -397,11 +404,8 @@ class TerminalWorkbench(App):
             return self.backend.history_log(payload['id'])
         if kind == 'settings':
             for name in ('silent', 'diagnostic'):
-                from upload_switch import ftp_ip
-                ftp_ip(payload[name + '_host'].strip())
-                port = int(payload[name + '_port'])
-                if not 1 <= port <= 65535:
-                    raise ValueError('FTP ports must be 1..65535')
+                host, port = workbench.lan_endpoint(payload[name + '_host'], payload[name + '_port'])
+                payload[name + '_host'] = host
             if payload['silent_host'].strip() == payload['diagnostic_host'].strip():
                 raise ValueError('Silent and Diagnostic must have distinct addresses')
             previous = dict(self.model.preferences)
@@ -606,6 +610,8 @@ class TerminalWorkbench(App):
                 data['confirmed'] = True
                 self.ask_confirmation('Run original helper', json.dumps(data, indent=2) + '\n\nReview flags and destinations. Backend readiness checks still apply.',
                                       lambda: self.request_run('helper', data))
+        elif name in {'connections-open', 'telemetry-connections-open'}:
+            self.query_one('#menu', TabbedContent).active = 'settings'
         elif name == 'settings-save':
             self.execute('settings', {k: self.value(k) for k in ('silent_host', 'silent_port', 'diagnostic_host', 'diagnostic_port', 'cargo_home')})
         elif name == 'current-log':

@@ -191,8 +191,20 @@ pub(crate) fn publish(mut sample: Sample) {
     }
 }
 pub(crate) fn toggle() -> Result<(), String> {
+    let result = toggle_inner();
+    if let Err(error) = &result {
+        if let Ok(mut status) = STATUS.try_lock() {
+            *status = Some(error.clone());
+        }
+    }
+    result
+}
+fn toggle_inner() -> Result<(), String> {
     if enabled() {
         revoke();
+        if let Ok(mut status) = STATUS.try_lock() {
+            *status = Some("Disabled explicitly".into());
+        }
         return Ok(());
     }
     let mut worker = WORKER
@@ -222,7 +234,7 @@ pub(crate) fn toggle() -> Result<(), String> {
     SESSION.store(session, Ordering::Release);
     DROPPED.store(0, Ordering::Relaxed);
     if let Ok(mut status) = STATUS.try_lock() {
-        *status = None;
+        *status = Some("STARTING — opening telemetry UDP listener (4243)".into());
     }
     ACTIVATION.store(generation, Ordering::Release);
     ENABLED.store(true, Ordering::Release);
@@ -248,10 +260,16 @@ pub(crate) fn toggle() -> Result<(), String> {
 }
 fn run(generation: u64) {
     let result = serve(generation);
+    let was_enabled = enabled();
     revoke();
-    if let Err(error) = result {
+    let message = match result {
+        Err(error) => Some(error),
+        Ok(()) if was_enabled => Some("Training observation expired; activate telemetry again".into()),
+        Ok(()) => None,
+    };
+    if let Some(message) = message {
         if let Ok(mut status) = STATUS.lock() {
-            *status = Some(error);
+            *status = Some(message);
         }
     }
 }
@@ -280,8 +298,11 @@ fn serve_socket(socket: UdpSocket, config: Option<Config>, generation: u64) -> R
     if !authorized(generation) {
         return Ok(());
     }
-    socket_result(socket.set_nonblocking(true))
-        .map_err(|e| format!("Telemetry nonblocking setup: {e}"))?;
+    network::prepare_udp(&socket)
+        .map_err(|e| format!("Telemetry one-hop UDP setup: {e}"))?;
+    if let Ok(mut status) = STATUS.lock() {
+        *status = Some("LISTENING — waiting for Workbench telemetry subscription".into());
+    }
     let mut subscriber = None;
     let mut subscription = [0; 64];
     let mut bytes = [0; 1200];
@@ -307,7 +328,16 @@ fn serve_socket(socket: UdpSocket, config: Option<Config>, generation: u64) -> R
             .as_ref()
             .map(|c| c.computer)
             .or_else(|| destination(&mut subscriber, Instant::now()));
-        READY.store(peer.is_some(), Ordering::Release);
+        let receiving = peer.is_some();
+        if READY.swap(receiving, Ordering::AcqRel) != receiving {
+            if let Ok(mut status) = STATUS.lock() {
+                *status = Some(if receiving {
+                    "STREAMING — read-only telemetry to Workbench".into()
+                } else {
+                    "LISTENING — waiting for Workbench telemetry subscription".into()
+                });
+            }
+        }
         let mut mailbox = MAILBOX
             .lock()
             .map_err(|_| "Telemetry mailbox unavailable")?;
@@ -437,6 +467,34 @@ mod tests {
         subscribe(&mut subscriber, telemetry::SUBSCRIPTION, second, now + telemetry::SUBSCRIBER_LEASE);
         assert_eq!(SocketAddr::V4(subscriber.as_ref().unwrap().peer), second);
     }
+    #[test]
+    fn listener_stays_enabled_without_a_subscriber_and_reports_manual_disable() {
+        let _guard = TEST_GATE.lock().unwrap();
+        revoke();
+        observe(true);
+        ACTIVATION.store(GENERATION.load(Ordering::Acquire), Ordering::Release);
+        ENABLED.store(true, Ordering::Release);
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        *STATUS.lock().unwrap() = None;
+        let generation = GENERATION.load(Ordering::Acquire);
+        let worker = std::thread::spawn(move || serve_socket(socket, None, generation));
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !status().is_some_and(|s| s.starts_with("LISTENING")) {
+            assert!(Instant::now() < deadline, "listener did not become ready");
+            observe(true);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(enabled());
+        assert!(!ready(), "no subscriber must not be reported as streaming");
+        assert_eq!(toggle(), Ok(()));
+        assert!(worker.join().unwrap().is_ok());
+        assert!(!enabled());
+        assert_eq!(status().as_deref(), Some("Disabled explicitly"));
+        assert_eq!(toggle(), Err("Activate telemetry in Training only".into()));
+        assert_eq!(status().as_deref(), Some("Activate telemetry in Training only"));
+        revoke();
+    }
+
     #[test]
     fn bounded_mailbox_retains_newest_and_preserves_sequence() {
         let _guard = TEST_GATE.lock().unwrap();

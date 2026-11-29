@@ -1,27 +1,37 @@
 # Silent and diagnostic builds
 
-The two variants share gameplay source. Logging is selected at compile time with
-the `diagnostic-logging` Cargo feature; it is independent of Rust's optimized
-`--release` profile. The build helper requests optimized release output for both;
-this is not verification of any existing supplied NRO. The default plugin
-features include `imgui-menu`; diagnostic logging forwards to the core feature.
-A runtime `tech_debug` setting cannot compile diagnostics into a silent binary.
-For `cfg`, crates and const constructors see the canonical tutorial at
-`crates/kirby_assist_core/docs/DEVELOPER_GUIDE.md` and [Development](DEVELOPMENT.md).
+The variants share gameplay source, local Training tools, RAM logging, and runtime
+configuration. Silent networking is limited to manually activated fighter-config
+transfer on **UDP 4242**: separate Send and Receive buttons, automatic closure after
+one completed config response, and a ten-second safety timeout. Logs cannot be
+fetched over this connection. Telemetry transports on **UDP 4243/4244** are compiled
+only with `diagnostic-stream` in the diagnostic variant. `diagnostic-logging` remains a
+compatibility alias that also enables this stream; it never enables SD/console
+logging. The default feature set is silent (`imgui-menu` only). Both use optimized
+`--release` builds. Existing supplied NROs must be rebuilt to reflect these rules.
 
-| Variant | Explicit plugin file/console logging | Detailed tech logs | Config reading |
-| --- | --- | --- | --- |
-| Silent (default feature set) | Compiled out | Compiled out, even with `tech_debug = true` | Enabled |
-| Diagnostic | Enabled | Enabled when `tech_debug = true` | Enabled |
+| Capability | Silent | Diagnostic |
+| --- | --- | --- |
+| Gameplay and config reading | Same | Same |
+| Training config transfer UDP 4242 | Send/Receive only; bounded one-shot | Persistent editor/log access; explicit activation |
+| Read-only Training telemetry UDP 4243 | Excluded | Explicit activation |
+| Training RAM logs and `tech_debug` behavior | Same | Same |
+| Automatic independent read-only UDP 4244 | Excluded | Included |
+| Plugin SD/console diagnostic logs | None | None |
+
+The packager copies identical config bytes for both variants; it does not toggle
+`tech_debug`. Build labels and artifact metadata differ to identify the binaries.
 
 Both variants support the same Training-only add/duplicate/rename/delete tools
 and separate ledge, button and assist-rule lists. Explicit saves use the existing single-worker/result-consumption path.
 Worker completion and publication into the current live menu/library are separate
 stages; consult [sequence saves](SEQUENCE_FILES.md) for admission and lifecycle.
 Do not infer an atomic cross-file/runtime transaction from a successful write. Silent
-does not include the diagnostic logger or performance instrumentation.
+excludes both telemetry transports and network log access; local Training logger
+and performance instrumentation remain shared.
 
-Silent means this plugin's explicit logger and diagnostic collection are absent. It does **not** hide the loaded NRO or hooks, erase old logs, suppress crashes, or control Skyline/OS/game reporting. It is not a ban-prevention or hardware-indistinguishability guarantee.
+Silent means this plugin has no automatically listening network service; UDP 4242
+opens only for an explicit config-transfer action. It does **not** hide the loaded NRO or hooks, erase old logs, suppress crashes, or control Skyline/OS/game reporting. It is not a ban-prevention or hardware-indistinguishability guarantee.
 
 Keep maintained docs aligned with changes. Only for an explicitly requested
 release, append a short change summary to `[package].description` in `Cargo.toml`,
@@ -48,7 +58,7 @@ From the project root with a configured Skyline toolchain:
 cargo skyline build --release --no-default-features --features imgui-menu
 
 # Diagnostic, optimized plugin.
-cargo skyline build --release --no-default-features --features imgui-menu,diagnostic-logging
+cargo skyline build --release --no-default-features --features imgui-menu,diagnostic-stream
 ```
 
 Each command writes `target/aarch64-skyline-switch/release/libkirby_assist.nro`. Copy that result before building the other variant, or use the helper below to keep them separate automatically.

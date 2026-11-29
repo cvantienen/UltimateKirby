@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from workbench_telemetry import TelemetryViewer
+from workbench_telemetry import TelemetryViewer, telemetry_connect_route
 
 
 class TelemetryViewerTests(unittest.TestCase):
@@ -146,6 +146,21 @@ if(!$('rawStatus').textContent.includes('Native ring dropped 12')||!$('rawStatus
         self.viewer.ready = False
         with self.assertRaises(RuntimeError):
             self.viewer.request('/state')
+
+    def test_subscription_rejects_non_lan_and_ambiguous_endpoints_before_http(self):
+        for endpoint in ['8.8.8.8:4243', 'localhost:4243', '127.0.0.1:4243',
+                         '169.254.1.2:4243', '[::1]:4243', '10.0.0.1:0', '10.0.0.1:65536']:
+            with self.subTest(endpoint=endpoint), patch('workbench_telemetry.http.client.HTTPConnection') as create:
+                with self.assertRaises(ValueError):
+                    self.viewer.request('/connect?endpoint=' + endpoint, 'POST')
+                create.assert_not_called()
+        for route in ['/connect?endpoint=10.0.0.1:4243&endpoint=10.0.0.2:4243',
+                      '/connect?endpoint=10.0.0.1:4243&other=true',
+                      '/connect?endpoint=10.0.0.1:4243#fragment']:
+            with self.subTest(route=route), self.assertRaises(ValueError):
+                telemetry_connect_route(route)
+        self.assertEqual(telemetry_connect_route('/connect?endpoint=192.168.1.128%3A4243'),
+                         '/connect?endpoint=192.168.1.128:4243')
 
     def test_failed_start_and_exited_child_are_not_reported_ready(self):
         self.config.touch()

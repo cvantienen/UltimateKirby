@@ -410,7 +410,7 @@ fn reload_saved_catalog(
     let source = String::from_utf8(bytes).map_err(|error| error.to_string())?;
     persist::validate_output(&source)?;
     Ok(kirby_assist_core::sequence_config::Catalog::parse(&source)?
-        .for_build(cfg!(feature = "diagnostic-logging")))
+        .for_build(true))
 }
 pub(super) fn lan_read() -> Result<(Vec<u8>, String), String> {
     let _gate = try_ui_edit().ok_or("Save or menu edit busy")?;

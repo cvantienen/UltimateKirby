@@ -49,14 +49,17 @@ fn diagnostic_menu_consumes_only_reserved_input_and_telemetry_is_read_only() {
 }
 
 #[test]
-fn native_diagnostic_entrypoints_remain_training_only_in_every_build() {
+fn native_training_entrypoints_remain_gated_with_separate_diagnostic_input_stream() {
     let mapper = include_str!("../../../src/live/mapper.rs");
     let capture = mapper.split("pub(super) unsafe fn capture_telemetry_input").nth(1).unwrap()
         .split("pub(super) unsafe fn publish_telemetry_input").next().unwrap();
-    assert!(capture.find("!game::is_training_mode()").unwrap() < capture.find("selected_controller(").unwrap());
+    assert!(capture.find("if !training_stream && !continuous_stream").unwrap() < capture.find("selected_controller(").unwrap());
+    assert!(capture.contains("let continuous_stream = false"));
     let publish = mapper.split("pub(super) unsafe fn publish_telemetry_input").nth(1).unwrap()
         .split("pub(super) unsafe fn prepare_telemetry_menu").next().unwrap();
-    assert!(publish.find("!game::is_training_mode()").unwrap() < publish.find("telemetry_mapped(").unwrap());
+    assert!(publish.contains("if game::is_training_mode() && crate::logging::active()"));
+    assert!(publish.contains("#[cfg(feature = \"diagnostic-stream\")]"));
+    assert!(publish.contains("crate::diagnostics::continuous::publish(sample)"));
     for source in [mapper, include_str!("../../../src/live/observation.rs"), include_str!("../../../src/live/state.rs")] {
         assert!(!source.contains("#[cfg(feature = \"diagnostic-logging\")]"));
     }
@@ -70,9 +73,9 @@ fn native_diagnostic_entrypoints_remain_training_only_in_every_build() {
     assert!(mapper.contains("prep.diagnostics.session = crate::logging::session()"));
     assert!(mapper.contains("write_modes_for_session(diagnostic_session, report)"));
     assert!(mapper.contains("write_owned_for_session(diagnostic_session, message)"));
-    assert!(mapper.contains("if super::telemetry::feature_details_due()"));
+    assert!(mapper.contains("if super::telemetry::feature_details_due(object_id)"));
     assert!(mapper.contains("selection.choice_builtin("));
-    assert!(mapper.contains("valid: snapshot.valid && manual_context.is_some()"));
+    assert!(mapper.contains("valid: fresh && manual_scope && manual_context.is_some()"));
 }
 
 #[test]

@@ -31,6 +31,7 @@
 <header><div class="brand"><svg class="icon" aria-hidden="true"><use href="#icon-activity"/></svg><div><div class="eyebrow">Training observatory · read-only</div><h1>Telemetry dashboard</h1></div></div><div class="header-status"><span id="display-status" class="badge">Live display</span><span id="connection" class="badge" role="status">Waiting for receiver</span></div></header>
 <div class="notice"><strong>Read-only · Training · trusted private LAN only.</strong> Default packets are not authenticated or encrypted. This page has no game-control channel. Missing fields mean unavailable, never zero.</div>
 <section class="panel connect-panel" aria-labelledby="connect-title"><div class="connect-bar"><h2 id="connect-title"><svg class="icon" aria-hidden="true"><use href="#icon-plug"/></svg>Receiver connection</h2><form id="connect" class="actions"><label for="switch-host">Switch IPv4<input id="switch-host" placeholder="192.168.1.142" autocomplete="off" required></label><label for="switch-port">UDP<input id="switch-port" type="number" min="1" max="65535" value="4243" required></label><button id="connect-submit" type="submit"><svg class="icon" aria-hidden="true"><use href="#icon-plug"/></svg>Connect</button></form></div><p id="connect-status" class="muted" role="status">Activate Live telemetry UDP explicitly in Diagnostic Training. Connect resets receiver observations; it never activates the Switch stream.</p></section>
+<section class="panel" style="margin-top:7px"><h2>Diagnostic logs · UDP 4244</h2><p id="log-summary" class="muted">Copied existing Training logs; no extra native queries.</p><pre id="log-lines" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto"></pre></section>
 <section class="cards" aria-label="Live receiver metrics">
 <div class="card"><div class="label">Accepted packets / s</div><div id="packet-rate" class="number">—</div><small>Receiver window · not game FPS</small></div>
 <div class="card"><div class="label">Payload KiB / s</div><div id="byte-rate" class="number">—</div><small>Accepted UDP payloads</small></div>
@@ -282,6 +283,9 @@ function render() {
   $('display-status').classList.toggle('frozen', frozen);
   $('display-status').classList.toggle('live', !frozen && !v.schema);
   $('display-status').textContent = v.schema ? (frozen ? 'Schema · frozen display' : 'Schema reference') : frozen ? 'Frozen · ages still advance' : 'Live display';
+  const logs = connected && elapsed < 250 ? (state?.logs || []).slice(-128) : [];
+  $('log-lines').textContent = logs.map(log => '[' + log.sequence + '] ' + log.text + (log.truncated ? ' [truncated]' : '')).join('\n');
+  $('log-summary').textContent = connected && elapsed < 250 ? 'Retained ' + logs.length + ' / 128 records · sender drops (lower bound) ' + (state?.log_dropped || '0') + ' · truncated ' + (state?.log_truncated || '0') + ' · evicted ' + (state?.log_evicted || '0') : 'Disconnected / receiver stale · log pane cleared';
   if (!schemas) return;
   renderAnalysis(v);
   const metricsFresh = connected && elapsed < 250;

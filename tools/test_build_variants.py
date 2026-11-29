@@ -36,9 +36,60 @@ class BuildTests(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 builder.parse_options(args)
 
-    def test_both_variants_enable_gui_and_preserve_compatibility_feature(self):
+    def test_desktop_path_resolves_installed_cargo_without_changing_parent_environment(self):
+        import os
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            executable = home / ".cargo" / "bin" / ("cargo.exe" if os.name == "nt" else "cargo")
+            executable.parent.mkdir(parents=True)
+            executable.write_text("fixture")
+            executable.chmod(0o755)
+            original = {"PATH": "/usr/bin:/bin", "CARGO_HOME": str(home / "cache")}
+            with patch.object(builder.shutil, "which", return_value=None), \
+                    patch.object(builder.Path, "home", return_value=home):
+                cargo, environment = builder.cargo_command(original)
+            self.assertEqual(cargo, str(executable))
+            self.assertEqual(environment["PATH"].split(os.pathsep)[0], str(executable.parent))
+            self.assertEqual(original["PATH"], "/usr/bin:/bin")
+            self.assertEqual(environment["CARGO_HOME"], original["CARGO_HOME"])
+
+    def test_missing_cargo_reports_actionable_error(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(builder.shutil, "which", return_value=None), \
+                patch.object(builder.Path, "home", return_value=Path(directory)):
+            with self.assertRaisesRegex(RuntimeError, "Cargo was not found"):
+                builder.cargo_command({"PATH": ""})
+
+    def test_only_diagnostic_enables_the_independent_stream(self):
         self.assertEqual(builder.variant_features(False), ["imgui-menu"])
-        self.assertEqual(builder.variant_features(True), ["imgui-menu", "diagnostic-logging"])
+        self.assertEqual(builder.variant_features(True), ["imgui-menu", "diagnostic-stream"])
+
+    def test_variants_package_identical_runtime_configuration(self):
+        import json
+        import tempfile
+        from types import SimpleNamespace
+        config = b"tech_debug = true\nplayer_index = 0\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "deployment" / builder.CONFIG
+            source.parent.mkdir(parents=True)
+            source.write_bytes(config)
+            binary = root / "target/aarch64-skyline-switch/release/libkirby_assist.nro"
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"\0" * 16 + b"NRO0" + b"fixture")
+            with patch.object(builder, "ROOT", root), \
+                    patch.object(builder, "assemble", return_value=b"[kirby.roll.example]\nactions=wait:1\n"), \
+                    patch.object(builder, "write_generated"), \
+                    patch("sequence_validation.validate_sequences"), \
+                    patch.object(builder, "variant_release_summary", return_value=b"fixture"), \
+                    patch.object(builder, "documentation_files", return_value={}), \
+                    patch.object(builder.subprocess, "run", return_value=SimpleNamespace(returncode=0)):
+                for variant in ("silent", "diagnostic"):
+                    builder.build_variant(variant, {})
+                    stage = root / "releases" / variant
+                    self.assertEqual((stage / builder.CONFIG).read_bytes(), config)
+                    metadata = json.loads((stage / "VALIDATION.json").read_text())
+                    self.assertEqual(metadata["continuous_udp_stream"], variant == "diagnostic")
 
     def test_packaging_rejects_each_sd_sink_but_allows_training_ram_messages(self):
         self.assertFalse(any(builder.verify_no_sd_logging(b"tech observation: Training RAM").values()))

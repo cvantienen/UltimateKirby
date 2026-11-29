@@ -35,6 +35,12 @@ async def test_idle_start_and_navigation(model):
         for tab in ['deploy', 'sequences', 'monitor', 'activity', 'helpers', 'settings']:
             app.query_one('#menu', TabbedContent).active = tab
             await pilot.pause()
+        for widget_id in ['silent_host', 'diagnostic_host', 'lan_host', 'telemetry_endpoint', 'lan-connect', 'telemetry-connect']:
+            assert any(ancestor.id == 'settings' for ancestor in app.query_one('#' + widget_id).ancestors_with_self)
+        app.query_one('#menu', TabbedContent).active = 'monitor'
+        app.query_one('#telemetry-connections-open', Button).press()
+        await pilot.pause()
+        assert app.query_one('#menu', TabbedContent).active == 'settings'
         await pilot.press('f1')
         await pilot.pause()
         assert isinstance(app.screen, Confirm)
@@ -137,6 +143,10 @@ async def test_settings_validation_is_atomic_and_persistent(model):
     with pytest.raises(ValueError):
         app.dispatch('settings', {**data, 'diagnostic_port': '0'})
     assert model.preferences == previous
+    for host in ['8.8.8.8', '127.0.0.1', 'localhost', '169.254.1.1']:
+        with pytest.raises(ValueError):
+            app.dispatch('settings', {**data, 'diagnostic_host': host})
+        assert model.preferences == previous
     app.backend.close()
 
 

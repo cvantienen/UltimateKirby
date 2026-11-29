@@ -21,7 +21,7 @@ class FakeFTP:
             prefix + "/" + str(builder.SEQUENCES),
         }
         if include_source:
-            self.allowed.add(prefix + "/" + str(builder.SOURCE_ZIP))
+            self.allowed.add(prefix + "/ultimate/kirby_assist/kirby_assist-source.zip")
         self.files = {path: b"old content" for path in self.allowed}
         self.files[prefix + "/ultimate/kirby_assist/sequences.txt"] = b"custom active recipes"
         self.files.update({"/unrelated.txt": b"keep", "/ultimate/kirby_assist/status.log": b"keep log"})
@@ -249,42 +249,42 @@ class UploadTests(unittest.TestCase):
                 builder.upload_files(self.source, "192.0.2.10")
         ftp.assert_not_called()
 
-    def test_optional_source_zip_is_fifth_allowlisted_file_and_plugin_stays_last(self):
+    @patch("lan_network.require_direct_lan_route")
+    def test_source_zip_is_untouched_during_upload_and_verification(self, _route):
         source_zip = self.source / "kirby_assist-1.1.0-source.zip"
         with zipfile.ZipFile(source_zip, "w") as archive:
             archive.writestr("kirby_assist_v2/src/lib.rs", "// prepared source")
         fake = FakeFTP(include_source=True)
+        remote_zip = "/ultimate/kirby_assist/kirby_assist-source.zip"
         with patch.object(builder.ftplib, "FTP", return_value=fake):
-            builder.upload_files(self.source, "192.0.2.10")
-        self.assertEqual(len(fake.stores), 5)
-        self.assertEqual(set(fake.stores), fake.allowed)
+            builder.upload_files(self.source, "192.168.1.142")
+        self.assertEqual(len(fake.stores), 4)
+        self.assertEqual(set(fake.stores), fake.allowed - {remote_zip})
         self.assertEqual(set(fake.backup_stores), {
             "/ultimate/kirby_assist/bak/config.txt",
             "/ultimate/kirby_assist/bak/RELEASE_SUMMARY.txt",
             "/ultimate/kirby_assist/bak/libkirby_assist.nro",
-            "/ultimate/kirby_assist/bak/kirby_assist-source.zip",
             "/ultimate/kirby_assist/bak/sequences.upload.txt",
         })
         self.assertEqual(fake.stores[-1], "/" + str(builder.PLUGIN))
-        self.assertEqual(fake.files["/" + str(builder.SOURCE_ZIP)], source_zip.read_bytes())
+        self.assertEqual(fake.files[remote_zip], fake.original[remote_zip])
         fake.stores.clear()
         with patch.object(builder.ftplib, "FTP", return_value=fake):
-            builder.upload_files(self.source, "192.0.2.10", verify_only=True)
+            builder.upload_files(self.source, "192.168.1.142", verify_only=True)
         self.assertEqual(fake.stores, [])
-        self.assertIn("all 5 files verified", self.output.getvalue())
+        self.assertFalse(any("source.zip" in path for _, path in fake.events))
+        self.assertIn("all 4 files verified", self.output.getvalue())
 
-    def test_invalid_or_ambiguous_source_archive_stops_before_connecting(self):
-        path = self.source / "kirby_assist-source.zip"
-        path.write_bytes(b"not a ZIP")
-        with patch.object(builder.ftplib, "FTP") as ftp:
-            with self.assertRaisesRegex(RuntimeError, "Invalid source ZIP"):
-                builder.upload_files(self.source, "192.0.2.10")
-            ftp.assert_not_called()
-        with zipfile.ZipFile(path, "w") as archive:
-            archive.writestr("src/lib.rs", "// source")
-        (self.source / "kirby_assist-1.0.0-source.zip").write_bytes(path.read_bytes())
-        with self.assertRaisesRegex(RuntimeError, "only one"):
-            builder.upload_payloads(self.source)
+    @patch("lan_network.require_direct_lan_route")
+    def test_invalid_ambiguous_and_symlink_source_archives_are_ignored(self, _route):
+        (self.source / "kirby_assist-source.zip").write_bytes(b"not a ZIP")
+        (self.source / "kirby_assist-1.0.0-source.zip").write_bytes(b"also not a ZIP")
+        (self.source / "kirby_assist-1.1.0-source.zip").symlink_to(self.source / "missing.zip")
+        fake = FakeFTP()
+        with patch.object(builder.ftplib, "FTP", return_value=fake):
+            builder.upload_files(self.source, "192.168.1.142")
+        self.assertEqual(len(fake.stores), 4)
+        self.assertFalse(any("source.zip" in path for _, path in fake.events))
 
     def test_diagnostic_variant_is_checked_before_any_connection(self):
         binary = self.binary + b"Training RAM diagnostics"
@@ -486,15 +486,14 @@ class UploadTests(unittest.TestCase):
             for path in fake.allowed:
                 self.assertEqual(fake.files[path], fake.original[path])
 
-    def test_missing_source_zip_is_confirmed_absent_and_other_files_are_backed_up(self):
-        with zipfile.ZipFile(self.source / "kirby_assist-source.zip", "w") as archive:
-            archive.writestr("src/lib.rs", "// source")
-        fake = FakeFTP(include_source=True)
-        del fake.files["/" + str(builder.SOURCE_ZIP)]
+    @patch("lan_network.require_direct_lan_route")
+    def test_missing_config_is_confirmed_absent_and_other_files_are_backed_up(self, _route):
+        fake = FakeFTP()
+        del fake.files["/" + str(builder.CONFIG)]
         with patch.object(builder.ftplib, "FTP", return_value=fake):
-            builder.upload_files(self.source, "192.0.2.10")
-        self.assertEqual(len(fake.backup_stores), 4)
-        self.assertEqual(len(fake.stores), 5)
+            builder.upload_files(self.source, "192.168.1.142")
+        self.assertEqual(len(fake.backup_stores), 3)
+        self.assertEqual(len(fake.stores), 4)
 
     def test_unreadable_existing_file_is_not_mistaken_for_missing(self):
         fake = FakeFTP()
@@ -510,11 +509,10 @@ class UploadTests(unittest.TestCase):
         self.assertEqual(fake.backup_stores, [])
         self.assertEqual(fake.files, fake.original)
 
-    def test_switch_450_for_missing_file_and_backup_directory_is_supported(self):
-        with zipfile.ZipFile(self.source / "kirby_assist-source.zip", "w") as archive:
-            archive.writestr("src/lib.rs", "// source")
-        fake = FakeFTP(include_source=True)
-        del fake.files["/" + str(builder.SOURCE_ZIP)]
+    @patch("lan_network.require_direct_lan_route")
+    def test_switch_450_for_missing_file_and_backup_directory_is_supported(self, _route):
+        fake = FakeFTP()
+        del fake.files["/" + str(builder.CONFIG)]
         original_retr = fake.retrbinary
         original_cwd = fake.cwd
         def switch_retr(command, callback):
@@ -530,9 +528,9 @@ class UploadTests(unittest.TestCase):
         with patch.object(fake, "retrbinary", side_effect=switch_retr), \
                 patch.object(fake, "cwd", side_effect=switch_cwd), \
                 patch.object(builder.ftplib, "FTP", return_value=fake):
-            builder.upload_files(self.source, "192.0.2.10")
-        self.assertEqual(len(fake.backup_stores), 4)
-        self.assertEqual(len(fake.stores), 5)
+            builder.upload_files(self.source, "192.168.1.142")
+        self.assertEqual(len(fake.backup_stores), 3)
+        self.assertEqual(len(fake.stores), 4)
 
     def test_switch_450_does_not_skip_unreadable_existing_file(self):
         fake = FakeFTP()

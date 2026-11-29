@@ -815,7 +815,7 @@ impl SettingsMenu {
                 selection.telemetry_status = crate::diagnostics::telemetry::toggle().err();
                 bump_content(selection);
             }
-            let enabled = crate::diagnostics::telemetry::ready();
+            let enabled = crate::diagnostics::telemetry::enabled();
             let status = crate::diagnostics::telemetry::status().or_else(|| selection.telemetry_status.clone());
             if selection.telemetry_enabled != enabled || selection.telemetry_status != status {
                 selection.telemetry_enabled = enabled;

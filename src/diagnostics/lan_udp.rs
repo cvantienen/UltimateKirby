@@ -135,11 +135,17 @@ fn execute(request: &[u8], config: &Config, generation: u64) -> Vec<u8> {
 
 pub(super) fn serve(socket: UdpSocket, config: &Config) -> Result<(), String> {
     let mut active: Option<Transfer> = None;
+    #[cfg(not(feature = "diagnostic-stream"))]
+    let mut closing: Option<Instant> = None;
     // Never forget completed IDs during an activation: delayed uploads must not resave.
     let mut completed = std::collections::HashSet::<(SocketAddr, u64)>::new();
     let mut bytes = [0u8; HEADER + CHUNK + 1];
     let generation = ACTIVATION.load(Ordering::Acquire);
     while authorized(generation) {
+        #[cfg(not(feature = "diagnostic-stream"))]
+        if closing.is_some_and(|finished| finished.elapsed() >= Duration::from_millis(500)) {
+            return Ok(());
+        }
         if active
             .as_ref()
             .is_some_and(|t| t.started.elapsed() >= LIFETIME)
@@ -172,6 +178,8 @@ pub(super) fn serve(socket: UdpSocket, config: &Config) -> Result<(), String> {
             continue;
         };
         if packet.kind == 1 {
+            #[cfg(not(feature = "diagnostic-stream"))]
+            if closing.is_some() { continue; }
             if packet.total == 0 || packet.total > MAX_CHUNKS || packet.index >= packet.total {
                 continue;
             }
@@ -225,6 +233,10 @@ pub(super) fn serve(socket: UdpSocket, config: &Config) -> Result<(), String> {
                         && packet.index == transfer.response_sent
                 }) {
                     transfer.response_finished = true;
+                    #[cfg(not(feature = "diagnostic-stream"))]
+                    if !transfer.request.starts_with(b"GET /status ") && closing.is_none() {
+                        closing = Some(Instant::now());
+                    }
                     let _ = send(
                         &socket,
                         peer,

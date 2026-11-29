@@ -9,12 +9,13 @@ python3 tools/workbench.py
 This opens a responsive dashboard served only on your computer, using Python's
 standard library. Keep the terminal open; **Close** stops the launcher and its
 managed telemetry receiver. No build/upload or FTP connection happens merely by
-opening it; starting telemetry may compile its **host** viewer with the existing
-offline Cargo cache. All original helper commands still work independently.
-Training LAN connects only on explicit request to the separately activated
-Diagnostic server. Starting the computer receiver never activates the Switch stream.
+opening it. In **Connections**, explicitly start telemetry reception when needed;
+this may compile its **host** viewer with the existing offline Cargo cache. All
+original helper commands still work independently. Training LAN connects only on
+explicit request to the separately activated Diagnostic server. Starting the
+computer receiver never activates the Switch stream.
 
-Nine icon-labelled pages are available in the compact left sidebar (a horizontally
+Ten icon-labelled pages are available in the compact left sidebar (a horizontally
 scrollable navigation strip on narrow screens). **Sidebar** hides or restores navigation;
 its state and the last page are remembered locally. Neutral charcoal surfaces, smaller
 controls and tighter spacing leave more room for observations:
@@ -23,8 +24,11 @@ controls and tighter spacing leave more room for observations:
 - **Fighter editor** — Change one fighter's sections with a diff preview.
 - **Training telemetry** — Inspect read-only feature and observation cards, filters,
   charts and exact field references, without tables.
-- **Sequences & game logs** — Explicit Diagnostic connection, complete-file editor
-  and bounded live logs; editor and logs sit alongside each other on wide screens.
+- **Connections** — The definitive setup location for FTP destinations, the
+  Training editor/logs endpoint and optional in-memory token, and telemetry
+  receiver start/stop and explicit subscription. Other pages link here.
+- **Config edits & game logs** — Complete-file editor and bounded live logs;
+  connection setup links to **Connections**.
 - **Raw stream monitor** — Independent telemetry and Diagnostic text panes with
   include/exclude filters, wrap, follow, freeze, clear, copy and export. Expand either
   pane or use **Separate window** to open each stream in its own browser window.
@@ -69,19 +73,31 @@ still require the session token. Telemetry remains self-contained for standalone
 
 ## Read-only Training telemetry dashboard
 
-The GUI automatically starts the local Rust telemetry viewer with offline Cargo;
-no pairing file or manual key is required. **Training telemetry** reports starting,
-ready or failed receiver status and offers explicit stop/start controls. First
-startup may compile the host example; missing offline dependencies are reported,
-not automatically downloaded. **Open full dashboard** opens the standalone view.
-Closing Workbench stops the receiver it owns; it does not toggle the Switch mode.
+The GUI does not start the receiver automatically. In **Connections**, choose
+**Start telemetry receiver**, wait for readiness, enter the Diagnostic Switch's
+current private IPv4 and telemetry UDP port (default 4243), then choose
+**Subscribe explicitly**. No pairing file or manual key is required. First startup
+may compile the host example using offline Cargo; missing dependencies are
+reported, not downloaded. **Training telemetry** reports receiver status and links
+to setup rather than duplicating connection controls. **Open full dashboard**
+opens the same token-protected Workbench dashboard in another window, with setup
+still linked to **Connections**. Closing Workbench stops its owned receiver; it
+does not toggle the Switch mode. The terminal UI likewise puts FTP, editor/logs
+and telemetry setup together under **Connections**.
 
-Enter the Diagnostic Switch's current private IPv4 and telemetry UDP port (4243)
-in the dashboard, then explicitly activate **Live telemetry UDP** in Training.
-No FTP/build-ready checkbox is needed. Traffic is **not authenticated or encrypted
-by default**; use a trusted private LAN. The embedded view uses token-protected
-same-origin workbench routes; the standalone receiver keeps its localhost
-Host/Origin protections. Neither view can send gameplay commands.
+Explicitly enable **Send live telemetry** in Diagnostic Training → Network each
+session. No FTP/build-ready checkbox is needed. Computer connection, Receive
+config edits and Send live telemetry are independent permissions. FTP transfers
+use TCP; Training editor/logs and telemetry use UDP. Desktop tooling requires
+numeric RFC1918 IPv4 destinations and checks for a direct physical LAN route
+before sending traffic, rejecting gateways and VPN interfaces when detected.
+These checks are not an absolute isolation guarantee against bridging,
+transparent tunnels or route changes. The independently launched standalone
+Rust viewer does not perform the desktop route checks. Traffic is **not
+authenticated or encrypted by default**; use a trusted private LAN and never
+forward router ports. Embedded and full Workbench views use token-protected
+same-origin routes; the standalone receiver retains localhost Host/Origin
+protections. Neither view can send gameplay commands.
 
 Object and publication-group selectors determine which observation is displayed.
 The field search filters names, wire types and source labels, not collection on
@@ -184,8 +200,20 @@ target results; the other Switch is still attempted.
 
 ## Training LAN editor and live Diagnostic logs
 
-The editor/status/log service listens on **UDP 4242 only**, separately from
-read-only telemetry on **UDP 4243**. There is no Switch TCP/HTTP listener,
+Diagnostic builds provide the editor/status/log service on **UDP 4242** and
+read-only telemetry on **UDP 4243**. Silent builds provide only two NETWORK actions:
+**Send saved fighter configs to computer** and **Receive fighter configs from computer**,
+both using UDP 4242. Press Send, connect explicitly in Workbench, and load the saved
+file. Edit/validate/preview locally; then press Receive in-game immediately before
+confirming Save on the computer. Receive can start without enabling Send first.
+Each action closes after one config response (with a 500 ms completion-ack retry
+window) or a ten-second safety timeout, including incomplete/malformed traffic.
+The status handshake is retained solely for editor compatibility, never extends
+the timeout, and exposes no telemetry port. Network log access and UDP 4243/4244
+are absent from silent builds. Keep the Training editor open and local drafts clean;
+closing it, leaving Training, or losing fresh observations stops transfer.
+
+The steps below describe the persistent **diagnostic** connection. There is no Switch TCP/HTTP listener,
 transport selector, fallback, DNS, proxy, discovery, or automatic reconnect.
 The browser Workbench and local telemetry viewer still use loopback HTTP;
 HTTP-style request/response framing inside UDP is not a TCP service.
@@ -193,10 +221,16 @@ HTTP-style request/response framing inside UDP is not a TCP service.
 1. Use the Switch's current numeric RFC1918 IPv4 address on a trusted LAN.
    No SD pairing/setup file or manual key is required. Guest Wi-Fi/client
    isolation or firewall rules can block UDP 4242/4243. Private addressing is
-   not authentication, encryption, or proof of internet isolation.
-2. In either build, enter Training, open the Kirby Assist menu with Minus,
-   select Fighter Settings, reach Developer tools with L + Left/Right, and
-   explicitly enable the LAN editor. Finish/discard local unsaved drafts first.
+   not authentication, encryption, or proof of internet isolation. Switch replies
+   and telemetry use IPv4 TTL 1: ordinary IP routers cannot forward them beyond
+   the local link. Tunnels, bridging, and other software traffic still require
+   network-level isolation; this is not a guarantee about all Switch traffic.
+2. In the diagnostic build, enter Training, open the Kirby Assist menu with Minus,
+   select the **NETWORK** category, and enable **Workbench connection / logs
+   (UDP 4242)**. All Switch connection controls live in that category, not in
+   fighter tuning or button settings. Finish/discard local unsaved drafts first.
+   **Allow computer to save config edits** is separate optional write permission;
+   leave it OFF for status, sequence reads, and live logs.
    STARTING means worker/network initialization is in progress; LISTENING means
    the UDP socket is ready. If activation stops, inspect the retained status
    and reactivate manually. Leaving Training revokes permission. Network/SD

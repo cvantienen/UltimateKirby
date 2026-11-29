@@ -34,7 +34,10 @@ kirby_assist_core = { path = "crates/kirby_assist_core" }
 # Runtime settings are read from the SD file by LiveConfig::parse instead.
 [features]
 default = ["imgui-menu"]
-diagnostic-logging = ["kirby_assist_core/diagnostic-logging"]
+diagnostic-logging = ["diagnostic-stream"]
+# Diagnostic-only telemetry and persistent editor/log networking.
+# Silent retains only explicitly activated, time-bounded UDP config transfers.
+diagnostic-stream = ["kirby_assist_core/diagnostic-stream"]
 # The battle combo engine is always available; only rendering is optional.
 # Disable default features for a headless build without the external ImGui host.
 imgui-menu = ["dep:imgui-api"]

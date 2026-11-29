@@ -103,11 +103,38 @@ def documentation_files() -> dict[str, bytes]:
 
 def variant_features(diagnostic: bool) -> list[str]:
     """Return compile-time features for one release variant."""
-    return ["imgui-menu"] + (["diagnostic-logging"] if diagnostic else [])
+    return ["imgui-menu"] + (["diagnostic-stream"] if diagnostic else [])
+
+
+def cargo_command(env: dict[str, str]) -> tuple[str, dict[str, str]]:
+    """Resolve an installed Cargo even when a desktop launcher omits its PATH."""
+    environment = env.copy()
+    executable = "cargo.exe" if os.name == "nt" else "cargo"
+    cargo = shutil.which(executable, path=environment.get("PATH", os.defpath))
+    if cargo is None:
+        homes = [Path.home() / ".cargo"]
+        if environment.get("CARGO_HOME"):
+            homes.insert(0, Path(environment["CARGO_HOME"]).expanduser())
+        for home in homes:
+            candidate = home / "bin" / executable
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                cargo = str(candidate)
+                break
+    if cargo is None:
+        raise RuntimeError(
+            "Cargo was not found in PATH or ~/.cargo/bin. Install Rust/Cargo and "
+            "cargo-skyline, then reopen Workbench. Cargo home selects a cache, not a tool installation."
+        )
+    cargo = os.path.abspath(cargo)
+    environment["PATH"] = os.pathsep.join([
+        str(Path(cargo).parent), environment.get("PATH", os.defpath)
+    ])
+    return cargo, environment
 
 
 def build_variant(name: str, env: dict[str, str]) -> Path:
     """Compile once, then snapshot the result before the next build overwrites it."""
+    cargo, env = cargo_command(env)
     # Assemble current editable sources before compiling or packaging either variant.
     sequences = assemble(ROOT / "deployment" / SEQUENCES)
     from sequence_validation import validate_sequences
@@ -118,7 +145,7 @@ def build_variant(name: str, env: dict[str, str]) -> Path:
     validate_sequences(sequences)
     diagnostic = name == "diagnostic"
     summary = variant_release_summary(name)
-    command = ["cargo", "skyline", "build", "--release", "--no-default-features"]
+    command = [cargo, "skyline", "build", "--release", "--no-default-features"]
     command += ["--features", ",".join(variant_features(diagnostic))]
     # Stage 1: Cargo/Skyline compiles Rust and produces the NRO. check=True
     # stops this script on any build failure; it does not package an older NRO
@@ -131,11 +158,8 @@ def build_variant(name: str, env: dict[str, str]) -> Path:
         raise RuntimeError("Build did not produce the expected NRO format")
     markers = verify_no_sd_logging(binary)
 
-    # Both variants provide Training-only RAM diagnostics; tech_debug selects details.
-    config = (ROOT / "deployment" / CONFIG).read_text()
-    config = config.replace("tech_debug = true", f"tech_debug = {str(diagnostic).lower()}")
-    heading = f"# {name.upper()}: Training-only live analysis; no SD or console logs.\n"
-    config = (heading + config).encode()
+    # Runtime configuration is identical; only diagnostic-stream differs.
+    config = (ROOT / "deployment" / CONFIG).read_bytes()
     install = f"""Kirby Assist {RELEASE_VERSION} - {name.upper()} BUILD
 
 Close Smash fully. Copy atmosphere/ and ultimate/ to the SD-card root, replacing
@@ -167,7 +191,7 @@ and jump get-up responses; roll approaches automatically. See the controls docs.
 Collision coverage and frame-perfect timing require device testing.
 Upload separately with tools/upload_switch.py IP -v {RELEASE_VERSION} -s (silent)
 or -d (diagnostic). Before replacing the installed config, sequences, release
-summary, optional source ZIP and plugin NRO, the uploader saves previous installed
+summary and plugin NRO, the uploader saves previous installed
 bytes to ultimate/kirby_assist/bak/ and verifies every backup.
 It then overwrites and verifies the new files at their original destinations.
 The flat bak directory keeps one previous installed set, overwritten each upload.
@@ -175,9 +199,11 @@ Other files remain untouched. Building never uploads.
 
 
 Both variants: Training-only live editor and analytical telemetry, with bounded
-session-only RAM diagnostics. Neither build creates SD diagnostic files or writes
-console logs, including at startup. tech_debug only selects Training detail.
-Outside Training, the lightweight menu is unchanged and plugin diagnostic
+session-only RAM diagnostics and identical runtime configuration. Neither build
+creates SD diagnostic files or writes console logs, including at startup.
+Diagnostic alone includes the automatically listening read-only UDP 4244 stream;
+silent excludes it. tech_debug is not changed between variants.
+Outside Training, the lightweight menu is unchanged and Training diagnostic
 collection and network services are disabled. LAN/telemetry require explicit
 Training activation and are revoked on exit; re-entering does not reactivate them.
 Existing configuration and explicit sequence saves are not diagnostic logs.
@@ -196,6 +222,8 @@ Read docs/BUILD_VARIANTS.md for scope, build commands, and hardware verification
         "requires_imgui_smash_host": True,
         "explicit_plugin_logging": False,
         "training_live_analysis": True,
+        "continuous_udp_stream": diagnostic,
+        "continuous_udp_port": 4244 if diagnostic else None,
         "logging_marker_checks": markers,
         "plugin_sha256": hashlib.sha256(binary).hexdigest(),
         "config_sha256": hashlib.sha256(config).hexdigest(),

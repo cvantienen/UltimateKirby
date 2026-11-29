@@ -137,7 +137,11 @@ def read_bounded_existing(ftp: ftplib.FTP) -> bytes | None:
 def sync_sequences(*, source_variant: str = "diagnostic", port: int = 5000, dry_run: bool = False,
                    backup_root: Path = BACKUP_ROOT, fighter: str | None = None) -> None:
     fighter = fighter_id(fighter) if fighter is not None else None
-    source_host, destination_host = targets(source_variant)
+    from upload_switch import ftp_ip
+    source_host, destination_host = (ftp_ip(host) for host in targets(source_variant))
+    from lan_network import require_direct_lan_route
+    require_direct_lan_route(source_host)
+    require_direct_lan_route(destination_host)
     destination_variant = "silent" if source_variant == "diagnostic" else "diagnostic"
     print("Close Smash on both Switches and keep FTP open before transferring.", flush=True)
     print(f"Scope: {fighter or 'ALL fighters (whole file)'}", flush=True)

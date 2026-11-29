@@ -19,17 +19,29 @@ struct PublicationGate {
 }
 impl PublicationGate {
     const fn new() -> Self {
-        Self { session: 0, objects: [None; 16] }
+        Self {
+            session: 0,
+            objects: [None; 16],
+        }
     }
     fn admit(&mut self, session: u64, object_id: u32, interval: Duration) -> bool {
         if self.session != session {
             self.session = session;
             self.objects = [None; 16];
         }
-        let index = self.objects.iter().position(|entry| entry.is_some_and(|(id, _)| id == object_id))
+        let index = self
+            .objects
+            .iter()
+            .position(|entry| entry.is_some_and(|(id, _)| id == object_id))
             .or_else(|| self.objects.iter().position(Option::is_none))
-            .unwrap_or_else(|| self.objects.iter().enumerate()
-                .min_by_key(|(_, entry)| entry.unwrap().1).unwrap().0);
+            .unwrap_or_else(|| {
+                self.objects
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, entry)| entry.unwrap().1)
+                    .unwrap()
+                    .0
+            });
         if self.objects[index].is_some_and(|(id, at)| id == object_id && at.elapsed() < interval) {
             return false;
         }
@@ -63,6 +75,8 @@ pub(super) fn publish_feature_details(
     for (index, detail) in details.into_iter().enumerate() {
         if let Some(sample) = detail.sample(object_id, kind, index) {
             transport::publish(sample);
+            #[cfg(feature = "diagnostic-stream")]
+            crate::diagnostics::continuous::publish(sample);
         }
     }
 }
@@ -86,9 +100,10 @@ pub(super) fn publish_policy(
         return;
     }
     drop(last);
-    transport::publish(kirby_assist_core::telemetry::policy_sample(
-        object_id, kind, snapshot, configured,
-    ));
+    let sample = kirby_assist_core::telemetry::policy_sample(object_id, kind, snapshot, configured);
+    transport::publish(sample);
+    #[cfg(feature = "diagnostic-stream")]
+    crate::diagnostics::continuous::publish(sample);
 }
 static PROJECTILES: Mutex<ProjectileRoster> = Mutex::new(ProjectileRoster {
     session: 0,
@@ -198,7 +213,32 @@ pub(super) unsafe fn observe(object: *mut game::Object) {
     }
 }
 unsafe fn sample_object(id: u32) {
-    if !transport::ready() || !game::is_active(id) {
+    let mut initial = true;
+    collect_object(
+        id,
+        || {
+            if initial {
+                initial = false;
+                return transport::ready();
+            }
+            if !game::is_training_mode() {
+                transport::revoke();
+                return false;
+            }
+            true
+        },
+        transport::publish,
+    );
+}
+
+/// Shared read-only collector. Admission owns stream permissions; object validity
+/// is checked independently before every copied publication.
+pub(super) unsafe fn collect_object(
+    id: u32,
+    mut admit: impl FnMut() -> bool,
+    mut publish: impl FnMut(Sample),
+) {
+    if !admit() || !game::is_active(id) {
         return;
     }
     let object = game::module_accessor(id);
@@ -442,14 +482,10 @@ unsafe fn sample_object(id: u32) {
         }
     }
     v[30] = Some(active);
-    if !game::is_training_mode() {
-        transport::revoke();
+    if !admit() || !game::is_active(id) || game::module_accessor(id) != object {
         return;
     }
-    if !game::is_active(id) || game::module_accessor(id) != object {
-        return;
-    }
-    transport::publish(sample);
+    publish(sample);
     for slot in 0..8 {
         let mut attack = sample;
         attack.group = slot + 1;
@@ -526,13 +562,9 @@ unsafe fn sample_object(id: u32) {
                 }
             }
         }
-        if !game::is_training_mode() {
-            transport::revoke();
+        if !admit() || !game::is_active(id) || game::module_accessor(id) != object {
             return;
         }
-        if !game::is_active(id) || game::module_accessor(id) != object {
-            return;
-        }
-        transport::publish(attack);
+        publish(attack);
     }
 }

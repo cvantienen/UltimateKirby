@@ -1,10 +1,11 @@
-//! Execute the production native sampler on the host with copied ABI data and read-only stubs.
-#![allow(dead_code, unused_imports)]
+// Execute the production native sampler on the host with copied ABI data and read-only stubs.
 use kirby_assist_core::{native_states as native, telemetry::Sample};
 use std::{cell::RefCell, sync::Mutex, time::Duration};
 
+#[allow(dead_code, unused_imports)]
 #[path = "../../../src/game_ffi.rs"]
 mod native_abi;
+#[allow(unexpected_cfgs)]
 #[path = "../../../src/live/telemetry.rs"]
 mod sampler;
 mod performance {
@@ -79,12 +80,20 @@ impl Actor {
         (self as *mut Self).cast()
     }
 }
+#[allow(dead_code)]
 struct World {
     actor: Box<Actor>,
+    projectile: Option<Box<Actor>>,
     enabled: bool,
     ready: bool,
     session: u64,
     training: bool,
+    forbid_training: bool,
+    continuous_ready: bool,
+    continuous_session: u64,
+    continuous_admissions: usize,
+    continuous_admissions_left: Option<usize>,
+    continuous_change_session_after: Option<usize>,
     training_reads_left: Option<usize>,
     human: bool,
     roster: Option<kirby_assist_core::battle_objects::FightersInGame>,
@@ -103,10 +112,17 @@ impl World {
     fn new() -> Self {
         Self {
             actor: Box::new(Actor::new(1)),
+            projectile: None,
             enabled: true,
             ready: true,
             session: 1,
             training: true,
+            forbid_training: false,
+            continuous_ready: true,
+            continuous_session: 1,
+            continuous_admissions: 0,
+            continuous_admissions_left: None,
+            continuous_change_session_after: None,
             training_reads_left: None,
             human: true,
             roster: Some({
@@ -168,6 +184,36 @@ fn fighter_ids() -> Option<kirby_assist_core::battle_objects::FightersInGame> {
 }
 
 mod diagnostics {
+    #[allow(dead_code)]
+    pub mod continuous {
+        use super::super::{with_world, Sample};
+        pub fn ready() -> bool {
+            with_world(|w| {
+                w.continuous_admissions += 1;
+                if let Some(left) = w.continuous_admissions_left.as_mut() {
+                    if *left == 0 {
+                        return false;
+                    }
+                    *left -= 1;
+                }
+                w.continuous_ready
+            })
+        }
+        pub fn session() -> u64 {
+            with_world(|w| {
+                if w.continuous_change_session_after
+                    .is_some_and(|limit| w.continuous_admissions >= limit)
+                {
+                    w.continuous_session + 1
+                } else {
+                    w.continuous_session
+                }
+            })
+        }
+        pub fn publish(sample: Sample) {
+            with_world(|w| w.samples.push(sample));
+        }
+    }
     pub mod telemetry {
         use super::super::{with_world, Sample};
         pub fn enabled() -> bool {
@@ -198,7 +244,7 @@ mod diagnostics {
 }
 mod game {
     pub use super::native_abi::*;
-    use super::{native, with_world, Actor};
+    use super::{with_world, Actor};
     unsafe fn read<R>(o: *mut Object, f: impl FnOnce(&Actor) -> R) -> R {
         assert!(!o.is_null());
         with_world(|w| w.reads += 1);
@@ -206,6 +252,7 @@ mod game {
     }
     pub unsafe fn is_training_mode() -> bool {
         with_world(|w| {
+            assert!(!w.forbid_training, "continuous must never query Training");
             w.reads += 1;
             if let Some(left) = w.training_reads_left.as_mut() {
                 if *left == 0 {
@@ -218,14 +265,22 @@ mod game {
     }
     pub unsafe fn is_active(id: u32) -> bool {
         with_world(|w| {
-            w.active_id.unwrap_or(w.actor.id) == id
-                && w.actor.active
-                && w.invalidate_after_reads.is_none_or(|limit| w.reads < limit)
+            let active = w.projectile.as_ref().filter(|a| a.id == id).map_or_else(
+                || w.active_id.unwrap_or(w.actor.id) == id && w.actor.active,
+                |a| a.active,
+            );
+            active && w.invalidate_after_reads.is_none_or(|limit| w.reads < limit)
         })
     }
     pub unsafe fn module_accessor(id: u32) -> *mut Object {
         with_world(|w| {
-            if w.null_accessor || id != w.active_id.unwrap_or(w.actor.id) {
+            if w.null_accessor {
+                return std::ptr::null_mut();
+            }
+            if let Some(projectile) = w.projectile.as_mut().filter(|a| a.id == id) {
+                return projectile.object();
+            }
+            if id != w.active_id.unwrap_or(w.actor.id) {
                 std::ptr::null_mut()
             } else {
                 w.actor.object()

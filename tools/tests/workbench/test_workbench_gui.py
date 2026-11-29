@@ -29,6 +29,21 @@ class GuiTests(unittest.TestCase):
         self.app = workbench.Workbench(History(self.root / 'state'))
         self.gui = gui.Controller(self.app)
 
+    def test_connection_settings_are_lan_only_atomic_and_do_not_connect(self):
+        settings = {'action': 'connection-settings', 'silent_host': '10.0.0.1',
+                    'diagnostic_host': '10.0.0.2', 'silent_port': 5000, 'diagnostic_port': 6000}
+        with patch.object(self.app.lan, 'perform', side_effect=AssertionError('No connection')):
+            self.assertEqual(self.gui.perform(settings), {'saved': True})
+        previous = dict(self.app.preferences)
+        for host in ['8.8.8.8', '127.0.0.1', '169.254.1.2', '::1', 'localhost']:
+            with self.subTest(host=host), self.assertRaises(ValueError):
+                self.gui.perform({**settings, 'diagnostic_host': host})
+            self.assertEqual(self.app.preferences, previous)
+        with patch.object(self.app, 'save_preferences', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                self.gui.perform({**settings, 'diagnostic_host': '10.0.0.3'})
+        self.assertEqual(self.app.preferences, previous)
+
     def test_loopback_server_auth_and_dedicated_lan_route(self):
         urls = queue.Queue()
         servers = []
@@ -121,17 +136,25 @@ class GuiTests(unittest.TestCase):
                 self.assertFalse(self.app.history.path.exists())
                 self.assertEqual(request('POST', '/api/lan', [], token)[0], 400)
                 viewer.start.assert_not_called()
-                viewer.request.return_value = (200, 'text/html', b"const API_BASE = '', API_HEADERS = {};")
+                viewer.request.return_value = (200, 'text/html', b"<html><form id='connect'></form><script>const API_BASE = '', API_HEADERS = {};</script></html>")
                 self.assertEqual(request('GET', '/telemetry/?session=wrong')[0], 403)
                 code, embedded = request('GET', '/telemetry/?session=' + token)
                 self.assertEqual(code, 200)
                 self.assertIn("'/api/telemetry/view'", embedded)
                 self.assertIn(token, embedded)
+                self.assertIn("workbenchSetup.style.display='none'", embedded)
+                self.assertIn("link.href='/?page=connections'", embedded)
                 viewer.request.return_value = (200, 'application/json', b'{"objects":[]}')
                 self.assertEqual(request('GET', '/api/telemetry/view/state')[0], 403)
                 self.assertEqual(request('GET', '/api/telemetry/view/state', token=token)[0], 200)
                 self.assertEqual(request('POST', '/api/telemetry/view/connect?endpoint=192.168.1.142:4243', token=token)[0], 200)
                 viewer.request.assert_called_with('/connect?endpoint=192.168.1.142:4243', 'POST')
+                viewer.request.reset_mock()
+                self.assertEqual(request('POST', '/api/telemetry/view/connect?endpoint=8.8.8.8:4243', token=token)[0], 400)
+                viewer.request.assert_not_called()
+                self.assertIn('id="connections"', html)
+                self.assertEqual(html.count('id="silentHost"'), 1)
+                self.assertEqual(html.count('id="telemetryEndpoint"'), 1)
                 self.assertEqual(request('POST', '/api/telemetry', {'operation': 'stop'})[0], 403)
                 self.assertEqual(request('POST', '/api/telemetry', {'operation': 'stop'}, token)[0], 200)
                 self.assertEqual(request('POST', '/api/telemetry', {'operation': 'start'}, token)[0], 200)

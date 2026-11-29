@@ -2,7 +2,8 @@ use kirby_assist_core::telemetry::{
     decode, fields, private_peer, Sample, ValueKind, FIELD_COUNT, SUBSCRIPTION, TELEMETRY_PORT,
 };
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use kirby_assist_core::telemetry::{decode_log, LogRecord, LOG_MAGIC};
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::{Arc, Mutex};
@@ -18,6 +19,10 @@ struct Observation {
 }
 struct State {
     objects: HashMap<(u32, u16), Observation>,
+    logs: VecDeque<Value>,
+    log_dropped: u64,
+    log_truncated: u64,
+    log_evicted: u64,
     session: Option<u64>,
     target: Option<(std::net::SocketAddrV4, String)>,
     generation: u64,
@@ -44,6 +49,10 @@ impl State {
         let now = Instant::now();
         Self {
             objects: HashMap::new(),
+            logs: VecDeque::new(),
+            log_dropped: 0,
+            log_truncated: 0,
+            log_evicted: 0,
             session: None,
             target: None,
             generation: 0,
@@ -114,42 +123,73 @@ impl State {
             self.wrong_source = self.wrong_source.saturating_add(1);
             return;
         }
+        if bytes.starts_with(LOG_MAGIC) {
+            if !key.is_empty() {
+                self.rejected = self.rejected.saturating_add(1);
+                return;
+            }
+            match decode_log(bytes) {
+                Ok(record) => self.accept_log(record, bytes.len(), now),
+                Err(_) => self.rejected = self.rejected.saturating_add(1),
+            }
+            return;
+        }
         match decode(bytes, key.as_bytes()) {
             Ok(sample) => self.accept(sample, bytes.len(), now),
             Err(_) => self.rejected = self.rejected.saturating_add(1),
         }
     }
-    fn accept(&mut self, sample: Sample, length: usize, now: Instant) {
-        if self.session != Some(sample.session) {
+    fn admit(&mut self, session: u64, sequence: u64, length: usize, now: Instant) -> bool {
+        if self.session != Some(session) {
             // Never let a delayed packet resurrect a retired session. Bound history by
             // refusing further session transitions when full, rather than forgetting it.
-            if self.retired.contains(&sample.session) || self.retired.len() >= 128 {
+            if self.retired.contains(&session) || self.retired.len() >= 128 {
                 self.reordered = self.reordered.saturating_add(1);
-                return;
+                return false;
             }
             if let Some(old) = self.session {
                 self.retired.insert(old);
-                self.session_changes += 1;
+                self.session_changes = self.session_changes.saturating_add(1);
             }
-            self.session = Some(sample.session);
+            self.session = Some(session);
             self.last_sequence = None;
             self.objects.clear();
+            self.logs.clear();
+            self.log_dropped = 0;
+            self.log_truncated = 0;
+            self.log_evicted = 0;
             self.sender_dropped = 0;
         }
         if let Some(previous) = self.last_sequence {
-            if sample.sequence <= previous {
+            if sequence <= previous {
                 self.reordered = self.reordered.saturating_add(1);
-                return;
+                return false;
             }
-            self.gaps = self.gaps.saturating_add(sample.sequence - previous - 1);
+            self.gaps = self.gaps.saturating_add(sequence - previous - 1);
         }
-        self.last_sequence = Some(sample.sequence);
+        self.last_sequence = Some(sequence);
         self.received = Some(now);
         self.packets = self.packets.saturating_add(1);
         self.bytes = self.bytes.saturating_add(length as u64);
+        self.rate_packets = self.rate_packets.saturating_add(1);
+        self.rate_bytes = self.rate_bytes.saturating_add(length as u64);
+        true
+    }
+    fn accept_log(&mut self, record: LogRecord<'_>, length: usize, now: Instant) {
+        if !self.admit(record.session, record.sequence, length, now) { return; }
+        self.log_dropped = self.log_dropped.max(record.dropped);
+        self.log_truncated = self.log_truncated.saturating_add(u64::from(record.truncated));
+        if self.logs.len() == 128 {
+            self.logs.pop_front();
+            self.log_evicted = self.log_evicted.saturating_add(1);
+        }
+        self.logs.push_back(json!({"sequence": record.sequence.to_string(),
+            "text": record.text, "truncated": record.truncated}));
+    }
+    fn accept(&mut self, sample: Sample, length: usize, now: Instant) {
+        if !self.admit(sample.session, sample.sequence, length, now) { return; }
         self.sender_dropped = self.sender_dropped.max(sample.dropped);
-        self.rate_packets += 1;
-        self.rate_bytes += length as u64;
+        if sample.object_id == u32::MAX && sample.kind == -1 { return; }
         let key = (sample.object_id, sample.group);
         if !self.objects.contains_key(&key) && self.objects.len() >= MAX_GROUPS {
             if let Some(oldest) = self
@@ -222,7 +262,9 @@ impl State {
             "reordered": self.reordered.to_string(), "rejected": self.rejected.to_string(), "wrong_source": self.wrong_source.to_string(),
             "session_changes": self.session_changes.to_string(), "sender_dropped": self.sender_dropped.to_string(),
             "bytes_per_second": self.bytes_per_second, "packets_per_second": self.packets_per_second,
-            "session_history_full": self.retired.len() >= 128, "objects": objects })
+            "session_history_full": self.retired.len() >= 128, "objects": objects,
+            "logs": self.logs, "log_dropped": self.log_dropped.to_string(),
+            "log_truncated": self.log_truncated.to_string(), "log_evicted": self.log_evicted.to_string() })
     }
 }
 fn field_label(name: &str) -> String {
@@ -441,10 +483,15 @@ fn capture_packet(
             "mode": kirby_assist_core::telemetry::feature_label(&sample, false),
             "recipe": kirby_assist_core::telemetry::feature_label(&sample, true)})
     });
+    let log = if key.is_empty() {
+        decode_log(bytes).ok().map(|record| json!({"session": record.session.to_string(),
+            "sequence": record.sequence.to_string(), "dropped": record.dropped.to_string(),
+            "truncated": record.truncated, "text": record.text}))
+    } else { None };
     let wire: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
     let record = json!({"received_unix_us": std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_micros().to_string(),
-        "source": source.to_string(), "wire_hex": wire, "decoded": decoded});
+        "source": source.to_string(), "wire_hex": wire, "decoded": decoded, "log": log});
     let mut line = serde_json::to_vec(&record)?;
     line.push(b'\n');
     file.write_all(&line)?;
@@ -461,6 +508,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("HTTP port must be 1..65535".into());
     }
     let udp = UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, 0))?;
+    udp.set_ttl(1)?;
     udp.set_nonblocking(true)?;
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))?;
     listener.set_nonblocking(true)?;
@@ -582,6 +630,58 @@ mod tests {
         assert_eq!(rows[0]["wire_hex"].as_str().unwrap().len(), n * 2);
         assert_eq!(rows[1]["wire_hex"], "696e76616c6964");
         assert!(rows[1]["decoded"].is_null());
+    }
+
+    #[test]
+    fn mixed_log_loopback_is_source_filtered_ordered_bounded_and_reset() {
+        use kirby_assist_core::telemetry::{encode, encode_log, LogMessage};
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+        udp.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let SocketAddr::V4(peer) = server.local_addr().unwrap() else { unreachable!() };
+        let mut state = State::new();
+        state.target = Some((peer, String::new()));
+        let now = Instant::now();
+        let mut wire = [0; 1200];
+        for sequence in 1..=3 {
+            let n = match sequence {
+                1 => encode(&sample(1, sequence, 42, 0), b"", &mut wire).unwrap(),
+                2 => encode_log(&LogMessage::new("<script>🦀</script>"), 1, sequence, 4, &mut wire).unwrap(),
+                _ => encode(&Sample { object_id: u32::MAX, kind: -1, ..sample(1, sequence, 0, 0) }, b"", &mut wire).unwrap(),
+            };
+            server.send_to(&wire[..n], udp.local_addr().unwrap()).unwrap();
+            let (n, source) = udp.recv_from(&mut wire).unwrap();
+            state.receive(&wire[..n], source, now);
+        }
+        assert_eq!(state.objects.len(), 1);
+        assert_eq!(state.logs[0]["text"], "<script>🦀</script>");
+        assert_eq!((state.packets, state.gaps, state.log_dropped), (3, 0, 4));
+        let n = encode_log(&LogMessage::new("late"), 1, 2, 0, &mut wire).unwrap();
+        state.receive(&wire[..n], SocketAddr::V4(peer), now);
+        assert_eq!(state.reordered, 1);
+        state.receive(&wire[..n], udp.local_addr().unwrap(), now);
+        assert_eq!(state.wrong_source, 1);
+        state.receive(b"KALG", SocketAddr::V4(peer), now);
+        assert_eq!(state.rejected, 1);
+        for sequence in 4..=140 {
+            let n = encode_log(&LogMessage::new(&"a".repeat(2000)), 1, sequence, 4, &mut wire).unwrap();
+            state.receive(&wire[..n], SocketAddr::V4(peer), now);
+        }
+        assert_eq!(state.logs.len(), 128);
+        assert_eq!((state.log_evicted, state.log_truncated), (10, 137));
+        let snapshot = state.snapshot(now);
+        assert_eq!(snapshot["logs"].as_array().unwrap().len(), 128);
+        let n = encode_log(&LogMessage::new("new session"), 2, 1, 0, &mut wire).unwrap();
+        state.receive(&wire[..n], SocketAddr::V4(peer), now);
+        assert_eq!(state.logs.len(), 1);
+        assert!(state.objects.is_empty());
+        assert_eq!((state.log_evicted, state.log_dropped, state.log_truncated), (0, 0, 0));
+        let n = encode_log(&LogMessage::new("retired"), 1, 141, 0, &mut wire).unwrap();
+        state.receive(&wire[..n], SocketAddr::V4(peer), now);
+        assert_eq!(state.logs.len(), 1);
+        state.configure("/connect?endpoint=192.168.1.10:4244").unwrap();
+        assert!(state.logs.is_empty());
+        assert_eq!(state.session, None);
     }
 
     fn sample(session: u64, sequence: u64, object_id: u32, group: u16) -> Sample {

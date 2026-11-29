@@ -173,6 +173,9 @@ class LanDatagramPeer:
         self.peer.settimeout(value)
 
     def connect(self, address):
+        from lan_network import require_direct_lan_route
+        require_direct_lan_route(address[0])
+        self.peer.setsockopt(socket.IPPROTO_IP, socket.IP_TTL, 1)
         self.peer.connect(address)
 
     def exchange(self, kind, index, total, payload, response_kind, attempts=None):
@@ -512,12 +515,7 @@ class Workbench:
     def host(self, target):
         saved = self.preferences.get(target + "_host")
         host = str(saved or next(host for host, name in TARGETS if name == target))
-        try:
-            address = ipaddress.ip_address(host)
-        except ValueError as error:
-            raise ValueError(f"{target.title()} address must be a valid IP address") from error
-        if address.version != 4:
-            raise ValueError("Switch addresses must be IPv4")
+        host, _ = lan_endpoint(host, self.port(target))
         if target == "silent" and host == self.host("diagnostic"):
             raise ValueError("Silent and Diagnostic Switch addresses must be different")
         return host
@@ -929,11 +927,7 @@ class Workbench:
             self.preferences["cargo_home"] = ""
         for name in ("silent", "diagnostic"):
             configured_host = ask(f"{name.title()} Switch IPv4", self.host(name))
-            try:
-                if ipaddress.ip_address(configured_host).version != 4:
-                    raise ValueError
-            except ValueError as error:
-                raise ValueError("Switch addresses must be valid IPv4 addresses") from error
+            configured_host, _ = lan_endpoint(configured_host, self.port(name))
             self.preferences[name + "_host"] = configured_host
             port = int(ask(f"{name} FTP port", self.port(name)))
             if not 1 <= port <= 65535:
@@ -1075,6 +1069,9 @@ def main():
             import sequence_validation
             sequence_validation.PROJECT_ROOT = Path(project_root).expanduser().resolve()
         sys.argv = [module, *sys.argv[3:]]
+        if module == "build_variants":
+            cargo_bin = Path.home() / ".cargo" / "bin"
+            os.environ["PATH"] = os.pathsep.join([str(cargo_bin), os.environ.get("PATH", os.defpath)])
         runpy.run_module(module, run_name="__main__")
         return
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

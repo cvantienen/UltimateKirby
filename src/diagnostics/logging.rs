@@ -108,6 +108,8 @@ fn live_output(session: usize, text: &str) {
     if !current(session) {
         return;
     }
+    #[cfg(feature = "diagnostic-stream")]
+    super::continuous::publish_log(text);
     let logs = LIVE_LOGS.get_or_init(|| Mutex::new(LiveLogs::default()));
     let mut logs = logs.lock().unwrap_or_else(|e| e.into_inner());
     if !current(session) {
@@ -265,14 +267,11 @@ fn enqueue_message(sender: &SyncSender<Envelope>, message: Envelope) {
 }
 
 fn writer_loop(receiver: Receiver<Envelope>) {
+    let mut last_report = std::time::Instant::now();
     loop {
-        let received = if active() {
-            receiver.recv_timeout(REPORT_INTERVAL)
-        } else {
-            receiver
-                .recv()
-                .map_err(|_| mpsc::RecvTimeoutError::Disconnected)
-        };
+        // Switch's blocking mpmc wait can abort while unregistering a receiver.
+        // Polling keeps the bounded queue without entering that native wait path.
+        let received = receiver.try_recv();
         match received {
             Ok(message) => {
                 crate::performance::health::queue_leave();
@@ -282,13 +281,16 @@ fn writer_loop(receiver: Receiver<Envelope>) {
                     output_message(message);
                 }
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(10)),
+            Err(mpsc::TryRecvError::Disconnected) => break,
         }
         let session = SESSION.load(Ordering::Acquire);
         if current(session) {
-            if let Some(report) = crate::performance::report() {
-                live_output(session, &report);
+            if last_report.elapsed() >= REPORT_INTERVAL {
+                last_report = std::time::Instant::now();
+                if let Some(report) = crate::performance::report() {
+                    live_output(session, &report);
+                }
             }
         } else if let Some(logs) = LIVE_LOGS.get() {
             if let Ok(mut logs) = logs.try_lock() {

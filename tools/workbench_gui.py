@@ -187,20 +187,24 @@ class Controller:
             raise ValueError('Use the dedicated LAN request endpoint')
         if action in {'ship', 'upload'} and data.get('ready') is not True:
             raise ValueError('Close Smash and open FTP on Diagnostic for Diagnostic only; otherwise on Silent and selected targets. Then check the ready box')
-        for key in ('silent_port', 'diagnostic_port'):
-            port = int(data.get(key, self.app.preferences.get(key, 5000)))
-            if not 1 <= port <= 65535:
-                raise ValueError('FTP port must be 1..65535')
-            self.app.preferences[key] = port
-        for key in ('silent_host', 'diagnostic_host'):
-            if key in data:
-                self.app.preferences[key] = str(data[key]).strip()
-        # Validate both configured addresses and reject accidental duplicate routes.
-        self.app.host('silent')
-        self.app.host('diagnostic')
+        updated = dict(self.app.preferences)
+        for name in ('silent', 'diagnostic'):
+            host, port = workbench.lan_endpoint(data[name + '_host'] if name + '_host' in data else self.app.host(name),
+                                              data[name + '_port'] if name + '_port' in data else self.app.port(name))
+            updated[name + '_host'], updated[name + '_port'] = host, port
+        if updated['silent_host'] == updated['diagnostic_host']:
+            raise ValueError('Silent and Diagnostic Switch addresses must be different')
         cache = str(data.get('cargo_home', self.app.preferences.get('cargo_home', '/private/tmp/kirby-assist-build-cargo'))).strip()
-        self.app.preferences['cargo_home'] = cache
-        self.app.save_preferences()
+        updated['cargo_home'] = cache
+        previous = self.app.preferences
+        self.app.preferences = updated
+        try:
+            self.app.save_preferences()
+        except OSError:
+            self.app.preferences = previous
+            raise
+        if action == 'connection-settings':
+            return {'saved': True}
         if action in {'ship', 'build', 'upload', 'verify'}:
             release = upload_switch.release_version(str(data.get('version', '')).strip())
             target = data.get('target', 'all')
@@ -466,6 +470,7 @@ def launch(app):
                         "const API_BASE = '', API_HEADERS = {};",
                         "const API_BASE = '/api/telemetry/view', API_HEADERS = "
                         + json.dumps({'X-Workbench-Token': token}) + ";")
+                    page = page.replace('</html>', "<script>const workbenchSetup=document.getElementById('connect');if(workbenchSetup){workbenchSetup.hidden=true;workbenchSetup.style.display='none';const link=document.createElement('a');link.href='/?page=connections';link.target='_top';link.textContent='Open Workbench Connections · subscription setup';workbenchSetup.before(link)}</script></html>")
                     self.respond(code, page, 'text/html')
                 except (ValueError, RuntimeError, OSError) as error:
                     self.respond(503, {'error': str(error)})
@@ -536,7 +541,9 @@ def launch(app):
                 if route.path == '/api/telemetry/view/connect':
                     if self.headers.get('Content-Length', '0') != '0':
                         raise ValueError('Telemetry subscription takes no body')
-                    code, content_type, body = telemetry.request('/connect?' + route.query, 'POST')
+                    from workbench_telemetry import telemetry_connect_route
+                    subscription = telemetry_connect_route('/connect?' + route.query)
+                    code, content_type, body = telemetry.request(subscription, 'POST')
                     self.respond(code, body.decode('utf-8'), content_type.split(';')[0])
                     return
                 size = int(self.headers.get('Content-Length', '0'))

@@ -11,9 +11,10 @@ fn network_category_has_explicit_independent_session_controls() {
     assert!(m.network_page() && !m.tuning_page);
     assert!(m.display_rows().is_empty());
     assert!(!m.lan_enabled && !m.lan_receiving && !m.telemetry_enabled);
-    assert_eq!(m.recipe_panel(&p).body.len(), 3);
+    let rows = if cfg!(feature = "diagnostic-stream") { 3 } else { 2 };
+    assert_eq!(m.recipe_panel(&p).body.len(), rows);
     let tuning = m.tuning;
-    for row in 0..3 {
+    for row in 0..rows {
         m.network_row = row;
         m.input(0, &p);
         assert_ne!(m.input(MAPPER_A, &p) & MAPPER_A, 0);
@@ -41,7 +42,7 @@ fn network_category_has_explicit_independent_session_controls() {
     m.input(MENU_STICK_CLICK, &p);
     assert_eq!(m.training_category, 0, "Network back must not reopen fighter tuning");
     m.set_training_category(5);
-    m.network_row = 2;
+    m.network_row = rows - 1;
     m.input(0, &p);
     m.input(DPAD_DOWN, &p);
     assert_eq!(m.network_row, 0);

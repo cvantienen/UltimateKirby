@@ -353,11 +353,14 @@ impl MenuSelection {
             match self.network_row {
                 0 => self.lan_toggle_requested = true,
                 1 => self.lan_receive_requested = true,
+                #[cfg(feature = "diagnostic-stream")]
                 _ => self.telemetry_toggle_requested = true,
+                #[cfg(not(feature = "diagnostic-stream"))]
+                _ => {},
             }
             self.changed();
         } else if !s.toggled && (s.pad_pressed() || repeat) && s.pad & (DPAD_UP | DPAD_DOWN) != 0 {
-            self.network_row = cycle(self.network_row, 3, s.pad == DPAD_DOWN);
+            self.network_row = cycle(self.network_row, if cfg!(feature = "diagnostic-stream") { 3 } else { 2 }, s.pad == DPAD_DOWN);
             self.view_changed();
         }
         self.pad_quarantine |= s.buttons & EDITOR_OWNED_BUTTONS;

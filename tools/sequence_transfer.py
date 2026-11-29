@@ -36,6 +36,9 @@ class Endpoint:
             raise ValueError("FTP port must be 1..65535")
         if self.kind == "local":
             object.__setattr__(self, "path", str(Path(self.path).expanduser().resolve()))
+        else:
+            from lan_network import private_ipv4
+            object.__setattr__(self, "address", private_ipv4(self.host))
 
     @property
     def host(self) -> str:
@@ -48,6 +51,8 @@ class Endpoint:
 
 
 def connect(endpoint: Endpoint):
+    from lan_network import require_direct_lan_route
+    require_direct_lan_route(endpoint.host)
     ftp = ftplib.FTP()
     try:
         ftp.connect(endpoint.host, endpoint.port, timeout=15)

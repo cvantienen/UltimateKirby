@@ -29,12 +29,13 @@ recipe or force a paused native move. Global/mode/fighter selection still applie
 
 ## Enable diagnostic observation, not a physics experiment
 
-Silent and diagnostic builds share input-only behavior; silent excludes diagnostic
-logging/instrumentation. A debug flag cannot create logs in silent. Use the
-Performance gauge/diagnostic controls documented in [Controls](CONTROLS.md) and
-[Settings reference](SETTINGS_REFERENCE.md). Copy evidence before restarting:
-diagnostic log files reset at plugin startup. Buffered queues can drop messages;
-a missing line is not proof the path did not execute.
+Silent and diagnostic builds share input-only behavior and Training RAM
+logging/instrumentation. Silent excludes only the independent continuous UDP
+stream. Use the Performance gauge/diagnostic controls documented in
+[Controls](CONTROLS.md) and [Settings reference](SETTINGS_REFERENCE.md).
+There are no plugin SD/console diagnostic log files. RAM logs reset across
+Training sessions; copy evidence before leaving. Buffered queues can drop
+messages; a missing line is not proof the path did not execute.
 
 A repeatable trial:
 
@@ -49,6 +50,28 @@ A repeatable trial:
 5. Compare diagnostic instrumentation ON/OFF, then silent independently. Instrumentation
    has its own overhead and cannot certify unchanged whole-system performance.
 
+## Diagnostic-only continuous stream
+
+The diagnostic build additionally starts an independent read-only **UDP 4244**
+listener when Smash loads. Silent builds exclude this feature. It does not use
+Training permissions, remote-edit settings, or the Training telemetry queue.
+A viewer sends `KATM SUBSCRIBE 1` to the Switch on port 4244 from its receiving
+socket and renews at least once per second. Only one private IPv4 subscriber is
+accepted; it expires after three seconds without renewal. No broadcast or data
+transmission occurs without a subscriber. Replies use IPv4 TTL 1.
+
+Packets use the existing unauthenticated `KATM` telemetry format. This initial
+safe snapshot includes validated fighters' status, situation, motion/frame,
+position, facing, damage, and stop state, sampled at most every 16 ms. It does
+**not** expose every native field or arbitrary memory. In menus/loading or when
+no validated fighter callback exists, a once-per-second empty heartbeat uses
+object ID `4294967295` and kind `-1`; it is not a fighter observation. The
+listener stays available outside Training, including battles, but online
+compatibility and performance require device validation. No gameplay inputs or
+native state changes are issued. UDP loss is possible and no zero-overhead
+claim is made. Network-level isolation remains necessary for an absolute home
+network boundary.
+
 ## Read-only telemetry dashboard
 
 Launching `python3 tools/workbench.py` starts the local telemetry receiver alongside
@@ -58,11 +81,17 @@ the existing Rust host example using offline Cargo; opening it never builds or
 uploads a Switch release. Receiver startup failures appear in the page. Closing
 Workbench stops its receiver.
 
-No SD pairing file or manual key is needed. Enter the Diagnostic Switch's private
-IPv4 and telemetry UDP port (4243), then activate **Live telemetry UDP** explicitly
-in Training. Receiver subscription does not activate the Switch mode. The stream
-is unauthenticated and unencrypted by default: use only a trusted private LAN.
-Training LAN editing is a separate service and is not needed to view telemetry.
+No SD pairing file or manual key is needed. Use **Connections** in Workbench to
+select the Diagnostic Switch's home-LAN IPv4 and telemetry UDP port (4243).
+On the Switch, open the Training menu's **NETWORK** category and explicitly enable
+**Read-only telemetry listener (UDP 4243)**. ON means enabled even before a
+subscriber connects; the status distinguishes STARTING, LISTENING, and STREAMING.
+Receiver subscription does not activate the Switch mode. The stream is
+unauthenticated and unencrypted by default: use only a trusted home LAN.
+Training LAN editing and its config-write permission are not needed for telemetry.
+Switch datagrams and viewer subscriptions use IPv4 TTL 1 to prevent ordinary
+router forwarding. VPN/tunnel/bridge behavior and other Switch traffic still need
+router/firewall isolation; private addresses alone cannot guarantee no internet egress.
 
 - **Object** selects an observed battle-object ID, not a controller/player slot.
   Coverage is bounded; absence does not prove an object does not exist.

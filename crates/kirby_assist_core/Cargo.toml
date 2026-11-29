@@ -23,8 +23,9 @@ hmac = { version = "0.12", default-features = false }
 sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
 
 [features]
-# Compatibility alias; Training live tools are available in every build.
-diagnostic-logging = []
+# Diagnostic networking/menu controls; silent retains only bounded config transfer.
+diagnostic-stream = []
+diagnostic-logging = ["diagnostic-stream"]
 
 [[example]]
 name = "telemetry_viewer"

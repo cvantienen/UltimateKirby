@@ -12,6 +12,7 @@ Reads AutoSmashMod/Latestbuild-<version>/silent or /diagnostic (default: silent)
 By default reads deployment sequences.txt and uploads an inactive sequences.upload.txt copy.
 --preserve-sequences uploads release files only, leaving device sequence files untouched.
 --replace-sequences --smash-closed backs up and replaces active sequences.txt.
+Source ZIPs stay local and are never read, uploaded, backed up, or verified on the SD.
 Never builds, extracts archives, or reads the old UPLOAD folder.
 Close Smash and start the Switch FTP server first.
 Diagnostic uploads require typing yes only when targeting an IP ending in .106.
@@ -29,10 +30,8 @@ import argparse
 import ftplib
 import hashlib
 import io
-import ipaddress
 import os
 import re
-import zipfile
 from pathlib import Path, PurePosixPath
 
 from sequence_validation import validate_sequences
@@ -46,7 +45,6 @@ CONFIG = PurePosixPath("ultimate/kirby_assist/config.txt")
 SEQUENCES = PurePosixPath("ultimate/kirby_assist/sequences.upload.txt")
 ACTIVE_SEQUENCES = PurePosixPath("ultimate/kirby_assist/sequences.txt")
 SUMMARY = PurePosixPath("ultimate/kirby_assist/RELEASE_SUMMARY.txt")
-SOURCE_ZIP = PurePosixPath("ultimate/kirby_assist/kirby_assist-source.zip")
 
 # Reject legacy SD log sinks regardless of the selected build label.
 LOG_MARKERS = (
@@ -84,14 +82,15 @@ def ftp_root(value: str) -> str:
 
 
 def ftp_ip(value: str) -> str:
+    from lan_network import private_ipv4
     try:
-        return str(ipaddress.ip_address(value))
+        return private_ipv4(value)
     except ValueError as error:
-        raise argparse.ArgumentTypeError("Supply the Switch IP address, without ftp:// or a port") from error
+        raise argparse.ArgumentTypeError("Supply the Switch RFC1918 private IPv4, without ftp:// or a port") from error
 
 
 def upload_payloads(source: Path, *, replace_sequences: bool = False, preserve_sequences: bool = False) -> tuple[tuple[PurePosixPath, bytes], ...]:
-    """Read prepared binaries/config, current deployment sequences, and optional ZIP."""
+    """Read prepared binaries/config and current deployment sequences; ignore source ZIPs."""
     summary = source / "RELEASE_SUMMARY.txt"
     candidates = list(source.glob("RELEASE_SUMMARY-*.txt"))
     if summary.exists() or summary.is_symlink():
@@ -120,28 +119,8 @@ def upload_payloads(source: Path, *, replace_sequences: bool = False, preserve_s
         # Validate the frozen upload bytes before backup, verification or FTP writes.
         validate_sequences(sequence_bytes)
         payloads.insert(-1, (ACTIVE_SEQUENCES if replace_sequences else SEQUENCES, sequence_bytes))
-    # Ignore obsolete profile files in older prepared folders; they are not
-    # part of the upload allowlist.
-    archives = list(source.glob("kirby_assist-*-source.zip"))
-    stable_archive = source / "kirby_assist-source.zip"
-    if stable_archive.exists() or stable_archive.is_symlink():
-        archives.append(stable_archive)
-    if len(archives) > 1:
-        raise RuntimeError("Keep only one kirby_assist source ZIP in the selected build folder; refusing to guess")
-    if archives:
-        archive_path = archives[0]
-        if archive_path.is_symlink() or not archive_path.is_file():
-            raise RuntimeError(f"Source ZIP must be a regular file, not a symlink: {archive_path}")
-        archive_bytes = archive_path.read_bytes()
-        try:
-            with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
-                if not archive.namelist() or archive.testzip() is not None:
-                    raise RuntimeError("Source ZIP is empty or has a CRC failure")
-        except (zipfile.BadZipFile, RuntimeError, NotImplementedError) as error:
-            raise RuntimeError(f"Invalid source ZIP: {archive_path}: {error}") from error
-        payloads.insert(-1, (SOURCE_ZIP, archive_bytes))
-    # Freeze byte snapshots before connecting. Read the prepared source ZIP as
-    # one file; never extract it, build a new archive, or regenerate a release.
+    # Source archives and obsolete profiles are not part of the upload allowlist.
+    # Freeze only selected payload bytes before connecting.
     return tuple(payloads)
 
 
@@ -230,6 +209,7 @@ def upload_files(source: Path, host: str, *, port: int = 5000, root: str = "/",
                  variant: str | None = None, replace_sequences: bool = False,
                  preserve_sequences: bool = False,
                  allow_diagnostic_on_silent_ip: bool = False) -> None:
+    host = ftp_ip(host)
     root_path = PurePosixPath(ftp_root(root))
     payloads = upload_payloads(source, replace_sequences=replace_sequences, preserve_sequences=preserve_sequences)
     verify_selection(payloads, version, variant)
@@ -262,6 +242,8 @@ def upload_files(source: Path, host: str, *, port: int = 5000, root: str = "/",
         if answer.strip().lower() != "yes":
             print("Upload cancelled. No FTP connection or remote changes.", flush=True)
             return
+    from lan_network import require_direct_lan_route
+    require_direct_lan_route(host)
     total = len(plan)
     completed: list[str] = []
     current: str | None = None

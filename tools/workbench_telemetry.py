@@ -11,6 +11,23 @@ import sys
 import subprocess
 import threading
 import time
+from urllib.parse import parse_qs, urlsplit
+
+
+def telemetry_connect_route(route):
+    """Validate before forwarding a subscription to the owned receiver."""
+    from workbench import lan_endpoint
+    parsed = urlsplit(route)
+    if parsed.path != '/connect' or parsed.fragment or parsed.scheme or parsed.netloc:
+        raise ValueError('Unknown telemetry route')
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    if set(query) != {'endpoint'} or len(query['endpoint']) != 1:
+        raise ValueError('Use exactly one telemetry endpoint')
+    host, separator, port = query['endpoint'][0].rpartition(':')
+    if not separator:
+        raise ValueError('Use the Switch private IPv4:port')
+    host, port = lan_endpoint(host, port)
+    return f'/connect?endpoint={host}:{port}'
 
 
 class TelemetryViewer:
@@ -71,12 +88,17 @@ class TelemetryViewer:
             return False
 
     def request(self, route, method='GET'):
-        if route not in {'/', '/schema', '/state'} and not (method == 'POST' and route.startswith('/connect?endpoint=')):
+        if method == 'POST':
+            route = telemetry_connect_route(route)
+        elif method != 'GET' or route not in {'/', '/schema', '/state'}:
             raise ValueError('Unknown telemetry route')
         with self.lock:
             if not self.ready or self.process is None or self.process.poll() is not None:
                 raise RuntimeError('Telemetry receiver is not ready')
             port = self.port
+        if method == 'POST':
+            from lan_network import require_direct_lan_route
+            require_direct_lan_route(route.split('endpoint=', 1)[1].rpartition(':')[0])
         connection = http.client.HTTPConnection('127.0.0.1', port, timeout=1)
         try:
             connection.request(method, route, headers={'Origin': f'http://127.0.0.1:{port}',
@@ -85,6 +107,9 @@ class TelemetryViewer:
             body = response.read(2 * 1024 * 1024 + 1)
             if len(body) > 2 * 1024 * 1024:
                 raise ValueError('Oversized telemetry response')
+            if method == 'POST' and response.status == 200:
+                with self.lock:
+                    self.status = 'Subscribed to ' + route.split('endpoint=', 1)[1] + ' · waiting for fresh Switch observations'
             return response.status, response.getheader('Content-Type', 'text/plain'), body
         except http.client.HTTPException as error:
             raise RuntimeError(f'Telemetry receiver HTTP response unavailable: {error}') from error

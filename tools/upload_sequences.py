@@ -35,6 +35,10 @@ BACKUP_ROOT = SOURCE.parents[3] / ".sequence-sync-backups" / "upload-sequences"
 
 def upload_one(host: str, data: bytes, port: int = 5000, *, replace: bool = False,
                source: Path | None = None) -> None:
+    from upload_switch import ftp_ip
+    host = ftp_ip(host)
+    from lan_network import require_direct_lan_route
+    require_direct_lan_route(host)
     if replace:
         # Keep the proven backup/recheck/recovery implementation shared with
         # workbench transfers. Do not write active bytes through the staged path.

@@ -16,6 +16,10 @@ use std::{
 };
 
 const LEASE: Duration = Duration::from_millis(100);
+#[cfg(not(feature = "diagnostic-stream"))]
+const TRANSFER_TIMEOUT: Duration = Duration::from_secs(10);
+#[cfg(not(feature = "diagnostic-stream"))]
+static TRANSFER_STARTED: Mutex<Option<Instant>> = Mutex::new(None);
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static RECEIVING: AtomicBool = AtomicBool::new(false);
 static RECEIVE_GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -31,6 +35,10 @@ pub(crate) fn observe(training: bool, editing: bool) {
     if !training {
         revoke();
         return;
+    }
+    #[cfg(not(feature = "diagnostic-stream"))]
+    if !editing && enabled() {
+        revoke();
     }
     let generation = GENERATION.load(Ordering::Acquire);
     if let Ok(mut observation) = OBSERVATION.try_lock() {
@@ -82,6 +90,16 @@ pub(crate) fn toggle_receiving() -> Result<(), String> {
 }
 
 fn toggle_receiving_inner() -> Result<(), String> {
+    #[cfg(not(feature = "diagnostic-stream"))]
+    {
+        return start_transfer(true);
+    }
+    #[cfg(feature = "diagnostic-stream")]
+    toggle_receive_permission()
+}
+
+#[cfg(feature = "diagnostic-stream")]
+fn toggle_receive_permission() -> Result<(), String> {
     RECEIVE_GENERATION.fetch_add(1, Ordering::AcqRel);
     if RECEIVING.swap(false, Ordering::AcqRel) {
         return Ok(());
@@ -108,7 +126,14 @@ fn set_status(message: impl Into<String>) {
 
 fn listener_ready() {
     if enabled() && fresh(false) {
+        #[cfg(feature = "diagnostic-stream")]
         set_status("LISTENING — connect from Workbench Training LAN");
+        #[cfg(not(feature = "diagnostic-stream"))]
+        set_status(if receiving() {
+            "RECEIVE READY — Save from computer now; 10-second safety timeout"
+        } else {
+            "SEND READY — Connect/Load from computer now; 10-second safety timeout"
+        });
     }
 }
 
@@ -117,11 +142,13 @@ pub(crate) fn request_reload() {
 }
 
 pub(crate) fn reload_pending() -> bool {
+    #[cfg(not(feature = "diagnostic-stream"))]
+    if enabled() { return false; }
     RELOAD.load(Ordering::Acquire)
 }
 
 pub(crate) fn take_reload() -> bool {
-    RELOAD.swap(false, Ordering::AcqRel)
+    reload_pending() && RELOAD.swap(false, Ordering::AcqRel)
 }
 
 fn fresh(editing: bool) -> bool {
@@ -135,23 +162,47 @@ fn fresh(editing: bool) -> bool {
 }
 
 fn authorized(generation: u64) -> bool {
-    enabled() && fresh(false) && generation == GENERATION.load(Ordering::Acquire)
+    #[cfg(feature = "diagnostic-stream")]
+    let transfer_allowed = true;
+    #[cfg(not(feature = "diagnostic-stream"))]
+    let transfer_allowed = fresh(true)
+        && TRANSFER_STARTED.try_lock().ok().is_some_and(|started| {
+            started.is_some_and(|started| started.elapsed() < TRANSFER_TIMEOUT)
+        });
+    transfer_allowed && enabled() && fresh(false) && generation == GENERATION.load(Ordering::Acquire)
+}
+
+#[cfg(not(feature = "diagnostic-stream"))]
+fn start_transfer(receive: bool) -> Result<(), String> {
+    if enabled() {
+        return Err("Transfer active; wait for completion or close Training editor".into());
+    }
+    RECEIVE_GENERATION.fetch_add(1, Ordering::AcqRel);
+    start_worker(receive)
 }
 
 pub(crate) fn toggle() -> Result<(), String> {
+    #[cfg(feature = "diagnostic-stream")]
     let result = toggle_inner();
+    #[cfg(not(feature = "diagnostic-stream"))]
+    let result = start_transfer(false);
     if let Err(error) = &result {
         set_status(error.clone());
     }
     result
 }
 
+#[cfg(feature = "diagnostic-stream")]
 fn toggle_inner() -> Result<(), String> {
     if enabled() {
         revoke();
         set_status("Disabled explicitly");
         return Ok(());
     }
+    start_worker(false)
+}
+
+fn start_worker(receive: bool) -> Result<(), String> {
     let generation = GENERATION.load(Ordering::Acquire);
     if !fresh(true) {
         return Err("Open the Training editor before activating LAN".into());
@@ -163,8 +214,10 @@ fn toggle_inner() -> Result<(), String> {
     if let Some(handle) = worker.take() {
         let _ = handle.join();
     }
+    #[cfg(not(feature = "diagnostic-stream"))]
+    { *TRANSFER_STARTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now()); }
     set_status("STARTING — opening UDP listener (default port 4242)");
-    RECEIVING.store(false, Ordering::Release);
+    RECEIVING.store(receive, Ordering::Release);
     ACTIVATION.store(generation, Ordering::Release);
     ENABLED.store(true, Ordering::Release);
     if !authorized(generation) || !fresh(true) {
@@ -282,7 +335,10 @@ fn finish(result: Result<(), String>) {
     match result {
         Ok(()) => {
             if was_enabled {
+                #[cfg(feature = "diagnostic-stream")]
                 set_status("Training observation expired; reopen editor and activate again");
+                #[cfg(not(feature = "diagnostic-stream"))]
+                set_status("Config transfer closed (completed, timed out, or editor permission expired)");
             }
         }
         Err(error) => {
@@ -321,8 +377,8 @@ fn serve(generation: u64) -> Result<(), String> {
     // wait on the OS; never run this on a game callback or finalize shared NIFM.
     let datagrams = socket_result(UdpSocket::bind(config.local))
         .map_err(|e| format!("Cannot bind UDP editor: {e}"))?;
-    socket_result(datagrams.set_nonblocking(true))
-        .map_err(|e| format!("Cannot set UDP editor nonblocking: {e}"))?;
+    network::prepare_udp(&datagrams)
+        .map_err(|e| format!("Cannot configure one-hop UDP editor: {e}"))?;
     if !authorized(generation) {
         return Ok(());
     }
@@ -351,14 +407,28 @@ fn dispatch<W: std::io::Write>(
             allowed,
         );
     }
+    #[cfg(not(feature = "diagnostic-stream"))]
+    if !matches!((&request.method, &request.route), (Method::Get, Route::Status))
+        && !matches!((&request.method, &request.route), (Method::Get, Route::Sequences) if !receiving())
+        && !matches!((&request.method, &request.route), (Method::Put, Route::Sequences) if receiving())
+    {
+        return respond(stream, 403, b"{\"error\":\"Only the selected config transfer is permitted\"}", None, allowed);
+    }
     match (request.method, request.route) {
         (Method::Get, Route::Status) => {
+            #[cfg(not(feature = "diagnostic-stream"))]
+            let body = format!(
+                "{{\"protocol\":1,\"training\":true,\"udp_port\":4242,\"config_only\":true,\"editing\":{},\"receiving\":{}}}",
+                fresh(true), receiving()
+            );
+            #[cfg(feature = "diagnostic-stream")]
             let body = format!(
                 "{{\"protocol\":1,\"training\":true,\"udp_port\":4242,\"telemetry_port\":4243,\"editing\":{},\"receiving\":{}}}",
                 fresh(true), receiving()
             );
             respond(stream, 200, body.as_bytes(), None, allowed)
         }
+        #[cfg(feature = "diagnostic-stream")]
         (Method::Get, Route::Logs { after }) => {
             let body = crate::logging::live_logs(after);
             respond(stream, 200, body.as_bytes(), None, allowed)
@@ -439,7 +509,104 @@ fn respond<W: std::io::Write>(
     write_response(stream, &response, allowed).map_err(|e| format!("{e:?}"))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "diagnostic-stream")))]
+mod silent_tests {
+    use super::*;
+    static TEST_GATE: Mutex<()> = Mutex::new(());
+
+    fn activate(receive: bool) -> u64 {
+        revoke();
+        observe(true, true);
+        let generation = GENERATION.load(Ordering::Acquire);
+        *TRANSFER_STARTED.lock().unwrap() = Some(Instant::now());
+        ACTIVATION.store(generation, Ordering::Release);
+        RECEIVING.store(receive, Ordering::Release);
+        ENABLED.store(true, Ordering::Release);
+        generation
+    }
+
+    #[test]
+    fn silent_direction_logs_timeout_and_editor_exit_are_fail_closed() {
+        let _serial = TEST_GATE.lock().unwrap();
+        for receive in [false, true] {
+            let generation = activate(receive);
+            for (wire, expected) in [
+                ("GET /status HTTP/1.1\r\n\r\n", "200 OK"),
+                ("GET /logs?after=0 HTTP/1.1\r\n\r\n", "403 Forbidden"),
+                ("GET /sequences HTTP/1.1\r\n\r\n", if receive { "403 Forbidden" } else { "200 OK" }),
+                ("PUT /sequences HTTP/1.1\r\nX-Kirby-Revision: abc\r\nContent-Length: 1\r\n\r\nx", if receive { "200 OK" } else { "403 Forbidden" }),
+            ] {
+                let request = kirby_assist_core::diagnostic_http::read_request(&mut io::Cursor::new(wire), || true).unwrap();
+                let mut response = Vec::new();
+                dispatch(&mut response, &Config::default(), request, Instant::now(), generation).unwrap();
+                let response = String::from_utf8(response).unwrap();
+                assert!(response.contains(expected), "{response}");
+                assert!(!response.contains("telemetry_port"));
+            }
+            *TRANSFER_STARTED.lock().unwrap() = Some(Instant::now() - TRANSFER_TIMEOUT);
+            observe(true, true);
+            assert!(!authorized(generation), "new observations cannot extend timeout");
+            *TRANSFER_STARTED.lock().unwrap() = Some(Instant::now());
+            observe(true, false);
+            assert!(!authorized(generation), "closing editor revokes transfer");
+            observe(true, true);
+            assert!(!authorized(generation), "reopening editor cannot reactivate the old transfer");
+            observe(false, false);
+            assert!(!enabled());
+        }
+        revoke();
+    }
+
+    #[test]
+    fn silent_udp_closes_after_config_response_and_never_accepts_another_upload() {
+        let _serial = TEST_GATE.lock().unwrap();
+        let generation = activate(false);
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let client = UdpSocket::bind("127.0.0.1:0").unwrap();
+        client.connect(socket.local_addr().unwrap()).unwrap();
+        client.set_read_timeout(Some(Duration::from_millis(30))).unwrap();
+        let packet = |kind: u8, id: u64, index: u16, total: u16, body: &[u8]| {
+            let mut bytes = b"KALE".to_vec();
+            bytes.push(kind);
+            bytes.extend(id.to_be_bytes());
+            bytes.extend(index.to_be_bytes());
+            bytes.extend(total.to_be_bytes());
+            bytes.extend(body);
+            bytes
+        };
+        let config = Config { peer: Ipv4Addr::LOCALHOST, ..Config::default() };
+        std::thread::scope(|scope| {
+            let server = scope.spawn(|| finish(udp::serve(socket, &config)));
+            let mut response = [0; 1041];
+            client.send(&packet(1, 1, 0, 1, b"GET /sequences HTTP/1.1\r\n\r\n")).unwrap();
+            assert_eq!(client.recv(&mut response).unwrap(), 17);
+            client.send(&packet(3, 1, 0, 0, &[])).unwrap();
+            let length = client.recv(&mut response).unwrap();
+            assert!(std::str::from_utf8(&response[17..length]).unwrap().contains("200 OK"));
+            client.send(&packet(5, 1, 1, 0, &[])).unwrap();
+            assert_eq!(client.recv(&mut response).unwrap(), 17);
+            // A lost completion acknowledgment may be retried, but cannot resave.
+            client.send(&packet(5, 1, 1, 0, &[])).unwrap();
+            assert_eq!(client.recv(&mut response).unwrap(), 17);
+            client.send(&packet(1, 2, 0, 1, b"GET /sequences HTTP/1.1\r\n\r\n")).unwrap();
+            assert!(client.recv(&mut response).is_err());
+            request_reload();
+            assert!(!reload_pending(), "reload must not revoke the save response mid-transfer");
+            let started = Instant::now();
+            while enabled() && started.elapsed() < Duration::from_secs(2) {
+                observe(true, true);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(!enabled());
+            assert!(!authorized(generation));
+            assert!(take_reload());
+            server.join().unwrap();
+        });
+    }
+}
+
+#[cfg(all(test, feature = "diagnostic-stream"))]
 mod tests {
     use super::*;
     static TEST_GATE: Mutex<()> = Mutex::new(());

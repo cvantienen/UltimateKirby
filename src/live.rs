@@ -86,7 +86,10 @@ use tech::assess_tech;
 
 /// Coordinates Training Modpack input handoff and passthrough state.
 mod training;
+#[cfg(feature = "diagnostic-stream")]
 mod telemetry;
+#[cfg(feature = "diagnostic-stream")]
+mod continuous;
 
 use crate::game_ffi as game;
 use kirby_assist_core::combat_assist::{SdiContext, SdiState};
@@ -348,11 +351,14 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     if category != 0 || object.is_null() {
         return flags;
     }
+    #[cfg(feature = "diagnostic-stream")]
+    continuous::observe(object);
     let training = game::is_training_mode();
     observe_training_tools(training);
     observe_master_presence(object);
     if training {
         install_mapper_if_ready();
+        #[cfg(feature = "diagnostic-stream")]
         telemetry::observe(object);
     }
     // Plugin entrypoints have finished before battle fighter callbacks. Leaving

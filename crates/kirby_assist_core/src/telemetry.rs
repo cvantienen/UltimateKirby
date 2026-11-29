@@ -705,3 +705,113 @@ pub fn decode(bytes: &[u8], key: &[u8]) -> Result<Sample, &'static str> {
         values,
     })
 }
+
+/// Unauthenticated diagnostic log framing, distinct from KATM observations.
+/// Logs contain only copied, already-produced UTF-8 text, never native pointers.
+pub const LOG_MAGIC: &[u8; 4] = b"KALG";
+pub const LOG_PACKET_LEN: usize = 1200;
+pub const LOG_HEADER_LEN: usize = 36;
+pub const LOG_TEXT_LEN: usize = LOG_PACKET_LEN - LOG_HEADER_LEN;
+
+#[derive(Clone, Copy)]
+pub struct LogMessage {
+    bytes: [u8; LOG_TEXT_LEN],
+    length: u16,
+    pub truncated: bool,
+}
+impl LogMessage {
+    pub fn new(text: &str) -> Self {
+        let mut end = text.len().min(LOG_TEXT_LEN);
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        let mut bytes = [0; LOG_TEXT_LEN];
+        bytes[..end].copy_from_slice(&text.as_bytes()[..end]);
+        Self { bytes, length: end as u16, truncated: end < text.len() }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub struct LogRecord<'a> {
+    pub session: u64,
+    pub sequence: u64,
+    pub dropped: u64,
+    pub truncated: bool,
+    pub text: &'a str,
+}
+
+pub fn encode_log(message: &LogMessage, session: u64, sequence: u64, dropped: u64,
+    out: &mut [u8]) -> Result<usize, &'static str> {
+    let length = LOG_HEADER_LEN + usize::from(message.length);
+    if out.len() < length { return Err("short log buffer"); }
+    out[..4].copy_from_slice(LOG_MAGIC);
+    out[4..6].copy_from_slice(&1u16.to_le_bytes());
+    out[6..8].copy_from_slice(&u16::from(message.truncated).to_le_bytes());
+    out[8..10].copy_from_slice(&(length as u16).to_le_bytes());
+    out[10..12].copy_from_slice(&message.length.to_le_bytes());
+    out[12..20].copy_from_slice(&session.to_le_bytes());
+    out[20..28].copy_from_slice(&sequence.to_le_bytes());
+    out[28..36].copy_from_slice(&dropped.to_le_bytes());
+    out[LOG_HEADER_LEN..length].copy_from_slice(&message.bytes[..usize::from(message.length)]);
+    Ok(length)
+}
+
+pub fn decode_log(bytes: &[u8]) -> Result<LogRecord<'_>, &'static str> {
+    if !(LOG_HEADER_LEN..=LOG_PACKET_LEN).contains(&bytes.len()) {
+        return Err("invalid log length");
+    }
+    if &bytes[..4] != LOG_MAGIC { return Err("invalid log magic"); }
+    if bytes[4..6] != 1u16.to_le_bytes() { return Err("unsupported log version"); }
+    let flags = u16::from_le_bytes([bytes[6], bytes[7]]);
+    if flags & !1 != 0 { return Err("invalid log flags"); }
+    let length = u16::from_le_bytes([bytes[8], bytes[9]]) as usize;
+    let text_length = u16::from_le_bytes([bytes[10], bytes[11]]) as usize;
+    if length != bytes.len() || LOG_HEADER_LEN + text_length != length {
+        return Err("invalid log framing");
+    }
+    let text = std::str::from_utf8(&bytes[LOG_HEADER_LEN..]).map_err(|_| "invalid log UTF-8")?;
+    Ok(LogRecord {
+        session: u64::from_le_bytes(bytes[12..20].try_into().unwrap()),
+        sequence: u64::from_le_bytes(bytes[20..28].try_into().unwrap()),
+        dropped: u64::from_le_bytes(bytes[28..36].try_into().unwrap()),
+        truncated: flags == 1,
+        text,
+    })
+}
+
+#[cfg(test)]
+mod log_wire_tests {
+    use super::*;
+    #[test]
+    fn log_roundtrip_truncates_on_utf8_boundary_and_bounds_output() {
+        let mut wire = [0; LOG_PACKET_LEN];
+        let text = format!("{}🦀suffix", "x".repeat(LOG_TEXT_LEN - 2));
+        let message = LogMessage::new(&text);
+        let n = encode_log(&message, 7, 9, 11, &mut wire).unwrap();
+        let record = decode_log(&wire[..n]).unwrap();
+        assert_eq!((record.session, record.sequence, record.dropped), (7, 9, 11));
+        assert!(record.truncated);
+        assert_eq!(record.text.len(), LOG_TEXT_LEN - 2);
+        assert!(encode_log(&message, 7, 9, 11, &mut wire[..n - 1]).is_err());
+        let n = encode_log(&LogMessage::new("<script>🦀</script>\n"), 7, 10, 0, &mut wire).unwrap();
+        assert_eq!(decode_log(&wire[..n]).unwrap().text, "<script>🦀</script>\n");
+        assert!(!decode_log(&wire[..n]).unwrap().truncated);
+        assert!(decode(&wire[..n], b"").is_err());
+        assert_eq!(encode_log(&LogMessage::new(&"x".repeat(2000)), 1, 1, 0, &mut wire).unwrap(), LOG_PACKET_LEN);
+    }
+    #[test]
+    fn log_rejects_short_oversized_malformed_and_invalid_utf8_frames() {
+        let mut wire = [0; LOG_PACKET_LEN];
+        let n = encode_log(&LogMessage::new("abc"), 1, 2, 0, &mut wire).unwrap();
+        for length in 0..n { assert!(decode_log(&wire[..length]).is_err()); }
+        assert!(decode_log(&[0; LOG_PACKET_LEN + 1]).is_err());
+        for offset in [0, 4, 6, 8, 10, LOG_HEADER_LEN] {
+            let mut malformed = wire;
+            malformed[offset] = 255;
+            assert!(decode_log(&malformed[..n]).is_err(), "offset {offset}");
+        }
+        assert!(decode_log(&wire[..n + 1]).is_err());
+        let n = encode_log(&LogMessage::new(""), 1, 2, 0, &mut wire).unwrap();
+        assert_eq!(decode_log(&wire[..n]).unwrap().text, "");
+    }
+}
