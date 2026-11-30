@@ -29,6 +29,9 @@ mod input;
 mod mode_editor;
 #[path = "settings_menu/panel.rs"]
 mod panel;
+#[path = "settings_menu/appearance.rs"]
+mod appearance;
+pub use appearance::Appearance;
 #[path = "settings_menu/reference.rs"]
 mod reference;
 use crate::fighter_profiles::presets::{MenuPresets, PresetSlot};
@@ -329,6 +332,12 @@ impl RecipePanel {
 /// Runtime Smash data carried by `MenuSelection`.
 #[derive(Default)]
 pub struct MenuSelection {
+    pub appearance: Appearance,
+    pub appearance_row: usize,
+    pub appearance_status: Option<String>,
+    pub appearance_save_requested: bool,
+    pub browse_fighter_requested: Option<bool>,
+    pub browsing_without_fighter: bool,
     /// Runtime binding input value used by MenuSelection..
     binding_input: Option<(u32, ControlLayout)>,
     /// Runtime binding layout value used by MenuSelection..
@@ -630,8 +639,8 @@ impl MenuSelection {
         MenuRow::TestLatency,
     ];
     /// Category names shown by the Training menu's tab strip.
-    pub const TRAINING_CATEGORIES: [&'static str; 6] =
-        ["LEDGE", "BUTTONS", "REACTIONS", "ASSISTS", "FIGHTER", "NETWORK"];
+    pub const TRAINING_CATEGORIES: [&'static str; 7] =
+        ["Ledge", "Buttons", "Reactions", "Assists", "Fighter", "Network", "Settings"];
 
     pub fn network_page(&self) -> bool {
         !self.lightweight && self.training_categories_active && self.training_category == 5
@@ -690,7 +699,8 @@ impl MenuSelection {
             } else {
                 &Self::LEDGE_ROWS
             }
-        } else if self.training_categories_active && self.training_tab_focus || self.network_page() {
+        } else if self.training_categories_active && self.training_tab_focus
+            || self.network_page() || self.appearance_page() {
             &[]
         } else if self.training_categories_active && self.training_category == 4 && self.tuning_page
         {

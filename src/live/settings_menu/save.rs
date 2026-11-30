@@ -688,7 +688,7 @@ fn recover_paths(path: &Path, temp: &Path) -> Result<(), String> {
     Ok(())
 }
 /// Replaces the live file, falling back to a recoverable rollback rename when needed.
-fn replace_file<F>(path: &Path, temp: &Path, original: &str, mut rename: F) -> Result<(), String>
+pub(super) fn replace_file<F>(path: &Path, temp: &Path, original: &str, mut rename: F) -> Result<(), String>
 where
     F: FnMut(&Path, &Path) -> io::Result<()>,
 {

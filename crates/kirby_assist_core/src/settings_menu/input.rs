@@ -55,6 +55,8 @@ impl MenuSelection {
         presets: &MenuPresets,
         allow_editing: bool,
     ) -> u32 {
+        self.appearance_save_requested = false;
+        self.browse_fighter_requested = None;
         self.lan_toggle_requested = false;
         self.lan_receive_requested = false;
         self.telemetry_toggle_requested = false;
@@ -103,6 +105,9 @@ impl MenuSelection {
         }
         if s.editing && !self.lightweight && !self.recipe_editing && s.pad != 0 {
             self.pad_quarantine |= s.buttons & MAPPER_R;
+        }
+        if let Some(mask) = self.appearance_input(s.buttons, s.pressed, s.pad) {
+            return mask;
         }
         if let Some(mask) = self.network_input(&s) {
             return mask;
@@ -246,6 +251,9 @@ impl MenuSelection {
     fn toggle_menu(&mut self) {
         if self.menu_hidden {
             self.open_page(MenuRow::LedgePage);
+            if self.browsing_without_fighter {
+                self.set_training_category(Self::APPEARANCE_CATEGORY);
+            }
             return;
         }
         self.restore_mode_choices();
@@ -764,7 +772,9 @@ impl MenuSelection {
         if !s.pad_pressed() || s.pad != DPAD_UP || s.buttons & MAPPER_R != 0 {
             return None;
         }
-        let first = if self.network_page() {
+        let first = if self.appearance_page() {
+            self.appearance_row == 0
+        } else if self.network_page() {
             self.network_row == 0
         } else if self.tuning_page {
             self.tuning_row == self.tuning_visible_index(0)

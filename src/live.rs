@@ -280,14 +280,16 @@ unsafe fn map_controls(
     if !RUNTIME_ENABLED.load(Ordering::Acquire)
         || CONFIG.get().is_some_and(|c| !c.controls.enabled)
     {
-        let restore = mapper::prepare_telemetry_menu(wrapper, index);
+        let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);
         if let Some(saved) = restore { saved.restore(); }
         mapper::publish_telemetry_input(telemetry_input, output);
         return;
     }
     let Some(admission) = mapper::admit_mapper_callback(wrapper, index) else {
+        let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);
+        if let Some(saved) = restore { saved.restore(); }
         mapper::publish_telemetry_input(telemetry_input, output);
         return;
     };
@@ -319,7 +321,9 @@ unsafe fn map_controls(
     let Some(mut preparation) =
         mapper::prepare_mapper_overlay(admission, index, output, training_mode, training_test_mode)
     else {
+        let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);
+        if let Some(saved) = restore { saved.restore(); }
         mapper::publish_telemetry_input(telemetry_input, output);
         return;
     };

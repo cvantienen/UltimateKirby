@@ -74,6 +74,9 @@ fn load_on_worker() -> Result<LoadedConfig, String> {
             Err(error) => return Err(format!("{CONFIG_PATH}: {error}")),
         }
     };
+    if let Ok(mut state) = super::STATE.lock() {
+        state.settings_menu.get_or_insert_with(Default::default).load_appearance();
+    }
     prepare_runtime(config, sequences)
 }
 

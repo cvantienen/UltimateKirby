@@ -192,7 +192,7 @@ fn stale_completion_never_overwrites_a_newer_edit_or_a_different_recipe() {
 }
 
 #[test]
-fn confirmed_match_end_releases_session_drafts_and_resolved_menu_metadata() {
+fn confirmed_match_end_preserves_profiles_but_releases_actionable_metadata() {
     let _guard = save_test_guard();
     let (profiles, mut menu, result, _) = prepared();
     menu.apply_save_result(result, Some(&profiles));
@@ -201,12 +201,68 @@ fn confirmed_match_end_releases_session_drafts_and_resolved_menu_metadata() {
     // remains a separate deferred-cleanup path in production.
     assert!(!super::super::MASTER_IN_MATCH.load(std::sync::atomic::Ordering::Acquire));
     menu.end_match();
-    assert!(menu.selections.is_empty());
-    assert!(menu.kind.is_none() && menu.auto_mash.is_none());
+    assert!(menu.selections.contains_key(&15));
+    assert!(menu.kind.is_none());
+    assert!(!menu.scope && !menu.ledge_held);
+    assert!(menu.selections[&15].preview_slot.is_none());
     assert!(menu.rules.rules.is_none() && menu.rules.stamp.is_none());
     assert!(menu.resolved.settings.is_none() && menu.resolved.choices.is_none());
     assert!(menu.resolved.recipe_revision.is_none() && menu.resolved.preview.is_none());
     assert!(menu.view_revision.is_none());
+}
+
+#[test]
+fn no_fighter_menu_opens_settings_and_rejects_gameplay_scope() {
+    use kirby_assist_core::native_input::{ControlLayout, MAPPER_MINUS};
+    let _guard = save_test_guard();
+    super::super::PROFILES.get_or_init(FighterProfiles::default);
+    let mut menu = SettingsMenu::default();
+    let input = |buttons| MenuInput {
+        available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
+        fighter_kind: None, buttons, physical: buttons, layout: ControlLayout::Default,
+        base: AssistSettings::default(), mash_default: false, grab_default: false,
+        tech_default: false, damage_defaults: [false; 2], training: false,
+    };
+    menu.input(input(0));
+    menu.input(input(MAPPER_MINUS));
+    assert!(!menu.scope && !menu.ledge_held);
+    let selection = menu.current().unwrap();
+    assert!(!selection.menu_hidden && selection.appearance_page());
+    assert!(selection.browsing_without_fighter && selection.preview_slot.is_none());
+}
+
+#[test]
+fn browsing_recipe_editor_outside_training_cannot_start_playback() {
+    let _guard = save_test_guard();
+    let (profiles, mut menu, _, _) = prepared();
+    let p = &profiles.profile(15).unwrap().menu_options;
+    let selection = menu.selections.get_mut(&15).unwrap();
+    selection.menu_hidden = false;
+    selection.recipe_editing = true;
+    selection.quick_menu = false;
+    selection.row = MenuRow::Roll;
+    let input = |buttons| RouteInput {
+        bindings_blocked: true, safety_jump: false, buttons, physical: buttons,
+        layout: Default::default(), training: false,
+    };
+    route_input(selection, p, input(0));
+    let mask = route_input(selection, p, input(kirby_assist_core::native_input::MAPPER_X));
+    assert_ne!(mask & kirby_assist_core::native_input::MAPPER_X, 0);
+    assert!(selection.recipe_editing && selection.preview_slot.is_none());
+    assert!(!selection.lan_toggle_requested && !selection.telemetry_toggle_requested);
+}
+
+#[test]
+fn fighter_switch_keeps_drafts_but_revokes_old_action_scope() {
+    let _guard = save_test_guard();
+    let (_, mut menu, _, _) = prepared();
+    menu.scope = true;
+    menu.ledge_held = true;
+    menu.switch_fighter(0, false);
+    assert!(menu.selections.contains_key(&15));
+    assert_eq!(menu.kind, Some(0));
+    assert!(!menu.scope && !menu.ledge_held);
+    assert!(menu.rules.stamp.is_none() && menu.resolved.settings.is_none());
 }
 
 #[test]

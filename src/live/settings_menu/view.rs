@@ -87,6 +87,8 @@ mod text_cache {
 
 /// Fully owned, revision-tagged presentation data consumed by the draw callback.
 pub(super) struct Snapshot {
+    pub(super) appearance: kirby_assist_core::settings_menu::Appearance,
+    pub(super) browsing_without_fighter: bool,
     /// General menu revision represented by this presentation.
     pub(super) revision: u64,
     /// Lifecycle generation used to reject snapshots from prior sessions.
@@ -151,6 +153,8 @@ pub(super) struct SavedChoice {
     // Complete single-column lines are cached on edits, never formatted in draw.
     /// Owned NUL-terminated full row text for native rendering.
     pub(super) line: CString,
+    pub(super) label: CString,
+    pub(super) value: CString,
 }
 impl Snapshot {
     /// Category colors stay distinct from save, error, and enabled-state colors.
@@ -362,14 +366,6 @@ fn build_values(
             continue;
         };
         let position = if index < count { index + 1 } else { 0 };
-        let cursor = if !selection.lightweight
-            && (selection.quick_menu || selection.modes_menu)
-            && row == selection.row
-        {
-            "> "
-        } else {
-            ""
-        };
         let position_label = if selection.modes_menu
             || count == 0
             || selection.lightweight && row.slot().is_some_and(|s| !s.is_button())
@@ -379,14 +375,16 @@ fn build_values(
             format!("  ({position}/{count})")
         };
         let line =
-            text_cache::copy_text(&format!("{cursor}{}: {name}{position_label}", row.label()))?
+            text_cache::copy_text(&format!("{}: {name}{position_label}", row.label()))?
                 .ok_or("Invalid menu row text")?;
         let enabled = match name.as_str() {
             "ON" => Some(true),
             "OFF" => Some(false),
             _ => None,
         };
-        values.push(SavedChoice { row, line, enabled });
+        let label = text_cache::copy_text(row.label())?.ok_or("Invalid row label")?;
+        let value = text_cache::copy_text(&format!("{name}{position_label}"))?.ok_or("Invalid row value")?;
+        values.push(SavedChoice { row, line, enabled, label, value });
     }
     Ok(values)
 }
@@ -444,20 +442,17 @@ fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePa
     } else if selection.tuning_page || selection.network_page() || selection.training_tab_focus {
         selection.recipe_panel(&profile.menu_options)
     } else if selection.quick_menu {
+        let mut panel = selection.recipe_panel(&profile.menu_options);
         let mut header = Vec::new();
         if selection.preview_slot.is_some() {
             header.push("TEST RUNNING".into());
         }
         header.extend(selection.save_status.clone());
-        RecipePanel {
-            header,
-            footer: vec![
-                "Up/Down: row (hold to scroll) | Left/Right: change | R3: open/edit | L3: test | Minus: close".into()
-            ],
-            ..Default::default()
-        }
-    } else if selection.modes_menu {
-        RecipePanel::default()
+        panel.header.extend(header);
+        panel.footer = vec![
+            "Up/Down: select | Left/Right: change | R3: edit | ZL/ZR: category | Minus: close".into()
+        ];
+        panel
     } else {
         selection.recipe_panel(&profile.menu_options)
     }
@@ -520,7 +515,10 @@ pub(super) fn build(
         .cloned()
         .collect();
     let header = text_cache::copy_lines(&header_lines)?;
-    let body = text_cache::copy_lines(&panel.body)?;
+    let show_details = selection.appearance.show_help || selection.recipe_editing
+        || selection.managing() || selection.tuning_page || selection.network_page()
+        || selection.appearance_page();
+    let body = text_cache::copy_lines(if show_details { &panel.body } else { &[] })?;
     let footer = text_cache::copy_lines(&panel.footer)?;
     let categories = if selection.training_categories_active {
         text_cache::copy_lines(
@@ -550,6 +548,8 @@ pub(super) fn build(
             .collect::<Vec<_>>(),
     )?;
     Ok(Snapshot {
+        appearance: selection.appearance.validated(),
+        browsing_without_fighter: selection.browsing_without_fighter,
         revision: selection.revision,
         generation,
         content_revision: selection.content_revision,

@@ -30,7 +30,8 @@ fn snapshot_bytes(v: &Snapshot) -> usize {
         + v.values.capacity() * std::mem::size_of::<SavedChoice>()
         + v.values
             .iter()
-            .map(|r| r.line.as_bytes_with_nul().len())
+            .map(|r| r.line.as_bytes_with_nul().len()
+                + r.label.as_bytes_with_nul().len() + r.value.as_bytes_with_nul().len())
             .sum::<usize>()
         + lines_bytes(&v.header)
         + lines_bytes(&v.body)

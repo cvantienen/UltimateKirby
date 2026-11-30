@@ -422,7 +422,7 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
     m.input(DPAD_UP, &p);
     assert!(m.training_categories_active && m.training_tab_focus);
     assert!(m.display_rows().is_empty());
-    for category in [1, 2, 3, 4, 5, 0] {
+    for category in [1, 2, 3, 4, 5, 6, 0] {
         m.input(0, &p);
         m.input(DPAD_RIGHT, &p);
         assert_eq!(m.training_category, category);
@@ -440,6 +440,9 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
     }
     m.input(0, &p);
     m.input(DPAD_LEFT, &p);
+    assert_eq!(m.training_category, 6);
+    m.input(0, &p);
+    m.input(DPAD_LEFT, &p);
     assert_eq!(m.training_category, 5);
     m.input(0, &p);
     m.input(DPAD_LEFT, &p);
@@ -453,6 +456,9 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
     m.input(0, &p);
     m.input(DPAD_RIGHT, &p);
     assert_eq!(m.training_category, 5);
+    m.input(0, &p);
+    m.input(DPAD_RIGHT, &p);
+    assert!(m.appearance_page());
     m.input(0, &p);
     m.input(DPAD_RIGHT, &p);
     m.input(0, &p);

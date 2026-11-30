@@ -39,6 +39,8 @@ mod menu;
 #[path = "settings_menu/save.rs"]
 /// Serialized background worker and persistence implementation.
 mod save;
+#[path = "settings_menu/preferences.rs"]
+mod preferences;
 
 // Host adapters and worker tests share the same process-wide save globals.
 // Serialize simulated mapper polling with worker tests just as STATE does in game.
@@ -72,6 +74,13 @@ pub(super) fn observe_local_fighter(now: std::time::Instant) {
 }
 
 /// Requests a transient display of the runtime enabled state.
+pub(super) fn observe_menu_controller(now: std::time::Instant) {
+    #[cfg(feature = "imgui-menu")]
+    menu::observe_menu_controller(now);
+    #[cfg(not(feature = "imgui-menu"))]
+    let _ = now;
+}
+
 pub(super) fn show_master_status(enabled: bool) {
     #[cfg(feature = "imgui-menu")]
     menu::show_master_status(enabled);
@@ -250,6 +259,9 @@ struct DiagnosticState {
 #[derive(Default)]
 /// Per-fighter menu selections and derived runtime caches.
 pub(super) struct SettingsMenu {
+    appearance: kirby_assist_core::settings_menu::Appearance,
+    appearance_status: Option<String>,
+    browsing_kind: Option<i32>,
     /// Selections retained by native fighter kind.
     selections: BTreeMap<i32, MenuSelection>,
     /// Native fighter kind currently selected by the menu.
@@ -287,6 +299,10 @@ impl SettingsMenu {
     pub(super) fn test_view_revision(&self) -> Option<(u64, u64)> {
         self.current().map(|s| (s.revision, s.content_revision))
     }
+    pub(super) fn load_appearance(&mut self) {
+        (self.appearance, self.appearance_status) = preferences::load();
+    }
+
     /// Returns the selection for the currently selected fighter.
     fn current(&self) -> Option<&MenuSelection> {
         self.kind.and_then(|kind| self.selections.get(&kind))
@@ -611,18 +627,17 @@ impl SettingsMenu {
     pub fn begin_match(&mut self) {
         // A positively observed new battle supersedes deferred cleanup for the
         // previous battle. Never let the render callback discard its new menu.
-        if CLEANUP_PENDING.swap(false, std::sync::atomic::Ordering::AcqRel) {
-            // End-of-match cleanup may have been deferred while the native match
-            // lock remained set. Never reuse those drafts/selections in a new match.
-            self.selections.clear();
-            self.kind = None;
-            self.auto_mash = None;
-            self.passthrough_buttons = None;
-        }
+        CLEANUP_PENDING.store(false, std::sync::atomic::Ordering::Release);
         self.invalidate();
         self.consumed = 0;
         for selection in self.selections.values_mut() {
-            selection.begin_match();
+            let visible = !selection.menu_hidden;
+            if visible {
+                selection.reset_inputs();
+                selection.show_quick();
+            } else {
+                selection.begin_match();
+            }
         }
         self.view_revision = None;
     }
@@ -639,19 +654,9 @@ impl SettingsMenu {
         }
         self.kind = None;
         self.rules.clear();
-        let outside_match = !super::MASTER_IN_MATCH.load(std::sync::atomic::Ordering::Acquire);
-        CLEANUP_PENDING.store(!outside_match, std::sync::atomic::Ordering::Release);
-        if outside_match {
-            self.selections.clear();
-            self.auto_mash = None;
-            self.passthrough_buttons = None;
-        }
-        {
-            self.diagnostics = DiagnosticState::default();
-            if outside_match {
-                crate::performance::health::retained(0, 0, 0, 0);
-            }
-        }
+        CLEANUP_PENDING.store(false, std::sync::atomic::Ordering::Release);
+        self.passthrough_buttons = None;
+        self.diagnostics = DiagnosticState::default();
         self.resolved = ResolvedSettings::default();
         self.view_revision = None;
         #[cfg(feature = "imgui-menu")]
@@ -691,8 +696,11 @@ impl SettingsMenu {
             damage_defaults,
             training,
         } = input;
+        let fighter_present = kind.and_then(|k| PROFILES.get()?.profile(k)).is_some();
+        let kind = if fighter_present { kind } else { self.browsing_kind.or(Some(0)) };
         let profile = kind.and_then(|kind| PROFILES.get()?.profile(kind));
         let available = available && profile.is_some();
+        let gameplay = gameplay && fighter_present;
         if !available || !training {
             crate::logging::observe(false);
             self.diagnostics = DiagnosticState::default();
@@ -732,6 +740,15 @@ impl SettingsMenu {
         let file_list_changed = self.poll_save_result();
         self.scope = gameplay;
         let selection = self.selections.get_mut(&kind).unwrap();
+        if !fighter_present && self.browsing_kind.is_none() {
+            self.browsing_kind = Some(kind);
+        }
+        selection.appearance = self.appearance;
+        selection.appearance_status = self.appearance_status.clone();
+        if selection.browsing_without_fighter != !fighter_present {
+            selection.browsing_without_fighter = !fighter_present;
+            bump_content(selection);
+        }
         selection.y_fighter_kind = kind;
         let damage_before = selection.damage_sticks();
         selection.tuning_values[kirby_assist_core::fighter_tuning::AUTO_DI_DEFAULT] = f32::from(damage_defaults[0]);
@@ -752,16 +769,32 @@ impl SettingsMenu {
             selection,
             options,
             RouteInput {
-                bindings_blocked,
-                safety_jump,
+                bindings_blocked: bindings_blocked || !gameplay,
+                safety_jump: safety_jump && gameplay,
                 buttons,
                 physical,
                 layout,
                 training,
             },
         );
+        if self.appearance != selection.appearance {
+            self.appearance = selection.appearance;
+        }
+        self.appearance_status = selection.appearance_status.clone();
+        if let Some(status) = preferences::poll() {
+            self.appearance_status = Some(status.clone());
+            selection.appearance_status = Some(status);
+            bump_content(selection);
+        }
+        if std::mem::take(&mut selection.appearance_save_requested) {
+            let status = preferences::request(self.appearance);
+            self.appearance_status = Some(status.clone());
+            selection.appearance_status = Some(status);
+            bump_content(selection);
+        }
+        let browse = selection.browse_fighter_requested.take();
         #[cfg(feature = "imgui-menu")]
-        menu::publish_battle_hud(selection);
+        if gameplay { menu::publish_battle_hud(selection); } else { menu::clear_battle_hud(); }
         self.native_buttons = selection.native_buttons(buttons);
         self.builtin_consumed = selection.builtin_consumed;
         self.rules.refresh(kind, selection, options);
@@ -785,7 +818,7 @@ impl SettingsMenu {
                 || selection.ledge_held(buttons)
                 || selection.autopilot_held(buttons));
         self.resolved.refresh(selection, profile, base);
-        request_saves(selection, kind, options, training);
+        request_saves(selection, kind, options, available);
         #[cfg(not(test))]
         {
             crate::diagnostics::lan::observe(
@@ -840,6 +873,19 @@ impl SettingsMenu {
                 self.rules.rules.as_deref(),
             );
         }
+        if let Some(forward) = browse.filter(|_| !fighter_present) {
+            let mut next = kind;
+            for _ in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+                let count = kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT;
+                next = (next + if forward { 1 } else { count - 1 }) % count;
+                if PROFILES.get().is_some_and(|p| p.profile(next).is_some()) { break; }
+            }
+            self.browsing_kind = Some(next);
+            self.open_requested = true;
+            self.view_revision = None;
+            #[cfg(feature = "imgui-menu")]
+            menu::clear();
+        }
         changed
     }
     /// A different native fighter replaces every cached per-fighter view.
@@ -852,7 +898,7 @@ impl SettingsMenu {
         }
         crate::calibration::clear();
         self.invalidate();
-        self.selections.retain(|saved_kind, _| *saved_kind == kind);
+        // Keep drafts and saved choices when the selected fighter changes.
         self.kind = Some(kind);
         self.rules.clear();
         self.resolved = ResolvedSettings::default();
@@ -936,11 +982,22 @@ fn route_input(selection: &mut MenuSelection, options: &MenuPresets, input: Rout
     selection.preserve_safety_jump(safety_jump);
     selection.set_binding_input(physical, layout);
     let choices_before = (selection.choices, selection.recipe_revision);
-    let consumed = if selection.waits_for_training_save(training, save::busy()) {
+    let consumed = if selection.waits_for_training_save(true, save::busy()) {
         selection.wait_for_save(buttons)
     } else {
-        selection.input_with_editing(buttons, options, training)
+        selection.input_with_editing(buttons, options, true)
     };
+    if !training {
+        selection.lan_toggle_requested = false;
+        selection.lan_receive_requested = false;
+        selection.telemetry_toggle_requested = false;
+    }
+    if !training || bindings_blocked {
+        selection.preview_slot = None;
+    }
+    if bindings_blocked {
+        selection.cancel_actions();
+    }
     // capture_binding_input already refreshed these once. Repeat only when
     // this menu input actually changed a choice or its recipe metadata.
     if choices_before != (selection.choices, selection.recipe_revision) {
@@ -949,9 +1006,8 @@ fn route_input(selection: &mut MenuSelection, options: &MenuPresets, input: Rout
     consumed
 }
 
-// Editing requires an available local Training menu, not permission to
-// inject gameplay inputs. Respawn/paused observations can temporarily
-// clear the actionable fighter while the editor remains available.
+// Local editing requires a connected menu controller, not permission to inject
+// gameplay inputs. Training/playback and remote-edit gates remain independent.
 /// Converts pending tuning or recipe edits into explicit save-worker requests.
 fn request_saves(selection: &mut MenuSelection, kind: i32, options: &MenuPresets, training: bool) {
     if selection.tuning_save_requested {

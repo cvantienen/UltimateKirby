@@ -188,44 +188,26 @@ pub(super) unsafe fn publish_telemetry_input(sample: Option<kirby_assist_core::t
     crate::diagnostics::continuous::publish(sample);
 }
 
-/// Diagnostic menu-only path. It consumes menu input but never evaluates assistance.
-pub(super) unsafe fn prepare_telemetry_menu(wrapper: *mut c_void, index: i32) -> Option<ControllerRestore> {
-    let training = game::is_training_mode();
-    if !training {
-        crate::logging::observe(false);
-        crate::diagnostics::telemetry::observe(false);
-        return None;
-    }
-    if !crate::logging::active() { return None; }
-    crate::diagnostics::telemetry::observe(true);
+/// Controller-only menu path: no fighter pointer lookup or assist evaluation.
+pub(super) unsafe fn prepare_standalone_menu(wrapper: *mut c_void, index: i32) -> Option<ControllerRestore> {
     let config = CONFIG.get().map(Box::as_ref)?;
     let controller = selected_controller(wrapper, index, config.player_index)?;
-    crate::diagnostics::telemetry::observe((*controller).connected != 0);
-    if (*controller).connected == 0 {
-        crate::logging::observe(false);
-        return None;
-    }
-    let ids = super::fighter_ids()?;
-    let id = ids.into_iter().flatten().find(|id| {
-        let object = game::module_accessor(*id);
-        !object.is_null() && game::battle_object_id(object) == *id
-            && controller_index(object.cast()) == Some(index) && human_fighter(object)
-    })?;
-    let kind = game::fighter_kind(id);
-    settings_menu::observe_local_fighter(Instant::now());
+    if (*controller).connected == 0 { return None; }
+    settings_menu::poll_maintenance();
+    settings_menu::observe_menu_controller(Instant::now());
     let physical = trace(controller);
     let consumed = {
         let mut state = STATE.try_lock().ok()?;
         let menu = state.settings_menu.get_or_insert_with(settings_menu::SettingsMenu::default);
         menu.input(settings_menu::MenuInput {
             available: true, gameplay: false, bindings_blocked: true, safety_jump: false,
-            fighter_kind: Some(kind), buttons: config.control_layout.policy_buttons(physical.held),
+            fighter_kind: None, buttons: config.control_layout.policy_buttons(physical.held),
             physical: physical.held, layout: config.control_layout, base: config.assist,
             mash_default: config.controls.auto_mash, grab_default: config.auto_spot_dodge,
             tech_default: config.controls.auto_tech, damage_defaults: [config.auto_di.enabled, config.auto_sdi],
-            training: true,
+            training: false,
         });
-        menu.display_battle(true);
+        menu.display_battle(false);
         config.control_layout.physical_buttons(menu.consumed & !menu.builtin_consumed)
     };
     super::controller::consume_diagnostic_menu(controller, consumed)
@@ -751,8 +733,10 @@ fn run_settings_menu(
         tested_held,
         ..
     } = *frame;
-    let menu_available = state.menu_battle_active && physical.held & MAPPER_PLUS == 0;
-    let gameplay = menu_available && state.fighter_kind.is_some();
+    settings_menu::observe_menu_controller(Instant::now());
+    let menu_available = true;
+    let gameplay = state.menu_battle_active && state.fighter_kind.is_some()
+        && physical.held & MAPPER_PLUS == 0;
     // Raw button/menu observations still run, but a committed
     // input owner cannot be replaced by a queued button tape.
     let damage_recovery = state

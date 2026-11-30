@@ -54,6 +54,11 @@ struct FocusKey {
 static LAST_FOCUS: Mutex<Option<FocusKey>> = Mutex::new(None);
 /// Tracks current menu presence using session-level lifecycle rules.
 static PRESENCE: Mutex<MenuPresence> = Mutex::new(MenuPresence::new());
+static MENU_CONTROLLER: Mutex<MenuPresence> = Mutex::new(MenuPresence::new());
+
+pub(super) fn observe_menu_controller(now: Instant) {
+    if let Ok(mut presence) = MENU_CONTROLLER.try_lock() { presence.observe(now); }
+}
 /// Pending master-switch notification and its creation time.
 static MASTER_TOAST: Mutex<Option<(bool, Instant)>> = Mutex::new(None);
 // A hidden/inactive toast needs no mutex on every shared-renderer callback.
@@ -365,8 +370,9 @@ unsafe extern "C" fn draw() {
     // callback. Show confirmation only after the chord instead of leaving a
     // label across unrelated menus and single-player screens.
     let status = toast.filter(|_| !super::super::MASTER_IN_MATCH.load(Ordering::Acquire) || active);
-    let menu_active = active || training;
-    let menu_requested = battle_active && MENU_VISIBLE.load(Ordering::Acquire) && menu_active;
+    let menu_requested = MENU_VISIBLE.load(Ordering::Acquire)
+        && MENU_CONTROLLER.try_lock().is_ok_and(|p| p.fresh(now))
+        && !super::super::TRAINING_MODAL_HANDOFF.load(Ordering::Acquire);
     let hud = (battle_active && active && presence_fresh(now) == Some(true))
         .then(|| BATTLE_HUD.current())
         .flatten();
@@ -386,23 +392,14 @@ unsafe extern "C" fn draw() {
     if !menu_requested {
         return;
     }
-    // Only recent battle presence can display the menu.
-    match presence_fresh(now) {
-        Some(true) => {}
-        Some(false) => {
-            set_battle_active(false);
-            return;
-        }
-        None => return,
-    }
     let Ok(view_guard) = VIEW.try_lock() else {
         return;
     };
     let Some(view) = view_guard.as_ref() else {
         return;
     };
-    // A busy save may postpone snapshot replacement during a scene switch.
-    // Never display a cached Training card in the match-only layout.
+    // A busy save may postpone replacement; reject mismatched fighter, layout,
+    // revision or lifecycle generation before reading cached content.
     let lightweight = LIGHTWEIGHT_REQUESTED.load(Ordering::Acquire);
     if !view.matches_request(
         lightweight,
@@ -416,9 +413,7 @@ unsafe extern "C" fn draw() {
         lightweight::draw(view, display, scale);
         return;
     }
-    if training {
-        draw_card(view, display, scale);
-    }
+    draw_card(view, display, scale * view.appearance.scale as f32 / 100.0);
 }
 
 /// Window flags shared by every overlay: never focused, clickable or persisted.
@@ -438,14 +433,12 @@ fn row_highlight() -> ImVec4_c {
 unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     // A fixed-width card shows a bounded option window; never shrink text to
     // fit the entire catalog or horizontally scroll the gameplay overlay.
-    let gap = 5.0 * scale;
-    let compact = view.quick || view.modes;
-    let width = (if compact { 390.0 } else { 560.0 } * scale)
-        .min(display.x * if compact { 0.44 } else { 0.49 })
+    let gap = if view.appearance.compact { 3.0 } else { 7.0 } * scale;
+    let width = (960.0 * scale).min(display.x * 0.94)
         .min((display.x - 16.0 * scale).max(1.0));
-    igPushFont(std::ptr::null_mut(), 15.0 * scale);
+    igPushFont(std::ptr::null_mut(), view.appearance.text_size as f32 * scale);
     for (slot, value) in [
-        (ImGuiCol_WindowBg, palette::surface(0.96)),
+        (ImGuiCol_WindowBg, palette::surface(view.appearance.opacity as f32 / 100.0)),
         (ImGuiCol_Border, palette::border()),
         (ImGuiCol_Separator, palette::border()),
         (ImGuiCol_Text, palette::text()),
@@ -468,26 +461,13 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
             y: 3.0 * scale,
         },
     );
-    // Anchor by the window's corner so auto-sized pages grow into the screen.
-    let (menu_position, menu_pivot) = if !view.lightweight {
-        (
-            ImVec2_c {
-                x: display.x - 8.0 * scale,
-                y: 8.0 * scale,
-            },
-            ImVec2_c { x: 1.0, y: 0.0 },
-        )
-    } else {
-        (
-            ImVec2_c {
-                x: 8.0 * scale,
-                y: 8.0 * scale,
-            },
-            ImVec2_c { x: 0.0, y: 0.0 },
-        )
-    };
-    igSetNextWindowPos(menu_position, ImGuiCond_Always as _, menu_pivot);
-    igSetNextWindowSize(ImVec2_c { x: width, y: 0.0 }, ImGuiCond_Always as _);
+    let (mut position, pivot) = view.appearance.placement(display.x, display.y);
+    let height = display.y * 0.88;
+    position[0] = position[0].clamp(width * pivot[0], display.x - width * (1.0 - pivot[0]));
+    position[1] = position[1].clamp(height * pivot[1], display.y - height * (1.0 - pivot[1]));
+    igSetNextWindowPos(ImVec2_c { x: position[0], y: position[1] }, ImGuiCond_Always as _,
+        ImVec2_c { x: pivot[0], y: pivot[1] });
+    igSetNextWindowSize(ImVec2_c { x: width, y: height }, ImGuiCond_Always as _);
     if igBegin(
         c"##saved_options".as_ptr(),
         std::ptr::null_mut(),
@@ -503,14 +483,14 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
 
 /// Draws cached heading/body/footer content using the supplied scale and display size.
 unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
-    let (r, g, b) = view.accent_rgb();
+    let (r, g, b) = view.appearance.accent();
     igPushStyleColor_Vec4(ImGuiCol_Text as _, color(r, g, b, 1.0));
     card_text(if view.mode == 1 {
-        c"TRAINING / EDIT RECIPE"
+        c"KIRBY ASSIST / Recipe editor"
     } else if view.mode == 2 {
-        c"TRAINING / MANAGE RECIPES"
+        c"KIRBY ASSIST / Recipe library"
     } else {
-        c"TRAINING / MENU CONTROLS"
+        c"KIRBY ASSIST / Settings"
     });
     igPopStyleColor(1);
     igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
@@ -518,11 +498,16 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         card_text(navigation);
     }
     igPopStyleColor(1);
+    if view.browsing_without_fighter {
+        igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::warning());
+        card_text(c"Profile browsing / No active fighter — playback disabled");
+        igPopStyleColor(1);
+    }
     if !view.lightweight && view.training_categories_active {
         igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
         for (index, category) in view.categories.iter().enumerate() {
-            if index > 0 {
-                igSameLine(0.0, 7.0 * scale);
+            if index % 4 != 0 {
+                igSameLine(0.0, 10.0 * scale);
             }
             let selected = index == view.training_category as usize;
             igPushStyleColor_Vec4(ImGuiCol_Text as _, {
@@ -560,7 +545,13 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         card_text(c"Saving now; keep Smash open until complete");
         igPopStyleColor(1);
     }
+    let columns = view.mode == 0 && !view.values.is_empty();
+    if columns {
+        igColumns(2, c"##menu_columns".as_ptr(), false);
+        igSetColumnWidth(0, igGetWindowWidth() * 0.44);
+    }
     draw_value_rows(view, scale);
+    if columns { igNextColumn(); }
     for line in &view.header {
         igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::action());
         card_text(line);
@@ -574,6 +565,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         card_text(line);
         igPopStyleColor(1);
     }
+    if columns { igColumns(1, std::ptr::null(), false); }
 }
 
 /// Selects a footer tint based on the cached line's status prefix.
@@ -611,12 +603,18 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             draw_selected_row_backdrop(&value.line, scale, palette::focus());
         }
         igPushTextWrapPos(0.0);
-        lightweight::draw_option_line(
-            &value.line,
-            selected,
-            value.enabled,
-            MenuSelection::page_link(value.row),
-        );
+        igPushStyleColor_Vec4(ImGuiCol_Text as _, if selected {
+            let (r, g, b) = view.appearance.accent(); color(r, g, b, 1.0)
+        } else { palette::text() });
+        card_text(&value.label);
+        igPopStyleColor(1);
+        igIndent(12.0 * scale);
+        igPushStyleColor_Vec4(ImGuiCol_Text as _, lightweight::value_tint(
+            value.enabled, MenuSelection::page_link(value.row)));
+        card_text(&value.value);
+        igPopStyleColor(1);
+        igUnindent(12.0 * scale);
+        igSpacing();
         igPopTextWrapPos();
     }
 }

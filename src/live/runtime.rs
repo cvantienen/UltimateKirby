@@ -73,8 +73,8 @@ fn reset_state(state: &mut State) {
     let mut session = state.session;
     session.update(false);
     let sequence = state.observation_sequence.wrapping_add(1);
-    if let Some(mut menu) = state.settings_menu.take() {
-        menu.display_battle(false);
+    let mut settings_menu = state.settings_menu.take();
+    if let Some(menu) = settings_menu.as_mut() {
         menu.end_match();
     }
     // Reset every policy, latch, handoff, pending input and discovered route.
@@ -83,6 +83,7 @@ fn reset_state(state: &mut State) {
     *state = State::new();
     state.session = session;
     state.observation_sequence = sequence;
+    state.settings_menu = settings_menu;
 }
 
 /// Validates the packet again after native mapping, before any output mutation.

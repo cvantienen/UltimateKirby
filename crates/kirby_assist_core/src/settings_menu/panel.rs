@@ -5,6 +5,9 @@ use crate::fighter_tuning::{self, Tuning};
 impl MenuSelection {
     /// Returns the `recipe_panel` result.
     pub fn recipe_panel(&self, presets: &MenuPresets) -> RecipePanel {
+        if self.appearance_page() && !self.training_tab_focus {
+            return self.appearance_panel();
+        }
         if self.mode_rule_list && !self.managing() {
             return self.mode_rules_panel(presets);
         }
@@ -13,7 +16,7 @@ impl MenuSelection {
                 header: vec![format!(
                     "{} | {}",
                     self.row.label(),
-                    Self::TRAINING_CATEGORIES[self.training_category.min(5) as usize]
+                    Self::TRAINING_CATEGORIES[(self.training_category as usize).min(Self::TRAINING_CATEGORIES.len() - 1)]
                 )],
                 body: vec!["Up/Down: return to category settings".into()],
                 footer: vec![

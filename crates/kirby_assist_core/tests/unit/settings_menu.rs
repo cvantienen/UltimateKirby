@@ -263,7 +263,11 @@ fn mash_is_a_menu_row_and_pad_release_does_not_toggle_twice() {
 
 #[test]
 fn visible_pad_edits_only_and_close_quarantines_held_directions() {
-    let profiles = file_profiles();
+    let catalog = crate::sequence_config::Catalog::parse(
+        "[kirby.neutral.first]\nstart_delay=0\nactions=a\n[kirby.neutral.second]\nstart_delay=0\nactions=b\n",
+    ).unwrap();
+    let mut profiles = crate::fighter_profiles::FighterProfiles::default();
+    profiles.add_sequence_choices(&catalog).unwrap();
     let p = &profiles.profile(6).unwrap().menu_options;
     let mut menu = MenuSelection::new(p);
     menu.show();
@@ -447,16 +451,17 @@ fn fighter_settings_display_precision_matches_fine_adjustment_steps() {
     menu.input(0, &presets);
     menu.open_page(MenuRow::FighterSettings);
     menu.tuning_group = 7;
-    menu.tuning_row = crate::fighter_tuning::AUTO_SPACING_GROUND_SPEED;
-    menu.tuning.0[crate::fighter_tuning::AUTO_SPACING_GROUND_SPEED] = Some(0.51);
+    menu.tuning_row = crate::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE;
+    let (_, _, step) = crate::fighter_tuning::Tuning::bounds(crate::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE);
+    menu.tuning.0[crate::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE] = Some(20.0 + step);
 
     let line = menu
         .recipe_panel(&presets)
         .body
         .into_iter()
-        .find(|line| line.contains("0.51 units"))
+        .find(|line| line.contains("20.5 units"))
         .unwrap();
-    assert!(line.contains("ground walk stick strength"), "{line}");
+    assert!(line.contains("attack only inside this gap"), "{line}");
 }
 
 #[test]
