@@ -1,3 +1,0 @@
-textual>=1.0,<9
-textual-plotext>=1.0,<2
-rich-pixels>=3,<4

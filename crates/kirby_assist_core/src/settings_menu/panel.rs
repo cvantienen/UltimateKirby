@@ -6,19 +6,28 @@ impl MenuSelection {
     /// Returns the `recipe_panel` result.
     pub fn recipe_panel(&self, presets: &MenuPresets) -> RecipePanel {
         let mut panel = self.recipe_panel_contents(presets);
-        if self.unified {
-            panel.footer.insert(0, "Hold L: menu controls | Release L: gameplay | Release used buttons before gameplay resumes".into());
+        if !self.lightweight {
+            panel.footer.insert(0, "Visible menu: hold L + D-pad for menu controls | Release L to return L and held D-pad inputs to gameplay".into());
+        } else if self.unified {
+            panel.footer.insert(0, "Visible menu: hold L for menu controls | Release L for gameplay | Release used buttons before gameplay resumes".into());
         }
         if self.unified && !self.menu_editing_allowed {
             panel.footer = vec![
-                "Hold L + D-pad: select/change | Hold L + ZL/ZR: category | Minus: close".into(),
-                "Recipe editing, testing and file saves are available only in Training.".into(),
+                "Visible menu: hold L + D-pad for menu controls | Release L for gameplay | Minus: close".into(),
+                "Choice and assist-mode controls remain available; sequence editing, testing and file saves are only in Training.".into(),
             ];
         }
         panel
     }
 
     fn recipe_panel_contents(&self, presets: &MenuPresets) -> RecipePanel {
+        if self.logs_page() && !self.training_tab_focus {
+            return RecipePanel {
+                header: vec!["Runtime logs | RAM only | latest 128 lines".into()],
+                body: vec!["Hold L + Up/Down: older/newer | L + ZL/ZR: category".into()],
+                ..RecipePanel::default()
+            };
+        }
         if self.appearance_page() && !self.training_tab_focus {
             return self.appearance_panel();
         }
@@ -34,7 +43,7 @@ impl MenuSelection {
                 )],
                 body: vec!["Up/Down: return to category settings".into()],
                 footer: vec![
-                    "Left/Right: change category | Down: open category | Minus: close".into(),
+                    "Hold L + Left/Right: change category | Hold L + Down: open category | Minus: close".into(),
                 ],
                 focus: None,
             };
@@ -74,8 +83,9 @@ impl MenuSelection {
                 header: vec![self.row.label().into()],
                 body: vec![help.into()],
                 footer: vec![
-                    "Up/Down: select | Left/Right: adjust or toggle".into(),
-                    "ZL/ZR: category | R + D-pad: jump 8 | R3: open | Minus: close".into(),
+                    "Hold L + Up/Down: select | Hold L + Left/Right: adjust or toggle".into(),
+                    "ZL/ZR: category | R + L+D-pad: jump 8 | R3: open | Minus: close".into(),
+                    "Release L to resume its assigned gameplay mode; D-pad sequences remain available after releasing L.".into(),
                 ],
                 focus: None,
             };
@@ -127,11 +137,12 @@ impl MenuSelection {
                 .map(|i| self.tuning_line(i, i == row))
                 .collect(),
             footer: [
-                Some("Up/Down: select (hold) | Left/Right: adjust (hold numbers)".into()),
+                Some("Hold L + Up/Down: select | Hold L + Left/Right: adjust (hold numbers)".into()),
                 Some(
-                    "L + Left/Right: settings group | ZL/ZR: menu category | R + Up/Down: jump 8"
+                    "Hold L + R + Left/Right: settings group | ZL/ZR: menu category | Hold L + R + Up/Down: jump 8"
                         .into(),
                 ),
+                Some("Release L to resume its assigned gameplay mode; held D-pad inputs resume as gameplay inputs.".into()),
                 Some("X: reset value | Y alone: save | B/R3: back | Minus: close".into()),
                 self.save_status.clone(),
             ]
@@ -159,7 +170,7 @@ impl MenuSelection {
                 format!("{} {}: {}", if i == self.network_row { ">" } else { " " }, label, if states[i] { "ON" } else { "OFF" })
             }).collect(),
             footer: [
-                Some("Up/Down: select | Left/Right or A: toggle | ZL/ZR: category".into()),
+                Some("Hold L + Up/Down: select | Hold L + Left/Right or A: toggle | ZL/ZR: category".into()),
                 Some("Editor permissions expire on Training exit; master UDP remains under your toggle.".into()),
                 Some("Trusted home LAN only; unencrypted. One-hop UDP does not replace router/firewall isolation.".into()),
                 Some("B/R3: ledge category | Minus: close | Logs fetched separately in Workbench".into()),
@@ -272,7 +283,10 @@ impl MenuSelection {
             if self.recipe_editing {
                 panel
                     .footer
-                    .push("Up/Down: field | Left/Right: adjust | Y: Save".into());
+                    .push("Hold L + Up/Down: field | Hold L + Left/Right: adjust | Y: Save".into());
+                if !self.lightweight {
+                    panel.footer.push("Release L to resume its assigned gameplay mode; held D-pad inputs resume as gameplay inputs.".into());
+                }
             }
         }
         if let Some((row, _)) = self.mode_editor_origin.as_ref() {

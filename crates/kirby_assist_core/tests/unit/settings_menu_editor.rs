@@ -45,7 +45,8 @@ fn presets() -> crate::fighter_profiles::presets::MenuPresets {
 /// Updates the `tap` state using the supplied inputs.
 fn tap(menu: &mut MenuSelection, p: &crate::fighter_profiles::presets::MenuPresets, button: u32) {
     menu.input(0, p);
-    menu.input(button, p);
+    let navigation = button & crate::native_input::MAPPER_DPAD_BUTTONS != 0;
+    menu.input(button | if navigation { crate::native_input::MAPPER_L } else { 0 }, p);
 }
 /// Copies the menu can template a button into ledge without changing source or name.
 #[test]
@@ -689,9 +690,9 @@ fn menu_preview_button_is_one_shot_consumed_and_menu_changes_cancel() {
     menu.input(0, &p);
     menu.input(MAPPER_X, &p);
     let consumed = menu.input(MAPPER_X | crate::native_input::MAPPER_MINUS, &p);
-    assert!(menu.menu_hidden && menu.preview_slot.is_none());
+    assert!(menu.menu_hidden && menu.preview_slot == Some(PresetSlot::Neutral));
     assert_ne!(consumed & MAPPER_X, 0);
-    assert_eq!(menu.preview_slot, None);
+    assert_eq!(menu.preview_slot, Some(PresetSlot::Neutral));
     assert_ne!(consumed & MAPPER_X, 0);
     let consumed = menu.input(MAPPER_X, &p);
     assert_eq!(
@@ -713,30 +714,30 @@ fn recipe_editor_numeric_hold_accelerates_and_release_resets() {
             .unwrap()
             .start_delay
     };
-    menu.input(DPAD_RIGHT, &p);
+    menu.input(MAPPER_L | DPAD_RIGHT, &p);
     assert_eq!(delay(&menu), 1);
     for _ in 0..23 {
-        menu.input(DPAD_RIGHT, &p);
+        menu.input(MAPPER_L | DPAD_RIGHT, &p);
     }
     assert_eq!(delay(&menu), 1);
-    menu.input(DPAD_RIGHT, &p);
+    menu.input(MAPPER_L | DPAD_RIGHT, &p);
     assert_eq!(delay(&menu), 2);
     for _ in 0..66 {
-        menu.input(DPAD_RIGHT, &p);
+        menu.input(MAPPER_L | DPAD_RIGHT, &p);
     }
     let before = delay(&menu);
     for _ in 0..12 {
-        menu.input(DPAD_RIGHT, &p);
+        menu.input(MAPPER_L | DPAD_RIGHT, &p);
     }
     assert_eq!(delay(&menu) - before, 6);
     menu.input(0, &p);
     tap(&mut menu, &p, DPAD_RIGHT);
     assert_eq!(delay(&menu), before + 7);
     tap(&mut menu, &p, DPAD_DOWN); // move picker stays tap-only
-    menu.input(DPAD_RIGHT, &p);
+    menu.input(MAPPER_L | DPAD_RIGHT, &p);
     let revision = menu.recipe_revision;
     for _ in 0..120 {
-        menu.input(DPAD_RIGHT, &p);
+        menu.input(MAPPER_L | DPAD_RIGHT, &p);
     }
     assert_eq!(menu.recipe_revision, revision);
 }

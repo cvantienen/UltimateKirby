@@ -42,6 +42,49 @@ mod logging {
 mod live_menu;
 
 #[test]
+fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_scope() {
+    let _save_guard = live_menu::save_test_guard();
+    PROFILES.get_or_init(|| {
+        let catalog = kirby_assist_core::sequence_config::Catalog::parse(
+            "[kirby.jump.first]\nstart_delay=0\nactions=short_hop\n[kirby.jump.second]\nstart_delay=0\nactions=nair\n",
+        ).unwrap();
+        let mut profiles = FighterProfiles::default();
+        profiles.add_sequence_choices(&catalog).unwrap();
+        profiles
+    });
+    let mut menu = live_menu::SettingsMenu::default();
+    let mut input = live_menu::MenuInput {
+        available: true, gameplay: false, bindings_blocked: true, safety_jump: false,
+        fighter_kind: None, buttons: 0, physical: 0,
+        layout: kirby_assist_core::native_input::ControlLayout::Default,
+        base: AssistSettings::default(), mash_default: true, grab_default: true,
+        tech_default: true, damage_defaults: [false; 2], training: false,
+    };
+    menu.input(input);
+    assert!(menu.test_view_revision().is_some());
+    input.buttons = kirby_assist_core::native_input::MAPPER_MINUS;
+    input.physical = input.buttons;
+    menu.input(input);
+    assert_ne!(menu.consumed & input.buttons, 0);
+    assert!(!menu.ledge_held);
+    assert!(menu.diagnostic_selection(6).is_none());
+    input.fighter_kind = Some(5);
+    input.buttons = 0;
+    input.physical = 0;
+    menu.begin_match();
+    menu.input(input);
+    menu.end_match();
+    input.fighter_kind = None;
+    menu.input(input);
+    assert!(menu.test_view_revision().is_some());
+    input.buttons = kirby_assist_core::native_input::MAPPER_MINUS;
+    input.physical = input.buttons;
+    menu.input(input);
+    assert_ne!(menu.consumed & input.buttons, 0);
+    assert!(!menu.ledge_held);
+}
+
+#[test]
 fn configuration_logs_once_on_entry_and_on_choice_edits_but_not_navigation_or_polls() {
     let _save_guard = live_menu::save_test_guard();
     CONFIGS.lock().unwrap().clear();
@@ -81,11 +124,11 @@ fn configuration_logs_once_on_entry_and_on_choice_edits_but_not_navigation_or_po
         sample(6, 0);
     }
     // Down selects the Jump row; navigation alone does not change options.
-    sample(6, kirby_assist_core::ledge_trap::DPAD_DOWN);
-    sample(6, 0);
+    sample(6, kirby_assist_core::native_input::MAPPER_L | kirby_assist_core::ledge_trap::DPAD_DOWN);
+    sample(6, kirby_assist_core::native_input::MAPPER_L);
     assert_eq!(CONFIGS.lock().unwrap().len(), 1);
     let before = CONFIGS.lock().unwrap()[0].rows[1];
-    sample(6, kirby_assist_core::manual_controls::DPAD_RIGHT);
+    sample(6, kirby_assist_core::native_input::MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT);
     sample(6, 0);
     assert_eq!(CONFIGS.lock().unwrap().len(), 2);
     assert_ne!(CONFIGS.lock().unwrap()[1].rows[1], before);

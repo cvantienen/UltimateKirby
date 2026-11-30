@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -10,6 +11,11 @@ from workbench_capture import append_record, LiveLogs, tail
 
 
 class CaptureTests(unittest.TestCase):
+    def setUp(self):
+        network = patch('socket.socket', side_effect=AssertionError('Network forbidden in capture tests'))
+        network.start()
+        self.addCleanup(network.stop)
+
     def test_append_sync_and_bounded_tail_survive_reopen(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'logs' / 'diagnostic.txt'
@@ -32,12 +38,12 @@ class CaptureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             client.capture_path = Path(directory) / 'diagnostic.txt'
             batch = {'entries': [{'id': 1, 'text': 'mapper input'}], 'next': 1, 'dropped': 0}
-            with patch.object(client, '_request', return_value=(json.dumps(batch).encode(), {})):
+            with patch('workbench_broker.BrokerClient.request', return_value=batch):
                 client.perform('logs')
             self.assertEqual(client.next, 1)
             self.assertEqual(json.loads(client.capture_path.read_text())['entries'], batch['entries'])
             batch['entries'][0]['id'] = batch['next'] = 2
-            with patch.object(client, '_request', return_value=(json.dumps(batch).encode(), {})), \
+            with patch('workbench_broker.BrokerClient.request', return_value=batch), \
                  patch('workbench_capture.append_record', side_effect=OSError('disk full')):
                 with self.assertRaisesRegex(RuntimeError, 'without advancing'):
                     client.perform('logs')
@@ -80,26 +86,27 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(monitor.snapshot()['error'], '')
 
     def test_editor_load_waits_for_log_request_and_keeps_connection(self):
-        import threading
-
         client = LanClient()
         client.connected = True
         entered = threading.Event()
         release = threading.Event()
         loaded = []
         errors = []
+        def broker_request(path):
+            self.assertEqual(path, '/api/workbench/logs')
+            entered.set()
+            release.wait(timeout=2)
+            return {'next': 0, 'dropped': 0, 'entries': []}
         def request(method, path, limit):
-            if path.startswith('/logs'):
-                entered.set()
-                release.wait(timeout=2)
-                return b'{"next":0,"dropped":0,"entries":[]}', {}
-            return b'[universal.settings]\\nenabled=true\\n', {'x-kirby-revision': 'abc'}
+            self.assertEqual(path, '/sequences')
+            return b'[universal.settings]\nenabled=true\n', {'x-kirby-revision': 'abc'}
         def load():
             try:
                 loaded.append(client.perform('load'))
             except Exception as error:
                 errors.append(error)
-        with patch.object(client, '_request', side_effect=request):
+        with patch.object(client, '_request', side_effect=request), \
+             patch('workbench_broker.BrokerClient.request', side_effect=broker_request):
             logs = threading.Thread(target=lambda: client.perform('logs', background=True))
             logs.start()
             self.assertTrue(entered.wait(timeout=2))
@@ -114,6 +121,45 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(loaded[0]['revision'], 'abc')
         self.assertTrue(client.connected)
 
+    def test_overlapping_polls_do_not_duplicate_a_batch(self):
+        client = LanClient()
+        client.connected = True
+        monitor = LiveLogs(client)
+        monitor.configure(True)
+        entered, release = threading.Event(), threading.Event()
+        batch = {'entries': [{'id': 1, 'text': 'one'}], 'dropped': 0, 'restarted': False}
+        def perform(*args, **kwargs):
+            entered.set()
+            release.wait(timeout=2)
+            return batch
+        with patch.object(client, 'perform', side_effect=perform) as request:
+            worker = threading.Thread(target=monitor.poll)
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(timeout=2))
+                monitor.poll()
+            finally:
+                release.set()
+                worker.join(timeout=3)
+            self.assertEqual(request.call_count, 1)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(monitor.snapshot()['entries'], batch['entries'])
+
+    def test_old_poll_error_cannot_replace_new_session_state(self):
+        client = LanClient()
+        client.connected = True
+        monitor = LiveLogs(client)
+        monitor.configure(True)
+        def perform(*args, **kwargs):
+            client.disconnect()
+            client.connected = True
+            monitor.configure(True)
+            raise RuntimeError('old session failed')
+        with patch.object(client, 'perform', side_effect=perform):
+            monitor.poll()
+        self.assertEqual(monitor.snapshot()['error'], '')
+        self.assertTrue(monitor.snapshot()['receiving'])
+
     def test_background_drain_retains_view_and_resets_on_session_change(self):
         client = LanClient()
         client.connected = True
@@ -123,7 +169,7 @@ class CaptureTests(unittest.TestCase):
             {'entries': [{'id': 3, 'text': 'first'}], 'next': 3, 'dropped': 0},
             {'entries': [{'id': 4, 'text': 'second'}], 'next': 4, 'dropped': 2},
             {'entries': [{'id': 1, 'text': 'new session'}], 'next': 1, 'dropped': 0}]
-        with patch.object(client, '_request', side_effect=[(json.dumps(b).encode(), {}) for b in batches]):
+        with patch('workbench_broker.BrokerClient.request', side_effect=batches):
             monitor.poll()
             monitor.poll()
             self.assertEqual([e['text'] for e in monitor.snapshot()['entries']], ['first', 'second'])

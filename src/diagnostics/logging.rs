@@ -7,6 +7,17 @@ use std::sync::{
 };
 use std::time::Duration;
 
+#[path = "runtime_logs.rs"]
+mod runtime_logs;
+
+pub fn runtime_event(message: &str) {
+    runtime_logs::record(message);
+}
+
+pub fn with_runtime_logs(offset: usize, draw: impl FnMut(&std::ffi::CStr)) -> bool {
+    runtime_logs::with_lines(offset, draw)
+}
+
 const QUEUE_CAPACITY: usize = 128;
 const REPORT_INTERVAL: Duration = Duration::from_millis(250);
 // Odd generations are active. Every transition invalidates in-flight work.
@@ -76,6 +87,7 @@ pub fn observe(training: bool) {
     {
         return;
     }
+    runtime_event(if training { "Training diagnostics enabled" } else { "Training diagnostics disabled" });
     super::continuous::set_log_session(SESSION.load(Ordering::Acquire) as u64);
     clear_snapshot();
     crate::calibration::clear();
@@ -128,6 +140,7 @@ fn live_output(session: usize, text: &str) {
         };
     }
     logs.buffer.push(text);
+    runtime_event(text);
 }
 
 pub(crate) fn live_logs(after: u64) -> String {
@@ -198,6 +211,7 @@ fn bounded_text(message: &str) -> &str {
 
 /// Retains only the latest bounded startup status, without starting any output worker.
 pub fn retain_startup(message: &str) {
+    runtime_event(message);
     if let Ok(mut startup) = STARTUP.try_lock() {
         *startup = Some(bounded_text(message).to_owned());
     }

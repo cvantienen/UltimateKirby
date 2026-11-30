@@ -1,47 +1,11 @@
 #!/usr/bin/env python3
-"""Local web, Textual and numbered-terminal build/upload/sequence workbench.
+"""Local browser build/upload/sequence workbench.
 
-Usage from the project directory:
-    python3 tools/workbench.py
-    python3 tools/workbench.py --cli
-    python3 tools/workbench.py --history
-    python3 tools/workbench.py --web
-    python3 tools/workbench.py --terminal
-
-Default macOS startup asks Web or Terminal in a native chooser (Cancel does nothing).
-Other platforms default to Web; --choose requires macOS. Explicit flags bypass the
-chooser. Textual needs its requirements and an interactive terminal; packaged app
-selection opens Terminal.app before acquiring the shared-state lock. --gui remains
-an alias for --web. Web opens a local browser GUI: enter a version (or +1), select Switches,
-confirm Smash closed/FTP open once, then click Build + Upload. The build version
-is written to Cargo.toml before building. Existing build/upload helpers perform
-the work and retain their validation/backups. GUI opening never builds/uploads.
-Edit fighter changes one fighter's sections against a single snapshot, with a
-diff preview before writing; Sequences has a preview and explicit confirmation
-before replacement; Helpers exposes original scripts. --cli keeps the original
-numbered prompt below.
-
-In --cli, replace the active sequences.txt on a Switch:
-    Choose "Transfer / replace sequences", select the local source file,
-    select the destination Switch and "ACTIVE sequences.txt", then choose
-    "Whole file". Review the preview and type TRANSFER to confirm replacement.
-    Close Smash and leave FTP open before transferring. Whole-file replacement
-    overwrites all active recipes/settings; choose "One fighter" instead to
-    replace only that fighter while preserving the others. Validation, recovery
-    snapshots and destination readback verification run before completion.
-
-Sources and destinations can also be computer files or the other Switch.
-STAGED sequences.upload.txt is inactive: uploading a release preserves active
-sequences.txt, and restarting does not activate the staged copy.
-
-The prompt stays open until Exit. Local history/preferences/backups live in
-.mod-workbench/ (override with --state-dir). Existing standalone helpers remain
-available; no Switch release build or device write occurs merely by opening this
-launcher. Telemetry views attach to the separately launched Node broker; no
-additional UDP receiver or host compilation is launched. Training telemetry has its own sidebar dashboard;
-Switch streaming still requires explicit activation. Closing the GUI stops its
-receiver. --cli and --history do not start it. The macOS app uses a saved project
-checkout and keeps logs/history outside the selected checkout.
+Run python3 tools/workbench.py (or --web / --gui) to open the web UI.
+--history prints operation history without starting the UI or device operations.
+--project selects a checkout; --state-dir selects local preferences/backups.
+Opening the launcher never builds or uploads. Build/upload helpers remain
+noninteractive and preserve their validation, confirmation, and backup checks.
 """
 from __future__ import annotations
 
@@ -96,29 +60,10 @@ HELPERS = ("build_variants.py", "upload_all_switches.py", "upload_switch.py",
 # is deployed and is regenerated from the canonical fighter sources.
 
 
-def choose(title, items, *, back=True, back_label="Back"):
-    print(f"\n{title}")
-    for index, item in enumerate(items, 1):
-        print(f"  {index}. {item}")
-    if back:
-        print(f"  0. {back_label}")
-    while True:
-        answer = input("> ").strip().lower()
-        if back and answer in ("0", "b", "back", "q"):
-            return None
-        if answer.isdigit() and 1 <= int(answer) <= len(items):
-            return int(answer) - 1
-        print("Choose a listed number.")
 
 
-def ask(label, default=""):
-    value = input(f"{label}{' [' + str(default) + ']' if default != '' else ''}: ").strip()
-    return value or str(default)
 
 
-def confirm(label, token):
-    print(label)
-    return input(f"Type {token} to continue; anything else cancels: ").strip() == token
 
 
 def version():
@@ -332,9 +277,6 @@ class LanClient:
                 cursor = int(batch['next'])
                 session_changed = self.log_session is not None and batch.get('session') != self.log_session
                 after = 0 if session_changed or cursor < self.next else self.next
-                if session_changed:
-                    self.next = 0
-                self.log_session = batch.get('session')
                 entries = [{'id': int(entry['id']), 'text': entry['text']} for entry in batch['entries'] if int(entry['id']) > after][:64]
                 payload = json.dumps({'entries': entries, 'next': entries[-1]['id'] if entries else cursor,
                                       'dropped': int(batch['dropped'])}).encode()
@@ -346,7 +288,7 @@ class LanClient:
                 entries = result.get('entries')
                 if not isinstance(entries, list) or len(entries) > 64:
                     raise ValueError('Invalid log batch')
-                restarted = result['next'] < self.next
+                restarted = session_changed or result['next'] < self.next
                 previous = 0 if restarted else self.next
                 for entry in entries:
                     if not isinstance(entry, dict) or not u64(entry.get('id')) or not isinstance(entry.get('text'), str) or not previous < entry['id'] <= result['next']:
@@ -363,6 +305,7 @@ class LanClient:
                         except OSError as error:
                             raise RuntimeError('Diagnostic capture could not be synced to disk; disconnected without advancing the cursor') from error
                     self.capture_dropped = result['dropped']
+                    self.log_session = batch.get('session')
                     self.next = result['next']
                 return {**result, 'restarted': restarted}
             raise ValueError('Unknown LAN operation')
@@ -426,13 +369,6 @@ class Workbench:
             os.fsync(handle.fileno())
         os.replace(temp, self.preferences_path)
 
-    def local_path(self, label, default=None, *, force_default=False):
-        default = str(default or DEFAULT_FILE)
-        saved = default if force_default else self.preferences.get("sequences", default)
-        path = Path(ask(label, saved)).expanduser().resolve()
-        self.preferences["sequences"] = str(path)
-        self.save_preferences()
-        return path
 
     def port(self, target):
         port = int(self.preferences.get(target + "_port", 5000))
@@ -550,26 +486,9 @@ class Workbench:
             return {"exit_code": result.returncode}
         return command(argv, interactive=False) if self.noninteractive else command(argv)
 
-    def build(self):
-        selected = choose("Build which variants?", ["Both", "Silent", "Diagnostic"])
-        if selected is None:
-            return False
-        variant = ("all", "silent", "diagnostic")[selected]
-        cache = ask("Cargo home (Enter = shown value; - = normal cache)", self.preferences.get("cargo_home", "/private/tmp/kirby-assist-build-cargo" if Path("/private/tmp/kirby-assist-build-cargo").is_dir() else ""))
-        if cache == "-":
-            cache = ""
-        self.preferences["cargo_home"] = cache
-        self.save_preferences()
-        argv = helper("build_variants.py", "--variant", variant)
-        if cache:
-            argv += ["--cargo-home", str(Path(cache).expanduser())]
-        print("\n", shlex.join(argv))
-        if not confirm("Build only; this will NOT upload.", "BUILD"):
-            return False
-        return self.build_release(variant, cache)
 
     def build_release(self, variant, cache):
-        """Prompt-free build shared by GUI and CLI; archive only successful outputs."""
+        """Prompt-free build for the web UI; archive only successful outputs."""
         if variant not in ("all", "silent", "diagnostic"):
             raise ValueError("Invalid build variant selection")
         argv = helper("build_variants.py", "--variant", variant)
@@ -592,18 +511,6 @@ class Workbench:
         self.save_preferences()
         return True
 
-    def upload(self, *, verify=False):
-        release = upload_switch.release_version(ask("Built version", self.preferences.get("last_built_version", version())))
-        selected = choose("Target", ["Both saved Switches", "Silent only", "Diagnostic only"])
-        if selected is None:
-            return
-        routes = self.targets()
-        targets = list(routes) if selected == 0 else [(host, name) for host, name in routes if name == ("silent" if selected == 1 else "diagnostic")]
-        message = ("Upload Diagnostic release only. Close Smash and open FTP on Diagnostic; its current sequences are preserved and Silent is not contacted."
-                   if selected == 2 else "Silent active sequences.txt becomes the repository source of truth. Close Smash and open FTP on Silent and the selected Switches; selected active files will be replaced after verified backups.")
-        if not verify and not confirm(message, "UPLOAD"):
-            return False
-        return self.upload_release(release, targets, verify=verify)
 
     def upload_release(self, release, targets, *, verify=False, sequences_synced=False, sequence_plan=None):
         """Fixed route uploads, per-target history and independent failure handling."""
@@ -659,51 +566,7 @@ class Workbench:
         print("Finished." if not failures else "Failed/unconfirmed targets: " + ", ".join(failures))
         return not failures
 
-    def endpoint(self, label):
-        item = choose(label, ["Local computer file", "Silent active/staged sequences", "Diagnostic active/staged sequences"])
-        if item is None:
-            return None
-        if item == 0:
-            # Transfers always start from the deployed assembled bundle; a
-            # different path can still be entered explicitly at the prompt.
-            return transfer.Endpoint("local", str(self.local_path("Local file", DEFAULT_FILE, force_default=True)))
-        name = "silent" if item == 1 else "diagnostic"
-        file = choose("Which sequence file?", ["ACTIVE sequences.txt (in-game saves)", "STAGED sequences.upload.txt (not active)"])
-        if file is None:
-            return None
-        return transfer.Endpoint(name, transfer.ACTIVE if file == 0 else transfer.STAGED,
-                                 self.port(name), self.host(name))
 
-    def sequences(self):
-        source = self.endpoint("Transfer FROM")
-        if source is None:
-            return
-        destination = self.endpoint("Transfer TO")
-        if destination is None:
-            return
-        scope = choose("Transfer scope", ["One fighter: replace ALL their recipes/settings", "Whole file: replace every fighter/settings"])
-        if scope is None:
-            return
-        fighter = ask("Fighter ID (e.g. yoshi, kirby, captain_falcon)", self.preferences.get("fighter", "")) if scope == 0 else None
-        if scope == 0 and not fighter:
-            print("No fighter selected; cancelled.")
-            return
-        if fighter:
-            self.preferences["fighter"] = fighter
-            self.save_preferences()
-        plans = []
-        def preview():
-            plan = transfer.prepare(source, destination, fighter)
-            plans.append(plan)
-            print(f"FROM: {source.label()}\nTO:   {destination.label()}\n{plan.description}\nResult: {len(plan.updated)} bytes; SHA-256 {transfer.digest(plan.updated)}")
-            print("Validation uses the current source parser; installed plugin compatibility is not inferred.")
-            return plan.details()
-        self.history.perform("sequence-preview", {"source": source.label(), "destination": destination.label(), "fighter": fighter}, preview)
-        plan = plans[0]
-        if not confirm("Replace the previewed destination with verified backups?\nFor any Switch involved, close Smash and leave FTP open first.", "TRANSFER"):
-            return
-        self.history.perform("sequence-transfer", plan.details(),
-            lambda: transfer.commit(plan, self.history.directory / "sequence-backups"))
 
     def breakdown_plan(self, endpoint, source=None):
         """Read a combined file and describe the fighter files it would produce."""
@@ -739,71 +602,7 @@ class Workbench:
                 "removed": [e["fighter"] for e in plan["removed"]],
                 "sections": plan["sections"], "bytes": plan["bytes"]}
 
-    def breakdown(self):
-        """Terminal flow: pick a combined file, review the split, then confirm."""
-        endpoint = self.endpoint("Break down WHICH combined sequence file")
-        if endpoint is None:
-            return
-        destination = Path(ask("Repository universal source", str(sources.SOURCE))).expanduser().resolve()
-        plans = []
-        def preview():
-            plan = self.breakdown_plan(endpoint, destination)
-            plans.append(plan)
-            print("\n" + sources.describe_breakdown(plan))
-            return {k: v for k, v in plan.items() if k != "data"}
-        self.history.perform("breakdown-preview",
-                             {"source": endpoint.label(), "destination": str(destination)}, preview)
-        plan = plans[0]
-        if not confirm("Replace the repository fighter sources with this breakdown?\n"
-                       "Existing files are backed up first.", "BREAKDOWN"):
-            return
-        self.history.perform("breakdown", {"source": endpoint.label(), "destination": str(destination)},
-                             lambda: self.breakdown_commit(plan))
 
-    def edit_fighter(self):
-        """Edit one fighter's sections in $EDITOR against a single read snapshot."""
-        endpoint = self.endpoint("Edit which sequence file")
-        if endpoint is None:
-            return
-        session = fighter_editor.Session(self.history.directory / "fighter-edits")
-        metadata = self.history.perform("fighter-load", {"source": endpoint.label()},
-                                        lambda: session.load(endpoint))
-        print(f"Loaded {metadata['bytes']} bytes; {len(metadata['fighters'])} fighters: "
-              + ", ".join(metadata["fighters"]))
-        fighter = ask("Fighter ID to edit", self.preferences.get("fighter", ""))
-        if not fighter:
-            print("No fighter selected; cancelled.")
-            return
-        current = session.get(fighter, session.load_id)
-        self.preferences["fighter"] = current["fighter"]
-        self.save_preferences()
-        if not current["sections"]:
-            print(f"{current['fighter']} has no sections in this file; new sections may be added.")
-        scratch = session.directory / f"{current['fighter']}.edit.txt"
-        scratch.parent.mkdir(parents=True, exist_ok=True)
-        scratch.write_text(current["text"])
-        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
-        if editor:
-            command([*shlex.split(editor), str(scratch)])
-        else:
-            print(f"\nSet $EDITOR to open this automatically. Edit then save:\n  {scratch}")
-            input("Press Enter when the file is saved: ")
-        preview = self.history.perform(
-            "fighter-preview", {"source": endpoint.label(), "fighter": current["fighter"]},
-            lambda: session.prepare_text(current["fighter"], scratch.read_text(),
-                                         session.load_id, "cli"))
-        print(f"\n{preview['description']}")
-        print(preview["diff"] or "No textual change in this fighter.")
-        if preview["diff_truncated"]:
-            print("(diff truncated)")
-        if not confirm(f"Write only {current['fighter']} to {endpoint.label()}?"
-                       + ("\nClose Smash on that Switch and leave FTP open first." if session.requires_ready() else ""),
-                       "SAVE"):
-            session.discard()
-            return
-        self.history.perform("fighter-save",
-            {"destination": endpoint.label(), "fighter": current["fighter"], "sha256": preview["sha256"]},
-            lambda: session.commit(preview["plan_id"], confirmed=True, ready=True))
 
     def show_history(self):
         rows = self.history.rows()
@@ -827,47 +626,8 @@ class Workbench:
         print("Full history:", self.history.path)
         print("Artifact snapshots:", self.history.directory / "artifacts")
 
-    def advanced(self):
-        item = choose("Original helpers (all original options remain available)", list(HELPERS))
-        if item is None:
-            return
-        name = HELPERS[item]
-        args = shlex.split(ask("Arguments (use --help to see original options)", "--help"))
-        readonly = any(flag in args for flag in ("--help", "-h", "--dry-run", "--verify-only", "--check-only", "--check")) or name == "sequence_validation.py"
-        writes = not readonly and (name.startswith("upload") or name == "sync_sequences.py" or any(flag in args for flag in ("--upload", "-upload")))
-        imports = not readonly and name == "sequence_sources.py" and any(a.startswith("--import-file") for a in args)
-        argv = helper(name, *args)
-        print(shlex.join(argv))
-        if writes:
-            prompt, token = "Confirm Smash CLOSED before any Switch write. Original helper confirmations remain enabled.", "WRITE"
-        elif imports:
-            prompt, token = "This replaces the repository fighter sources from the given file; backups are kept.", "IMPORT"
-        else:
-            prompt, token = "Run this original helper?", "RUN"
-        if not confirm(prompt, token):
-            return
-        self.run("advanced", argv)
 
-    def settings(self):
-        self.preferences["sequences"] = str(self.local_path("Default local sequences file"))
-        self.preferences["cargo_home"] = ask("Default Cargo home (Enter = shown; - = normal)", self.preferences.get("cargo_home", ""))
-        if self.preferences["cargo_home"] == "-":
-            self.preferences["cargo_home"] = ""
-        for name in ("silent", "diagnostic"):
-            configured_host = ask(f"{name.title()} Switch IPv4", self.host(name))
-            configured_host, _ = lan_endpoint(configured_host, self.port(name))
-            self.preferences[name + "_host"] = configured_host
-            port = int(ask(f"{name} FTP port", self.port(name)))
-            if not 1 <= port <= 65535:
-                raise ValueError("Port must be 1..65535")
-            self.preferences[name + "_port"] = port
-        if self.host("silent") == self.host("diagnostic"):
-            raise ValueError("Silent and Diagnostic Switch addresses must be different")
-        self.save_preferences()
 
-    def build_then_upload(self):
-        if self.build():
-            self.upload()
 
     def lan_editor_state(self):
         return {"available": True, "connected": self.lan.connected, "listening": False,
@@ -888,88 +648,10 @@ class Workbench:
             raise
         return self.lan_editor_state()
 
-    def lan_editor(self):
-        state = self.lan_editor_state()
-        print("NETWORK: enable the Switch UDP server in Training. Sending edits requires the live editor open.")
-        print("Game logs are pulled from the Switch; telemetry is a separate read-only connection. FTP is separate.")
-        host = ask("Switch private IPv4 (empty cancels)", state["host"])
-        if not host:
-            return
-        port = ask("Switch UDP editor/log port (not FTP)", state["port"])
-        self.configure_lan_editor(host, port)
-        import getpass
-        token = getpass.getpass("Session token (hidden; leave empty only if the Switch does not require one): ").strip()
-        try:
-            print(self.lan.perform('connect', host=host, port=port, transport='udp', token=token))
-            while self.lan.connected:
-                action = choose("LAN actions", ["Read complete file to computer", "Preview and save computer file", "Read new logs", "Disconnect"])
-                if action is None or action == 3:
-                    return
-                if action == 0:
-                    result = self.lan.perform('load')
-                    path = Path(ask("Output file")).expanduser()
-                    with path.open('x', encoding='utf-8', newline='') as output:
-                        output.write(result['text'])
-                    print("Loaded revision", result['revision'])
-                elif action == 1:
-                    path = Path(ask("Edited complete file")).expanduser()
-                    with path.open('rb') as source:
-                        body = source.read(512 * 1024 + 1)
-                    if len(body) > 512 * 1024:
-                        raise ValueError("File exceeds 512 KiB")
-                    text = body.decode('utf-8')
-                    print(self.lan.perform('preview', text=text)['diff'])
-                    if confirm("Save and reload on Switch?", "SAVE"):
-                        print(self.lan.perform('save', text=text, confirmed=True))
-                elif action == 2:
-                    result = self.lan.perform('logs')
-                    print("Queue dropped:", result['dropped'])
-                    for entry in result['entries']:
-                        print(entry['id'], json.dumps(entry['text'], ensure_ascii=True))
-        finally:
-            self.lan.disconnect()
 
-    def validate(self):
-        self.run("validate", helper("sequence_validation.py", self.local_path("File to validate")))
 
-    def roundtrip_benchmark(self):
-        from workbench_roundtrip import terminal_benchmark
-        host = ask('Diagnostic Switch private IPv4', self.host('diagnostic'))
-        terminal_benchmark(host)
 
-    def menu(self):
-        """Named menu so adding an operation cannot renumber the others."""
-        return (
-            ("Ship: build, then review/upload", self.build_then_upload),
-            ("Build only", self.build),
-            ("Upload a built release", self.upload),
-            ("Verify installed release (read-only)", lambda: self.upload(verify=True)),
-            ("Edit one fighter's sequences", self.edit_fighter),
-            ("Break down a combined file into fighter sources", self.breakdown),
-            ("Transfer / replace sequences (computer / Switches)", self.sequences),
-            ("Validate a sequences file", self.validate),
-            ("History / shipped versions / file logs", self.show_history),
-            ("Preferences", self.settings),
-            ("Original helpers / advanced options", self.advanced),
-            ("Training LAN editor / live logs", self.lan_editor),
-            ("Shared ASMS heartbeat round-trip timing", self.roundtrip_benchmark),
-        )
 
-    def loop(self):
-        while True:
-            try:
-                print(f"\nKIRBY ASSIST WORKBENCH | source {version()}")
-                entries = self.menu()
-                item = choose("Choose an operation", [label for label, _ in entries], back_label="Exit")
-                if item is None:
-                    return
-                entries[item][1]()
-            except EOFError:
-                return
-            except KeyboardInterrupt:
-                print("\nCancelled. Check the operation log if a transfer/upload had started.")
-            except (OSError, RuntimeError, ValueError, ftplib.Error, argparse.ArgumentTypeError) as error:
-                print(f"\nOperation stopped: {error}\nThe workbench remains open; inspect history before retrying writes.")
 
 
 @contextmanager
@@ -1011,29 +693,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--state-dir", type=Path, default=STATE, help="local history/preferences/backups directory")
     parser.add_argument("--history", action="store_true", help="show history and exit; no build/FTP")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--cli", action="store_true", help="original numbered terminal prompt")
-    mode.add_argument("--gui", "--web", dest="gui", action="store_true", help="launch the browser GUI directly")
-    mode.add_argument("--terminal", action="store_true", help="launch the Textual terminal interface")
-    mode.add_argument("--choose", action="store_true", help="choose Web or Terminal in a native macOS window")
-    parser.add_argument("--terminal-child", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--check-terminal-bundle", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--gui", "--web", dest="gui", action="store_true", help="launch the browser GUI (default)")
     parser.add_argument("--project", type=Path, help="UltimateKirby project checkout to operate on")
     args = parser.parse_args()
-    if args.terminal_child and (not args.terminal or args.history):
-        parser.error('--terminal-child requires --terminal and cannot be used with --history')
     try:
-        from workbench_reminal_ui import launcher
-        if args.check_terminal_bundle:
-            launcher.check_terminal_bundle()
-            return
-        interface = 'history' if args.history else 'cli' if args.cli else 'web' if args.gui else 'terminal' if args.terminal else None
-        if interface is None:
-            interface = launcher.choose_interface() if args.choose or sys.platform == 'darwin' else 'web'
-            if interface is None:
-                return
-        if args.terminal_child:
-            launcher.attach_terminal()
+        interface = 'history' if args.history else 'web'
         configured_state = Path(os.environ.get("KIRBY_ASSIST_STATE_DIR", STATE)).expanduser().resolve()
         state_dir = args.state_dir.expanduser().resolve() if args.state_dir.expanduser().resolve() != STATE else configured_state
         project_config = state_dir / "project-root.txt"
@@ -1053,9 +717,6 @@ def main():
             raise RuntimeError("No build helper is available for the selected project")
         if state_dir.is_relative_to(project) and ".mod-workbench" not in state_dir.relative_to(project).parts:
             raise RuntimeError("Keep history in .mod-workbench or outside the project so build source archives cannot include it")
-        if interface == 'terminal' and not launcher.has_terminal():
-            launcher.open_terminal(project, state_dir)
-            return
         if IS_FROZEN:
             project_config.parent.mkdir(parents=True, exist_ok=True)
             project_config.write_text(str(project) + "\n")
@@ -1085,15 +746,11 @@ def main():
             app = Workbench(History(state_dir))
             if interface == 'history':
                 app.show_history()
-            elif interface == 'cli':
-                app.loop()
-            elif interface == 'terminal':
-                launcher.launch_terminal(app)
             else:
                 from workbench_gui import launch
                 launch(app)
     except (OSError, RuntimeError) as error:
-        if IS_FROZEN and not args.check_terminal_bundle:
+        if IS_FROZEN:
             message = str(error).replace("\\", "\\\\").replace('"', '\\"')
             subprocess.run(["osascript", "-e", f'display dialog "{message}" with title "Kirby Assist Workbench" buttons {{"OK"}} default button "OK"'], check=False)
             return

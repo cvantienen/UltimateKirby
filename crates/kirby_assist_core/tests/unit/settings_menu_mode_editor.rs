@@ -3,7 +3,8 @@ use crate::{fighter_profiles::FighterProfiles, native_input::MAPPER_R};
 /// Updates the `tap` state using the supplied inputs.
 fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
     m.input(0, p);
-    m.input(b, p);
+    let navigation = b & crate::native_input::MAPPER_DPAD_BUTTONS != 0;
+    m.input(b | if navigation { crate::native_input::MAPPER_L } else { 0 }, p);
 }
 #[test]
 fn rule_list_repeats_and_page_jumps_stop_at_bounds_without_editing() {
@@ -24,7 +25,7 @@ fn rule_list_repeats_and_page_jumps_stop_at_bounds_without_editing() {
     tap(&mut m, &p, DPAD_DOWN);
     assert_eq!(m.mode_rule_cursor, 1);
     for _ in 0..24 {
-        m.input(DPAD_DOWN, &p);
+        m.input(MAPPER_L | DPAD_DOWN, &p);
     }
     assert_eq!(m.mode_rule_cursor, 2);
     assert!(!m.recipe_editing && !m.managing() && !m.save_requested);
@@ -232,5 +233,6 @@ fn empty_mode_creates_tagged_draft_and_minus_preserves_manual_defaults() {
     assert_eq!(c.sequence.reaction.trigger, Trigger::ShieldHit);
     tap(&mut m, &p, MAPPER_MINUS);
     assert!(m.menu_hidden);
-    assert_eq!(m.choices, original);
+    assert_ne!(m.choices, original, "closing must retain the newly created draft");
+    assert!(m.choice(&p, slot, m.choices[slot as usize]).unwrap().allow_new);
 }

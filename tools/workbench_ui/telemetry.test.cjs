@@ -76,7 +76,7 @@ test('stream preset selects the continuous endpoint without connecting or enabli
   select.value = '4244'; select.dispatchEvent(new window.Event('change'));
   assert.equal(document.getElementById('switch-port').value, '4244');
   assert.match(document.getElementById('connect-status').textContent, /4242 are separate/);
-  assert.match(document.getElementById('log-lines').previousElementSibling.previousElementSibling.textContent, /selected KATM stream/);
+  assert.match(document.getElementById('log-lines').previousElementSibling.previousElementSibling.textContent, /selected ASDT stream/);
   assert.equal(document.getElementById('connect-submit').disabled, false);
 });
 test('renders feature and observation cards with exact raw bits and unavailable values, without tables', async t => {

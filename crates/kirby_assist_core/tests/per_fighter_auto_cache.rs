@@ -23,12 +23,57 @@ fn settings_for_fighter(_: Option<i32>, base: AssistSettings) -> AssistSettings 
 #[cfg(feature = "diagnostic-logging")]
 #[path = "../../../src/diagnostics/performance.rs"]
 mod performance;
+#[cfg(not(feature = "diagnostic-logging"))]
+mod performance {
+    pub fn clear() {}
+    pub fn set_test_latency(_: u8) {}
+    pub mod health {
+        #[derive(Clone, Copy)]
+        pub enum Lane {
+            Save,
+            MenuInput,
+            Resolve,
+            FighterChange,
+        }
+        #[derive(Clone, Copy)]
+        pub enum Event {
+            SaveCompleted,
+            SaveFailed,
+            FighterChange,
+            Resolve,
+        }
+        pub struct Worker;
+        impl Worker {
+            pub fn start() -> Self {
+                Self
+            }
+        }
+        pub struct Trace;
+        impl Trace {
+            pub fn new(_: Lane) -> Self {
+                Self
+            }
+        }
+        pub fn event(_: Event) {}
+        pub fn retained(_: usize, _: usize, _: usize, _: usize) {}
+    }
+}
+#[cfg(not(feature = "diagnostic-logging"))]
+mod logging {
+    pub fn active() -> bool {
+        false
+    }
+    pub fn observe(_: bool) {}
+    pub fn write_configuration(_: kirby_assist_core::diagnostics::modes::Configuration) {}
+}
 mod calibration {
     pub fn clear() {}
 }
 #[cfg(feature = "diagnostic-logging")]
 mod logging {
-    pub fn active() -> bool { false }
+    pub fn active() -> bool {
+        false
+    }
     pub fn observe(_: bool) {}
     pub fn write_configuration(_: kirby_assist_core::diagnostics::modes::Configuration) {}
 }
@@ -362,18 +407,37 @@ fn damage_preferences_use_saved_fighter_overrides_and_independent_startup_defaul
     let mut tuning = Tuning::default();
     tuning.0[AUTO_DI_DEFAULT] = Some(0.);
     tuning.0[AUTO_SDI_DEFAULT] = Some(1.);
-    let previous = SEQUENCES.get().unwrap().lock().unwrap().tuning.insert(15, tuning);
+    let previous = SEQUENCES
+        .get()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .tuning
+        .insert(15, tuning);
     let mut menu = live_menu::SettingsMenu::default();
     for (kind, expected) in [(15, [false, true]), (5, [true, false]), (15, [false, true])] {
         menu.input(live_menu::MenuInput {
-            available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
-            fighter_kind: Some(kind), buttons: 0, physical: 0, layout: ControlLayout::Default,
-            base: AssistSettings::default(), mash_default: false, grab_default: false,
-            tech_default: false, damage_defaults: [true, false], training: false,
+            available: true,
+            gameplay: true,
+            bindings_blocked: false,
+            safety_jump: false,
+            fighter_kind: Some(kind),
+            buttons: 0,
+            physical: 0,
+            layout: ControlLayout::Default,
+            base: AssistSettings::default(),
+            mash_default: false,
+            grab_default: false,
+            tech_default: false,
+            damage_defaults: [true, false],
+            training: false,
         });
         assert_eq!(menu.damage_sticks(kind, [true, false]), expected);
     }
     let mut library = SEQUENCES.get().unwrap().lock().unwrap();
-    if let Some(previous) = previous { library.tuning.insert(15, previous); }
-    else { library.tuning.remove(&15); }
+    if let Some(previous) = previous {
+        library.tuning.insert(15, previous);
+    } else {
+        library.tuning.remove(&15);
+    }
 }

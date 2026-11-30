@@ -350,6 +350,7 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
         assert!(snapshot.navigation.is_some());
         assert_eq!(snapshot.categories.len(), MenuSelection::TRAINING_CATEGORIES.len());
         assert!(snapshot.footer.iter().any(|s| s.to_str().unwrap().contains("only in Training")));
+        assert!(snapshot.footer.iter().any(|s| s.to_str().unwrap().contains("hold L + D-pad for menu controls")));
     }
     input(&mut m, p, 0, true);
     let snapshot = view::build(p, &m, false, 0).unwrap();
@@ -426,7 +427,11 @@ fn training_categories_publish_only_their_options_and_restore_after_tab_focus() 
             }));
         }
         input(&mut m, p, 0, true);
-        input(&mut m, p, kirby_assist_core::manual_controls::DPAD_UP, true);
+        input(&mut m, p, MAPPER_L | if category == MenuSelection::LOGS_CATEGORY {
+            MAPPER_B
+        } else {
+            kirby_assist_core::manual_controls::DPAD_UP
+        }, true);
         let tabs = view::build(p, &m, false, 0).unwrap();
         assert!(tabs.training_tab_focus && tabs.values.is_empty());
         assert!(tabs
@@ -496,7 +501,7 @@ fn training_hints_stay_in_training_and_cached_training_cards_cannot_match_lightw
     assert!(training
         .footer
         .iter()
-        .any(|s| s.to_str().unwrap().contains("Minus: close")));
+        .any(|s| s.to_str().unwrap().contains("Minus: show/hide")));
     assert!(m.waits_for_training_save(true, true));
     assert!(
         !m.waits_for_training_save(false, true),

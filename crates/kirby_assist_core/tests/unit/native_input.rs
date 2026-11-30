@@ -2,6 +2,18 @@
 use super::*;
 
 #[test]
+fn scene_menu_hid_conversion_preserves_navigation_without_changing_assist_conversion() {
+    let hid = crate::live_input::HID_L | crate::live_input::HID_MINUS
+        | (1 << 5) | (1 << 12) | (1 << 15);
+    assert_eq!(menu_mapper_buttons(hid), MAPPER_L | MAPPER_MINUS
+        | (1 << 17) | MAPPER_DPAD_LEFT | MAPPER_DPAD_DOWN);
+    assert_eq!(mapper_buttons(hid), MAPPER_L);
+    assert_eq!(menu_mapper_buttons(1 << 14), MAPPER_DPAD_RIGHT);
+    assert_eq!(menu_mapper_buttons(1 << 13), MAPPER_DPAD_UP);
+    assert_eq!(menu_mapper_buttons(1 << 63), 0);
+}
+
+#[test]
 fn brother_layout_translates_actions_without_turning_grab_or_special_into_triggers() {
     use crate::manual_controls::TURBO_TRIGGER;
     let layout = ControlLayout::Brother;

@@ -17,25 +17,33 @@ static TRAINING_MODAL_HANDOFF: AtomicBool = AtomicBool::new(false);
 static SERIAL: Mutex<()> = Mutex::new(());
 static CLEANUPS: AtomicUsize = AtomicUsize::new(0);
 static MENU_ENDS: AtomicUsize = AtomicUsize::new(0);
+static MENU_PRESENTATIONS: AtomicUsize = AtomicUsize::new(0);
 static TOAST: AtomicBool = AtomicBool::new(false);
 static DIAGNOSTIC_RESETS: AtomicUsize = AtomicUsize::new(0);
 static DIAGNOSTIC_ACTIVE: AtomicBool = AtomicBool::new(false);
 static LAN_ACTIVE: AtomicBool = AtomicBool::new(false);
 static TELEMETRY_ACTIVE: AtomicBool = AtomicBool::new(false);
 static LOG_MESSAGES: Mutex<Vec<String>> = Mutex::new(Vec::new());
-struct Menu;
+struct Menu {
+    selection_state: usize,
+}
 impl Menu {
     fn display_battle(&self, active: bool) {
         assert!(!active);
+        MENU_PRESENTATIONS.fetch_add(1, Ordering::Relaxed);
     }
     fn end_match(&mut self) {
         MENU_ENDS.fetch_add(1, Ordering::Relaxed);
+        self.display_battle(false);
+        self.selection_state = 0;
     }
 }
 struct State {
     session: MatchSession,
     observation_sequence: u64,
     settings_menu: Option<Menu>,
+    menu_fighter_kind: Option<i32>,
+    fighter_kind: Option<i32>,
     associated_object: Option<u32>,
     observed_object: Option<u32>,
     raw_tick: i64,
@@ -60,6 +68,8 @@ impl State {
             session: MatchSession::new(),
             observation_sequence: 0,
             settings_menu: None,
+            menu_fighter_kind: None,
+            fighter_kind: None,
             associated_object: None,
             observed_object: None,
             raw_tick: 0,
@@ -164,7 +174,11 @@ fn seed() -> kirby_assist_core::session::SessionTicket {
     *state = State::new();
     state.session.update(true);
     state.observation_sequence = 90;
-    state.settings_menu = Some(Menu);
+    state.settings_menu = Some(Menu {
+        selection_state: 42,
+    });
+    state.menu_fighter_kind = Some(15);
+    state.fighter_kind = Some(15);
     state.associated_object = Some(7);
     state.menu_battle_active = true;
     state.mapping_index = Some(0);
@@ -184,7 +198,12 @@ fn assert_clean(old: kirby_assist_core::session::SessionTicket) {
         "old observations cannot rejoin a fresh session"
     );
     assert!(state.observation_sequence > 90);
-    assert!(state.settings_menu.is_none() && state.associated_object.is_none());
+    assert!(state
+        .settings_menu
+        .as_ref()
+        .is_some_and(|menu| menu.selection_state == 0));
+    assert!(state.menu_fighter_kind.is_none() && state.fighter_kind.is_none());
+    assert!(state.associated_object.is_none());
     assert!(!state.menu_battle_active && state.mapping_index.is_none());
     assert_eq!(state.human_routes, [None; 8]);
     assert_eq!((state.requested, state.owned), (0, 0));
@@ -204,11 +223,14 @@ fn lifecycle_logs_record_transitions_without_repeating_idle_polls() {
     runtime::set_runtime_enabled(false);
     runtime::set_runtime_enabled(false);
     runtime::set_runtime_enabled(true);
-    assert_eq!(*LOG_MESSAGES.lock().unwrap(), [
-        "runtime participation suspended: pending assistance revoked",
-        "runtime disabled: routes and pending inputs cleared",
-        "runtime enabled: waiting for validated local participation",
-    ]);
+    assert_eq!(
+        *LOG_MESSAGES.lock().unwrap(),
+        [
+            "runtime participation suspended: pending assistance revoked",
+            "runtime disabled: routes and pending inputs cleared",
+            "runtime enabled: waiting for validated local participation",
+        ]
+    );
     DIAGNOSTIC_ACTIVE.store(false, Ordering::Release);
     LOG_MESSAGES.lock().unwrap().clear();
     runtime::set_runtime_enabled(false);
@@ -233,6 +255,36 @@ fn master_off_discards_routes_pending_inputs_tracking_and_old_observation_ticket
         "ON still needs fresh local participation"
     );
     assert_eq!(MENU_ENDS.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn stale_route_retains_menu_identity_but_explicit_shutdown_clears_it() {
+    let _guard = SERIAL.lock().unwrap();
+    let _ = seed();
+    runtime::suspend_selected_route(0);
+    MENU_PRESENTATIONS.store(0, Ordering::Relaxed);
+    {
+        let state = STATE.lock().unwrap();
+        assert!(state.menu_battle_active);
+        assert_eq!(state.menu_fighter_kind, Some(15));
+        assert!(state.fighter_kind.is_none());
+        assert!(state.associated_object.is_none());
+        assert!(state
+            .settings_menu
+            .as_ref()
+            .is_some_and(|menu| menu.selection_state == 42));
+        assert_eq!(MENU_ENDS.load(Ordering::Relaxed), 0);
+    }
+    runtime::set_runtime_enabled(false);
+    let state = STATE.lock().unwrap();
+    assert!(!state.menu_battle_active);
+    assert!(state.menu_fighter_kind.is_none());
+    assert!(state
+        .settings_menu
+        .as_ref()
+        .is_some_and(|menu| menu.selection_state == 0));
+    assert_eq!(MENU_ENDS.load(Ordering::Relaxed), 1);
+    assert_eq!(MENU_PRESENTATIONS.load(Ordering::Relaxed), 1);
 }
 
 #[test]
@@ -286,7 +338,13 @@ fn stale_established_route_retains_discovery_but_revokes_old_policy_and_session(
     assert_eq!(state.human_routes, [None; 8]);
     assert_eq!((state.requested, state.owned), (0, 0));
     assert!(state.pending_track.is_none());
-    assert!(state.settings_menu.is_none());
+    assert!(state
+        .settings_menu
+        .as_ref()
+        .is_some_and(|menu| menu.selection_state == 42));
+    assert!(state.menu_battle_active);
+    assert_eq!(state.menu_fighter_kind, Some(15));
+    assert!(state.fighter_kind.is_none() && state.associated_object.is_none());
     assert!(!runtime::feature_activity_allowed());
 }
 
@@ -327,18 +385,26 @@ fn post_map_fence_rejects_cancelled_replaced_or_newer_packets() {
 #[test]
 fn post_map_wiring_checks_before_mutations_and_restores_rejected_packets() {
     let source = include_str!("../../../src/live/mapper.rs");
-    let finish = source.split("pub(super) unsafe fn finish_mapper_overlay(").nth(1).unwrap();
+    let finish = source
+        .split("pub(super) unsafe fn finish_mapper_overlay(")
+        .nth(1)
+        .unwrap();
     let fence = finish.find("runtime::mapper_output_current").unwrap();
     let rejection = finish.find("if !current {").unwrap();
     let restore = finish[rejection..].find("saved.restore();").unwrap() + rejection;
     let exit = finish[rejection..].find("return;").unwrap() + rejection;
-    let apply = finish.find("apply_mapper_output_adjustments(output").unwrap();
+    let apply = finish
+        .find("apply_mapper_output_adjustments(output")
+        .unwrap();
     let taunts = finish.find("suppress_reserved_taunts").unwrap();
     let unlock = finish.find("drop(state_guard);").unwrap();
     assert!(fence < rejection && rejection < restore && restore < exit && exit < apply);
     assert!(apply < unlock && taunts < unlock);
     assert!(finish[unlock..].contains("saved.restore();"));
-    let delivery = source.split("unsafe fn record_mapped_delivery(").nth(1).unwrap();
+    let delivery = source
+        .split("unsafe fn record_mapped_delivery(")
+        .nth(1)
+        .unwrap();
     let delivery = delivery.split("///").next().unwrap();
     let recheck = delivery.find("runtime::mapper_output_current").unwrap();
     assert!(delivery.find("STATE.lock()").unwrap() < recheck);
@@ -364,7 +430,9 @@ fn match_session_replacement_preserves_only_mapper_discovery_not_fighter_routes(
     let source = include_str!("../../../src/live/state.rs");
     let update = source.split("pub(super) fn update_match(").nth(1).unwrap();
     let update = update.split("self.session.ticket()").next().unwrap();
-    let copy = update.find("let mapping_index = self.mapping_index;").unwrap();
+    let copy = update
+        .find("let mapping_index = self.mapping_index;")
+        .unwrap();
     let reset = update.find("*self = Self::new();").unwrap();
     let restore = update.find("self.mapping_index = mapping_index;").unwrap();
     assert!(copy < reset && reset < restore);

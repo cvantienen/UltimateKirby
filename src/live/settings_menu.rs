@@ -36,11 +36,11 @@ pub(super) struct MenuInput {
 #[path = "settings_menu/menu.rs"]
 /// In-game ImGui adapter for observing menu input and publishing views.
 mod menu;
+#[path = "settings_menu/preferences.rs"]
+mod preferences;
 #[path = "settings_menu/save.rs"]
 /// Serialized background worker and persistence implementation.
 mod save;
-#[path = "settings_menu/preferences.rs"]
-mod preferences;
 
 // Host adapters and worker tests share the same process-wide save globals.
 // Serialize simulated mapper polling with worker tests just as STATE does in game.
@@ -61,7 +61,11 @@ pub(crate) fn lan_read() -> Result<(Vec<u8>, String), String> {
 }
 
 #[cfg(not(test))]
-pub(crate) fn lan_write(body: &[u8], revision: &str, allowed: impl Fn() -> bool) -> Result<(), String> {
+pub(crate) fn lan_write(
+    body: &[u8],
+    revision: &str,
+    allowed: impl Fn() -> bool,
+) -> Result<(), String> {
     save::lan_write(body, revision, allowed)
 }
 
@@ -474,8 +478,10 @@ impl SettingsMenu {
     pub fn damage_sticks(&self, kind: i32, defaults: [bool; 2]) -> [bool; 2] {
         self.selections.get(&kind).map_or(defaults, |s| {
             [
-                s.tuning.0[kirby_assist_core::fighter_tuning::AUTO_DI_DEFAULT].map_or(defaults[0], |v| v == 1.0),
-                s.tuning.0[kirby_assist_core::fighter_tuning::AUTO_SDI_DEFAULT].map_or(defaults[1], |v| v == 1.0),
+                s.tuning.0[kirby_assist_core::fighter_tuning::AUTO_DI_DEFAULT]
+                    .map_or(defaults[0], |v| v == 1.0),
+                s.tuning.0[kirby_assist_core::fighter_tuning::AUTO_SDI_DEFAULT]
+                    .map_or(defaults[1], |v| v == 1.0),
             ]
         })
     }
@@ -491,7 +497,8 @@ impl SettingsMenu {
     }
     /// Returns the current Performance diagnostic option.
     pub fn diagnostic_options(&self) -> bool {
-        self.current().is_some_and(|s| !s.lightweight && s.performance)
+        self.current()
+            .is_some_and(|s| !s.lightweight && s.performance)
     }
     /// Reads out-of-shield assistance from the scoped selection.
     pub fn out_of_shield_enabled(&self) -> bool {
@@ -509,8 +516,7 @@ impl SettingsMenu {
         (
             kind == kirby_assist_core::fighter_kinds::KIRBY
                 && s.effective_mode(Mode::IdleCrouch, s.idle_crouch),
-            s.effective_mode(Mode::TiltTurn, s.tilt_turn)
-                && s.tuning.tilt_turn(kind).any(),
+            s.effective_mode(Mode::TiltTurn, s.tilt_turn) && s.tuning.tilt_turn(kind).any(),
         )
     }
     /// Schedules the quick menu to open on the next input update.
@@ -589,8 +595,7 @@ impl SettingsMenu {
     /// Returns configured time/distance limits for the three automatic recipes.
     pub fn automatic_limits(&self) -> [Option<(f32, f32)>; 3] {
         let r = self.automatic_sequences();
-        [None, r.shield_grab, r.backup]
-            .map(|s| s.map(|s| (s.reaction.max, s.reaction.height)))
+        [None, r.shield_grab, r.backup].map(|s| s.map(|s| (s.reaction.max, s.reaction.height)))
     }
     /// Returns cached resolved rules when at least one mode is enabled.
     pub fn automatic_rules(&self) -> Option<&kirby_assist_core::reaction_rules::Resolved> {
@@ -682,6 +687,75 @@ impl SettingsMenu {
         let _ = active;
     }
     /// True releases old proposals when navigating or changing a tool.
+    /// Routes menu-only physical input while a match and its selected controller
+    /// remain valid but the local fighter callback is temporarily absent.
+    /// This retains the current selection and presentation without authorizing
+    /// gameplay settings, native input injection, or new binding activation.
+    pub fn input_retained_presentation(&mut self, input: MenuInput) -> u32 {
+        if !input.available || self.kind.is_none() {
+            self.consumed = 0;
+            self.builtin_consumed = 0;
+            self.native_buttons = input.buttons;
+            self.scope = false;
+            self.ledge_held = false;
+            return 0;
+        }
+        let kind = self.kind.unwrap();
+        let Some(profile) = PROFILES.get().and_then(|profiles| profiles.profile(kind)) else {
+            self.consumed = 0;
+            self.builtin_consumed = 0;
+            self.native_buttons = input.buttons;
+            self.scope = false;
+            self.ledge_held = false;
+            return 0;
+        };
+        let Some(selection) = self.selections.get_mut(&kind) else {
+            self.consumed = 0;
+            self.builtin_consumed = 0;
+            self.native_buttons = input.buttons;
+            self.scope = false;
+            self.ledge_held = false;
+            return 0;
+        };
+        let previous_revision = selection.revision;
+        selection.appearance = self.appearance;
+        selection.appearance_status = self.appearance_status.clone();
+        self.scope = false;
+        self.consumed = route_input(
+            selection,
+            &profile.menu_options,
+            RouteInput {
+                bindings_blocked: true,
+                safety_jump: false,
+                buttons: input.buttons,
+                physical: input.physical,
+                layout: input.layout,
+                training: input.training,
+            },
+        );
+        if selection.revision != previous_revision {
+            self.view_revision = None;
+        }
+        self.builtin_consumed = selection.builtin_consumed;
+        self.native_buttons = input.buttons;
+        self.ledge_held = false;
+        self.rules.clear();
+        self.resolved = ResolvedSettings::default();
+        #[cfg(feature = "imgui-menu")]
+        {
+            if self.view_revision != Some(selection.revision)
+                && menu::publish(
+                    profile,
+                    selection,
+                    self.auto_mash.unwrap_or(input.mash_default),
+                )
+            {
+                self.view_revision = Some(selection.revision);
+            }
+        }
+        self.consumed
+    }
+
     /// Routes one physical-input sample, refreshes derived caches, and publishes changed views.
     pub fn input(&mut self, input: MenuInput) -> bool {
         let MenuInput {
@@ -701,7 +775,13 @@ impl SettingsMenu {
             training,
         } = input;
         let fighter_present = kind.and_then(|k| PROFILES.get()?.profile(k)).is_some();
-        let kind = if fighter_present { kind } else { None };
+        let kind = if fighter_present {
+            kind
+        } else {
+            self.browsing_kind
+                .or(self.kind)
+                .or(Some(kirby_assist_core::fighter_kinds::KIRBY))
+        };
         let profile = kind.and_then(|kind| PROFILES.get()?.profile(kind));
         let available = available && profile.is_some();
         let gameplay = gameplay && fighter_present;
@@ -713,14 +793,20 @@ impl SettingsMenu {
             crate::performance::health::Trace::new(crate::performance::health::Lane::MenuInput)
         });
         #[cfg(not(test))]
-        let other_drafts_clean = self.selections.iter().all(|(saved_kind, s)| {
-            Some(*saved_kind) == kind || !s.lan_has_unsaved_edits()
-        });
+        let other_drafts_clean = self
+            .selections
+            .iter()
+            .all(|(saved_kind, s)| Some(*saved_kind) == kind || !s.lan_has_unsaved_edits());
         #[cfg(not(test))]
         crate::diagnostics::lan::observe(
             available && training,
-            available && training && other_drafts_clean && kind == self.kind
-                && self.selections.get(&kind.unwrap_or(-1))
+            available
+                && training
+                && other_drafts_clean
+                && kind == self.kind
+                && self
+                    .selections
+                    .get(&kind.unwrap_or(-1))
                     .is_some_and(|s| s.lan_editing_allowed()),
         );
         #[cfg(not(test))]
@@ -755,8 +841,10 @@ impl SettingsMenu {
         }
         selection.y_fighter_kind = kind;
         let damage_before = selection.damage_sticks();
-        selection.tuning_values[kirby_assist_core::fighter_tuning::AUTO_DI_DEFAULT] = f32::from(damage_defaults[0]);
-        selection.tuning_values[kirby_assist_core::fighter_tuning::AUTO_SDI_DEFAULT] = f32::from(damage_defaults[1]);
+        selection.tuning_values[kirby_assist_core::fighter_tuning::AUTO_DI_DEFAULT] =
+            f32::from(damage_defaults[0]);
+        selection.tuning_values[kirby_assist_core::fighter_tuning::AUTO_SDI_DEFAULT] =
+            f32::from(damage_defaults[1]);
         if selection.damage_sticks() != damage_before {
             bump_content(selection);
         }
@@ -798,7 +886,11 @@ impl SettingsMenu {
         }
         let browse = selection.browse_fighter_requested.take();
         #[cfg(feature = "imgui-menu")]
-        if gameplay { menu::publish_battle_hud(selection); } else { menu::clear_battle_hud(); }
+        if gameplay {
+            menu::publish_battle_hud(selection);
+        } else {
+            menu::clear_battle_hud();
+        }
         self.native_buttons = selection.native_buttons(buttons);
         self.builtin_consumed = selection.builtin_consumed;
         self.rules.refresh(kind, selection, options);
@@ -813,7 +905,7 @@ impl SettingsMenu {
             self.view_revision = None;
         }
         let changed = selection.cancel_pending || file_list_changed;
-        if !gameplay {
+        if !gameplay && !bindings_blocked {
             selection.preview_slot = None;
             selection.cancel_actions();
         }
@@ -842,7 +934,10 @@ impl SettingsMenu {
             let enabled = crate::diagnostics::lan::enabled();
             let receiving = crate::diagnostics::lan::receiving();
             let status = crate::diagnostics::lan::status().or_else(|| selection.lan_status.clone());
-            if selection.lan_enabled != enabled || selection.lan_receiving != receiving || selection.lan_status != status {
+            if selection.lan_enabled != enabled
+                || selection.lan_receiving != receiving
+                || selection.lan_status != status
+            {
                 selection.lan_enabled = enabled;
                 selection.lan_receiving = receiving;
                 selection.lan_status = status;
@@ -853,7 +948,8 @@ impl SettingsMenu {
                 bump_content(selection);
             }
             let enabled = crate::diagnostics::telemetry::enabled();
-            let status = crate::diagnostics::telemetry::status().or_else(|| selection.telemetry_status.clone());
+            let status = crate::diagnostics::telemetry::status()
+                .or_else(|| selection.telemetry_status.clone());
             if selection.telemetry_enabled != enabled || selection.telemetry_status != status {
                 selection.telemetry_enabled = enabled;
                 selection.telemetry_status = status;
@@ -882,7 +978,9 @@ impl SettingsMenu {
             for _ in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
                 let count = kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT;
                 next = (next + if forward { 1 } else { count - 1 }) % count;
-                if PROFILES.get().is_some_and(|p| p.profile(next).is_some()) { break; }
+                if PROFILES.get().is_some_and(|p| p.profile(next).is_some()) {
+                    break;
+                }
             }
             self.browsing_kind = Some(next);
             self.open_requested = true;
@@ -948,7 +1046,9 @@ fn new_selection(
     } else if kirby_assist_core::auto_counter::supports(kind) {
         let slot = kirby_assist_core::fighter_profiles::presets::PresetSlot::R3;
         s.choices[slot as usize] = profile.menu_options.list(slot).options.len()
-            + kirby_assist_core::button_bindings::Builtin::Counter.visible_template_offset().unwrap();
+            + kirby_assist_core::button_bindings::Builtin::Counter
+                .visible_template_offset()
+                .unwrap();
     }
     s.saved_tuning = s.tuning;
     s.tuning_values = kirby_assist_core::fighter_tuning::Tuning::values(profile.apply(*base));
@@ -997,11 +1097,8 @@ fn route_input(selection: &mut MenuSelection, options: &MenuPresets, input: Rout
         selection.lan_receive_requested = false;
         selection.telemetry_toggle_requested = false;
     }
-    if !training || bindings_blocked {
+    if !training && !bindings_blocked {
         selection.preview_slot = None;
-    }
-    if bindings_blocked {
-        selection.cancel_actions();
     }
     // capture_binding_input already refreshed these once. Repeat only when
     // this menu input actually changed a choice or its recipe metadata.

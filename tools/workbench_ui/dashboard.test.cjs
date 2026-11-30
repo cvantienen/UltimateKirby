@@ -77,6 +77,52 @@ test('grouped editing, transfer and release controls preserve preview and confir
   assert.equal(d.getElementById('ftp-settings').open,true); assert.equal(d.querySelector('.tab.active').id,'ship');
   w.close();
 });
+test('fighter selection and source changes discard stale editor state through refresh', async () => {
+  const w = dashboard(), d = w.document, calls = [];
+  w.run = (action, extra) => calls.push({action, extra});
+  w.applyResult({result_id:'load',action:'editor-load',result:{load_id:'l',fighters:['kirby','bowser'],bytes:12,source:'local',sha256:'abc'}});
+  w.applyResult({result_id:'fighter',action:'editor-fighter',result:{fighter:'kirby',text:'kirby settings'}});
+  d.getElementById('editorFighter').value='bowser'; d.getElementById('editorFighter').dispatchEvent(new w.Event('input'));
+  w.editorPreviewEdit(); assert.equal(calls.length,0); assert.equal(d.getElementById('editorText').value,'');
+  w.editorOpenFighter(); assert.equal(calls.at(-1).extra.fighter,'bowser');
+  w.applyResult({result_id:'bowser',action:'editor-fighter',result:{fighter:'bowser',text:'bowser settings'}});
+  d.getElementById('editorEndpoint').value='diagnostic'; d.getElementById('editorEndpoint').dispatchEvent(new w.Event('input'));
+  w.operationControls(); w.editorPreviewEdit();
+  assert.equal(calls.length,1); assert.equal(d.getElementById('editorText').disabled,true); assert.equal(d.getElementById('editorFighter').disabled,true);
+  w.close();
+});
+test('build/upload lock immediately and start a new visible log after explicit readiness', async () => {
+  const w = dashboard(), d = w.document, calls = []; let release;
+  w.refresh=async()=>{}; w.confirm=()=>true;
+  w.api=async(path,data)=>{calls.push({path,data});return new Promise(resolve=>{release=resolve;});};
+  await w.run('upload'); assert.equal(calls.length,0); assert.match(d.getElementById('error').textContent,/ready box/);
+  d.getElementById('ready').checked=true; d.getElementById('target').value='diagnostic';
+  const first=w.run('ship'); await w.run('build');
+  assert.equal(calls.length,1); assert.equal(calls[0].data.action,'ship'); assert.equal(calls[0].data.target,'diagnostic');
+  assert.equal(d.getElementById('release').disabled,true); assert.equal(d.getElementById('editorSave').disabled,true);
+  release({}); await first; w.close();
+});
+test('LAN preview/save require a received file and cleared live logs never reappear', async () => {
+  const w = dashboard(), d = w.document; let requests=0;
+  w.showLanSetup({connected:true,host:'192.168.1.10',port:4244});
+  w.api=async(path,data)=>{requests++; if(data)return {text:'[kirby.settings]',revision:'r',diff:'ok'};return {epoch:'e',receiving:true,dropped:2,entries:[{id:1,text:'first'},{id:2,text:'second'}]};};
+  await w.lanPreview(); assert.equal(requests,0); assert.equal(d.getElementById('lanSave').disabled,true);
+  await w.lanLoad(); await w.lanPreview(); assert.equal(d.getElementById('lanSave').disabled,false);
+  d.getElementById('lanText').dispatchEvent(new w.Event('input')); assert.equal(d.getElementById('lanSave').disabled,true);
+  await w.lanPoll(); w.lanClearLogs(); w.lanClearLogs(); await w.lanPoll(); assert.equal(d.getElementById('lanLogs').textContent,'');
+  d.getElementById('lanPause').checked=true; await w.lanPoll(); assert.match(d.getElementById('lanDropped').textContent,/loss: 2/);
+  w.close();
+});
+test('live log polls do not overlap and raw follow preserves a scrolled-up view', async () => {
+  const w = dashboard(), d = w.document; let requests=0, release;
+  w.api=()=>{requests++;return new Promise(resolve=>{release=resolve;});};
+  const first=w.lanPoll(); await w.lanPoll(); assert.equal(requests,1);
+  release({epoch:'e',receiving:false,dropped:0,entries:[]}); await first;
+  const out=d.getElementById('raw-telemetry'); Object.defineProperty(out,'scrollHeight',{value:1000}); Object.defineProperty(out,'clientHeight',{value:100}); out.scrollTop=200;
+  w.renderRaw('telemetry'); assert.equal(out.scrollTop,200);
+  out.scrollTop=900; w.renderRaw('telemetry'); assert.equal(out.scrollTop,1000);
+  w.close();
+});
 test('compact console filters, freezes latest output and preserves literal log content', () => {
   const w = dashboard(), d = w.document;
   w.setConsoleOutput('build ok\nERROR <img src=x>\nlast line');
@@ -136,7 +182,7 @@ test('stream center identifies actual endpoints and never treats old archives as
     receiver:{running:true,ready:true,status:'Ready'},logs:{connected:true,receiving:false}
   })});
   await w.pollRaw();
-  assert.match(d.getElementById('stream-telemetry-name').textContent, /Continuous diagnostic.*4244/);
+  assert.match(d.getElementById('stream-telemetry-name').textContent, /Shared ASDT diagnostics.*4244/);
   assert.match(d.getElementById('stream-telemetry-state').textContent, /waiting \/ stale/);
   assert.match(d.getElementById('stream-diagnostic-state').textContent, /paused.*archive retained/);
   assert.match(d.getElementById('raw-telemetry-summary').textContent, /group 9.*sequence 42/);

@@ -93,7 +93,7 @@ class MacOSPackagingTests(unittest.TestCase):
             self.assertIn('--sign', calls[0])
             self.assertIn('--verify', calls[1])
             self.assertEqual(calls[2][-1], '--help')
-            self.assertEqual(calls[3][-1], '--check-terminal-bundle')
+            self.assertEqual(len(calls), 3)
             self.assertEqual(plistlib.loads(manifest.read_bytes())['LSMinimumSystemVersion'], '13.0')
 
     def test_invalid_signature_blocks_startup_verification(self):

@@ -3,8 +3,12 @@ import json
 import socket
 import threading
 import time
+import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+
+import fighter_editor
 from unittest.mock import patch
 
 from workbench import LanClient, BrokerEditorPeer, lan_endpoint
@@ -117,6 +121,64 @@ class LanTests(unittest.TestCase):
                     self.client.perform('connect', host='10.0.0.1', port=4244)
             self.assertNotIn('secret draft', str(caught.exception))
             self.assertFalse(self.client.connected)
+
+    def test_broker_session_change_resets_logs_even_when_cursor_increases(self):
+        self.connect()
+        batches = [
+            {'session': 'old', 'entries': [{'id': 3, 'text': 'old'}], 'next': 3, 'dropped': 0},
+            {'session': 'new', 'entries': [{'id': 7, 'text': 'new'}], 'next': 7, 'dropped': 0}]
+        with patch('workbench_broker.BrokerClient.request', side_effect=batches):
+            self.assertFalse(self.client.perform('logs')['restarted'])
+            result = self.client.perform('logs')
+        self.assertTrue(result['restarted'])
+        self.assertEqual(result['entries'], [{'id': 7, 'text': 'new'}])
+
+    def test_disconnected_broker_response_cannot_publish_log_session(self):
+        self.connect()
+        def request(*args):
+            self.client.disconnect()
+            return {'session': 'cancelled', 'entries': [], 'next': 9, 'dropped': 0}
+        with patch('workbench_broker.BrokerClient.request', side_effect=request):
+            with self.assertRaisesRegex(RuntimeError, 'Session disconnected'):
+                self.client.perform('logs')
+        self.assertIsNone(self.client.log_session)
+        self.assertEqual(self.client.next, 0)
+
+    def test_remote_fighter_snapshot_preview_and_commit_preserve_other_settings(self):
+        original = (b'# remote file\n[universal.settings]\nenabled=true\n'
+                    b'[kirby.settings]\nenabled=true\n'
+                    b'[mario.settings]\nenabled=false\n')
+        endpoint = SimpleNamespace(kind='ftp', path='remote/sequences.txt', label=lambda: 'mock Switch')
+        with tempfile.TemporaryDirectory() as directory:
+            session = fighter_editor.Session(Path(directory))
+            with patch('fighter_editor.transfer.read', return_value=original) as read, \
+                 patch('fighter_editor.validate_sequences') as validate:
+                loaded = session.load(endpoint)
+                read.assert_called_once_with(endpoint)
+                validate.assert_called_once_with(original)
+                fighter = session.get('kirby', loaded['load_id'])
+                with self.assertRaisesRegex(ValueError, 'comments under a section header'):
+                    session.prepare_text('kirby', '# would be lost\n' + fighter['text'], loaded['load_id'], 'bad')
+                edited = fighter['text'].replace('enabled=true', '# edited on computer\nenabled=false')
+                preview = session.prepare_text('kirby', edited, loaded['load_id'], 'edit-1')
+                self.assertTrue(preview['requires_ready'])
+                self.assertIn('# edited on computer', preview['diff'])
+                updated = session.pending[1].updated
+                self.assertIn(b'[kirby.settings]\n# edited on computer\nenabled=false\n', updated)
+                self.assertIn(b'# remote file\n[universal.settings]\nenabled=true\n', updated)
+                self.assertTrue(updated.endswith(b'[mario.settings]\nenabled=false\n'))
+                with self.assertRaisesRegex(ValueError, 'Close Smash'):
+                    session.commit(preview['plan_id'], confirmed=True)
+                with patch('fighter_editor.transfer.commit', return_value={'saved': True}) as commit:
+                    session.commit(preview['plan_id'], confirmed=True, ready=True)
+                    commit.assert_called_once()
+                self.assertNotEqual(session.load_id, loaded['load_id'])
+                self.assertEqual(session.original, updated)
+                with self.assertRaisesRegex(ValueError, 'current sequence'):
+                    session.get('kirby', loaded['load_id'])
+                current = session.get('kirby', session.load_id)
+                session.prepare_text('kirby', current['text'], session.load_id, 'edit-2')
+                self.assertEqual(session.pending[1].updated, updated)
 
     def test_complete_text_preview_revision_and_save(self):
         self.connect()

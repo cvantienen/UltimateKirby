@@ -37,7 +37,7 @@ fn unified_l_modifier_restores_gameplay_dpad_and_preserves_spacing_swap() {
     let row = m.row;
     let consumed = m.input_with_editing(DPAD_DOWN, &presets, false);
     assert_eq!(m.row, row);
-    assert_ne!(consumed & DPAD_DOWN, 0, "held navigation stays quarantined through release");
+    assert_eq!(consumed & DPAD_DOWN, 0, "held unbound D-pad resumes gameplay when L is released");
     m.input_with_editing(0, &presets, false);
     m.input_with_editing(0, &presets, false);
     assert_eq!(m.input_with_editing(DPAD_DOWN, &presets, false) & DPAD_DOWN, 0);
@@ -49,7 +49,7 @@ fn unified_l_modifier_restores_gameplay_dpad_and_preserves_spacing_swap() {
     m.input_with_editing(MAPPER_L, &presets, false);
     assert!(m.auto_spacing_held());
     m.input_with_editing(MAPPER_L | DPAD_DOWN, &presets, false);
-    assert!(!m.auto_spacing_held(), "navigation must not move the fighter");
+    assert!(m.auto_spacing_held(), "navigation preserves L's spacing mode");
     m.input_with_editing(MAPPER_L, &presets, false);
     assert!(m.auto_spacing_held());
     m.input_with_editing(0, &presets, false);
@@ -348,7 +348,7 @@ fn spacing_allows_custom_buttons_and_swap_respects_menu_and_press_edges() {
 fn auto_spacing_respects_menu_cancel_and_quarantine() {
     let (mut selection, presets) = spacing_selection();
     selection.menu_hidden = false;
-    assert!(!selection.auto_spacing_held());
+    assert!(selection.auto_spacing_held());
     selection.menu_hidden = true;
     selection.recipe_editing = true;
     assert!(!selection.auto_spacing_held());

@@ -60,7 +60,6 @@ impl MenuSelection {
         sources != 0
             && toggled
             && !self.cancel_pending
-            && (self.menu_hidden || self.unified && !self.lightweight_navigation())
             && !self.recipe_editing
             && !self.managing()
             && !self.tuning_page
@@ -68,15 +67,9 @@ impl MenuSelection {
     fn native_hold_active(&self, sources: u32) -> bool {
         !self.cancel_pending
             && (!self.binding_starts_blocked || sources & (self.counter_sources | MAPPER_L) != 0)
-            && (self.menu_hidden
-                || self.unified && !self.lightweight_navigation()
-                || (self.lightweight || self.unified) && sources == MAPPER_L)
             && !self.recipe_editing
             && !self.managing()
             && !self.tuning_page
-            && (self.menu_hidden
-                || !self.lightweight_navigation()
-                || self.binding_physical & MAPPER_DPAD_BUTTONS == 0)
             && (self.binding_physical
                 & sources
                 & !self
@@ -96,11 +89,11 @@ impl MenuSelection {
         let physical = self.binding_physical;
         let exclusive = MAPPER_X | MAPPER_Y | MAPPER_DPAD_BUTTONS | self.binding_sources;
         let hold_ended = self.held_binding.is_some_and(|slot| {
-            !available
-                || physical & slot.button() == 0
-                || physical & (MAPPER_MINUS | MAPPER_PLUS) != 0
-                || physical & self.ledge_assist_sources != 0
-                || (physical & exclusive).count_ones() != 1
+            physical & slot.button() == 0
+                || physical & MAPPER_PLUS != 0
+                || (!self.menu_navigation()
+                    && (physical & self.ledge_assist_sources != 0
+                        || (physical & exclusive).count_ones() != 1))
         });
         if hold_ended {
             self.changed();
@@ -206,6 +199,7 @@ impl MenuSelection {
         let physical_quarantine = layout.physical_buttons(quarantined);
         let can_start = available
             && !self.binding_starts_blocked
+            && !self.lightweight_navigation()
             && physical & (MAPPER_MINUS | MAPPER_PLUS) == 0
             && (self.auto_spacing_held() || physical & self.counter_sources == 0)
             && physical & self.ledge_assist_sources == 0
@@ -213,6 +207,10 @@ impl MenuSelection {
         let mut bound = 0;
         for slot in PresetSlot::BUTTONS {
             let button = slot.button();
+            if self.preview_slot == Some(slot) {
+                bound |= layout.binding_ownership(button);
+                continue;
+            }
             if self.binding_safety_jump && self.single_jump_sources & button != 0 {
                 bound |= layout.binding_ownership(button);
                 continue; // Safety routes this literal one-frame jump as input, not a tape.

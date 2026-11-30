@@ -11,7 +11,16 @@ use kirby_assist_core::{
 fn tap(selection: &mut MenuSelection, profiles: &FighterProfiles, buttons: u32) {
     let presets = &profiles.profile(15).unwrap().menu_options;
     selection.input(0, presets);
-    selection.input(buttons, presets);
+    let navigation = buttons & kirby_assist_core::native_input::MAPPER_DPAD_BUTTONS != 0;
+    selection.input(
+        buttons
+            | if navigation && selection.recipe_editing {
+                kirby_assist_core::native_input::MAPPER_L
+            } else {
+                0
+            },
+        presets,
+    );
 }
 
 fn prepared() -> (FighterProfiles, SettingsMenu, save::ResultMessage, Sequence) {
@@ -104,7 +113,10 @@ fn unavailable_menu_samples_clear_routed_input_and_preserve_real_button_edges() 
     let options = &p.profile(15).unwrap().menu_options;
     let hidden = selection.menu_hidden;
     selection.input(MAPPER_MINUS, options);
-    assert_eq!(selection.menu_hidden, hidden, "held passthrough Minus is not a new menu tap");
+    assert_eq!(
+        selection.menu_hidden, hidden,
+        "held passthrough Minus is not a new menu tap"
+    );
 }
 
 #[test]
@@ -212,23 +224,127 @@ fn confirmed_match_end_preserves_profiles_but_releases_actionable_metadata() {
 }
 
 #[test]
-fn no_fighter_menu_does_not_load_a_profile_or_claim_gameplay_input() {
+fn no_fighter_menu_browses_a_profile_without_claiming_gameplay_scope() {
     use kirby_assist_core::native_input::{ControlLayout, MAPPER_MINUS};
     let _guard = save_test_guard();
     super::super::PROFILES.get_or_init(FighterProfiles::default);
     let mut menu = SettingsMenu::default();
     let input = |buttons| MenuInput {
-        available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
-        fighter_kind: None, buttons, physical: buttons, layout: ControlLayout::Default,
-        base: AssistSettings::default(), mash_default: false, grab_default: false,
-        tech_default: false, damage_defaults: [false; 2], training: false,
+        available: true,
+        gameplay: true,
+        bindings_blocked: false,
+        safety_jump: false,
+        fighter_kind: None,
+        buttons,
+        physical: buttons,
+        layout: ControlLayout::Default,
+        base: AssistSettings::default(),
+        mash_default: false,
+        grab_default: false,
+        tech_default: false,
+        damage_defaults: [false; 2],
+        training: false,
     };
     menu.input(input(0));
     menu.input(input(MAPPER_MINUS));
     assert!(!menu.scope && !menu.ledge_held);
-    assert!(menu.current().is_none());
-    assert!(menu.selections.is_empty());
-    assert_eq!(menu.consumed, 0);
+    let selection = menu.current().unwrap();
+    assert!(selection.browsing_without_fighter);
+    assert!(!selection.menu_hidden);
+    assert_ne!(menu.consumed & MAPPER_MINUS, 0);
+    assert!(menu.scoped().is_none());
+
+    use kirby_assist_core::native_input::{MAPPER_L, MAPPER_ZR, MAPPER_DPAD_UP};
+    menu.input(input(0));
+    menu.input(input(MAPPER_L | MAPPER_ZR));
+    assert!(menu.current().unwrap().logs_page());
+    menu.input(input(0));
+    menu.input(input(MAPPER_L | MAPPER_DPAD_UP));
+    assert_eq!(menu.current().unwrap().logs_offset, 10);
+    assert!(!menu.scope && !menu.ledge_held);
+    assert!(menu.current().unwrap().preview_slot.is_none());
+
+    menu.begin_match();
+    let mut battle = input(0);
+    battle.fighter_kind = Some(kirby_assist_core::fighter_kinds::YOSHI);
+    menu.input(battle);
+    assert!(menu.scope);
+    assert_eq!(menu.kind, battle.fighter_kind);
+    assert!(!menu.current().unwrap().browsing_without_fighter);
+    assert!(menu.for_fighter(kirby_assist_core::fighter_kinds::KIRBY).is_none());
+}
+
+#[test]
+fn retained_presentation_routes_menu_input_without_losing_selection_or_authorizing_gameplay() {
+    use kirby_assist_core::native_input::{ControlLayout, MAPPER_DPAD_UP, MAPPER_L, MAPPER_MINUS};
+    let _guard = save_test_guard();
+    PROFILES.get_or_init(FighterProfiles::default);
+    let (_, mut menu, _, _) = prepared();
+    let input = |buttons| MenuInput {
+        available: true,
+        gameplay: false,
+        bindings_blocked: true,
+        safety_jump: false,
+        fighter_kind: None,
+        buttons,
+        physical: buttons,
+        layout: ControlLayout::Default,
+        base: AssistSettings::default(),
+        mash_default: false,
+        grab_default: false,
+        tech_default: false,
+        damage_defaults: [false; 2],
+        training: true,
+    };
+    let selection = menu.selections.get(&15).unwrap();
+    let choices = selection.choices;
+    let recipe_revision = selection.recipe_revision;
+    menu.input_retained_presentation(input(0));
+    menu.input_retained_presentation(input(MAPPER_MINUS));
+    assert_eq!(menu.kind, Some(15));
+    assert_eq!(menu.selections[&15].choices, choices);
+    assert_eq!(menu.selections[&15].recipe_revision, recipe_revision);
+    assert!(!menu.scope && !menu.ledge_held);
+    let selection = menu.selections.get_mut(&15).unwrap();
+    selection.menu_hidden = false;
+    selection.row = MenuRow::Neutral;
+    selection.input_with_editing(
+        0,
+        &PROFILES.get().unwrap().profile(15).unwrap().menu_options,
+        true,
+    );
+    selection.input_with_editing(
+        MAPPER_L | MAPPER_DPAD_UP,
+        &PROFILES.get().unwrap().profile(15).unwrap().menu_options,
+        true,
+    );
+    let consumed = menu.input_retained_presentation(input(MAPPER_L | MAPPER_DPAD_UP));
+    assert_ne!(consumed & MAPPER_DPAD_UP, 0);
+    assert!(!menu.scope && !menu.ledge_held);
+    assert!(menu.resolved.settings.is_none());
+    assert!(menu.rules.rules.is_none());
+}
+
+#[test]
+fn blocked_binding_starts_do_not_cancel_an_active_sequence_preview() {
+    let _guard = save_test_guard();
+    let (profiles, mut menu, _, _) = prepared();
+    let selection = menu.selections.get_mut(&15).unwrap();
+    selection.preview_slot = Some(PresetSlot::Roll);
+    let options = &profiles.profile(15).unwrap().menu_options;
+    route_input(
+        selection,
+        options,
+        RouteInput {
+            bindings_blocked: true,
+            safety_jump: false,
+            buttons: 0,
+            physical: 0,
+            layout: Default::default(),
+            training: true,
+        },
+    );
+    assert_eq!(selection.preview_slot, Some(PresetSlot::Roll));
 }
 
 #[test]
@@ -243,11 +359,19 @@ fn browsing_recipe_editor_outside_training_cannot_start_playback() {
     selection.quick_menu = false;
     selection.row = MenuRow::Roll;
     let input = |buttons| RouteInput {
-        bindings_blocked: true, safety_jump: false, buttons, physical: buttons,
-        layout: Default::default(), training: false,
+        bindings_blocked: true,
+        safety_jump: false,
+        buttons,
+        physical: buttons,
+        layout: Default::default(),
+        training: false,
     };
     route_input(selection, p, input(0));
-    route_input(selection, p, input(kirby_assist_core::native_input::MAPPER_X));
+    route_input(
+        selection,
+        p,
+        input(kirby_assist_core::native_input::MAPPER_X),
+    );
     assert!(!selection.recipe_editing && selection.preview_slot.is_none());
     assert!(!selection.lightweight);
     assert!(!selection.lan_toggle_requested && !selection.telemetry_toggle_requested);

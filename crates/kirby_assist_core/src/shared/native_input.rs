@@ -435,6 +435,19 @@ pub fn mapper_buttons(hid: u64) -> u32 {
         | (u32::from(hid & HID_ZR != 0) * MAPPER_ZR)
 }
 
+/// Converts read-only HID menu samples without expanding gameplay tape ownership.
+pub fn menu_mapper_buttons(hid: u64) -> u32 {
+    mapper_buttons(hid)
+        | bits_if(hid & (1 << 4) != 0, 1 << 16)
+        | bits_if(hid & (1 << 5) != 0, 1 << 17)
+        | bits_if(hid & crate::live_input::HID_PLUS != 0, MAPPER_PLUS)
+        | bits_if(hid & crate::live_input::HID_MINUS != 0, MAPPER_MINUS)
+        | bits_if(hid & (1 << 12) != 0, MAPPER_DPAD_LEFT)
+        | bits_if(hid & (1 << 13) != 0, MAPPER_DPAD_UP)
+        | bits_if(hid & (1 << 14) != 0, MAPPER_DPAD_RIGHT)
+        | bits_if(hid & (1 << 15) != 0, MAPPER_DPAD_DOWN)
+}
+
 /// Preserve an explicitly requested A input after native mapper/history
 /// filtering. Pinned HDR dynamic/src/ext.rs Buttons: Attack=1, AttackRaw=0x200.
 /// This is a held input word, not command flags or repeated trigger edges.

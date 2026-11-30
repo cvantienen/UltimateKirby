@@ -366,7 +366,7 @@ fn button_pages_expose_only_normal_and_input_sequence_editing() {
     assert!(MenuSelection::LEDGE_ROWS.iter().all(|r| m.row_visible(*r)));
     assert!(!m.row_visible(MenuRow::XSequence));
     m.row = MenuRow::ButtonsPage;
-    tap(&mut m, &p, DPAD_RIGHT);
+    tap(&mut m, &p, MAPPER_L | DPAD_RIGHT);
     assert!(m.quick_menu && m.button_menu);
     assert!(MenuSelection::BUTTON_ROWS.iter().all(|r| m.row_visible(*r)));
     assert!(!m.row_visible(MenuRow::Neutral));
@@ -384,7 +384,7 @@ fn button_pages_expose_only_normal_and_input_sequence_editing() {
     tap(&mut m, &p, MENU_STICK_CLICK);
     assert!(m.button_menu && m.quick_menu);
     m.row = MenuRow::ModesPage;
-    tap(&mut m, &p, DPAD_RIGHT);
+    tap(&mut m, &p, MAPPER_L | DPAD_RIGHT);
     assert!(m.modes_menu);
     tap(&mut m, &p, MAPPER_MINUS);
     assert!(m.menu_hidden);
@@ -489,7 +489,7 @@ fn reaction_toggle_requires_release_and_menu_navigation_cannot_activate_it() {
     m.input(0, &p);
     m.input(MAPPER_MINUS, &p);
     assert!(!m.menu_hidden);
-    tap(&mut m, &p, DPAD_UP);
+    tap(&mut m, &p, MAPPER_L | DPAD_UP);
     assert_eq!(m.rule_toggles, Control::ToggleUp.bit());
     tap(&mut m, &p, MAPPER_MINUS);
     tap(&mut m, &p, DPAD_UP);

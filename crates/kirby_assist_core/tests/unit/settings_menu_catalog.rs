@@ -13,7 +13,8 @@ fn presets() -> MenuPresets {
 }
 /// Updates the `tap` state using the supplied inputs.
 fn tap(menu: &mut MenuSelection, p: &MenuPresets, button: u32) {
-    menu.input(button, p);
+    let navigation = button & crate::native_input::MAPPER_DPAD_BUTTONS != 0;
+    menu.input(button | if navigation { crate::native_input::MAPPER_L } else { 0 }, p);
     menu.input(0, p);
 }
 /// Returns the `menu` result.

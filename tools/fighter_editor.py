@@ -48,6 +48,8 @@ def split_drafts(text: str) -> list:
     prefix = raw[:spans[0][2]] if spans else raw
     if any(line.strip() and not line.lstrip().startswith(b'#') for line in prefix.splitlines()):
         raise ValueError('Fields must appear under a section header')
+    if prefix.strip():
+        raise ValueError('Place comments under a section header so they remain part of the fighter draft')
     return [{'text': raw[start:end].decode()} for _, _, start, end in spans]
 
 

@@ -259,6 +259,7 @@ function updateStreamCenter(data) {
 }
 function renderRaw(kind) {
   const stream = rawStreams[kind], out = $('raw-' + kind);
+  const bottom = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
   const include = $('raw-' + kind + '-filter').value.trim().toLowerCase();
   const exclude = $('raw-' + kind + '-exclude').value.trim().toLowerCase();
   let text = stream.text;
@@ -274,7 +275,7 @@ function renderRaw(kind) {
   const lines = text.split('\n').filter(line => (!include || line.toLowerCase().includes(include)) && (!exclude || !line.toLowerCase().includes(exclude)));
   const value = lines.join('\n');
   if (out.textContent !== value) out.textContent = value;
-  if ($('raw-' + kind + '-follow').checked) out.scrollTop = out.scrollHeight;
+  if ($('raw-' + kind + '-follow').checked && bottom) out.scrollTop = out.scrollHeight;
   $('raw-' + kind + '-meta').textContent = `${stream.bytes.toLocaleString()} bytes archived · ${lines.filter(Boolean).length.toLocaleString()} visible lines${stream.truncated ? ' · bounded tail' : ''}${stream.frozen ? ' · display frozen, capture continues' : ''}`;
 }
 function freezeRaw(kind) {

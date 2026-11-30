@@ -56,6 +56,10 @@ pub(super) fn publish(
         REQUESTED_REVISION.store(selection.revision, Ordering::Release);
     }
     let was_visible = MENU_VISIBLE.swap(!selection.menu_hidden, Ordering::AcqRel);
+    #[cfg(not(test))]
+    if was_visible != !selection.menu_hidden {
+        crate::logging::runtime_event(if selection.menu_hidden { "Settings menu closed" } else { "Settings menu opened" });
+    }
     if selection.menu_hidden {
         // Hidden binding/preview changes do not need snapshot/save locks once
         // the last visible view has been released. Keep deferred cleanup when

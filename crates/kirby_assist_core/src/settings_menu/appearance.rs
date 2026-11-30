@@ -223,7 +223,8 @@ mod tests {
         m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
         let tap = |m: &mut MenuSelection, b| {
             m.input(0, &p);
-            m.input(b, &p)
+            let navigation = b & crate::native_input::MAPPER_DPAD_BUTTONS != 0;
+            m.input(b | if navigation { crate::native_input::MAPPER_L } else { 0 }, &p)
         };
         tap(&mut m, DPAD_RIGHT);
         assert_eq!(m.appearance.theme, 1);

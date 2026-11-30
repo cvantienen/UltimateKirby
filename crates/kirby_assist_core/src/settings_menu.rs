@@ -107,8 +107,8 @@ pub fn monitor_chord(buttons: u32) -> bool {
 }
 /// Checks whether the configured menu-toggle chord was newly pressed.
 /// Checks whether the menu-toggle buttons were just pressed.
-pub fn menu_toggle_pressed(_held: u32, pressed: u32) -> bool {
-    pressed & MAPPER_MINUS != 0
+pub fn menu_toggle_pressed(held: u32, pressed: u32) -> bool {
+    held & MAPPER_PLUS == 0 && pressed & MAPPER_MINUS != 0
 }
 
 /// Only the dedicated L trigger bypasses menu consumption for readiness.
@@ -334,6 +334,7 @@ impl RecipePanel {
 pub struct MenuSelection {
     pub appearance: Appearance,
     pub appearance_row: usize,
+    pub logs_offset: usize,
     pub appearance_status: Option<String>,
     pub appearance_save_requested: bool,
     pub browse_fighter_requested: Option<bool>,
@@ -642,8 +643,14 @@ impl MenuSelection {
         MenuRow::TestLatency,
     ];
     /// Category names shown by the Training menu's tab strip.
-    pub const TRAINING_CATEGORIES: [&'static str; 7] =
-        ["Ledge", "Buttons", "Reactions", "Assists", "Fighter", "Network", "Settings"];
+    pub const TRAINING_CATEGORIES: [&'static str; 8] =
+        ["Ledge", "Buttons", "Reactions", "Assists", "Fighter", "Network", "Settings", "Logs"];
+    pub const LOGS_CATEGORY: u8 = 7;
+
+    pub fn logs_page(&self) -> bool {
+        !self.lightweight && self.training_categories_active
+            && self.training_category == Self::LOGS_CATEGORY
+    }
 
     pub fn network_page(&self) -> bool {
         !self.lightweight && self.training_categories_active && self.training_category == 5
@@ -674,11 +681,14 @@ impl MenuSelection {
         MenuRow::FighterSettings,
         MenuRow::ModesPage,
     ];
-    // The fixed ledge modifier owns lightweight navigation. Custom D-pad
-    // bindings (including a D-pad assigned to ledge assist) remain gameplay.
-    /// Processes navigation input for the lightweight settings view.
+    /// Visible-menu navigation is held-L gated in every scene and page.
+    fn menu_navigation(&self) -> bool {
+        !self.menu_hidden
+            && self.binding_physical & self.binding_layout.physical_buttons(MAPPER_L) != 0
+    }
+    /// Lightweight navigation remains distinct for selector-specific behavior.
     fn lightweight_navigation(&self) -> bool {
-        self.binding_physical & self.binding_layout.physical_buttons(MAPPER_L) != 0
+        (self.lightweight || self.unified) && self.menu_navigation()
     }
     /// Moves the selection among rows in the current page.
     fn navigate_row(&mut self, forward: bool) {
@@ -703,7 +713,7 @@ impl MenuSelection {
                 &Self::LEDGE_ROWS
             }
         } else if self.training_categories_active && self.training_tab_focus
-            || self.network_page() || self.appearance_page() {
+            || self.network_page() || self.appearance_page() || self.logs_page() {
             &[]
         } else if self.training_categories_active && self.training_category == 4 && self.tuning_page
         {
@@ -1068,26 +1078,21 @@ impl MenuSelection {
     }
     /// Checks whether ledge assistance is currently held.
     pub fn ledge_held(&self, buttons: u32) -> bool {
-        // Training navigation is still a UI command even when that physical
-        // direction is assigned to a gameplay helper and filtered from policy.
-        if !self.menu_hidden && !self.lightweight && !self.unified && buttons & MAPPER_DPAD_BUTTONS != 0 {
+        if buttons & MAPPER_Y != 0 {
             return false;
         }
-        let buttons = self.native_buttons(buttons);
-        let blocked = if self.lightweight || self.unified {
-            // Minus is always a selector control; visible-menu D-pad is too.
-            (if self.menu_hidden {
-                MAPPER_DPAD_BUTTONS
-            } else {
-                0
-            }) | MAPPER_Y
+        let buttons = self.native_buttons(buttons)
+            & if self.menu_navigation() { !MAPPER_DPAD_BUTTONS } else { u32::MAX };
+        let blocked = if self.menu_hidden {
+            MAPPER_DPAD_BUTTONS | MAPPER_Y
         } else {
-            MAPPER_DPAD_BUTTONS | MAPPER_MINUS | MAPPER_Y
+            MAPPER_Y
         };
         !self.cancel_pending
             && !self.managing()
             && !self.recipe_editing
             && buttons & self.trigger_ready & MAPPER_L != 0
+            && (!self.menu_navigation() || buttons & MAPPER_DPAD_BUTTONS == 0)
             && buttons & blocked == 0
     }
     /// A toggled ledge watch stays reserved even while manual input temporarily

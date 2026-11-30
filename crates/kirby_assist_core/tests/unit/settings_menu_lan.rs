@@ -24,10 +24,10 @@ fn network_category_has_explicit_independent_session_controls() {
         m.input(MAPPER_A, &p);
         assert!(!m.lan_toggle_requested && !m.lan_receive_requested && !m.telemetry_toggle_requested);
         m.input(0, &p);
-        m.input(DPAD_RIGHT, &p);
+        m.input(MAPPER_L | DPAD_RIGHT, &p);
         assert!(m.lan_toggle_requested || m.lan_receive_requested || m.telemetry_toggle_requested);
         for _ in 0..120 {
-            m.input(DPAD_RIGHT, &p);
+            m.input(MAPPER_L | DPAD_RIGHT, &p);
             assert!(!m.lan_toggle_requested && !m.lan_receive_requested && !m.telemetry_toggle_requested);
         }
         for button in [MAPPER_X, MAPPER_Y] {
@@ -44,16 +44,16 @@ fn network_category_has_explicit_independent_session_controls() {
     m.set_training_category(5);
     m.network_row = rows - 1;
     m.input(0, &p);
-    m.input(DPAD_DOWN, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.network_row, 0);
     m.input(0, &p);
-    m.input(DPAD_UP, &p);
+    m.input(MAPPER_L | DPAD_UP, &p);
     assert!(m.training_tab_focus);
     m.input(0, &p);
-    m.input(DPAD_LEFT, &p);
+    m.input(MAPPER_L | DPAD_LEFT, &p);
     assert_eq!(m.training_category, 4);
     m.input(0, &p);
-    m.input(DPAD_DOWN, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert!(m.tuning_page);
     for group in 0..MenuSelection::TUNING_GROUPS.len() {
         m.tuning_group = group;
@@ -90,8 +90,7 @@ fn remote_editing_requires_open_clean_training_menu() {
     m.input(MAPPER_MINUS, &p);
     assert!(m.lan_editing_allowed());
     m.set_training_category(4);
-    m.input(0, &p);
-    m.input(DPAD_RIGHT, &p);
+    m.tuning.0[0] = Some(1.0);
     assert!(!m.lan_editing_allowed());
     m.saved_tuning = m.tuning;
     assert!(m.lan_editing_allowed());

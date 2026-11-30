@@ -116,6 +116,7 @@ pub(super) struct Snapshot {
     pub(super) training_categories_active: bool,
     /// Selected Training category index.
     pub(super) training_category: u8,
+    pub(super) logs_offset: usize,
     /// Whether shoulder category navigation is available on this page.
     pub(super) category_controls: bool,
     /// Native fighter kind used to build the rows.
@@ -451,7 +452,7 @@ fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePa
         header.extend(selection.save_status.clone());
         panel.header.extend(header);
         panel.footer = vec![
-            "Up/Down: select | Left/Right: change | R3: edit | ZL/ZR: category | Minus: close".into()
+            "Hold L while visible: D-pad select/change | R3: edit (Training only) | ZL/ZR: category | Minus: show/hide | L assist modes remain active".into()
         ];
         panel
     } else {
@@ -518,7 +519,7 @@ pub(super) fn build(
     let header = text_cache::copy_lines(&header_lines)?;
     let show_details = selection.appearance.show_help || selection.recipe_editing
         || selection.managing() || selection.tuning_page || selection.network_page()
-        || selection.appearance_page();
+        || selection.appearance_page() || selection.logs_page();
     let body = text_cache::copy_lines(if show_details { &panel.body } else { &[] })?;
     let footer = text_cache::copy_lines(&panel.footer)?;
     let categories = if selection.training_categories_active {
@@ -565,6 +566,7 @@ pub(super) fn build(
         training_tab_focus: selection.training_tab_focus,
         training_categories_active: selection.training_categories_active,
         training_category: selection.training_category,
+        logs_offset: selection.logs_offset,
         category_controls: !selection.lightweight
             && !selection.managing()
             && (!selection.recipe_editing || selection.tuning_page)

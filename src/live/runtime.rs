@@ -64,22 +64,26 @@ pub(super) unsafe fn admit_selected_route(index: i32) -> bool {
         return false;
     }
     if !LOCAL_PARTICIPANT.swap(true, Ordering::AcqRel) {
-        crate::logging::write_for_session(diagnostic_session, "runtime route acquired: selected controller validated; assistance admitted");
+        crate::logging::write_for_session(
+            diagnostic_session,
+            "runtime route acquired: selected controller validated; assistance admitted",
+        );
     }
     true
 }
 
-/// Reset the given state, preserving the session and observation sequence while clearing all other fields.
-/// Ends menu state, replaces all runtime policy fields with defaults,
-/// and advances the observation sequence while retaining the session.
-fn reset_state(state: &mut State) {
+/// Reset runtime policy while retaining session identity, observation sequence,
+/// and the settings menu's presentation/selection state.
+pub(super) fn reset_state(state: &mut State, retain_battle_presentation: bool) {
     let mut session = state.session;
     session.update(false);
     let sequence = state.observation_sequence.wrapping_add(1);
-    let mut settings_menu = state.settings_menu.take();
-    if let Some(menu) = settings_menu.as_mut() {
-        menu.end_match();
-    }
+    let settings_menu = state.settings_menu.take();
+    let had_menu_context = state.menu_battle_active || state.menu_fighter_kind.is_some();
+    let menu_fighter_kind = retain_battle_presentation
+        .then_some(state.menu_fighter_kind)
+        .flatten();
+    let menu_battle_active = retain_battle_presentation && state.menu_battle_active;
     // Reset every policy, latch, handoff, pending input and discovered route.
     // Preserve monotonic fences so an in-flight old observation cannot publish
     // into a later enabled session with a coincidentally reused object ID.
@@ -87,6 +91,13 @@ fn reset_state(state: &mut State) {
     state.session = session;
     state.observation_sequence = sequence;
     state.settings_menu = settings_menu;
+    state.menu_fighter_kind = menu_fighter_kind;
+    state.menu_battle_active = menu_battle_active;
+    if !retain_battle_presentation && had_menu_context {
+        if let Some(menu) = state.settings_menu.as_mut() {
+            menu.end_match();
+        }
+    }
 }
 
 /// Validates the packet again after native mapping, before any output mutation.
@@ -110,30 +121,33 @@ pub(super) fn mapper_output_current(
 /// Atomically revokes local participation, clears projectile tracking,
 /// and resets state only when local runtime state was active.
 pub(super) fn suspend_participation() {
-    suspend_route(None);
+    suspend_route(None, false);
 }
 
 /// Revoke assistance while retaining only a connected, physically selected
 /// mapper slot for the next human fighter callback to discover.
 /// This slot alone never authorizes participation or reuses a fighter route.
 pub(super) fn suspend_selected_route(index: i32) {
-    suspend_route((0..8).contains(&index).then_some(index));
+    suspend_route((0..8).contains(&index).then_some(index), true);
 }
 
-fn suspend_route(selected_index: Option<i32>) {
+fn suspend_route(selected_index: Option<i32>, retain_battle_presentation: bool) {
     let diagnostic_session = crate::logging::session();
     let was_active = LOCAL_PARTICIPANT.swap(false, Ordering::AcqRel);
     if was_active {
-        crate::logging::write_for_session(diagnostic_session, if selected_index.is_some() {
-            "runtime route revoked: stale or unavailable fighter ownership; waiting for fresh discovery"
-        } else {
-            "runtime participation suspended: pending assistance revoked"
-        });
+        crate::logging::write_for_session(
+            diagnostic_session,
+            if selected_index.is_some() {
+                "runtime route revoked: stale or unavailable fighter ownership; waiting for fresh discovery"
+            } else {
+                "runtime participation suspended: pending assistance revoked"
+            },
+        );
     }
     if let Ok(mut state) = STATE.lock() {
         if was_active || state.associated_object.is_some() || state.menu_battle_active {
             attack_sources::clear();
-            reset_state(&mut state);
+            reset_state(&mut state, retain_battle_presentation);
             TRAINING_PASSTHROUGH.store(false, Ordering::Relaxed);
             TRAINING_MODAL_HANDOFF.store(false, Ordering::Relaxed);
             {
@@ -158,9 +172,12 @@ pub(super) fn set_runtime_enabled(enabled: bool) {
     LOCAL_PARTICIPANT.store(false, Ordering::Release);
     attack_sources::clear();
     if let Ok(mut state) = STATE.lock() {
-        reset_state(&mut state);
+        reset_state(&mut state, false);
     } else {
-        crate::logging::write_for_session(diagnostic_session, "runtime toggle failed: state lock poisoned; assistance remains disabled");
+        crate::logging::write_for_session(
+            diagnostic_session,
+            "runtime toggle failed: state lock poisoned; assistance remains disabled",
+        );
         settings_menu::show_master_status(false);
         return;
     }
@@ -174,11 +191,14 @@ pub(super) fn set_runtime_enabled(enabled: bool) {
     }
     RUNTIME_ENABLED.store(enabled, Ordering::Release);
     if was_enabled != enabled {
-        crate::logging::write_for_session(diagnostic_session, if enabled {
-            "runtime enabled: waiting for validated local participation"
-        } else {
-            "runtime disabled: routes and pending inputs cleared"
-        });
+        crate::logging::write_for_session(
+            diagnostic_session,
+            if enabled {
+                "runtime enabled: waiting for validated local participation"
+            } else {
+                "runtime disabled: routes and pending inputs cleared"
+            },
+        );
     }
     settings_menu::show_master_status(enabled);
 }

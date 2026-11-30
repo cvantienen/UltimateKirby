@@ -95,8 +95,6 @@ def verify_bundle(app: Path) -> None:
                             capture_output=True, text=True, timeout=30, check=True)
     if "--project" not in result.stdout:
         raise RuntimeError(f"Built app did not pass its startup check: {app}")
-    subprocess.run([str(app / "Contents" / "MacOS" / executable), "--check-terminal-bundle"],
-                   capture_output=True, text=True, timeout=30, check=True)
 
 
 def build(icon: Path, name: str):
@@ -105,8 +103,6 @@ def build(icon: Path, name: str):
     try:
         importlib.import_module("PyInstaller")
         importlib.import_module("PIL")
-        for module in ("textual", "textual_plotext", "rich_pixels"):
-            importlib.import_module(module)
     except ImportError as error:
         preferred_python = TOOLS.parent / ".venv" / "bin" / "python"
         python = preferred_python if preferred_python.is_file() else Path(sys.executable)
@@ -131,7 +127,6 @@ def build(icon: Path, name: str):
         make_icon(icon, icon_dir)
         datas = [
             (str(TOOLS / "workbench_gui.html"), "."),
-            (str(TOOLS / "workbench_reminal_ui" / "app.tcss"), "workbench_reminal_ui"),
             (str(TOOLS / "workbench_ui" / "dashboard.css"), "workbench_ui"),
             (str(TOOLS / "workbench_ui" / "dashboard.js"), "workbench_ui"),
             (str(TOOLS / "workbench_ui" / "vendor" / "lucide.js"), "workbench_ui/vendor"),
@@ -142,8 +137,6 @@ def build(icon: Path, name: str):
             "sync_sequences", "toml_compat", "upload_switch", "upload_all_switches",
             "workbench_history", "workbench_capture", "workbench_telemetry", "workbench_roundtrip", "workbench_gui",
             "build_variants", "upload_sequences", "sync_sequences", "validate_fighter_data",
-            "workbench_reminal_ui.launcher", "workbench_reminal_ui.app", "workbench_reminal_ui.backend",
-            "workbench_reminal_ui.widgets", "workbench_reminal_ui.telemetry",
         ]
         build_python = sys.executable
         build_env = {**os.environ, "KIRBY_ASSIST_PROJECT_ROOT": str(PROJECT_ROOT), "KIRBY_ASSIST_FROZEN_ROOT": str(PROJECT_ROOT),
@@ -161,8 +154,6 @@ def build(icon: Path, name: str):
         for module in hidden_imports:
             command.extend(["--hidden-import", module])
         command.extend(["--collect-data", "PIL"])
-        for package in ("textual", "textual_plotext", "rich_pixels", "plotext"):
-            command.extend(["--collect-all", package])
         command.append(str(TOOLS / "workbench.py"))
         subprocess.run(command, cwd=TOOLS, env=build_env, check=True)
 

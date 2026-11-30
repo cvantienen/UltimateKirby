@@ -447,9 +447,9 @@ fn ness_can_create_first_neutral_recipe_without_other_ledge_entries() {
         0,
         MENU_STICK_CLICK,
         0,
-        DPAD_DOWN,
+        MAPPER_L | DPAD_DOWN,
         0,
-        crate::manual_controls::DPAD_RIGHT,
+        MAPPER_L | crate::manual_controls::DPAD_RIGHT,
         0,
     ] {
         menu.input(button, p);

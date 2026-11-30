@@ -51,6 +51,7 @@ class LiveLogs:
     def __init__(self, client):
         self.client = client
         self.lock = threading.Lock()
+        self.poll_lock = threading.Lock()
         self.entries = deque(maxlen=2048)
         self.dropped = 0
         self.error = ''
@@ -79,12 +80,20 @@ class LiveLogs:
         return self.snapshot()
 
     def poll(self):
+        if not self.poll_lock.acquire(blocking=False):
+            return
+        try:
+            self._poll()
+        finally:
+            self.poll_lock.release()
+
+    def _poll(self):
         with self.lock:
             if self.receive_generation != self.client.generation or not self.client.connected:
                 self.enabled = False
             if not self.enabled:
                 return
-        generation = self.client.generation
+            generation = self.receive_generation
         try:
             result = self.client.perform('logs', background=True)
             if result is None:
@@ -103,7 +112,8 @@ class LiveLogs:
                 self.error = ''
         except RuntimeError as error:
             with self.lock:
-                self.error = str(error)
+                if self.receive_generation == generation:
+                    self.error = str(error)
 
     def snapshot(self):
         with self.lock:

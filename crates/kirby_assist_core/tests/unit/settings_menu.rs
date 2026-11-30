@@ -31,9 +31,9 @@ fn quick_selector_cycles_saved_recipes_only_and_cannot_edit_or_manage() {
     tap(&mut menu, MAPPER_MINUS);
     assert!(menu.quick_menu && !menu.menu_hidden);
     assert_eq!(menu.row, MenuRow::Neutral);
-    tap(&mut menu, crate::manual_controls::DPAD_LEFT);
+    tap(&mut menu, MAPPER_L | crate::manual_controls::DPAD_LEFT);
     assert_eq!(menu.choices[0], 1);
-    tap(&mut menu, DPAD_RIGHT);
+    tap(&mut menu, MAPPER_L | DPAD_RIGHT);
     assert_eq!(menu.choices[0], 0);
     for button in [MAPPER_Y, crate::native_input::MAPPER_B] {
         tap(&mut menu, button);
@@ -46,26 +46,27 @@ fn quick_selector_cycles_saved_recipes_only_and_cannot_edit_or_manage() {
         MenuRow::Drop,
         MenuRow::ButtonsPage,
     ] {
-        tap(&mut menu, DPAD_DOWN);
+        tap(&mut menu, MAPPER_L | DPAD_DOWN);
         assert_eq!(menu.row, row);
     }
     let choices = menu.choices;
-    tap(&mut menu, crate::manual_controls::DPAD_LEFT);
+    tap(&mut menu, MAPPER_L | crate::manual_controls::DPAD_LEFT);
     assert!(menu.button_menu && menu.quick_menu);
     assert_eq!(menu.choices, choices);
     menu.row = MenuRow::ModesPage;
-    tap(&mut menu, DPAD_RIGHT);
+    tap(&mut menu, MAPPER_L | DPAD_RIGHT);
     assert!(menu.modes_menu && !menu.quick_menu);
     menu.row = MenuRow::LedgePage;
-    tap(&mut menu, crate::manual_controls::DPAD_LEFT);
+    tap(&mut menu, MAPPER_L | crate::manual_controls::DPAD_LEFT);
     assert!(menu.quick_menu && !menu.button_menu);
     assert_eq!(menu.row, MenuRow::Neutral);
     tap(&mut menu, MENU_STICK_CLICK);
     assert!(menu.recipe_editing);
     tap(&mut menu, MAPPER_MINUS);
-    assert!(menu.menu_hidden && !menu.recipe_editing);
+    assert!(menu.menu_hidden && menu.recipe_editing);
     tap(&mut menu, MAPPER_MINUS);
     assert!(menu.quick_menu && !menu.button_menu && !menu.modes_menu);
+    assert!(menu.recipe_editing);
     assert_eq!(menu.choices, choices);
 }
 
@@ -77,13 +78,13 @@ fn diagnostic_rows_are_available_only_in_training() {
     menu.show_modes();
     menu.row = MenuRow::AutoTech;
     menu.input(0, presets);
-    menu.input(DPAD_DOWN, presets);
+    menu.input(MAPPER_L | DPAD_DOWN, presets);
     assert_eq!(menu.row, MenuRow::AutoDi);
     menu.input(0, presets);
-    menu.input(DPAD_DOWN, presets);
+    menu.input(MAPPER_L | DPAD_DOWN, presets);
     assert_eq!(menu.row, MenuRow::AutoSdi);
     menu.input(0, presets);
-    menu.input(DPAD_DOWN, presets);
+    menu.input(MAPPER_L | DPAD_DOWN, presets);
     assert_eq!(menu.row, MenuRow::AutoMash);
     assert!(menu.row_visible(MenuRow::Performance));
     assert!(menu.row_visible(MenuRow::GrabDodge));
@@ -102,14 +103,14 @@ fn spot_punish_starts_on_and_is_reachable_and_toggleable_in_both_builds() {
     menu.show_modes();
     menu.row = MenuRow::RollRules;
     menu.input(0, presets);
-    menu.input(DPAD_DOWN, presets);
+    menu.input(MAPPER_L | DPAD_DOWN, presets);
     assert_eq!(menu.row, MenuRow::ShieldPressure);
     menu.input(0, presets);
-    menu.input(DPAD_DOWN, presets);
+    menu.input(MAPPER_L | DPAD_DOWN, presets);
     assert_eq!(menu.row, MenuRow::SpotPunish);
     assert!(menu.spot_punish);
     menu.input(0, presets);
-    menu.input(DPAD_RIGHT, presets);
+    menu.input(MAPPER_L | DPAD_RIGHT, presets);
     assert!(!menu.spot_punish);
     menu.cancel_actions();
     assert!(!menu.spot_punish);
@@ -124,14 +125,14 @@ fn auto_tech_toggles_once_and_survives_input_reset() {
     menu.row = MenuRow::AutoTech;
     menu.input(0, presets);
     assert!(!menu.auto_tech);
-    menu.input(DPAD_RIGHT, presets);
+    menu.input(MAPPER_L | DPAD_RIGHT, presets);
     assert!(menu.auto_tech && menu.cancel_pending);
-    menu.input(DPAD_RIGHT, presets);
+    menu.input(MAPPER_L | DPAD_RIGHT, presets);
     assert!(menu.auto_tech);
     menu.reset_inputs();
     assert!(menu.auto_tech);
     menu.input(0, presets);
-    menu.input(crate::manual_controls::DPAD_LEFT, presets);
+    menu.input(MAPPER_L | crate::manual_controls::DPAD_LEFT, presets);
     assert!(!menu.auto_tech);
 }
 
@@ -144,11 +145,11 @@ fn kirby_helpers_default_on_and_classic_monitor_chord_does_not_toggle() {
     menu.input(0, presets);
     assert!(menu.idle_crouch && menu.tilt_turn);
     menu.row = MenuRow::IdleCrouch;
-    menu.input(DPAD_RIGHT, presets);
+    menu.input(MAPPER_L | DPAD_RIGHT, presets);
     assert!(!menu.idle_crouch && menu.cancel_pending);
     menu.input(0, presets);
     menu.row = MenuRow::TiltTurn;
-    menu.input(crate::manual_controls::DPAD_LEFT, presets);
+    menu.input(MAPPER_L | crate::manual_controls::DPAD_LEFT, presets);
     assert!(!menu.tilt_turn);
     menu.input(0, presets);
     let hidden = menu.menu_hidden;
@@ -178,6 +179,58 @@ fn minus_alone_toggles_once_and_l3_alone_does_not() {
         menu.input(MAPPER_MINUS, presets);
         assert!(menu.menu_hidden);
     }
+}
+
+#[test]
+fn logs_page_preserves_battle_buttons_and_requires_l_for_navigation() {
+    let profiles = file_profiles();
+    let presets = &profiles.profile(5).unwrap().menu_options;
+    let mut menu = MenuSelection::new(presets);
+    menu.unified = true;
+    menu.menu_hidden = false;
+    menu.set_training_category(MenuSelection::LOGS_CATEGORY);
+    for training in [false, true] {
+        menu.input_with_editing(0, presets, training);
+        let buttons = MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y | MAPPER_ZL | MAPPER_ZR;
+        let mut gameplay = MenuSelection::new(presets);
+        gameplay.unified = true;
+        gameplay.input_with_editing(0, presets, training);
+        let expected = gameplay.input_with_editing(buttons, presets, training);
+        let consumed = menu.input_with_editing(buttons, presets, training);
+        assert_eq!(consumed & buttons, expected & buttons);
+        assert!(menu.logs_page());
+        menu.input_with_editing(0, presets, training);
+        menu.input_with_editing(MAPPER_ZL, presets, training);
+        assert!(menu.logs_page(), "shield/jump cannot change categories");
+        menu.input_with_editing(0, presets, training);
+        menu.input_with_editing(MAPPER_L | DPAD_UP, presets, training);
+        assert_eq!(menu.logs_offset, 10);
+        menu.input_with_editing(0, presets, training);
+        menu.input_with_editing(MAPPER_L | DPAD_DOWN, presets, training);
+        assert_eq!(menu.logs_offset, 0);
+        menu.input_with_editing(0, presets, training);
+        menu.input_with_editing(MAPPER_L | MAPPER_ZL, presets, training);
+        assert!(menu.appearance_page());
+        menu.input_with_editing(0, presets, training);
+        menu.input_with_editing(MAPPER_L | MAPPER_ZR, presets, training);
+        assert!(menu.logs_page());
+    }
+}
+
+#[test]
+fn master_plus_minus_chord_does_not_also_open_the_settings_menu() {
+    let profiles = file_profiles();
+    let presets = &profiles.profile(5).unwrap().menu_options;
+    let mut menu = MenuSelection::new(presets);
+    menu.input(0, presets);
+    menu.input(MAPPER_PLUS, presets);
+    menu.input(MAPPER_PLUS | MAPPER_MINUS, presets);
+    assert!(menu.menu_hidden);
+    menu.input(MAPPER_MINUS, presets);
+    assert!(menu.menu_hidden, "releasing Plus must not create a fresh Minus edge");
+    menu.input(0, presets);
+    menu.input(MAPPER_MINUS, presets);
+    assert!(!menu.menu_hidden);
 }
 
 #[test]
@@ -213,17 +266,17 @@ fn minus_closes_after_editing_and_reopens_with_saved_choices() {
         m.input(b, p);
     };
     tap(&mut menu, MENU_STICK_CLICK);
-    tap(&mut menu, DPAD_RIGHT);
+    tap(&mut menu, MAPPER_L | DPAD_RIGHT);
     assert!(menu.recipe_modified(PresetSlot::Neutral));
     let choices = menu.choices;
     tap(&mut menu, MAPPER_MINUS);
-    assert!(menu.menu_hidden && !menu.recipe_editing);
+    assert!(menu.menu_hidden && menu.recipe_editing);
     for _ in 0..4 {
         menu.input(MAPPER_MINUS, p);
         assert!(menu.menu_hidden);
     }
     tap(&mut menu, MAPPER_MINUS);
-    assert!(menu.quick_menu && !menu.button_menu);
+    assert!(menu.quick_menu && !menu.button_menu && menu.recipe_editing);
     assert_eq!(menu.choices, choices);
     assert!(menu.recipe_modified(PresetSlot::Neutral));
 }
@@ -238,7 +291,7 @@ fn mash_is_a_menu_row_and_pad_release_does_not_toggle_twice() {
     let initial = menu.settings(presets, AssistSettings::default());
     menu.input(0, presets);
     menu.row = MenuRow::AutoMash;
-    menu.input(DPAD_RIGHT, presets);
+    menu.input(MAPPER_L | DPAD_RIGHT, presets);
     assert!(menu.toggle_mash && menu.cancel_pending);
     assert_eq!(
         menu.settings(presets, AssistSettings::default())
@@ -248,7 +301,7 @@ fn mash_is_a_menu_row_and_pad_release_does_not_toggle_twice() {
     menu.input(DPAD_RIGHT, presets);
     assert!(!menu.toggle_mash);
     menu.input(0, presets);
-    menu.input(crate::manual_controls::DPAD_LEFT, presets);
+    menu.input(MAPPER_L | crate::manual_controls::DPAD_LEFT, presets);
     assert!(menu.toggle_mash);
     menu.input(0, presets);
     menu.input(MENU_TOGGLE_CHORD, presets);
@@ -273,16 +326,19 @@ fn visible_pad_edits_only_and_close_quarantines_held_directions() {
     menu.show();
     menu.input(0, p);
     let before = menu.choices;
-    assert_ne!(menu.input(DPAD_RIGHT, p) & DPAD_RIGHT, 0);
+    assert_ne!(menu.input(MAPPER_L | DPAD_RIGHT, p) & DPAD_RIGHT, 0);
     assert_ne!(menu.choices, before);
     menu.input(0, p);
-    menu.input(DPAD_DOWN, p);
+    menu.input(MAPPER_L | DPAD_DOWN, p);
     assert_eq!(menu.row, MenuRow::Jump);
-    menu.input(MAPPER_MINUS | DPAD_DOWN, p);
+    menu.input(0, p);
+    menu.input(MAPPER_MINUS | MAPPER_L | DPAD_DOWN, p);
     assert!(menu.menu_hidden);
-    assert_ne!(menu.input(DPAD_DOWN, p) & DPAD_DOWN, 0);
-    assert_ne!(menu.input(0, p) & DPAD_DOWN, 0);
-    assert_eq!(menu.input(DPAD_DOWN, p) & DPAD_DOWN, 0);
+    let resumed = menu.input(DPAD_DOWN, p);
+    assert_eq!(menu.pad_quarantine & DPAD_DOWN, 0);
+    assert_eq!(resumed & DPAD_DOWN != 0, menu.preview_slot.is_some());
+    menu.input(0, p);
+    menu.input(DPAD_DOWN, p);
     assert_eq!(
         menu.native_buttons(DPAD_DOWN) & crate::manual_controls::TURBO_TRIGGER,
         0
@@ -296,10 +352,10 @@ fn stock_reset_preserves_choices_and_force_show_resumes_visible_menu() {
     let mut menu = MenuSelection::new(p);
     menu.show();
     menu.input(0, p);
-    menu.input(DPAD_DOWN, p);
+    menu.input(MAPPER_L | DPAD_DOWN, p);
     assert_eq!(menu.row, MenuRow::Jump);
     menu.cancel_actions();
-    menu.input(DPAD_DOWN, p);
+    menu.input(MAPPER_L | DPAD_DOWN, p);
     assert_eq!(menu.row, MenuRow::Jump);
     menu.input(MAPPER_MINUS, p);
     assert!(menu.menu_hidden);
@@ -323,7 +379,7 @@ fn y_remains_available_to_its_mode_but_is_not_a_menu_or_ledge_trigger() {
     let mut menu = MenuSelection::new(presets);
     menu.show();
     menu.input(0, presets);
-    let consumed = menu.input(MAPPER_Y | DPAD_DOWN, presets);
+    let consumed = menu.input(MAPPER_Y | MAPPER_L | DPAD_DOWN, presets);
     assert_eq!(
         observation_buttons(MAPPER_Y | DPAD_DOWN, consumed),
         0 // Menu-owned Y and D-pad must not reach gameplay observers.
@@ -331,6 +387,7 @@ fn y_remains_available_to_its_mode_but_is_not_a_menu_or_ledge_trigger() {
     assert!(!menu.ledge_held(MAPPER_Y));
     menu.input(0, presets);
     menu.input(MAPPER_Y, presets);
+    assert!(!menu.ledge_held(MAPPER_Y));
     assert_eq!(MenuRow::ALL.len(), 34);
 }
 
@@ -367,19 +424,19 @@ fn editor_and_modes_pages_keep_navigation_and_settings_separate() {
     for _ in 0..14 {
         assert!(m.row.slot().is_some() || MenuSelection::page_link(m.row));
         m.input(0, p);
-        m.input(DPAD_RIGHT, p);
+        m.input(MAPPER_L | DPAD_RIGHT, p);
     }
     m.open_page(MenuRow::ModesPage);
     let choices = m.choices;
     m.row = MenuRow::AutoTech;
     let before = m.auto_tech;
     m.input(0, p);
-    m.input(crate::manual_controls::DPAD_LEFT, p);
+    m.input(MAPPER_L | crate::manual_controls::DPAD_LEFT, p);
     assert_eq!(m.auto_tech, !before);
     for _ in 0..24 {
         assert!(m.row.slot().is_none() && m.row_visible(m.row));
         m.input(0, p);
-        m.input(DPAD_DOWN, p);
+        m.input(MAPPER_L | DPAD_DOWN, p);
     }
     m.row = MenuRow::AutoTech;
     m.input(0, p);
@@ -402,7 +459,7 @@ fn latency_trial_label_is_training_only_and_does_not_change_recipe_timing() {
         let before = m.settings(p, Default::default());
         m.row = MenuRow::TestLatency;
         m.input(0, p);
-        m.input(DPAD_RIGHT, p);
+        m.input(MAPPER_L | DPAD_RIGHT, p);
         assert_eq!(m.test_latency, 1); // External 0f, not a timing adjustment.
         let after = m.settings(p, Default::default());
         assert_eq!(before.sequence_overrides, after.sequence_overrides);
@@ -420,7 +477,7 @@ fn fighter_settings_edit_reset_save_and_training_gate() {
     m.open_page(MenuRow::FighterSettings);
     assert!(m.tuning_page && m.recipe_editing);
     assert!(!m.ledge_held(MAPPER_L));
-    m.input(DPAD_RIGHT, &profile.menu_options);
+    m.input(MAPPER_L | DPAD_RIGHT, &profile.menu_options);
     assert!(m.tuning.0[0].is_some());
     assert_eq!(
         m.settings(
@@ -492,12 +549,12 @@ fn fighter_settings_eight_row_jump_wraps_within_sparse_group_rows() {
     menu.tuning_group = 0;
     menu.tuning_row = 53;
     menu.input(0, &presets);
-    menu.input(MAPPER_R | DPAD_DOWN, &presets);
+    menu.input(MAPPER_L | MAPPER_R | DPAD_DOWN, &presets);
     assert_eq!(menu.tuning_row, 52);
 
     menu.tuning_row = 0;
     menu.input(0, &presets);
-    menu.input(MAPPER_R | DPAD_UP, &presets);
+    menu.input(MAPPER_L | MAPPER_R | DPAD_UP, &presets);
     assert_eq!(menu.tuning_row, 8);
 }
 
@@ -546,11 +603,11 @@ fn fighter_group_switch_does_not_edit_on_hold_or_modifier_release_and_back_is_ow
     m.input(0, &presets);
     m.open_page(MenuRow::FighterSettings);
     let tuning = m.tuning;
-    let consumed = m.input(MAPPER_L | DPAD_RIGHT, &presets);
+    let consumed = m.input(MAPPER_L | MAPPER_R | DPAD_RIGHT, &presets);
     assert_eq!(m.tuning_group, 1);
     assert_ne!(consumed & MAPPER_L, 0);
     for _ in 0..80 {
-        m.input(MAPPER_L | DPAD_RIGHT, &presets);
+        m.input(MAPPER_L | MAPPER_R | DPAD_RIGHT, &presets);
     }
     for _ in 0..80 {
         m.input(DPAD_RIGHT, &presets);
@@ -558,7 +615,7 @@ fn fighter_group_switch_does_not_edit_on_hold_or_modifier_release_and_back_is_ow
     assert_eq!(m.tuning_group, 1);
     assert_eq!(m.tuning, tuning);
     m.input(0, &presets);
-    m.input(DPAD_UP, &presets);
+    m.input(MAPPER_L | DPAD_UP, &presets);
     assert!(m.training_tab_focus);
     assert_eq!(
         m.tuning_group, 1,
@@ -568,7 +625,7 @@ fn fighter_group_switch_does_not_edit_on_hold_or_modifier_release_and_back_is_ow
     m.input(MAPPER_B, &presets);
     assert!(!m.training_tab_focus && m.tuning_page);
     m.input(0, &presets);
-    m.input(DPAD_RIGHT, &presets);
+    m.input(MAPPER_L | DPAD_RIGHT, &presets);
     assert!(m.tuning.0[m.tuning_row].is_some());
     m.input(0, &presets);
     assert_ne!(m.input(MAPPER_B, &presets) & MAPPER_B, 0);
@@ -591,7 +648,7 @@ fn custom_roll_toggle_never_reactivates_a_retired_fixed_roll_helper() {
         menu.show_modes();
         menu.row = MenuRow::RollRules;
         menu.input(0, presets);
-        menu.input(DPAD_LEFT, presets);
+        menu.input(MAPPER_L | DPAD_LEFT, presets);
         assert!(!menu.roll_rules);
         menu.begin_match();
         assert!(!menu.row_visible(MenuRow::RollRead));
