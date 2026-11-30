@@ -37,7 +37,7 @@ assert build_variants.ROOT == sequence_sources.ROOT == upload_switch.PROJECT_ROO
 assert sequence_sources.SOURCE == project / 'deployment/ultimate/kirby_assist/sequences.txt'
 assert upload_switch.DEPLOYMENT_SEQUENCES == sequence_sources.SOURCE
 """
-            result = subprocess.run([sys.executable, "-c", f"import os; from pathlib import Path;\n{check}"], cwd=REPO,
+            result = subprocess.run([sys.executable, "-c", f"import os; from pathlib import Path; import tool_paths;\n{check}"], cwd=REPO,
                                     env={**env, "PYTHONPATH": str(TOOLS)}, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -55,19 +55,19 @@ with patch.object(sys, 'frozen', True, create=True), patch.object(sys, 'argv', [
     assert sequence_validation.PROJECT_ROOT == project
     run.assert_called_once_with('build_variants', run_name='__main__')
 """
-            result = subprocess.run([sys.executable, "-c", "from pathlib import Path;\n" + check], cwd=REPO,
+            result = subprocess.run([sys.executable, "-c", "from pathlib import Path; import tool_paths;\n" + check], cwd=REPO,
                                     env={**os.environ, "TEST_PROJECT": str(project), "PYTHONPATH": str(TOOLS)},
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_packager_includes_the_toml_stdlib_import(self):
-        builder = (TOOLS / "build_workbench_macos.py").read_text()
+        builder = (TOOLS / 'release' / 'build_workbench_macos.py').read_text()
         self.assertIn('"tomllib"', builder)
         self.assertIn('"build_variants"', builder)
 
     def test_frozen_helper_routes_run_through_the_bundled_entrypoint(self):
         check = "import sys, workbench; workbench.IS_FROZEN=True; print(workbench.helper('build_variants.py', '--variant', 'silent'))"
-        result = subprocess.run([sys.executable, "-c", check], cwd=REPO,
+        result = subprocess.run([sys.executable, "-c", "import tool_paths;\n" + check], cwd=REPO,
                                 env={**os.environ, "PYTHONPATH": str(TOOLS)}, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--workbench-helper", result.stdout)

@@ -201,12 +201,12 @@ class HistoryAndLauncherTests(unittest.TestCase):
         for name in workbench.HELPERS:
             with self.subTest(helper=name):
                 argv = workbench.helper(name, "--help")
-                self.assertEqual(Path(argv[1]), workbench.TOOLS_DIR / name)
+                self.assertEqual(Path(argv[1]), workbench.tool_paths.helper_path(workbench.TOOLS_DIR, name))
                 self.assertTrue(Path(argv[1]).is_file())
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)
-            script = project / "tools" / "build_variants.py"
-            script.parent.mkdir()
+            script = project / "tools" / "release" / "build_variants.py"
+            script.parent.mkdir(parents=True)
             script.write_text("# selected project helper\n")
             with patch.object(workbench, "PROJECT_ROOT", project):
                 self.assertEqual(Path(workbench.helper(script.name)[1]), script)

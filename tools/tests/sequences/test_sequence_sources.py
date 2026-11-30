@@ -24,6 +24,20 @@ def fixture(root):
 
 
 class SequenceSourceTests(unittest.TestCase):
+    def test_default_paths_follow_selected_checkout_without_touching_original(self):
+        original_source, original_output = sources.SOURCE, sources.GENERATED
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = fixture(root)
+            output = root / 'assembled' / 'sequences.txt'
+            with patch.object(sources, 'SOURCE', source), patch.object(sources, 'GENERATED', output):
+                data = sources.assemble()
+                self.assertIn(KIRBY.strip(), data)
+                sources.write_generated(data)
+                self.assertEqual(output.read_bytes(), data)
+        self.assertEqual(sources.SOURCE, original_source)
+        self.assertEqual(sources.GENERATED, original_output)
+
     def test_current_bundle_matches_all_90_owned_sources_and_keeps_templates_universal(self):
         data=sources.assemble()
         self.assertEqual(data,sources.GENERATED.read_bytes())

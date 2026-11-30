@@ -2,18 +2,18 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { JSDOM } = require('jsdom');
+const { JSDOM } = require('../../workbench_ui/node_modules/jsdom');
 function dashboard() {
   const initial = { version: '1.2.3', target: 'all', helpers: [], lan_editor: { connected: false }, source: 'local', destination: 'local', editor_endpoint: 'local', breakdown_endpoint: 'local' };
-  const html = fs.readFileSync(path.join(__dirname, '../workbench_gui.html'), 'utf8').replace('__TOKEN__', '"test"').replace('__INITIAL__', JSON.stringify(initial));
+  const html = fs.readFileSync(path.join(__dirname, '../../workbench_ui/index.html'), 'utf8').replace('__TOKEN__', '"test"').replace('__INITIAL__', JSON.stringify(initial));
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://127.0.0.1:12345/' });
   const window = dom.window;
   window.setInterval = () => 1;
   window.fetch = () => new Promise(() => {});
   const vm = require('node:vm');
-  vm.runInContext(fs.readFileSync(path.join(__dirname, 'vendor/lucide.js'), 'utf8'), dom.getInternalVMContext());
-  vm.runInContext(fs.readFileSync(path.join(__dirname, 'vendor/chart.js'), 'utf8'), dom.getInternalVMContext());
-  vm.runInContext(fs.readFileSync(path.join(__dirname, 'dashboard.js'), 'utf8'), dom.getInternalVMContext());
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../workbench_ui/vendor/lucide.js'), 'utf8'), dom.getInternalVMContext());
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../workbench_ui/vendor/chart.js'), 'utf8'), dom.getInternalVMContext());
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../workbench_ui/dashboard.js'), 'utf8'), dom.getInternalVMContext());
   vm.runInContext([...window.document.scripts].find(script => script.textContent.includes('const TOKEN=')).textContent, dom.getInternalVMContext());
   return window;
 }

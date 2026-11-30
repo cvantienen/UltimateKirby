@@ -2,9 +2,9 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { JSDOM } = require('jsdom');
+const { JSDOM } = require('../../workbench_ui/node_modules/jsdom');
 
-const htmlPath = path.resolve(__dirname, '../../crates/kirby_assist_core/examples/telemetry_viewer.html');
+const htmlPath = path.resolve(__dirname, '../../../crates/kirby_assist_core/examples/telemetry_viewer.html');
 const html = fs.readFileSync(htmlPath, 'utf8');
 const schema = {
   object: [

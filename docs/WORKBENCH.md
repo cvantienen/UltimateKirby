@@ -264,8 +264,6 @@ still requires Smash closed, FTP open and the ready box on **Ship**.
 Saving keeps a recovery backup and verifies the written bytes, and `fighter-load`,
 `fighter-preview` and `fighter-save` are recorded in History.
 
-The same flow is item 5 in `--cli`, which opens `$VISUAL`/`$EDITOR` on a scratch
-copy (or waits while you edit it) and asks for `SAVE` after showing the diff.
 
 ## Breaking a combined file into fighter sources
 
@@ -287,13 +285,11 @@ to `.mod-workbench/source-breakdowns/<timestamp>/` first, and the sources are
 re-assembled and compared against the imported bytes afterwards; a mismatch
 rolls the whole import back.
 
-The same flow is **Break down a combined file into fighter sources** in `--cli`,
-which prints the summary and asks for `BREAKDOWN`. The standalone helper also
-previews without writing:
+The standalone helper also previews without writing:
 
 ```sh
-python3 tools/sequence_sources.py --import-file /path/to/downloaded.txt --dry-run
-python3 tools/sequence_sources.py --import-file /path/to/downloaded.txt
+python3 tools/sequences/sequence_sources.py --import-file /path/to/downloaded.txt --dry-run
+python3 tools/sequences/sequence_sources.py --import-file /path/to/downloaded.txt
 ```
 
 On **Transfer**, choose source and destination, optionally enter a fighter ID,
@@ -309,45 +305,27 @@ read the exact helper flags before authorizing builds or transfers. Switch write
 require confirmation. `sequence_sources.py` is available here for assembling and
 checking the split sources; its `--import-file` rewrites the repository fighter
 files, so it is confirmed like other sequence writes while `--check` is not.
-Helpers that need interactive terminal input can still be used through the
-original terminal interface:
-
-```sh
-python3 tools/workbench.py --cli
-```
+Interactive terminal interfaces have been removed; use the web controls or
+noninteractive standalone helper commands.
 
 Only one operation runs at a time. Build/upload output streams into the window
 and the existing journal. Closing the launcher waits for an active operation to
 finish rather than interrupting a transfer. `--gui` explicitly selects the GUI;
 `--history` remains a read-only terminal command.
 
-## Terminal operations (`--cli`)
+## Tool organization
 
-- **Build** selects silent, diagnostic or both and delegates to the existing
-  build helper. It requires `BUILD` confirmation and does not upload.
-- **Upload a built release** previews the existing uploader plan for each chosen
-  Switch. Type `UPLOAD` only with Smash fully closed and FTP open. Each target
-  has a separate result, so one failure cannot be mistaken for success on both.
-- **Ship: build, then review/upload** offers upload only after a successful build.
-- **Validate** runs the existing sequences validator against your selected file.
-- **Edit one fighter's sequences** reads a chosen file once, opens that fighter's
-  sections in `$VISUAL`/`$EDITOR`, shows a diff and asks for `SAVE` before writing.
-- **Break down a combined file into fighter sources** splits one `sequences.txt`
-  into `fighters/*.txt`, prints the per-file summary and asks for `BREAKDOWN`.
-- **Transfer / replace sequences** copies one fighter or a whole file between computer,
-  silent and diagnostic endpoints in either direction.
-- **Verify installed release** uses the existing read-only verification command.
-- **History** shows recent runs, logs and the last verified guided upload per
-  Switch. **Original helpers** exposes their existing advanced arguments.
+- `tools/workbench.py`: browser launcher.
+- `tools/workbench_app/`: web backend, operation history and log/transport adapters.
+- `tools/release/`: build, upload and macOS packaging helpers.
+- `tools/sequences/`: fighter editor, validation, source assembly and transfer helpers.
+- `tools/maintenance/`: standalone reference, documentation and safety tools.
+- `tools/workbench_ui/`: browser assets and frontend dependencies.
+- `tools/tests/`: all Python and JavaScript tool tests, grouped by feature.
 
-Preferences remember the local sequences path, edited file/fighter, FTP ports,
-cargo cache and last successfully built version. Enter keeps a displayed default;
-`-` clears the custom cargo cache. The workbench's default file is the assembled bundle at
-`deployment/ultimate/kirby_assist/assembled/sequences.txt`; source-aware helpers
-resolve it through the split sources. Defaults select silent `192.168.1.106`
-and diagnostic `192.168.1.142`, with FTP port `5000`. Saved GUI preferences can
-change addresses/ports; the current code validates distinct IPv4 routes.
-Do not treat those local defaults as verified reachable devices.
+Run Python tests with `.venv/bin/python -m pytest tools/tests` and frontend tests
+with `npm --prefix tools/workbench_ui test`. Build/upload commands now use their
+feature-folder paths; `tools/workbench.py` remains unchanged as the public launcher.
 
 ## Sequence transfers
 
@@ -424,8 +402,8 @@ place. The workbench does not deploy unrelated plugin patches automatically.
 The standalone helper also offers both destinations:
 
 ```sh
-python3 tools/upload_sequences.py --upload
-python3 tools/upload_sequences.py --replace --smash-closed
+python3 tools/sequences/upload_sequences.py --upload
+python3 tools/sequences/upload_sequences.py --replace --smash-closed
 ```
 
 The first stages `sequences.upload.txt`, preserving the active file. The second

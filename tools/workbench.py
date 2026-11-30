@@ -32,10 +32,11 @@ if getattr(sys, "frozen", False):
     os.environ.setdefault("KIRBY_ASSIST_STATE_DIR", str(Path.home() / "Library/Application Support/Kirby Assist Workbench"))
     os.environ.setdefault("KIRBY_ASSIST_LOG_DIR", str(Path(os.environ["KIRBY_ASSIST_STATE_DIR"]) / "logs"))
 
+import tool_paths
 import fighter_editor
 import sequence_sources as sources
 import sequence_transfer as transfer
-from toml_compat import tomllib
+from tool_paths import tomllib
 import upload_switch
 import workbench_history
 from workbench_capture import LOG_DIRECTORY
@@ -79,7 +80,8 @@ def version():
 def helper(name, *args):
     if name not in HELPERS:
         raise ValueError("Unknown helper")
-    script_root = PROJECT_ROOT / "tools" if (PROJECT_ROOT / "tools" / name).is_file() else TOOLS_DIR
+    project_script = tool_paths.helper_path(PROJECT_ROOT / "tools", name)
+    script = project_script if project_script.is_file() else tool_paths.helper_path(TOOLS_DIR, name)
     if IS_FROZEN:
         helper_module = {"build_variants.py": "build_variants", "upload_all_switches.py": "upload_all_switches",
                          "upload_switch.py": "upload_switch", "upload_sequences.py": "upload_sequences",
@@ -89,7 +91,7 @@ def helper(name, *args):
             raise ValueError("Unknown bundled helper")
         os.environ["KIRBY_ASSIST_FROZEN_ROOT"] = str(PROJECT_ROOT)
         return [sys.executable, "--workbench-helper", helper_module, *map(str, args)]
-    return [sys.executable, str(script_root / name), *map(str, args)]
+    return [sys.executable, str(script), *map(str, args)]
 
 
 from workbench_broker import BrokerEditorPeer
@@ -713,7 +715,7 @@ def main():
         manifest = project / "Cargo.toml"
         if not manifest.is_file() or not (project / "deployment/ultimate/kirby_assist/sequences.txt").is_file():
             raise RuntimeError("Select the root of a valid UltimateKirby project checkout (Cargo.toml and the deployment sequence source are required)")
-        if not (project / "tools" / "build_variants.py").is_file() and not (TOOLS_DIR / "build_variants.py").is_file():
+        if not tool_paths.helper_path(project / "tools", "build_variants.py").is_file() and not tool_paths.helper_path(TOOLS_DIR, "build_variants.py").is_file():
             raise RuntimeError("No build helper is available for the selected project")
         if state_dir.is_relative_to(project) and ".mod-workbench" not in state_dir.relative_to(project).parts:
             raise RuntimeError("Keep history in .mod-workbench or outside the project so build source archives cannot include it")

@@ -42,17 +42,17 @@ cargo skyline build --release --no-default-features --features imgui-menu
 
 **Build both packaged variants (silent and diagnostic):**
 ```sh
-python3 tools/build_variants.py
+python3 tools/release/build_variants.py
 ```
 
 **Upload a built silent variant to your Switch** (replace both placeholders; close Smash and start the Switch FTP server first):
 ```sh
-python3 tools/upload_switch.py <SWITCH_IP> -v <VERSION> -s
+python3 tools/release/upload_switch.py <SWITCH_IP> -v <VERSION> -s
 ```
 
 **Upload a diagnostic variant instead:**
 ```sh
-python3 tools/upload_switch.py <SWITCH_IP> -v <VERSION> -d
+python3 tools/release/upload_switch.py <SWITCH_IP> -v <VERSION> -d
 ```
 
 **Run the core Rust tests offline:**

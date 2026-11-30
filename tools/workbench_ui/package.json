@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "bundle": "node bundle.cjs",
-    "test": "node --test *.test.cjs"
+    "test": "node --test ../tests/web/*.test.cjs"
   },
   "dependencies": {
     "chart.js": "^4.4.0",

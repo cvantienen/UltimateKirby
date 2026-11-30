@@ -2,7 +2,7 @@ import json
 import unittest
 from pathlib import Path
 
-from tools import validate_fighter_data
+import validate_fighter_data
 
 
 class FighterDataValidationTests(unittest.TestCase):

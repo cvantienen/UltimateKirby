@@ -123,7 +123,7 @@ class UploadTests(unittest.TestCase):
         fake.files[staged] = b'current staged recipes'
         with patch.object(builder.ftplib, 'FTP', return_value=fake), \
              patch.object(builder, 'assemble') as assemble:
-            builder.upload_files(self.source, '192.0.2.10', preserve_sequences=True)
+            builder.upload_files(self.source, '192.168.50.10', preserve_sequences=True)
         assemble.assert_not_called()
         self.assertEqual(fake.files[active], b'current device recipes')
         self.assertEqual(fake.files[staged], b'current staged recipes')
@@ -136,7 +136,7 @@ class UploadTests(unittest.TestCase):
             b"[yoshi.roll.grab]\nactions = short_hop_nair:4,\n")
         with patch.object(builder.ftplib, "FTP") as ftp:
             with self.assertRaisesRegex(RuntimeError, "empty action"):
-                builder.upload_files(self.source, "192.0.2.10")
+                builder.upload_files(self.source, "192.168.50.10")
         ftp.assert_not_called()
 
     def test_active_sequence_replacement_backs_up_original_and_verifies_before_plugin(self):
@@ -144,7 +144,7 @@ class UploadTests(unittest.TestCase):
         active = "/" + str(builder.ACTIVE_SEQUENCES)
         fake.allowed.add(active)
         with patch.object(builder.ftplib, "FTP", return_value=fake):
-            builder.upload_files(self.source, "192.0.2.10", replace_sequences=True)
+            builder.upload_files(self.source, "192.168.50.10", replace_sequences=True)
         self.assertEqual(fake.files[active], self.deployment_sequences.read_bytes())
         self.assertEqual(fake.files[fake.backup_base + "/sequences.txt"], b"custom active recipes")
         self.assertNotIn("/" + str(builder.SEQUENCES), fake.stores)
@@ -156,7 +156,7 @@ class UploadTests(unittest.TestCase):
         fake.allowed.add("/" + str(builder.ACTIVE_SEQUENCES))
         with patch.object(builder.ftplib, "FTP", return_value=fake):
             with self.assertRaises(RuntimeError):
-                builder.upload_files(self.source, "192.0.2.10", replace_sequences=True)
+                builder.upload_files(self.source, "192.168.50.10", replace_sequences=True)
         self.assertEqual(fake.stores, [])
         self.assertEqual(fake.files["/" + str(builder.ACTIVE_SEQUENCES)], b"custom active recipes")
 
@@ -168,7 +168,7 @@ class UploadTests(unittest.TestCase):
             fake.allowed.add(path)
             fake.files[path] = data
         with patch.object(builder.ftplib, "FTP", return_value=fake):
-            builder.upload_files(self.source, "192.0.2.10", replace_sequences=True, verify_only=True)
+            builder.upload_files(self.source, "192.168.50.10", replace_sequences=True, verify_only=True)
         self.assertEqual(fake.stores, [])
         self.assertEqual(fake.backup_stores, [])
         self.assertIn(("read", "/" + str(builder.ACTIVE_SEQUENCES)), fake.events)
@@ -201,7 +201,7 @@ class UploadTests(unittest.TestCase):
         self.assertIn("/" + str(builder.PLUGIN), fake.stores)
 
     def test_active_replacement_cli_requires_closed_game_except_read_only_modes(self):
-        args = ["192.0.2.10", "-v", "2.3.1", "--replace-sequences"]
+        args = ["192.168.50.10", "-v", "2.3.1", "--replace-sequences"]
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             builder.parse_options(args)
         for extra in ["--smash-closed", "--dry-run", "--verify-only"]:
@@ -211,7 +211,7 @@ class UploadTests(unittest.TestCase):
         (self.source / "unrelated.nro").write_bytes(b"never upload")
         fake = FakeFTP()
         with patch.object(builder.ftplib, "FTP", return_value=fake):
-            builder.upload_files(self.source, "192.0.2.10")
+            builder.upload_files(self.source, "192.168.50.10")
         self.assertEqual(len(fake.stores), 4)
         self.assertEqual(set(fake.stores), fake.allowed)
         self.assertNotIn("/ultimate/kirby_assist/sequences.txt", fake.stores)
@@ -225,13 +225,13 @@ class UploadTests(unittest.TestCase):
             self.assertEqual(fake.files[path], b"old content")
         for path in fake.original.keys() - fake.allowed:
             self.assertEqual(fake.files[path], fake.original[path])
-        self.assertEqual(fake.connection, ("192.0.2.10", 5000, 30))
+        self.assertEqual(fake.connection, ("192.168.50.10", 5000, 30))
 
     def test_obsolete_fighter_json_is_ignored_and_not_uploaded(self):
         (self.source / "fighter_configs.json").write_bytes(b"no longer parsed, even if invalid")
         fake = FakeFTP()
         with patch.object(builder.ftplib, "FTP", return_value=fake):
-            builder.upload_files(self.source, "192.0.2.10")
+            builder.upload_files(self.source, "192.168.50.10")
         self.assertEqual(len(fake.stores), 4)
         self.assertFalse(any("fighter_configs" in path for path in fake.stores))
 
@@ -246,7 +246,7 @@ class UploadTests(unittest.TestCase):
         self.deployment_sequences.unlink()
         with patch.object(builder.ftplib, "FTP") as ftp:
             with self.assertRaisesRegex(RuntimeError, "Required deployment sequence file"):
-                builder.upload_files(self.source, "192.0.2.10")
+                builder.upload_files(self.source, "192.168.50.10")
         ftp.assert_not_called()
 
     @patch("lan_network.require_direct_lan_route")
@@ -334,7 +334,7 @@ class UploadTests(unittest.TestCase):
             (self.source / "RELEASE_SUMMARY.txt").write_bytes(summary)
             with patch.object(builder.ftplib, "FTP") as ftp:
                 with self.assertRaises(RuntimeError):
-                    builder.upload_files(self.source, "192.0.2.10")
+                    builder.upload_files(self.source, "192.168.50.10")
                 ftp.assert_not_called()
 
     def test_versioned_summary_is_accepted_but_multiple_summaries_are_rejected(self):
@@ -343,7 +343,7 @@ class UploadTests(unittest.TestCase):
         (self.source / "RELEASE_SUMMARY.txt").write_bytes(b"ambiguous")
         with patch.object(builder.ftplib, "FTP") as ftp:
             with self.assertRaisesRegex(RuntimeError, "exactly one"):
-                builder.upload_files(self.source, "192.0.2.10")
+                builder.upload_files(self.source, "192.168.50.10")
             ftp.assert_not_called()
 
     def test_missing_empty_invalid_or_symlink_files_fail_before_connecting(self):
@@ -352,7 +352,7 @@ class UploadTests(unittest.TestCase):
             nro.write_bytes(contents)
             with patch.object(builder.ftplib, "FTP") as ftp:
                 with self.assertRaises(RuntimeError):
-                    builder.upload_files(self.source, "192.0.2.10")
+                    builder.upload_files(self.source, "192.168.50.10")
                 ftp.assert_not_called()
         nro.unlink()
         with self.assertRaises(RuntimeError):
@@ -365,7 +365,7 @@ class UploadTests(unittest.TestCase):
 
     def test_dry_run_never_connects(self):
         with patch.object(builder.ftplib, "FTP") as ftp:
-            builder.upload_files(self.source, "192.0.2.10", dry_run=True)
+            builder.upload_files(self.source, "192.168.50.10", dry_run=True)
             ftp.assert_not_called()
 
     def test_all_files_are_snapshotted_before_ftp_connects(self):
@@ -374,14 +374,14 @@ class UploadTests(unittest.TestCase):
             (self.source / "libkirby_assist.nro").write_bytes(b"changed after validation")
             return fake
         with patch.object(builder.ftplib, "FTP", side_effect=connection):
-            builder.upload_files(self.source, "192.0.2.10")
+            builder.upload_files(self.source, "192.168.50.10")
         self.assertEqual(fake.files["/" + str(builder.PLUGIN)], self.binary)
 
     def test_missing_remote_parent_leaves_every_remote_file_unchanged(self):
         fake = FakeFTP(missing_parent=True)
         with patch.object(builder.ftplib, "FTP", return_value=fake):
             with self.assertRaisesRegex(RuntimeError, "Destination directory unavailable") as failure:
-                builder.upload_files(self.source, "192.0.2.10")
+                builder.upload_files(self.source, "192.168.50.10")
         self.assertIn("No installed files were uploaded or changed", str(failure.exception))
         self.assertEqual(fake.stores, [])
         self.assertEqual(fake.files, fake.original)
@@ -390,7 +390,7 @@ class UploadTests(unittest.TestCase):
         for fake in [FakeFTP(fail_store=2), FakeFTP(corrupt_read=1)]:
             with patch.object(builder.ftplib, "FTP", return_value=fake):
                 with self.assertRaisesRegex(RuntimeError, "FTP update stopped"):
-                    builder.upload_files(self.source, "192.0.2.10")
+                    builder.upload_files(self.source, "192.168.50.10")
             plugin = "/" + str(builder.PLUGIN)
             self.assertNotIn(plugin, fake.stores)
             self.assertEqual(fake.files[plugin], fake.original[plugin])
@@ -402,7 +402,7 @@ class UploadTests(unittest.TestCase):
             fake.files["/" + str(remote)] = data
         original = fake.files.copy()
         with patch.object(builder.ftplib, "FTP", return_value=fake):
-            builder.upload_files(self.source, "192.0.2.10", verify_only=True)
+            builder.upload_files(self.source, "192.168.50.10", verify_only=True)
         self.assertEqual(fake.stores, [])
         self.assertEqual(fake.files, original)
         self.assertIn("verification complete", self.output.getvalue())
@@ -411,31 +411,31 @@ class UploadTests(unittest.TestCase):
         fake = FakeFTP()
         with patch.object(builder.ftplib, "FTP", return_value=fake):
             with self.assertRaisesRegex(RuntimeError, "No installed files were uploaded or changed"):
-                builder.upload_files(self.source, "192.0.2.10", verify_only=True)
+                builder.upload_files(self.source, "192.168.50.10", verify_only=True)
         self.assertEqual(fake.stores, [])
         self.assertEqual(fake.files, fake.original)
 
     def test_custom_sd_root_and_credentials_keep_four_fixed_destinations(self):
         fake = FakeFTP(root="/sdcard")
         with patch.object(builder.ftplib, "FTP", return_value=fake):
-            builder.upload_files(self.source, "192.0.2.10", port=21,
+            builder.upload_files(self.source, "192.168.50.10", port=21,
                                  root="/sdcard", user="switch", password="secret")
         self.assertEqual(set(fake.stores), fake.allowed)
         self.assertEqual(fake.credentials, ("switch", "secret"))
         self.assertNotIn("secret", self.output.getvalue())
 
     def test_cli_selects_version_and_variant_without_upload_folder(self):
-        options = builder.parse_options(["192.0.2.10", "-v", "1.1.2"])
+        options = builder.parse_options(["192.168.50.10", "-v", "1.1.2"])
         self.assertEqual(options.port, 5000)
         self.assertEqual(options.variant, "silent")
         self.assertEqual(options.version, "1.1.2")
-        self.assertEqual(builder.parse_options(["192.0.2.10", "-v", "1.1.2", "-d"]).variant, "diagnostic")
-        self.assertEqual(builder.parse_options(["192.0.2.10", "-v", "1.1.2", "-s"]).variant, "silent")
-        for args in [[], ["192.0.2.10"], ["ftp://192.0.2.10", "-v", "1.1.2"],
-                     ["192.0.2.10", "-v", "../../bad"],
-                     ["192.0.2.10", "-v", "1.1.2", "-s", "-d"],
-                     ["192.0.2.10", "-v", "1.1.2", "--port", "0"],
-                     ["192.0.2.10", "-v", "1.1.2", "--root", "/sdcard/../other"]]:
+        self.assertEqual(builder.parse_options(["192.168.50.10", "-v", "1.1.2", "-d"]).variant, "diagnostic")
+        self.assertEqual(builder.parse_options(["192.168.50.10", "-v", "1.1.2", "-s"]).variant, "silent")
+        for args in [[], ["192.168.50.10"], ["ftp://192.168.50.10", "-v", "1.1.2"],
+                     ["192.168.50.10", "-v", "../../bad"],
+                     ["192.168.50.10", "-v", "1.1.2", "-s", "-d"],
+                     ["192.168.50.10", "-v", "1.1.2", "--port", "0"],
+                     ["192.168.50.10", "-v", "1.1.2", "--root", "/sdcard/../other"]]:
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 builder.parse_options(args)
 
@@ -453,24 +453,24 @@ class UploadTests(unittest.TestCase):
             (self.source / "RELEASE_SUMMARY.txt").write_bytes(summary)
             with patch.object(builder.ftplib, "FTP") as ftp:
                 with self.assertRaises(RuntimeError):
-                    builder.upload_files(self.source, "192.0.2.10", version=version, variant=variant)
+                    builder.upload_files(self.source, "192.168.50.10", version=version, variant=variant)
                 ftp.assert_not_called()
         (self.source / "RELEASE_SUMMARY.txt").write_bytes(b"Kirby Assist 1.2.3\nBuild: SILENT\n")
         with patch.object(builder.ftplib, "FTP") as ftp:
-            builder.upload_files(self.source, "192.0.2.10", version="1.2.3", variant="silent", dry_run=True)
+            builder.upload_files(self.source, "192.168.50.10", version="1.2.3", variant="silent", dry_run=True)
             ftp.assert_not_called()
 
     def test_all_backups_are_verified_before_any_installed_file_is_overwritten(self):
         fake = FakeFTP()
         with patch.object(builder.ftplib, "FTP", return_value=fake):
-            builder.upload_files(self.source, "192.0.2.10")
+            builder.upload_files(self.source, "192.168.50.10")
         first_replace = next(i for i, event in enumerate(fake.events) if event[0] == "store" and event[1] in fake.allowed)
         for backup in fake.backup_stores:
             self.assertLess(fake.events.index(("read", backup)), first_replace)
         first_backups = set(fake.backup_stores)
         previous = {builder.PurePosixPath(path).name: fake.files[path] for path in fake.allowed}
         with patch.object(builder.ftplib, "FTP", return_value=fake):
-            builder.upload_files(self.source, "192.0.2.10")
+            builder.upload_files(self.source, "192.168.50.10")
         self.assertEqual(set(fake.backup_stores), first_backups)
         self.assertEqual(len(first_backups), 4)
         for path in first_backups:
@@ -481,7 +481,7 @@ class UploadTests(unittest.TestCase):
         for fake in [FakeFTP(fail_backup=True), FakeFTP(corrupt_backup=True)]:
             with patch.object(builder.ftplib, "FTP", return_value=fake):
                 with self.assertRaisesRegex(RuntimeError, "No installed files were uploaded or changed"):
-                    builder.upload_files(self.source, "192.0.2.10")
+                    builder.upload_files(self.source, "192.168.50.10")
             self.assertEqual(fake.stores, [])
             for path in fake.allowed:
                 self.assertEqual(fake.files[path], fake.original[path])
@@ -504,7 +504,7 @@ class UploadTests(unittest.TestCase):
             original_retr(command, callback)
         with patch.object(fake, "retrbinary", side_effect=deny_existing), patch.object(builder.ftplib, "FTP", return_value=fake):
             with self.assertRaisesRegex(RuntimeError, "cannot be read for backup"):
-                builder.upload_files(self.source, "192.0.2.10")
+                builder.upload_files(self.source, "192.168.50.10")
         self.assertEqual(fake.stores, [])
         self.assertEqual(fake.backup_stores, [])
         self.assertEqual(fake.files, fake.original)
@@ -537,7 +537,7 @@ class UploadTests(unittest.TestCase):
         with patch.object(fake, "retrbinary", side_effect=ftplib.error_temp("450 File unavailable")), \
                 patch.object(builder.ftplib, "FTP", return_value=fake):
             with self.assertRaisesRegex(RuntimeError, "Reading installed file for backup failed: /ultimate/kirby_assist/config.txt"):
-                builder.upload_files(self.source, "192.0.2.10")
+                builder.upload_files(self.source, "192.168.50.10")
         self.assertEqual(fake.stores, [])
         self.assertEqual(fake.backup_stores, [])
         self.assertEqual(fake.files, fake.original)
@@ -547,7 +547,7 @@ class UploadTests(unittest.TestCase):
         with patch.object(fake, "cwd", side_effect=ftplib.error_temp("421 Service unavailable")), \
                 patch.object(builder.ftplib, "FTP", return_value=fake):
             with self.assertRaisesRegex(RuntimeError, "Destination directory unavailable"):
-                builder.upload_files(self.source, "192.0.2.10")
+                builder.upload_files(self.source, "192.168.50.10")
         self.assertEqual(fake.stores, [])
         self.assertEqual(fake.backup_stores, [])
 
