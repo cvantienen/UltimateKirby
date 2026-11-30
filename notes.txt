@@ -1,5 +1,0 @@
-
-
-auto spacing prompt
-i want to also impleneted the autoshiled mode that is active for ledge trap mode. so it handles shielding incoming attacks and relasing shiled just like ledge trap modes. they should use the exact same implementatison/code to shiled. also ensure this mod is saftly handing all types of incoming hitxoes and attacks possible states etc so no types of conditions or attacks are missed.  then also i eant the auto spot dodge incoming grabs feature active when this mode is on as well. ensure these all work and are conflict free and no issues wwith those modes configured togeather are an issue and works oiptimally. you can run as many testst and stuff you want to full ensure and validate working correctly. 
-
