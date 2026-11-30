@@ -3,7 +3,9 @@ use crate::native_states::status;
 
 fn context(airborne: bool) -> GameplayContext {
     GameplayContext { gameplay: true, situation: if airborne { situation::AIR } else { situation::GROUND },
-        status: if airborne { status::FALL } else { status::WAIT }, ..Default::default() }
+        status: if airborne { status::FALL } else { status::WAIT }, facing: 1.,
+        can_tilt: true, can_down_tilt: true, can_air_attack: true, can_control: true,
+        safe_ground: [true; 2], ..Default::default() }
 }
 
 fn config() -> Config {
@@ -15,20 +17,27 @@ fn enemy(x: f32, y: f32) -> Option<Opponent> {
 }
 
 #[test]
-fn attack_rectangle_is_inclusive_and_independent_of_facing_readiness_or_target_protection() {
+fn attack_rectangle_is_inclusive_but_native_readiness_is_required() {
     for airborne in [false, true] {
-        for facing in [-1., 1., 0., f32::NAN] {
-            for status in [status::WAIT, status::ATTACK_AIR, status::DAMAGE_AIR, status::GUARD, status::LANDING_ATTACK_AIR] {
-                let c = GameplayContext { status, facing, can_act: false, can_air_attack: false,
-                    can_control: false, velocity: [f32::NAN; 2], ..context(airborne) };
-                for (x, y, expected) in [(20., 12., true), (-20., -12., true),
-                    (20.01, 0., false), (0., 12.01, false), (0., -12.01, false)] {
-                    let out = Spacing::default().sample(1, true, config(), c, enemy(x, y));
-                    assert_eq!(out.attack, expected);
-                    if expected { assert_eq!(out.controller.stick, Some([0.; 2])); }
-                }
-            }
+        let c = context(airborne);
+        for (x, y, expected) in [(20., 12., true), (-20., -12., true),
+            (20.01, 0., false), (0., 12.01, false), (0., -12.01, false)] {
+            let mut spacing = Spacing::default();
+            let first = spacing.sample(1, true, config(), c, enemy(x, y));
+            spacing.mapped(1);
+            let out = if airborne { first } else {
+                spacing.sample(2, true, config(), GameplayContext { facing: x.signum(), ..c }, enemy(x, y))
+            };
+            assert_eq!(out.attack, expected);
         }
+        for status in [status::DAMAGE_AIR, status::GUARD, status::LANDING_ATTACK_AIR, status::ATTACK_AIR] {
+            let blocked = GameplayContext { status, can_tilt: false, can_down_tilt: false,
+                can_air_attack: false, ..c };
+            assert_eq!(Spacing::default().sample(1, true, config(), blocked, enemy(18., 0.)),
+                Output::default());
+        }
+        assert!(!Spacing::default().sample(1, true, config(),
+            GameplayContext { status: status::JUMP_SQUAT, ..c }, enemy(18., 0.)).attack);
     }
 }
 
@@ -36,17 +45,18 @@ fn attack_rectangle_is_inclusive_and_independent_of_facing_readiness_or_target_p
 fn delivered_attacks_alternate_with_releases_without_poll_or_state_delays() {
     for airborne in [false, true] {
         let mut spacing = Spacing::default();
-        let c = GameplayContext { status: status::DAMAGE_AIR, ..context(airborne) };
+        let c = context(airborne);
         for tick in 1..=60 {
             let out = spacing.sample(tick, true, config(), c, enemy(18., 0.));
-            assert_eq!(out.attack, tick % 2 == 1);
+            assert_eq!(out.attack, if airborne { tick % 2 == 1 } else { tick % 2 == 0 });
             for _ in 0..3 {
                 assert_eq!(spacing.sample(tick, true, config(), c, enemy(18., 0.)), out);
             }
-            if out.attack { spacing.mapped(tick); spacing.mapped(tick); }
+            spacing.mapped(tick);
+            spacing.mapped(tick);
         }
         assert_eq!(spacing.sample(61, false, config(), c, enemy(18., 0.)), Output::default());
-        assert!(spacing.sample(62, true, config(), c, enemy(18., 0.)).attack);
+        assert_eq!(spacing.sample(62, true, config(), c, enemy(18., 0.)).attack, airborne);
     }
 }
 
@@ -58,8 +68,11 @@ fn undelivered_presses_are_not_spent_and_hitstop_does_not_consume_release() {
     assert!(spacing.sample(2, true, config(), c, enemy(18., 0.)).attack);
     spacing.mapped(2);
     assert!(!spacing.sample(3, true, config(), GameplayContext { stopped: true, ..c }, enemy(18., 0.)).attack);
+    spacing.mapped(3);
     assert!(!spacing.sample(4, true, config(), c, enemy(18., 0.)).attack);
-    assert!(spacing.sample(5, true, config(), c, enemy(18., 0.)).attack);
+    assert!(!spacing.sample(5, true, config(), c, enemy(18., 0.)).attack);
+    spacing.mapped(5);
+    assert!(spacing.sample(6, true, config(), c, enemy(18., 0.)).attack);
 }
 
 #[test]
@@ -69,7 +82,7 @@ fn retreat_is_immediate_direct_percentage_and_has_no_hysteresis_or_threat_gate()
             for side in [-1., 1.] {
                 let cfg = Config { minimum_distance: 30., ground_retreat_stick: strength,
                     air_retreat_stick: strength, ..config() };
-                let c = GameplayContext { safe_ground: [false; 2], can_control: false, ..context(airborne) };
+                let c = context(airborne);
                 let mut spacing = Spacing::default();
                 let out = spacing.sample(1, true, cfg, c, enemy(side * 29.99, 0.));
                 assert!(!out.attack);
@@ -89,26 +102,28 @@ fn attack_priority_holds_during_release_but_vertical_miss_or_zero_range_retreats
     let cfg = Config { minimum_distance: 30., ..config() };
     let mut spacing = Spacing::default();
     let c = context(false);
-    assert!(spacing.sample(1, true, cfg, c, enemy(10., 0.)).attack);
+    assert!(!spacing.sample(1, true, cfg, c, enemy(10., 0.)).attack);
     spacing.mapped(1);
-    let release = spacing.sample(2, true, cfg, c, enemy(10., 0.));
+    assert!(spacing.sample(2, true, cfg, c, enemy(10., 0.)).attack);
+    spacing.mapped(2);
+    let release = spacing.sample(3, true, cfg, c, enemy(10., 0.));
     assert!(!release.attack);
-    assert_eq!(release.controller.stick, Some([0.; 2]));
-    assert_eq!(spacing.sample(3, true, cfg, c, enemy(10., 12.01)).controller.stick, Some([-1., 0.]));
+    assert_eq!(release.controller.stick, Some([0.5, 0.]));
+    assert_eq!(spacing.sample(4, true, cfg, c, enemy(10., 12.01)).controller.stick, Some([-1., 0.]));
     let disabled = Config { engagement_range: 0., ..cfg };
-    assert_eq!(spacing.sample(4, true, disabled, c, enemy(10., 0.)).controller.stick, Some([-1., 0.]));
+    assert_eq!(spacing.sample(5, true, disabled, c, enemy(10., 0.)).controller.stick, Some([-1., 0.]));
 }
 
 #[test]
-fn root_vector_aims_diagonally_and_reuses_only_the_same_targets_last_direction() {
+fn attack_direction_snaps_to_one_axis_and_never_defaults_to_neutral() {
     let mut spacing = Spacing::default();
     let c = context(true);
-    for (tick, x, y, expected) in [(1, 10., 5., [1., 0.5]),
-        (2, -5., 10., [-0.5, 1.]), (3, 0., 0., [-0.5, 1.])] {
+    for (tick, x, y, expected) in [(1, 10., 5., [1., 0.]),
+        (2, -5., 10., [0., 1.]), (3, 0., 0., [1., 0.])] {
         let out = spacing.sample(tick, true, config(), c, enemy(x, y));
         assert!(out.attack);
-        assert_eq!(out.right_stick, expected);
-        assert_eq!(out.controller.stick, Some([0.; 2]));
+        assert_eq!(out.right_stick, [0.; 2]);
+        assert_eq!(out.controller.stick, Some(expected));
         assert_eq!(out.controller.owned & SEQUENCE_JUMP_BUTTONS, 0);
     }
     let other = Some(Opponent { id: 2, ..enemy(0., 0.).unwrap() });
@@ -121,6 +136,63 @@ fn root_vector_aims_diagonally_and_reuses_only_the_same_targets_last_direction()
 }
 
 #[test]
+fn ground_direction_requires_mapped_preparation_and_observed_facing() {
+    let mut spacing = Spacing::default();
+    let c = context(false);
+    assert!(!spacing.sample(1, true, config(), c, enemy(-18., 0.)).attack);
+    assert!(!spacing.sample(2, true, config(), c, enemy(-18., 0.)).attack);
+    spacing.mapped(2);
+    assert!(!spacing.sample(3, true, config(), c, enemy(-18., 0.)).attack);
+    spacing.mapped(3);
+    let turned = GameplayContext { facing: -1., ..c };
+    let attack = spacing.sample(4, true, config(), turned, enemy(-18., 0.));
+    assert!(attack.attack);
+    assert_eq!(attack.controller.stick, Some([-0.5, 0.]));
+    spacing.mapped(4);
+    let release = spacing.sample(5, true, config(), turned, enemy(-18., 0.));
+    spacing.mapped(5);
+    assert_eq!(spacing.sample(5, true, config(), turned, enemy(-18., 0.)), release);
+    assert!(spacing.sample(6, true, config(), turned, enemy(-18., 0.)).attack);
+}
+
+#[test]
+fn same_tick_native_lockout_overrides_cached_spacing_attack() {
+    let mut spacing = Spacing::default();
+    let c = context(true);
+    assert!(spacing.sample(1, true, config(), c, enemy(18., 0.)).attack);
+    let blocked = GameplayContext { can_air_attack: false, status: status::DAMAGE_AIR, ..c };
+    assert_eq!(spacing.sample(1, true, config(), blocked, enemy(18., 0.)), Output::default());
+    spacing.mapped(1);
+    assert!(spacing.sample(2, true, config(), c, enemy(18., 0.)).attack);
+}
+
+#[test]
+fn retreat_respects_ground_support_and_control() {
+    let cfg = Config { engagement_range: 0., ..config() };
+    for x in [-10., 10.] {
+        let c = GameplayContext { safe_ground: [false; 2], ..context(false) };
+        assert_eq!(Spacing::default().sample(1, true, cfg, c, enemy(x, 0.)).controller.stick,
+            Some([0.; 2]));
+        for c in [GameplayContext { stopped: true, ..context(false) },
+            GameplayContext { can_control: false, ..context(false) }] {
+            assert_eq!(Spacing::default().sample(1, true, cfg, c, enemy(x, 0.)), Output::default());
+        }
+    }
+}
+
+#[test]
+fn spacing_packet_preserves_direction_and_does_not_shorten_manual_jump() {
+    use crate::native_input::{mapped_spacing_input, MAPPED_ATTACK_HOLD_BITS, MAPPED_JUMP};
+    let (buttons, left, right) = mapped_spacing_input(0, true, [-1., 0.], [0.; 2]);
+    assert_ne!(buttons & MAPPED_ATTACK_HOLD_BITS, 0);
+    assert_eq!(left, [-1., 0.]);
+    assert_eq!(right, [0.; 2]);
+    let (buttons, _, _) = mapped_spacing_input(MAPPED_JUMP, true, [1., 0.], [0.; 2]);
+    assert_ne!(buttons & MAPPED_JUMP, 0);
+    assert_eq!(buttons & MAPPED_ATTACK_HOLD_BITS, 0);
+}
+
+#[test]
 fn invalid_geometry_or_configuration_and_leaving_gameplay_clear_output() {
     let c = context(false);
     for cfg in [Config { engagement_height: f32::NAN, ..config() },
@@ -129,7 +201,7 @@ fn invalid_geometry_or_configuration_and_leaving_gameplay_clear_output() {
         assert_eq!(Spacing::default().sample(1, true, cfg, c, enemy(10., 0.)), Output::default());
     }
     let mut spacing = Spacing::default();
-    assert!(spacing.sample(1, true, config(), c, enemy(10., 0.)).attack);
+    assert!(!spacing.sample(1, true, config(), c, enemy(10., 0.)).attack);
     assert_eq!(spacing.sample(2, true, config(), c, enemy(f32::NAN, 0.)), Output::default());
     assert_eq!(spacing.sample(3, true, config(), GameplayContext { gameplay: false, ..c }, enemy(10., 0.)), Output::default());
     let cfg = Config { engagement_range: 0., minimum_distance: 0., ..config() };

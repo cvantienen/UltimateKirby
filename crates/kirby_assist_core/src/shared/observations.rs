@@ -174,17 +174,21 @@ pub mod gameplay {
 
     /// Return time to the earlier animation end or native cancel deadline.
     pub fn recovery_frames(frame: f32, end: f32, cancel: f32, rate: f32) -> Option<f32> {
-        let end = frames_until(frame, end, rate)?;
-        if cancel.is_finite() && cancel > 0.0 {
-            if cancel >= frame + end * rate {
-                return Some(end);
+        if !frame.is_finite() || frame < 0.0 || !rate.is_finite() || rate <= 0.0 {
+            return None;
+        }
+        let remaining = |deadline: f32| {
+            if !deadline.is_finite() || deadline <= 0.0 {
+                None
+            } else if deadline <= frame {
+                Some(0.0)
+            } else {
+                frames_until(frame, deadline, rate)
             }
-            if cancel <= frame {
-                return Some(0.0);
-            }
-            Some(frames_until(frame, cancel, rate)?.min(end))
-        } else {
-            Some(end)
+        };
+        match (remaining(end), remaining(cancel)) {
+            (Some(end), Some(cancel)) => Some(end.min(cancel)),
+            (end, cancel) => end.or(cancel),
         }
     }
 

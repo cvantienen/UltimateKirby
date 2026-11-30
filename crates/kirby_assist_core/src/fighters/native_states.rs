@@ -454,6 +454,10 @@ pub mod transition_terms {
     pub const CONT_ESCAPE_AIR: i32 = 0x1e00003d;
     /// Native transition permission to perform a neutral attack.
     pub const CONT_ATTACK: i32 = 0x1e000052;
+    pub const CONT_ATTACK_S3: i32 = 0x1e000055;
+    pub const CONT_ATTACK_HI3: i32 = 0x1e000056;
+    pub const CONT_ATTACK_LW3: i32 = 0x1e000057;
+    pub const CONT_ATTACK_AIR: i32 = 0x1e000062;
     /// Native transition permission to start a down smash.
     pub const CONT_ATTACK_LW4_START: i32 = 0x1e00005f;
     /// Native transition permission to perform a neutral special.

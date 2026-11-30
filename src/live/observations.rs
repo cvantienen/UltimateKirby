@@ -877,9 +877,12 @@ pub(super) unsafe fn nearest_ledge_opponent(
         let frame = reads.motion_frame(enemy);
         let rate = reads.motion_rate(enemy);
         let kind = reads.motion_kind(enemy);
-        let cancel = if (kirby_assist_core::native_states::status::CLIFF_ATTACK
+        let cancel = if ((kirby_assist_core::native_states::status::CLIFF_ATTACK
             ..=kirby_assist_core::native_states::status::CLIFF_JUMP3)
             .contains(&status)
+            || matches!(status, kirby_assist_core::native_states::status::ATTACK_AIR
+                | kirby_assist_core::native_states::ESCAPE_AIR
+                    ..=kirby_assist_core::native_states::ESCAPE_AIR_SLIDE))
             && kind != 0
         {
             game::cancel_frame(enemy, kind, false)
@@ -960,15 +963,17 @@ pub(super) unsafe fn nearest_ledge_opponent(
                     ..=kirby_assist_core::native_states::status::CLIFF_ESCAPE
             ) {
                 motion.and_then(|motion| motion.remaining)
-            } else if matches!(
-                status,
-                kirby_assist_core::native_states::status::JUMP..=kirby_assist_core::native_states::status::FALL_AERIAL
-                    | kirby_assist_core::native_states::status::ATTACK_AIR
-                    | kirby_assist_core::native_states::ESCAPE_AIR
-                        ..=kirby_assist_core::native_states::ESCAPE_AIR_SLIDE
-            ) {
-                // These are ordinary actionable air states, not forced ledge recovery.
+            } else if kirby_assist_core::native_states::jump_or_fall(status) {
                 Some(0.0)
+            } else if matches!(status, kirby_assist_core::native_states::status::ATTACK_AIR
+                | kirby_assist_core::native_states::ESCAPE_AIR
+                    ..=kirby_assist_core::native_states::ESCAPE_AIR_SLIDE)
+            {
+                if game::cancel_enabled(enemy) {
+                    Some(0.0)
+                } else {
+                    motion.and_then(|motion| motion.remaining)
+                }
             } else {
                 None
             },

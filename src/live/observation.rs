@@ -1198,12 +1198,52 @@ unsafe fn collect_spacing(
     let held = STATE.lock().ok()?.settings_menu.as_ref()
         .is_some_and(|menu| menu.auto_spacing_held());
     if !held { return None; }
+    let target = observations::spacing_opponent(p.reads, p.object, p.object_id);
+    let position = [p.reads.pos_x(p.object), p.reads.pos_y(p.object)];
+    let available = !p.own.stopped && !p.tech_obs.clatter
+        && !p.reads.capture_link(p.object)
+        && !kirby_assist_core::native_states::fighter_sequence_interrupted(
+            p.fighter_kind, p.own.status);
+    let vertical = target.is_some_and(|enemy|
+        (enemy.position[1] - position[1]).abs() > (enemy.position[0] - position[0]).abs());
+    let ground_ready = available
+        && p.own.situation == kirby_assist_core::native_states::situation::GROUND
+        && (matches!(p.own.status, kirby_assist_core::native_states::status::WAIT
+            | kirby_assist_core::native_states::status::WALK
+            | kirby_assist_core::native_states::status::TURN
+            | kirby_assist_core::native_states::status::SQUAT
+                ..=kirby_assist_core::native_states::status::SQUAT_RV)
+            || game::cancel_enabled(p.object))
+        && !matches!(p.own.status, kirby_assist_core::native_states::status::JUMP_SQUAT
+            | kirby_assist_core::native_states::status::GUARD_ON
+                ..=kirby_assist_core::native_states::status::GUARD_DAMAGE);
+    let air_ready = available
+        && p.own.situation == kirby_assist_core::native_states::situation::AIR
+        && (kirby_assist_core::native_states::jump_or_fall(p.own.status)
+            || game::cancel_enabled(p.object));
     let context = GameplayContext {
         held: true,
-        position: [p.reads.pos_x(p.object), p.reads.pos_y(p.object)],
+        position,
+        facing: p.reads.facing(p.object),
+        velocity: [p.reads.speed_x(p.object), p.reads.speed_y(p.object)],
+        can_control: available && (p.own.situation == kirby_assist_core::native_states::situation::GROUND
+            && matches!(p.own.status, kirby_assist_core::native_states::status::WAIT
+                ..=kirby_assist_core::native_states::status::TURN_RUN_BRAKE
+                | kirby_assist_core::native_states::status::SQUAT
+                    ..=kirby_assist_core::native_states::status::SQUAT_RV)
+            || kirby_assist_core::native_states::jump_or_fall(p.own.status)),
+        safe_ground: if available && p.own.situation == kirby_assist_core::native_states::situation::GROUND {
+            p.reads.ground_support(p.object, position, p.reads.speed_x(p.object))
+        } else { [false; 2] },
+        can_tilt: ground_ready && game::transition_enabled(p.object, if vertical {
+            kirby_assist_core::native_states::transition_terms::CONT_ATTACK_HI3
+        } else { kirby_assist_core::native_states::transition_terms::CONT_ATTACK_S3 }),
+        can_down_tilt: ground_ready && game::transition_enabled(p.object,
+            kirby_assist_core::native_states::transition_terms::CONT_ATTACK_LW3),
+        can_air_attack: air_ready && game::transition_enabled(p.object,
+            kirby_assist_core::native_states::transition_terms::CONT_ATTACK_AIR),
         ..p.own.gameplay_context()
     };
-    let target = observations::spacing_opponent(p.reads, p.object, p.object_id);
     Some((context, target))
 }
 

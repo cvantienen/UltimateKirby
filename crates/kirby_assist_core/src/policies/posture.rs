@@ -161,7 +161,7 @@ impl Posture {
         target: Option<f32>,
         c: ManualContext,
     ) -> Option<([f32; 2], [f32; 2])> {
-        if !Self::needs_configured_target(c.status, c.situation, c.stopped)
+        if c.stopped || !Self::needs_configured_target(c.status, c.situation, c.stopped)
             || !left.iter().all(|v| v.is_finite())
             || !right.iter().all(|v| v.is_finite())
             || !c.facing.is_finite()

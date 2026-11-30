@@ -105,19 +105,6 @@ pub fn predicted_attack(
     {
         return None;
     }
-    // A close, slow startup is actionable now; the short live-contact horizon
-    // must not postpone it until the animation is almost active.
-    if move_data.active.first().is_some_and(|window| {
-        let first = (f32::from(window.first) - frame) / rate;
-        let last = (f32::from(window.last) + 1.0 - frame) / rate;
-        first > config.horizon()
-            && root_contact(config, origin, own_velocity, enemy_position, enemy_velocity,
-                first, last, 12.0, 6.0).is_some()
-    }) && root_contact(config, origin, own_velocity, enemy_position, enemy_velocity,
-        0.0, 0.0, 12.0, 6.0).is_some()
-    {
-        return Some(Threat { id, motion, status, frame, in_frames: 0.0 });
-    }
     // Missing live geometry during an active window is not startup evidence.
     // Only forecast a future window, screening contact throughout that window.
     let in_frames = move_data.active.iter()

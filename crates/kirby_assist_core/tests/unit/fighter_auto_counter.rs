@@ -708,7 +708,7 @@ fn never_retries_when_native_counter_has_started() {
 }
 
 #[test]
-fn close_slow_startup_requests_counter_at_animation_start() {
+fn slow_startup_waits_until_contact_is_inside_counter_horizon() {
     use crate::native_states::status;
     for state in [status::ATTACK_AIR, status::SPECIAL_S, status::FINAL + 1] {
         let predict = |x, frame| predicted_attack(
@@ -716,7 +716,9 @@ fn close_slow_startup_requests_counter_at_animation_start() {
             crate::fighter_kinds::YOSHI, 7, crate::timing::motion_hash("attack_air_f"),
             state, frame, 1.,
         );
-        let hit = predict(12., 0.).expect("close startup must not wait for the contact horizon");
+        assert!(predict(12., 0.).is_none(), "distant startup is not immediate contact");
+        let hit = predict(12., 10.).expect("contact now falls inside counter horizon");
+        assert_eq!(hit.in_frames, 6.);
         let mut counter = Counter::new();
         assert_eq!(counter.sample(true, Some(config()), context(), Some(hit)).requested, MAPPER_B);
         assert!(predict(40., 0.).is_none());
@@ -737,11 +739,11 @@ fn slow_startup_prediction_checks_relative_motion_at_the_active_window() {
     let predict = |own_velocity, enemy_velocity| predicted_attack(
         config(), [0.; 3], own_velocity, [12., 0., 0.], enemy_velocity,
         crate::fighter_kinds::YOSHI, 7, crate::timing::motion_hash("attack_air_f"),
-        crate::native_states::status::ATTACK_AIR, 0., 1.,
+        crate::native_states::status::ATTACK_AIR, 10., 1.,
     );
     assert!(predict([0.; 2], [0.; 2]).is_some());
     assert!(predict([0.; 2], [4., 0.]).is_none());
-    assert!(predict([0.; 2], [-4., 0.]).is_none());
+    assert!(predict([0.; 2], [-8., 0.]).is_none());
     assert!(predict([0.; 2], [0., 4.]).is_none());
     assert!(predict([4., 0.], [4., 0.]).is_some());
 }

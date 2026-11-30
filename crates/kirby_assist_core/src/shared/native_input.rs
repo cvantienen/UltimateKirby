@@ -462,6 +462,8 @@ pub fn mapped_spacing_input(
     left: [f32; 2],
     right: [f32; 2],
 ) -> (u32, [f32; 2], [f32; 2]) {
+    // Do not turn a physical jump into the engine's jump+attack short-hop macro.
+    let attack = attack && buttons & MAPPED_JUMP == 0;
     let cstick = attack && right.iter().all(|v| v.is_finite())
         && right.iter().any(|v| v.abs() > 0.5);
     (mapped_spacing_attack(buttons, attack, cstick), left,

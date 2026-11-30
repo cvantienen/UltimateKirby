@@ -2,7 +2,7 @@
 use crate::{
     gameplay::{ControllerOutput, GameplayContext, Opponent},
     native_input::{GAMEPLAY_BUTTONS, MAPPER_A, SEQUENCE_JUMP_BUTTONS},
-    native_states::situation,
+    native_states::{situation, status},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,7 +42,9 @@ pub struct Spacing {
     output: Output,
     delivered_tick: Option<i64>,
     release_tick: Option<i64>,
-    last_direction: Option<(u32, [f32; 2])>,
+    aim: Option<(u32, i32, [f32; 2])>,
+    prepared_tick: Option<i64>,
+    stopped: bool,
 }
 
 pub fn manual_walk(stick: [f32; 2], cap: f32) -> [f32; 2] {
@@ -56,8 +58,15 @@ impl Spacing {
     }
 
     pub fn mapped(&mut self, tick: i64) {
-        if self.tick == Some(tick) && self.output.attack {
-            self.delivered_tick = Some(tick);
+        if !self.stopped && self.tick == Some(tick) && self.output.controller.owned & MAPPER_A != 0 {
+            if self.output.attack {
+                self.delivered_tick = Some(tick);
+            } else {
+                self.release_tick = Some(tick);
+                if self.output.controller.stick.is_some_and(|stick| stick != [0.; 2]) {
+                    self.prepared_tick = Some(tick);
+                }
+            }
         }
     }
 
@@ -76,23 +85,41 @@ impl Spacing {
         if self.tick.is_some_and(|previous| tick < previous) {
             self.reset();
         }
+        if self.tick == Some(tick) {
+            let attack_owned = self.output.controller.owned & MAPPER_A != 0;
+            let attack_ready = self.aim.is_some_and(|(_, situation, direction)|
+                situation == c.situation && ready(c, direction));
+            if attack_owned && !attack_ready || !attack_owned && (c.stopped || !c.can_control) {
+                self.output = Output::default();
+                self.prepared_tick = None;
+            }
+            self.stopped = c.stopped;
+            return self.output;
+        }
         self.tick = Some(tick);
+        self.stopped = c.stopped;
         let Some(enemy) = target.filter(valid_target) else {
+            self.aim = None;
+            self.prepared_tick = None;
             self.output = Output::default();
-            self.last_direction = None;
             return self.output;
         };
         let dx = enemy.position[0] - c.position[0];
         let dy = enemy.position[1] - c.position[1];
         let side = if dx < 0. { -1. } else { 1. };
         let airborne = c.situation == situation::AIR;
-        let magnitude = dx.abs().max(dy.abs());
-        if magnitude > 0.001 {
-            self.last_direction = Some((enemy.id, [dx / magnitude, dy / magnitude]));
-        } else if self.last_direction.is_some_and(|(id, _)| id != enemy.id) {
-            self.last_direction = None;
+        // Snap to one attack axis. A zero-distance target still gets a
+        // directional attack rather than silently falling back to jab/nair.
+        let direction = if dy.abs() > dx.abs() {
+            [0., dy.signum()]
+        } else {
+            [if dx.abs() > 0.001 { side } else { c.facing.signum() }, 0.]
+        };
+        let aim = (enemy.id, c.situation, direction);
+        if self.aim != Some(aim) {
+            self.aim = Some(aim);
+            self.prepared_tick = None;
         }
-        let direction = self.last_direction.map_or([0.; 2], |(_, direction)| direction);
         let attack_range = config.engagement_range > 0.
             && dx.abs() <= config.engagement_range && dy.abs() <= config.engagement_height;
         let mut out = Output::default();
@@ -100,36 +127,46 @@ impl Spacing {
             out.controller.owned = GAMEPLAY_BUTTONS & !SEQUENCE_JUMP_BUTTONS
                 | crate::native_input::MAPPER_LEFT_STICK_DIRECTIONS
                 | crate::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
-            out.controller.stick = Some([0.; 2]);
-            // Each delivered press gets one observed release frame, even when
-            // the game rejects it. Duplicate mapper polls cannot spend the edge.
-            if !c.stopped && self.delivered_tick.is_some_and(|last| tick > last)
-                && self.release_tick.map_or(true, |release| release < self.delivered_tick.unwrap())
-            {
-                self.release_tick = Some(tick);
+            let ready = ready(c, direction);
+            if !ready {
+                self.prepared_tick = None;
+                self.output = Output::default();
+                return self.output;
             }
-            let release = self.release_tick == Some(tick);
-            if !c.stopped && !release {
+            let released = self.delivered_tick.map_or(true, |press|
+                self.release_tick.is_some_and(|release| release > press && tick > release));
+            let prepared = airborne || self.prepared_tick.is_some_and(|prepared| tick > prepared);
+            let facing_ready = airborne || direction[0] == 0. || c.facing.signum() == direction[0];
+            // Stage grounded direction before A to avoid a smash flick. Air
+            // attacks use the main stick, independent of C-stick configuration.
+            let strength = if airborne { 1. } else { 0.5 };
+            out.controller.stick = Some(if ready {
+                [direction[0] * strength, direction[1] * strength]
+            } else { [0.; 2] });
+            if ready && released && prepared && facing_ready {
                 out.attack = true;
-                out.right_stick = direction;
-                out.controller.requested = if direction == [0.; 2] {
-                    MAPPER_A
-                } else {
-                    let horizontal = if direction[0] > 0.5 { crate::native_input::MAPPER_RIGHT_STICK_RIGHT }
-                        else if direction[0] < -0.5 { crate::native_input::MAPPER_RIGHT_STICK_LEFT } else { 0 };
-                    let vertical = if direction[1] > 0.5 { crate::native_input::MAPPER_RIGHT_STICK_UP }
-                        else if direction[1] < -0.5 { crate::native_input::MAPPER_RIGHT_STICK_DOWN } else { 0 };
-                    horizontal | vertical
-                };
+                out.controller.requested = MAPPER_A;
             }
-        } else if dx.abs() < config.minimum_distance {
-            let strength = if airborne { config.air_retreat_stick } else { config.ground_retreat_stick };
-            out.controller.owned = crate::native_input::MAPPER_LEFT_STICK_DIRECTIONS;
-            out.controller.stick = Some([-side * strength, 0.]);
+        } else {
+            self.prepared_tick = None;
+            if !c.stopped && c.can_control && dx.abs() < config.minimum_distance {
+                let strength = if airborne { config.air_retreat_stick } else { config.ground_retreat_stick };
+                out.controller.owned = crate::native_input::MAPPER_LEFT_STICK_DIRECTIONS;
+                let safe = airborne || c.safe_ground[usize::from(side < 0.)];
+                out.controller.stick = Some([if safe { -side * strength } else { 0. }, 0.]);
+            }
         }
         self.output = out;
         out
     }
+}
+
+fn ready(c: GameplayContext, direction: [f32; 2]) -> bool {
+    !c.stopped && c.status != status::JUMP_SQUAT
+        && c.facing.is_finite() && c.facing.abs() >= 0.5
+        && if c.situation == situation::AIR { c.can_air_attack } else if direction[1] < 0. {
+            c.can_down_tilt
+        } else { c.can_tilt }
 }
 
 fn valid_context(config: Config, c: GameplayContext) -> bool {

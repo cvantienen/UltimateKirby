@@ -14,6 +14,17 @@ fn grounded(facing: f32) -> ManualContext {
 }
 
 #[test]
+fn hitstop_does_not_retarget_a_buffered_c_stick_tilt() {
+    let settings = TiltSettings { down: true, forward: true, up: true };
+    for status in [status::WAIT, status::ATTACK_LW3, status::ATTACK_S3, status::ATTACK_HI3] {
+        let c = ManualContext { status, stopped: true, ..grounded(1.) };
+        for right in [[0., -1.], [1., 0.], [0., 1.]] {
+            assert_eq!(Posture::configured_c_stick(settings, 0, [0.; 2], right, Some(-1.), c), None);
+        }
+    }
+}
+
+#[test]
 fn configured_forward_a_tilt_aims_without_a_smash_flick() {
     let settings = TiltSettings {
         forward: true,

@@ -508,7 +508,9 @@ unsafe fn record_mapped_delivery(
     }
 
     if let Some(tick) = feedback.spacing_tick {
-        if mapped.buttons & kirby_assist_core::native_input::MAPPED_ATTACK != 0 {
+        if !state.spacing_output.attack
+            || mapped.buttons & kirby_assist_core::native_input::MAPPED_ATTACK != 0
+        {
             if let Some(spacing) = state.spacing.as_mut() {
                 spacing.mapped(tick);
             }
@@ -2621,7 +2623,8 @@ fn plan_delivery_feedback(
     feedback.reflect = winner == Some(Owner::Reflect) && b_delivered;
     feedback.counter = winner == Some(Owner::Counter)
         && selected.requested & kirby_assist_core::native_input::MAPPER_B != 0;
-    feedback.spacing_tick = (winner == Some(Owner::Spacing) && state.spacing_output.attack)
+    feedback.spacing_tick = (winner == Some(Owner::Spacing)
+        && selected.owned & kirby_assist_core::native_input::MAPPER_A != 0)
         .then_some(state.raw_tick);
     if winner == Some(Owner::OutOfShield) && r_delivered {
         feedback.auto_grab = state.oos.target().map(|target| (state.raw_tick, target));
@@ -2875,6 +2878,16 @@ pub(super) unsafe fn finish_mapper_overlay(
     if !current {
         if let Some(saved) = preparation.restore {
             saved.restore();
+            // Native mapping already saw the stale overlay. Fence its result
+            // too; remapping would process native history twice in one poll.
+            if !output.is_null() {
+                let mapped = output.cast::<MappedInputs>();
+                (*mapped).buttons = 0;
+                (*mapped).left_x = 0;
+                (*mapped).left_y = 0;
+                (*mapped).right_x = 0;
+                (*mapped).right_y = 0;
+            }
         }
         return;
     }

@@ -5,7 +5,7 @@
 pub fn automatic_start_status(status: i32) -> bool {
     matches!(
         status,
-        crate::native_states::status::WAIT..=crate::native_states::status::JUMP_SQUAT
+        crate::native_states::status::WAIT..=crate::native_states::status::TURN_RUN_BRAKE
             | crate::native_states::status::SQUAT..=crate::native_states::status::LANDING_LIGHT
             | crate::native_states::GUARD_ON
             | crate::native_states::GUARD

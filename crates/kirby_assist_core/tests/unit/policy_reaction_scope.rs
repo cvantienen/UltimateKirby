@@ -56,7 +56,6 @@ fn grounded_automatic_modes_recognize_transitions_without_admitting_lockouts() {
         status::TURN_DASH,
         status::RUN,
         status::TURN_RUN_BRAKE,
-        status::JUMP_SQUAT,
         status::SQUAT_RV,
         status::LANDING,
         status::LANDING_LIGHT,
@@ -71,6 +70,7 @@ fn grounded_automatic_modes_recognize_transitions_without_admitting_lockouts() {
         assert!(crate::spot_dodge::ground_status(status), "status {status}");
     }
     for status in [
+        status::JUMP_SQUAT,
         status::LANDING_ATTACK_AIR,
         status::GUARD_DAMAGE,
         status::ATTACK,

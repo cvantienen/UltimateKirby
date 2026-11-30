@@ -1,5 +1,20 @@
 use super::*;
 
+#[test]
+fn recovery_uses_known_cancel_or_end_without_treating_invalid_clocks_as_ready() {
+    use crate::gameplay::recovery_frames;
+    assert_eq!(recovery_frames(12., 10., 0., 1.), Some(0.));
+    assert_eq!(recovery_frames(12., f32::NAN, 10., 1.), Some(0.));
+    assert_eq!(recovery_frames(4., f32::NAN, 10., 2.), Some(3.));
+    assert_eq!(recovery_frames(4., 20., 10., 2.), Some(3.));
+    assert_eq!(recovery_frames(4., 10., 20., 2.), Some(3.));
+    assert_eq!(recovery_frames(4., 0., f32::NAN, 1.), None);
+    for rate in [0., -1., f32::NAN] {
+        assert_eq!(recovery_frames(12., 10., 8., rate), None);
+    }
+    assert_eq!(recovery_frames(f32::NAN, 10., 8., 1.), None);
+}
+
 /// Regression test for `motion_event_continuation_does_not_accept_rewinds_or_nan`.
 #[test]
 fn motion_event_continuation_does_not_accept_rewinds_or_nan() {
