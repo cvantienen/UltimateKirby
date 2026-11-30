@@ -32,7 +32,8 @@ impl<K: PartialEq> DiagnosticGate<K> {
     }
     /// Updates the toggle state from the current button sample and match state.
     pub fn sample(&mut self, key: K, now_ms: u64, periodic: bool) -> Option<DiagnosticEmission> {
-        let changed = self.last.as_ref() != Some(&key);
+        let clock_reset = self.last_emission_ms.is_some_and(|last| now_ms < last);
+        let changed = clock_reset || self.last.as_ref() != Some(&key);
         let sample_due = periodic
             && self.last_emission_ms.is_none_or(|last| {
                 now_ms.saturating_sub(last) >= PERIODIC_DIAGNOSTIC_INTERVAL_MS || now_ms < last
@@ -386,6 +387,7 @@ pub mod modes {
     struct Evidence {
         /// Runtime proposed value used by Evidence..
         proposed: bool,
+        rejected_scope: bool,
         /// Runtime selected value used by Evidence..
         selected: u16,
         /// Runtime requests value used by Evidence..
@@ -440,8 +442,10 @@ pub mod modes {
             self.safety |= s.safety;
             for (index, owner) in OWNERS.iter().enumerate() {
                 let e = &mut self.modes[index];
-                e.proposed |= s.present & (1 << index) != 0;
-                if s.winner == Some(*owner) {
+                let proposed = s.present & (1 << index) != 0 || s.winner == Some(*owner);
+                e.proposed |= proposed;
+                e.rejected_scope |= proposed && !s.valid;
+                if s.valid && s.winner == Some(*owner) {
                     e.selected = e.selected.saturating_add(1);
                     e.requests |= s.requested;
                     e.stick = s.stick;
@@ -539,7 +543,7 @@ pub mod modes {
                 }
                 let _ = writeln!(text, "  {} — {}", name(*owner), purpose(*owner));
                 let _ = write!(text, "    Input: ");
-                write_input_evidence(&mut text, e, last.valid);
+                write_input_evidence(&mut text, e);
             }
             if self.safety != 0 {
                 let _ = writeln!(
@@ -551,7 +555,7 @@ pub mod modes {
                     self.safety & SAFETY_DI != 0
                 );
             }
-            let _ = write!(text, "Evidence: {}. Requests above describe inputs sent before mapping; they do not prove the selected move started or hit. Button names are a union across the batch, not necessarily simultaneous presses. Native state is the latest copied observation. +ms is wall-clock time, not a simulation-frame count.",
+            let _ = write!(text, "Evidence: {}. Requests above describe selected proposals before mapping, not confirmed mapper delivery; they do not prove the selected move started or hit. Button names are a union across the batch, not necessarily simultaneous presses. Native state is the latest copied observation. +ms is wall-clock time, not a simulation-frame count.",
                 if self.hit_seen { "a hit flag was observed; victim and responsible mode are unverified" }
                 else if !self.hit_sampled { "hit evidence was not sampled for these observations" }
                 else { "no hit flag was observed in this batch" });
@@ -586,13 +590,13 @@ pub mod modes {
     }
 
     /// Writes the input evidence.
-    fn write_input_evidence(text: &mut String, e: Evidence, valid: bool) {
+    fn write_input_evidence(text: &mut String, e: Evidence) {
         if e.selected == 0 {
             let _ = writeln!(
                 text,
                 "{}",
-                if !valid {
-                    "proposed, but never applied: gameplay or observation scope was unavailable."
+                if e.rejected_scope {
+                    "proposed, but never applied: gameplay or observation scope was unavailable in this batch; other proposals may also have yielded priority."
                 } else {
                     "proposed, but never applied in this batch; another mode retained priority."
                 }
@@ -632,6 +636,9 @@ pub mod modes {
             }
         }
         let _ = writeln!(text, ".");
+        if e.rejected_scope {
+            let _ = writeln!(text, "    Also withheld while gameplay or observation scope was unavailable.");
+        }
     }
 
     /// Runtime Smash data carried by `Recorder`.
@@ -665,12 +672,15 @@ pub mod modes {
             }
             let relevant = snapshot.present != 0
                 || snapshot.winner.is_some()
+                || snapshot.safety != 0
+                || !snapshot.valid
                 || self
                     .previous
                     .is_some_and(|p| p.present != 0 || p.winner.is_some()
                         || p.status != snapshot.status || p.motion != snapshot.motion
                         || p.valid != snapshot.valid || p.stopped != snapshot.stopped
-                        || p.can_act != snapshot.can_act || p.hit != snapshot.hit);
+                        || p.can_act != snapshot.can_act || p.hit != snapshot.hit
+                        || p.safety != snapshot.safety);
             // Animation frame numbers enrich reports but must not make a stable
             // crouch/watch mode produce four log messages every second forever.
             let changed = self.previous.map(|mut previous| {

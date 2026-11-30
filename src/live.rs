@@ -427,41 +427,36 @@ fn publish_startup_config(config: Box<Config>) {
 /// then installs required hooks in dependency order.
 pub fn install() {
     // Diagnostics start lazily after Training authorization, never at plugin load.
-    if let Err(_error) = kirby_assist_core::fighter_data::initialize() {
-        log!(&format!("NOT INSTALLED: {_error}"));
+    if let Err(error) = kirby_assist_core::fighter_data::initialize() {
+        crate::logging::retain_startup(&format!("startup failed: fighter catalog initialization: {error}"));
         return;
     }
     let (config, profiles, sequences) = match load_config() {
         Ok(settings) => settings,
-        Err(_error) => {
-            log!(&format!("NOT INSTALLED: {_error}"));
+        Err(error) => {
+            crate::logging::retain_startup(&format!("startup failed: configuration loading: {error}"));
             return;
         }
     };
-    log!(&format!("GLOBAL MODES: assistance={}, auto-tech={}, auto-SDI={}, automatic fair-hit follow-up={}, defensive ledge shield={}. Saved fighter choices are listed separately when selected. Detailed snapshots are batched at most 4 times/second; input requests, native move starts and hit evidence are reported separately.", config.controls.enabled, config.controls.auto_tech, config.auto_sdi, config.kirby_fair1_smash, config.autopilot_shield));
-    log!(&format!("AUTO DI CONFIG: enabled={}, mode={:?}, legacy threshold={:.2}. Adaptive uses survival; Escape requires explicit selection. DI owns the final 3 victim-hitstop frames; SDI never falls back there. DI and SDI share exclusive stick ownership through hitstop.", config.auto_di.enabled, config.auto_di.mode, config.auto_di.survival_speed));
-    log!(&format!("AUTO SPOT DODGE: enabled={}; ordinary standing/dash/pivot grabs only, bounded per-fighter proximity forecast, one accepted request per grab with optional configured follow-up; incoming-grab defense waits for committed sequences and yields to native safety.", config.auto_spot_dodge));
+    let override_count = sequences.len();
     publish_startup_config(config);
     let Some(config) = CONFIG.get() else {
+        crate::logging::retain_startup("startup failed: configuration publication unavailable");
         return;
     };
     let _ = PROFILES.set(profiles);
-    log!(&format!(
-        "SEQUENCE FILE: {} validated override(s) loaded once at startup.",
-        sequences.len()
-    ));
     let _ = SEQUENCES.set(Mutex::new(sequences));
     // Keep Training editor/telemetry available even with assistance disabled.
     // Parse static grab reference facts before any gameplay hooks can run.
-    if let Err(_error) = kirby_assist_core::fighter_data::prepare_grab_references() {
-        log!(&format!("NOT INSTALLED: {_error}"));
+    if let Err(error) = kirby_assist_core::fighter_data::prepare_grab_references() {
+        crate::logging::retain_startup(&format!("startup failed: grab reference preparation: {error}"));
         return;
     }
     unsafe {
         let start = getRegionAddress(Region::Text) as usize;
         let end = getRegionAddress(Region::Rodata) as usize;
         if start == 0 || end <= start {
-            log!("NOT INSTALLED: invalid executable region");
+            crate::logging::retain_startup("startup failed: invalid executable region; hooks not installed");
             return;
         }
         // Build a borrowed view of executable bytes for the signature scan.
@@ -469,7 +464,7 @@ pub fn install() {
         // only after the unique match and manager lookup both succeed below.
         let text = std::slice::from_raw_parts(start as *const u8, end - start);
         let Some(offset) = mapper_offset(text) else {
-            log!("NOT INSTALLED: raw input mapper signature missing or ambiguous on this game/mod build");
+            crate::logging::retain_startup("startup failed: input mapper signature missing or ambiguous; unsupported game/mod build, hooks not installed");
             return;
         };
         let mut slot = 0usize;
@@ -480,7 +475,7 @@ pub fn install() {
                 .cast(),
         );
         if slot == 0 {
-            log!("NOT INSTALLED: FighterManager singleton unavailable");
+            crate::logging::retain_startup("startup failed: FighterManager singleton unavailable; hooks not installed");
             return;
         }
         MAPPING_OFFSET.store(offset, Ordering::Relaxed);
@@ -489,12 +484,13 @@ pub fn install() {
             std::path::Path::new("sd:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libtraining_modpack.nro").is_file(),
             Ordering::Relaxed,
         );
-        if TRAINING_MODPACK_PRESENT.load(Ordering::Relaxed) {
-            log!("Stock Training Modpack detected: Minus toggles Kirby Assist menu; full gameplay tools enabled. Training shortcuts hand off until the next Minus press");
-        }
         skyline::install_hook!(observe_commands);
         settings_menu::install();
         crate::diagnostics::continuous::start();
-        log!(&format!("observer installed; mapper={offset:#x} deferred until fighter callback; training_modpack_present={}; config={config:?}; physical-controller routing; pre-map fighter refresh; callback-only fighter discovery", TRAINING_MODPACK_PRESENT.load(Ordering::Relaxed)));
+        crate::logging::retain_startup(&format!(
+            "startup ready: observer installed, mapper hook deferred; assistance={}, player={}, overrides={override_count}, training_modpack={}; diagnostics require Training authorization",
+            config.controls.enabled, config.player_index,
+            TRAINING_MODPACK_PRESENT.load(Ordering::Relaxed),
+        ));
     }
 }

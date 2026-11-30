@@ -7,7 +7,8 @@ use diagnostic_logger as logging;
 
 // Logger tests exercise RAM output without starting the separate UDP worker.
 mod continuous {
-    pub fn publish_log(_: &str) {}
+    pub fn set_log_session(_: u64) {}
+    pub fn publish_log_for_session(_: u64, _: &str) {}
 }
 #[allow(dead_code)]
 #[path = "../../../src/diagnostics/calibration.rs"]

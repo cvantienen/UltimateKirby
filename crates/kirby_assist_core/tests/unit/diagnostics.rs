@@ -1,4 +1,16 @@
 use super::*;
+
+#[test]
+fn unchanged_nonperiodic_key_rearms_after_clock_rollback() {
+    let mut gate = DiagnosticGate::new();
+    gate.sample(1, 1000, false).unwrap();
+    assert!(gate.sample(1, 1100, false).is_none());
+    let reset = gate.sample_throttled(1, 0, false, 125).unwrap();
+    assert!(!reset.periodic);
+    assert_eq!(reset.coalesced_updates, 1);
+    assert!(gate.sample(1, 1, false).is_none());
+}
+
 /// Regression test for `changing_progress_keys_cannot_bypass_the_formatting_rate_limit`.
 #[test]
 fn changing_progress_keys_cannot_bypass_the_formatting_rate_limit() {

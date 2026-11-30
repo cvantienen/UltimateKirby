@@ -2338,6 +2338,9 @@ fn publish_observation(
     sample_trip(state, p, c);
     publish_damage_contexts(state, p, c, tick);
     let policy_tick = sample_tech_and_mash(state, p, tick);
+    if let Some(event) = state.collect_tech_lifecycle(crate::logging::session(), p.config.controls.tech_debug) {
+        state.pending_tech_lifecycle = Some(event);
+    }
     publish_manual_context(state, p, c);
     sample_ledge(state, p, c, tick, policy_tick, now);
     sample_spacing(state, p, c, tick);

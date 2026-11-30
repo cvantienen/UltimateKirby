@@ -17,6 +17,40 @@ fn enemy(x: f32, y: f32) -> Option<Opponent> {
 }
 
 #[test]
+fn spacing_prediction_uses_selected_startup_delay_and_relative_velocity() {
+    let cfg = Config { fighter_kind: crate::fighter_kinds::LUCINA, ..config() };
+    let startup = crate::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap()
+        .active.iter().map(|span| span.first).min().unwrap() as f32;
+    let c = GameplayContext { input_delay: 2., velocity: [0.5, 0.], ..context(true) };
+    let target = Opponent { position: [18., 0.], velocity: [1., 0.], ..Default::default() };
+    assert_eq!(attack_offset(cfg, c, target, [1., 0.]), Some([18. + 0.5 * (startup + 2.), 0.]));
+    assert!(!Spacing::default().sample(1, true, cfg, c, Some(target)).attack);
+    let approaching = Opponent { position: [22., 0.], velocity: [0., 0.], ..target };
+    assert!(Spacing::default().sample(1, true, cfg, c, Some(approaching)).attack);
+    let invalid = Opponent { velocity: [f32::NAN, 0.], ..target };
+    assert_eq!(attack_offset(cfg, c, invalid, [1., 0.]), None);
+}
+
+#[test]
+fn spacing_prediction_missing_timing_preserves_position_only_selection() {
+    let c = context(true);
+    let target = Opponent { position: [18., 0.], velocity: [100., 0.], ..Default::default() };
+    assert_eq!(attack_offset(config(), c, target, [1., 0.]), Some([18., 0.]));
+    assert!(Spacing::default().sample(1, true, config(), c, Some(target)).attack);
+}
+
+#[test]
+fn ultimate_defense_regression_same_tick_missing_target_cancels_attack() {
+    for target in [None, Some(Opponent { id: 2, position: [18., 0.],
+        ..Default::default() })] {
+        let mut spacing = Spacing::default();
+        let c = context(true);
+        assert!(spacing.sample(1, true, config(), c, enemy(18., 0.)).attack);
+        assert_eq!(spacing.sample(1, true, config(), c, target), Output::default());
+    }
+}
+
+#[test]
 fn attack_rectangle_is_inclusive_but_native_readiness_is_required() {
     for airborne in [false, true] {
         let c = context(airborne);

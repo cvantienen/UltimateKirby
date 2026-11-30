@@ -44,7 +44,9 @@ pub fn native_tech_state(
     if (status_kind::PASSIVE..=status_kind::PASSIVE_CEIL).contains(&status) {
         return NativeTechState::Succeeded;
     }
-    if passive_disabled {
+    if passive_disabled
+        || !matches!(situation, situation_kind::GROUND | situation_kind::AIR)
+    {
         return NativeTechState::Inactive;
     }
     if status == status_kind::STOP_WALL && wall_enabled
@@ -73,6 +75,7 @@ pub fn native_contact_due(
 ) -> bool {
     use crate::native_states::{situation as situation_kind, status as status_kind};
     !passive_disabled
+        && matches!(situation, situation_kind::GROUND | situation_kind::AIR)
         && (situation == situation_kind::GROUND
             && is_tumble_status(status)
             && floor_enabled
@@ -241,6 +244,38 @@ pub fn mapped_guard(buttons: u32, output: TechOutput) -> u32 {
     }
 }
 /// Runtime Smash data carried by `TechInput`.
+/// Copied decision evidence; compare this instead of per-frame clocks for diagnostics.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TechReason {
+    #[default]
+    Unobserved,
+    Cancelled,
+    NativeSuccess,
+    NativeConsumed,
+    UnknownTiming,
+    Disabled,
+    Ineligible,
+    WaitingContact,
+    PreparingGuard,
+    AwaitingMapper,
+    Mapped,
+    AwaitingNative,
+    DeliveryExpired,
+    Cooldown,
+    HeldGuard,
+    HumanGuard,
+}
+
+/// Fixed-size, read-only evidence. A mapped edge is not proof of native success.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TechDiagnostic {
+    pub reason: TechReason,
+    pub output: TechOutput,
+    pub waiting_for_mapper: bool,
+    pub waiting_for_native: bool,
+    pub native_guard: Option<bool>,
+}
+
 #[derive(Default)]
 pub struct TechInput {
     /// Runtime last value used by TechInput..
@@ -259,6 +294,7 @@ pub struct TechInput {
     native_guard: Option<bool>,
     /// Runtime delivery value used by TechInput..
     delivery: Option<Delivery>,
+    reason: TechReason,
 }
 /// Runtime Smash data carried by `Delivery`.
 #[derive(Clone, Copy)]
@@ -286,6 +322,17 @@ impl Delivery {
     }
 }
 impl TechInput {
+    /// Allocation-free evidence for an existing diagnostic gate/recorder.
+    pub fn diagnostic(&self) -> TechDiagnostic {
+        TechDiagnostic {
+            reason: self.reason,
+            output: self.output,
+            waiting_for_mapper: self.waiting_for_mapper,
+            waiting_for_native: self.delivery.is_some(),
+            native_guard: self.native_guard,
+        }
+    }
+
     /// A fresh edge due by the first movement frame cannot wait behind launch
     /// DI. Release-only ownership still yields to DI, which releases Guard too.
     pub fn urgent_press(&self) -> bool {
@@ -301,6 +348,7 @@ impl TechInput {
     }
     /// Cancel a request/receipt while preserving an already spent native lockout.
     pub fn cancel_request(&mut self) {
+        self.reason = TechReason::Cancelled;
         self.waiting_for_mapper = false;
         self.delivery = None;
         self.output = TechOutput::default();
@@ -327,6 +375,7 @@ impl TechInput {
     /// Called only after a fresh mapped GUARD edge, never for a policy proposal.
     pub fn mapped_press(&mut self) {
         if self.waiting_for_mapper && self.output.press {
+            self.reason = TechReason::Mapped;
             self.start_lockout();
             self.waiting_for_mapper = false;
             if self.native_guard.is_some() {
@@ -346,6 +395,7 @@ impl TechInput {
     /// Track it so automation does not immediately press again into its lockout.
     pub fn mapped_human_guard(&mut self) {
         if self.last.is_some_and(|ctx| is_tech_status(ctx.status)) {
+            self.reason = TechReason::HumanGuard;
             self.start_lockout();
             self.hold(TechOutput::default());
         }
@@ -464,6 +514,7 @@ impl TechInput {
             ctx.status,
             crate::native_states::status::PASSIVE..=crate::native_states::status::PASSIVE_CEIL
         ) {
+            self.reason = TechReason::NativeSuccess;
             self.cooldown = 0.0;
             self.last = Some(ctx);
             return self.hold(TechOutput::default());
@@ -478,6 +529,7 @@ impl TechInput {
         let native_safe = ctx.prepare_guard && eligible;
         let has_usable_clock = animation_known || hitstop_clock_known || native_safe;
         if !ctx.input_delay.is_finite() || !has_usable_clock {
+            self.reason = TechReason::UnknownTiming;
             // A missing/frozen native clock withholds input, but must not erase
             // a cooldown belonging to an already mapped shield press.
             self.last = Some(ctx);
@@ -494,6 +546,7 @@ impl TechInput {
             self.start_lockout();
         }
         if !enabled {
+            self.reason = TechReason::Disabled;
             // Turning the feature off releases its proposal, not the native
             // lockout already consumed by a delivered shield edge. Continue
             // observing real progress so re-enabling cannot replay that edge.
@@ -504,7 +557,7 @@ impl TechInput {
         let arrival_lead = native_arrival_lead(ctx.status, window, ganon_window);
         let due = ctx.contact_lead().is_some_and(|lead| lead <= arrival_lead);
         if !due || !eligible {
-            return self.hold(TechOutput {
+            let output = self.hold(TechOutput {
                 press: false,
                 owns_guard: takeover
                     && ctx.prepare_guard
@@ -515,8 +568,18 @@ impl TechInput {
                     })
                     && eligible,
             });
+            self.reason = if !eligible {
+                TechReason::Ineligible
+            } else if output.owns_guard {
+                TechReason::PreparingGuard
+            } else {
+                TechReason::WaitingContact
+            };
+            return output;
         }
+        let had_delivery = self.delivery.is_some();
         if let Some(output) = self.continue_delivery(ctx, takeover) {
+            self.reason = TechReason::AwaitingNative;
             return output;
         }
         // While the same collision remains imminent, keep physical shield
@@ -526,11 +589,21 @@ impl TechInput {
         // meanwhile, release it first instead of replaying a press forever
         // without producing the fresh mapped edge a tech needs.
         if self.cooldown > 0.0 || ctx.previous_guard {
+            self.reason = if consumed {
+                TechReason::NativeConsumed
+            } else if had_delivery {
+                TechReason::DeliveryExpired
+            } else if self.cooldown > 0.0 {
+                TechReason::Cooldown
+            } else {
+                TechReason::HeldGuard
+            };
             return self.hold(TechOutput {
                 press: false,
                 owns_guard: takeover,
             });
         }
+        self.reason = TechReason::AwaitingMapper;
         self.waiting_for_mapper = true;
         self.output = TechOutput {
             press: true,

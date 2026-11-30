@@ -619,10 +619,10 @@ impl ManualOverlay {
             if x <= -0.5 && consumed & MAPPER_LEFT_STICK_LEFT == 0 {
                 requested |= MAPPER_LEFT_STICK_LEFT;
             }
-            if y >= 0.5 {
+            if y >= 0.5 && consumed & MAPPER_LEFT_STICK_UP == 0 {
                 requested |= MAPPER_LEFT_STICK_UP;
             }
-            if y <= -0.5 {
+            if y <= -0.5 && consumed & MAPPER_LEFT_STICK_DOWN == 0 {
                 requested |= MAPPER_LEFT_STICK_DOWN;
             }
         }

@@ -16,6 +16,70 @@ fn ctx(frame: f32) -> TechContext {
     }
 }
 #[test]
+fn diagnostics_report_native_receipt_and_bounded_delivery_expiry() {
+    let sample = |input: &mut TechInput, frame, guard| {
+        input.sample_with_native_delivery(true, true, 40,
+            TechContext { prepare_guard: true, ..ctx(frame) },
+            None, 12, 8, guard)
+    };
+    let mut input = TechInput::default();
+    assert!(sample(&mut input, 1.0, false).press);
+    input.mapped_press();
+    assert!(input.diagnostic().waiting_for_native);
+    assert!(sample(&mut input, 1.0, false).press);
+    assert_eq!(input.diagnostic().reason, TechReason::AwaitingNative);
+    assert!(!sample(&mut input, 2.0, true).press);
+    assert_eq!(input.diagnostic().reason, TechReason::NativeConsumed);
+    assert!(!input.diagnostic().waiting_for_native);
+
+    let mut input = TechInput::default();
+    sample(&mut input, 1.0, false);
+    input.mapped_press();
+    for frame in 2..=3 {
+        assert!(sample(&mut input, frame as f32, false).press);
+    }
+    assert!(!sample(&mut input, 4.0, false).press);
+    assert_eq!(input.diagnostic().reason, TechReason::DeliveryExpired);
+    assert!(!input.diagnostic().waiting_for_native);
+    assert!(input.cooldown_remaining() > 0.0);
+}
+
+#[test]
+fn diagnostics_distinguish_rejections_mapper_receipt_and_native_success() {
+    let mut input = TechInput::default();
+    assert_eq!(input.diagnostic().reason, TechReason::Unobserved);
+    input.sample(true, true, 40, TechContext { previous_guard: true, ..ctx(1.0) });
+    assert_eq!(input.diagnostic().reason, TechReason::HeldGuard);
+    assert!(input.diagnostic().output.owns_guard);
+    input.sample(true, true, 40, ctx(1.0));
+    let pending = input.diagnostic();
+    assert_eq!(pending.reason, TechReason::AwaitingMapper);
+    assert!(pending.waiting_for_mapper);
+    assert!(!pending.waiting_for_native);
+    for _ in 0..10 {
+        input.sample(true, true, 40, ctx(1.0));
+        assert_eq!(input.diagnostic(), pending);
+    }
+    input.mapped_press();
+    assert_eq!(input.diagnostic().reason, TechReason::Mapped);
+    assert!(!input.diagnostic().waiting_for_mapper);
+    input.sample(true, true, 40, ctx(1.0));
+    assert_eq!(input.diagnostic().reason, TechReason::Cooldown);
+    input.sample(true, true, 40, TechContext {
+        status: crate::native_states::status::PASSIVE_WALL,
+        ..ctx(1.0)
+    });
+    assert_eq!(input.diagnostic().reason, TechReason::NativeSuccess);
+    assert_eq!(input.cooldown_remaining(), 0.0);
+    input.sample(false, true, 40, ctx(1.0));
+    assert_eq!(input.diagnostic().reason, TechReason::Disabled);
+    input.sample(true, true, 40, TechContext { input_delay: f32::NAN, ..ctx(1.0) });
+    assert_eq!(input.diagnostic().reason, TechReason::UnknownTiming);
+    input.cancel_request();
+    assert_eq!(input.diagnostic().reason, TechReason::Cancelled);
+}
+
+#[test]
 fn unmapped_requests_do_not_spend_cooldown_or_disappear_on_duplicate_polls() {
     let mut input = TechInput::default();
     for _ in 0..30 {

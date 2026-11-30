@@ -22,6 +22,7 @@ static DIAGNOSTIC_RESETS: AtomicUsize = AtomicUsize::new(0);
 static DIAGNOSTIC_ACTIVE: AtomicBool = AtomicBool::new(false);
 static LAN_ACTIVE: AtomicBool = AtomicBool::new(false);
 static TELEMETRY_ACTIVE: AtomicBool = AtomicBool::new(false);
+static LOG_MESSAGES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 struct Menu;
 impl Menu {
     fn display_battle(&self, active: bool) {
@@ -90,6 +91,14 @@ mod calibration {
     pub fn clear() {}
 }
 mod logging {
+    pub fn session() -> u64 {
+        u64::from(super::DIAGNOSTIC_ACTIVE.load(super::Ordering::Acquire))
+    }
+    pub fn write_for_session(session: u64, message: &str) {
+        if session != 0 && session == self::session() {
+            super::LOG_MESSAGES.lock().unwrap().push(message.into());
+        }
+    }
     pub fn clear_snapshot() {}
     pub fn observe(training: bool) {
         super::DIAGNOSTIC_ACTIVE.store(training, super::Ordering::Release);
@@ -180,6 +189,30 @@ fn assert_clean(old: kirby_assist_core::session::SessionTicket) {
     assert_eq!(state.human_routes, [None; 8]);
     assert_eq!((state.requested, state.owned), (0, 0));
     assert!(state.pending_track.is_none());
+}
+
+#[test]
+fn lifecycle_logs_record_transitions_without_repeating_idle_polls() {
+    let _guard = SERIAL.lock().unwrap();
+    seed();
+    DIAGNOSTIC_ACTIVE.store(true, Ordering::Release);
+    LOG_MESSAGES.lock().unwrap().clear();
+    runtime::suspend_participation();
+    for _ in 0..600 {
+        runtime::suspend_participation();
+    }
+    runtime::set_runtime_enabled(false);
+    runtime::set_runtime_enabled(false);
+    runtime::set_runtime_enabled(true);
+    assert_eq!(*LOG_MESSAGES.lock().unwrap(), [
+        "runtime participation suspended: pending assistance revoked",
+        "runtime disabled: routes and pending inputs cleared",
+        "runtime enabled: waiting for validated local participation",
+    ]);
+    DIAGNOSTIC_ACTIVE.store(false, Ordering::Release);
+    LOG_MESSAGES.lock().unwrap().clear();
+    runtime::set_runtime_enabled(false);
+    assert!(LOG_MESSAGES.lock().unwrap().is_empty());
 }
 
 #[test]

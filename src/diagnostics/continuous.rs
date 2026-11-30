@@ -125,6 +125,26 @@ const LOG_CAPACITY: usize = 16;
 const LOG_BATCH: usize = 4;
 static LOG_QUEUE: Mutex<LogQueue> = Mutex::new(LogQueue::new());
 static LOG_DROPPED: AtomicU64 = AtomicU64::new(0);
+static LOG_SESSION: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn set_log_session(session: u64) {
+    LOG_SESSION.store(session, Ordering::Release);
+}
+
+#[derive(Clone, Copy)]
+struct LogEnvelope {
+    session: u64,
+    activation: u64,
+    stream: u64,
+    message: telemetry::LogMessage,
+}
+impl LogEnvelope {
+    fn current(&self) -> bool {
+        self.session == LOG_SESSION.load(Ordering::Acquire)
+            && self.activation == ACTIVATION.load(Ordering::Acquire)
+            && self.stream == STREAM_SESSION.load(Ordering::Acquire)
+    }
+}
 static STREAM_SESSION: AtomicU64 = AtomicU64::new(0);
 static LAST_SESSION: AtomicU64 = AtomicU64::new(0);
 
@@ -133,7 +153,7 @@ pub(crate) fn session() -> u64 {
 }
 
 struct LogQueue {
-    messages: [Option<telemetry::LogMessage>; LOG_CAPACITY],
+    messages: [Option<LogEnvelope>; LOG_CAPACITY],
     head: usize,
     length: usize,
 }
@@ -145,7 +165,7 @@ impl LogQueue {
             length: 0,
         }
     }
-    fn push(&mut self, message: telemetry::LogMessage) -> bool {
+    fn push(&mut self, message: LogEnvelope) -> bool {
         if self.length == LOG_CAPACITY {
             return false;
         }
@@ -153,7 +173,7 @@ impl LogQueue {
         self.length += 1;
         true
     }
-    fn pop(&mut self) -> Option<telemetry::LogMessage> {
+    fn pop(&mut self) -> Option<LogEnvelope> {
         if self.length == 0 {
             return None;
         }
@@ -166,12 +186,23 @@ impl LogQueue {
 
 /// Copy only already-produced logger output; never wait on the transport worker.
 pub(crate) fn publish_log(text: &str) {
-    if !ready() {
+    publish_log_for_session(LOG_SESSION.load(Ordering::Acquire), text);
+}
+
+pub(crate) fn publish_log_for_session(session: u64, text: &str) {
+    let activation = ACTIVATION.load(Ordering::Acquire);
+    if !ready() || session != LOG_SESSION.load(Ordering::Acquire) {
         return;
     }
+    let message = LogEnvelope {
+        session,
+        activation,
+        stream: STREAM_SESSION.load(Ordering::Acquire),
+        message: protocol::bounded_log(text),
+    };
     if LOG_QUEUE
         .try_lock()
-        .is_ok_and(|mut queue| ready() && queue.push(protocol::bounded_log(text)))
+        .is_ok_and(|mut queue| ready() && message.current() && queue.push(message))
     {
         return;
     }
@@ -463,16 +494,24 @@ fn serve_socket(socket: UdpSocket, activation: u64) -> std::io::Result<()> {
                 }
             }
             for message in messages.into_iter().flatten() {
+                if !message.current() {
+                    continue;
+                }
                 sequence = sequence.wrapping_add(1).max(1);
                 if let Ok(length) = protocol::encode_log(
-                    &message,
+                    &message.message,
                     session,
                     sequence,
                     LOG_DROPPED.load(Ordering::Relaxed),
                     &mut wire,
                 ) {
-                    if !send_packet(&socket, &wire[..length], peer)? {
-                        note_log_drop();
+                    match send_packet(&socket, &wire[..length], peer) {
+                        Ok(true) => {}
+                        Ok(false) => note_log_drop(),
+                        Err(error) => {
+                            note_log_drop();
+                            return Err(error);
+                        }
                     }
                 } else {
                     note_log_drop();
@@ -558,19 +597,30 @@ mod tests {
         assert!(queue.pop().is_none());
         let mut wire = [0; telemetry::LOG_PACKET_LEN];
         for i in 0..LOG_CAPACITY {
-            assert!(queue.push(telemetry::LogMessage::new(&format!("log {i} 🦀"))));
+            assert!(queue.push(LogEnvelope {
+                session: 0,
+                activation: 0,
+                stream: 0,
+                message: telemetry::LogMessage::new(&format!("log {i} 🦀")),
+            }));
         }
-        assert!(!queue.push(telemetry::LogMessage::new("overflow")));
+        let envelope = LogEnvelope {
+            session: 0,
+            activation: 0,
+            stream: 0,
+            message: telemetry::LogMessage::new("overflow"),
+        };
+        assert!(!queue.push(envelope));
         for i in 0..LOG_CAPACITY {
             let message = queue.pop().unwrap();
-            let n = telemetry::encode_log(&message, 1, i as u64, 0, &mut wire).unwrap();
+            let n = telemetry::encode_log(&message.message, 1, i as u64, 0, &mut wire).unwrap();
             assert_eq!(
                 telemetry::decode_log(&wire[..n]).unwrap().text,
                 format!("log {i} 🦀")
             );
         }
         assert!(queue.pop().is_none());
-        assert!(queue.push(telemetry::LogMessage::new("wrapped")));
+        assert!(queue.push(envelope));
         assert!(queue.pop().is_some());
     }
     #[test]
@@ -634,6 +684,20 @@ mod tests {
             publish(Sample::default());
         }
         assert_eq!(SAMPLE_DROPPED.load(Ordering::Relaxed), sample_dropped + 11);
+        set_log_session(1);
+        publish_log_for_session(1, "old Training session");
+        let old = LOG_QUEUE.lock().unwrap().pop().unwrap();
+        assert!(old.current());
+        set_log_session(3);
+        assert!(!old.current(), "Training transition invalidates queued logs");
+        publish_log_for_session(1, "late Training session");
+        assert_eq!(LOG_QUEUE.lock().unwrap().length, 0);
+        publish_log_for_session(3, "current Training session");
+        let current = LOG_QUEUE.lock().unwrap().pop().unwrap();
+        assert!(current.current());
+        STREAM_SESSION.store(9, Ordering::Release);
+        assert!(!current.current(), "desktop reconnect invalidates queued logs");
+        STREAM_SESSION.store(current.stream, Ordering::Release);
         let dropped = LOG_DROPPED.load(Ordering::Relaxed);
         {
             let _guard = LOG_QUEUE.lock().unwrap();
@@ -650,6 +714,7 @@ mod tests {
         assert!(!enabled() && !ready());
         assert_eq!(session(), 0);
         assert_eq!(ACTIVATION.load(Ordering::Acquire), 1);
+        assert!(!current.current(), "UDP reactivation invalidates queued logs");
         QUEUE.lock().unwrap().clear();
 
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();

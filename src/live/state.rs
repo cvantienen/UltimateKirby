@@ -199,6 +199,10 @@ pub(super) struct State {
     pub(super) last_tech_diagnostic: Option<(i32, i32, &'static str)>,
     /// Deferred tech diagnostic text awaiting logger output.
     pub(super) pending_tech_log: Option<String>,
+    /// Copied tech lifecycle key: session/object fences, never per-frame clocks.
+    pub(super) last_tech_lifecycle: Option<(u64, u32, kirby_assist_core::tech_input::TechDiagnostic)>,
+    /// One bounded latest observation awaiting the mapper's session-fenced writer.
+    pub(super) pending_tech_lifecycle: Option<(u64, u32, kirby_assist_core::tech_input::TechDiagnostic)>,
     /// Deferred combat diagnostic text awaiting logger output.
     pub(super) pending_combat_log: Option<String>,
     /// Last combat diagnostic transition and target tuple.
@@ -223,6 +227,8 @@ pub(super) struct State {
     pub(super) calibration: crate::calibration::Recorder,
 }
 impl State {
+
+
     /// Discards old Training captures without submitting unfinished reports.
     pub(super) fn clear_diagnostics(&mut self) {
         self.last_logged_scenario = (false, false);
@@ -231,6 +237,8 @@ impl State {
         self.button_mod_logged = false;
         self.last_tech_diagnostic = None;
         self.pending_tech_log = None;
+        self.last_tech_lifecycle = None;
+        self.pending_tech_lifecycle = None;
         self.pending_combat_log = None;
         self.last_combat_diagnostic = (false, false, 0);
         self.ledge_diagnostics = DiagnosticGate::new();
@@ -475,6 +483,8 @@ impl State {
             last_output_buttons: 0,
             last_tech_diagnostic: None,
             pending_tech_log: None,
+            last_tech_lifecycle: None,
+            pending_tech_lifecycle: None,
             pending_combat_log: None,
             last_combat_diagnostic: (false, false, 0),
             ledge_diagnostics: DiagnosticGate::new(),
@@ -553,11 +563,19 @@ impl State {
     }
     /// Advances match-session state and yields its current publication ticket.
     pub(super) fn update_match(&mut self, ready: bool) -> Option<SessionTicket> {
-        if self.session.update(ready) || !ready {
-            crate::performance::health::event(crate::performance::health::Event::StateReset);
-            if crate::logging::active() {
-                self.grab_trace.reset("match_session_ended");
-                self.calibration.reset("match session ended");
+        let changed = self.session.update(ready);
+        if changed || !ready {
+            if changed {
+                crate::performance::health::event(crate::performance::health::Event::StateReset);
+                if crate::logging::active() {
+                    crate::logging::write(if ready {
+                        "match session started: fresh observation and input fences established"
+                    } else {
+                        "match session ended: pending assistance and observations invalidated"
+                    });
+                    self.grab_trace.reset(if ready { "match_session_started" } else { "match_session_ended" });
+                    self.calibration.reset(if ready { "match session started" } else { "match session ended" });
+                }
             }
             let session = self.session;
             let mut settings_menu = self.settings_menu.take();
@@ -623,6 +641,8 @@ impl State {
         {
             self.last_tech_diagnostic = None;
             self.pending_tech_log = None;
+            self.last_tech_lifecycle = None;
+            self.pending_tech_lifecycle = None;
             self.pending_combat_log = None;
             self.last_combat_diagnostic = (false, false, 0);
             self.ledge_diagnostics = DiagnosticGate::new();

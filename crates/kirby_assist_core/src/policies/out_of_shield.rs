@@ -97,8 +97,7 @@ pub fn automatic_grab_ready_with_shield(
 ) -> bool {
     shielded
         && ground_grab_state(status)
-        && (status == crate::native_states::GUARD
-            || enabled(crate::native_states::transition_terms::CONT_CATCH))
+        && enabled(crate::native_states::transition_terms::CONT_CATCH)
 }
 /// Shield grabs may punish ordinary hittable opponents without enemy shield.
 /// Downed/tripped bodies cannot be ordinary-grab targets; shield Up-B may hit

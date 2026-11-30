@@ -58,11 +58,14 @@ pub(super) fn mapper_candidate(index: i32) -> Option<u32> {
 /// # Safety
 /// Native objects referenced by a cached route must be valid for read-only validation.
 pub(super) unsafe fn admit_selected_route(index: i32) -> bool {
+    let diagnostic_session = crate::logging::session();
     if !mapper_candidate(index).is_some_and(|id| observations::valid_local_route(id, index)) {
         suspend_selected_route(index);
         return false;
     }
-    LOCAL_PARTICIPANT.store(true, Ordering::Release);
+    if !LOCAL_PARTICIPANT.swap(true, Ordering::AcqRel) {
+        crate::logging::write_for_session(diagnostic_session, "runtime route acquired: selected controller validated; assistance admitted");
+    }
     true
 }
 
@@ -118,7 +121,15 @@ pub(super) fn suspend_selected_route(index: i32) {
 }
 
 fn suspend_route(selected_index: Option<i32>) {
+    let diagnostic_session = crate::logging::session();
     let was_active = LOCAL_PARTICIPANT.swap(false, Ordering::AcqRel);
+    if was_active {
+        crate::logging::write_for_session(diagnostic_session, if selected_index.is_some() {
+            "runtime route revoked: stale or unavailable fighter ownership; waiting for fresh discovery"
+        } else {
+            "runtime participation suspended: pending assistance revoked"
+        });
+    }
     if let Ok(mut state) = STATE.lock() {
         if was_active || state.associated_object.is_some() || state.menu_battle_active {
             attack_sources::clear();
@@ -142,12 +153,14 @@ pub(super) fn set_runtime_enabled(enabled: bool) {
     if MASTER_IN_MATCH.load(Ordering::Acquire) {
         return;
     }
-    RUNTIME_ENABLED.store(false, Ordering::Release);
+    let diagnostic_session = crate::logging::session();
+    let was_enabled = RUNTIME_ENABLED.swap(false, Ordering::AcqRel);
     LOCAL_PARTICIPANT.store(false, Ordering::Release);
     attack_sources::clear();
     if let Ok(mut state) = STATE.lock() {
         reset_state(&mut state);
     } else {
+        crate::logging::write_for_session(diagnostic_session, "runtime toggle failed: state lock poisoned; assistance remains disabled");
         settings_menu::show_master_status(false);
         return;
     }
@@ -160,5 +173,12 @@ pub(super) fn set_runtime_enabled(enabled: bool) {
         crate::logging::clear_snapshot();
     }
     RUNTIME_ENABLED.store(enabled, Ordering::Release);
+    if was_enabled != enabled {
+        crate::logging::write_for_session(diagnostic_session, if enabled {
+            "runtime enabled: waiting for validated local participation"
+        } else {
+            "runtime disabled: routes and pending inputs cleared"
+        });
+    }
     settings_menu::show_master_status(enabled);
 }

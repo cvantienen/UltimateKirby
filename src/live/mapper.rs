@@ -6,6 +6,10 @@ use super::*;
 use kirby_assist_core::manual_controls::ManualFrame;
 use kirby_assist_core::native_input::ButtonTrace;
 
+#[path = "tech_diagnostics.rs"]
+mod tech_diagnostics;
+use tech_diagnostics::{record_mapped_tech, tech_lifecycle_text};
+
 /// Left-stick side flick bits of the native button word.
 /// Mask for the left-stick side-flick bits in the raw button word.
 const LEFT_STICK_SIDE_FLICKS: u32 = (1 << 21) | (1 << 23);
@@ -416,31 +420,9 @@ fn record_mapped_up_special(
     }
 }
 
-/// Records mapped tech inputs for the given state, handling guard and tech application scenarios.
-fn record_mapped_tech(
-    state: &mut State,
-    guard: bool,
-    tech_applied: bool,
-    diagnostics_current: bool,
-    messages: &mut Vec<String>,
-) {
-    if guard && !state.last_mapped_guard {
-        if let Some(tech) = state.tech_input.as_mut() {
-            if tech_applied {
-                tech.mapped_press();
-            } else {
-                tech.mapped_human_guard();
-            }
-        }
-        if diagnostics_current && crate::logging::active() && tech_applied
-            && CONFIG
-                .get()
-                .is_some_and(|config| config.controls.tech_debug)
-        {
-            messages.push("tech mapped: fresh GUARD edge confirmed".into());
-        }
-    }
-}
+
+
+
 
 /// Records whether a proposed grab reached mapped buttons and calibration traces.
 fn record_mapped_grab_diagnostics(
@@ -549,7 +531,7 @@ unsafe fn record_mapped_delivery(
         &mut state,
         guard,
         feedback.tech_applied,
-        diagnostics_current,
+        diagnostic_session,
         messages,
     );
     state.last_mapped_guard = guard;
@@ -2681,7 +2663,6 @@ fn report_overlay_diagnostics(
     let Arbitration {
         winner,
         selected,
-        tech_press,
         mash_takeover,
         ..
     } = *arbitration;
@@ -2756,18 +2737,13 @@ fn report_overlay_diagnostics(
     }
     messages.extend(state.pending_combat_log.take());
     messages.extend(state.pending_tech_log.take());
-    messages.extend(state.pending_ledge_log.take());
-    if config.controls.tech_debug
-        && state.last_logged_scenario.1
-        && modified.pressed & MAPPER_ZR != 0
-        && tech_press
+    if let Some(event) = state.pending_tech_lifecycle.take()
+        .filter(|(session, object, _)| *session == diagnostics.session
+            && *session != 0 && state.observed_object == Some(*object))
     {
-        messages.push(format!(
-            "tech ZR applied: input_update={}, held={:#x}, previous={:#x}, pressed={:#x}",
-            state.raw_tick, modified.held, modified.previous, modified.pressed
-        ));
-        messages.push("tech request source: native passive transition state".into());
+        messages.push(tech_lifecycle_text(event));
     }
+    messages.extend(state.pending_ledge_log.take());
 }
 
 /// Publishes the final buttons and sticks into the native controller and records what to restore.

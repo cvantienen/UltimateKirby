@@ -248,7 +248,7 @@ impl Grab {
         let own_ready = super::ground_grab_state(c.status)
             && !c.stopped
             && c.shield_ready
-            && (c.status == crate::native_states::GUARD || c.can_grab);
+            && c.can_grab;
         if !own_ready {
             self.release_unless_delivered();
             return true;

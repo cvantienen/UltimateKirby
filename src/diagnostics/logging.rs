@@ -13,6 +13,7 @@ const REPORT_INTERVAL: Duration = Duration::from_millis(250);
 static SESSION: AtomicUsize = AtomicUsize::new(0);
 static SENDER: OnceLock<SyncSender<Envelope>> = OnceLock::new();
 static STARTED: AtomicBool = AtomicBool::new(false);
+static STARTUP: Mutex<Option<String>> = Mutex::new(None);
 static LIVE_LOGS: OnceLock<Mutex<LiveLogs>> = OnceLock::new();
 static SNAPSHOT_EPOCH: AtomicUsize = AtomicUsize::new(0);
 #[cfg(test)]
@@ -75,6 +76,7 @@ pub fn observe(training: bool) {
     {
         return;
     }
+    super::continuous::set_log_session(SESSION.load(Ordering::Acquire) as u64);
     clear_snapshot();
     crate::calibration::clear();
     crate::performance::observe(training);
@@ -85,6 +87,7 @@ pub fn observe(training: bool) {
     }
     if training {
         start();
+        replay_startup(session());
     }
     enqueue(|| Message::Wake);
 }
@@ -101,6 +104,8 @@ pub fn start() {
         .is_ok()
     {
         let _ = SENDER.set(sender);
+    } else {
+        STARTED.store(false, Ordering::Release);
     }
 }
 
@@ -110,7 +115,7 @@ fn live_output(session: usize, text: &str) {
     }
     // Every build publishes existing live log output through the shared UDP worker.
     // This only queues a bounded copy; it never creates an SD log or waits on the socket.
-    super::continuous::publish_log(text);
+    super::continuous::publish_log_for_session(session as u64, text);
     let logs = LIVE_LOGS.get_or_init(|| Mutex::new(LiveLogs::default()));
     let mut logs = logs.lock().unwrap_or_else(|e| e.into_inner());
     if !current(session) {
@@ -191,8 +196,27 @@ fn bounded_text(message: &str) -> &str {
     &message[..end]
 }
 
+/// Retains only the latest bounded startup status, without starting any output worker.
+pub fn retain_startup(message: &str) {
+    if let Ok(mut startup) = STARTUP.try_lock() {
+        *startup = Some(bounded_text(message).to_owned());
+    }
+}
+
+fn replay_startup(session: u64) {
+    if let Ok(startup) = STARTUP.try_lock() {
+        if let Some(message) = startup.as_deref() {
+            write_for_session(session, message);
+        }
+    }
+}
+
 pub fn write(message: &str) {
-    enqueue(|| Message::Text(bounded_text(message).to_owned()));
+    write_for_session(session(), message);
+}
+
+pub fn write_for_session(session: u64, message: &str) {
+    enqueue_for_session(session, || Message::Text(bounded_text(message).to_owned()));
 }
 
 pub fn write_owned(message: String) {
@@ -261,8 +285,10 @@ fn enqueue_message(sender: &SyncSender<Envelope>, message: Envelope) {
     crate::performance::health::queue_enter();
     if let Err(error) = sender.try_send(message) {
         crate::performance::health::queue_leave();
-        if matches!(error, TrySendError::Full(_)) {
-            crate::performance::health::event(crate::performance::health::Event::LogDropped);
+        match error {
+            TrySendError::Full(_) | TrySendError::Disconnected(_) => {
+                crate::performance::health::event(crate::performance::health::Event::LogDropped);
+            }
         }
     }
 }

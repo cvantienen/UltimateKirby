@@ -17,7 +17,8 @@ fn spacing_cstick_delivery_preserves_direction_jump_and_retry_edges() {
                 for direction in [[side, 0.], [side, 0.5], [0., 1.], [0., -1.], [0.; 2]] {
                     let cfg = Config::default();
                     let c = GameplayContext { gameplay: true, can_control: true,
-                        can_act: true, can_air_attack: true, facing: -side,
+                        can_act: true, can_air_attack: true, can_tilt: true, can_down_tilt: true,
+                        facing: if direction[0] != 0. { side } else { 1. },
                         situation: if airborne { situation::AIR } else { situation::GROUND },
                         status: if airborne { status::FALL } else { status::WAIT },
                         ..Default::default() };
@@ -33,9 +34,14 @@ fn spacing_cstick_delivery_preserves_direction_jump_and_retry_edges() {
                             MAPPER_LEFT_STICK_HORIZONTAL,
                             layout.physical_buttons(out.controller.requested),
                             layout.physical_owned_buttons(out.controller.owned), true);
-                        let firing = tick % 2 == 1;
+                        let firing = if airborne { tick % 2 == 1 } else { tick % 2 == 0 };
                         assert_eq!(out.attack, firing);
-                        assert_eq!(raw.stick, [0.; 2]);
+                        let axis = if direction[1].abs() > direction[0].abs() {
+                            [0., direction[1].signum()]
+                        } else { [if direction[0] == 0. { c.facing } else { side }, 0.] };
+                        let strength = if airborne { 1. } else { 0.5 };
+                        let selected = [axis[0] * strength, axis[1] * strength];
+                        assert_eq!(raw.stick, selected);
                         assert_eq!(raw.buttons.held & MAPPER_LEFT_STICK_HORIZONTAL, 0);
                         assert_eq!(raw.buttons.held & layout.physical_buttons(MAPPER_B), 0);
                         assert_eq!(raw.buttons.held & layout.physical_buttons(MAPPER_X),
@@ -46,12 +52,12 @@ fn spacing_cstick_delivery_preserves_direction_jump_and_retry_edges() {
                         let (buttons, left, right) = mapped_spacing_input(
                             MAPPED_JUMP | MAPPED_SPECIAL | MAPPED_GUARD | MAPPED_CATCH,
                             out.attack, raw.stick, out.right_stick);
-                        assert_eq!(left, [0.; 2]);
-                        assert_eq!(right, if firing { direction } else { [0.; 2] });
-                        assert_eq!(buttons, MAPPED_JUMP | if firing {
-                            mapped_spacing_attack(0, true, direction != [0.; 2])
-                        } else { 0 });
-                        if firing { spacing.mapped(tick); }
+                        assert_eq!(left, selected);
+                        assert_eq!(right, [0.; 2]);
+                        assert_eq!(buttons, MAPPED_JUMP);
+                        let (attack_buttons, _, _) = mapped_spacing_input(0, firing, selected, out.right_stick);
+                        assert_eq!(attack_buttons, mapped_spacing_attack(0, firing, false));
+                        spacing.mapped(tick);
                     }
                 }
             }
@@ -67,9 +73,9 @@ fn spacing_retreat_delivers_exact_percentage_and_allows_full_stick_dash() {
     for airborne in [false, true] {
         for side in [-1., 1.] {
             for strength in [0., 0.25, 0.5, 1.] {
-                let c = GameplayContext { gameplay: true,
+                let c = GameplayContext { gameplay: true, can_control: true, safe_ground: [true; 2],
                     situation: if airborne { situation::AIR } else { situation::GROUND },
-                    status: if airborne { status::DAMAGE_AIR } else { status::RUN },
+                    status: if airborne { status::FALL } else { status::RUN },
                     ..Default::default() };
                 let cfg = Config { minimum_distance: 30., ground_retreat_stick: strength,
                     air_retreat_stick: strength, ..Default::default() };
@@ -812,7 +818,7 @@ fn up_b_mapper_filter_removes_unrequested_jump_guard_but_preserves_native_grab_a
     for jump in [MAPPER_X, MAPPER_Y, MAPPER_ZL] {
         assert_eq!(
             mapped_automatic_actions(native, jump) & (0x4 | 0x40),
-            0x4 | 0x40
+            0x4
         );
     }
     for guard in [MAPPER_R, MAPPER_ZR] {

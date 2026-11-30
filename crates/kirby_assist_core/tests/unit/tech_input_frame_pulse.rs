@@ -2,6 +2,17 @@ use super::*;
 use crate::native_states::{situation, status};
 
 #[test]
+fn ultimate_defense_regression_wall_terms_reject_nonplayable_situations() {
+    for status in [status::STOP_WALL, status::STOP_CEIL] {
+        for situation in [-1, situation::CLIFF] {
+            assert_eq!(native_tech_state(status, situation, false, true, true, true),
+                NativeTechState::Inactive);
+            assert!(!native_contact_due(status, situation, false, true, true, true));
+        }
+    }
+}
+
+#[test]
 fn native_ground_wall_and_ceiling_states_are_classified() {
     assert_eq!(
         native_tech_state(

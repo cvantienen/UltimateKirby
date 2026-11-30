@@ -98,6 +98,35 @@ mod tests {
             .format().contains("assistance paused"));
     }
 
+    #[test]
+    fn initial_invalid_scope_and_idle_safety_edges_are_retained() {
+        let mut recorder = Recorder::new();
+        let invalid = Snapshot { winner: None, present: 0, valid: false, ..snapshot() };
+        assert!(recorder.sample(invalid, 0).unwrap().format().contains("assistance paused"));
+        assert!(recorder.sample(invalid, 500).is_none());
+        let safe = Snapshot { valid: true, safety: SAFETY_TECH_GUARD, ..invalid };
+        assert!(recorder.sample(safe, 501).unwrap().format().contains("tech=true"));
+        let report = recorder.sample(Snapshot { safety: 0, ..safe }, 1000).unwrap();
+        assert_eq!(report.last.safety, 0);
+        assert!(recorder.sample(Snapshot { safety: 0, ..safe }, 1500).is_none());
+    }
+
+    #[test]
+    fn invalid_proposals_are_not_selected_and_scope_rejections_survive_recovery() {
+        let mut recorder = Recorder::new();
+        recorder.sample(snapshot(), 0).unwrap();
+        recorder.sample(Snapshot {
+            valid: false,
+            winner: Some(Owner::Posture),
+            requested: MAPPER_A,
+            ..snapshot()
+        }, 1);
+        let text = recorder.sample(snapshot(), 250).unwrap().format();
+        assert!(text.contains("scope was unavailable in this batch"));
+        assert!(!text.contains("Attack"));
+        assert!(text.contains("Also withheld"));
+    }
+
     /// Regression test for `animation_frame_only_changes_do_not_spam_stable_modes`.
     #[test]
     fn animation_frame_only_changes_do_not_spam_stable_modes() {

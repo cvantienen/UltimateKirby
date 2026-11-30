@@ -8,7 +8,7 @@ use crate::{
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Config {
     pub minimum_distance: f32,
-    /// Retained configuration identity; move selection is fighter-independent.
+    /// Selects verified startup data; missing or ambiguous moves remain position-only.
     pub fighter_kind: i32,
     pub engagement_range: f32,
     pub engagement_height: f32,
@@ -87,8 +87,14 @@ impl Spacing {
         }
         if self.tick == Some(tick) {
             let attack_owned = self.output.controller.owned & MAPPER_A != 0;
-            let attack_ready = self.aim.is_some_and(|(_, situation, direction)|
-                situation == c.situation && ready(c, direction));
+            let attack_ready = self.aim.is_some_and(|(id, situation, direction)|
+                situation == c.situation && ready(c, direction)
+                    && target.filter(valid_target).is_some_and(|enemy| enemy.id == id
+                        && attack_offset(config, c, enemy, direction).is_some_and(|[x, y]|
+                            config.engagement_range > 0. && x.abs() <= config.engagement_range
+                                && y.abs() <= config.engagement_height
+                                && (direction[0] == 0. || x * direction[0] >= 0.)
+                                && (direction[1] == 0. || y * direction[1] >= 0.))));
             if attack_owned && !attack_ready || !attack_owned && (c.stopped || !c.can_control) {
                 self.output = Output::default();
                 self.prepared_tick = None;
@@ -120,8 +126,11 @@ impl Spacing {
             self.aim = Some(aim);
             self.prepared_tick = None;
         }
-        let attack_range = config.engagement_range > 0.
-            && dx.abs() <= config.engagement_range && dy.abs() <= config.engagement_height;
+        let attack_range = attack_offset(config, c, enemy, direction).is_some_and(|[x, y]|
+            config.engagement_range > 0.
+                && x.abs() <= config.engagement_range && y.abs() <= config.engagement_height
+                && (direction[0] == 0. || x * direction[0] >= 0.)
+                && (direction[1] == 0. || y * direction[1] >= 0.));
         let mut out = Output::default();
         if attack_range {
             out.controller.owned = GAMEPLAY_BUTTONS & !SEQUENCE_JUMP_BUTTONS
@@ -159,6 +168,26 @@ impl Spacing {
         self.output = out;
         out
     }
+}
+
+fn attack_offset(config: Config, c: GameplayContext, enemy: Opponent, direction: [f32; 2]) -> Option<[f32; 2]> {
+    let current = [enemy.position[0] - c.position[0], enemy.position[1] - c.position[1]];
+    let name = if c.situation == situation::AIR {
+        if direction[1] < 0. { "Down Air" } else if direction[1] > 0. { "Up Air" }
+        else if direction[0] * c.facing < 0. { "Back Air" } else { "Forward Air" }
+    } else if direction[1] < 0. { "Down Tilt" } else if direction[1] > 0. { "Up Tilt" }
+    else { "Forward Tilt" };
+    let Some(startup) = crate::fighter_data::named_move(config.fighter_kind, name)
+        .and_then(|data| data.active.iter().map(|span| span.first).min())
+    else { return Some(current) };
+    if !c.input_delay.is_finite() || c.input_delay < 0.
+        || !c.velocity.iter().chain(enemy.velocity.iter()).all(|v| v.is_finite()) {
+        return None;
+    }
+    let horizon = f32::from(startup) + c.input_delay;
+    let projected = [current[0] + (enemy.velocity[0] - c.velocity[0]) * horizon,
+        current[1] + (enemy.velocity[1] - c.velocity[1]) * horizon];
+    projected.iter().all(|v| v.is_finite()).then_some(projected)
 }
 
 fn ready(c: GameplayContext, direction: [f32; 2]) -> bool {

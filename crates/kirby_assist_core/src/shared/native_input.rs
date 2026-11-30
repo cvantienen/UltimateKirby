@@ -216,7 +216,9 @@ pub fn mapped_sequence_cstick(buttons: u32, right: [f32; 2]) -> u32 {
 pub fn mapped_automatic_actions(buttons: u32, requested: u32) -> u32 {
     let mut result = buttons;
     if requested & SEQUENCE_JUMP_BUTTONS != 0 {
-        result |= MAPPED_JUMP;
+        // The selected tape's short-hop metadata is applied separately. Native
+        // paired-button/history flags must not shorten an explicit full hop.
+        result = (result & !MAPPED_JUMP_MINI) | MAPPED_JUMP;
     } else {
         result &= !(MAPPED_JUMP | MAPPED_JUMP_MINI);
     }
@@ -232,7 +234,7 @@ pub fn selected_requests(owned: u32, selected: u32, other: u32) -> u32 {
     if fully_owned(owned) {
         selected
     } else {
-        selected | other
+        selected | (other & !owned)
     }
 }
 

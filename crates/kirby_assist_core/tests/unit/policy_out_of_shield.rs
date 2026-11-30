@@ -7,6 +7,33 @@ use crate::{
 };
 
 #[test]
+fn ultimate_defense_regression_shield_grab_requires_native_catch_readiness() {
+    for status in [crate::native_states::GUARD_ON, crate::native_states::GUARD] {
+        assert!(!super::automatic_grab_ready(status, |_| false));
+        assert!(super::automatic_grab_ready(status, |term|
+            term == crate::native_states::transition_terms::CONT_CATCH));
+        assert!(!super::automatic_grab_ready_with_shield(status, false, |_| true));
+        let c = Context { object: 1, kind: crate::fighter_kinds::LUCINA,
+            grounded: true, status, shield_ready: true, can_grab: false,
+            can_jump: false, can_up_special: false, threatened: false,
+            motion: 1, frame: 0., rate: 1., stopped: false,
+            position: [0.; 2], facing: 1. };
+        let lc = GameplayContext { gameplay: true,
+            situation: crate::native_states::situation::GROUND, ..Default::default() };
+        let target = Opponent { id: 2, vulnerable: true, position: [5., 0.],
+            status: crate::native_states::status::WAIT, ..Default::default() };
+        let mut grab = super::simple::Grab::new();
+        let reach = super::simple::Reach { range: 10., height: 10., startup: None,
+            shielded: true };
+        assert_eq!(grab.sample(true, c, lc, [None; 8], Some(target), reach),
+            crate::gameplay::ControllerOutput::default());
+    }
+    for status in [crate::native_states::GUARD_DAMAGE, crate::native_states::GUARD_OFF] {
+        assert!(!super::automatic_grab_ready(status, |_| true));
+    }
+}
+
+#[test]
 fn scoped_regression_shield_tail_requires_native_progress() {
     let mut oos = OutOfShield::new();
     let mut c = Context {
