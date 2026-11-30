@@ -317,7 +317,8 @@ finish rather than interrupting a transfer. `--gui` explicitly selects the GUI;
 
 - `tools/workbench.py`: browser launcher.
 - `tools/workbench_app/`: web backend, operation history and log/transport adapters.
-- `tools/release/`: build, upload and macOS packaging helpers.
+- `tools/release/`: Switch mod build and upload helpers.
+- `mac_os_app/`: macOS app launcher, builder, packaging requirements/tests, icons and generated app outputs; kept outside `tools/`.
 - `tools/sequences/`: fighter editor, validation, source assembly and transfer helpers.
 - `tools/maintenance/`: standalone reference, documentation and safety tools.
 - `tools/workbench_ui/`: browser assets and frontend dependencies.

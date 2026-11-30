@@ -5,8 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-TOOLS = Path(__file__).resolve().parents[2]
-REPO = TOOLS.parent
+APP_ROOT = Path(__file__).resolve().parents[1]
+REPO = APP_ROOT.parent
+TOOLS = REPO / "tools"
 
 
 class PackagedPathTests(unittest.TestCase):
@@ -38,37 +39,37 @@ assert sequence_sources.SOURCE == project / 'deployment/ultimate/kirby_assist/se
 assert upload_switch.DEPLOYMENT_SEQUENCES == sequence_sources.SOURCE
 """
             result = subprocess.run([sys.executable, "-c", f"import os; from pathlib import Path; import tool_paths;\n{check}"], cwd=REPO,
-                                    env={**env, "PYTHONPATH": str(TOOLS)}, capture_output=True, text=True)
+                                    env={**env, "PYTHONPATH": os.pathsep.join([str(TOOLS), str(APP_ROOT)])}, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_frozen_helper_updates_validator_imported_before_project_selection(self):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory).resolve()
             check = """
-import os, sys, workbench, sequence_validation
+import os, sys, sequence_validation, runtime
 from unittest.mock import patch
 project = Path(os.environ['TEST_PROJECT'])
 sequence_validation.PROJECT_ROOT = Path('/bundle/Contents')
 os.environ['KIRBY_ASSIST_FROZEN_ROOT'] = str(project)
 with patch.object(sys, 'frozen', True, create=True), patch.object(sys, 'argv', ['Workbench', '--workbench-helper', 'build_variants', '--help']), patch('runpy.run_module') as run:
-    workbench.main()
+    runtime.run_helper()
     assert sequence_validation.PROJECT_ROOT == project
     run.assert_called_once_with('build_variants', run_name='__main__')
 """
             result = subprocess.run([sys.executable, "-c", "from pathlib import Path; import tool_paths;\n" + check], cwd=REPO,
-                                    env={**os.environ, "TEST_PROJECT": str(project), "PYTHONPATH": str(TOOLS)},
+                                    env={**os.environ, "TEST_PROJECT": str(project), "PYTHONPATH": os.pathsep.join([str(TOOLS), str(APP_ROOT)])},
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_packager_includes_the_toml_stdlib_import(self):
-        builder = (TOOLS / 'release' / 'build_workbench_macos.py').read_text()
+        builder = (APP_ROOT / "build.py").read_text()
         self.assertIn('"tomllib"', builder)
         self.assertIn('"build_variants"', builder)
 
     def test_frozen_helper_routes_run_through_the_bundled_entrypoint(self):
-        check = "import sys, workbench; workbench.IS_FROZEN=True; print(workbench.helper('build_variants.py', '--variant', 'silent'))"
+        check = "from pathlib import Path; import runtime; print(runtime.helper_command(Path('/project'), 'build_variants.py', ('--variant', 'silent')))"
         result = subprocess.run([sys.executable, "-c", "import tool_paths;\n" + check], cwd=REPO,
-                                env={**os.environ, "PYTHONPATH": str(TOOLS)}, capture_output=True, text=True)
+                                env={**os.environ, "PYTHONPATH": os.pathsep.join([str(TOOLS), str(APP_ROOT)])}, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--workbench-helper", result.stdout)
         self.assertIn("build_variants", result.stdout)

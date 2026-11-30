@@ -34,19 +34,11 @@ node_modules/
 /tools/logs/
 .kilo
 data/
-data
 notes.txt
-tools/logs
-/tools/*
-!/tools/build_workbench_macos.py
-!/tools/requirements-macos.txt
-!/tools/workbench_reminal_ui/
-!/tools/app_icon/
-!/tools/app_icon/gangar.webp
-!/tools/tests/
-!/tools/tests/__init__.py
-!/tools/tests/workbench/
-!/tools/tests/workbench/__init__.py
-!/tools/tests/workbench/*.py
+# Generated macOS packaging outputs; keep source, tests and icons trackable.
+/mac_os_app/build/
+/mac_os_app/dist/
+
+# Retired output locations, if older tooling recreates them.
 /tools/build/
 /tools/dist/

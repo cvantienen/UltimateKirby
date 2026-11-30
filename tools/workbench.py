@@ -28,10 +28,6 @@ import shlex
 import sys
 import tempfile
 
-if getattr(sys, "frozen", False):
-    os.environ.setdefault("KIRBY_ASSIST_STATE_DIR", str(Path.home() / "Library/Application Support/Kirby Assist Workbench"))
-    os.environ.setdefault("KIRBY_ASSIST_LOG_DIR", str(Path(os.environ["KIRBY_ASSIST_STATE_DIR"]) / "logs"))
-
 import tool_paths
 import fighter_editor
 import sequence_sources as sources
@@ -44,14 +40,9 @@ from upload_all_switches import TARGETS
 from workbench_history import History, ROOT, STATE, command
 import sequence_sources
 
-TOOLS_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)).resolve()
-IS_FROZEN = bool(getattr(sys, "frozen", False))
+TOOLS_DIR = tool_paths.resource_root()
 PROJECT_ROOT = ROOT
-if IS_FROZEN:
-    ROOT = Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", Path.home() / "UltimateKirby")).expanduser().resolve()
-    STATE = Path(os.environ.get("KIRBY_ASSIST_STATE_DIR", Path.home() / "Library/Application Support/Kirby Assist Workbench")).expanduser().resolve()
-    os.environ.setdefault("KIRBY_ASSIST_STATE_DIR", str(STATE))
-    os.environ.setdefault("KIRBY_ASSIST_LOG_DIR", str(STATE / "logs"))
+PLATFORM_ADAPTER = None
 DEFAULT_FILE = ROOT / "deployment/ultimate/kirby_assist/assembled/sequences.txt"
 
 HELPERS = ("build_variants.py", "upload_all_switches.py", "upload_switch.py",
@@ -72,7 +63,7 @@ def version():
     try:
         return str(tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"])
     except (OSError, ValueError, KeyError):
-        if not IS_FROZEN:
+        if PLATFORM_ADAPTER is None:
             raise
         return ""
 
@@ -82,15 +73,8 @@ def helper(name, *args):
         raise ValueError("Unknown helper")
     project_script = tool_paths.helper_path(PROJECT_ROOT / "tools", name)
     script = project_script if project_script.is_file() else tool_paths.helper_path(TOOLS_DIR, name)
-    if IS_FROZEN:
-        helper_module = {"build_variants.py": "build_variants", "upload_all_switches.py": "upload_all_switches",
-                         "upload_switch.py": "upload_switch", "upload_sequences.py": "upload_sequences",
-                         "sync_sequences.py": "sync_sequences", "sequence_validation.py": "sequence_validation",
-                         "sequence_sources.py": "sequence_sources"}.get(name)
-        if helper_module is None:
-            raise ValueError("Unknown bundled helper")
-        os.environ["KIRBY_ASSIST_FROZEN_ROOT"] = str(PROJECT_ROOT)
-        return [sys.executable, "--workbench-helper", helper_module, *map(str, args)]
+    if PLATFORM_ADAPTER is not None:
+        return PLATFORM_ADAPTER.helper_command(PROJECT_ROOT, name, args)
     return [sys.executable, str(script), *map(str, args)]
 
 
@@ -479,13 +463,6 @@ class Workbench:
         return self.history.perform(action, details, lambda: self.execute(argv))
 
     def execute(self, argv):
-        if IS_FROZEN and Path(argv[0]).name == "cargo":
-            cargo_bin = Path.home() / ".cargo" / "bin"
-            os.environ["PATH"] = os.pathsep.join([str(cargo_bin), os.environ.get("PATH", "")])
-            result = subprocess.run(argv, cwd=PROJECT_ROOT, text=True, check=False)
-            if result.returncode:
-                raise RuntimeError(f"Cargo exited {result.returncode}; inspect the terminal output")
-            return {"exit_code": result.returncode}
         return command(argv, interactive=False) if self.noninteractive else command(argv)
 
 
@@ -667,31 +644,9 @@ def session_lock(directory):
         yield
 
 
-def main():
-    global PROJECT_ROOT, ROOT, STATE, DEFAULT_FILE
-    if getattr(sys, "frozen", False) and len(sys.argv) > 2 and sys.argv[1] == "--workbench-helper":
-        import runpy
-        module = {"build_variants": "build_variants", "upload_all_switches": "upload_all_switches",
-                  "upload_switch": "upload_switch", "upload_sequences": "upload_sequences",
-                  "sync_sequences": "sync_sequences", "sequence_validation": "sequence_validation",
-                  "sequence_sources": "sequence_sources"}.get(sys.argv[2])
-        if module is None:
-            raise SystemExit("Unknown bundled helper")
-        project_root = os.environ.get("KIRBY_ASSIST_FROZEN_ROOT", "")
-        if not project_root:
-            project_file = Path.home() / "Library/Application Support/Kirby Assist Workbench/project-root.txt"
-            if project_file.is_file():
-                project_root = project_file.read_text().strip()
-        if project_root:
-            os.environ["KIRBY_ASSIST_PROJECT_ROOT"] = project_root
-            import sequence_validation
-            sequence_validation.PROJECT_ROOT = Path(project_root).expanduser().resolve()
-        sys.argv = [module, *sys.argv[3:]]
-        if module == "build_variants":
-            cargo_bin = Path.home() / ".cargo" / "bin"
-            os.environ["PATH"] = os.pathsep.join([str(cargo_bin), os.environ.get("PATH", os.defpath)])
-        runpy.run_module(module, run_name="__main__")
-        return
+def main(*, platform_adapter=None):
+    global PROJECT_ROOT, ROOT, STATE, DEFAULT_FILE, PLATFORM_ADAPTER
+    PLATFORM_ADAPTER = platform_adapter
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--state-dir", type=Path, default=STATE, help="local history/preferences/backups directory")
     parser.add_argument("--history", action="store_true", help="show history and exit; no build/FTP")
@@ -702,16 +657,10 @@ def main():
         interface = 'history' if args.history else 'web'
         configured_state = Path(os.environ.get("KIRBY_ASSIST_STATE_DIR", STATE)).expanduser().resolve()
         state_dir = args.state_dir.expanduser().resolve() if args.state_dir.expanduser().resolve() != STATE else configured_state
-        project_config = state_dir / "project-root.txt"
-        saved_project = project_config.read_text().strip() if IS_FROZEN and project_config.is_file() else ""
-        project = args.project.expanduser().resolve() if args.project else Path(saved_project or os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", PROJECT_ROOT)).expanduser().resolve()
-        if IS_FROZEN and not args.project and (not saved_project or not (project / "Cargo.toml").is_file()):
-            selection = subprocess.run(
-                ["osascript", "-e", 'POSIX path of (choose folder with prompt "Select your UltimateKirby project folder")'],
-                capture_output=True, text=True, check=False)
-            if selection.returncode:
-                raise RuntimeError("Project folder selection was cancelled")
-            project = Path(selection.stdout.strip()).expanduser().resolve()
+        if platform_adapter is not None:
+            project = platform_adapter.select_project(args.project, state_dir, PROJECT_ROOT)
+        else:
+            project = args.project.expanduser().resolve() if args.project else Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", PROJECT_ROOT)).expanduser().resolve()
         manifest = project / "Cargo.toml"
         if not manifest.is_file() or not (project / "deployment/ultimate/kirby_assist/sequences.txt").is_file():
             raise RuntimeError("Select the root of a valid UltimateKirby project checkout (Cargo.toml and the deployment sequence source are required)")
@@ -719,11 +668,8 @@ def main():
             raise RuntimeError("No build helper is available for the selected project")
         if state_dir.is_relative_to(project) and ".mod-workbench" not in state_dir.relative_to(project).parts:
             raise RuntimeError("Keep history in .mod-workbench or outside the project so build source archives cannot include it")
-        if IS_FROZEN:
-            project_config.parent.mkdir(parents=True, exist_ok=True)
-            project_config.write_text(str(project) + "\n")
-            os.environ["KIRBY_ASSIST_PROJECT_ROOT"] = str(project)
-            os.environ["KIRBY_ASSIST_FROZEN_ROOT"] = str(project)
+        if platform_adapter is not None:
+            platform_adapter.save_project(project, state_dir)
         PROJECT_ROOT = ROOT = project
         DEFAULT_FILE = project / "deployment/ultimate/kirby_assist/assembled/sequences.txt"
         workbench_history.ROOT = project
@@ -752,9 +698,8 @@ def main():
                 from workbench_gui import launch
                 launch(app)
     except (OSError, RuntimeError) as error:
-        if IS_FROZEN:
-            message = str(error).replace("\\", "\\\\").replace('"', '\\"')
-            subprocess.run(["osascript", "-e", f'display dialog "{message}" with title "Kirby Assist Workbench" buttons {{"OK"}} default button "OK"'], check=False)
+        if platform_adapter is not None:
+            platform_adapter.show_error(error)
             return
         parser.exit(1, f"{error}\n")
 

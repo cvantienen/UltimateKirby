@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, Mock
 
-import build_workbench_macos as packaging
+import build as packaging
 
 
 class MacOSPackagingTests(unittest.TestCase):
