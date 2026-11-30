@@ -6,9 +6,12 @@ impl MenuSelection {
     /// Returns the `recipe_panel` result.
     pub fn recipe_panel(&self, presets: &MenuPresets) -> RecipePanel {
         let mut panel = self.recipe_panel_contents(presets);
+        if self.unified {
+            panel.footer.insert(0, "Hold L: menu controls | Release L: gameplay | Release used buttons before gameplay resumes".into());
+        }
         if self.unified && !self.menu_editing_allowed {
             panel.footer = vec![
-                "Up/Down: select | Left/Right: change | ZL/ZR: category | Minus: close".into(),
+                "Hold L + D-pad: select/change | Hold L + ZL/ZR: category | Minus: close".into(),
                 "Recipe editing, testing and file saves are available only in Training.".into(),
             ];
         }

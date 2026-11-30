@@ -520,16 +520,16 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         if view.training_tab_focus {
             card_text(c"Left/Right: change category | B: return to options");
         } else {
-            card_text(c"Up/Down: options | Left/Right: value");
+            card_text(c"Hold L + D-pad: options / values | Release L: gameplay");
         }
         igPopStyleColor(1);
     }
     if view.category_controls {
         igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
         card_text(if view.mode == 3 {
-            c"ZL/ZR: category | R + Up/Down: jump 8 settings"
+            c"Hold L + ZL/ZR: category | L + R + Up/Down: jump 8 settings"
         } else {
-            c"ZL/ZR: category | R + D-pad: jump 8"
+            c"Hold L + ZL/ZR: category | L + R + D-pad: jump 8"
         });
         igPopStyleColor(1);
     }

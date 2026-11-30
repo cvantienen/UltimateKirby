@@ -1070,11 +1070,11 @@ impl MenuSelection {
     pub fn ledge_held(&self, buttons: u32) -> bool {
         // Training navigation is still a UI command even when that physical
         // direction is assigned to a gameplay helper and filtered from policy.
-        if !self.menu_hidden && !self.lightweight && buttons & MAPPER_DPAD_BUTTONS != 0 {
+        if !self.menu_hidden && !self.lightweight && !self.unified && buttons & MAPPER_DPAD_BUTTONS != 0 {
             return false;
         }
         let buttons = self.native_buttons(buttons);
-        let blocked = if self.lightweight {
+        let blocked = if self.lightweight || self.unified {
             // Minus is always a selector control; visible-menu D-pad is too.
             (if self.menu_hidden {
                 MAPPER_DPAD_BUTTONS
@@ -1108,7 +1108,7 @@ impl MenuSelection {
             && !self.managing()
             && !self.cancel_pending
             && (buttons & MAPPER_DPAD_BUTTONS == 0
-                || self.lightweight && !self.menu_hidden && self.lightweight_navigation())
+                || (self.lightweight || self.unified) && !self.menu_hidden && self.lightweight_navigation())
     }
     /// Telemetry is not selector content; updating it must not rebuild menu text.
     pub fn record_rule_feedback(

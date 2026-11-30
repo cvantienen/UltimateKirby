@@ -16,6 +16,54 @@ fn spacing_selection() -> (MenuSelection, MenuPresets) {
 }
 
 #[test]
+fn unified_l_modifier_restores_gameplay_dpad_and_preserves_spacing_swap() {
+    let presets = MenuPresets::default();
+    let mut m = MenuSelection::new(&presets);
+    m.unified = true;
+    m.choices[PresetSlot::DpadUp as usize] = presets.list(PresetSlot::DpadUp).options.len()
+        + Builtin::LModeSwap.visible_template_offset().unwrap();
+    m.input_with_editing(0, &presets, false);
+    m.input_with_editing(MAPPER_MINUS, &presets, false);
+    assert!(!m.menu_hidden);
+    m.input_with_editing(0, &presets, false);
+    let row = m.row;
+    let consumed = m.input_with_editing(DPAD_DOWN, &presets, false);
+    assert_eq!(m.row, row);
+    assert_eq!(consumed & DPAD_DOWN, 0, "unmodified D-pad belongs to gameplay");
+    m.input_with_editing(0, &presets, false);
+    let consumed = m.input_with_editing(MAPPER_L | DPAD_DOWN, &presets, false);
+    assert_ne!(m.row, row);
+    assert_ne!(consumed & DPAD_DOWN, 0);
+    let row = m.row;
+    let consumed = m.input_with_editing(DPAD_DOWN, &presets, false);
+    assert_eq!(m.row, row);
+    assert_ne!(consumed & DPAD_DOWN, 0, "held navigation stays quarantined through release");
+    m.input_with_editing(0, &presets, false);
+    m.input_with_editing(0, &presets, false);
+    assert_eq!(m.input_with_editing(DPAD_DOWN, &presets, false) & DPAD_DOWN, 0);
+    m.input_with_editing(0, &presets, false);
+    m.input_with_editing(DPAD_UP, &presets, false);
+    assert!(m.l_spacing_selected(), "mode swap works while the menu is visible but inactive");
+    m.input_with_editing(DPAD_UP, &presets, false);
+    assert!(m.l_spacing_selected());
+    m.input_with_editing(MAPPER_L, &presets, false);
+    assert!(m.auto_spacing_held());
+    m.input_with_editing(MAPPER_L | DPAD_DOWN, &presets, false);
+    assert!(!m.auto_spacing_held(), "navigation must not move the fighter");
+    m.input_with_editing(MAPPER_L, &presets, false);
+    assert!(m.auto_spacing_held());
+    m.input_with_editing(0, &presets, false);
+    assert!(!m.auto_spacing_held());
+    m.input_with_editing(DPAD_UP, &presets, false);
+    assert!(!m.l_spacing_selected());
+    m.input_with_editing(MAPPER_L, &presets, false);
+    m.input_with_editing(MAPPER_L, &presets, false);
+    assert!(m.ledge_held(MAPPER_L));
+    m.input_with_editing(0, &presets, false);
+    assert!(!m.ledge_held(0));
+}
+
+#[test]
 fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
     use crate::{
         fighter_profiles::FighterProfiles,

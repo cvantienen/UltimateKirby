@@ -953,6 +953,7 @@ impl MenuSelection {
     }
     /// Every selector uses Up/Down for rows and Left/Right for values.
     fn page_direction(&mut self, presets: &MenuPresets, s: &Sample) {
+        let cursor_only = self.unified && s.pad & (DPAD_UP | DPAD_DOWN) != 0;
         let positive = s.pad & (DPAD_DOWN | DPAD_RIGHT) != 0;
         if s.pad & (DPAD_UP | DPAD_DOWN) != 0 {
             for _ in 0..Self::navigation_steps(s.buttons) {
@@ -965,7 +966,11 @@ impl MenuSelection {
         } else {
             self.adjust_mode(positive);
         }
-        self.changed();
+        if cursor_only {
+            self.view_changed();
+        } else {
+            self.changed();
+        }
     }
     /// X starts or stops a test of the selected recipe.
     fn test_press(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {

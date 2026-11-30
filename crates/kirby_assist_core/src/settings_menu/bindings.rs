@@ -60,7 +60,7 @@ impl MenuSelection {
         sources != 0
             && toggled
             && !self.cancel_pending
-            && self.menu_hidden
+            && (self.menu_hidden || self.unified && !self.lightweight_navigation())
             && !self.recipe_editing
             && !self.managing()
             && !self.tuning_page
@@ -123,7 +123,7 @@ impl MenuSelection {
         let eligible = available
             && !self.binding_starts_blocked
             && !self.cancel_pending
-            && self.menu_hidden
+            && (self.menu_hidden || self.unified && !self.lightweight_navigation())
             && !self.recipe_editing
             && !self.managing()
             && !self.tuning_page
@@ -415,7 +415,7 @@ impl MenuSelection {
         if self.recipe_editing || self.managing() || self.tuning_page {
             return result;
         }
-        let reserved = if self.menu_hidden {
+        let reserved = if self.menu_hidden || self.unified && !self.lightweight_navigation() {
             0
         } else {
             (if !self.lightweight || self.lightweight_navigation() {

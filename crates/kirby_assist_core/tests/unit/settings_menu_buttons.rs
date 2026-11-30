@@ -23,34 +23,34 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
     m.input_with_editing(MAPPER_MINUS, &p, false);
     assert!(!m.menu_hidden && m.training_categories_active);
     m.input_with_editing(0, &p, false);
-    let consumed = m.input_with_editing(MAPPER_ZR, &p, false);
+    let consumed = m.input_with_editing(MAPPER_L | MAPPER_ZR, &p, false);
     assert_ne!(consumed & MAPPER_ZR, 0);
     assert_eq!(m.training_category, 1);
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MENU_STICK_CLICK, &p, false);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
     assert!(!m.recipe_editing);
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_B, &p, false);
+    m.input_with_editing(MAPPER_L | MAPPER_B, &p, false);
     assert!(!m.managing());
     m.set_training_category(3);
     m.row = MenuRow::AutoTech;
     let enabled = m.auto_tech;
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(DPAD_RIGHT, &p, false);
+    m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
     assert_eq!(m.auto_tech, !enabled);
-    m.input_with_editing(DPAD_RIGHT, &p, false);
+    m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
     assert_eq!(m.auto_tech, !enabled);
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_ZR, &p, false);
+    m.input_with_editing(MAPPER_L | MAPPER_ZR, &p, false);
     assert_eq!(m.training_category, MenuSelection::APPEARANCE_CATEGORY);
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_Y, &p, false);
+    m.input_with_editing(MAPPER_L | MAPPER_Y, &p, false);
     assert!(!m.appearance_save_requested && !m.save_requested);
     m.set_training_category(0);
     m.input_with_editing(0, &p, true);
-    m.input_with_editing(MENU_STICK_CLICK, &p, true);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, true);
     assert!(m.recipe_editing);
-    m.input_with_editing(0, &p, true);
+    m.input_with_editing(MAPPER_L, &p, true);
     assert!(m.recipe_editing, "Training editor must survive the next frame");
     let choices = m.choices;
     m.input_with_editing(0, &p, false);
@@ -992,6 +992,30 @@ fn match_optional_fighter_modes_update_without_exposing_diagnostic_controls() {
         assert!(!m.row_visible(row));
     }
     assert!(!m.performance && m.test_latency == 0);
+}
+
+#[test]
+fn unified_ledge_autopilot_keeps_menu_navigation_separate_from_gameplay_dpad() {
+    let p = configured();
+    let mut m = MenuSelection::new(&p);
+    m.unified = true;
+    m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_MINUS, &p, false);
+    m.auto_ledge = true;
+    m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_L | DPAD_DOWN, &p, false);
+    assert!(!m.cancel_pending);
+    assert!(m.autopilot_held(MAPPER_L | DPAD_DOWN));
+    let row = m.row;
+    m.input_with_editing(0, &p, false);
+    let consumed = m.input_with_editing(DPAD_DOWN, &p, false);
+    assert_eq!(m.row, row);
+    assert_eq!(consumed & DPAD_DOWN, 0);
+    assert!(!m.autopilot_held(DPAD_DOWN));
+    m.input_with_editing(0, &p, false);
+    assert!(m.autopilot_held(0));
+    m.auto_ledge = false;
+    assert!(!m.autopilot_held(0));
 }
 
 #[test]
