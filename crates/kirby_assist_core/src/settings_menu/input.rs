@@ -55,6 +55,8 @@ impl MenuSelection {
         presets: &MenuPresets,
         allow_editing: bool,
     ) -> u32 {
+        let permission_changed = self.unified && self.menu_editing_allowed != allow_editing;
+        self.menu_editing_allowed = allow_editing;
         self.appearance_save_requested = false;
         self.browse_fighter_requested = None;
         self.lan_toggle_requested = false;
@@ -77,6 +79,14 @@ impl MenuSelection {
             buttons
         };
         let cancel_editor = self.sync_scene(presets, allow_editing);
+        if permission_changed {
+            self.content_changed();
+        }
+        let buttons = if self.unified && !self.menu_hidden && self.lightweight_navigation() {
+            buttons & !MAPPER_L
+        } else {
+            buttons
+        };
         let mut s = self.begin_sample(
             presets,
             buttons,
@@ -87,7 +97,8 @@ impl MenuSelection {
         if s.toggled {
             self.toggle_menu();
         }
-        s.editing = !self.menu_hidden;
+        s.editing = !self.menu_hidden
+            && (!self.unified || self.lightweight_navigation());
         if let Some(mask) = self.lightweight_page_switch(&s) {
             return mask;
         }
@@ -105,6 +116,10 @@ impl MenuSelection {
         }
         if s.editing && !self.lightweight && !self.recipe_editing && s.pad != 0 {
             self.pad_quarantine |= s.buttons & MAPPER_R;
+        }
+        if self.unified && !s.editing && !s.toggled {
+            let bound = self.process_bindings(presets, s.buttons, s.pressed, true, s.quarantined);
+            return self.page_mask(&s, bound);
         }
         if let Some(mask) = self.appearance_input(s.buttons, s.pressed, s.pad) {
             return mask;
@@ -140,6 +155,25 @@ impl MenuSelection {
     /// the first sample after entry or a scene change. Returns whether leaving
     /// Training cancels tools that were still open.
     fn sync_scene(&mut self, presets: &MenuPresets, allow_editing: bool) -> bool {
+        if self.unified {
+            let starting_match = std::mem::take(&mut self.match_visibility_pending);
+            let cancel = !allow_editing
+                && (self.preview_slot.is_some()
+                    || self.recipe_editing
+                    || self.tuning_page
+                    || self.network_page()
+                    || self.mode_editor_origin.is_some()
+                    || self.managing()
+                    || self.editor.as_ref().is_some_and(|e| e.command_active()));
+            if cancel {
+                self.change_layout(presets, false);
+            }
+            self.lightweight = false;
+            if starting_match {
+                self.menu_hidden = true;
+            }
+            return cancel;
+        }
         // Battle entry can reuse a selector prepared during the intro/results.
         // Resolve its default from the actual scene, even if layout did not change.
         let starting_match = std::mem::take(&mut self.match_visibility_pending);
@@ -222,8 +256,8 @@ impl MenuSelection {
             self.refresh_rule_bindings(presets, buttons);
             self.rule_binding_stamp = Some(self.recipe_revision);
         }
-        let light_navigation = self.lightweight && self.lightweight_navigation();
-        let directions = if self.lightweight && !light_navigation {
+        let light_navigation = (self.lightweight || self.unified) && self.lightweight_navigation();
+        let directions = if (self.lightweight || self.unified) && !light_navigation {
             0
         } else {
             MAPPER_DPAD_BUTTONS
@@ -251,6 +285,9 @@ impl MenuSelection {
     fn toggle_menu(&mut self) {
         if self.menu_hidden {
             self.open_page(MenuRow::LedgePage);
+            if self.unified {
+                self.set_training_category(0);
+            }
             if self.browsing_without_fighter {
                 self.set_training_category(Self::APPEARANCE_CATEGORY);
             }
@@ -588,7 +625,7 @@ impl MenuSelection {
 
     /// Recipe editor commands, its Back press and the list manager.
     fn editor_input(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
-        if !s.editing {
+        if !s.editing || self.unified && !s.allow_editing {
             return None;
         }
         // A modified Save press must explain why nothing was written. This
@@ -710,9 +747,16 @@ impl MenuSelection {
         s.consume(MAPPER_L | MAPPER_Y | MAPPER_X | EDITOR_BUTTONS)
     }
 
+    fn allowed_category(&self, mut category: u8, forward: bool, allow_editing: bool) -> u8 {
+        while self.unified && !allow_editing && matches!(category, 4 | 5) {
+            category = cycle(category as usize, Self::TRAINING_CATEGORIES.len(), forward) as u8;
+        }
+        category
+    }
+
     fn training_category_input(&mut self, s: &Sample) -> Option<u32> {
         if !s.editing
-            || !s.allow_editing
+            || !s.allow_editing && !self.unified
             || s.toggled
             || self.lightweight
             || self.managing()
@@ -744,7 +788,8 @@ impl MenuSelection {
                 Self::TRAINING_CATEGORIES.len(),
                 s.buttons & MAPPER_ZR != 0,
             );
-            self.set_training_category(next as u8);
+            let next = self.allowed_category(next as u8, s.buttons & MAPPER_ZR != 0, s.allow_editing);
+            self.set_training_category(next);
             self.pad_quarantine |= s.buttons & shoulders;
             return Some(s.consume(MAPPER_L | shoulders));
         }
@@ -755,7 +800,8 @@ impl MenuSelection {
                     Self::TRAINING_CATEGORIES.len(),
                     s.pad == DPAD_RIGHT,
                 );
-                self.set_training_category(next as u8);
+                let next = self.allowed_category(next as u8, s.pad == DPAD_RIGHT, s.allow_editing);
+                self.set_training_category(next);
                 self.training_tab_focus = true;
             } else if s.pressed & MAPPER_B != 0
                 || s.pad_pressed() && s.pad & (DPAD_UP | DPAD_DOWN) != 0
@@ -924,6 +970,7 @@ impl MenuSelection {
     /// X starts or stops a test of the selected recipe.
     fn test_press(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
         if !(s.editing
+            && (!self.unified || s.allow_editing)
             && !s.toggled
             && s.pressed & MAPPER_X != 0
             && s.buttons & (MAPPER_L | MAPPER_Y | MAPPER_PLUS) == 0

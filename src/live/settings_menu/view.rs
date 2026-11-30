@@ -88,6 +88,7 @@ mod text_cache {
 /// Fully owned, revision-tagged presentation data consumed by the draw callback.
 pub(super) struct Snapshot {
     pub(super) appearance: kirby_assist_core::settings_menu::Appearance,
+    pub(super) editing_allowed: bool,
     pub(super) browsing_without_fighter: bool,
     /// General menu revision represented by this presentation.
     pub(super) revision: u64,
@@ -408,7 +409,7 @@ fn navigation_text(
     if selection.assist_rule_page() {
         format!("{name} / ASSIST RULES")
     } else if selection.network_page() {
-        "NETWORK / Training only".into()
+        "Network / Training only".into()
     } else if selection.tuning_page {
         format!("{name} / FIGHTER SETTINGS")
     } else if selection.training_categories_active && selection.training_tab_focus {
@@ -549,6 +550,7 @@ pub(super) fn build(
     )?;
     Ok(Snapshot {
         appearance: selection.appearance.validated(),
+        editing_allowed: selection.editing_allowed(),
         browsing_without_fighter: selection.browsing_without_fighter,
         revision: selection.revision,
         generation,

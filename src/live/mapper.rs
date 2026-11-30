@@ -777,7 +777,7 @@ fn run_settings_menu(
     // the later overlay still consumes its mapped action.
     let (policy_buttons, helper_consumed) = match state.settings_menu.as_ref() {
         Some(menu) => {
-            menu.display_battle(state.menu_battle_active && kind.is_some());
+            menu.display_battle(state.menu_battle_active);
             (menu.native_buttons, menu.consumed & !menu.builtin_consumed)
         }
         None => (policy_buttons, 0),

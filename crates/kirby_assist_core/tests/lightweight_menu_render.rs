@@ -334,6 +334,29 @@ fn independent_battle_hud_draws_only_fixed_mode_text_and_balances_collapsed_wind
 }
 
 #[test]
+fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut m = MenuSelection::new(&p.menu_options);
+    m.unified = true;
+    m.begin_match();
+    input(&mut m, p, 0, false);
+    assert!(m.menu_hidden);
+    input(&mut m, p, MAPPER_MINUS, false);
+    for category in [0, 1, 2, 3, 6] {
+        m.set_training_category(category);
+        let snapshot = view::build(p, &m, false, 0).unwrap();
+        assert!(!snapshot.lightweight && !snapshot.editing_allowed);
+        assert!(snapshot.navigation.is_some());
+        assert_eq!(snapshot.categories.len(), MenuSelection::TRAINING_CATEGORIES.len());
+        assert!(snapshot.footer.iter().any(|s| s.to_str().unwrap().contains("only in Training")));
+    }
+    input(&mut m, p, 0, true);
+    let snapshot = view::build(p, &m, false, 0).unwrap();
+    assert!(snapshot.editing_allowed);
+}
+
+#[test]
 fn training_help_is_present_once_without_losing_controls() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
@@ -392,7 +415,7 @@ fn training_categories_publish_only_their_options_and_restore_after_tab_focus() 
             assert!(!snapshot.body.is_empty());
             if category == 5 {
                 assert_eq!(snapshot.body.len(), 3);
-                assert!(snapshot.body.iter().any(|s| s.to_str().unwrap().contains("Receive config edits: OFF")));
+                assert!(snapshot.body.iter().any(|s| s.to_str().unwrap().contains("Allow computer to save config edits: OFF")));
                 assert_eq!(snapshot.focus, Some(0));
             }
         } else {

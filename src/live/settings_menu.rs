@@ -631,6 +631,10 @@ impl SettingsMenu {
         self.invalidate();
         self.consumed = 0;
         for selection in self.selections.values_mut() {
+            if selection.unified {
+                selection.begin_match();
+                continue;
+            }
             let visible = !selection.menu_hidden;
             if visible {
                 selection.reset_inputs();
@@ -697,7 +701,7 @@ impl SettingsMenu {
             training,
         } = input;
         let fighter_present = kind.and_then(|k| PROFILES.get()?.profile(k)).is_some();
-        let kind = if fighter_present { kind } else { self.browsing_kind.or(Some(0)) };
+        let kind = if fighter_present { kind } else { None };
         let profile = kind.and_then(|kind| PROFILES.get()?.profile(kind));
         let available = available && profile.is_some();
         let gameplay = gameplay && fighter_present;
@@ -786,7 +790,7 @@ impl SettingsMenu {
             selection.appearance_status = Some(status);
             bump_content(selection);
         }
-        if std::mem::take(&mut selection.appearance_save_requested) {
+        if std::mem::take(&mut selection.appearance_save_requested) && training {
             let status = preferences::request(self.appearance);
             self.appearance_status = Some(status.clone());
             selection.appearance_status = Some(status);
@@ -818,7 +822,7 @@ impl SettingsMenu {
                 || selection.ledge_held(buttons)
                 || selection.autopilot_held(buttons));
         self.resolved.refresh(selection, profile, base);
-        request_saves(selection, kind, options, available);
+        request_saves(selection, kind, options, available && training);
         #[cfg(not(test))]
         {
             crate::diagnostics::lan::observe(
@@ -934,6 +938,7 @@ fn new_selection(
     tech_default: bool,
 ) -> MenuSelection {
     let mut s = MenuSelection::new(&profile.menu_options);
+    s.unified = true;
     s.simplified_reactions = true;
     if let Some(saved) = super::SEQUENCES.get() {
         let library = saved.lock().unwrap_or_else(|e| e.into_inner());
@@ -982,10 +987,10 @@ fn route_input(selection: &mut MenuSelection, options: &MenuPresets, input: Rout
     selection.preserve_safety_jump(safety_jump);
     selection.set_binding_input(physical, layout);
     let choices_before = (selection.choices, selection.recipe_revision);
-    let consumed = if selection.waits_for_training_save(true, save::busy()) {
+    let consumed = if selection.waits_for_training_save(training, save::busy()) {
         selection.wait_for_save(buttons)
     } else {
-        selection.input_with_editing(buttons, options, true)
+        selection.input_with_editing(buttons, options, training)
     };
     if !training {
         selection.lan_toggle_requested = false;

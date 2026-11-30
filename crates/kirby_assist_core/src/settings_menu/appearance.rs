@@ -164,7 +164,9 @@ impl MenuSelection {
             self.appearance_status = Some("Defaults restored — Y: Save".into());
             self.view_changed();
         }
-        if pressed & MAPPER_Y != 0 && buttons == MAPPER_Y {
+        if pressed & MAPPER_Y != 0 && buttons == MAPPER_Y
+            && (!self.unified || self.menu_editing_allowed)
+        {
             self.appearance_save_requested = true;
             self.view_changed();
         }

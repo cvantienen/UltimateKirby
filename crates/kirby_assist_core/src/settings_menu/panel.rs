@@ -5,6 +5,17 @@ use crate::fighter_tuning::{self, Tuning};
 impl MenuSelection {
     /// Returns the `recipe_panel` result.
     pub fn recipe_panel(&self, presets: &MenuPresets) -> RecipePanel {
+        let mut panel = self.recipe_panel_contents(presets);
+        if self.unified && !self.menu_editing_allowed {
+            panel.footer = vec![
+                "Up/Down: select | Left/Right: change | ZL/ZR: category | Minus: close".into(),
+                "Recipe editing, testing and file saves are available only in Training.".into(),
+            ];
+        }
+        panel
+    }
+
+    fn recipe_panel_contents(&self, presets: &MenuPresets) -> RecipePanel {
         if self.appearance_page() && !self.training_tab_focus {
             return self.appearance_panel();
         }

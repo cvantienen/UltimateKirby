@@ -365,18 +365,15 @@ unsafe extern "C" fn draw() {
     // Profile/editor cleanup and save completion run on the existing mapper
     // callback. Rendering never applies edits or destroys the fighter roster.
     let toast = current_master_status(now);
-    let battle_active = BATTLE_ACTIVE.load(Ordering::Acquire);
     // There is no dependable character-select-only scene signal in this lightweight UI
     // callback. Show confirmation only after the chord instead of leaving a
     // label across unrelated menus and single-player screens.
     let status = toast.filter(|_| !super::super::MASTER_IN_MATCH.load(Ordering::Acquire) || active);
     let menu_requested = MENU_VISIBLE.load(Ordering::Acquire)
+        && BATTLE_ACTIVE.load(Ordering::Acquire)
         && MENU_CONTROLLER.try_lock().is_ok_and(|p| p.fresh(now))
         && !super::super::TRAINING_MODAL_HANDOFF.load(Ordering::Acquire);
-    let hud = (battle_active && active && presence_fresh(now) == Some(true))
-        .then(|| BATTLE_HUD.current())
-        .flatten();
-    if status.is_none() && !menu_requested && hud.is_none() {
+    if status.is_none() && !menu_requested {
         return;
     }
     let Some(display) = display_size() else {
@@ -385,9 +382,6 @@ unsafe extern "C" fn draw() {
     let scale = (display.y / 720.0).clamp(0.65, 3.0);
     if let Some(enabled) = status {
         draw_master_toast(scale, enabled, display);
-    }
-    if let Some((player, label, rgb)) = hud {
-        lightweight::draw_battle_hud(player, label, rgb, display, scale);
     }
     if !menu_requested {
         return;
@@ -540,6 +534,11 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         igPopStyleColor(1);
     }
     igSeparator();
+    if !view.editing_allowed {
+        igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
+        card_text(c"Live assist choices | Recipe editing and saving: Training only");
+        igPopStyleColor(1);
+    }
     if super::save::busy() {
         igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::warning());
         card_text(c"Saving now; keep Smash open until complete");

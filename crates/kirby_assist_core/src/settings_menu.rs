@@ -436,6 +436,9 @@ pub struct MenuSelection {
     pub default_requested: bool,
     /// Match-only three-page selector; Training retains the full editor.
     pub lightweight: bool,
+    /// Uses one category-based UI while retaining separate Training tool permission.
+    pub unified: bool,
+    menu_editing_allowed: bool,
     /// Runtime lightweight initialized value used by MenuSelection..
     lightweight_initialized: bool,
     /// Runtime match visibility pending value used by MenuSelection..
@@ -724,6 +727,10 @@ impl MenuSelection {
             }
         }
     }
+    pub fn editing_allowed(&self) -> bool {
+        !self.unified || self.menu_editing_allowed
+    }
+
     /// Selects one of Training's navigation categories.
     pub fn set_training_category(&mut self, category: u8) {
         self.training_categories_active = true;

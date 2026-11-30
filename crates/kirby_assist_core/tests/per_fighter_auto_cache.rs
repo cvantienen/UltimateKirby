@@ -28,6 +28,8 @@ mod calibration {
 }
 #[cfg(feature = "diagnostic-logging")]
 mod logging {
+    pub fn active() -> bool { false }
+    pub fn observe(_: bool) {}
     pub fn write_configuration(_: kirby_assist_core::diagnostics::modes::Configuration) {}
 }
 #[path = "../../../src/live/settings_menu.rs"]

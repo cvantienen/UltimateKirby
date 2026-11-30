@@ -212,7 +212,7 @@ fn confirmed_match_end_preserves_profiles_but_releases_actionable_metadata() {
 }
 
 #[test]
-fn no_fighter_menu_opens_settings_and_rejects_gameplay_scope() {
+fn no_fighter_menu_does_not_load_a_profile_or_claim_gameplay_input() {
     use kirby_assist_core::native_input::{ControlLayout, MAPPER_MINUS};
     let _guard = save_test_guard();
     super::super::PROFILES.get_or_init(FighterProfiles::default);
@@ -226,9 +226,9 @@ fn no_fighter_menu_opens_settings_and_rejects_gameplay_scope() {
     menu.input(input(0));
     menu.input(input(MAPPER_MINUS));
     assert!(!menu.scope && !menu.ledge_held);
-    let selection = menu.current().unwrap();
-    assert!(!selection.menu_hidden && selection.appearance_page());
-    assert!(selection.browsing_without_fighter && selection.preview_slot.is_none());
+    assert!(menu.current().is_none());
+    assert!(menu.selections.is_empty());
+    assert_eq!(menu.consumed, 0);
 }
 
 #[test]
@@ -237,6 +237,7 @@ fn browsing_recipe_editor_outside_training_cannot_start_playback() {
     let (profiles, mut menu, _, _) = prepared();
     let p = &profiles.profile(15).unwrap().menu_options;
     let selection = menu.selections.get_mut(&15).unwrap();
+    selection.unified = true;
     selection.menu_hidden = false;
     selection.recipe_editing = true;
     selection.quick_menu = false;
@@ -246,9 +247,9 @@ fn browsing_recipe_editor_outside_training_cannot_start_playback() {
         layout: Default::default(), training: false,
     };
     route_input(selection, p, input(0));
-    let mask = route_input(selection, p, input(kirby_assist_core::native_input::MAPPER_X));
-    assert_ne!(mask & kirby_assist_core::native_input::MAPPER_X, 0);
-    assert!(selection.recipe_editing && selection.preview_slot.is_none());
+    route_input(selection, p, input(kirby_assist_core::native_input::MAPPER_X));
+    assert!(!selection.recipe_editing && selection.preview_slot.is_none());
+    assert!(!selection.lightweight);
     assert!(!selection.lan_toggle_requested && !selection.telemetry_toggle_requested);
 }
 

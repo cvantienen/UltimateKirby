@@ -68,7 +68,9 @@ impl MenuSelection {
     fn native_hold_active(&self, sources: u32) -> bool {
         !self.cancel_pending
             && (!self.binding_starts_blocked || sources & (self.counter_sources | MAPPER_L) != 0)
-            && (self.menu_hidden || self.lightweight && sources == MAPPER_L)
+            && (self.menu_hidden
+                || self.unified && !self.lightweight_navigation()
+                || (self.lightweight || self.unified) && sources == MAPPER_L)
             && !self.recipe_editing
             && !self.managing()
             && !self.tuning_page
@@ -132,8 +134,8 @@ impl MenuSelection {
         };
         let swap_eligible = available
             && !self.cancel_pending
-            && (self.menu_hidden || self.lightweight)
-            && (!self.lightweight || !self.lightweight_navigation())
+            && (self.menu_hidden || self.lightweight || self.unified)
+            && (!(self.lightweight || self.unified) || !self.lightweight_navigation())
             && !self.recipe_editing
             && !self.managing()
             && !self.tuning_page
