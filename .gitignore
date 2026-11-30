@@ -34,8 +34,6 @@ node_modules/
 /tools/logs/
 .kilo
 data/
-deployment/
-deployment
 data
 notes.txt
 tools/logs

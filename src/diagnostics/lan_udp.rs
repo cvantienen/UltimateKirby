@@ -147,6 +147,7 @@ impl Transport {
         if self.active.as_ref().is_some_and(|t| {
             peer != Some((t.peer, t.session))
                 || !authorized(t.generation)
+                || t.receive_generation != RECEIVE_GENERATION.load(Ordering::Acquire)
                 || t.started.elapsed() >= LIFETIME
         }) {
             self.cancel();
@@ -220,11 +221,20 @@ pub(super) fn start_worker() -> Result<(), String> {
                     }
                 }
                 if allowed() && !response.is_empty() && response.len() <= MAX_REQUEST {
-                    let _ = results.send(Reply {
+                    let mut reply = Reply {
                         session: job.session,
                         id: job.id,
                         response,
-                    });
+                    };
+                    while allowed() {
+                        match results.try_send(reply) {
+                            Ok(()) | Err(mpsc::TrySendError::Disconnected(_)) => break,
+                            Err(mpsc::TrySendError::Full(pending)) => {
+                                reply = pending;
+                                std::thread::sleep(Duration::from_millis(1));
+                            }
+                        }
+                    }
                 }
             }
         })
@@ -469,6 +479,28 @@ mod tests {
         accept(&encode(4, 7, 10, 1, 2, &[]), peer, 7, true);
         assert!(accept(&first, peer, 7, true).is_none());
         assert!(job.cancelled.load(Ordering::Acquire));
+        *TRANSPORT.lock().unwrap() = None;
+        revoke();
+    }
+
+    #[test]
+    fn renewed_switch_identity_cancels_old_jobs_and_accepts_restarted_desktop_ids() {
+        let _serial = TEST_GATE.lock().unwrap();
+        let (peer, requests, replies) = activate();
+        assert!(accept(&encode(1, 7, 100, 0, 1, b"old"), peer, 7, true).is_some());
+        pump(Some((peer, 7)));
+        let old = requests.try_recv().unwrap();
+        pump(None);
+        assert!(old.cancelled.load(Ordering::Acquire));
+        assert!(accept(&encode(1, 8, 1, 0, 1, b"new"), peer, 8, true).is_some());
+        replies.try_send(Reply { session: 7, id: 100, response: b"stale".to_vec() }).unwrap();
+        assert!(pump(Some((peer, 8))).is_none());
+        let new = requests.try_recv().unwrap();
+        assert_eq!(new.request.as_slice(), b"new");
+        assert!(accept(&encode(1, 7, 101, 0, 1, b"late"), peer, 8, true).is_none());
+        RECEIVE_GENERATION.fetch_add(1, Ordering::AcqRel);
+        pump(Some((peer, 8)));
+        assert!(new.cancelled.load(Ordering::Acquire));
         *TRANSPORT.lock().unwrap() = None;
         revoke();
     }

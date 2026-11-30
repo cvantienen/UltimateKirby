@@ -11,7 +11,7 @@ fn network_category_has_explicit_independent_session_controls() {
     assert!(m.network_page() && !m.tuning_page);
     assert!(m.display_rows().is_empty());
     assert!(!m.lan_enabled && !m.lan_receiving && !m.telemetry_enabled);
-    let rows = if cfg!(feature = "diagnostic-stream") { 3 } else { 2 };
+    let rows = 3;
     assert_eq!(m.recipe_panel(&p).body.len(), rows);
     let tuning = m.tuning;
     for row in 0..rows {

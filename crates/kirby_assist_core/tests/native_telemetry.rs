@@ -203,8 +203,14 @@ mod diagnostics {
         pub static GAME_CONTEXT: std::sync::Mutex<
             Option<kirby_assist_core::unified_udp::GameContextObservation>,
         > = std::sync::Mutex::new(None);
-        pub fn start() {
+        pub fn enabled() -> bool {
+            with_world(|w| w.continuous_ready)
+        }
+        pub static FAIL_NEXT_START: std::sync::atomic::AtomicBool =
+            std::sync::atomic::AtomicBool::new(false);
+        pub fn start() -> bool {
             with_world(|w| w.continuous_worker_start_count += 1);
+            !FAIL_NEXT_START.swap(false, std::sync::atomic::Ordering::AcqRel)
         }
         pub fn ready() -> bool {
             with_world(|w| {

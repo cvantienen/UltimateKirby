@@ -47,7 +47,10 @@ impl Drop for SamplingGuard {
 /// Starts the independent network worker once a real fighter callback has been validated.
 /// Beginner explanation: opening the game alone will not create a socket/thread until battle callbacks run.
 pub(super) unsafe fn start_after_validated_callback(object: *mut game::Object) {
-    if TRANSPORT_START_ATTEMPTED.load(Ordering::Acquire) || object.is_null() {
+    if !transport::enabled()
+        || TRANSPORT_START_ATTEMPTED.load(Ordering::Acquire)
+        || object.is_null()
+    {
         return;
     }
     let identifier = game::battle_object_id(object);
@@ -60,7 +63,9 @@ pub(super) unsafe fn start_after_validated_callback(object: *mut game::Object) {
     if TRANSPORT_START_ATTEMPTED.swap(true, Ordering::AcqRel) {
         return;
     }
-    transport::start();
+    if !transport::start() {
+        TRANSPORT_START_ATTEMPTED.store(false, Ordering::Release);
+    }
 }
 
 /// Read-only discovery after the existing ATTACK trampoline; no separate hook.

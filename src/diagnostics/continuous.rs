@@ -1,4 +1,4 @@
-//! Diagnostic-only UDP snapshots, independent of Training permissions and state.
+//! Menu-controlled UDP transport; editor permissions remain independently scoped to Training.
 #[path = "network.rs"]
 mod network;
 use kirby_assist_core::{
@@ -24,8 +24,11 @@ pub(crate) static FIGHTER_OBSERVATIONS: Mutex<[Option<TimedFighterObservation>; 
 /// Unavailable context is sent explicitly when this copied sample expires.
 pub(crate) static GAME_CONTEXT: Mutex<Option<GameContextObservation>> = Mutex::new(None);
 static WORKER_STATUS: Mutex<Option<String>> = Mutex::new(None);
-/// A small status string is independent of Training permissions and menus.
+/// Reports the master toggle and worker status without waiting on networking.
 pub(crate) fn status() -> Option<String> {
+    if !enabled() {
+        return Some("UDP OFF: no network traffic".into());
+    }
     WORKER_STATUS
         .try_lock()
         .ok()
@@ -36,7 +39,35 @@ pub(crate) fn status() -> Option<String> {
 const CAPACITY: usize = 512;
 const SAMPLE_BATCH: usize = 64;
 static STARTED: AtomicBool = AtomicBool::new(false);
+static ENABLED: AtomicBool = AtomicBool::new(false);
+static ACTIVATION: AtomicU64 = AtomicU64::new(0);
+static SEND_GATE: Mutex<()> = Mutex::new(());
+#[cfg(test)]
+pub(crate) static TEST_STATE: Mutex<()> = Mutex::new(());
 static SUBSCRIBED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn enabled() -> bool {
+    ENABLED.load(Ordering::Acquire)
+}
+
+pub(crate) fn toggle() -> Result<(), String> {
+    let _gate = SEND_GATE.try_lock().map_err(|_| "UDP busy; retry toggle")?;
+    if enabled() {
+        ENABLED.store(false, Ordering::Release);
+        ACTIVATION.fetch_add(1, Ordering::AcqRel);
+        SUBSCRIBED.store(false, Ordering::Release);
+        STREAM_SESSION.store(0, Ordering::Release);
+        super::lan::revoke();
+    } else {
+        ACTIVATION.fetch_add(1, Ordering::AcqRel);
+        ENABLED.store(true, Ordering::Release);
+        if !start() {
+            ENABLED.store(false, Ordering::Release);
+            return Err("Cannot start UDP worker; retry toggle".into());
+        }
+    }
+    Ok(())
+}
 static QUEUE: Mutex<SampleQueue> = Mutex::new(SampleQueue::new());
 static SAMPLE_DROPPED: AtomicU64 = AtomicU64::new(0);
 
@@ -95,6 +126,7 @@ const LOG_BATCH: usize = 4;
 static LOG_QUEUE: Mutex<LogQueue> = Mutex::new(LogQueue::new());
 static LOG_DROPPED: AtomicU64 = AtomicU64::new(0);
 static STREAM_SESSION: AtomicU64 = AtomicU64::new(0);
+static LAST_SESSION: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn session() -> u64 {
     STREAM_SESSION.load(Ordering::Acquire)
@@ -139,7 +171,7 @@ pub(crate) fn publish_log(text: &str) {
     }
     if LOG_QUEUE
         .try_lock()
-        .is_ok_and(|mut queue| queue.push(protocol::bounded_log(text)))
+        .is_ok_and(|mut queue| ready() && queue.push(protocol::bounded_log(text)))
     {
         return;
     }
@@ -158,37 +190,45 @@ fn note_log_drop() {
 }
 
 /// Starts one supervisor; failed sockets are retried without stopping the stream.
-pub(crate) fn start() {
+pub(crate) fn start() -> bool {
+    if !enabled() {
+        return false;
+    }
     if STARTED.swap(true, Ordering::AcqRel) {
-        return;
+        return true;
     }
     if std::thread::Builder::new()
         .name("kirby-unified-udp".into())
         .stack_size(1024 * 1024)
         .spawn(|| loop {
+            if !enabled() {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            }
             if let Ok(mut status) = WORKER_STATUS.try_lock() {
-                *status = Some("Always-on UDP: waiting for desktop4245".into());
+                *status = Some("UDP ON: waiting for desktop4245".into());
             }
             let result = serve();
             SUBSCRIBED.store(false, Ordering::Release);
             STREAM_SESSION.store(0, Ordering::Release);
             let _ = super::lan::pump_unified(None);
-            if let Ok(mut status) = WORKER_STATUS.try_lock() {
-                *status = Some(format!(
-                    "Always-on UDP retry in 1 second: {:?}",
-                    result.err()
-                ));
+            if let Err(error) = result {
+                if let Ok(mut status) = WORKER_STATUS.try_lock() {
+                    *status = Some(format!("UDP retry in 1 second: {error}"));
+                }
+                std::thread::sleep(Duration::from_secs(1));
             }
-            std::thread::sleep(Duration::from_secs(1));
         })
         .is_err()
     {
         STARTED.store(false, Ordering::Release);
+        return false;
     }
+    true
 }
 
 pub(crate) fn ready() -> bool {
-    SUBSCRIBED.load(Ordering::Acquire)
+    enabled() && SUBSCRIBED.load(Ordering::Acquire)
 }
 
 pub(crate) fn publish(sample: Sample) {
@@ -229,14 +269,41 @@ fn subscribe(
 
 /// Runs bounded queues and every protocol family on exactly one nonblocking socket.
 fn serve() -> std::io::Result<()> {
+    let Ok(gate) = SEND_GATE.try_lock() else {
+        return Ok(());
+    };
+    if !enabled() {
+        return Ok(());
+    }
+    let activation = ACTIVATION.load(Ordering::Acquire);
     let socket = network::socket_result(UdpSocket::bind((Ipv4Addr::UNSPECIFIED, PORT)))?;
     network::prepare_udp(&socket)?;
+    drop(gate);
+    serve_socket(socket, activation)
+}
+
+fn serve_socket(socket: UdpSocket, activation: u64) -> std::io::Result<()> {
+    let Ok(gate) = SEND_GATE.try_lock() else {
+        return Ok(());
+    };
+    if !enabled() || ACTIVATION.load(Ordering::Acquire) != activation {
+        return Ok(());
+    }
     let session = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(1, |time| {
             time.as_nanos().min(u64::MAX as u128).max(1) as u64
         });
+    let session = session.max(LAST_SESSION.load(Ordering::Relaxed).wrapping_add(1).max(1));
+    LAST_SESSION.store(session, Ordering::Relaxed);
     STREAM_SESSION.store(session, Ordering::Release);
+    drop(gate);
+    if let Ok(mut queue) = QUEUE.try_lock() {
+        queue.clear();
+    }
+    if let Ok(mut logs) = LOG_QUEUE.try_lock() {
+        *logs = LogQueue::new();
+    }
     let started = Instant::now();
     let mut heartbeat = started;
     let mut subscriber = None;
@@ -249,26 +316,34 @@ fn serve() -> std::io::Result<()> {
     let mut request = [0; 1200];
     let mut wire = [0; 1200];
     loop {
+        let Ok(gate) = SEND_GATE.try_lock() else {
+            std::thread::sleep(Duration::from_millis(1));
+            continue;
+        };
+        if !enabled() || ACTIVATION.load(Ordering::Acquire) != activation {
+            return Ok(());
+        }
         if subscriber.is_some_and(|(_, renewed): (SocketAddrV4, Instant)| {
             renewed.elapsed() >= Duration::from_secs(3)
         }) {
-            subscriber = None;
-            latest_peer = None;
+            return Ok(());
         }
-        let _ =
+        if let Some((SocketAddr::V4(peer), bytes)) =
             super::lan::pump_unified(subscriber.map(|(peer, _)| (SocketAddr::V4(peer), session)))
-                .map(|(peer, bytes)| socket.send_to(&bytes, peer));
+        {
+            send_packet(&socket, &bytes, peer)?;
+        }
         for _ in 0..64 {
             match network::socket_result(socket.recv_from(&mut request)) {
                 Ok((length, peer)) => {
                     if let Some(packet) =
                         subscribe(&mut subscriber, &request[..length], peer, Instant::now())
                     {
-                        if latest_peer.is_none_or(|current| {
+                        if latest_peer.is_some_and(|current| {
                             current.sender_session_identifier != packet.sender_session_identifier
                         }) {
-                            last_observations.fill(None);
-                            let _ = super::lan::pump_unified(None);
+                            // Rotate the Switch identity too, so old transfers cannot replay after a desktop restart.
+                            return Ok(());
                         }
                         if latest_peer.is_none_or(|current| {
                             current.sender_session_identifier != packet.sender_session_identifier
@@ -289,7 +364,9 @@ fn serve() -> std::io::Result<()> {
                             session,
                             lease_valid,
                         ) {
-                            let _ = network::socket_result(socket.send_to(&reply, peer));
+                            if let SocketAddr::V4(peer) = peer {
+                                send_packet(&socket, &reply, peer)?;
+                            }
                         }
                     }
                 }
@@ -341,7 +418,7 @@ fn serve() -> std::io::Result<()> {
                         continue;
                     }
                     sequence = sequence.wrapping_add(1).max(1);
-                    send_packet(
+                    let sent = send_packet(
                         &socket,
                         &protocol::encode_fighter_observation(
                             sample.observation,
@@ -351,7 +428,9 @@ fn serve() -> std::io::Result<()> {
                         ),
                         peer,
                     )?;
-                    last_observations[entry] = Some(sample.sampled_instant);
+                    if sent {
+                        last_observations[entry] = Some(sample.sampled_instant);
+                    }
                 }
             }
             let mut batch = [None; SAMPLE_BATCH];
@@ -370,7 +449,9 @@ fn serve() -> std::io::Result<()> {
                 sample.sample_us = started.elapsed().as_micros() as u64;
                 sample.dropped = SAMPLE_DROPPED.load(Ordering::Relaxed);
                 if let Ok(length) = protocol::encode_detail(&sample, &mut wire) {
-                    send_packet(&socket, &wire[..length], peer)?;
+                    if !send_packet(&socket, &wire[..length], peer)? {
+                        note_sample_drop();
+                    }
                 } else {
                     note_sample_drop();
                 }
@@ -390,7 +471,9 @@ fn serve() -> std::io::Result<()> {
                     LOG_DROPPED.load(Ordering::Relaxed),
                     &mut wire,
                 ) {
-                    send_packet(&socket, &wire[..length], peer)?;
+                    if !send_packet(&socket, &wire[..length], peer)? {
+                        note_log_drop();
+                    }
                 } else {
                     note_log_drop();
                 }
@@ -403,17 +486,14 @@ fn serve() -> std::io::Result<()> {
                 *logs = LogQueue::new();
             }
         }
+        drop(gate);
         std::thread::sleep(Duration::from_millis(1));
     }
 }
 /// Transient UDP pressure drops a packet; permanent errors restart the supervised socket.
-fn send_packet(socket: &UdpSocket, bytes: &[u8], peer: SocketAddrV4) -> std::io::Result<()> {
+fn send_packet(socket: &UdpSocket, bytes: &[u8], peer: SocketAddrV4) -> std::io::Result<bool> {
     match network::socket_result(socket.send_to(bytes, peer)) {
-        Ok(length) if length == bytes.len() => Ok(()),
-        Ok(_) => {
-            note_sample_drop();
-            Ok(())
-        }
+        Ok(length) => Ok(length == bytes.len()),
         Err(error)
             if matches!(
                 error.kind(),
@@ -422,8 +502,7 @@ fn send_packet(socket: &UdpSocket, bytes: &[u8], peer: SocketAddrV4) -> std::io:
                     | std::io::ErrorKind::ConnectionRefused
             ) =>
         {
-            note_sample_drop();
-            Ok(())
+            Ok(false)
         }
         Err(error) => Err(error),
     }
@@ -521,6 +600,22 @@ mod tests {
 
     #[test]
     fn no_subscriber_means_no_queue_and_active_queue_is_bounded() {
+        let _serial = TEST_STATE.lock().unwrap();
+        assert!(!enabled());
+        assert!(!start());
+        assert!(!STARTED.load(Ordering::Acquire));
+        assert!(serve().is_ok());
+        SUBSCRIBED.store(true, Ordering::Release);
+        publish(Sample::default());
+        publish_log("disabled with an old subscriber");
+        assert!(QUEUE.lock().unwrap().is_empty());
+        assert_eq!(LOG_QUEUE.lock().unwrap().length, 0);
+        ENABLED.store(true, Ordering::Release);
+        {
+            let _gate = SEND_GATE.lock().unwrap();
+            assert!(toggle().is_err());
+            assert!(enabled());
+        }
         SUBSCRIBED.store(false, Ordering::Release);
         QUEUE.lock().unwrap().clear();
         publish(Sample::default());
@@ -550,7 +645,40 @@ mod tests {
         assert_eq!(LOG_QUEUE.lock().unwrap().length, LOG_CAPACITY);
         assert_eq!(LOG_DROPPED.load(Ordering::Relaxed), dropped + 6);
         *LOG_QUEUE.lock().unwrap() = LogQueue::new();
-        SUBSCRIBED.store(false, Ordering::Release);
+        STREAM_SESSION.store(7, Ordering::Release);
+        toggle().unwrap();
+        assert!(!enabled() && !ready());
+        assert_eq!(session(), 0);
+        assert_eq!(ACTIVATION.load(Ordering::Acquire), 1);
         QUEUE.lock().unwrap().clear();
+
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        network::prepare_udp(&socket).unwrap();
+        let address = socket.local_addr().unwrap();
+        ENABLED.store(true, Ordering::Release);
+        let (finished, result) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            finished.send(serve_socket(socket, 1)).unwrap();
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while session() == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_ne!(session(), 0);
+        let client = UdpSocket::bind("127.0.0.1:0").unwrap();
+        for _ in 0..128 {
+            client.send_to(b"malformed", address).unwrap();
+        }
+        while toggle().is_err() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(!enabled());
+        assert!(result.recv_timeout(Duration::from_secs(2)).unwrap().is_ok());
+        worker.join().unwrap();
+        assert!(UdpSocket::bind(address).is_ok(), "disabled worker must release its socket");
+        let stale = UdpSocket::bind("127.0.0.1:0").unwrap();
+        ENABLED.store(true, Ordering::Release);
+        assert!(serve_socket(stale, 1).is_ok(), "old activation cannot restart after OFF/ON");
+        toggle().unwrap();
     }
 }

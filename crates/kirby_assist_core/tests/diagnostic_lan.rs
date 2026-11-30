@@ -22,5 +22,10 @@ mod live {
         }
     }
 }
+mod continuous {
+    pub fn enabled() -> bool {
+        true
+    }
+}
 #[path = "../../../src/diagnostics/lan.rs"]
 mod lan;

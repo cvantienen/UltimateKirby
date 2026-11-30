@@ -1,8 +1,8 @@
-//! Compatibility API for the sole always-on worker; no independent sockets or permission leases.
+//! Compatibility API for the menu-controlled shared UDP worker.
 use kirby_assist_core::telemetry::Sample;
-/// Streaming is always enabled, including silent builds.
+/// Reports the master UDP toggle in either build variant.
 pub(crate) fn enabled() -> bool {
-    true
+    super::continuous::enabled()
 }
 /// Reports the current desktop lease without coupling it to Training state.
 pub(crate) fn ready() -> bool {
@@ -24,7 +24,7 @@ pub(crate) fn observe(_: bool) {}
 pub(crate) fn publish(sample: Sample) {
     super::continuous::publish(sample);
 }
-/// Existing menu actions explain the fixed policy instead of stopping networking.
+/// Toggles all UDP traffic; editor permissions are revoked when switched off.
 pub(crate) fn toggle() -> Result<(), String> {
-    Err("Always-on stream: Switch4244 → desktop4245 (cannot be disabled)".into())
+    super::continuous::toggle()
 }

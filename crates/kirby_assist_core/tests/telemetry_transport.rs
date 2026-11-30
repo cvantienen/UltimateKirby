@@ -2,6 +2,7 @@
 // Compatibility wrappers are tested against the production unified worker.
 mod lan {
     use std::net::SocketAddr;
+    pub fn revoke() {}
     pub fn accept_unified_datagram(_: &[u8], _: SocketAddr, _: u64, _: bool) -> Option<Vec<u8>> {
         None
     }
@@ -14,10 +15,12 @@ mod continuous;
 #[path = "../../../src/diagnostics/telemetry.rs"]
 mod telemetry;
 #[test]
-fn compatibility_toggle_cannot_disable_the_always_on_stream() {
-    assert!(telemetry::enabled());
-    assert!(telemetry::toggle().unwrap_err().contains("Always-on"));
+fn compatibility_api_preserves_the_initially_disabled_master_toggle() {
+    let _serial = continuous::TEST_STATE.lock().unwrap();
+    assert!(!telemetry::enabled());
+    assert!(!telemetry::ready());
+    assert!(telemetry::status().unwrap().contains("OFF"));
     telemetry::revoke();
     telemetry::observe(false);
-    assert!(telemetry::enabled());
+    assert!(!telemetry::enabled());
 }

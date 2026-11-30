@@ -2,6 +2,7 @@
 // The transport queue harness has no editor or filesystem; production uses lan's bounded dispatcher.
 mod lan {
     use std::net::SocketAddr;
+    pub fn revoke() {}
     pub fn accept_unified_datagram(_: &[u8], _: SocketAddr, _: u64, _: bool) -> Option<Vec<u8>> {
         None
     }

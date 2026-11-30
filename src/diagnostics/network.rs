@@ -27,7 +27,7 @@ fn native_error(code: i32) -> io::Error {
     // libc-nnsdk uses musl errno numbering, not the host macOS numbering.
     let kind = match code {
         4 => io::ErrorKind::Interrupted,
-        11 => io::ErrorKind::WouldBlock,
+        11 | 105 => io::ErrorKind::WouldBlock,
         110 => io::ErrorKind::TimedOut,
         111 => io::ErrorKind::ConnectionRefused,
         _ => io::ErrorKind::Other,
@@ -44,6 +44,7 @@ mod tests {
         for (code, kind) in [
             (4, io::ErrorKind::Interrupted),
             (11, io::ErrorKind::WouldBlock),
+            (105, io::ErrorKind::WouldBlock),
             (110, io::ErrorKind::TimedOut),
             (111, io::ErrorKind::ConnectionRefused),
             (99, io::ErrorKind::Other),

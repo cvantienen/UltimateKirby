@@ -128,40 +128,16 @@ impl MenuSelection {
         }
     }
     fn network_panel(&self) -> RecipePanel {
-        #[cfg(not(feature = "diagnostic-stream"))]
-        {
-            let row = self.network_row.min(1);
-            return RecipePanel {
-                header: vec!["NETWORK / UDP stream always on".into()],
-                body: ["Allow saved-config reads (shared UDP 4244)", "Allow computer config saves (shared UDP 4244)"]
-                    .iter().enumerate().map(|(i, label)| format!("{} {}", if i == row { ">" } else { " " }, label)).collect(),
-                footer: [
-                    Some("A or Left/Right: start transfer | Up/Down: select".into()),
-                    Some("Connect/load after Send; preview edits, then Receive before computer Save.".into()),
-                    Some("Transfer permission expires; observations and live UDP logs continue.".into()),
-                    Some("Trusted home LAN only; unencrypted. Keep Training editor open.".into()),
-                    (!self.lan_editing_allowed()).then(|| "Save/discard local drafts before transferring".into()),
-                    self.lan_status.clone(),
-                ].into_iter().flatten().collect(),
-                focus: Some(row),
-            };
-        }
-        #[cfg(feature = "diagnostic-stream")]
-        self.diagnostic_network_panel()
-    }
-
-    #[cfg(feature = "diagnostic-stream")]
-    fn diagnostic_network_panel(&self) -> RecipePanel {
         let states = [self.lan_enabled, self.lan_receiving, self.telemetry_enabled];
         let labels = [
             "Allow Workbench editor reads (UDP 4244)",
             "Allow computer to save config edits",
-            "Always-on observation stream (UDP 4244)",
+            "Master UDP networking (4244 → desktop 4245)",
         ];
         let hints = [
-            "Authorize editor reads here; the shared UDP socket and stream are already running.",
-            "Optional write permission; OFF still allows telemetry/logs. Keep Training editor open; save/discard local drafts first.",
-            "Observations/logs continue independently of this menu; the desktop listens on UDP 4245.",
+            "Enable master UDP first, then authorize editor reads here.",
+            "Optional write permission. Keep Training editor open; save/discard local drafts first.",
+            "Initially OFF. OFF stops all UDP traffic and cancels editor transfers; ON streams to desktop 4245.",
         ];
         RecipePanel {
             header: vec!["NETWORK / Training edit permissions".into(), hints[self.network_row.min(2)].into()],
@@ -170,7 +146,7 @@ impl MenuSelection {
             }).collect(),
             footer: [
                 Some("Up/Down: select | Left/Right or A: toggle | ZL/ZR: category".into()),
-                Some("Editor permissions expire on Training exit; UDP observations/logs remain on.".into()),
+                Some("Editor permissions expire on Training exit; master UDP remains under your toggle.".into()),
                 Some("Trusted home LAN only; unencrypted. One-hop UDP does not replace router/firewall isolation.".into()),
                 Some("B/R3: ledge category | Minus: close | Logs fetched separately in Workbench".into()),
                 (!self.lan_editing_allowed()).then(|| "Remote edits blocked: open Training editor and save/discard all local drafts".into()),

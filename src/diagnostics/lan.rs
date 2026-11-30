@@ -54,7 +54,8 @@ pub(crate) fn revoke() {
     }
 }
 pub(crate) fn enabled() -> bool {
-    ENABLED.load(Ordering::Acquire)
+    super::continuous::enabled()
+        && ENABLED.load(Ordering::Acquire)
         && ACTIVATION.load(Ordering::Acquire) == GENERATION.load(Ordering::Acquire)
 }
 pub(crate) fn receiving() -> bool {
@@ -93,6 +94,9 @@ pub(crate) fn toggle() -> Result<(), String> {
     result
 }
 fn toggle_inner() -> Result<(), String> {
+    if !super::continuous::enabled() {
+        return Err("Enable master UDP networking first".into());
+    }
     if enabled() {
         revoke();
         set_status("Editing disabled; telemetry remains on UDP 4244");
