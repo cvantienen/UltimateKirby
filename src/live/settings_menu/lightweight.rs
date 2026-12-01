@@ -6,14 +6,17 @@ use imgui_api::bindings::*;
 use kirby_assist_core::settings_menu::MenuSelection;
 use std::ffi::CStr;
 
+#[path = "design.rs"]
+pub(super) mod design;
+
 // Shared by the full card and compact renderer; keep status separate from focus.
 pub(super) mod palette {
     use super::{color, ImVec4_c};
     pub(crate) fn surface(alpha: f32) -> ImVec4_c {
-        color(0.055, 0.058, 0.065, alpha)
+        color(0.035, 0.052, 0.085, alpha)
     }
     pub(crate) fn border() -> ImVec4_c {
-        color(0.28, 0.29, 0.33, 0.70)
+        color(0.25, 0.36, 0.50, 0.70)
     }
     pub(crate) fn text() -> ImVec4_c {
         color(0.90, 0.93, 0.98, 1.0)
@@ -120,7 +123,11 @@ pub(super) unsafe fn draw_battle_hud(
         std::ptr::null_mut(),
         flags as _,
     ) {
+        let height = igGetTextLineHeightWithSpacing();
+        design::surface(height, scale, color(rgb.0, rgb.1, rgb.2, 1.0), true);
+        igIndent(6.0 * scale);
         igTextUnformatted(label.as_ptr(), std::ptr::null());
+        igUnindent(6.0 * scale);
     }
     igEnd();
     igPopStyleColor(2);
@@ -208,10 +215,11 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
         }
         if view.mode == 5 {
             for (index, line) in view.body.iter().enumerate() {
-                igPushStyleColor_Vec4(ImGuiCol_Text as _, if view.focus == Some(index) { palette::focus() } else { palette::text() });
-                igTextUnformatted(line.as_ptr(), std::ptr::null());
-                igPopStyleColor(1);
-                if view.focus == Some(index) { igSetScrollHereY(0.5); }
+                let selected = view.focus == Some(index);
+                let height = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, igGetContentRegionAvail().x.max(1.0)).y;
+                design::surface(height, scale, color(r, g, b, 1.0), selected);
+                design::text(line, if selected { palette::focus() } else { palette::action() });
+                if selected { igSetScrollHereY(0.5); }
             }
         } else if view.details_open {
             igTextUnformatted(c"DETAILS · Read only".as_ptr(), std::ptr::null());
@@ -248,18 +256,13 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
             if shown {
                 for value in &view.values[start..end] {
                     let selected = value.row == view.row;
-                    if selected {
-                        igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::focus());
-                        igTextUnformatted(c">".as_ptr(), std::ptr::null());
-                        igSameLine(0.0, 3.0 * scale);
-                        igPopStyleColor(1);
-                    }
-                    draw_option_line(
-                        &value.line,
-                        selected,
-                        value.enabled,
-                        MenuSelection::page_link(value.row),
+                    igPushID_Int(value.row as i32);
+                    design::choice(
+                        &value.label, &value.value, value.enabled,
+                        MenuSelection::page_link(value.row), selected, scale,
+                        color(r, g, b, 1.0),
                     );
+                    igPopID();
                     if selected {
                         igSetScrollHereY(0.5);
                     }
@@ -369,7 +372,19 @@ pub(super) unsafe fn draw_details(view: &Snapshot, height: f32, display_height: 
             std::ptr::null(),
         );
         for line in &view.details_reader {
-            igTextUnformatted(line.as_ptr(), std::ptr::null());
+            let bytes = line.to_bytes();
+            let command = bytes.starts_with(b"[") && bytes.ends_with(b"]");
+            let heading = !bytes.is_empty() && bytes.iter().any(u8::is_ascii_alphabetic)
+                && !bytes.iter().any(u8::is_ascii_lowercase);
+            let (r, g, b) = view.appearance.accent();
+            let tint = if command { palette::action() }
+                else if heading { color(r, g, b, 1.0) }
+                else { palette::text() };
+            if heading || command {
+                let height = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, igGetContentRegionAvail().x.max(1.0)).y;
+                design::surface(height, display_height / 720.0, tint, false);
+            }
+            design::text(line, tint);
         }
         let content = (igGetCursorPosY() - start).max(0.0);
         let maximum = (content - (height - start * 2.0).max(font)).max(0.0);

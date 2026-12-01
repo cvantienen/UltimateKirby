@@ -151,6 +151,7 @@ pub mod bindings {
                 })
         })
     }
+    pub unsafe fn igGetCursorPosX() -> f32 { 0.0 }
     pub unsafe fn igGetCursorScreenPos() -> ImVec2_c {
         ImVec2_c {
             x: 0.0,
@@ -1024,12 +1025,9 @@ fn toast_balances_styles_and_appearance_changes_invalidate_compact_cache() {
                 assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
                 assert_eq!(t.begins, t.ends);
                 if !collapse {
-                    assert!(t.text.iter().any(|line| line
-                        == if enabled {
-                            "Kirby Assist: ON"
-                        } else {
-                            "Kirby Assist: OFF"
-                        }));
+                    assert!(t.text.iter().any(|line| line == "Kirby Assist"));
+                    assert!(t.text.iter().any(|line| line == if enabled { "ON" } else { "OFF" }));
+                    assert!(t.rectangles >= 2);
                 }
             });
         }
@@ -1144,7 +1142,7 @@ fn draw(snapshot: &Snapshot, collapse: bool) -> Vec<String> {
     })
 }
 #[test]
-fn actual_lightweight_renderer_emits_only_option_rows_on_all_three_pages() {
+fn actual_lightweight_renderer_emits_structured_option_fields_on_all_three_pages() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
@@ -1182,12 +1180,12 @@ fn actual_lightweight_renderer_emits_only_option_rows_on_all_three_pages() {
         assert!(text.contains(&label.to_owned()));
         for line in text
             .iter()
-            .filter(|s| s.as_str() != ">" && s.as_str() != label && !s.starts_with("MATCH") && !is_context(&snapshot, s))
+            .filter(|s| s.as_str() != ">" && !s.starts_with("<>") && s.as_str() != label && !s.starts_with("MATCH") && !is_context(&snapshot, s))
         {
             assert!(snapshot
                 .values
                 .iter()
-                .any(|v| v.line.to_str().unwrap() == line));
+                .any(|v| v.label.to_str().unwrap() == line || v.value.to_str().unwrap() == line));
             assert!(
                 !line.contains("Up/Down:")
                     && !line.contains("Minus:")
@@ -1223,8 +1221,9 @@ fn bounded_option_window_tracks_cursor_without_rebuilding_context() {
     assert_eq!(focus, end - 1);
     let text = draw(&snapshot, false);
     assert!(text.contains(&snapshot.row_context[focus].to_str().unwrap().to_owned()));
-    assert!(text.contains(&snapshot.values[focus].line.to_str().unwrap().to_owned()));
-    assert!(!text.contains(&snapshot.values[0].line.to_str().unwrap().to_owned()));
+    assert!(text.contains(&snapshot.values[focus].label.to_str().unwrap().to_owned()));
+    assert!(text.iter().any(|line| line.ends_with(snapshot.values[focus].value.to_str().unwrap())));
+    assert!(!text.contains(&snapshot.values[0].label.to_str().unwrap().to_owned()));
     assert_eq!(snapshot.row_context[0].as_ptr(), context_ptr);
     assert!(text
         .iter()
@@ -1573,13 +1572,13 @@ fn every_configured_fighter_renders_all_three_lightweight_pages_without_headers_
             assert!(rendered.contains(&label.to_owned()));
             for line in rendered
                 .iter()
-                .filter(|s| s.as_str() != ">" && *s != label && !is_context(&snapshot, s))
+                .filter(|s| s.as_str() != ">" && !s.starts_with("<>") && *s != label && !is_context(&snapshot, s))
             {
                 assert!(
                     snapshot
                         .values
                         .iter()
-                        .any(|v| v.line.to_str().unwrap() == line),
+                        .any(|v| v.label.to_str().unwrap() == line || v.value.to_str().unwrap() == line),
                     "unexpected text for {kind}: {line}"
                 );
             }
@@ -1848,6 +1847,69 @@ fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
     assert_eq!(tuning.0[AUTO_DI_DEFAULT], Some(0.));
     assert_eq!(tuning.0[AUTO_SDI_DEFAULT], Some(1.));
     assert!(Catalog::parse("[bowser.settings]\nauto_di_default=1\n").is_err());
+}
+
+#[test]
+fn shared_fields_keep_source_names_states_and_selection_unchanged() {
+    for (value, enabled, action) in [
+        (c"Folder / Recipe: Alpha", None, false),
+        (c"ON", Some(true), false),
+        (c"OFF", Some(false), false),
+        (c"Open >", None, true),
+    ] {
+        TRACE.with(|t| *t.borrow_mut() = Trace::default());
+        unsafe {
+            lightweight::design::choice(c"Binding", value, enabled, action, true, 1.0, lightweight::palette::focus());
+        }
+        TRACE.with(|t| {
+            let t = t.borrow();
+            assert!(t.text.iter().any(|line| line == "Binding"));
+            assert!(t.text.iter().any(|line| line.ends_with(value.to_str().unwrap())));
+            assert!(t.rectangles >= if enabled.is_some() { 4 } else { 3 });
+            assert_eq!((t.colors, t.vars, t.fonts, t.wraps, t.ids), (0, 0, 0, 0, 0));
+            assert_eq!(t.begins, 0, "fields must not create an independent navigation surface");
+        });
+    }
+}
+
+#[test]
+fn fighter_numeric_settings_use_cached_typed_rails_without_mutating_defaults() {
+    use kirby_assist_core::fighter_tuning::{self, Tuning};
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.tuning_page = true;
+    let original = (menu.tuning.0, menu.tuning_values.0, menu.revision, menu.tuning_row);
+    let mut numeric = 0;
+    let mut toggles = 0;
+    for group in 0..MenuSelection::TUNING_GROUPS.len() {
+        menu.tuning_group = group;
+        let snapshot = view::build(p, &menu, false, 0).unwrap();
+        for (line, widget) in snapshot.body.iter().zip(&snapshot.body_widgets) {
+            let source = line.to_str().unwrap().trim().trim_start_matches("> ");
+            let Some((label, _)) = source.split_once(": ") else { continue; };
+            let Some(index) = fighter_tuning::LABELS.iter().position(|name| *name == label) else { continue; };
+            let expected = menu.tuning.0[index].unwrap_or(menu.tuning_values[index]);
+            match widget {
+                view::PanelWidget::Toggle { label: cached, enabled } => {
+                    assert!(Tuning::is_bool(index));
+                    assert_eq!(cached.to_str().unwrap(), label);
+                    assert_eq!(*enabled, expected == 1.0);
+                    toggles += 1;
+                }
+                view::PanelWidget::Meter { label: cached, fraction, value } => {
+                    let (min, max, _) = Tuning::bounds(index);
+                    assert_eq!(cached.to_str().unwrap(), label);
+                    assert_eq!(*fraction, if max > min { (expected - min) / (max - min) } else { 0.0 });
+                    assert!(source.ends_with(value.to_str().unwrap()), "units and origin must remain visible");
+                    numeric += 1;
+                }
+                _ => panic!("unconverted fighter setting: {label}"),
+            }
+        }
+    }
+    assert!(numeric > 0 && toggles > 0);
+    assert_eq!(original, (menu.tuning.0, menu.tuning_values.0, menu.revision, menu.tuning_row));
 }
 
 #[test]

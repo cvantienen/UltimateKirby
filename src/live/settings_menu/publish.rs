@@ -33,6 +33,13 @@ fn snapshot_bytes(v: &Snapshot) -> usize {
             .map(|r| r.line.as_bytes_with_nul().len()
                 + r.label.as_bytes_with_nul().len() + r.value.as_bytes_with_nul().len())
             .sum::<usize>()
+        + v.body_widgets.capacity() * std::mem::size_of::<view::PanelWidget>()
+        + v.body_widgets.iter().map(|widget| match widget {
+            view::PanelWidget::Choice { value, .. } => value.as_bytes_with_nul().len(),
+            view::PanelWidget::Toggle { label, .. } => label.as_bytes_with_nul().len(),
+            view::PanelWidget::Meter { label, value, .. } => label.as_bytes_with_nul().len() + value.as_bytes_with_nul().len(),
+            _ => 0,
+        }).sum::<usize>()
         + lines_bytes(&v.header)
         + lines_bytes(&v.body)
         + lines_bytes(&v.footer)

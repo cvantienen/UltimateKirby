@@ -177,24 +177,28 @@ pub(super) struct Snapshot {
 }
 pub(super) enum PanelWidget {
     Text,
-    Toggle {
+    Choice {
         label: &'static CStr,
+        value: CString,
+    },
+    Toggle {
+        label: CString,
         enabled: bool,
     },
     Action {
         label: &'static CStr,
     },
     Meter {
-        label: &'static CStr,
+        label: CString,
         fraction: f32,
         value: CString,
     },
 }
 
-fn panel_widgets(selection: &MenuSelection, count: usize) -> Vec<PanelWidget> {
+fn panel_widgets(selection: &MenuSelection, body: &[CString]) -> Vec<PanelWidget> {
     let appearance = selection.appearance.validated();
-    (0..count)
-        .map(|index| {
+    body.iter().enumerate()
+        .map(|(index, line)| {
             if selection.training_tab_focus || selection.menu_actions.is_some() {
                 return PanelWidget::Text;
             }
@@ -213,17 +217,46 @@ fn panel_widgets(selection: &MenuSelection, count: usize) -> Vec<PanelWidget> {
                 ];
                 return states.get(index).map_or(PanelWidget::Text, |&enabled| {
                     PanelWidget::Toggle {
-                        label: labels[index],
+                        label: labels[index].to_owned(),
                         enabled,
                     }
                 });
             }
+            if selection.tuning_page {
+                use kirby_assist_core::fighter_tuning::{self, Tuning};
+                let source = line.to_str().unwrap_or_default().trim().trim_start_matches("> ");
+                if let Some((label, shown)) = source.split_once(": ") {
+                    if let Some(setting) = fighter_tuning::LABELS.iter().position(|value| *value == label) {
+                        let value = selection.tuning.0[setting].unwrap_or(selection.tuning_values[setting]);
+                        let (min, max, _) = Tuning::bounds(setting);
+                        if Tuning::is_bool(setting) {
+                            return PanelWidget::Toggle {
+                                label: CString::new(label).unwrap_or_default(), enabled: value == 1.0,
+                            };
+                        }
+                        return PanelWidget::Meter {
+                            label: CString::new(label).unwrap_or_default(),
+                            fraction: if max > min { (value - min) / (max - min) } else { 0.0 },
+                            value: CString::new(shown).unwrap_or_default(),
+                        };
+                    }
+                }
+                return PanelWidget::Text;
+            }
             if !selection.appearance_page() {
                 return PanelWidget::Text;
             }
+            if index == 0 || index == 3 {
+                let value = line.to_str().unwrap_or_default().trim().trim_start_matches("> ")
+                    .split_once(": ").map_or("", |(_, value)| value);
+                return PanelWidget::Choice {
+                    label: if index == 0 { c"Theme" } else { c"Position" },
+                    value: CString::new(value).unwrap_or_default(),
+                };
+            }
             if index == 7 {
                 return PanelWidget::Toggle {
-                    label: c"Show help",
+                    label: c"Show help".to_owned(),
                     enabled: appearance.show_help,
                 };
             }
@@ -246,7 +279,7 @@ fn panel_widgets(selection: &MenuSelection, count: usize) -> Vec<PanelWidget> {
                 _ => return PanelWidget::Text,
             };
             PanelWidget::Meter {
-                label,
+                label: label.to_owned(),
                 fraction: (value - min) as f32 / (max - min) as f32,
                 value: CString::new(format!("{value}{}", if percent { "%" } else { " px" }))
                     .unwrap(),
@@ -688,7 +721,7 @@ pub(super) fn build(
         || selection.appearance_page()
         || selection.logs_page();
     let body = text_cache::copy_lines(if show_details { &panel.body } else { &[] })?;
-    let body_widgets = panel_widgets(selection, body.len());
+    let body_widgets = panel_widgets(selection, &body);
     let footer = text_cache::copy_lines(&panel.footer)?;
     let mut details = Vec::new();
     let mut controls = Vec::new();

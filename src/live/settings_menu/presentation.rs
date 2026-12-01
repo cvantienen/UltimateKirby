@@ -12,37 +12,7 @@ fn accent(view: &Snapshot) -> ImVec4_c {
 }
 
 unsafe fn tile(height: f32, scale: f32, tint: ImVec4_c, selected: bool) {
-    let p = igGetCursorScreenPos();
-    let width = igGetContentRegionAvail().x.max(1.0);
-    let draw = igGetWindowDrawList();
-    ImDrawList_AddRectFilled(
-        draw,
-        p,
-        ImVec2_c {
-            x: p.x + width,
-            y: p.y + height,
-        },
-        igGetColorU32_Vec4(if selected {
-            color(tint.x, tint.y, tint.z, 0.16)
-        } else {
-            color(0.5, 0.5, 0.55, 0.06)
-        }),
-        5.0 * scale,
-        0 as _,
-    );
-    if selected {
-        ImDrawList_AddRectFilled(
-            draw,
-            p,
-            ImVec2_c {
-                x: p.x + 2.0 * scale,
-                y: p.y + height,
-            },
-            igGetColorU32_Vec4(tint),
-            1.0 * scale,
-            0 as _,
-        );
-    }
+    lightweight::design::surface(height, scale, tint, selected);
 }
 
 #[derive(Clone, Copy)]
@@ -207,6 +177,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
             let body = view.body.iter().enumerate().map(|(index, text)| {
                 let width = (content_width - line).max(1.0);
                 match view.body_widgets.get(index) {
+                    Some(view::PanelWidget::Choice { label, value }) => lightweight::design::choice_height(label, value, width, scale) + 2.0 * scale,
                     Some(view::PanelWidget::Toggle { label, .. }) => toggle_height(label, width) + 2.0 * scale,
                     Some(view::PanelWidget::Meter { label, .. }) => igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width).y
                         + line + 2.0 * scale,
@@ -216,7 +187,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
             }).sum::<f32>();
             rows + body + if view.row.slot().is_some() && !view.body.is_empty() { line * 3.0 } else { 0.0 }
         };
-        let chrome = line * 4.0 + 20.0 * scale;
+        let chrome = line * 5.0 + 20.0 * scale;
         height = height.min(content + chrome).max((line * 9.0 + 20.0 * scale).min(display.y * 0.85));
     }
     let (mut position, pivot) = view.appearance.placement(display.x, display.y);
@@ -259,39 +230,14 @@ unsafe fn toggle_height(label: &CStr, width: f32) -> f32 {
 }
 
 unsafe fn value_row_height(value: &view::SavedChoice, width: f32, scale: f32) -> f32 {
-    let label = igCalcTextSize(value.label.as_ptr(), std::ptr::null(), false, width);
     if value.enabled.is_some() {
         return toggle_height(&value.label, width);
     }
-    let value_size = igCalcTextSize(value.value.as_ptr(), std::ptr::null(), false, width);
-    let label_width = igCalcTextSize(value.label.as_ptr(), std::ptr::null(), false, f32::MAX).x;
-    let value_width = igCalcTextSize(value.value.as_ptr(), std::ptr::null(), false, f32::MAX).x;
-    if label_width + value_width + 6.0 * scale <= width {
-        label.y.max(value_size.y)
-    } else {
-        label.y + value_size.y + 2.0 * scale
-    }
+    lightweight::design::choice_height(&value.label, &value.value, width, scale)
 }
 
 unsafe fn draw_toggle(label: &CStr, enabled: bool) {
-    let height = igCalcTextSize(c"ON".as_ptr(), std::ptr::null(), false, f32::MAX).y;
-    card_text(label);
-    let p = igGetCursorScreenPos();
-    let draw = igGetWindowDrawList();
-    let tint = if enabled { palette::success() } else { palette::muted() };
-    ImDrawList_AddRectFilled(
-        draw, p, ImVec2_c { x: p.x + height * 2.0, y: p.y + height * 0.8 },
-        igGetColorU32_Vec4(color(tint.x, tint.y, tint.z, 0.35)), height * 0.4, 0 as _,
-    );
-    let x = p.x + if enabled { height * 1.2 } else { height * 0.1 };
-    ImDrawList_AddRectFilled(
-        draw, ImVec2_c { x, y: p.y + height * 0.1 },
-        ImVec2_c { x: x + height * 0.7, y: p.y + height * 0.7 },
-        igGetColorU32_Vec4(tint), height * 0.3, 0 as _,
-    );
-    igIndent(height * 2.3);
-    section(if enabled { c"ON" } else { c"OFF" }, tint);
-    igUnindent(height * 2.3);
+    lightweight::design::toggle(label, enabled);
 }
 
 unsafe fn status_marker(label: &CStr, tint: ImVec4_c) {
@@ -311,10 +257,21 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         scale,
         accent(view),
     );
+    if let Some(navigation) = &view.navigation {
+        section(navigation, palette::muted());
+    }
     igSpacing();
     for (index, label) in [c"Back", c"Categories", c"Actions"].iter().enumerate() {
         if index > 0 { igSameLine(0.0, 12.0 * scale); }
-        section(label, if view.navigation_focus == Some(index) { accent(view) } else { palette::muted() });
+        let selected = view.navigation_focus == Some(index);
+        let p = igGetCursorScreenPos();
+        let size = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, f32::MAX);
+        ImDrawList_AddRectFilled(
+            igGetWindowDrawList(), p, ImVec2_c { x: p.x + size.x, y: p.y + size.y },
+            igGetColorU32_Vec4(if selected { color(0.25, 0.36, 0.50, 0.65) } else { color(0.25, 0.36, 0.50, 0.15) }),
+            4.0 * scale, 0 as _,
+        );
+        section(label, if selected { accent(view) } else { palette::muted() });
     }
     igSpacing();
     let available = igGetContentRegionAvail();
@@ -478,6 +435,8 @@ unsafe fn draw_logs(view: &Snapshot, scale: f32, display_height: f32) {
                 else if contains(b"saved") || contains(b"connected") { palette::success() }
                 else if contains(b"input") || contains(b"frame") { palette::action() }
                 else { palette::text() };
+            let height = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, igGetContentRegionAvail().x.max(1.0)).y;
+            tile(height, scale, tint, false);
             section(line, tint);
         }) {
             card_text(c"No runtime logs available (or logger busy)");
@@ -507,7 +466,22 @@ unsafe fn draw_detail(detail: &view::Detail) {
             igSameLine(0.0, 6.0);
         }
     }
-    section(&detail.value, footer_tint(&detail.value));
+    let tint = footer_tint(&detail.value);
+    if detail.label.is_some() && !detail.control {
+        let p = igGetCursorScreenPos();
+        let width = igGetContentRegionAvail().x.max(1.0);
+        let size = igCalcTextSize(detail.value.as_ptr(), std::ptr::null(), false, width);
+        ImDrawList_AddRectFilled(
+            igGetWindowDrawList(), p,
+            ImVec2_c { x: p.x + size.x.min(width), y: p.y + size.y },
+            igGetColorU32_Vec4(color(0.03, 0.05, 0.09, 0.45)), 4.0, 0 as _,
+        );
+        section(&detail.value, if detail.value.to_bytes().starts_with(b"Saved")
+            || detail.value.to_bytes().starts_with(b"Unsaved")
+            || detail.value.to_bytes().starts_with(b"Save failed") { tint } else { palette::value() });
+    } else {
+        section(&detail.value, tint);
+    }
 }
 
 /// Never trade legibility for fitting static reference text.
@@ -632,41 +606,11 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             .filter(|v| view.mode == 0 || v.row == view.row)
         {
             let selected = value.row == view.row;
-            let width = (igGetContentRegionAvail().x - 8.0 * scale).max(1.0);
-            let label_size = igCalcTextSize(value.label.as_ptr(), std::ptr::null(), false, f32::MAX);
-            let value_size = igCalcTextSize(value.value.as_ptr(), std::ptr::null(), false, f32::MAX);
-            let inline = label_size.x + value_size.x + 6.0 * scale <= width;
-            let height = value_row_height(value, width, scale);
-            tile(height, scale, accent(view), selected);
             igPushID_Int(value.row as i32);
-            igIndent(6.0 * scale);
-            igPushTextWrapPos(0.0);
-            igPushStyleColor_Vec4(
-                ImGuiCol_Text as _,
-                if selected {
-                    let (r, g, b) = view.appearance.accent();
-                    color(r, g, b, 1.0)
-                } else {
-                    palette::text()
-                },
+            lightweight::design::choice(
+                &value.label, &value.value, value.enabled,
+                MenuSelection::page_link(value.row), selected, scale, accent(view),
             );
-            if let Some(enabled) = value.enabled {
-                draw_toggle(&value.label, enabled);
-            } else {
-                card_text(&value.label);
-                if inline {
-                    igSameLine(0.0, 6.0 * scale);
-                }
-                igPushStyleColor_Vec4(
-                    ImGuiCol_Text as _,
-                    lightweight::value_tint(None, MenuSelection::page_link(value.row)),
-                );
-                card_text(&value.value);
-                igPopStyleColor(1);
-            }
-            igPopStyleColor(1);
-            igPopTextWrapPos();
-            igUnindent(6.0 * scale);
             igPopID();
             if selected && scroll_rows {
                 igSetScrollHereY(0.5);
@@ -753,6 +697,9 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 }
             }
             match view.body_widgets.get(index) {
+                Some(view::PanelWidget::Choice { label, value }) => {
+                    row_height = lightweight::design::choice_height(label, value, width, scale);
+                }
                 Some(view::PanelWidget::Action { label }) => {
                     row_height = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width).y;
                 }
@@ -765,12 +712,17 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 }
                 _ => {},
             }
-            tile(row_height, scale, if action { palette::action() } else { accent(view) }, focused);
+            if !matches!(view.body_widgets.get(index), Some(view::PanelWidget::Choice { .. })) {
+                tile(row_height, scale, if action { palette::action() } else { accent(view) }, focused);
+            }
             if action {
                 draw_icon(action_icon(line), scale, if focused { accent(view) } else { palette::action() });
                 igIndent(inset);
             }
             match view.body_widgets.get(index) {
+                Some(view::PanelWidget::Choice { label, value }) => {
+                    lightweight::design::choice(label, value, None, false, focused, scale, accent(view));
+                }
                 Some(view::PanelWidget::Action { label }) => {
                     section(label, if focused { accent(view) } else { palette::action() });
                 }
@@ -782,15 +734,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 }) => {
                     card_text(label);
                     section(value, palette::muted());
-                    let p = igGetCursorScreenPos();
-                    let width = igGetContentRegionAvail().x.max(1.0);
-                    let thickness = (igGetTextLineHeightWithSpacing() * 0.18).max(2.0 * scale);
-                    let draw = igGetWindowDrawList();
-                    ImDrawList_AddRectFilled(draw, ImVec2_c { x: p.x, y: p.y - thickness },
-                        ImVec2_c { x: p.x + width, y: p.y }, igGetColorU32_Vec4(palette::border()), thickness * 0.5, 0 as _);
-                    ImDrawList_AddRectFilled(draw, ImVec2_c { x: p.x, y: p.y - thickness },
-                        ImVec2_c { x: p.x + width * fraction.clamp(0.0, 1.0), y: p.y },
-                        igGetColorU32_Vec4(accent(view)), thickness * 0.5, 0 as _);
+                    lightweight::design::rail(*fraction, scale, accent(view));
                 }
                 _ => {
                     if let Some(details) = view.body_details.get(index) {
@@ -864,14 +808,7 @@ unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec2_c) {
         std::ptr::null_mut(),
         OVERLAY_FLAGS,
     ) {
-        igTextUnformatted(
-            if enabled {
-                c"Kirby Assist: ON".as_ptr()
-            } else {
-                c"Kirby Assist: OFF".as_ptr()
-            },
-            std::ptr::null(),
-        );
+        draw_toggle(c"Kirby Assist", enabled);
     }
     igEnd();
     igPopStyleColor(2);
