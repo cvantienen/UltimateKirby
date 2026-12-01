@@ -151,6 +151,23 @@ pub(super) fn reap_retired_libraries() {
 // detection or drawing. Check BUSY under the gate to close the start/rebuild race.
 /// Serializes explicit saves with cached-view replacement.
 static UI_SAVE_GATE: Mutex<()> = Mutex::new(());
+static APPEARANCE_BUSY: AtomicBool = AtomicBool::new(false);
+static SAVE_CLAIM: Mutex<()> = Mutex::new(());
+
+pub(super) fn claim_appearance() -> Result<(), &'static str> {
+    let _claim = SAVE_CLAIM.try_lock().map_err(|_| "Save busy; retry Save appearance")?;
+    let _gate = UI_SAVE_GATE.try_lock().map_err(|_| "Menu update busy; retry Save appearance")?;
+    if busy() {
+        return Err("Save in progress; retry when it finishes");
+    }
+    APPEARANCE_BUSY.store(true, Ordering::Release);
+    Ok(())
+}
+
+pub(super) fn finish_appearance() {
+    APPEARANCE_BUSY.store(false, Ordering::Release);
+}
+
 /// Acquires the short cached-UI edit gate only while no save is active.
 pub(super) fn try_ui_edit() -> Option<std::sync::MutexGuard<'static, ()>> {
     if busy() {
@@ -165,7 +182,7 @@ pub(super) fn try_ui_edit() -> Option<std::sync::MutexGuard<'static, ()>> {
 }
 /// Reads the save-in-progress flag with acquire ordering.
 pub(super) fn busy() -> bool {
-    BUSY.load(Ordering::Acquire)
+    BUSY.load(Ordering::Acquire) || APPEARANCE_BUSY.load(Ordering::Acquire)
 }
 /// Signals that a result is available in [`RESULT`].
 static RESULT_READY: AtomicBool = AtomicBool::new(false);
@@ -227,6 +244,10 @@ pub(super) fn poll() -> Option<ResultMessage> {
 fn claim_worker(training: bool) -> Result<(), &'static str> {
     if !training {
         return Err("Saving is available only in Training Mode");
+    }
+    let _claim = SAVE_CLAIM.try_lock().map_err(|_| "Save busy; retry Save")?;
+    if APPEARANCE_BUSY.load(Ordering::Acquire) {
+        return Err("Appearance save in progress; retry when it finishes");
     }
     BUSY.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .map(|_| ())

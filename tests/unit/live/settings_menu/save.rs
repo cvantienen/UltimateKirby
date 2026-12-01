@@ -87,6 +87,22 @@ fn pyra_and_mythra_edits_save_once_without_overwriting_the_other_form() {
 }
 
 #[test]
+fn appearance_and_recipe_saves_cannot_overlap_or_release_each_others_gate() {
+    let _guard = WORKER_TEST.lock().unwrap();
+    claim_appearance().unwrap();
+    assert!(busy());
+    assert!(claim_worker(true).is_err());
+    assert!(try_ui_edit().is_none());
+    assert!(poll().is_none());
+    assert!(busy(), "recipe polling cannot release an appearance worker");
+    finish_appearance();
+    claim_worker(true).unwrap();
+    assert!(claim_appearance().is_err());
+    BUSY.store(false, Ordering::Release);
+    assert!(try_ui_edit().is_some());
+}
+
+#[test]
 /// Verifies initial save proceeds while a concurrent menu refresh remains nonblocking.
 fn first_save_survives_a_concurrent_menu_refresh_without_blocking_input() {
     /// Counts injected writes in the concurrent refresh regression.

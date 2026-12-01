@@ -15,13 +15,15 @@ pub const MAX_GROUP: u16 = EXTENDED_OBJECT_GROUP;
 const LABEL_BYTES: usize = 96;
 
 /// Fixed-size copied labels: no native pointers, allocations, or arbitrary queries.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FeatureDetail {
     pub configured: Option<bool>,
     pub held: Option<bool>,
     pub blockers: Option<u64>,
     pub proposed: Option<bool>,
     pub selected: Option<bool>,
+    pub target: Option<u32>,
+    pub committed: Option<bool>,
     mode: [u8; LABEL_BYTES],
     recipe: [u8; LABEL_BYTES],
 }
@@ -42,6 +44,8 @@ impl FeatureDetail {
             blockers: None,
             proposed: None,
             selected: None,
+            target: None,
+            committed: None,
             mode: label(mode),
             recipe: label(recipe),
         }
@@ -71,6 +75,22 @@ impl FeatureDetail {
         if self.held == Some(false) && self.configured == Some(true) { blockers |= 16; }
         self.blockers = Some(blockers);
     }
+    pub fn log_text(&self, object_id: u32, kind: i32, feature: usize) -> String {
+        let label = |bytes: &[u8]| {
+            let end = bytes.iter().position(|v| *v == 0).unwrap_or(bytes.len());
+            String::from_utf8_lossy(&bytes[..end]).into_owned()
+        };
+        let flag = |value: Option<bool>| match value {
+            Some(true) => "yes",
+            Some(false) => "no",
+            None => "unknown",
+        };
+        format!(
+            "BATTLE FEATURE {feature}: object={object_id:#x}, fighter={kind}, mode={}, recipe={}, configured={}, held={}, proposed={}, selected={}, blockers={:#x}, target={:?}, committed={}. Blocker bits: 0x1=scope unavailable, 0x8=other owner priority, 0x10=trigger not held. No proposal does not establish a failed detection; selected is pre-mapping, not delivery/startup/hit confirmation.",
+            label(&self.mode), label(&self.recipe), flag(self.configured), flag(self.held),
+            flag(self.proposed), flag(self.selected), self.blockers.unwrap_or(0), self.target, flag(self.committed),
+        )
+    }
     pub fn sample(self, object_id: u32, kind: i32, feature: usize) -> Option<Sample> {
         if feature >= POLICY_FEATURE_COUNT {
             return None;
@@ -97,6 +117,33 @@ impl FeatureDetail {
         Some(sample)
     }
 }
+#[derive(Default)]
+pub struct FeatureLog {
+    session: u64,
+    previous: Option<(u32, i32, [FeatureDetail; POLICY_FEATURE_COUNT])>,
+    at_ms: Option<u64>,
+}
+impl FeatureLog {
+    pub fn due(&self, session: u64, ms: u64) -> bool {
+        session != 0 && (session != self.session || self.at_ms.is_none_or(|at| ms < at || ms.saturating_sub(at) >= 250))
+    }
+    pub fn sample(&mut self, session: u64, ms: u64, object_id: u32, kind: i32, details: [FeatureDetail; POLICY_FEATURE_COUNT]) -> u32 {
+        if !self.due(session, ms) { return 0; }
+        if self.session != session || self.at_ms.is_some_and(|at| ms < at) {
+            self.previous = None;
+        }
+        self.session = session;
+        self.at_ms = Some(ms);
+        let changed = details.iter().enumerate().fold(0, |mask, (i, detail)| {
+            let same = self.previous.as_ref().is_some_and(|(id, fighter, previous)|
+                *id == object_id && *fighter == kind && previous[i] == *detail);
+            mask | if same { 0 } else { 1 << i }
+        });
+        self.previous = Some((object_id, kind, details));
+        changed
+    }
+}
+
 /// Decode only complete, valid UTF-8 copied labels; malformed/missing is unknown.
 pub fn feature_label(sample: &Sample, recipe: bool) -> Option<String> {
     if !(FEATURE_GROUP_START..=FEATURE_GROUP_END).contains(&sample.group) {

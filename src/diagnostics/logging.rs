@@ -28,6 +28,7 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 static STARTUP: Mutex<Option<String>> = Mutex::new(None);
 static LIVE_LOGS: OnceLock<Mutex<LiveLogs>> = OnceLock::new();
 static SNAPSHOT_EPOCH: AtomicUsize = AtomicUsize::new(0);
+static DROPPED_MESSAGES: AtomicUsize = AtomicUsize::new(0);
 #[cfg(test)]
 static SNAPSHOT_CARD: Mutex<Option<(usize, usize, std::ffi::CString)>> = Mutex::new(None);
 #[cfg(test)]
@@ -49,6 +50,7 @@ enum Message {
     Text(String),
     Modes(usize, Box<kirby_assist_core::diagnostics::modes::Report>),
     Configuration(Box<kirby_assist_core::diagnostics::modes::Configuration>),
+    Features(Box<(u32, i32, u32, [kirby_assist_core::telemetry::FeatureDetail; kirby_assist_core::telemetry::POLICY_FEATURE_COUNT])>),
     Grab(Box<crate::grab_diagnostics::Report>),
     Calibration(Box<crate::calibration::Report>),
 }
@@ -102,6 +104,7 @@ fn set_enabled(enabled: bool) {
     {
         return;
     }
+    DROPPED_MESSAGES.store(0, Ordering::Relaxed);
     super::continuous::set_log_session(SESSION.load(Ordering::Acquire) as u64);
     crate::performance::observe(enabled);
     clear_snapshot();
@@ -282,6 +285,10 @@ pub fn write_modes_for_session(
     });
 }
 
+pub fn write_features_for_session(session: u64, report: (u32, i32, u32, [kirby_assist_core::telemetry::FeatureDetail; kirby_assist_core::telemetry::POLICY_FEATURE_COUNT])) {
+    enqueue_for_session(session, || Message::Features(Box::new(report)));
+}
+
 pub fn write_configuration(config: kirby_assist_core::diagnostics::modes::Configuration) {
     enqueue(|| Message::Configuration(Box::new(config)));
 }
@@ -318,9 +325,18 @@ fn enqueue_message(sender: &SyncSender<Envelope>, message: Envelope) {
         crate::performance::health::queue_leave();
         match error {
             TrySendError::Full(_) | TrySendError::Disconnected(_) => {
+                DROPPED_MESSAGES.fetch_add(1, Ordering::Relaxed);
                 crate::performance::health::event(crate::performance::health::Event::LogDropped);
             }
         }
+    }
+}
+
+fn report_dropped_messages(session: usize) {
+    if !current(session) { return; }
+    let dropped = DROPPED_MESSAGES.swap(0, Ordering::Relaxed);
+    if dropped != 0 {
+        live_output(session, &format!("LOG LOSS: {dropped} queued messages dropped since the last report (queue full or disconnected). Missing events are not evidence that assistance did not run."));
     }
 }
 
@@ -346,6 +362,7 @@ fn writer_loop(receiver: Receiver<Envelope>) {
         if current(session) {
             if last_report.elapsed() >= REPORT_INTERVAL {
                 last_report = std::time::Instant::now();
+                report_dropped_messages(session);
                 if let Some(report) = crate::performance::report() {
                     live_output(session, &report);
                 }
@@ -375,6 +392,15 @@ fn output_message(envelope: Envelope) {
             #[cfg(not(test))]
             let _ = epoch;
             report.format()
+        }
+        Message::Features(report) => {
+            let (object_id, kind, changed, details) = *report;
+            for (index, detail) in details.iter().enumerate() {
+                if changed & (1 << index) != 0 {
+                    live_output(session, &detail.log_text(object_id, kind, index));
+                }
+            }
+            return;
         }
         Message::Configuration(config) => config.format(),
         Message::Grab(report) => report.format(),

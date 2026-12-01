@@ -81,7 +81,11 @@ unsafe fn poll_scene_menu() {
     let Some(hid) = selected_hid_buttons() else { return; };
     let physical = kirby_assist_core::native_input::menu_mapper_buttons(hid);
     let training = super::super::game::is_training_mode();
-    let ready = super::super::observations::battle_menu_ready_go();
+    let ready = if super::super::MASTER_IN_MATCH.load(Ordering::Acquire) {
+        super::super::observations::battle_menu_ready_go()
+    } else {
+        None
+    };
     super::poll_maintenance();
     let Ok(mut state) = super::super::STATE.try_lock() else { return; };
     // A background presentation poll must never clear fighter routes or input owners.
@@ -470,6 +474,7 @@ pub(super) fn install() {
     imgui_api::imgui_smash_add_on_draw_frame(draw as *const std::ffi::c_void);
     let _ = std::thread::Builder::new()
         .name("kirby-menu-input".into())
+        .stack_size(2 * 1024 * 1024)
         .spawn(|| loop {
             std::thread::sleep(Duration::from_millis(16));
             unsafe { poll_scene_menu(); }

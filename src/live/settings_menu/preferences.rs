@@ -6,33 +6,29 @@ use std::{
 };
 
 const PATH: &str = "sd:/ultimate/kirby_assist/menu.json";
+const MAX_BYTES: usize = 4096;
+const WORKER_STACK_BYTES: usize = 256 * 1024;
 static WORKER: Mutex<Option<JoinHandle<Result<Appearance, String>>>> = Mutex::new(None);
 
 pub(super) fn load() -> (Appearance, Option<String>) {
     let rollback = format!("{PATH}.menu.rollback");
     if !std::path::Path::new(PATH).exists() && std::path::Path::new(&rollback).exists() {
-        let _ = std::fs::rename(&rollback, PATH);
+        let valid = read_bounded(&rollback).ok().and_then(|source| Appearance::parse(&source).ok()).is_some();
+        if valid {
+            let _ = std::fs::rename(&rollback, PATH);
+        }
     }
-    let read = (|| {
-        let file = std::fs::File::open(PATH)?;
-        let mut bytes = Vec::new();
-        file.take(4097).read_to_end(&mut bytes)?;
-        Ok::<_, std::io::Error>(bytes)
-    })();
-    match read {
-        Ok(bytes) if bytes.len() <= 4096 => match std::str::from_utf8(&bytes)
-            .ok()
-            .and_then(|s| Appearance::parse(s).ok())
-        {
+    match read_bounded(PATH) {
+        Ok(source) => match Appearance::parse(&source).ok() {
             Some(value) => (value, None),
             None => (
                 Appearance::default(),
                 Some("Invalid appearance file; using safe defaults".into()),
             ),
         },
-        Ok(_) => (
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => (
             Appearance::default(),
-            Some("Appearance file too large; using defaults".into()),
+            Some("Invalid or oversized appearance file; using safe defaults".into()),
         ),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Appearance::default(), None),
         Err(error) => (
@@ -43,24 +39,32 @@ pub(super) fn load() -> (Appearance, Option<String>) {
 }
 
 pub(super) fn request(value: Appearance) -> String {
+    request_to(value, PATH.to_owned())
+}
+
+fn request_to(value: Appearance, path: String) -> String {
     let Ok(mut worker) = WORKER.try_lock() else {
         return "Appearance save busy; retry".into();
     };
     if worker.is_some() {
         return "Appearance save pending; retry after completion".into();
     }
+    if let Err(message) = super::save::claim_appearance() {
+        return message.into();
+    }
+    let value = value.validated();
     match std::thread::Builder::new()
         .name("menu-appearance-save".into())
-        .spawn(move || {
-            let text = value.to_json().map_err(|e| e.to_string())?;
-            write_atomic(PATH, &text)?;
-            Ok(value)
-        }) {
+        .stack_size(WORKER_STACK_BYTES)
+        .spawn(move || save_value(&path, value)) {
         Ok(handle) => {
             *worker = Some(handle);
             "Saving appearance…".into()
         }
-        Err(error) => format!("Cannot start appearance save: {error}"),
+        Err(error) => {
+            super::save::finish_appearance();
+            format!("Cannot start appearance save: {error}")
+        },
     }
 }
 
@@ -69,7 +73,9 @@ pub(super) fn poll(current: Appearance) -> Option<String> {
     if !worker.as_ref()?.is_finished() {
         return None;
     }
-    Some(match worker.take()?.join() {
+    let result = worker.take()?.join();
+    super::save::finish_appearance();
+    Some(match result {
         Ok(Ok(saved)) if saved == current => "Appearance saved".into(),
         Ok(Ok(_)) => "Earlier appearance saved; newer changes unsaved — L + Y".into(),
         Ok(Err(error)) => format!("Appearance save failed: {error}"),
@@ -77,18 +83,37 @@ pub(super) fn poll(current: Appearance) -> Option<String> {
     })
 }
 
+fn save_value(path: &str, value: Appearance) -> Result<Appearance, String> {
+    let text = value.to_json().map_err(|e| e.to_string())?;
+    write_atomic(path, &text)?;
+    Ok(value)
+}
+
+fn read_bounded(path: &str) -> Result<String, std::io::Error> {
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take((MAX_BYTES + 1) as u64).read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_BYTES {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Appearance file too large"));
+    }
+    String::from_utf8(bytes).map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "Appearance file is not UTF-8"))
+}
+
 fn write_atomic(path: &str, text: &str) -> Result<(), String> {
+    if text.len() > MAX_BYTES {
+        return Err("Appearance file too large".into());
+    }
     let temporary = format!("{path}.tmp");
     let result = (|| {
         let mut file = std::fs::File::create(&temporary).map_err(|e| e.to_string())?;
         file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;
         drop(file);
-        let saved = std::fs::read_to_string(&temporary).map_err(|e| e.to_string())?;
+        let saved = read_bounded(&temporary).map_err(|e| e.to_string())?;
         if saved != text {
             return Err("Appearance verification failed".into());
         }
-        let original = match std::fs::read_to_string(path) {
+        let original = match read_bounded(path) {
             Ok(source) => Some(source),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error.to_string()),
@@ -128,6 +153,67 @@ mod tests {
         *WORKER.lock().unwrap() = Some(handle);
         assert!(poll(current).unwrap().contains("newer changes unsaved"));
         assert!(poll(current).is_none());
+    }
+
+    #[test]
+    fn appearance_worker_serializes_saves_and_releases_gate_after_join() {
+        let _guard = super::super::save_test_guard();
+        let directory = std::env::temp_dir().join(format!("kirby-appearance-worker-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("menu.json");
+        let value = Appearance::default();
+        assert!(request_to(value, path.to_str().unwrap().to_owned()).starts_with("Saving appearance"));
+        assert!(super::super::save::busy());
+        assert!(super::super::save::try_ui_edit().is_none());
+        assert!(super::super::save::claim_appearance().is_err());
+        assert!(request_to(value, path.to_str().unwrap().to_owned()).contains("pending"));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            if let Some(message) = poll(value) {
+                assert_eq!(message, "Appearance saved");
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert!(!super::super::save::busy());
+        assert!(super::super::save::try_ui_edit().is_some());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn failed_appearance_write_releases_gate_and_allows_retry() {
+        let _guard = super::super::save_test_guard();
+        let directory = std::env::temp_dir().join(format!("kirby-appearance-error-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("missing/menu.json").to_str().unwrap().to_owned();
+        for _ in 0..2 {
+            assert!(request_to(Appearance::default(), path.clone()).starts_with("Saving appearance"));
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            loop {
+                if let Some(message) = poll(Appearance::default()) {
+                    assert!(message.starts_with("Appearance save failed:"));
+                    break;
+                }
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::yield_now();
+            }
+            assert!(!super::super::save::busy());
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn oversized_existing_preferences_are_preserved_and_temporary_file_removed() {
+        let directory = std::env::temp_dir().join(format!("kirby-appearance-bounds-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("menu.json");
+        let original = vec![b' '; MAX_BYTES + 1];
+        std::fs::write(&path, &original).unwrap();
+        assert!(write_atomic(path.to_str().unwrap(), &Appearance::default().to_json().unwrap()).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert!(!directory.join("menu.json.tmp").exists());
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

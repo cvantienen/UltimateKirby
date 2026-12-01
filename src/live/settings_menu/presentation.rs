@@ -299,6 +299,9 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let status = view.details.iter().find(|detail| {
         let value = detail.value.to_bytes();
         value.starts_with(b"Unsaved") || value.starts_with(b"Saved") || value.starts_with(b"Save failed")
+            || value.starts_with(b"Saving") || value.starts_with(b"Appearance sav")
+            || value.starts_with(b"Cannot start appearance") || value.starts_with(b"Earlier appearance")
+            || value.starts_with(b"Save in progress") || value.starts_with(b"Appearance save in progress")
     });
     let status_height = status.map_or(0.0, |status| {
         igCalcTextSize(

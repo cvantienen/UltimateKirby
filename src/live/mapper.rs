@@ -1023,6 +1023,7 @@ struct MapperDiagnostics {
     messages: Vec<String>,
     /// Deferred movement-mode diagnostic report.
     mode_report: Option<kirby_assist_core::diagnostics::modes::Report>,
+    feature_report: Option<(u32, i32, u32, [kirby_assist_core::telemetry::FeatureDetail; kirby_assist_core::telemetry::POLICY_FEATURE_COUNT])>,
 }
 
 /// Overlay result handed from the pre-map stage to the post-map stage: the
@@ -2105,7 +2106,6 @@ fn report_mode_snapshot(
         ..
     } = *gate;
     let ToolSamples {
-        turbo_output,
         manual_context,
         damage:
             DamageStickSample {
@@ -2126,12 +2126,12 @@ fn report_mode_snapshot(
     let status = manual_context.map_or(-1, |c| c.status);
     // Log only a change into a real assist override, not
     // every poll or native animation stop. No game reads.
+    let proposed_stick = winner_left_stick(arbitration, samples);
     let blocker = if manual_scope
         && fresh
         && physical_stick[0].abs() >= 0.8
         && physical_stick[1].abs() < 0.3
-        && turbo_output
-            .stick
+        && proposed_stick
             .is_some_and(|s| s[0].abs() <= 0.2 || s[0] * physical_stick[0] < 0.0)
     {
         winner
@@ -2142,7 +2142,7 @@ fn report_mode_snapshot(
         state.last_movement_blocker = blocker;
         if let Some(owner) = blocker {
             messages.push(format!("MOVEMENT OVERRIDE: owner={}, native_status={status:#x}, physical_stick={physical_stick:?}, proposed_stick={:?}, requested={:#x}, ledge_active={}",
-                                        kirby_assist_core::diagnostics::modes::name(owner),turbo_output.stick,ledge.requested,state.ledge_active));
+                                        kirby_assist_core::diagnostics::modes::name(owner),proposed_stick,ledge.requested,state.ledge_active));
         }
     }
     let snapshot = Snapshot {
@@ -2191,10 +2191,17 @@ fn report_mode_snapshot(
             0
         }),
     };
+    let origin = *state.mode_log_origin.get_or_insert(now);
+    let ms = now.saturating_duration_since(origin).as_millis().min(u128::from(u64::MAX)) as u64;
+    let log_session = crate::logging::session();
+    let log_due = state.feature_log.due(log_session, ms);
     #[cfg(feature = "diagnostic-stream")]
-    if let Some((object_id, kind)) = state.associated_object.zip(state.fighter_kind).filter(|_| {
-        crate::diagnostics::telemetry::ready() || crate::diagnostics::continuous::ready()
-    }) {
+    let stream_due = state.associated_object.is_some_and(super::telemetry::feature_details_due);
+    #[cfg(feature = "diagnostic-stream")]
+    let stream_active = crate::diagnostics::telemetry::ready() || crate::diagnostics::continuous::ready();
+    #[cfg(not(feature = "diagnostic-stream"))]
+    let stream_active = false;
+    if let Some((object_id, kind)) = state.associated_object.zip(state.fighter_kind).filter(|_| log_due || stream_active) {
         let config = frame.config;
         let menu = state.settings_menu.as_ref();
         let [di, sdi] = menu.map_or([config.auto_di.enabled, config.auto_sdi], |m| {
@@ -2253,31 +2260,36 @@ fn report_mode_snapshot(
             configured[11] = Some(turbo);
             configured[16] = Some(counter);
         }
-        if super::telemetry::feature_details_due(object_id) {
-            publish_feature_details(state, frame, gate, snapshot, object_id, kind, configured);
+        #[cfg(not(feature = "diagnostic-stream"))]
+        let stream_due = false;
+        if log_due || stream_due {
+            let details = feature_details(state, frame, gate, snapshot, kind, configured);
+            if log_due {
+                let changed = state.feature_log.sample(log_session, ms, object_id, kind, details);
+                if changed != 0 {
+                    prep.diagnostics.feature_report = Some((object_id, kind, changed, details));
+                }
+            }
+            #[cfg(feature = "diagnostic-stream")]
+            if stream_due {
+                super::telemetry::publish_feature_details(object_id, kind, details);
+            }
         }
+        #[cfg(feature = "diagnostic-stream")]
         super::telemetry::publish_policy(object_id, kind, snapshot, configured);
     }
-    // Reuse the mapper's timestamp; do not read another clock per poll.
-    let origin = *state.mode_log_origin.get_or_insert(now);
-    let ms = now
-        .saturating_duration_since(origin)
-        .as_millis()
-        .min(u128::from(u64::MAX)) as u64;
     prep.diagnostics.mode_report = state.mode_diagnostics.sample(snapshot, ms);
 }
 
 /// Publishes copied configuration labels without deriving preferences from proposals.
-#[cfg(feature = "diagnostic-stream")]
-fn publish_feature_details(
+fn feature_details(
     state: &State,
     frame: &OverlayFrame,
     gate: &PollGate,
     snapshot: kirby_assist_core::diagnostics::modes::Snapshot,
-    object_id: u32,
     kind: i32,
     configured: [Option<bool>; 18],
-) {
+) -> [kirby_assist_core::telemetry::FeatureDetail; kirby_assist_core::telemetry::POLICY_FEATURE_COUNT] {
     use kirby_assist_core::{fighter_profiles::presets::PresetSlot, telemetry::FeatureDetail};
     let modes = [
         "Collision-timed Guard",
@@ -2392,7 +2404,17 @@ fn publish_feature_details(
     for (i, detail) in details.iter_mut().enumerate() {
         detail.observe_policy(snapshot, i);
     }
-    super::telemetry::publish_feature_details(object_id, kind, details);
+    details[5].target = state.ledge.as_ref().and_then(LedgeTrap::target);
+    details[5].committed = state.ledge.as_ref().map(LedgeTrap::committed_input_pending);
+    details[6].target = state.rule_engine.as_ref().and_then(|engine| engine.target());
+    details[6].committed = state.rule_engine.as_ref().map(|engine| engine.committed());
+    details[4].target = state.spot_dodge.as_ref().and_then(|dodge| dodge.follow_target());
+    details[4].committed = state.spot_dodge.as_ref().map(|dodge| dodge.punish_pending());
+    details[14].target = state.spot_dodge.as_ref().and_then(|dodge| dodge.target());
+    details[13].target = state.oos.target();
+    details[13].committed = Some(state.oos.configured_committed());
+    details
+
 }
 
 /// The button masks and stick packets the winning owner asks the native mapper to treat as its input.
@@ -3083,6 +3105,7 @@ pub(super) unsafe fn finish_mapper_overlay(
         grab_mapping_comparison,
         mut messages,
         mode_report,
+        feature_report,
     } = diagnostics;
     let diagnostics_current =
         diagnostic_session != 0 && diagnostic_session == crate::logging::session();
@@ -3169,6 +3192,9 @@ pub(super) unsafe fn finish_mapper_overlay(
     // undo that filter or any other action the original mapper already produced.
     if let Some(saved) = restore {
         saved.restore();
+    }
+    if let Some(report) = feature_report {
+        crate::logging::write_features_for_session(diagnostic_session, report);
     }
     if let Some(report) = mode_report {
         crate::logging::write_modes_for_session(diagnostic_session, report);

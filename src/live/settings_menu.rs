@@ -1158,7 +1158,17 @@ fn poll_stream_controls(selection: &mut MenuSelection) {
 // gameplay inputs. Training/playback and remote-edit gates remain independent.
 /// Converts pending tuning or recipe edits into explicit save-worker requests.
 fn request_saves(selection: &mut MenuSelection, kind: i32, options: &MenuPresets, training: bool) {
-    if selection.tuning_save_requested {
+    let tuning_save = std::mem::take(&mut selection.tuning_save_requested);
+    let recipe_save = selection.save_requested || selection.delete_requested;
+    if !training && (tuning_save || recipe_save) {
+        selection.save_requested = false;
+        selection.delete_requested = false;
+        selection.default_requested = false;
+        selection.save_status = Some("Saving is available only in Training Mode".into());
+        bump_content(selection);
+        return;
+    }
+    if tuning_save {
         let job = save::Job {
             kind,
             slot: PresetSlot::Neutral,
@@ -1186,6 +1196,9 @@ fn request_saves(selection: &mut MenuSelection, kind: i32, options: &MenuPresets
         selection.save_status = Some(message);
         bump_revision(selection);
     }
+    selection.save_requested = false;
+    selection.delete_requested = false;
+    selection.default_requested = false;
 }
 /// Captures the selected recipe or delete operation as an immutable save job.
 fn recipe_job(

@@ -165,7 +165,8 @@ pub(crate) unsafe fn rail(fraction: f32, scale: f32, tint: ImVec4_c) {
         thickness * 0.5,
         0 as _,
     );
-    let end = p.x + width * fraction.clamp(0.0, 1.0);
+    let fraction = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
+    let end = p.x + width * fraction;
     ImDrawList_AddRectFilled(
         draw,
         ImVec2_c {

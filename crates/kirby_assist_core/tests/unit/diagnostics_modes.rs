@@ -186,7 +186,7 @@ mod tests {
         );
         let report = r.sample(snapshot(), 250).unwrap().format();
         assert!(report.contains("Jump, Attack"));
-        assert!(report.contains("never applied"));
+        assert!(report.contains("never selected"));
         assert!(report.contains("do not prove"));
         assert!(report.contains("no hit flag"));
     }

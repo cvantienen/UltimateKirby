@@ -596,9 +596,9 @@ pub mod modes {
                 text,
                 "{}",
                 if e.rejected_scope {
-                    "proposed, but never applied: gameplay or observation scope was unavailable in this batch; other proposals may also have yielded priority."
+                    "proposed, but never selected: gameplay or observation scope was unavailable in this batch; other proposals may also have yielded priority."
                 } else {
-                    "proposed, but never applied in this batch; another mode retained priority."
+                    "proposed, but never selected in this batch; arbitration or delivery-safety gates withheld selection. This does not identify the specific gate."
                 }
             );
             return;
@@ -804,7 +804,7 @@ pub mod modes {
                     let _ = writeln!(text, "  {label}: {value}\n    {help}");
                 }
             }
-            text.push_str("Priority: emergency safety > spot/grab/roll reads > ledge sequences > other punishes/tools > defensive helpers > turbo > crouch/tilt. Saved choices are available options; an eligible trigger and native state are still required.");
+            text.push_str("Priority: emergency safety and protected/committed input constrain arbitration; active ledge reservations suspend optional automatic helpers. The MODE EXPLANATION reports the observed winner and yielding proposals. Saved choices are available options; an eligible trigger and native state are still required.");
             text
         }
     }

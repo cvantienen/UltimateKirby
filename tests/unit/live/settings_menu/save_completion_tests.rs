@@ -80,6 +80,28 @@ fn tap(selection: &mut MenuSelection, profiles: &FighterProfiles, buttons: u32) 
     );
 }
 
+#[test]
+fn main_menu_save_requests_are_rejected_before_capturing_recipe_jobs() {
+    let _guard = save_test_guard();
+    let profiles = FighterProfiles::default();
+    let presets = &profiles.profile(15).unwrap().menu_options;
+    for tuning in [false, true] {
+        let mut selection = MenuSelection::new(presets);
+        selection.row = MenuRow::Roll;
+        selection.choices[PresetSlot::Roll as usize] = usize::MAX;
+        selection.tuning_save_requested = tuning;
+        selection.save_requested = !tuning;
+        selection.default_requested = true;
+        request_saves(&mut selection, 15, presets, false);
+        assert_eq!(selection.save_status.as_deref(), Some("Saving is available only in Training Mode"));
+        assert!(!selection.save_requested && !selection.tuning_save_requested && !selection.default_requested);
+        assert!(!save::busy());
+        let revision = selection.revision;
+        request_saves(&mut selection, 15, presets, false);
+        assert_eq!(selection.revision, revision, "a handled request must not retry every poll");
+    }
+}
+
 fn prepared() -> (FighterProfiles, SettingsMenu, save::ResultMessage, Sequence) {
     let mut profiles = FighterProfiles::default();
     profiles

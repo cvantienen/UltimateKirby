@@ -68,6 +68,46 @@ fn live_logs_are_bounded_plain_text_and_session_scoped() {
 }
 
 #[test]
+fn feature_batches_emit_only_changed_rows_and_reject_stale_sessions() {
+    let _serial = TEST_LOCK.lock().unwrap();
+    let _performance = crate::performance::TEST_LOCK.lock().unwrap();
+    let _session = Session::begin();
+    let epoch = SESSION.load(Ordering::Acquire);
+    let details = [kirby_assist_core::telemetry::FeatureDetail::new(Some(true), "Ledge trap", "Neutral getup"); kirby_assist_core::telemetry::POLICY_FEATURE_COUNT];
+    let report = (42, 6, 1 << 5, details);
+    output_message(Envelope { session: epoch, message: Message::Features(Box::new(report)) });
+    let batch: serde_json::Value = serde_json::from_str(&live_logs(0)).unwrap();
+    let entries = batch["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert!(entries[0]["text"].as_str().unwrap().contains("BATTLE FEATURE 5: object=0x2a"));
+    set_enabled(false);
+    let _next = Session::begin();
+    output_message(Envelope { session: epoch, message: Message::Features(Box::new(report)) });
+    let batch: serde_json::Value = serde_json::from_str(&live_logs(0)).unwrap();
+    assert!(batch["entries"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn queue_loss_is_visible_without_the_performance_gauge() {
+    let _serial = TEST_LOCK.lock().unwrap();
+    let _performance = crate::performance::TEST_LOCK.lock().unwrap();
+    let _session = Session::begin();
+    crate::performance::set_enabled(false);
+    DROPPED_MESSAGES.store(0, Ordering::Relaxed);
+    let epoch = SESSION.load(Ordering::Acquire);
+    let (sender, _receiver) = mpsc::sync_channel(1);
+    for text in ["first", "lost"] {
+        enqueue_message(&sender, Envelope { session: epoch, message: Message::Text(text.into()) });
+    }
+    report_dropped_messages(epoch);
+    report_dropped_messages(epoch);
+    let batch: serde_json::Value = serde_json::from_str(&live_logs(0)).unwrap();
+    let entries = batch["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert!(entries[0]["text"].as_str().unwrap().contains("LOG LOSS: 1 queued messages dropped"));
+}
+
+#[test]
 fn inactive_collection_never_constructs_payloads_and_has_no_io_sinks() {
     let _serial = TEST_LOCK.lock().unwrap();
     let _performance = crate::performance::TEST_LOCK.lock().unwrap();

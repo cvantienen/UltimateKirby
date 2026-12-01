@@ -238,6 +238,38 @@ fn feature_evidence_distinguishes_safety_siblings_avoidance_and_follow_up() {
     assert_eq!(detail.blockers, Some(17));
 }
 
+#[test]
+fn battle_feature_logs_are_changed_only_rate_limited_and_session_fenced() {
+    use kirby_assist_core::telemetry::{FeatureDetail, FeatureLog, POLICY_FEATURE_COUNT};
+    let mut recorder = FeatureLog::default();
+    let mut details = [FeatureDetail::new(None, "Watch", "Unknown"); POLICY_FEATURE_COUNT];
+    let all = (1 << POLICY_FEATURE_COUNT) - 1;
+    assert_eq!(recorder.sample(0, 0, 42, 6, details), 0);
+    assert_eq!(recorder.sample(1, 0, 42, 6, details), all);
+    assert_eq!(recorder.sample(1, 250, 42, 6, details), 0);
+    details[5] = FeatureDetail::new(Some(true), "Ledge trap", "Neutral getup");
+    assert_eq!(recorder.sample(1, 300, 42, 6, details), 0);
+    assert_eq!(recorder.sample(1, 500, 42, 6, details), 1 << 5);
+    assert_eq!(recorder.sample(1, 750, 42, 6, details), 0);
+    assert_eq!(recorder.sample(3, 751, 42, 6, details), all);
+    assert_eq!(recorder.sample(3, 1001, 43, 6, details), all);
+    assert_eq!(recorder.sample(3, 1, 43, 6, details), all);
+}
+
+#[test]
+fn battle_feature_text_preserves_unknown_and_does_not_claim_delivery() {
+    use kirby_assist_core::telemetry::FeatureDetail;
+    let mut detail = FeatureDetail::new(None, "Ledge trap", "Neutral getup");
+    detail.blockers = Some(17);
+    let text = detail.log_text(42, 6, 5);
+    assert!(text.contains("object=0x2a, fighter=6"));
+    assert!(text.contains("configured=unknown, held=unknown, proposed=unknown, selected=unknown"));
+    assert!(text.contains("blockers=0x11"));
+    assert!(text.contains("not delivery/startup/hit confirmation"));
+    detail.configured = Some(false);
+    assert!(detail.log_text(42, 6, 5).contains("configured=no"));
+}
+
 fn config(switch: &str, computer: &str, port: &str, token: &str) -> String {
     format!("# local trusted LAN\nswitch_ip={switch}\ncomputer_ip={computer}\nport={port}\ntoken={token}\n")
 }

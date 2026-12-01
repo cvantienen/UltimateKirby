@@ -211,6 +211,7 @@ pub(super) struct State {
     pub(super) ledge_diagnostics: DiagnosticGate<LedgeDiagnostic>,
     /// Recorder for diagnostic scenario/mode events.
     pub(super) mode_diagnostics: kirby_assist_core::diagnostics::modes::Recorder,
+    pub(super) feature_log: kirby_assist_core::telemetry::FeatureLog,
     /// Wall-clock origin for mode diagnostics.
     pub(super) mode_log_origin: Option<Instant>,
     /// Optional hit-confirmation fact associated with the mode trace.
@@ -243,6 +244,7 @@ impl State {
         self.last_combat_diagnostic = (false, false, 0);
         self.ledge_diagnostics = DiagnosticGate::new();
         self.mode_diagnostics = kirby_assist_core::diagnostics::modes::Recorder::new();
+        self.feature_log = Default::default();
         self.mode_log_origin = None;
         self.mode_hit = None;
         self.last_di_diagnostic = None;
@@ -489,6 +491,7 @@ impl State {
             last_combat_diagnostic: (false, false, 0),
             ledge_diagnostics: DiagnosticGate::new(),
             mode_diagnostics: kirby_assist_core::diagnostics::modes::Recorder::new(),
+            feature_log: Default::default(),
             mode_log_origin: None,
             mode_hit: None,
             last_di_diagnostic: None,

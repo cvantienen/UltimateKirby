@@ -1850,6 +1850,15 @@ fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
 }
 
 #[test]
+fn numeric_rails_never_submit_nonfinite_geometry() {
+    for fraction in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0, 2.0] {
+        TRACE.with(|t| *t.borrow_mut() = Trace::default());
+        unsafe { lightweight::design::rail(fraction, 1.0, lightweight::palette::success()); }
+        TRACE.with(|t| assert_eq!(t.borrow().rectangles, 2));
+    }
+}
+
+#[test]
 fn shared_fields_keep_source_names_states_and_selection_unchanged() {
     for (value, enabled, action) in [
         (c"Folder / Recipe: Alpha", None, false),
