@@ -22,6 +22,15 @@ const QUEUE_CAPACITY: usize = 128;
 const REPORT_INTERVAL: Duration = Duration::from_millis(250);
 // Odd generations are active. Every transition invalidates in-flight work.
 static SESSION: AtomicUsize = AtomicUsize::new(1);
+static RUNTIME_ACTIVE: AtomicBool = AtomicBool::new(true);
+
+pub(crate) fn set_runtime_active(active: bool) {
+    RUNTIME_ACTIVE.store(active, Ordering::Release);
+    if !active {
+        SESSION.fetch_add(2, Ordering::AcqRel);
+        clear_snapshot();
+    }
+}
 static TRAINING: AtomicBool = AtomicBool::new(false);
 static SENDER: OnceLock<SyncSender<Envelope>> = OnceLock::new();
 static STARTED: AtomicBool = AtomicBool::new(false);
@@ -62,7 +71,7 @@ pub fn active() -> bool {
 /// Zero is paused; nonzero tokens identify one uninterrupted recording session.
 pub fn session() -> u64 {
     let generation = SESSION.load(Ordering::Acquire);
-    if generation & 1 != 0 {
+    if RUNTIME_ACTIVE.load(Ordering::Acquire) && generation & 1 != 0 {
         generation as u64
     } else {
         0
@@ -70,7 +79,8 @@ pub fn session() -> u64 {
 }
 
 fn current(session: usize) -> bool {
-    session & 1 != 0 && SESSION.load(Ordering::Acquire) == session
+    RUNTIME_ACTIVE.load(Ordering::Acquire)
+        && session & 1 != 0 && SESSION.load(Ordering::Acquire) == session
 }
 
 /// Scene transitions invalidate game-derived snapshots, not the user's recording choice.
@@ -343,6 +353,10 @@ fn report_dropped_messages(session: usize) {
 fn writer_loop(receiver: Receiver<Envelope>) {
     let mut last_report = std::time::Instant::now();
     loop {
+        if !RUNTIME_ACTIVE.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(20));
+            continue;
+        }
         // Switch's blocking mpmc wait can abort while unregistering a receiver.
         // Polling keeps the bounded queue without entering that native wait path.
         let received = receiver.try_recv();

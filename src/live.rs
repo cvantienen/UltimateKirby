@@ -134,9 +134,9 @@ static TRAINING_PASSTHROUGH: AtomicBool = AtomicBool::new(false);
 /// Distinguishes modal-menu handoff from ordinary training shortcuts.
 static TRAINING_MODAL_HANDOFF: AtomicBool = AtomicBool::new(false);
 // Startup config authorizes the plugin installation. This runtime gate can be
-// toggled only outside battle with Plus+Minus and leaves one tiny UI/HID check
-// alive so a fully disabled mod can be re-enabled without restarting Smash.
-/// Master local runtime gate, changed only outside battle.
+// disabled in battle with Plus+Minus; re-enabling requires leaving battle.
+// One tiny HID/match-exit check remains so restarting Smash is unnecessary.
+/// Master runtime gate for assistance, UI, recording and network activity.
 static RUNTIME_ENABLED: AtomicBool = AtomicBool::new(true);
 /// Latches whether native observations indicate an active match/intro.
 static MASTER_IN_MATCH: AtomicBool = AtomicBool::new(false);
@@ -274,6 +274,10 @@ unsafe fn map_controls(
     wrapper: *mut c_void,
     arg: bool,
 ) {
+    if !RUNTIME_ENABLED.load(Ordering::Acquire) {
+        original!()(mappings, index, output, wrapper, arg);
+        return;
+    }
     observe_training_tools(game::is_training_mode());
     let telemetry_input = mapper::capture_telemetry_input(wrapper, index);
     if !RUNTIME_ENABLED.load(Ordering::Acquire)
@@ -350,7 +354,7 @@ unsafe fn map_controls(
 /// `object` must follow the native command callback ABI; the trampoline must be valid.
 unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     let flags = original!()(object, category);
-    if category != 0 || object.is_null() {
+    if !RUNTIME_ENABLED.load(Ordering::Acquire) || category != 0 || object.is_null() {
         return flags;
     }
     // Defer thread/socket startup until a validated fighter callback proves the game loop is active.

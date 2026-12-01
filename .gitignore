@@ -39,6 +39,10 @@ notes.txt
 /mac_os_app/build/
 /mac_os_app/dist/
 
+deployment
+deployment/*
+deployment/ultimate/*
+
 # Retired output locations, if older tooling recreates them.
 /tools/build/
 /tools/dist/

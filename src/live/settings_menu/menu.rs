@@ -67,6 +67,7 @@ pub(super) fn observe_menu_controller(now: Instant) {
 // Scene menus and pause screens need not call the battle mapper. Sample HID
 // outside the renderer so publication and save maintenance never run on GPU submission.
 unsafe fn poll_scene_menu() {
+    if !super::super::RUNTIME_ENABLED.load(Ordering::Acquire) { return; }
     let now = Instant::now();
     let Ok(last) = LAST_MAPPER_INPUT.try_lock() else { return; };
     if last.is_some_and(|seen| now.duration_since(seen) < Duration::from_millis(100)) {
@@ -222,10 +223,10 @@ unsafe fn poll_master_switch() {
     };
     let probe_tick = (elapsed.as_millis() / 250) as u64;
     let periodic_probe = MASTER_PROBE_TICK.swap(probe_tick, Ordering::Relaxed) != probe_tick;
-    // During a locked match the master gesture cannot activate. Avoid native
-    // HID reads on repeated render callbacks; retain the existing 4Hz unlock
-    // probe so leaving battle remains observable without mapper callbacks.
-    if super::super::MASTER_IN_MATCH.load(Ordering::Acquire) {
+    // OFF is always available. Once disabled, only probe for match exit at
+    // 4Hz before permitting ON; no mapper or feature work is needed.
+    if !super::super::RUNTIME_ENABLED.load(Ordering::Acquire)
+        && super::super::MASTER_IN_MATCH.load(Ordering::Acquire) {
         if periodic_probe {
             refresh_match_lock();
         }
@@ -243,7 +244,8 @@ unsafe fn poll_master_switch() {
     {
         refresh_match_lock();
     }
-    let blocked = super::super::MASTER_IN_MATCH.load(Ordering::Acquire);
+    let blocked = !super::super::RUNTIME_ENABLED.load(Ordering::Acquire)
+        && super::super::MASTER_IN_MATCH.load(Ordering::Acquire);
     let toggled = MASTER_GESTURE
         .try_lock()
         .is_ok_and(|mut gesture| gesture.sample(buttons, blocked, elapsed));
@@ -307,6 +309,11 @@ pub(super) fn set_battle_active(active: bool) {
     }
 }
 /// Invalidates menu requests and defers owned snapshot destruction.
+pub(super) fn clear_runtime_ui() {
+    clear();
+    if let Ok(mut toast) = MASTER_TOAST.try_lock() { *toast = None; }
+}
+
 pub(super) fn clear() {
     VIEW_GENERATION.fetch_add(1, Ordering::AcqRel);
     MENU_VISIBLE.store(false, Ordering::Release);
@@ -405,6 +412,7 @@ unsafe extern "C" fn draw() {
     // instead ended by the mapper's connected-controller + scene lifecycle;
     // local fighter presence remains a stricter gate for training-only UI work.
     poll_master_switch();
+    if !super::super::RUNTIME_ENABLED.load(Ordering::Acquire) { return; }
     let active = super::super::feature_activity_allowed();
     if !active {
         clear_battle_hud();
