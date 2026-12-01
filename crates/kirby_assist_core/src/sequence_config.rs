@@ -857,7 +857,7 @@ impl Default for Sequence {
 impl Sequence {
     /// Returns the actions represented by the parsed input.
     pub fn actions(&self) -> &[Action] {
-        &self.actions[..usize::from(self.len)]
+        &self.actions[..usize::from(self.len).min(MAX_ACTIONS)]
     }
 }
 /// Represents a single entry in the catalog, corresponding to a specific fighter and preset slot.

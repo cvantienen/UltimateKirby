@@ -80,7 +80,6 @@ fn only_explicit_supported_fighter_configuration_enables_projectile_defense() {
 
 #[test]
 fn training_assist_toggle_operates_without_changing_other_punishes() {
-    use kirby_assist_core::manual_controls::DPAD_RIGHT;
     let presets = MenuPresets::default();
     let mut menu = MenuSelection::new(&presets);
     menu.y_fighter_kind = GAMEWATCH;
@@ -94,10 +93,10 @@ fn training_assist_toggle_operates_without_changing_other_punishes() {
         menu.auto_tech,
     );
     menu.input(MAPPER_L, &presets);
-    menu.input(MAPPER_L | DPAD_RIGHT, &presets);
+    menu.input(MAPPER_L | kirby_assist_core::settings_menu::MENU_STICK_CLICK, &presets);
     assert!(menu.auto_reflect);
     menu.input(MAPPER_L, &presets);
-    menu.input(MAPPER_L | DPAD_RIGHT, &presets);
+    menu.input(MAPPER_L | kirby_assist_core::settings_menu::MENU_STICK_CLICK, &presets);
     assert!(!menu.auto_reflect);
     assert_eq!(
         (

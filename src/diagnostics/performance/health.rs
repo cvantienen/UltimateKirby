@@ -474,7 +474,7 @@ pub fn report() -> Option<String> {
         result
     };
     let mut out = format!(
-        "RUNTIME HEALTH: {:.2}s window; cumulative events since plugin start; timing calls while Perf ON\n",
+        "RUNTIME HEALTH: {:.2}s window; cumulative counters since the current recording session began, collected only while Perf ON\n",
         elapsed.as_secs_f64()
     );
     let _ = writeln!(
@@ -511,7 +511,7 @@ pub fn report() -> Option<String> {
             t.over_ms
         );
     }
-    let _=writeln!(out,"Hot paths sampled 1/16; rebuild/save/flush calls timed individually. Nested times overlap; mapping includes vanilla game work.\nDraw callback gaps: max {:.2}ms; >=25/50/100ms {:?} (not an FPS meter; transitions/pauses may cause gaps)",gap as f64/1000.0,gaps);
+    let _=writeln!(out,"Hot paths sampled 1/16; rebuild/save/flush calls timed individually. Durations include waits/descheduling, not CPU utilization. Nested times overlap; mapping includes vanilla game work. Zero samples mean no timing evidence, not zero cost.\nDraw callback gaps: max {:.2}ms; >=25/50/100ms {:?} (not an FPS meter; transitions/pauses may cause gaps)",gap as f64/1000.0,gaps);
     for i in 0..EVENTS {
         let _ = writeln!(
             out,
@@ -583,6 +583,9 @@ fn review(
     if t[Lane::LogFlush as usize].max >= 5_000_000 || t[Lane::LogWork as usize].max >= 5_000_000 {
         flag("LOGGER_COST","A diagnostic write/format batch exceeded 5ms on its worker. Logging may affect the test; disable performance sampling to compare.");
     }
+    if e[Event::SaveFailed as usize] > 0 {
+        flag("SAVE_FAILURE", "A save worker reported failure. Inspect its detailed rejection/error log and confirm persisted configuration before retrying.");
+    }
     if workers > 1 || save_age >= 2 {
         flag("SAVE_WORKER","Multiple save workers or a worker remains active across windows without completion. Inspect save counts and SD activity.");
     }
@@ -619,6 +622,9 @@ pub(super) fn exercise_report() {
     assert!(text.contains("profiles 2, editor recipes 3, drafts 4"));
     assert!(text.contains("payload 500 bytes"));
     assert!(text.contains("Mapping hook (includes game + observations)"));
+    assert!(text.contains("current recording session"));
+    assert!(text.contains("Zero samples mean no timing evidence"));
+    assert!(!text.contains("since plugin start"));
     assert!(text.contains("[1, 0, 0]"));
     clear_window();
     assert!(report().is_none());

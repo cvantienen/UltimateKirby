@@ -110,6 +110,28 @@ fn undelivered_presses_are_not_spent_and_hitstop_does_not_consume_release() {
 }
 
 #[test]
+fn same_tick_retreat_revalidates_target_direction_and_floor_support() {
+    let cfg = Config { engagement_range: 0., minimum_distance: 30., ..config() };
+    let c = context(false);
+    for (changed, target) in [
+        (c, None),
+        (c, enemy(31., 0.)),
+        (c, enemy(-25., 0.)),
+        (GameplayContext { safe_ground: [false, true], ..c }, enemy(25., 0.)),
+    ] {
+        let mut spacing = Spacing::default();
+        assert_eq!(spacing.sample(1, true, cfg, c, enemy(25., 0.)).controller.stick,
+            Some([-1., 0.]));
+        assert_eq!(spacing.sample(1, true, cfg, changed, target), Output::default());
+    }
+    let mut spacing = Spacing::default();
+    let air = context(true);
+    let first = spacing.sample(1, true, cfg, air, enemy(25., 0.));
+    assert_eq!(spacing.sample(1, true, cfg,
+        GameplayContext { safe_ground: [false; 2], ..air }, enemy(25., 0.)), first);
+}
+
+#[test]
 fn retreat_is_immediate_direct_percentage_and_has_no_hysteresis_or_threat_gate() {
     for airborne in [false, true] {
         for strength in [0., 0.25, 0.5, 1.] {

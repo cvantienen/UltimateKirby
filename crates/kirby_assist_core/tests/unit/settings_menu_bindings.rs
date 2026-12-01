@@ -366,25 +366,31 @@ fn button_pages_expose_only_normal_and_input_sequence_editing() {
     assert!(MenuSelection::LEDGE_ROWS.iter().all(|r| m.row_visible(*r)));
     assert!(!m.row_visible(MenuRow::XSequence));
     m.row = MenuRow::ButtonsPage;
-    tap(&mut m, &p, MAPPER_L | DPAD_RIGHT);
+    tap(&mut m, &p, MAPPER_L | MENU_STICK_CLICK);
     assert!(m.quick_menu && m.button_menu);
     assert!(MenuSelection::BUTTON_ROWS.iter().all(|r| m.row_visible(*r)));
     assert!(!m.row_visible(MenuRow::Neutral));
     m.row = MenuRow::DpadDown;
     assert_eq!(m.choice_position(&p, PresetSlot::DpadDown).1, 5);
-    tap(&mut m, &p, MENU_STICK_CLICK);
+    tap(&mut m, &p, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK);
+    for _ in 0..4 { tap(&mut m, &p, MAPPER_L | DPAD_DOWN); }
+    tap(&mut m, &p, MAPPER_L | MENU_STICK_CLICK);
     assert!(m.recipe_editing);
     assert!(m
         .recipe_panel(&p)
         .header
         .iter()
         .all(|s| !s.contains("Mode")));
-    tap(&mut m, &p, MAPPER_Y);
+    tap(&mut m, &p, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK);
+    for _ in 0..7 { tap(&mut m, &p, MAPPER_L | DPAD_DOWN); }
+    tap(&mut m, &p, MAPPER_L | MENU_STICK_CLICK);
     assert!(m.save_requested);
-    tap(&mut m, &p, MENU_STICK_CLICK);
+    tap(&mut m, &p, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK);
+    tap(&mut m, &p, MAPPER_L | DPAD_DOWN);
+    tap(&mut m, &p, MAPPER_L | MENU_STICK_CLICK);
     assert!(m.button_menu && m.quick_menu);
     m.row = MenuRow::ModesPage;
-    tap(&mut m, &p, MAPPER_L | DPAD_RIGHT);
+    tap(&mut m, &p, MAPPER_L | MENU_STICK_CLICK);
     assert!(m.modes_menu);
     tap(&mut m, &p, MAPPER_MINUS);
     assert!(m.menu_hidden);

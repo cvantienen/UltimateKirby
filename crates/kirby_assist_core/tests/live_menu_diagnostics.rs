@@ -71,9 +71,18 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
     assert_ne!(menu.consumed & input.buttons, 0);
     assert!(!menu.ledge_held);
     assert!(menu.diagnostic_selection(6).is_none());
-    use kirby_assist_core::native_input::{MAPPER_A, MAPPER_L, MAPPER_ZR};
-    // No-fighter menu opens on Settings; the next category is Logs.
-    for buttons in [0, MAPPER_L | MAPPER_ZR, 0, MAPPER_L | MAPPER_A] {
+    use kirby_assist_core::native_input::MAPPER_L;
+    // Open Categories through the action menu, then select Logs.
+    use kirby_assist_core::native_input::{MAPPER_DPAD_LEFT, MAPPER_DPAD_DOWN, MAPPER_DPAD_RIGHT};
+    use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
+    for buttons in [0, MAPPER_L | MAPPER_DPAD_LEFT | MENU_STICK_CLICK,
+        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MAPPER_DPAD_DOWN,
+        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MENU_STICK_CLICK,
+        0, MAPPER_L | MAPPER_DPAD_RIGHT, 0, MAPPER_L | MENU_STICK_CLICK,
+        0, MAPPER_L | MAPPER_DPAD_LEFT | MENU_STICK_CLICK,
+        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MAPPER_DPAD_DOWN,
+        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MAPPER_DPAD_DOWN,
+        0, MAPPER_L | MENU_STICK_CLICK] {
         input.buttons = buttons;
         input.physical = buttons;
         menu.input(input);
@@ -81,7 +90,10 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
     assert!(!logging::active(), "Logs toggle pauses recording outside battles");
     menu.input(input);
     assert!(!logging::active(), "held A must not toggle again");
-    for buttons in [0, MAPPER_L | MAPPER_A] {
+    for buttons in [0, MAPPER_L | MAPPER_DPAD_LEFT | MENU_STICK_CLICK,
+        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MAPPER_DPAD_DOWN,
+        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MAPPER_DPAD_DOWN,
+        0, MAPPER_L | MENU_STICK_CLICK] {
         input.buttons = buttons;
         input.physical = buttons;
         menu.input_retained_presentation(input);
@@ -89,8 +101,12 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
     assert!(logging::active(), "retained presentation also services recording controls");
     use kirby_assist_core::ledge_trap::DPAD_DOWN;
     use kirby_assist_core::manual_controls::DPAD_RIGHT;
-    use kirby_assist_core::native_input::MAPPER_ZL;
-    for buttons in [0, MAPPER_L | MAPPER_ZL, 0, MAPPER_L | MAPPER_ZL, 0, MAPPER_L | MAPPER_ZL] {
+    for buttons in [0, MAPPER_L | MAPPER_DPAD_LEFT | MENU_STICK_CLICK,
+        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MAPPER_DPAD_DOWN,
+        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MENU_STICK_CLICK,
+        0, MAPPER_L | MAPPER_DPAD_LEFT, 0, MAPPER_L | MAPPER_DPAD_LEFT,
+        0, MAPPER_L | MAPPER_DPAD_LEFT,
+        0, MAPPER_L | MENU_STICK_CLICK] {
         input.buttons = buttons;
         input.physical = buttons;
         menu.input(input);

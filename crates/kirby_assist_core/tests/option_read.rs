@@ -206,7 +206,6 @@ fn duplicate_polls_stop_and_disabled_toggles_do_not_repeat_a_punish() {
 fn toggles_are_saved_and_independent() {
     use kirby_assist_core::{
         fighter_profiles::FighterProfiles,
-        ledge_trap::DPAD_DOWN,
         settings_menu::{MenuRow, MenuSelection},
     };
     let profiles = FighterProfiles::default();
@@ -215,12 +214,12 @@ fn toggles_are_saved_and_independent() {
     s.show();
     s.input(0, menu);
     s.row = MenuRow::SpotPunish;
-    s.input(DPAD_DOWN, menu);
+    s.input(kirby_assist_core::native_input::MAPPER_L | kirby_assist_core::settings_menu::MENU_STICK_CLICK, menu);
     assert!(!s.spot_punish);
     assert!(s.grab_dodge);
     s.input(0, menu);
     s.row = MenuRow::GrabDodge;
-    s.input(DPAD_DOWN, menu);
+    s.input(kirby_assist_core::native_input::MAPPER_L | kirby_assist_core::settings_menu::MENU_STICK_CLICK, menu);
     assert!(!s.grab_dodge);
 }
 

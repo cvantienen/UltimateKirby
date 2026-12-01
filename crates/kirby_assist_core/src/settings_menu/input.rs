@@ -63,7 +63,8 @@ impl MenuSelection {
         if navigating || buttons & MAPPER_MINUS != 0 {
             self.pad_quarantine &= MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK;
             self.binding_ready &= !MENU_STICK_CLICK;
-            mask & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS)
+            mask & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS
+                | if buttons & MAPPER_DPAD_BUTTONS != 0 { MAPPER_R } else { 0 })
         } else {
             mask
         }
@@ -107,7 +108,7 @@ impl MenuSelection {
         let buttons = if !self.menu_hidden && buttons & MAPPER_L != 0
             || buttons & MAPPER_MINUS != 0
         {
-            buttons & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS | MAPPER_PLUS)
+            buttons & (MAPPER_L | MAPPER_R | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS | MAPPER_PLUS)
         } else if self.menu_hidden && buttons & MAPPER_MINUS == 0 {
             native
         } else {
@@ -131,6 +132,12 @@ impl MenuSelection {
             self.pad_quarantine |= s.pad;
         }
         if !s.navigation && !s.toggled {
+            if self.quick_menu && self.preview_slot.is_some()
+                && s.pressed & (MAPPER_Y | MAPPER_A | MAPPER_B | MAPPER_PLUS) != 0
+                && !self.binding_starts_blocked
+            {
+                self.changed();
+            }
             let bound = self.process_bindings(presets, s.buttons, s.pressed, true, s.quarantined);
             self.trigger_ready |= !s.buttons & (MAPPER_L | bindings::BUTTON_MASK);
             return bound | self.button_latch | self.pad_quarantine | MAPPER_MINUS;
@@ -241,6 +248,7 @@ impl MenuSelection {
         if self.editor.as_ref().is_some_and(|editor| editor.command_active()) || self.mode_rule_list && !self.managing() {
             actions.push("Confirm focused item");
             if self.mode_rule_list && !self.managing() { actions.push("Manage focused rule"); }
+            if self.recipe_editing { actions.extend(["Save sequence", "Test / stop sequence"]); }
         } else if self.lightweight {
             actions.extend(["Ledge page", "Button bindings", "Assist settings"]);
         } else if self.appearance_page() {
@@ -305,7 +313,7 @@ impl MenuSelection {
             else if self.tuning_page { self.tuning_row == self.tuning_visible_index(0) }
             else if self.recipe_editing { self.editor.as_ref().is_some_and(|editor| editor.cursor == 0) }
             else { self.display_rows().iter().copied().find(|row| self.row_visible(*row)) == Some(self.row) };
-        if first && s.pressed & MENU_STICK_CLICK == 0 && s.pad_pressed() && (s.pad == DPAD_UP && !self.logs_page() && !self.details_open
+        if first && s.buttons & MAPPER_R == 0 && s.pressed & MENU_STICK_CLICK == 0 && s.pad_pressed() && (s.pad == DPAD_UP && !self.logs_page() && !self.details_open
             || s.pad == DPAD_LEFT && (self.logs_page() || self.details_open)) {
             self.navigation_focus = Some(0);
             self.hold.reset();
@@ -773,7 +781,7 @@ impl MenuSelection {
         if !(s.editing && s.allow_editing && self.tuning_page) {
             return None;
         }
-        if !(0..=crate::fighter_tuning::COUNT).any(|i| self.tuning_group_visible(i)) {
+        if !(0..crate::fighter_tuning::COUNT).any(|i| self.tuning_group_visible(i)) {
             self.change_tuning_group(true);
         }
         self.tuning_row = self.tuning_visible_index(self.tuning_row);
@@ -955,7 +963,7 @@ impl MenuSelection {
         if !s.toggled
             && self.binding_pressed & MENU_L3 != 0
             && s.pad == 0
-            && self.command_buttons(s.buttons) & (manual | MENU_STICK_CLICK) == 0
+            && s.buttons & (manual | MENU_STICK_CLICK) == 0
         {
             self.toggle_compact_test(presets);
         }

@@ -217,6 +217,7 @@ pub(super) unsafe fn prepare_standalone_menu(
     settings_menu::observe_menu_controller(Instant::now());
     let menu_ready_go = observations::battle_menu_ready_go();
     let physical = trace(controller);
+    let training = game::is_training_mode();
     let consumed = {
         let mut state = STATE.try_lock().ok()?;
         if !RUNTIME_ENABLED.load(Ordering::Acquire) {
@@ -250,7 +251,7 @@ pub(super) unsafe fn prepare_standalone_menu(
             grab_default: config.auto_spot_dodge,
             tech_default: config.controls.auto_tech,
             damage_defaults: [config.auto_di.enabled, config.auto_sdi],
-            training: game::is_training_mode(),
+            training,
         };
         let local_fighter_available = local_fighter_current && state.fighter_kind.is_some();
         let menu = state
@@ -3115,7 +3116,7 @@ pub(super) unsafe fn finish_mapper_overlay(
             &mut messages,
         );
     }
-    if diagnostics_current {
+    if diagnostics_current && !output.is_null() {
         if let (
             Some((
                 automatic,

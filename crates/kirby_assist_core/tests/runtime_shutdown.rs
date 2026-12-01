@@ -23,6 +23,7 @@ static DIAGNOSTIC_RESETS: AtomicUsize = AtomicUsize::new(0);
 static DIAGNOSTIC_ACTIVE: AtomicBool = AtomicBool::new(false);
 static LAN_ACTIVE: AtomicBool = AtomicBool::new(false);
 static TELEMETRY_ACTIVE: AtomicBool = AtomicBool::new(false);
+static CONTINUOUS_ACTIVE: AtomicBool = AtomicBool::new(false);
 static LOG_MESSAGES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 struct Menu {
     selection_state: usize,
@@ -115,6 +116,11 @@ mod logging {
     }
 }
 mod diagnostics {
+    pub mod continuous {
+        pub fn revoke() {
+            crate::CONTINUOUS_ACTIVE.store(false, crate::Ordering::Release);
+        }
+    }
     pub mod lan {
         pub fn revoke() {
             crate::LAN_ACTIVE.store(false, crate::Ordering::Release);
@@ -132,6 +138,7 @@ mod runtime;
 #[test]
 fn training_tools_clear_before_collection_and_revoke_even_when_state_is_busy() {
     let _serial = SERIAL.lock().unwrap();
+    RUNTIME_ENABLED.store(true, Ordering::Release);
     runtime::observe_training_tools(false);
     DIAGNOSTIC_RESETS.store(0, Ordering::Relaxed);
     let state = STATE.lock().unwrap();
@@ -220,16 +227,14 @@ fn lifecycle_logs_record_transitions_without_repeating_idle_polls() {
     for _ in 0..600 {
         runtime::suspend_participation();
     }
+    // Master teardown revokes Training logging before emitting toggle events.
     runtime::set_runtime_enabled(false);
     runtime::set_runtime_enabled(false);
     runtime::set_runtime_enabled(true);
+    assert!(!DIAGNOSTIC_ACTIVE.load(Ordering::Acquire));
     assert_eq!(
         *LOG_MESSAGES.lock().unwrap(),
-        [
-            "runtime participation suspended: pending assistance revoked",
-            "runtime disabled: routes and pending inputs cleared",
-            "runtime enabled: waiting for validated local participation",
-        ]
+        ["runtime participation suspended: pending assistance revoked"]
     );
     DIAGNOSTIC_ACTIVE.store(false, Ordering::Release);
     LOG_MESSAGES.lock().unwrap().clear();
@@ -241,7 +246,9 @@ fn lifecycle_logs_record_transitions_without_repeating_idle_polls() {
 fn master_off_discards_routes_pending_inputs_tracking_and_old_observation_tickets() {
     let _guard = SERIAL.lock().unwrap();
     let old = seed();
+    CONTINUOUS_ACTIVE.store(true, Ordering::Release);
     runtime::set_runtime_enabled(false);
+    assert!(!CONTINUOUS_ACTIVE.load(Ordering::Acquire));
     assert!(!RUNTIME_ENABLED.load(Ordering::Acquire));
     assert!(!runtime::feature_activity_allowed());
     assert!(!TOAST.load(Ordering::Relaxed));
@@ -254,7 +261,7 @@ fn master_off_discards_routes_pending_inputs_tracking_and_old_observation_ticket
         !runtime::feature_activity_allowed(),
         "ON still needs fresh local participation"
     );
-    assert_eq!(MENU_ENDS.load(Ordering::Relaxed), 1);
+    assert_eq!(MENU_ENDS.load(Ordering::Relaxed), 2);
 }
 
 #[test]
@@ -437,11 +444,11 @@ fn post_map_wiring_checks_before_mutations_and_restores_rejected_packets() {
 }
 
 #[test]
-fn match_lock_rejects_master_toggles_without_resetting_play_or_input_state() {
+fn match_lock_rejects_master_activation_without_resetting_play_or_input_state() {
     let _guard = SERIAL.lock().unwrap();
     let _ = seed();
     MASTER_IN_MATCH.store(true, Ordering::Release);
-    runtime::set_runtime_enabled(false);
+    runtime::set_runtime_enabled(true);
     assert!(runtime::feature_activity_allowed());
     assert_eq!(STATE.lock().unwrap().requested, u32::MAX);
     assert_eq!(CLEANUPS.load(Ordering::Relaxed), 0);

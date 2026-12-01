@@ -99,7 +99,7 @@ fn toggle_inner() -> Result<(), String> {
     }
     if enabled() {
         revoke();
-        set_status("Editing disabled; telemetry remains on UDP 4244");
+        set_status("Editing disabled; master UDP remains enabled on 4244");
         return Ok(());
     }
     let generation = GENERATION.load(Ordering::Acquire);
@@ -121,7 +121,9 @@ pub(crate) fn status() -> Option<String> {
     STATUS.try_lock().ok().and_then(|status| status.clone())
 }
 fn set_status(message: impl Into<String>) {
-    *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = Some(message.into());
+    let message = message.into();
+    crate::logging::write(&message);
+    *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = Some(message);
 }
 fn listener_ready() {
     if enabled() && fresh(false) {
@@ -193,6 +195,7 @@ fn dispatch<W: std::io::Write>(
     transport_allowed: impl Fn() -> bool,
 ) -> Result<(), String> {
     use kirby_assist_core::diagnostic_http::{self as http, Method, Route};
+    let log_session = crate::logging::session();
     let allowed = || {
         transport_allowed() && authorized(generation) && started.elapsed() < Duration::from_secs(2)
     };
@@ -222,13 +225,16 @@ fn dispatch<W: std::io::Write>(
         }
         (Method::Get, Route::Sequences) => match crate::live::settings_menu::lan_read() {
             Ok((body, revision)) => respond(stream, 200, &body, Some(&revision), allowed),
-            Err(_) => respond(
-                stream,
-                409,
-                b"{\"error\":\"File unavailable or save busy; see live logs\"}",
-                None,
-                allowed,
-            ),
+            Err(error) => {
+                crate::logging::write_owned_for_session(log_session, format!("LAN READ rejected: {error}"));
+                respond(
+                    stream,
+                    409,
+                    b"{\"error\":\"File unavailable or save busy; see live logs\"}",
+                    None,
+                    allowed,
+                )
+            },
         },
         (Method::Put, Route::Sequences) => {
             let receive_generation = RECEIVE_GENERATION.load(Ordering::Acquire);
@@ -263,13 +269,16 @@ fn dispatch<W: std::io::Write>(
                     None,
                     save_allowed,
                 ),
-                Err(_) => respond(
-                    stream,
-                    409,
-                    b"{\"error\":\"Save rejected; reload file and inspect live logs\"}",
-                    None,
-                    save_allowed,
-                ),
+                Err(error) => {
+                    crate::logging::write_owned_for_session(log_session, format!("LAN SAVE rejected: {error}"));
+                    respond(
+                        stream,
+                        409,
+                        b"{\"error\":\"Save rejected; reload file and inspect live logs\"}",
+                        None,
+                        save_allowed,
+                    )
+                },
             }
         }
         _ => respond(

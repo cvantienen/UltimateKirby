@@ -11,11 +11,41 @@ fn presets() -> MenuPresets {
     profiles.add_sequence_choices(&file).unwrap();
     profiles.profile(5).unwrap().menu_options
 }
-/// Updates the `tap` state using the supplied inputs.
+fn run_action(menu: &mut MenuSelection, p: &MenuPresets, label: &str) {
+    let sample = |menu: &mut MenuSelection, buttons| {
+        menu.input(0, p);
+        menu.input(buttons, p);
+    };
+    if menu.navigation_focus.is_some() {
+        sample(menu, MAPPER_L | DPAD_DOWN);
+    }
+    sample(menu, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK);
+    let index = menu.menu_action_labels().iter().position(|name| *name == label).unwrap();
+    for _ in 0..index {
+        sample(menu, MAPPER_L | DPAD_DOWN);
+    }
+    sample(menu, MAPPER_L | MENU_STICK_CLICK);
+}
 fn tap(menu: &mut MenuSelection, p: &MenuPresets, button: u32) {
-    let navigation = button & crate::native_input::MAPPER_DPAD_BUTTONS != 0;
-    menu.input(button | if navigation { crate::native_input::MAPPER_L } else { 0 }, p);
-    menu.input(0, p);
+    let action = match button {
+        B => Some(if menu.managing() { "Back" } else { "Manage recipe" }),
+        A if menu.managing() => Some("Confirm selected item / erase character"),
+        Y => Some(if menu.managing() { "Save name" } else { "Save sequence" }),
+        MAPPER_X => Some(if menu.managing() { "Insert character" } else { "Test / stop sequence" }),
+        MENU_STICK_CLICK => Some(if menu.recipe_editing { "Back" } else { "Edit sequence" }),
+        DPAD_RIGHT if menu.recipe_editing && !menu.managing() => {
+            let key = (menu.row.slot().unwrap() as usize, menu.choices[menu.row.slot().unwrap() as usize]);
+            menu.editor.as_ref().is_some_and(|editor| !editor.repeatable(key))
+                .then_some("Change focused field")
+        }
+        _ => None,
+    };
+    if let Some(action) = action {
+        run_action(menu, p, action);
+    } else {
+        menu.input(0, p);
+        menu.input(MAPPER_L | button, p);
+    }
 }
 /// Returns the `menu` result.
 fn menu(p: &MenuPresets) -> MenuSelection {
@@ -62,11 +92,11 @@ fn diagnostic_add_and_duplicate_keep_other_option_indices_and_edits_stable() {
     let mut m = menu(&p);
     tap(&mut m, &p, B);
     tap(&mut m, &p, DPAD_DOWN);
-    m.input(A, &p);
+    tap(&mut m, &p, A);
     assert!(m.recipe_editing);
     assert!(!m.managing());
     assert_eq!(m.choices[0], 3);
-    assert_ne!(m.input(A, &p) & A, 0); // held Select cannot become a gameplay attack
+    assert_ne!(m.input(MAPPER_L | MENU_STICK_CLICK, &p) & MENU_STICK_CLICK, 0); // held confirm remains menu-owned
     m.input(0, &p);
     tap(&mut m, &p, DPAD_DOWN);
     tap(&mut m, &p, DPAD_RIGHT);
@@ -110,7 +140,7 @@ fn diagnostic_rename_changes_label_not_id_and_requires_explicit_file_save() {
     assert_eq!(m.choice(&p, PresetSlot::Neutral, 0).unwrap().name, "Blpha");
     assert_eq!(m.choice(&p, PresetSlot::Neutral, 0).unwrap().id, "alpha");
     assert!(!m.save_requested);
-    m.input(Y, &p);
+    tap(&mut m, &p, Y);
     assert!(m.save_requested);
 }
 /// Regression test for `diagnostic_delete_needs_confirmation_and_only_hides_after_successful_file_write`.
@@ -125,7 +155,7 @@ fn diagnostic_delete_needs_confirmation_and_only_hides_after_successful_file_wri
     tap(&mut m, &p, A);
     assert!(!m.delete_requested);
     assert!(m.managing());
-    m.input(A, &p);
+    tap(&mut m, &p, A);
     assert!(m.delete_requested);
     assert!(m.choice(&p, PresetSlot::Neutral, 0).is_some());
     m.complete_file_save(&p, PresetSlot::Neutral, 0, true);
@@ -205,7 +235,7 @@ fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
         );
         assert_ne!(out.requested & crate::native_input::MAPPER_X, 0);
         m.preview_slot = None;
-        m.input(crate::native_input::MAPPER_Y, presets);
+        tap(&mut m, presets, crate::native_input::MAPPER_Y);
         assert!(m.save_requested);
         assert!(!m.sequence_enabled(false));
     }
@@ -260,7 +290,7 @@ fn saved_custom_can_be_renamed_saved_again_and_deleted_without_restart() {
         tap(&mut m, &p, DPAD_DOWN);
     }
     tap(&mut m, &p, A); // ask to delete
-    m.input(A, &p);
+    tap(&mut m, &p, A);
     assert!(
         m.delete_requested,
         "saved Custom is a real recipe, not an undeletable template"

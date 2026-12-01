@@ -12,6 +12,32 @@ fn configured() -> MenuPresets {
     presets("[kirby.neutral.n]\nstart_delay=0\nactions=grab\n")
 }
 
+fn action(m: &mut MenuSelection, p: &MenuPresets, label: &str, training: bool) -> u32 {
+    let tap = |m: &mut MenuSelection, buttons| {
+        m.input_with_editing(0, p, training);
+        m.input_with_editing(MAPPER_L | buttons, p, training)
+    };
+    if m.navigation_focus.is_some() { tap(m, DPAD_DOWN); }
+    if m.menu_actions.is_some() {
+        while m.menu_actions != Some(0) { tap(m, DPAD_UP); }
+        tap(m, MENU_STICK_CLICK);
+    }
+    tap(m, DPAD_LEFT | MENU_STICK_CLICK);
+    let index = m.menu_action_labels().iter().position(|value| *value == label)
+        .unwrap_or_else(|| panic!("missing {label}: {:?}", m.menu_action_labels()));
+    for _ in 0..index { tap(m, DPAD_DOWN); }
+    tap(m, MENU_STICK_CLICK)
+}
+
+fn category(m: &mut MenuSelection, p: &MenuPresets, forward: bool, training: bool) -> u32 {
+    if !m.training_categories_active { m.set_training_category(0); }
+    action(m, p, "Categories", training);
+    m.input_with_editing(MAPPER_L, p, training);
+    m.input_with_editing(MAPPER_L | if forward { DPAD_RIGHT } else { DPAD_LEFT }, p, training);
+    m.input_with_editing(MAPPER_L, p, training);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, p, training)
+}
+
 #[test]
 fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_choices() {
     let p = configured();
@@ -23,8 +49,8 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
     m.input_with_editing(MAPPER_MINUS, &p, false);
     assert!(!m.menu_hidden && m.training_categories_active);
     m.input_with_editing(0, &p, false);
-    let consumed = m.input_with_editing(MAPPER_L | MAPPER_ZR, &p, false);
-    assert_ne!(consumed & MAPPER_ZR, 0);
+    let consumed = category(&mut m, &p, true, false);
+    assert_ne!(consumed & MENU_STICK_CLICK, 0);
     assert_eq!(m.training_category, 1);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MENU_STICK_CLICK, &p, false);
@@ -36,22 +62,22 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
     m.row = MenuRow::AutoTech;
     let enabled = m.auto_tech;
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
     assert_eq!(m.auto_tech, !enabled);
-    m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
     assert_eq!(m.auto_tech, !enabled);
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | MAPPER_ZR, &p, false);
+    category(&mut m, &p, true, false);
     assert!(m.network_page());
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | MAPPER_ZR, &p, false);
+    category(&mut m, &p, true, false);
     assert_eq!(m.training_category, MenuSelection::APPEARANCE_CATEGORY);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_Y, &p, false);
     assert!(!m.appearance_save_requested && !m.save_requested);
     m.set_training_category(0);
     m.input_with_editing(0, &p, true);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, true);
+    action(&mut m, &p, "Edit sequence", true);
     assert!(m.recipe_editing);
     m.input_with_editing(MAPPER_L, &p, true);
     assert!(m.recipe_editing, "Training editor must survive the next frame");
@@ -72,13 +98,13 @@ fn unified_recipe_editor_keeps_test_and_save_reachable_with_navigation_modifier(
     m.set_training_category(0);
     m.menu_hidden = false;
     m.input_with_editing(0, &p, true);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, true);
+    action(&mut m, &p, "Edit sequence", true);
     assert!(m.recipe_editing);
     m.input_with_editing(0, &p, true);
-    m.input_with_editing(MAPPER_L | MAPPER_X, &p, true);
+    action(&mut m, &p, "Test / stop sequence", true);
     assert_eq!(m.preview_slot, Some(PresetSlot::Neutral), "test: {:?}", m.save_status);
     m.input_with_editing(0, &p, true);
-    m.input_with_editing(MAPPER_L | MAPPER_Y, &p, true);
+    action(&mut m, &p, "Save sequence", true);
     assert!(m.save_requested, "save: {:?}", m.save_status);
 }
 
@@ -92,7 +118,7 @@ fn category_shortcuts_work_away_from_top_and_quarantine_shoulders() {
     m.input(MAPPER_L | DPAD_DOWN, &p);
     let choices = m.choices;
     m.input(0, &p);
-    assert_ne!(m.input(MAPPER_L | MAPPER_ZR, &p) & MAPPER_ZR, 0);
+    assert_ne!(category(&mut m, &p, true, true) & MENU_STICK_CLICK, 0);
     assert_eq!(m.training_category, 1);
     assert_eq!(m.row, MenuRow::XSequence);
     for _ in 0..100 {
@@ -100,12 +126,11 @@ fn category_shortcuts_work_away_from_top_and_quarantine_shoulders() {
     }
     assert_eq!(m.training_category, 1);
     assert_eq!(m.choices, choices);
-    assert_ne!(m.input(0, &p) & MAPPER_ZR, 0);
-    assert_eq!(m.input(0, &p) & MAPPER_ZR, 0);
-    m.input(MAPPER_L | MAPPER_ZL, &p);
+    assert_eq!(m.input(0, &p) & MAPPER_ZR, 0, "action confirmation did not capture a gameplay shoulder");
+    category(&mut m, &p, false, true);
     assert_eq!(m.training_category, 0);
     m.input(0, &p);
-    m.input(MENU_STICK_CLICK, &p);
+    action(&mut m, &p, "Edit sequence", true);
     assert!(m.recipe_editing);
     m.input(0, &p);
     m.input(MAPPER_ZR, &p);
@@ -115,7 +140,7 @@ fn category_shortcuts_work_away_from_top_and_quarantine_shoulders() {
         "editor shoulders remain step controls"
     );
     m.input(0, &p);
-    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    action(&mut m, &p, "Back", true);
     assert!(!m.recipe_editing && m.quick_menu);
     assert!(m.training_categories_active);
     assert_eq!(m.display_rows(), &MenuSelection::TRAINING_LEDGE_ROWS);
@@ -140,14 +165,14 @@ fn long_list_choice_repeat_and_page_jump_preserve_single_press_toggles() {
         m.input(MAPPER_L | MAPPER_R | DPAD_RIGHT, &p);
     }
     assert_eq!(m.choices[0], 16);
-    assert_ne!(m.input(0, &p) & MAPPER_R, 0);
+    assert_eq!(m.input(0, &p) & MAPPER_R, 0, "released page-jump modifier is no longer owned");
     m.set_training_category(3);
     m.row = MenuRow::AutoTech;
     m.input(0, &p);
     let initial = m.auto_tech;
-    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
     for _ in 0..120 {
-        m.input(MAPPER_L | DPAD_RIGHT, &p);
+        m.input(MAPPER_L | MENU_STICK_CLICK, &p);
     }
     assert_eq!(m.auto_tech, !initial);
 }
@@ -268,18 +293,18 @@ fn compact_l3_tests_highlighted_recipe_once_and_manual_attack_cancels_without_sw
     let mut m = MenuSelection::new(&p);
     m.show_quick();
     m.input(0, &p);
-    assert_ne!(m.input(MENU_L3, &p) & MENU_L3, 0);
+    assert_ne!(action(&mut m, &p, "Test / stop sequence", true) & MENU_STICK_CLICK, 0);
     assert_eq!(m.preview_slot, Some(PresetSlot::Neutral));
     let revision = m.revision;
     for _ in 0..20 {
-        m.input(MENU_L3, &p);
+        m.input(MAPPER_L | MENU_STICK_CLICK, &p);
     }
     assert_eq!(m.revision, revision);
     m.input(0, &p);
-    m.input(MENU_L3, &p);
-    assert!(m.preview_slot.is_none()); // Second press stops the test.
+    action(&mut m, &p, "Test / stop sequence", true);
+    assert!(m.preview_slot.is_none()); // Second command stops the test.
     m.input(0, &p);
-    m.input(MENU_L3, &p);
+    action(&mut m, &p, "Test / stop sequence", true);
     let consumed = m.input(MAPPER_A, &p);
     assert!(m.preview_slot.is_none() && m.cancel_pending);
     assert_eq!(consumed & MAPPER_A, 0);
@@ -306,17 +331,21 @@ fn compact_assigned_l_autopilot_resumes_after_navigation_and_cancels_l3_preview(
     m.input(MAPPER_L, &p);
     assert!(m.ledge_held(MAPPER_L)); // No L release required after navigation.
     m.input(MAPPER_L | MENU_L3, &p);
-    assert!(m.preview_slot.is_none()); // L3 cannot start a competing test with L held.
+    assert!(m.preview_slot.is_none(), "gameplay L3 cannot start a test");
     m.input(MAPPER_L, &p);
     assert!(m.ledge_held(MAPPER_L));
     m.input(0, &p);
     m.row = MenuRow::Neutral;
-    m.input(MENU_L3, &p);
+    action(&mut m, &p, "Test / stop sequence", true);
     assert_eq!(m.preview_slot, Some(PresetSlot::Neutral));
+    action(&mut m, &p, "Test / stop sequence", true);
+    m.input(0, &p); // Explicit stop revokes L until its real release.
     m.input(MAPPER_L, &p);
     assert!(m.preview_slot.is_none());
     m.input(MAPPER_L, &p);
-    assert!(m.ledge_held(MAPPER_L) && m.quick_menu && !m.menu_hidden);
+    assert!(m.ledge_held(MAPPER_L) && m.quick_menu && !m.menu_hidden,
+        "held={} quick={} hidden={} cancel={} ready={}", m.ledge_held(MAPPER_L), m.quick_menu,
+        m.menu_hidden, m.cancel_pending, m.trigger_ready);
 }
 
 #[test]
@@ -358,7 +387,7 @@ fn normal_button_is_permanent_and_has_a_saveable_builtin_page() {
         m.choice(&p, PresetSlot::X, m.choices[5]).unwrap().id,
         "__normal_button"
     );
-    m.input(MENU_STICK_CLICK, &p);
+    action(&mut m, &p, "Edit sequence", true);
     assert!(m.recipe_editing);
     assert_eq!(
         m.choice(&p, PresetSlot::X, m.choices[5]).unwrap().id,
@@ -448,8 +477,11 @@ fn training_only_editor_gate_keeps_compact_choices_and_closes_existing_editor() 
         "blocked editor must not create a recipe"
     );
     m.input_with_editing(0, &p, true);
-    m.input_with_editing(MENU_STICK_CLICK, &p, true);
-    assert!(m.recipe_editing, "Training retains the editor");
+    m.show();
+    m.row = MenuRow::XSequence;
+    m.choices[PresetSlot::X as usize] = p.list(PresetSlot::X).options.len();
+    action(&mut m, &p, "Edit sequence", true);
+    assert!(m.recipe_editing, "Training retains the editor: {:?}", m.recipe_panel(&p).into_lines());
     let edited_choices = m.choices;
     m.input_with_editing(0, &p, false);
     assert!(m.quick_menu && !m.recipe_editing && !m.menu_hidden);
@@ -490,7 +522,8 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
     let mut m = MenuSelection::new(&p);
     m.input(0, &p);
     m.menu_hidden = false;
-    m.input(MAPPER_L | DPAD_UP, &p);
+    m.set_training_category(0);
+    action(&mut m, &p, "Categories", true);
     assert!(m.training_categories_active && m.training_tab_focus);
     assert!(m.display_rows().is_empty());
     for category in [1, 2, 3, 4, 5, 6, 7, 0] {
@@ -500,9 +533,10 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
         assert!(m.training_tab_focus);
         m.input(MAPPER_L | DPAD_RIGHT, &p);
         assert_eq!(m.training_category, category, "held input must not repeat");
-        for button in [MENU_STICK_CLICK, MAPPER_X, MAPPER_Y, MENU_L3] {
+        for button in [MAPPER_X, MAPPER_Y, MENU_L3] {
             m.input(0, &p);
-            assert_ne!(m.input(button | MAPPER_L, &p) & button, 0);
+            assert_eq!(m.input(button | MAPPER_L, &p) & button, 0,
+                "face buttons remain gameplay while choosing categories");
             assert!(m.training_tab_focus);
             assert!(!m.recipe_editing && !m.managing() && !m.assist_rule_page());
             assert!(m.preview_slot.is_none());
@@ -522,10 +556,10 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
     m.input(MAPPER_L | DPAD_LEFT, &p);
     assert_eq!(m.training_category, 4);
     m.input(0, &p);
-    m.input(MAPPER_B, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
     assert!(!m.training_tab_focus && m.tuning_page);
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_UP, &p);
+    action(&mut m, &p, "Categories", true);
     assert!(m.training_tab_focus, "fighter settings can return to tabs");
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_RIGHT, &p);
@@ -539,10 +573,10 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_RIGHT, &p);
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_DOWN, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
     assert!(!m.training_tab_focus && m.row == MenuRow::Neutral);
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_UP, &p);
+    action(&mut m, &p, "Categories", true);
     assert!(m.training_tab_focus, "an active category can refocus tabs");
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_DOWN, &p);
@@ -570,7 +604,7 @@ fn training_category_navigation_uses_visible_rows_and_horizontal_value_edits() {
     assert!(!m.row_visible(MenuRow::XSequence));
     let enabled = m.auto_ledge;
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
     assert_eq!(m.auto_ledge, !enabled);
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_DOWN, &p);
@@ -578,7 +612,7 @@ fn training_category_navigation_uses_visible_rows_and_horizontal_value_edits() {
     m.set_training_category(2);
     assert!(!m.row_visible(MenuRow::AutoTech));
     m.input(0, &p);
-    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    action(&mut m, &p, "Open rule list", true);
     assert!(m.assist_rule_page(), "reaction editing remains accessible");
 }
 
@@ -597,12 +631,12 @@ fn lightweight_has_five_ledge_rows_and_separate_buttons_assists_without_editor_o
     m.input_with_editing(MAPPER_X, &p, false);
     assert!(m.preview_slot.is_none() && m.editor.is_none());
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    action(&mut m, &p, "Button bindings", false);
     assert!(m.button_menu && !m.modes_menu && !m.recipe_editing && m.editor.is_none());
     assert!(m.row_visible(MenuRow::XSequence));
     assert!(!m.row_visible(MenuRow::AutoTech) && !m.row_visible(MenuRow::Neutral));
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    action(&mut m, &p, "Assist settings", false);
     assert!(m.modes_menu && !m.button_menu);
     assert!(m.row_visible(MenuRow::AutoTech) && !m.row_visible(MenuRow::XSequence));
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
@@ -610,10 +644,10 @@ fn lightweight_has_five_ledge_rows_and_separate_buttons_assists_without_editor_o
     m.row = MenuRow::AutoTech;
     let enabled = m.auto_tech;
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
     assert_eq!(m.auto_tech, !enabled);
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    action(&mut m, &p, "Ledge page", false);
     assert!(!m.button_menu && !m.modes_menu && m.row == MenuRow::Neutral);
     m.input_with_editing(MAPPER_Y | MAPPER_A | MAPPER_B, &p, false);
     assert!(!m.save_requested && !m.default_requested && !m.managing());
@@ -733,7 +767,7 @@ fn full_editor_reserves_native_l_but_preserves_ledge_helper() {
     m.input(0, &p);
     m.input(MAPPER_MINUS, &p);
     m.input(0, &p);
-    m.input(MENU_STICK_CLICK, &p);
+    action(&mut m, &p, "Edit sequence", true);
     m.input(0, &p);
     let consumed = m.input(MAPPER_L, &p);
     assert!(m.recipe_editing);
@@ -748,14 +782,17 @@ fn editor_back_keeps_owned_buttons_quarantined_until_their_release() {
     m.input(0, &p);
     m.input(MAPPER_MINUS, &p);
     m.input(0, &p);
-    m.input(MENU_STICK_CLICK, &p);
+    action(&mut m, &p, "Edit sequence", true);
     m.input(0, &p);
     assert!(m.recipe_editing);
-    m.input(MAPPER_X, &p);
-    assert_ne!(m.input(MAPPER_X | MAPPER_B, &p) & MAPPER_X, 0);
+    action(&mut m, &p, "Test / stop sequence", true);
+    action(&mut m, &p, "Back", true);
     assert!(m.quick_menu && !m.recipe_editing);
-    assert_ne!(m.input(MAPPER_X, &p) & MAPPER_X, 0);
-    assert_ne!(m.input(0, &p) & MAPPER_X, 0, "hide the release edge too");
+    assert_ne!(m.input(MAPPER_L | MENU_STICK_CLICK, &p) & MENU_STICK_CLICK, 0,
+        "held confirmation stays menu-owned");
+    assert_eq!(m.input(MAPPER_X, &p) & MAPPER_X, 0,
+        "the action menu does not capture gameplay face buttons");
+    m.input(0, &p);
     assert_eq!(m.input(MAPPER_X, &p) & MAPPER_X, 0);
 }
 
@@ -802,7 +839,7 @@ fn match_cursor_pages_and_close_keep_held_l_running_without_rebuilding_values() 
     assert_eq!(m.choices, choices);
     assert!(m.ledge_held(MAPPER_L | DPAD_DOWN));
     m.input_with_editing(MAPPER_L, &p, false);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    action(&mut m, &p, "Button bindings", false);
     assert!(m.button_menu);
     assert!(!m.cancel_pending);
     assert!(m.content_revision > content);
@@ -842,7 +879,7 @@ fn match_choice_switches_match_actual_timeline_and_require_fresh_dpad_edges() {
     ] {
         if slot.is_button() {
             m.input_with_editing(0, &p, false);
-            m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+            action(&mut m, &p, "Button bindings", false);
         }
         m.row = row;
         for _ in 0..5 {
@@ -862,7 +899,8 @@ fn match_choice_switches_match_actual_timeline_and_require_fresh_dpad_edges() {
                 assert_eq!(actual, Some(chosen.sequence));
             }
             let snapshot = (m.revision, m.content_revision, m.choices);
-            for _ in 0..20 {
+            // Holding shorter than the repeat delay remains one-shot.
+            for _ in 0..3 {
                 m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
                 assert_eq!((m.revision, m.content_revision, m.choices), snapshot);
                 assert!(!m.cancel_pending);
@@ -898,9 +936,7 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
-    m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    action(&mut m, &p, "Assist settings", false);
     assert!(m.modes_menu);
     for (index, row) in rows.into_iter().enumerate() {
         assert!(m.row_visible(row));
@@ -908,25 +944,25 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
         m.input_with_editing(0, &p, false);
         let before = flags(&m);
         let content = m.content_revision;
-        m.input_with_editing(MAPPER_L | DPAD_LEFT, &p, false);
+        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
         let mut expected = before;
         expected[index] = !expected[index];
         assert_eq!(flags(&m), expected);
         assert!(m.content_revision > content);
         for _ in 0..12 {
-            m.input_with_editing(MAPPER_L | DPAD_LEFT, &p, false);
+            m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
             assert_eq!(flags(&m), expected);
             assert!(!m.cancel_pending);
         }
         m.input_with_editing(0, &p, false);
-        m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
+        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
         assert_eq!(flags(&m), before);
     }
     m.row = MenuRow::AutoMash;
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | DPAD_LEFT, &p, false);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
     assert!(m.toggle_mash);
-    m.input_with_editing(MAPPER_L | DPAD_LEFT, &p, false);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
     assert!(!m.toggle_mash);
     assert!(m.editor.is_none() && m.catalog.is_none());
 }
@@ -1014,7 +1050,7 @@ fn match_optional_fighter_modes_update_without_exposing_diagnostic_controls() {
         assert!(m.row_visible(row));
         m.input_with_editing(0, &p, false);
         let before = (m.idle_crouch, m.tilt_turn);
-        m.input_with_editing(MAPPER_L | DPAD_LEFT, &p, false);
+        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
         let expected = match row {
             MenuRow::IdleCrouch => (!before.0, before.1),
             _ => (before.0, !before.1),
@@ -1289,16 +1325,16 @@ fn training_custom_button_sequence_can_be_selected_edited_and_saved() {
             m.input(0, &p);
         }
         assert_eq!(m.choices[slot as usize], custom, "{slot:?}");
-        m.input(MENU_STICK_CLICK, &p);
+        action(&mut m, &p, "Edit sequence", true);
         m.input(0, &p);
         assert!(m.recipe_editing && m.editor.is_some());
         m.input(MAPPER_L | DPAD_DOWN, &p);
         m.input(0, &p);
-        m.input(MAPPER_L | DPAD_RIGHT, &p);
+        action(&mut m, &p, "Change focused field", true);
         m.input(0, &p);
         let sequence = m.recipe_snapshot(&p, slot, custom).unwrap();
         assert!(sequence.len > 0 && sequence.builtin.is_none());
-        m.input(MAPPER_Y, &p);
+        action(&mut m, &p, "Save sequence", true);
         assert!(m.save_requested);
         let saved = crate::sequence_config::persist::update_named(
             "",
@@ -1340,10 +1376,11 @@ fn builtin_manage_add_opens_a_blank_button_editor() {
     m.show_quick();
     m.row = MenuRow::XSequence;
     m.input(0, &p);
-    for button in [MENU_STICK_CLICK, MAPPER_B, DPAD_DOWN, MAPPER_A] {
-        m.input(button, &p);
-        m.input(0, &p);
-    }
+    action(&mut m, &p, "Edit sequence", true);
+    action(&mut m, &p, "Manage recipe", true);
+    m.input(MAPPER_L, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
+    action(&mut m, &p, "Confirm selected item / erase character", true);
     assert!(m.recipe_editing && !m.managing());
     let index = m.choices[PresetSlot::X as usize];
     let choice = m.choice(&p, PresetSlot::X, index).unwrap();

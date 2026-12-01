@@ -1,5 +1,18 @@
 mod tests {
     use super::*;
+    #[test]
+    fn reliability_audit_toggle_clock_rewind_requires_fresh_release() {
+        let mut toggle = RuntimeToggle::new();
+        assert!(!toggle.sample(CHORD, false, at(1000)));
+        assert!(!toggle.sample(CHORD, false, at(1200)));
+        assert!(!toggle.sample(CHORD, false, at(0)));
+        assert!(!toggle.sample(CHORD, false, at(1350)));
+        toggle.sample(0, false, at(1400));
+        toggle.sample(0, false, at(1550));
+        assert!(!toggle.sample(CHORD, false, at(1600)));
+        assert!(toggle.sample(CHORD, false, at(1950)));
+    }
+
     /// Converts a millisecond offset into a `Duration`.
     fn at(ms: u64) -> Duration {
         Duration::from_millis(ms)

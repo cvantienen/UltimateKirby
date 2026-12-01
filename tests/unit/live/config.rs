@@ -1,4 +1,31 @@
 use super::*;
+
+#[test]
+fn startup_text_reader_accepts_limit_and_rejects_oversize_without_reading_the_tail() {
+    let limit = MAX_FILE_BYTES as usize;
+    let source = vec![b'a'; limit];
+    assert_eq!(read_bounded_text(source.as_slice()).unwrap().len(), limit);
+    let oversized = vec![b'a'; limit + 100];
+    let mut reader = oversized.as_slice();
+    let error = read_bounded_text(&mut reader).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    assert!(error.to_string().contains("exceeds"));
+    assert_eq!(reader.len(), 99);
+}
+
+#[test]
+fn startup_text_reader_preserves_utf8_and_reports_invalid_text_and_io_errors() {
+    let source = "auto_tech=false\n# 🦀";
+    assert_eq!(read_bounded_text(source.as_bytes()).unwrap(), source);
+    assert_eq!(read_bounded_text(&[0xff][..]).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    struct FailedRead;
+    impl Read for FailedRead {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::new(io::ErrorKind::PermissionDenied, "read failed"))
+        }
+    }
+    assert_eq!(read_bounded_text(FailedRead).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+}
 /// Verifies shared templates remain shared and unrelated menus stay unexpanded.
 #[test]
 fn startup_keeps_shared_templates_but_never_expands_other_fighter_menus() {

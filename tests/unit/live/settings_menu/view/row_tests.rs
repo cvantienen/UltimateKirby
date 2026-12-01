@@ -89,6 +89,25 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
 }
 
 #[test]
+fn tuning_widgets_bound_invalid_and_out_of_range_meter_values() {
+    let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let profile = profiles.profile(0).unwrap();
+    let mut selection = MenuSelection::new(&profile.menu_options);
+    selection.menu_hidden = false;
+    selection.tuning_page = true;
+    selection.tuning_group = usize::MAX;
+    let index = 0;
+    let panel = RecipePanel::default();
+    let line = CString::new(format!("{}: invalid", kirby_assist_core::fighter_tuning::LABELS[index])).unwrap();
+    for (value, expected) in [(f32::NAN, 0.0), (f32::INFINITY, 0.0), (f32::MAX, 1.0), (-f32::MAX, 0.0)] {
+        selection.tuning.0[index] = Some(value);
+        let widgets = panel_widgets(profile, &selection, &panel, std::slice::from_ref(&line));
+        assert!(matches!(widgets[0], PanelWidget::Meter { fraction, .. } if fraction == expected));
+    }
+    assert!(build(profile, &selection, false, 0).is_ok());
+}
+
+#[test]
 /// Ensures toggle labels correspond to their selected indices.
 fn toggle_rows_keep_matching_labels_and_positions() {
     assert_eq!(toggle_value(false), ("OFF".to_owned(), 0, 2));

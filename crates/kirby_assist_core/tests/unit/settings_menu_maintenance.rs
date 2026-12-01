@@ -7,8 +7,40 @@ fn configured() -> MenuPresets {
     profiles.profile(15).unwrap().menu_options
 }
 fn tap(m: &mut MenuSelection, p: &MenuPresets, button: u32) {
-    m.input(0, p);
-    m.input(button, p);
+    let command = m.editor.as_ref().is_some_and(|editor| editor.command_active());
+    let action = match button {
+        MENU_STICK_CLICK if m.mode_rule_list => Some("Confirm focused item"),
+        MENU_STICK_CLICK if m.recipe_editing => Some("Back"),
+        MENU_STICK_CLICK if m.row.slot().is_some() => Some("Edit sequence"),
+        MENU_STICK_CLICK if MenuSelection::mode_trigger(m.row).is_some() => Some("Open rule list"),
+        MENU_STICK_CLICK => Some("Open selected page"),
+        MAPPER_B => Some(if m.recipe_editing || command || m.managing() || m.mode_rule_list { "Back" } else { "Manage recipe" }),
+        MAPPER_A if MenuSelection::page_link(m.row) => Some("Open selected page"),
+        MAPPER_A if m.managing() => Some("Confirm selected item / erase character"),
+        MAPPER_A if command || m.mode_rule_list => Some("Confirm focused item"),
+        MAPPER_Y => Some(if m.managing() { "Save name" } else { "Save sequence" }),
+        MAPPER_X => Some(if m.managing() { "Insert character" } else { "Test / stop sequence" }),
+        value if value == MAPPER_ZL | MAPPER_ZR => {
+            if command { return; }
+            Some("Step tools")
+        },
+        _ => None,
+    };
+    if let Some(action) = action {
+        m.input(0, p);
+        m.input(MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK, p);
+        let index = m.menu_action_labels().iter().position(|label| *label == action)
+            .unwrap_or_else(|| panic!("missing {action}: {:?}", m.menu_action_labels()));
+        for _ in 0..index {
+            m.input(0, p);
+            m.input(MAPPER_L | DPAD_DOWN, p);
+        }
+        m.input(0, p);
+        m.input(MAPPER_L | MENU_STICK_CLICK, p);
+    } else {
+        m.input(0, p);
+        m.input(MAPPER_L | button, p);
+    }
 }
 #[test]
 fn first_saved_edit_survives_editor_release_reopen_and_next_session_in_every_slot() {
@@ -70,6 +102,24 @@ fn first_saved_edit_survives_editor_release_reopen_and_next_session_in_every_slo
         next.load_saved_recipes(&p, &Catalog::parse(&text).unwrap(), 15);
         assert_eq!(next.recipe_snapshot(&p, slot, 0), Some(saved));
     }
+}
+
+#[test]
+fn deleting_saved_recipe_discards_its_editor_without_disturbing_other_drafts() {
+    let p = configured();
+    let slot = PresetSlot::Roll;
+    let mut m = MenuSelection::new(&p);
+    let mut e = editor::RecipeEditor::default();
+    for index in [0, 1] {
+        e.ensure((slot as usize, index), m.choice(&p, slot, index).unwrap().sequence);
+    }
+    m.editor = Some(Box::new(e));
+    let other = m.recipe_snapshot(&p, slot, 1);
+    m.complete_file_save(&p, slot, 0, true);
+    assert!(m.choice(&p, slot, 0).is_none());
+    assert!(m.recipe_snapshot(&p, slot, 0).is_none());
+    assert!(!m.editor.as_ref().unwrap().has((slot as usize, 0)));
+    assert_eq!(m.recipe_snapshot(&p, slot, 1), other);
 }
 
 #[test]
@@ -277,9 +327,18 @@ fn audit_tools(m: &mut MenuSelection, p: &MenuPresets) {
     assert!(m.editor.as_ref().unwrap().command_active());
 }
 fn audit_manage(m: &mut MenuSelection, p: &MenuPresets) {
-    audit_tools(m, p);
-    tap(m, p, DPAD_UP);
-    tap(m, p, MAPPER_A);
+    if m.editor.as_ref().is_some_and(|editor| editor.command_active()) {
+        tap(m, p, MAPPER_B);
+    }
+    m.input(0, p);
+    m.input(MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK, p);
+    let index = m.menu_action_labels().iter().position(|label| *label == "Manage recipe").unwrap();
+    for _ in 0..index {
+        m.input(0, p);
+        m.input(MAPPER_L | DPAD_DOWN, p);
+    }
+    m.input(0, p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, p);
     assert!(m.managing());
 }
 #[test]
@@ -290,19 +349,20 @@ fn editor_controller_back_done_save_preview_and_manager_are_consistent() {
     tap(&mut m, &p, MAPPER_A); // action picker
     tap(&mut m, &p, MAPPER_B);
     assert!(m.editor.as_ref().unwrap().command_active()); // tools
-    tap(&mut m, &p, MENU_STICK_CLICK);
+    tap(&mut m, &p, MENU_STICK_CLICK); // Close tools.
+    tap(&mut m, &p, MENU_STICK_CLICK); // Return to the page.
     assert!(m.quick_menu && !m.recipe_editing);
     assert!(!m.editor.as_ref().unwrap().command_active());
     tap(&mut m, &p, MENU_STICK_CLICK);
     audit_tools(&mut m, &p);
     tap(&mut m, &p, MAPPER_Y);
     assert!(m.save_requested && m.recipe_editing);
-    assert!(!m.editor.as_ref().unwrap().command_active());
+    assert!(m.editor.as_ref().unwrap().command_active(), "saving preserves the current tools screen");
     m.save_requested = false;
     audit_tools(&mut m, &p);
     tap(&mut m, &p, MAPPER_X);
     assert!(m.preview_slot.is_some());
-    assert!(!m.editor.as_ref().unwrap().command_active());
+    assert!(m.editor.as_ref().unwrap().command_active(), "testing preserves tools focus");
     audit_manage(&mut m, &p);
     tap(&mut m, &p, MAPPER_B);
     assert!(!m.managing() && m.recipe_editing);

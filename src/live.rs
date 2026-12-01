@@ -127,6 +127,8 @@ use std::{
 // known Skyline entry patches. Resolve once; install after plugin startup.
 /// One-shot gate for installing the native mapper hook.
 static MAPPER_INSTALLED: AtomicBool = AtomicBool::new(false);
+static MAPPING_CALLBACK: AtomicBool = AtomicBool::new(false);
+static COMMAND_CALLBACK: AtomicBool = AtomicBool::new(false);
 /// Records whether the supported Training Modpack signature was found.
 static TRAINING_MODPACK_PRESENT: AtomicBool = AtomicBool::new(false);
 /// Marks controller passthrough while the training mod owns input.
@@ -274,6 +276,14 @@ unsafe fn map_controls(
     wrapper: *mut c_void,
     arg: bool,
 ) {
+    let Some(_callback_guard) = controller::CallbackGuard::acquire(&MAPPING_CALLBACK) else {
+        original!()(mappings, index, output, wrapper, arg);
+        return;
+    };
+    if COMMAND_CALLBACK.load(Ordering::Acquire) {
+        original!()(mappings, index, output, wrapper, arg);
+        return;
+    }
     observe_training_tools(game::is_training_mode());
     let telemetry_input = mapper::capture_telemetry_input(wrapper, index);
     if !RUNTIME_ENABLED.load(Ordering::Acquire)
@@ -349,8 +359,20 @@ unsafe fn map_controls(
 /// # Safety
 /// `object` must follow the native command callback ABI; the trampoline must be valid.
 unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
+    let callback_guard = controller::CallbackGuard::acquire(&COMMAND_CALLBACK);
     let flags = original!()(object, category);
-    if category != 0 || object.is_null() {
+    if callback_guard.is_none()
+        || MAPPING_CALLBACK.load(Ordering::Acquire)
+        || category != 0
+        || object.is_null()
+    {
+        return flags;
+    }
+    let object_id = game::battle_object_id(object);
+    if object_id >> 28 != kirby_assist_core::battle_objects::OBJECT_CATEGORY_FIGHTER
+        || !game::is_active(object_id)
+        || game::module_accessor(object_id) != object
+    {
         return flags;
     }
     // Defer thread/socket startup until a validated fighter callback proves the game loop is active.
@@ -490,7 +512,7 @@ pub fn install() {
         settings_menu::install();
         crate::diagnostics::continuous::start();
         crate::logging::retain_startup(&format!(
-            "startup ready: observer installed, mapper hook deferred; assistance={}, player={}, overrides={override_count}, training_modpack={}; diagnostics require Training authorization",
+            "startup ready: observer installed, mapper hook deferred; assistance={}, player={}, overrides={override_count}, training_modpack={}; Training diagnostics gated, continuous telemetry independently configured",
             config.controls.enabled, config.player_index,
             TRAINING_MODPACK_PRESENT.load(Ordering::Relaxed),
         ));

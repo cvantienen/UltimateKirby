@@ -463,6 +463,7 @@ out_of_shield_default = true
 | `counter_half_width` | 1–30 | Body half-width for melee prediction |
 | `counter_height` | 1–60 | Body height for melee prediction |
 | `counter_half_depth` | 1–30 | Body half-depth for melee prediction |
+| `counter_aim_after_activation` | `true` / `false` | While Lucina's counter is held and active, aim controller input toward the validated target; does not change native facing or status |
 | `auto_spacing_minimum_distance` | 0–150 | Compatibility minimum-spacing distance |
 | `auto_spacing_ground_move` | 0–5 | Integer ground move selector |
 | `auto_spacing_ground_startup` | 1–300 | Ground move startup in frames |
@@ -479,6 +480,9 @@ out_of_shield_default = true
 | `auto_di_default` | `true` / `false` | Auto-DI at startup |
 | `auto_sdi_default` | `true` / `false` | Auto-SDI at startup |
 | `auto_spacing_engagement_range` | 0–150 | Compatibility engagement-range setting |
+| `auto_spacing_engagement_height` | 0–100 | Maximum vertical target separation for spacing engagement; projected through startup/input delay when move timing is available |
+| `auto_spacing_ground_retreat_stick` | 0–1 | Automatic ground retreat stick strength; 0 emits neutral retreat input without disabling spacing ownership |
+| `auto_spacing_air_retreat_stick` | 0–1 | Automatic air retreat stick strength; 0 emits neutral retreat input without disabling spacing ownership |
 | `auto_spacing_ground_speed` | 0–1 | Retained, ignored compatibility key |
 | `auto_spacing_maximum_drift` | 0–1 | Retained, ignored compatibility key |
 | `auto_spacing_minimum_drift` | 0–1 | Retained, ignored compatibility key |

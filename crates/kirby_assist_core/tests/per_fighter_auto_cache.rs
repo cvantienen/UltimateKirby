@@ -25,6 +25,7 @@ fn settings_for_fighter(_: Option<i32>, base: AssistSettings) -> AssistSettings 
 mod performance;
 #[cfg(not(feature = "diagnostic-logging"))]
 mod performance {
+    pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     pub fn clear() {}
     pub fn set_test_latency(_: u8) {}
     pub mod health {

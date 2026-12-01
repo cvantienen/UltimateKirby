@@ -77,6 +77,7 @@ pub mod runtime_toggle {
         held_since: Option<Duration>,
         /// Runtime released since value used by RuntimeToggle..
         released_since: Option<Duration>,
+        last_sample: Option<Duration>,
     }
     impl RuntimeToggle {
         /// Constructs a new value with the type’s initial state.
@@ -85,6 +86,7 @@ pub mod runtime_toggle {
                 armed: true,
                 held_since: None,
                 released_since: None,
+                last_sample: None,
             }
         }
         /// Clears the armed state and resets the hold and release timers.
@@ -92,9 +94,14 @@ pub mod runtime_toggle {
             self.armed = false;
             self.held_since = None;
             self.released_since = None;
+            self.last_sample = None;
         }
         /// Updates the toggle state from the current button sample and match state.
         pub fn sample(&mut self, buttons: u64, in_match: bool, now: Duration) -> bool {
+            if self.last_sample.is_some_and(|last| now < last) {
+                self.disarm();
+            }
+            self.last_sample = Some(now);
             let held = buttons & CHORD;
             if in_match {
                 self.disarm();

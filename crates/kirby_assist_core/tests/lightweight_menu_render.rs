@@ -206,6 +206,18 @@ pub mod bindings {
             t.font_sizes.last().copied().unwrap_or(16.0) + t.spacing
         })
     }
+    pub unsafe fn igGetFrameHeight() -> f32 {
+        TRACE.with(|t| t.borrow().font_sizes.last().copied().unwrap_or(16.0) + 4.0)
+    }
+    pub unsafe fn igGetWindowPos() -> ImVec2_c {
+        TRACE.with(|t| {
+            let position = t.borrow().position;
+            ImVec2_c { x: position[0], y: position[1] }
+        })
+    }
+    pub unsafe fn igGetWindowHeight() -> f32 {
+        TRACE.with(|t| t.borrow().window_size[1])
+    }
     pub unsafe fn igGetWindowDrawList() -> *mut c_void {
         std::ptr::null_mut()
     }
@@ -2076,7 +2088,9 @@ fn fighter_numeric_settings_use_cached_typed_rails_without_mutating_defaults() {
                 view::PanelWidget::Meter { label: cached, fraction, value } => {
                     let (min, max, _) = Tuning::bounds(index);
                     assert_eq!(cached.to_str().unwrap(), label);
-                    assert_eq!(*fraction, if max > min { (expected - min) / (max - min) } else { 0.0 });
+                    assert_eq!(*fraction, if max > min && expected.is_finite() {
+                        ((expected - min) / (max - min)).clamp(0.0, 1.0)
+                    } else { 0.0 });
                     assert!(source.ends_with(value.to_str().unwrap()), "units and origin must remain visible");
                     numeric += 1;
                 }

@@ -830,6 +830,9 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     if !config.controls.enabled || !RUNTIME_ENABLED.load(Ordering::Acquire) {
         return;
     }
+    let Some(_observation_guard) = FighterObservationGuard::acquire() else {
+        return;
+    };
     let Some(FighterObservation {
         object_id,
         index,
@@ -838,9 +841,6 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         tick,
     }) = admit_fighter_observation(object, discover_roster)
     else {
-        return;
-    };
-    let Some(_observation_guard) = FighterObservationGuard::acquire() else {
         return;
     };
     // Only an accepted local observation needs profile/menu resolution and

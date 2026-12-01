@@ -799,10 +799,12 @@ mod tests {
         assert_eq!(LOG_DROPPED.load(Ordering::Relaxed), dropped + 6);
         *LOG_QUEUE.lock().unwrap() = LogQueue::new();
         STREAM_SESSION.store(7, Ordering::Release);
+        let previous_activation = ACTIVATION.load(Ordering::Acquire);
         toggle().unwrap();
         assert!(!enabled() && !ready());
         assert_eq!(session(), 0);
-        assert_eq!(ACTIVATION.load(Ordering::Acquire), 1);
+        let activation = ACTIVATION.load(Ordering::Acquire);
+        assert_eq!(activation, previous_activation.wrapping_add(1));
         assert!(!current.current(), "UDP reactivation invalidates queued logs");
         QUEUE.lock().unwrap().clear();
 
@@ -812,7 +814,7 @@ mod tests {
         ENABLED.store(true, Ordering::Release);
         let (finished, result) = std::sync::mpsc::channel();
         let worker = std::thread::spawn(move || {
-            finished.send(serve_socket(socket, 1)).unwrap();
+            finished.send(serve_socket(socket, activation)).unwrap();
         });
         let deadline = Instant::now() + Duration::from_secs(2);
         while session() == 0 && Instant::now() < deadline {
@@ -832,7 +834,7 @@ mod tests {
         assert!(UdpSocket::bind(address).is_ok(), "disabled worker must release its socket");
         let stale = UdpSocket::bind("127.0.0.1:0").unwrap();
         ENABLED.store(true, Ordering::Release);
-        assert!(serve_socket(stale, 1).is_ok(), "old activation cannot restart after OFF/ON");
+        assert!(serve_socket(stale, activation).is_ok(), "old activation cannot restart after OFF/ON");
         toggle().unwrap();
     }
 }

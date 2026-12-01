@@ -635,7 +635,7 @@ fn fighter_settings_save_uses_actions_and_preserves_face_buttons() {
 }
 
 #[test]
-fn fighter_settings_navigation_ignores_r_and_wraps_within_sparse_group_rows() {
+fn fighter_settings_page_jumps_wrap_within_sparse_group_rows_without_opening_navigation() {
     use crate::native_input::MAPPER_R;
 
     let presets = MenuPresets::EMPTY;
@@ -646,17 +646,18 @@ fn fighter_settings_navigation_ignores_r_and_wraps_within_sparse_group_rows() {
     menu.tuning_group = 0;
     menu.tuning_row = 53;
     menu.input(0, &presets);
-    let expected = (54..crate::fighter_tuning::COUNT).chain(0..54)
-        .find(|row| menu.tuning_group_visible(*row)).unwrap();
+    let visible = (0..crate::fighter_tuning::COUNT)
+        .filter(|row| menu.tuning_group_visible(*row)).collect::<Vec<_>>();
+    let steps = 8.min(visible.len() - 1);
     let consumed = menu.input(MAPPER_L | MAPPER_R | DPAD_DOWN, &presets);
-    assert_eq!(menu.tuning_row, expected);
-    assert_eq!(consumed & MAPPER_R, 0);
+    assert_eq!(menu.tuning_row, visible[(visible.len() - 1 + steps) % visible.len()]);
+    assert_ne!(consumed & MAPPER_R, 0);
 
-    menu.tuning_row = menu.tuning_visible_index(0);
+    menu.tuning_row = visible[0];
     menu.input(0, &presets);
     menu.input(MAPPER_L | MAPPER_R | DPAD_UP, &presets);
-    assert_eq!(menu.navigation_focus, Some(0));
-    assert_eq!(menu.tuning_row, menu.tuning_visible_index(0));
+    assert_eq!(menu.navigation_focus, None);
+    assert_eq!(menu.tuning_row, visible[(visible.len() - steps) % visible.len()]);
 }
 
 #[test]

@@ -259,9 +259,15 @@ fn movement_landing_and_fresh_physical_shield_cannot_authorize_automatic_grabs()
 #[test]
 fn only_native_shield_states_use_standing_catch_readiness() {
     use kirby_assist_core::native_states::{status, transition_terms};
-    assert!(automatic_grab_ready(status::GUARD, |_| panic!(
-        "held guard needs no transition query"
-    )));
+    assert!(!automatic_grab_ready(status::GUARD, |_| false));
+    let mut guard_terms = Vec::new();
+    assert!(automatic_grab_ready(status::GUARD, |term| {
+        guard_terms.push(term);
+        term == transition_terms::CONT_CATCH
+    }));
+    assert_eq!(guard_terms, [transition_terms::CONT_CATCH]);
+    assert!(!automatic_grab_ready(status::GUARD, |term| term
+        == transition_terms::CONT_CATCH_DASH));
     let mut seen = Vec::new();
     assert!(automatic_grab_ready(status::GUARD_ON, |term| {
         seen.push(term);

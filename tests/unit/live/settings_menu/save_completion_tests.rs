@@ -71,7 +71,7 @@ fn tap(selection: &mut MenuSelection, profiles: &FighterProfiles, buttons: u32) 
     let navigation = buttons & kirby_assist_core::native_input::MAPPER_DPAD_BUTTONS != 0;
     selection.input(
         buttons
-            | if navigation && selection.recipe_editing {
+            | if (navigation && selection.recipe_editing) || buttons & MENU_STICK_CLICK != 0 {
                 kirby_assist_core::native_input::MAPPER_L
             } else {
                 0
@@ -113,14 +113,24 @@ fn prepared() -> (FighterProfiles, SettingsMenu, save::ResultMessage, Sequence) 
     let mut selection = MenuSelection::new(presets);
     selection.show();
     selection.row = MenuRow::Roll;
-    tap(&mut selection, &profiles, MENU_STICK_CLICK);
+    use kirby_assist_core::native_input::MAPPER_L;
+    tap(&mut selection, &profiles, MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT | MENU_STICK_CLICK);
+    // R3 opens the action list; Edit sequence follows its four navigation actions.
+    for _ in 0..4 {
+        tap(&mut selection, &profiles, MAPPER_L | kirby_assist_core::native_input::MAPPER_DPAD_DOWN);
+    }
+    tap(&mut selection, &profiles, MAPPER_L | MENU_STICK_CLICK);
     assert!(selection.recipe_editing);
     tap(
         &mut selection,
         &profiles,
         kirby_assist_core::manual_controls::DPAD_RIGHT,
     );
-    tap(&mut selection, &profiles, MAPPER_Y);
+    tap(&mut selection, &profiles, MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT | MENU_STICK_CLICK);
+    for _ in 0..7 {
+        tap(&mut selection, &profiles, MAPPER_L | kirby_assist_core::native_input::MAPPER_DPAD_DOWN);
+    }
+    tap(&mut selection, &profiles, MAPPER_L | MENU_STICK_CLICK);
     assert!(selection.save_requested);
     let sequence = selection
         .recipe_snapshot(presets, PresetSlot::Roll, 0)
@@ -296,7 +306,11 @@ fn maintenance_acknowledgement_commits_the_first_edit_and_invalidates_runtime_ca
     selection.input_with_editing(0, presets, true);
     selection.show();
     selection.row = MenuRow::Roll;
-    tap(selection, &profiles, MENU_STICK_CLICK);
+    tap(selection, &profiles, MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT | MENU_STICK_CLICK);
+    for _ in 0..4 {
+        tap(selection, &profiles, MAPPER_L | kirby_assist_core::native_input::MAPPER_DPAD_DOWN);
+    }
+    tap(selection, &profiles, MAPPER_L | MENU_STICK_CLICK);
     assert!(selection.recipe_editing);
     assert_eq!(
         selection.recipe_snapshot(presets, PresetSlot::Roll, 0),
@@ -465,9 +479,14 @@ fn no_fighter_menu_browses_a_profile_without_claiming_gameplay_scope() {
     assert_ne!(menu.consumed & MAPPER_MINUS, 0);
     assert!(menu.scoped().is_none());
 
-    use kirby_assist_core::native_input::{MAPPER_L, MAPPER_ZR, MAPPER_DPAD_UP};
-    menu.input(input(0));
-    menu.input(input(MAPPER_L | MAPPER_ZR));
+    use kirby_assist_core::native_input::{MAPPER_L, MAPPER_DPAD_UP, MAPPER_DPAD_DOWN, MAPPER_DPAD_RIGHT};
+    for buttons in [MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT | MENU_STICK_CLICK,
+        MAPPER_L | MAPPER_DPAD_DOWN, MAPPER_L | MAPPER_DPAD_DOWN, MAPPER_L | MAPPER_DPAD_DOWN,
+        MAPPER_L | MENU_STICK_CLICK, MAPPER_L | MAPPER_DPAD_RIGHT, MAPPER_L | MENU_STICK_CLICK]
+    {
+        menu.input(input(0));
+        menu.input(input(buttons));
+    }
     assert!(menu.current().unwrap().logs_page());
     menu.input(input(0));
     menu.input(input(MAPPER_L | MAPPER_DPAD_UP));
@@ -698,6 +717,16 @@ fn every_training_editor_dispatches_y_save_without_gameplay_input_permission() {
             training: true,
         });
     };
+    let save_action = |menu: &mut SettingsMenu| {
+        sample(menu, 0);
+        sample(menu, MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT | MENU_STICK_CLICK);
+        for _ in 0..7 {
+            sample(menu, 0);
+            sample(menu, MAPPER_L | kirby_assist_core::native_input::MAPPER_DPAD_DOWN);
+        }
+        sample(menu, 0);
+        sample(menu, MAPPER_L | MENU_STICK_CLICK);
+    };
     for (row, choice) in rows
         .into_iter()
         .map(|r| (r, "editor_save"))
@@ -718,8 +747,14 @@ fn every_training_editor_dispatches_y_save_without_gameplay_input_permission() {
             })
             .unwrap();
         selection.choices[slot as usize] = index;
-        selection.input_with_editing(MENU_STICK_CLICK, presets, true);
-        selection.input_with_editing(0, presets, true);
+        for buttons in [MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT | MENU_STICK_CLICK]
+            .into_iter()
+            .chain(std::iter::repeat_n(MAPPER_L | kirby_assist_core::native_input::MAPPER_DPAD_DOWN, 4))
+            .chain([MAPPER_L | MENU_STICK_CLICK, 0])
+        {
+            selection.input_with_editing(0, presets, true);
+            selection.input_with_editing(buttons, presets, true);
+        }
         assert!(selection.recipe_editing, "{row:?} / {choice}");
         let mut menu = SettingsMenu {
             kind: Some(15),
@@ -727,7 +762,7 @@ fn every_training_editor_dispatches_y_save_without_gameplay_input_permission() {
             ..Default::default()
         };
         let before = JOBS.lock().unwrap().len();
-        sample(&mut menu, MAPPER_Y);
+        save_action(&mut menu);
         assert!(
             menu.selections[&15]
                 .save_status
@@ -746,8 +781,8 @@ fn every_training_editor_dispatches_y_save_without_gameplay_input_permission() {
         assert_eq!(JOBS.lock().unwrap().len(), before + 1, "{row:?} / {choice}");
         assert!(!save::busy());
         assert_eq!(JOBS.lock().unwrap().last().unwrap().0, choice);
-        // A held Y must not submit a second write after completion.
-        sample(&mut menu, MAPPER_Y);
+        // A held confirmation must not submit a second write after completion.
+        sample(&mut menu, MAPPER_L | MENU_STICK_CLICK);
         assert_eq!(JOBS.lock().unwrap().len(), before + 1);
     }
     let mut selection = MenuSelection::new(presets);
@@ -761,7 +796,7 @@ fn every_training_editor_dispatches_y_save_without_gameplay_input_permission() {
         selections: [(15, selection)].into(),
         ..Default::default()
     };
-    sample(&mut menu, MAPPER_Y);
+    save_action(&mut menu);
     assert!(menu.selections[&15]
         .save_status
         .as_deref()

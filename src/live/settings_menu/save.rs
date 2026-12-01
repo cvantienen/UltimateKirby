@@ -720,7 +720,7 @@ where
                 || e.raw_os_error() == Some(RAW_OS_ERROR_ALREADY_EXISTS) => {}
         Err(e) => {
             return Err(format!(
-                "Could not replace sequences.txt; original retained: {e}"
+                "Could not replace {}; original retained: {e}", path.display()
             ))
         }
     }

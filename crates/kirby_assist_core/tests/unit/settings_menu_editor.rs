@@ -43,10 +43,38 @@ fn presets() -> crate::fighter_profiles::presets::MenuPresets {
     p.profile(6).unwrap().menu_options
 }
 /// Updates the `tap` state using the supplied inputs.
-fn tap(menu: &mut MenuSelection, p: &crate::fighter_profiles::presets::MenuPresets, button: u32) {
-    menu.input(0, p);
-    let navigation = button & crate::native_input::MAPPER_DPAD_BUTTONS != 0;
-    menu.input(button | if navigation { crate::native_input::MAPPER_L } else { 0 }, p);
+fn tap(menu: &mut MenuSelection, p: &crate::fighter_profiles::presets::MenuPresets, button: u32) -> u32 {
+    let action = match button {
+        MENU_STICK_CLICK => Some(if menu.recipe_editing { "Back" } else { "Edit sequence" }),
+        value if value == MAPPER_A || value == MAPPER_ZL | MAPPER_ZR => Some(if menu.editor.as_ref().is_some_and(|editor| editor.command_active()) {
+            "Confirm focused item"
+        } else { "Step tools" }),
+        MAPPER_B => Some("Back"),
+        MAPPER_X => Some("Test / stop sequence"),
+        MAPPER_Y => Some("Save sequence"),
+        MAPPER_ZR => Some("Next step"),
+        DPAD_RIGHT if menu.recipe_editing && !menu.editor.as_ref().is_some_and(|editor| editor.command_active()) => {
+            let slot = menu.row.slot().unwrap() as usize;
+            menu.editor.as_ref().is_some_and(|editor| !editor.repeatable((slot, menu.choices[slot])))
+                .then_some("Change focused field")
+        }
+        _ => None,
+    };
+    if let Some(action) = action {
+        menu.input(0, p);
+        menu.input(crate::native_input::MAPPER_L | crate::native_input::MAPPER_DPAD_LEFT | MENU_STICK_CLICK, p);
+        let index = menu.menu_action_labels().iter().position(|label| *label == action)
+            .unwrap_or_else(|| panic!("missing {action}: {:?}", menu.menu_action_labels()));
+        for _ in 0..index {
+            menu.input(0, p);
+            menu.input(crate::native_input::MAPPER_L | DPAD_DOWN, p);
+        }
+        menu.input(0, p);
+        menu.input(crate::native_input::MAPPER_L | MENU_STICK_CLICK, p)
+    } else {
+        menu.input(0, p);
+        menu.input(crate::native_input::MAPPER_L | button, p)
+    }
 }
 /// Copies the menu can template a button into ledge without changing source or name.
 #[test]
@@ -159,23 +187,26 @@ fn editor_tools_consume_controls_cancel_safely_and_do_not_rebuild_while_idle() {
         menu.save_requested,
         "Y saves the current recipe from tools too"
     );
-    tap(&mut menu, &p, MAPPER_B);
+    tap(&mut menu, &p, MAPPER_B); // Close tools first.
+    assert!(menu.recipe_editing);
+    tap(&mut menu, &p, MAPPER_B); // Then return to the page.
     assert!(!menu.managing());
     assert!(!menu.recipe_editing);
     tap(&mut menu, &p, MENU_STICK_CLICK);
-    let mask = menu.input(MAPPER_ZR, &p);
-    assert_ne!(mask & MAPPER_ZR, 0);
+    let mask = tap(&mut menu, &p, MAPPER_ZR);
+    assert_ne!(mask & MENU_STICK_CLICK, 0);
     assert!(menu.recipe_panel(&p).header.join(" ").contains("STEP 1 /"));
     menu.input(MAPPER_ZR | MAPPER_MINUS, &p);
     assert!(menu.menu_hidden);
-    assert_ne!(menu.input(MAPPER_ZR, &p) & MAPPER_ZR, 0);
+    assert_eq!(menu.input(MAPPER_ZR, &p) & MAPPER_ZR, 0,
+        "gameplay shoulder is not quarantined by an action-menu confirmation");
     menu.input(0, &p);
     assert_eq!(menu.input(MAPPER_ZR, &p) & MAPPER_ZR, 0);
 }
 
 /// Regression test for `modified_save_explains_rejection_in_editor_and_tools_without_losing_edits`.
 #[test]
-fn modified_save_explains_rejection_in_editor_and_tools_without_losing_edits() {
+fn gameplay_save_chord_cannot_write_in_editor_or_tools_and_keeps_edits() {
     let p = presets();
     for tools in [false, true] {
         let mut menu = MenuSelection::new(&p);
@@ -190,11 +221,8 @@ fn modified_save_explains_rejection_in_editor_and_tools_without_losing_edits() {
         }
         tap(&mut menu, &p, crate::native_input::MAPPER_L | MAPPER_Y);
         assert!(!menu.save_requested);
-        assert!(menu
-            .save_status
-            .as_deref()
-            .unwrap()
-            .contains("Release other buttons"));
+        assert_eq!(menu.input(crate::native_input::MAPPER_L | MAPPER_Y, &p) & MAPPER_Y, 0,
+            "face-button chord remains gameplay rather than a save command");
         assert_eq!(
             menu.recipe_snapshot(&p, crate::fighter_profiles::presets::PresetSlot::Neutral, 0),
             Some(before)
@@ -612,7 +640,7 @@ fn save_wait_consumes_inputs_without_hidden_edits_or_held_save_replay() {
     menu.show();
     menu.input(0, &p);
     tap(&mut menu, &p, MENU_STICK_CLICK);
-    menu.input(MAPPER_Y, &p);
+    tap(&mut menu, &p, MAPPER_Y);
     assert!(menu.save_requested);
     let revision = menu.recipe_revision;
     for _ in 0..10 {
@@ -628,7 +656,7 @@ fn save_wait_consumes_inputs_without_hidden_edits_or_held_save_replay() {
         "held Save must not restart when worker exits"
     );
     menu.input(0, &p);
-    menu.input(MAPPER_Y, &p);
+    tap(&mut menu, &p, MAPPER_Y);
     assert!(menu.save_requested);
 }
 
@@ -645,15 +673,15 @@ fn menu_save_is_editor_only_once_per_press_and_cancels_preview() {
     tap(&mut menu, &p, MENU_STICK_CLICK);
     tap(&mut menu, &p, MAPPER_X);
     assert!(menu.preview_slot.is_some());
-    let consumed = menu.input(MAPPER_Y, &p);
+    let consumed = tap(&mut menu, &p, MAPPER_Y);
     assert!(menu.save_requested);
-    assert_ne!(consumed & MAPPER_Y, 0);
+    assert_ne!(consumed & MENU_STICK_CLICK, 0);
     assert!(menu.preview_slot.is_none());
     assert!(menu.cancel_pending);
-    menu.input(MAPPER_Y, &p);
+    menu.input(crate::native_input::MAPPER_L | MENU_STICK_CLICK, &p);
     assert!(!menu.save_requested);
     menu.input(0, &p);
-    menu.input(MAPPER_Y, &p);
+    tap(&mut menu, &p, MAPPER_Y);
     assert!(menu.save_requested);
     menu.reset_inputs();
     assert!(!menu.save_requested);
@@ -665,11 +693,11 @@ fn menu_preview_button_is_one_shot_consumed_and_menu_changes_cancel() {
     let mut menu = MenuSelection::new(&p);
     menu.show();
     menu.input(0, &p);
-    assert_ne!(menu.input(MAPPER_X, &p) & MAPPER_X, 0);
+    assert_ne!(tap(&mut menu, &p, MAPPER_X) & MENU_STICK_CLICK, 0);
     assert_eq!(menu.preview_slot, Some(PresetSlot::Neutral));
     let revision = menu.revision;
     for _ in 0..10 {
-        menu.input(MAPPER_X, &p);
+        menu.input(crate::native_input::MAPPER_L | MENU_STICK_CLICK, &p);
     }
     assert_eq!(menu.revision, revision);
     menu.input(0, &p);
@@ -687,14 +715,14 @@ fn menu_preview_button_is_one_shot_consumed_and_menu_changes_cancel() {
     menu.reset_inputs();
     assert_eq!(menu.preview_slot, None);
     menu.input(0, &p);
-    menu.input(MAPPER_X, &p);
+    tap(&mut menu, &p, MAPPER_X);
     let consumed = menu.input(MAPPER_X | crate::native_input::MAPPER_MINUS, &p);
     assert!(menu.menu_hidden && menu.preview_slot == Some(PresetSlot::Neutral));
-    assert_ne!(consumed & MAPPER_X, 0);
+    assert_ne!(consumed & crate::native_input::MAPPER_MINUS, 0);
+    assert_eq!(consumed & MAPPER_X, 0, "closing the menu does not capture gameplay X");
     assert_eq!(menu.preview_slot, Some(PresetSlot::Neutral));
-    assert_ne!(consumed & MAPPER_X, 0);
     let consumed = menu.input(MAPPER_X, &p);
-    assert_eq!(
+    assert_ne!(
         super::super::observation_buttons(MAPPER_X, consumed) & MAPPER_X,
         0
     );

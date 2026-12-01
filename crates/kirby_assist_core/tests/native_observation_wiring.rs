@@ -326,18 +326,6 @@ fn source_reads() -> frame::FrameReads {
     reads
 }
 
-fn defense_scan(own: &mut Actor, lead: f32, delay: f32) -> (
-    kirby_assist_core::defense_response::Context,
-    Option<kirby_assist_core::defense_response::Contact>,
-) {
-    let reads = source_reads();
-    unsafe {
-        counter::observe_defense(&reads, own.object(), 1,
-            kirby_assist_core::fighter_kinds::KIRBY,
-            kirby_assist_core::fighter_tuning::Tuning::default(), lead, delay, true)
-    }
-}
-
 fn counter_scan(own: &mut Actor) -> Option<kirby_assist_core::auto_counter::Threat> {
     let reads = source_reads();
     unsafe {
@@ -413,7 +401,7 @@ fn counter_observer_sees_close_startup_but_not_frozen_animation() {
 }
 
 #[test]
-fn counter_observer_admits_slow_close_startup_before_contact_horizon() {
+fn counter_observer_waits_until_slow_close_startup_enters_contact_horizon() {
     use kirby_assist_core::{auto_counter::Counter, native_states::status, native_input::MAPPER_B};
     let mut own = Actor::new(1);
     own.special_enabled = true;
@@ -430,15 +418,24 @@ fn counter_observer_admits_slow_close_startup_before_contact_horizon() {
         half_width: 6., height: 16., half_depth: 4.,
     };
     let mut policy = Counter::new();
-    for frame in [0., 1., 2.] {
+    let first_active = kirby_assist_core::fighter_data::fighter(
+        kirby_assist_core::fighter_kinds::YOSHI,
+    ).unwrap().move_for_motion(kirby_assist_core::timing::motion_hash("attack_air_f"))
+        .unwrap().active[0].first;
+    for (frame, expected) in [
+        (0., false),
+        (f32::from(first_active) - config.horizon() - 1., false),
+        (f32::from(first_active) - config.horizon(), true),
+    ] {
         SOURCES.with(|s| s.borrow_mut()[0].frame = frame);
         let reads = source_reads();
         let (_, context, threat) = unsafe {
             counter::observe(&reads, own.object(), 1, kirby_assist_core::fighter_kinds::LUCINA,
                 Some(config), true).unwrap()
         };
-        assert!(threat.is_some());
-        assert_eq!(policy.sample(true, Some(config), context, threat).requested, MAPPER_B);
+        assert_eq!(threat.is_some(), expected, "enemy frame {frame}");
+        assert_eq!(policy.sample(true, Some(config), context, threat).requested,
+            if expected { MAPPER_B } else { 0 });
     }
     SOURCES.with(|s| s.borrow_mut()[0].position[0] = 60.);
     assert!(counter_scan(&mut own).is_none());
@@ -489,7 +486,7 @@ fn counter_observer_forecasts_final_active_frame_for_ground_and_air() {
 }
 
 #[test]
-fn counter_and_held_defense_reject_forced_states_and_capture_without_safety() {
+fn counter_rejects_forced_states_and_capture_without_safety() {
     use kirby_assist_core::native_states::status;
     for invalid in [status::DAMAGE, status::CAPTURE_WAIT, status::REBIRTH, status::WAIT] {
         let mut own = Actor::new(1);
@@ -504,92 +501,15 @@ fn counter_and_held_defense_reject_forced_states_and_capture_without_safety() {
                     kirby_assist_core::fighter_tuning::Tuning::default()), true)
         };
         assert!(observed.is_none(), "status {invalid}");
-        let (context, contact) = defense_scan(&mut own, 4.0, 0.0);
-        assert!(!context.allowed);
-        assert_eq!(kirby_assist_core::defense_response::Defense::new().sample(
-            0, true, context, contact, 4.0, 0.0), kirby_assist_core::gameplay::ControllerOutput::NONE);
     }
     LINKS.with(|links| links.set(0));
 }
 
 #[test]
-fn held_defense_forecasts_unknown_active_melee_geometry_with_lead_and_delay() {
-    let mut own = Actor::new(1);
-    own.guard_enabled = true;
-    let mut enemy = Box::new(Actor::new(2));
-    enemy.motion = kirby_assist_core::timing::motion_hash("unknown_attack");
-    enemy.position[0] = 200.0;
-    enemy.geometry.x = -188.0; // Actual hitbox at x=12, not the distant root.
-    enemy.geometry.power = 5.0;
-    enemy.velocity[0] = -1.0;
-    assert!(kirby_assist_core::auto_counter::active_remaining(
-        kirby_assist_core::fighter_kinds::KIRBY, enemy.motion, enemy.frame, 1.0).is_none());
-    SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
-    assert!(defense_scan(&mut own, 3.0, 0.0).1.is_none());
-    let (context, contact) = defense_scan(&mut own, 3.0, 1.0);
-    let contact = contact.unwrap();
-    assert!(context.guard_ready);
-    assert_eq!(contact.source, 2);
-    assert!(!contact.projectile);
-    assert_eq!(contact.in_frames, 4.0);
-    SOURCES.with(|s| s.borrow_mut()[0].active = false);
-    assert!(defense_scan(&mut own, 30.0, 0.0).1.is_none());
-    SOURCES.with(|s| s.borrow_mut().clear());
-}
-
-#[test]
-fn held_defense_projectiles_use_geometry_and_situation_without_owner_admission() {
-    use kirby_assist_core::native_states::situation;
-    let mut own = Actor::new(1);
-    for id in [0x10000002, 0x40000002] {
-        let mut shot = Box::new(Actor::new(id));
-        shot.geometry.power = 5.0;
-        shot.position[0] = 12.0;
-        shot.velocity[0] = -1.0;
-        SOURCES.with(|s| *s.borrow_mut() = vec![shot]);
-        let hit = defense_scan(&mut own, 4.0, 0.0).1.unwrap();
-        assert_eq!(hit.source, id);
-        assert!(hit.projectile);
-        assert_eq!(hit.in_frames, 4.0);
-        SOURCES.with(|s| s.borrow_mut()[0].stopped = true);
-        assert!(defense_scan(&mut own, 4.0, 0.0).1.is_none());
-        own.velocity[0] = 1.;
-        assert!(defense_scan(&mut own, 4.0, 0.0).1.is_some());
-        own.velocity[0] = 0.;
-        SOURCES.with(|s| {
-            let mut s = s.borrow_mut();
-            s[0].stopped = false;
-            s[0].geometry.situation = situation::ATTACK_AIR_MASK;
-        });
-        assert!(defense_scan(&mut own, 4.0, 0.0).1.is_none());
-    }
-    SOURCES.with(|s| s.borrow_mut().clear());
-}
-
-#[test]
-fn held_shield_damage_forecasts_unstopped_incoming_projectile() {
-    let mut own = Actor::new(1);
-    own.stopped = true;
-    own.status = kirby_assist_core::native_states::status::GUARD_DAMAGE;
-    own.velocity[0] = -100.0;
-    let mut shot = Box::new(Actor::new(0x10000002));
-    shot.geometry.power = 5.0;
-    shot.position[0] = 12.0;
-    shot.velocity[0] = -1.0;
-    SOURCES.with(|s| *s.borrow_mut() = vec![shot]);
-    let (context, contact) = defense_scan(&mut own, 4.0, 0.0);
-    assert!(context.guard_ready);
-    assert_eq!(contact.unwrap().in_frames, 4.0);
-    SOURCES.with(|s| s.borrow_mut()[0].stopped = true);
-    assert!(defense_scan(&mut own, 4.0, 0.0).1.is_none());
-    SOURCES.with(|s| s.borrow_mut().clear());
-}
-
-#[test]
-fn final_nine_airborne_hitstun_buffers_fresh_bucket_and_held_dodge() {
+fn final_nine_airborne_hitstun_buffers_fresh_bucket() {
     use kirby_assist_core::{
-        defense_response::Defense,
-        native_input::{MAPPER_B, MAPPER_ZR},
+
+        native_input::MAPPER_B,
         native_states::{situation, status},
         projectile_reflect::{Config, Reflector},
     };
@@ -605,7 +525,7 @@ fn final_nine_airborne_hitstun_buffers_fresh_bucket_and_held_dodge() {
     let mut tuning = kirby_assist_core::fighter_tuning::Tuning::default();
     tuning.set("reflect_default", "true").unwrap();
     let config = Config::for_fighter(own.kind, tuning).unwrap();
-    let mut defense = Defense::new();
+
     for (remaining, expected) in [
         (10.0, false),
         (9.0, true),
@@ -614,15 +534,6 @@ fn final_nine_airborne_hitstun_buffers_fresh_bucket_and_held_dodge() {
         (f32::NAN, false),
     ] {
         own.reaction = remaining;
-        let (context, contact) = defense_scan(&mut own, 4.0, 0.0);
-        assert_eq!(context.allowed, expected);
-        assert_eq!(context.air_dodge_ready, expected);
-        assert_eq!(
-            defense
-                .sample(0, true, context, contact, 4.0, 0.0)
-                .requested,
-            if expected { MAPPER_ZR } else { 0 }
-        );
         let reads = source_reads();
         let observed = unsafe {
             reflect::observe(&reads, own.object(), 1, own.kind, Some(config), None, true)
@@ -650,13 +561,6 @@ fn final_nine_airborne_hitstun_buffers_fresh_bucket_and_held_dodge() {
         own.situation = where_;
         own.stopped = stopped;
         LINKS.with(|links| links.set(u32::from(linked)));
-        let (context, contact) = defense_scan(&mut own, 4.0, 0.0);
-        assert_eq!(
-            Defense::new()
-                .sample(0, true, context, contact, 4.0, 0.0)
-                .requested,
-            0
-        );
         let reads = source_reads();
         let observed = unsafe {
             reflect::observe(&reads, own.object(), 1, own.kind, Some(config), None, true)
@@ -664,51 +568,6 @@ fn final_nine_airborne_hitstun_buffers_fresh_bucket_and_held_dodge() {
         assert!(observed.is_none());
     }
     LINKS.with(|links| links.set(0));
-    SOURCES.with(|s| s.borrow_mut().clear());
-}
-
-#[test]
-fn held_defense_respects_native_guard_and_air_escape_readiness() {
-    use kirby_assist_core::{defense_response::Defense, native_input::MAPPER_ZR, native_states::{situation, status}};
-    let mut own = Actor::new(1);
-    let mut enemy = Box::new(Actor::new(2));
-    enemy.geometry.power = 5.0;
-    enemy.geometry.situation = situation::ATTACK_GROUND_MASK | situation::ATTACK_AIR_MASK;
-    SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
-    let mut defense = Defense::new();
-    for (stopped, status, enabled, expected) in [
-        (false, status::WAIT, false, false),
-        (false, status::WAIT, true, true),
-        (true, status::WAIT, true, false),
-        (true, status::GUARD_DAMAGE, false, true),
-    ] {
-        own.stopped = stopped;
-        own.status = status;
-        own.guard_enabled = enabled;
-        let (context, contact) = defense_scan(&mut own, 4.0, 0.0);
-        assert!(contact.is_some());
-        assert_eq!(context.guard_ready, expected);
-        assert_eq!(defense.sample(0, true, context, contact, 4.0, 0.0).requested,
-            if expected { MAPPER_ZR } else { 0 });
-    }
-    own.stopped = false;
-    own.status = status::FALL;
-    own.situation = situation::AIR;
-    for enabled in [false, true] {
-        own.air_escape = enabled;
-        let (context, contact) = defense_scan(&mut own, 4.0, 0.0);
-        assert!(contact.is_some());
-        assert!(!context.guard_ready);
-        assert_eq!(context.air_dodge_ready, enabled);
-        assert_eq!(defense.sample(1, true, context, contact, 4.0, 0.0).requested,
-            if enabled { MAPPER_ZR } else { 0 });
-    }
-    LINKS.with(|links| links.set(1));
-    let (context, contact) = defense_scan(&mut own, 4.0, 0.0);
-    LINKS.with(|links| links.set(0));
-    assert!(!context.allowed);
-    assert!(contact.is_none());
-    assert_eq!(defense.sample(2, true, context, contact, 4.0, 0.0).owned, 0);
     SOURCES.with(|s| s.borrow_mut().clear());
 }
 

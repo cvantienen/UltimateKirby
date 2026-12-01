@@ -11,6 +11,8 @@
 //! Fighter tuning and match-session controls are applied separately after load.
 //! The worker joins before hooks are installed; text parsing and file recovery
 //! do not belong in a per-frame callback.
+use std::io::{self, Read};
+
 use kirby_assist_core::{
     fighter_profiles::FighterProfiles,
     live_input::LiveConfig,
@@ -49,35 +51,50 @@ pub(super) fn load_config() -> Result<LoadedConfig, String> {
 #[inline(never)]
 fn load_on_worker() -> Result<LoadedConfig, String> {
     super::settings_menu::recover_saved_file()?;
-    let sequences = match std::fs::metadata(SEQUENCES_PATH) {
-        Ok(metadata) if metadata.len() > MAX_FILE_BYTES => {
-            return Err(format!(
-                "{SEQUENCES_PATH}: file exceeds {MAX_FILE_BYTES} bytes"
-            ))
-        }
-        Ok(_) => {
-            let source = std::fs::read_to_string(SEQUENCES_PATH)
-                .map_err(|error| format!("{SEQUENCES_PATH}: {error}"))?;
+    let sequences = match read_optional_text(SEQUENCES_PATH)? {
+        Some(source) => {
             Catalog::parse(&source).map_err(|error| format!("{SEQUENCES_PATH}: {error}"))?
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Catalog::default(),
-        Err(error) => return Err(format!("{SEQUENCES_PATH}: {error}")),
+        None => Catalog::default(),
     };
     let config = if let Some(settings) = sequences.universal.as_deref() {
         LiveConfig::parse(settings).map_err(|error| format!("{SEQUENCES_PATH}: {error}"))?
     } else {
-        match std::fs::read_to_string(CONFIG_PATH) {
-            Ok(contents) => {
+        match read_optional_text(CONFIG_PATH)? {
+            Some(contents) => {
                 LiveConfig::parse(&contents).map_err(|error| format!("{CONFIG_PATH}: {error}"))?
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => LiveConfig::default(),
-            Err(error) => return Err(format!("{CONFIG_PATH}: {error}")),
+            None => LiveConfig::default(),
         }
     };
     if let Ok(mut state) = super::STATE.lock() {
         state.settings_menu.get_or_insert_with(Default::default).load_appearance();
     }
     prepare_runtime(config, sequences)
+}
+
+fn read_optional_text(path: &str) -> Result<Option<String>, String> {
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("{path}: {error}")),
+    };
+    read_bounded_text(file)
+        .map(Some)
+        .map_err(|error| format!("{path}: {error}"))
+}
+
+fn read_bounded_text(reader: impl Read) -> io::Result<String> {
+    // Bound the read itself: metadata cannot prevent a file growing during load.
+    let mut bytes = Vec::new();
+    reader.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("file exceeds {MAX_FILE_BYTES} bytes"),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 /// Prepares the runtime configuration, including fighter profiles and sequence library.
@@ -87,7 +104,11 @@ fn load_on_worker() -> Result<LoadedConfig, String> {
 fn prepare_runtime(config: LiveConfig, mut sequences: Catalog) -> Result<LoadedConfig, String> {
     // Conflicts preserve the entire catalog; migration must not disable loading.
     // The reusable migration API reports the named choices for explicit resolution.
-    let _ = sequences.migrate_mode_swap();
+    if let Err(error) = sequences.migrate_mode_swap() {
+        crate::logging::retain_startup(&format!(
+            "configuration warning: legacy mode-swap migration skipped; original catalog preserved: {error}"
+        ));
+    }
     let mut profiles = FighterProfiles::default();
     profiles.validate()?;
     let sequences = sequences.for_build(true);

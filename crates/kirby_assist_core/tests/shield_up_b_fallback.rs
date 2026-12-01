@@ -134,7 +134,7 @@ fn front_grab_wins_and_close_ungrabbable_targets_receive_up_b_in_the_same_observ
         (10., true, 0., MAPPER_R | MAPPER_ZR),
         (-10., true, 0., MAPPER_B | MAPPER_ZR),
         (0., true, 0., MAPPER_B | MAPPER_ZR),
-        (10., false, 0., MAPPER_R | MAPPER_ZR),
+        (10., false, 0., MAPPER_B | MAPPER_ZR),
         (20., true, 2., MAPPER_B | MAPPER_ZR),
     ] {
         let mut o = OutOfShield::new();

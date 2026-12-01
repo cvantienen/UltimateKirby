@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn appearance_worker_serializes_saves_and_releases_gate_after_join() {
         let _guard = super::super::save_test_guard();
-        let directory = std::env::temp_dir().join(format!("kirby-appearance-worker-{}", std::process::id()));
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("kirby-appearance-worker-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("menu.json");
         let value = Appearance::default();
@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn failed_appearance_write_releases_gate_and_allows_retry() {
         let _guard = super::super::save_test_guard();
-        let directory = std::env::temp_dir().join(format!("kirby-appearance-error-{}", std::process::id()));
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("kirby-appearance-error-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("missing/menu.json").to_str().unwrap().to_owned();
         for _ in 0..2 {
@@ -205,7 +205,7 @@ mod tests {
 
     #[test]
     fn oversized_existing_preferences_are_preserved_and_temporary_file_removed() {
-        let directory = std::env::temp_dir().join(format!("kirby-appearance-bounds-{}", std::process::id()));
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("kirby-appearance-bounds-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("menu.json");
         let original = vec![b' '; MAX_BYTES + 1];
@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn atomic_preferences_replace_previous_settings_and_round_trip() {
-        let directory = std::env::temp_dir().join(format!("kirby-menu-{}", std::process::id()));
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("kirby-menu-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("menu.json");
         let name = path.to_str().unwrap();

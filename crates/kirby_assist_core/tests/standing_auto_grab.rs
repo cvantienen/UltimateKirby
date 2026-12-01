@@ -285,8 +285,11 @@ fn uninterruptible_states_reject_grabs_while_native_guard_supplies_readiness() {
             22.,
             35.,
         );
-        assert_eq!(out.requested, MAPPER_R | MAPPER_ZR);
-        assert_ne!(out.owned, 0, "native GUARD itself authorizes shield grab");
+        assert_eq!(out.requested, if ready { MAPPER_R | MAPPER_ZR } else { 0 });
+        assert_eq!(out.owned != 0, ready, "native catch readiness gates shield grab");
+        if !ready {
+            assert_eq!(out, kirby_assist_core::gameplay::ControllerOutput::default());
+        }
     }
 }
 

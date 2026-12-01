@@ -46,8 +46,13 @@ mod save;
 // Serialize simulated mapper polling with worker tests just as STATE does in game.
 #[cfg(test)]
 /// Serializes host-side tests that share save-worker globals.
-pub(super) fn save_test_guard() -> std::sync::MutexGuard<'static, ()> {
-    save::WORKER_TEST.lock().unwrap()
+pub(super) fn save_test_guard() -> (
+    std::sync::MutexGuard<'static, ()>,
+    std::sync::MutexGuard<'static, ()>,
+) {
+    let save = save::WORKER_TEST.lock().unwrap();
+    let performance = crate::performance::TEST_LOCK.lock().unwrap();
+    (save, performance)
 }
 
 /// Performs startup recovery of an interrupted saved-file update.

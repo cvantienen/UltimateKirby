@@ -76,7 +76,11 @@ pub fn approaching_active_attack_with(
     enemy_velocity: [f32; 2],
     e: Envelope,
 ) -> bool {
-    if !finite(&[&own, &own_velocity, &enemy, &enemy_velocity]) {
+    if !finite(&[&own, &own_velocity, &enemy, &enemy_velocity])
+        || ![e.forecast, e.warning_x, e.warning_y]
+            .iter()
+            .all(|value| value.is_finite() && *value >= 0.)
+    {
         return false;
     }
     let relative = [enemy[0] - own[0], enemy[1] - own[1]];
@@ -84,6 +88,9 @@ pub fn approaching_active_attack_with(
         enemy_velocity[0] - own_velocity[0],
         enemy_velocity[1] - own_velocity[1],
     ];
+    if !finite(&[&relative, &velocity]) {
+        return false;
+    }
     // Swept segment against a rectangular warning envelope: no missed crossing
     let mut window = [0.0_f32, e.forecast];
     [(0, e.warning_x), (1, e.warning_y)]
@@ -153,7 +160,9 @@ pub fn referenced_imminent_attack_with(
     rate: f32,
     forecast: f32,
 ) -> bool {
-    if !frame.is_finite() || frame < 0.0 || !rate.is_finite() || rate <= 0.0 {
+    if !frame.is_finite() || frame < 0.0 || !rate.is_finite() || rate <= 0.0
+        || !forecast.is_finite() || forecast < 0.0
+    {
         return false;
     }
     crate::fighter_data::fighter(kind)

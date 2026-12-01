@@ -19,8 +19,8 @@ fn physical_release_during_training_passthrough_rearms_autopilot() {
     selection.observe_passthrough(0);
     selection.input(MAPPER_L, presets);
     assert!(
-        !selection.ledge_held(MAPPER_L),
-        "first press keeps normal one-sample cancellation"
+        selection.ledge_held(MAPPER_L),
+        "observed release rearms the first fresh press without artificial delay"
     );
     selection.input(MAPPER_L, presets);
     assert!(selection.ledge_held(MAPPER_L));

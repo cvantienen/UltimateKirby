@@ -707,9 +707,10 @@ impl MenuSelection {
             };
         if index == custom_index {
             self.catalog_mut().drafts.remove(&key);
-            if let Some(editor) = self.editor.as_mut() {
-                editor.discard(key);
-            }
+        }
+        // Deleted saved recipes must not remain executable through an editor draft.
+        if let Some(editor) = self.editor.as_mut() {
+            editor.discard(key);
         }
         let was_selected = self.choices[slot as usize] == index;
         if was_selected {

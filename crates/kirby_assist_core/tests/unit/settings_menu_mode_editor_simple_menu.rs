@@ -1,4 +1,14 @@
 use super::*;
+fn open_rules(m: &mut MenuSelection, p: &MenuPresets) {
+    m.input(0, p);
+    m.input(MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK, p);
+    for _ in 0..4 {
+        m.input(0, p);
+        m.input(MAPPER_L | DPAD_DOWN, p);
+    }
+    m.input(0, p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, p);
+}
 /// Regression test for `all_auto_recipes_share_a_list_and_replace_duplicate_grab_tuning_rows`.
 #[test]
 fn all_auto_recipes_share_a_list_and_replace_duplicate_grab_tuning_rows() {
@@ -39,7 +49,7 @@ fn all_auto_recipes_share_a_list_and_replace_duplicate_grab_tuning_rows() {
         m.show_modes();
         m.row = row;
         m.input(0, &p);
-        m.input(MENU_STICK_CLICK, &p);
+        open_rules(&mut m, &p);
         assert!(m.mode_rule_list && !m.tuning_page);
         let n = m.mode_entries(&p, row).len();
         m.mode_rule_cursor = n;
@@ -96,14 +106,14 @@ fn native_simple_menu_keeps_legacy_events_and_opens_configured_grab_lists() {
     assert!(!m.row_visible(MenuRow::ShieldPressure));
     assert!(!m.row_visible(MenuRow::SpotPunish));
     m.row = MenuRow::RollRules;
-    m.input(MENU_STICK_CLICK, &p);
+    open_rules(&mut m, &p);
     assert!(m.mode_rule_list);
     assert_eq!(m.mode_entries(&p, MenuRow::RollRules).len(), 3);
     m.restore_mode_choices();
     m.show_modes();
     m.row = MenuRow::OutOfShield;
     m.input(0, &p);
-    m.input(MENU_STICK_CLICK, &p);
+    open_rules(&mut m, &p);
     assert!(!m.tuning_page);
     assert!(m.mode_rule_list);
     assert_eq!(m.mode_entries(&p, MenuRow::OutOfShield).len(), 0);

@@ -428,33 +428,24 @@ fn button_slots_execute_authored_delays_and_holds_without_a_ledge_or_move_readin
 }
 
 #[test]
-fn ness_can_create_first_neutral_recipe_without_other_ledge_entries() {
+fn ness_can_execute_first_neutral_recipe_without_other_ledge_entries() {
     use crate::{
         fighter_profiles::FighterProfiles,
         native_input::*,
-        settings_menu::{MenuSelection, MENU_STICK_CLICK},
+        settings_menu::MenuSelection,
     };
-    let profiles = FighterProfiles::default();
+    let mut profiles = FighterProfiles::default();
+    let catalog = crate::sequence_config::Catalog::parse(
+        "[ness.neutral.first]\ndefault=true\nstart_delay=0\nactions=x\n",
+    ).unwrap();
+    profiles.add_sequence_choices(&catalog).unwrap();
     let profile = profiles.profile(10).unwrap();
     let p = &profile.menu_options;
     let base = profile.apply(AssistSettings {
         enabled: true,
         ..AssistSettings::default()
     });
-    let mut menu = MenuSelection::new(p);
-    menu.show();
-    for button in [
-        0,
-        MENU_STICK_CLICK,
-        0,
-        MAPPER_L | DPAD_DOWN,
-        0,
-        MAPPER_L | crate::manual_controls::DPAD_RIGHT,
-        0,
-    ] {
-        menu.input(button, p);
-    }
-    let settings = menu.settings(p, base);
+    let settings = MenuSelection::new(p).settings(p, base);
     assert!(settings.enabled);
     assert!(settings.sequence_overrides[0].is_some());
     assert!(settings.sequence_overrides[1..5]

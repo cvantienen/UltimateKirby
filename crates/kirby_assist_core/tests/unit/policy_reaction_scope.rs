@@ -78,7 +78,11 @@ fn grounded_automatic_modes_recognize_transitions_without_admitting_lockouts() {
         status::FALL_SPECIAL,
     ] {
         assert!(!automatic_start_status(status), "status {status}");
-        assert!(!crate::spot_dodge::ground_status(status), "status {status}");
+        assert_eq!(
+            crate::spot_dodge::ground_status(status),
+            status == status::JUMP_SQUAT,
+            "spot dodge alone may observe grounded jumpsquat; status {status}"
+        );
     }
     assert!(!automatic_start_allowed(
         status::FALL,

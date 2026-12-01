@@ -416,11 +416,11 @@ fn committed_authored_response_keeps_its_target_through_ledge_wait() {
 }
 
 #[test]
-fn shield_grab_readiness_uses_guard_even_when_ordinary_catch_term_is_disabled() {
+fn shield_grab_readiness_requires_native_catch_term_even_during_guard() {
     use kirby_assist_core::out_of_shield::automatic_grab_ready;
-    assert!(automatic_grab_ready(0x1c, |_| panic!(
-        "held guard needs no ground-catch query"
-    )));
+    assert!(!automatic_grab_ready(0x1c, |_| false));
+    assert!(automatic_grab_ready(0x1c, |term| term
+        == kirby_assist_core::native_states::transition_terms::CONT_CATCH));
     assert!(!automatic_grab_ready(0, |_| false));
     assert!(!automatic_grab_ready(0, |_| panic!(
         "idle cannot admit shield grab"
@@ -517,7 +517,8 @@ fn held_shield_grabs_an_approaching_shield_and_releases_synthetic_guard_on_catch
             position: [0.; 2],
             facing: 1.,
             shield_ready: true,
-            can_grab: automatic_grab_ready(status, |_| false),
+            can_grab: automatic_grab_ready(status, |term| term
+                == kirby_assist_core::native_states::transition_terms::CONT_CATCH),
             can_jump: false,
             can_up_special: false,
             threatened: false,

@@ -23,6 +23,16 @@ fn hit(in_frames: f32) -> Option<Contact> {
 }
 
 #[test]
+fn reliability_audit_defense_clock_rewind_discards_air_session() {
+    let mut defense = Defense::new();
+    let c = context(AIR);
+    assert_eq!(defense.sample(100, true, c, hit(0.), 4., 1.).requested, MAPPER_ZR);
+    defense.mapped_air_dodge();
+    assert_eq!(defense.sample(101, true, c, hit(0.), 4., 1.).requested, 0);
+    assert_eq!(defense.sample(0, true, c, hit(0.), 4., 1.).requested, MAPPER_ZR);
+}
+
+#[test]
 fn ground_reserves_controls_and_releases_at_contact_exit() {
     let mut defense = Defense::new();
     let c = context(GROUND);

@@ -2,9 +2,42 @@ use super::*;
 use crate::{fighter_profiles::FighterProfiles, native_input::MAPPER_R};
 /// Updates the `tap` state using the supplied inputs.
 fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
-    m.input(0, p);
-    let navigation = b & crate::native_input::MAPPER_DPAD_BUTTONS != 0;
-    m.input(b | if navigation { crate::native_input::MAPPER_L } else { 0 }, p);
+    let list = m.mode_rule_list && !m.recipe_editing;
+    if list && (b == MAPPER_ZL || b == MAPPER_ZR) {
+        m.mode_list_input(p, b, b);
+        return;
+    }
+    if list && b == MAPPER_X {
+        let row = m.mode_editor_origin.as_ref().unwrap().0;
+        m.mode_rule_cursor = m.mode_entries(p, row).len();
+    }
+    let action = match b {
+        value if value == MAPPER_R | DPAD_RIGHT => Some("Next rule"),
+        value if value == MAPPER_R | DPAD_LEFT => Some("Previous rule"),
+        MENU_STICK_CLICK => Some(if list { "Confirm focused item" } else if m.recipe_editing { "Back" } else { "Open rule list" }),
+        MAPPER_A if list => Some("Confirm focused item"),
+        MAPPER_X if list => Some("Confirm focused item"),
+        MAPPER_Y => Some(if list { "Manage focused rule" } else { "Save sequence" }),
+        MENU_L3 if !list && !m.recipe_editing => Some("Open rule list"),
+        MAPPER_B | MENU_L3 => Some("Back"),
+        _ => None,
+    };
+    if let Some(action) = action {
+        m.input(0, p);
+        m.input(MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK, p);
+        let index = m.menu_action_labels().iter().position(|label| *label == action).unwrap();
+        for _ in 0..index {
+            m.input(0, p);
+            m.input(MAPPER_L | DPAD_DOWN, p);
+        }
+        m.input(0, p);
+        m.input(MAPPER_L | MENU_STICK_CLICK, p);
+    } else {
+        let b = if b == MAPPER_ZR { MAPPER_R | DPAD_DOWN }
+            else if b == MAPPER_ZL { MAPPER_R | DPAD_UP } else { b };
+        m.input(0, p);
+        m.input(MAPPER_L | b, p);
+    }
 }
 #[test]
 fn rule_list_repeats_and_page_jumps_stop_at_bounds_without_editing() {

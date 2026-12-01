@@ -64,12 +64,12 @@ static TEST_LATENCY: AtomicUsize = AtomicUsize::new(0);
 /// Enables optional diagnostic instrumentation.
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static TRAINING: AtomicBool = AtomicBool::new(false);
-/// Indicates that the current root observation was selected for sampling.
-static SAMPLE: AtomicBool = AtomicBool::new(false);
+std::thread_local! {
+    // Nested regions belong to the callback thread, never to another observer.
+    static SAMPLING: std::cell::Cell<(usize, bool, usize)> = const { std::cell::Cell::new((0, false, 0)) };
+}
 /// Monotonic invocation counter used for one-in-sixteen sampling.
 static TICK: AtomicUsize = AtomicUsize::new(0);
-/// Current nested observation region index for ray attribution.
-static CURRENT: AtomicUsize = AtomicUsize::new(0);
 /// Generation counter invalidating measurements and cards across resets.
 static EPOCH: AtomicUsize = AtomicUsize::new(0);
 #[derive(Clone, Copy)]
@@ -214,7 +214,6 @@ pub fn set_enabled(on: bool) {
 /// Advances the epoch and clears sample, counter, and card state nonblockingly.
 pub fn clear() {
     EPOCH.fetch_add(1, Ordering::Relaxed);
-    SAMPLE.store(false, Ordering::Relaxed);
     health::clear_window();
     if let Ok(mut stats) = STATS.try_lock() {
         *stats = Counters::new();
@@ -228,49 +227,52 @@ pub struct Scope {
     /// Region index whose duration and rays this scope accumulates.
     part: usize,
     /// Previously active nested region restored when this scope drops.
-    previous: usize,
+    previous: (usize, bool, usize),
     /// Start instant when selected for sampling, otherwise absent.
     start: Option<Instant>,
-    /// Marks the outer scope responsible for ending the sampling window.
-    root: bool,
+    thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 impl Scope {
     /// Begins one sampled root interval using the fixed 1-in-16 cadence.
     pub fn root() -> Self {
+        let epoch = EPOCH.load(Ordering::Relaxed);
         let sample = enabled() && TICK.fetch_add(1, Ordering::Relaxed) % 16 == 0;
-        SAMPLE.store(sample, Ordering::Relaxed);
-        let mut scope = Self::new(Part::Total);
-        scope.root = true;
-        scope
+        let previous = SAMPLING.with(|state| state.replace((epoch, sample, Part::Total as usize)));
+        Self {
+            epoch,
+            part: Part::Total as usize,
+            previous,
+            start: sample.then(Instant::now),
+            thread: std::marker::PhantomData,
+        }
     }
     /// Begins a nested region and swaps its index into ray attribution state.
     pub fn new(part: Part) -> Self {
-        let start = (enabled() && SAMPLE.load(Ordering::Relaxed)).then(Instant::now);
-        let previous = if start.is_some() {
-            CURRENT.swap(part as usize, Ordering::Relaxed)
-        } else {
-            0
-        };
+        let epoch = EPOCH.load(Ordering::Relaxed);
+        let previous = SAMPLING.with(|state| state.get());
+        let sample = enabled() && previous.0 == epoch && previous.1;
+        SAMPLING.with(|state| state.set((epoch, sample, part as usize)));
         Self {
-            epoch: EPOCH.load(Ordering::Relaxed),
+            epoch,
             part: part as usize,
             previous,
-            start,
-            root: false,
+            start: sample.then(Instant::now),
+            thread: std::marker::PhantomData,
         }
     }
 }
 impl Drop for Scope {
     /// Restores the parent region, accumulates sampled time, and closes root sampling.
     fn drop(&mut self) {
+        SAMPLING.with(|state| state.set(self.previous));
         if let Some(start) = self.start {
             let ns = clamp_u64(start.elapsed().as_nanos());
-            CURRENT.store(self.previous, Ordering::Relaxed);
             if enabled() && self.epoch == EPOCH.load(Ordering::Relaxed) {
                 if let Ok(mut stats) = STATS.try_lock() {
+                    if self.epoch != EPOCH.load(Ordering::Relaxed) { return; }
                     stats.sync(self.epoch);
-                    stats.calls[self.part] += 1;
-                    stats.nanos[self.part] += ns;
+                    stats.calls[self.part] = stats.calls[self.part].saturating_add(1);
+                    stats.nanos[self.part] = stats.nanos[self.part].saturating_add(ns);
                     stats.max[self.part] = stats.max[self.part].max(ns);
                     let now = Instant::now();
                     stats.seen = Some(now);
@@ -278,17 +280,17 @@ impl Drop for Scope {
                 }
             }
         }
-        if self.root {
-            SAMPLE.store(false, Ordering::Relaxed);
-        }
     }
 }
 /// Attributes one sampled ray observation to the currently nested region.
 pub fn ray() {
-    if enabled() && SAMPLE.load(Ordering::Relaxed) {
+    let (epoch, sample, part) = SAMPLING.with(|state| state.get());
+    if enabled() && sample && epoch == EPOCH.load(Ordering::Relaxed) {
         if let Ok(mut stats) = STATS.try_lock() {
-            stats.sync(EPOCH.load(Ordering::Relaxed));
-            stats.rays[CURRENT.load(Ordering::Relaxed).min(N - 1)] += 1;
+            if epoch != EPOCH.load(Ordering::Relaxed) { return; }
+            stats.sync(epoch);
+            let rays = &mut stats.rays[part.min(N - 1)];
+            *rays = rays.saturating_add(1);
         }
     }
 }
@@ -357,8 +359,9 @@ fn observation_report() -> Option<String> {
             snapshot.rays[i]
         );
     }
-    compact.push_str("Sampled times, not FPS. Full gauges: Training live logs");
-    let mut text = String::from("PERFORMANCE: sampled 1/16 local observations, ~5s window\nInclusive elapsed CPU-side time; nested rows overlap. Not GPU load/FPS.\n");
+    compact.push_str("Sampled times, not FPS. Full gauges: live logs");
+    let elapsed = snapshot.since.map_or(0.0, |since| now.saturating_duration_since(since).as_secs_f64());
+    let mut text = format!("PERFORMANCE: sampled 1/16 local observations, {elapsed:.2}s window\nInclusive wall-clock duration on callback threads (includes waits/descheduling); nested rows overlap. Not CPU utilization/GPU load/FPS.\n");
     let _ = writeln!(
         text,
         "TEST CONTEXT: perf_epoch={epoch}; {}",

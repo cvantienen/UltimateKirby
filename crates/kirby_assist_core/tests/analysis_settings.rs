@@ -240,29 +240,32 @@ fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
         fighter_kind: kirby_assist_core::fighter_kinds::BOWSER,
         ..Default::default()
     });
+    m.tuning_group = 3; // Shield defense.
     m.tuning_row = SHIELD_SCAN_Y;
     let panel = m.recipe_panel(&p);
-    assert!(panel.body[panel.focus.unwrap()].contains("scan Y"));
+    assert!(panel.body[panel.focus.unwrap()].contains(LABELS[SHIELD_SCAN_Y]), "{:?} / {:?}", panel.body, panel.focus);
+    m.tuning_group = 7; // Only supported auto-spacing settings remain visible.
     m.tuning_row = AUTO_GRAB_FAR;
     let panel = m.recipe_panel(&p);
     assert!(panel.focus.unwrap() < panel.body.len());
     assert!(!panel.body.iter().any(|s| s.contains("approach range")));
-    assert!(panel.body[panel.focus.unwrap()].contains(LABELS[AUTO_SPACING_GROUND_MOVE]));
-    m.input(0, &p);
-    assert_eq!(m.tuning_row, AUTO_SPACING_GROUND_MOVE);
+    assert!(panel.body[panel.focus.unwrap()].contains(LABELS[AUTO_SPACING_MINIMUM_DISTANCE]));
+    m.input(kirby_assist_core::native_input::MAPPER_L, &p);
+    assert_eq!(m.tuning_row, AUTO_SPACING_MINIMUM_DISTANCE);
     m.tuning_row = usize::MAX;
     let panel = m.recipe_panel(&p);
     assert!(
         panel.focus.unwrap() < panel.body.len(),
         "retired/invalid focus cannot address past the visible rows"
     );
+    m.tuning_group = 3;
     m.tuning_row = PUNISH_HEIGHT;
-    m.input(0, &p);
+    m.input(kirby_assist_core::native_input::MAPPER_L, &p);
     assert_eq!(m.tuning_row, SHIELD_SCAN_X);
-    m.input(DPAD_DOWN, &p);
+    m.input(kirby_assist_core::native_input::MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.tuning_row, SHIELD_SCAN_Y);
     m.tuning_row = usize::MAX;
-    m.input(0, &p);
+    m.input(kirby_assist_core::native_input::MAPPER_L, &p);
     assert!(Tuning::visible(15, m.tuning_row));
 }
 

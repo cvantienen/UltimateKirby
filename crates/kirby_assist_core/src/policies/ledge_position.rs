@@ -28,6 +28,8 @@ fn eligible_for_positioning(settings: AssistSettings, ctx: GameplayContext) -> b
         && finite2(ctx.position)
         && finite2(ctx.velocity)
         && ctx.facing.is_finite()
+        && (2.0..=15.0).contains(&settings.stand_distance)
+        && (0.1..=1.0).contains(&settings.move_strength)
 }
 
 /// Runtime Smash data carried by `LedgeSpot`.
@@ -48,7 +50,7 @@ pub fn nearest_ground_ledge(
     stand_distance: f32,
 ) -> Option<LedgeSpot> {
     // Validate before the scan: every probe is a native ray check.
-    if !stand_distance.is_finite() || stand_distance < 2.0 {
+    if !(2.0..=15.0).contains(&stand_distance) {
         return None;
     }
     let edge = floor_edge_with_limit(

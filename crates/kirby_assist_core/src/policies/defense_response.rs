@@ -79,6 +79,7 @@ pub fn scaled_body(
 #[derive(Default)]
 pub struct Defense {
     object: Option<u32>,
+    last_tick: Option<i64>,
     pending_since: Option<i64>,
     delivered: bool,
     air_used: bool,
@@ -86,7 +87,7 @@ pub struct Defense {
 }
 impl Defense {
     pub const fn new() -> Self {
-        Self { object: None, pending_since: None, delivered: false,
+        Self { object: None, last_tick: None, pending_since: None, delivered: false,
             air_used: false, unavailable_seen: false }
     }
 
@@ -120,10 +121,11 @@ impl Defense {
             self.reset();
             return ControllerOutput::NONE;
         }
-        if self.object != Some(c.object) {
+        if self.object != Some(c.object) || self.last_tick.is_some_and(|last| tick < last) {
             self.reset();
             self.object = Some(c.object);
         }
+        self.last_tick = Some(tick);
         let mut output = ControllerOutput {
             owned: crate::native_input::SEQUENCE_GUARD_INPUTS,
             ..ControllerOutput::NONE

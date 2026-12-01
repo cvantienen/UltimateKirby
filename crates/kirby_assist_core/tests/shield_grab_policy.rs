@@ -225,7 +225,7 @@ fn shield_backup_is_immediate_for_behind_ungrabbable_and_outside_grab_limits() {
         (0x36, 20., 12., true, MAPPER_B | MAPPER_ZR),
         (0, 20.01, 0., true, 0),
         (0, 15., 12.01, true, 0),
-        (0, 5., 0., false, MAPPER_R | MAPPER_ZR),
+        (0, 5., 0., false, MAPPER_B | MAPPER_ZR),
         (0x53, 5., 0., true, MAPPER_B | MAPPER_ZR),
         (0x88, 5., 0., true, MAPPER_B | MAPPER_ZR),
     ] {

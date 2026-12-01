@@ -9,7 +9,8 @@ fn copies_empty_unicode_and_error_rows_without_aliasing_sources() {
         "invalid\0text".into(),
     ];
     let result = copy_lines(&lines).unwrap();
-    assert_eq!(result.len(), 3);
+    assert_eq!(result.len(), 4);
+    assert_eq!(result[3].to_str().unwrap(), "Invalid menu text (embedded NUL)");
     assert_eq!(result[0].as_bytes_with_nul(), b"\0");
     assert_eq!(result[1].to_str().unwrap(), lines[1]);
     assert_eq!(result[2].to_str().unwrap(), "Saving…");

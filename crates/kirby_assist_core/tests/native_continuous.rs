@@ -2,7 +2,7 @@
 #![allow(dead_code, unused_imports)]
 include!("native_telemetry.rs");
 use sampler as telemetry;
-include!("transport_startup_tests.rs");
+include!("unit/transport_startup_tests.rs");
 // A null validated-manager slot keeps older rich-sampling fixtures unchanged.
 static MANAGER_SLOT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 #[path = "../../../src/live/continuous.rs"]

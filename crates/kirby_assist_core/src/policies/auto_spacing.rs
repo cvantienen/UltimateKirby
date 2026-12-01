@@ -95,7 +95,17 @@ impl Spacing {
                                 && y.abs() <= config.engagement_height
                                 && (direction[0] == 0. || x * direction[0] >= 0.)
                                 && (direction[1] == 0. || y * direction[1] >= 0.))));
-            if attack_owned && !attack_ready || !attack_owned && (c.stopped || !c.can_control) {
+            let retreat_ready = target.filter(valid_target).is_some_and(|enemy| {
+                let dx = enemy.position[0] - c.position[0];
+                let side = if dx < 0. { -1. } else { 1. };
+                dx.abs() < config.minimum_distance
+                    && (c.situation == situation::AIR || c.safe_ground[usize::from(side < 0.)])
+                    && self.output.controller.stick.is_none_or(|stick|
+                        stick[0] == 0. || stick[0].signum() == -side)
+            });
+            if attack_owned && !attack_ready
+                || !attack_owned && (c.stopped || !c.can_control || !retreat_ready)
+            {
                 self.output = Output::default();
                 self.prepared_tick = None;
             }

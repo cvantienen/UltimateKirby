@@ -39,6 +39,22 @@ fn roster(t: Target) -> [Option<Target>; 8] {
     out
 }
 #[test]
+fn grounded_jumpsquat_requires_native_spot_dodge_readiness() {
+    for ready in [false, true] {
+        let mut tool = SpotDodge::default();
+        let out = tool.sample(true, Context {
+            status: kirby_assist_core::native_states::status::JUMP_SQUAT,
+            can_spot_dodge: ready,
+            ..context(0.0)
+        }, roster(Target { frame: 5.0, ..target() }));
+        assert_eq!(out.requested, if ready { MAPPER_ZR } else { 0 });
+        if !ready {
+            assert_eq!(out, ControllerOutput::default());
+        }
+    }
+}
+
+#[test]
 fn target_first_readiness_preserves_acquisition_hitstop_and_target_loss() {
     let mut reference = SpotDodge::default();
     let mut gated = SpotDodge::default();

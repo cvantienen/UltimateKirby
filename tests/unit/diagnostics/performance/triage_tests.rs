@@ -9,6 +9,7 @@ fn flags_separate_expiry_reprocessing_logger_and_growth_from_proof_of_heat() {
     e[Event::FullObservation as usize] = 600;
     e[Event::InputExpired as usize] = 1;
     e[Event::TimelineGap as usize] = 1;
+    e[Event::SaveFailed as usize] = 1;
     t[Lane::LogFlush as usize].max = 6_000_000;
     let text = review(&t, &calls, &e, 120_000, 1, 100, 3, 2);
     for code in [
@@ -19,6 +20,7 @@ fn flags_separate_expiry_reprocessing_logger_and_growth_from_proof_of_heat() {
         "LOGGER_PRESSURE",
         "RETAINED_GROWTH",
         "SAVE_WORKER",
+        "SAVE_FAILURE",
         "CALLBACK_GAP",
     ] {
         assert!(text.contains(code), "{code}");

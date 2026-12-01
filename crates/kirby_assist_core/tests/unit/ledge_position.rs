@@ -47,6 +47,33 @@ fn settings() -> AssistSettings {
     }
 }
 #[test]
+fn invalid_direct_settings_release_navigation_before_duplicate_tick_reuse() {
+    for value in [f32::NAN, f32::INFINITY, -1.0, 0.0, 16.0] {
+        let mut probes = 0;
+        assert!(nearest_ground_ledge([20.0, 0.0], 1.0, |_| {
+            probes += 1;
+            true
+        }, value).is_none());
+        assert_eq!(probes, 0);
+    }
+    for invalid in [
+        AssistSettings { stand_distance: f32::NAN, ..settings() },
+        AssistSettings { stand_distance: 16.0, ..settings() },
+        AssistSettings { move_strength: f32::NAN, ..settings() },
+        AssistSettings { move_strength: f32::INFINITY, ..settings() },
+        AssistSettings { move_strength: -0.1, ..settings() },
+        AssistSettings { move_strength: 1.1, ..settings() },
+    ] {
+        let mut nav = LedgePosition::default();
+        nav.lock(Some(LedgeSpot { edge: [60.0, 0.0], inward: -1.0 }));
+        let ctx = GameplayContext { position: [20.0, 0.0], ..context() };
+        assert!(nav.sample(1, ctx, settings()).stick.unwrap()[0] > 0.0);
+        assert_eq!(nav.sample(1, ctx, invalid), ControllerOutput::default());
+        assert_eq!(nav.sample(2, ctx, invalid), ControllerOutput::default());
+    }
+}
+
+#[test]
 fn selects_current_floor_edge_on_both_sides_and_checks_stance_support() {
     for (x, edge) in [(20.0, 60.0), (-20.0, -60.0)] {
         let spot = nearest_ground_ledge(

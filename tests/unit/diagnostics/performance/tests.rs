@@ -21,9 +21,12 @@ fn opt_in_sampling_reports_and_clears_without_stale_cards() {
         let mut stats = STATS.lock().unwrap();
         assert_eq!(stats.calls[Part::Tech as usize], 1);
         assert_eq!(stats.rays[Part::Tech as usize], 1);
-        stats.since = Some(Instant::now() - Duration::from_secs(6));
+        stats.since = Some(Instant::now() - Duration::from_secs(20));
     }
     let text = report().unwrap();
+    assert!(text.contains("20."), "report must show its actual delayed window: {text}");
+    assert!(text.contains("wall-clock duration"));
+    assert!(!text.contains("~5s window"));
     health::exercise_report();
     assert!(text.contains("Tech prediction"));
     let mut shown = false;
@@ -34,6 +37,35 @@ fn opt_in_sampling_reports_and_clears_without_stale_cards() {
     assert!(report().is_none());
     set_enabled(false);
     observe(false);
+}
+
+#[test]
+fn sampling_is_thread_local_and_nested_roots_restore_the_parent() {
+    let _serial = TEST_LOCK.lock().unwrap();
+    observe(true);
+    set_enabled(true);
+    clear();
+    TICK.store(0, Ordering::Relaxed);
+    let root = Scope::root();
+    let tech = Scope::new(Part::Tech);
+    std::thread::spawn(|| {
+        assert!(Scope::new(Part::Shield).start.is_none());
+        ray();
+    }).join().unwrap();
+    {
+        let nested = Scope::root();
+        assert!(nested.start.is_none());
+        ray();
+    }
+    ray();
+    drop(tech);
+    drop(root);
+    let stats = STATS.lock().unwrap();
+    assert_eq!(stats.rays[Part::Tech as usize], 1);
+    assert_eq!(stats.rays[Part::Shield as usize], 0);
+    drop(stats);
+    observe(false);
+    set_enabled(false);
 }
 
 #[test]

@@ -2,6 +2,8 @@
 mod logging {
     pub fn write(_: &str) {}
     pub fn write_owned(_: String) {}
+    pub fn session() -> u64 { 1 }
+    pub fn write_owned_for_session(_: u64, _: String) {}
     pub fn live_logs(_: u64) -> String {
         "{\"next\":0,\"dropped\":0,\"entries\":[]}".into()
     }

@@ -9,7 +9,7 @@ struct Directory(std::path::PathBuf);
 impl Directory {
     /// Creates a unique test directory and returns its owner.
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
             "kirby-menu-save-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -40,6 +40,23 @@ fn job() -> Job {
         sequence: catalog.entries()[0].sequence,
         tuning: None,
     }
+}
+
+#[test]
+fn replacement_error_names_the_actual_file_and_preserves_it() {
+    let directory = Directory::new();
+    let path = directory.0.join("menu.json");
+    let temp = directory.0.join("menu.json.tmp");
+    let original = "{}";
+    fs::write(&path, original).unwrap();
+    fs::write(&temp, "{\"scale\":120}").unwrap();
+    let error = replace_file(&path, &temp, original, |_, _| {
+        Err(io::Error::new(io::ErrorKind::PermissionDenied, "read-only storage"))
+    }).unwrap_err();
+    assert!(error.contains("menu.json"));
+    assert!(!error.contains("sequences.txt"));
+    assert!(error.contains("read-only storage"));
+    assert_eq!(fs::read_to_string(path).unwrap(), original);
 }
 
 #[test]

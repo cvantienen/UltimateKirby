@@ -9,6 +9,19 @@ fn rename(name: &str) -> Catalog {
     c.input(A, A, name);
     c
 }
+fn run_rename_picker_action(m: &mut MenuSelection, p: &MenuPresets) {
+    let tap = |m: &mut MenuSelection, buttons| {
+        m.input(0, p);
+        m.input(buttons, p);
+    };
+    tap(m, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK);
+    let index = m.menu_action_labels().iter().position(|label| *label == "Alphabet / term picker").unwrap();
+    for _ in 0..index {
+        tap(m, MAPPER_L | DPAD_DOWN);
+    }
+    tap(m, MAPPER_L | MENU_STICK_CLICK);
+}
+
 #[test]
 fn rename_picker_switch_invalidates_menu_content_without_editing_recipe() {
     let p = MenuPresets::EMPTY;
@@ -25,12 +38,12 @@ fn rename_picker_switch_invalidates_menu_content_without_editing_recipe() {
     let recipes = m.recipe_revision;
     for expected in ["predefined term", "letter"] {
         let before = m.content_revision;
-        m.input(MAPPER_ZL, &p);
+        run_rename_picker_action(&mut m, &p);
         assert_ne!(m.content_revision, before);
         assert_eq!(m.recipe_revision, recipes);
         assert!(m.recipe_panel(&p).into_lines().join(" ").contains(expected));
         let after = m.content_revision;
-        m.input(MAPPER_ZL, &p);
+        m.input(MAPPER_L | MENU_STICK_CLICK, &p);
         m.input(0, &p);
         assert_eq!(m.content_revision, after);
     }

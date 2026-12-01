@@ -86,9 +86,9 @@ mod text_cache {
             .try_reserve_exact(lines.len())
             .map_err(|_| "Not enough memory for menu rows")?;
         for source in lines {
-            if let Some(line) = copy_text(source)? {
-                cached.push(line);
-            }
+            cached.push(copy_text(source)?.unwrap_or_else(|| {
+                c"Invalid menu text (embedded NUL)".to_owned()
+            }));
         }
         Ok(cached)
     }
@@ -270,7 +270,9 @@ fn panel_widgets(profile: &FighterProfile, selection: &MenuSelection, panel: &Re
                         }
                         return PanelWidget::Meter {
                             label: CString::new(label).unwrap_or_default(),
-                            fraction: if max > min { (value - min) / (max - min) } else { 0.0 },
+                            fraction: if max > min && value.is_finite() {
+                                ((value - min) / (max - min)).clamp(0.0, 1.0)
+                            } else { 0.0 },
                             value: CString::new(shown).unwrap_or_default(),
                         };
                     }

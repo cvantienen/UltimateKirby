@@ -1,4 +1,12 @@
 use super::*;
+fn action(m: &mut MenuSelection, p: &MenuPresets, label: &str) -> u32 {
+    m.input(0, p);
+    m.input(MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK, p);
+    let index = m.menu_action_labels().iter().position(|value| *value == label).unwrap();
+    for _ in 0..index { m.input(0, p); m.input(MAPPER_L | DPAD_DOWN, p); }
+    m.input(0, p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, p)
+}
 
 #[test]
 fn network_category_has_explicit_independent_session_controls() {
@@ -17,15 +25,15 @@ fn network_category_has_explicit_independent_session_controls() {
     for row in 0..rows {
         m.network_row = row;
         m.input(0, &p);
-        assert_ne!(m.input(MAPPER_A, &p) & MAPPER_A, 0);
+        assert_ne!(action(&mut m, &p, "Toggle selected connection setting") & MENU_STICK_CLICK, 0);
         assert_eq!(m.lan_toggle_requested, row == 0);
         assert_eq!(m.lan_receive_requested, row == 1);
         assert_eq!(m.telemetry_toggle_requested, row == 2);
         assert_eq!(m.log_stream_toggle_requested, row == 3);
-        m.input(MAPPER_A, &p);
+        m.input(MAPPER_L | MENU_STICK_CLICK, &p);
         assert!(!m.lan_toggle_requested && !m.lan_receive_requested && !m.telemetry_toggle_requested && !m.log_stream_toggle_requested);
         m.input(0, &p);
-        m.input(MAPPER_L | DPAD_RIGHT, &p);
+        action(&mut m, &p, "Toggle selected connection setting");
         assert!(m.lan_toggle_requested || m.lan_receive_requested || m.telemetry_toggle_requested || m.log_stream_toggle_requested);
         for _ in 0..120 {
             m.input(MAPPER_L | DPAD_RIGHT, &p);
@@ -40,8 +48,8 @@ fn network_category_has_explicit_independent_session_controls() {
     }
     m.row = MenuRow::FighterSettings;
     m.input(0, &p);
-    m.input(MENU_STICK_CLICK, &p);
-    assert_eq!(m.training_category, 0, "Network back must not reopen fighter tuning");
+    action(&mut m, &p, "Categories");
+    assert!(!m.tuning_page, "Network back must not reopen fighter tuning");
     m.set_training_category(5);
     m.network_row = rows - 1;
     m.input(0, &p);
@@ -49,12 +57,17 @@ fn network_category_has_explicit_independent_session_controls() {
     assert_eq!(m.network_row, 0);
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_UP, &p);
+    assert_eq!(m.navigation_focus, Some(0));
+    m.input(0, &p);
+    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    m.input(0, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
     assert!(m.training_tab_focus);
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_LEFT, &p);
     assert_eq!(m.training_category, 4);
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_DOWN, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
     assert!(m.tuning_page);
     for group in 0..MenuSelection::TUNING_GROUPS.len() {
         m.tuning_group = group;

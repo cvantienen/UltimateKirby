@@ -155,7 +155,7 @@ impl MenuSelection {
             header: vec![
                 format!(
                     "FIGHTER SETTINGS / {} / Training only",
-                    Self::TUNING_GROUPS[self.tuning_group]
+                    Self::TUNING_GROUPS[self.tuning_group.min(Self::TUNING_GROUPS.len() - 1)]
                 ),
                 fighter_tuning::HINTS[row].into(),
             ],

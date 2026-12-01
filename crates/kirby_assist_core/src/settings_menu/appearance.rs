@@ -264,6 +264,9 @@ mod tests {
         assert_eq!(m.appearance, Appearance::default());
         m.appearance_row = 0;
         tap(&mut m, DPAD_UP);
+        assert_eq!(m.navigation_focus, Some(0));
+        tap(&mut m, DPAD_RIGHT);
+        tap(&mut m, MENU_STICK_CLICK);
         assert!(m.training_tab_focus);
     }
 

@@ -10,7 +10,27 @@
 //! Plain English: It temporarily applies assistance while keeping the player's
 //! actual controller state intact.
 use kirby_assist_core::native_input::{selected_controller_mapper, ButtonTrace, MAPPER_SLOT_COUNT};
-use std::ffi::c_void;
+use std::{
+    ffi::c_void,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+/// Prevents nested native callbacks from entering shared policy state.
+pub(super) struct CallbackGuard<'a>(&'a AtomicBool);
+
+impl<'a> CallbackGuard<'a> {
+    pub(super) fn acquire(busy: &'a AtomicBool) -> Option<Self> {
+        busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .ok()
+            .map(|_| Self(busy))
+    }
+}
+
+impl Drop for CallbackGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
 
 /// Byte offset of the controller pointer inside the mapper wrapper.
 const CONTROLLER_POINTER_OFFSET_BYTES: usize = 0x10;

@@ -59,6 +59,21 @@ pub(super) fn strip_comment(line: &str) -> &str {
 
 /// Section headers that will hold a 32-action recipe.
 fn count_sections(source: &str) -> Result<usize, String> {
+    let templates = source
+        .lines()
+        .filter(|line| {
+            matches!(
+                classify_section_header(strip_comment(line)),
+                Some(SectionHeader::Template { .. })
+            )
+        })
+        .take(MAX_TEMPLATES + 1)
+        .count();
+    if templates > MAX_TEMPLATES {
+        return Err(format!(
+            "at most {MAX_TEMPLATES} generic templates are allowed"
+        ));
+    }
     let count = source
         .lines()
         .filter(|line| {
@@ -199,7 +214,7 @@ struct Parser {
     /// Runtime universal value used by Parser..
     universal: Option<String>,
     /// Runtime universal keys value used by Parser..
-    universal_keys: Vec<String>,
+    universal_keys: std::collections::BTreeSet<String>,
     /// Runtime tuning value used by Parser..
     tuning: BTreeMap<i32, Tuning>,
     /// Built on first use: most fighters resolve through `fighter_data`.
@@ -223,7 +238,7 @@ impl Parser {
             seen: 0,
             body: Body::Recipe,
             universal: None,
-            universal_keys: Vec::new(),
+            universal_keys: std::collections::BTreeSet::new(),
             tuning: BTreeMap::new(),
             identities: None,
         })
@@ -368,14 +383,13 @@ impl Parser {
         line_number: usize,
     ) -> Result<(), String> {
         let key = key.trim().to_ascii_lowercase();
-        if self.universal_keys.contains(&key) {
+        if !self.universal_keys.insert(key.clone()) {
             return Err(format!("line {line_number}: duplicate universal key {key}"));
         }
         self.universal
             .as_mut()
             .expect("universal body follows its header")
             .push_str(&format!("{key} = {}\n", value.trim()));
-        self.universal_keys.push(key);
         Ok(())
     }
 
@@ -1093,6 +1107,11 @@ fn normalize(token: &str) -> String {
 
 /// Parses the action.
 fn parse_action(token: &str, sequence: &mut Sequence) -> Result<(), String> {
+    // No action accepts more than nine fields. Reject before normalization
+    // allocates an owned string for every colon-separated fragment.
+    if token.split(':').take(10).count() > 9 {
+        return Err("action has too many arguments".into());
+    }
     let normalized = normalize(token);
     let args = Args {
         token,
@@ -1538,3 +1557,46 @@ fn parse_frames(value: &str) -> Option<u16> {
 #[cfg(test)]
 #[path = "../../tests/unit/sequence_parser.rs"]
 mod tests;
+
+#[cfg(test)]
+mod reliability_tests {
+    use super::*;
+
+    #[test]
+    fn excessive_action_arguments_are_rejected_before_normalization() {
+        let token = format!("controller_input{}", ":".repeat(MAX_FILE_BYTES as usize - 32));
+        assert_eq!(
+            parse_actions(&token, 1).unwrap_err(),
+            "line 1: action has too many arguments"
+        );
+        assert!(parse_actions("controller_input:a:0:0:0:0:1:screen:screen", 1).is_ok());
+    }
+
+    #[test]
+    fn excess_templates_are_rejected_before_recipe_allocation() {
+        let source = (0..=MAX_TEMPLATES)
+            .map(|i| format!("[template.t{i}]\nactions=a\n"))
+            .collect::<String>();
+        assert_eq!(
+            count_sections(&source).unwrap_err(),
+            "at most 64 generic templates are allowed"
+        );
+        assert_eq!(count_sections("[template.t]\nactions=a\n").unwrap(), 1);
+    }
+
+    #[test]
+    fn malformed_public_sequence_length_cannot_panic_or_expand_packed_storage() {
+        let sequence = Sequence {
+            len: u8::MAX,
+            ..Sequence::default()
+        };
+        assert_eq!(sequence.actions().len(), MAX_ACTIONS);
+    }
+
+    #[test]
+    fn universal_duplicate_keys_remain_case_insensitive() {
+        assert!(Catalog::parse("[universal.settings]\nfoo=1\nFOO=2\n")
+            .unwrap_err()
+            .contains("duplicate universal key foo"));
+    }
+}

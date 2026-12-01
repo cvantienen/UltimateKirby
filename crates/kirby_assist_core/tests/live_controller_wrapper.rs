@@ -54,11 +54,13 @@ fn native_training_entrypoints_remain_gated_with_separate_diagnostic_input_strea
     let capture = mapper.split("pub(super) unsafe fn capture_telemetry_input").nth(1).unwrap()
         .split("pub(super) unsafe fn publish_telemetry_input").next().unwrap();
     assert!(capture.find("if !training_stream && !continuous_stream").unwrap() < capture.find("selected_controller(").unwrap());
-    assert!(capture.contains("let continuous_stream = false"));
+    assert!(capture.contains("let continuous_stream = crate::diagnostics::continuous::ready()"));
     let publish = mapper.split("pub(super) unsafe fn publish_telemetry_input").nth(1).unwrap()
         .split("pub(super) unsafe fn prepare_telemetry_menu").next().unwrap();
     assert!(publish.contains("if game::is_training_mode() && crate::logging::active()"));
-    assert!(publish.contains("#[cfg(feature = \"diagnostic-stream\")]"));
+    // Readiness is transport-owned; the independent stream is not Training-gated.
+    assert!(publish.find("crate::diagnostics::telemetry::publish(sample)").unwrap()
+        < publish.find("crate::diagnostics::continuous::publish(sample)").unwrap());
     assert!(publish.contains("crate::diagnostics::continuous::publish(sample)"));
     for source in [mapper, include_str!("../../../src/live/observation.rs"), include_str!("../../../src/live/state.rs")] {
         assert!(!source.contains("#[cfg(feature = \"diagnostic-logging\")]"));
@@ -73,9 +75,45 @@ fn native_training_entrypoints_remain_gated_with_separate_diagnostic_input_strea
     assert!(mapper.contains("prep.diagnostics.session = crate::logging::session()"));
     assert!(mapper.contains("write_modes_for_session(diagnostic_session, report)"));
     assert!(mapper.contains("write_owned_for_session(diagnostic_session, message)"));
-    assert!(mapper.contains("if super::telemetry::feature_details_due(object_id)"));
+    assert!(mapper.contains("state.associated_object.is_some_and(super::telemetry::feature_details_due)"));
     assert!(mapper.contains("selection.choice_builtin("));
     assert!(mapper.contains("valid: fresh && manual_scope && manual_context.is_some()"));
+    let standalone = mapper.split("pub(super) unsafe fn prepare_standalone_menu").nth(1).unwrap()
+        .split("pub(super) unsafe fn enter_training_passthrough").next().unwrap();
+    assert!(standalone.find("let training = game::is_training_mode()").unwrap()
+        < standalone.find("STATE.try_lock()").unwrap());
+    assert!(mapper.contains("if diagnostics_current && !output.is_null()"));
+    let live = include_str!("../../../src/live.rs");
+    let map = live.split("unsafe fn map_controls(").nth(1).unwrap()
+        .split("unsafe fn observe_commands(").next().unwrap();
+    assert!(map.find("CallbackGuard::acquire(&MAPPING_CALLBACK)").unwrap()
+        < map.find("observe_training_tools(").unwrap());
+    assert!(map.find("COMMAND_CALLBACK.load(Ordering::Acquire)").unwrap()
+        < map.find("observe_training_tools(").unwrap());
+    let commands = live.split("unsafe fn observe_commands(").nth(1).unwrap()
+        .split("unsafe fn observe_master_presence(").next().unwrap();
+    assert!(commands.find("CallbackGuard::acquire(&COMMAND_CALLBACK)").unwrap()
+        < commands.find("original!()").unwrap());
+    assert!(commands.find("MAPPING_CALLBACK.load(Ordering::Acquire)").unwrap()
+        < commands.find("observe_master_presence(").unwrap());
+    assert!(commands.find("game::module_accessor(object_id) != object").unwrap()
+        < commands.find("observe_master_presence(").unwrap());
+    let observe = include_str!("../../../src/live/observation.rs");
+    let entry = observe.split("pub(super) unsafe fn observe_fighter(").nth(1).unwrap();
+    assert!(entry.find("FighterObservationGuard::acquire()").unwrap()
+        < entry.find("admit_fighter_observation(").unwrap());
+}
+
+#[test]
+fn nested_callback_cannot_reacquire_or_release_the_outer_lease() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let busy = AtomicBool::new(false);
+    let outer = controller::CallbackGuard::acquire(&busy).unwrap();
+    assert!(controller::CallbackGuard::acquire(&busy).is_none());
+    assert!(busy.load(Ordering::Acquire));
+    drop(outer);
+    assert!(controller::CallbackGuard::acquire(&busy).is_some());
+    assert!(!busy.load(Ordering::Acquire));
 }
 
 #[test]
