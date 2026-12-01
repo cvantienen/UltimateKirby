@@ -107,7 +107,7 @@ impl MenuSelection {
         let buttons = if !self.menu_hidden && buttons & MAPPER_L != 0
             || buttons & MAPPER_MINUS != 0
         {
-            buttons & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS)
+            buttons & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS | MAPPER_PLUS)
         } else if self.menu_hidden && buttons & MAPPER_MINUS == 0 {
             native
         } else {
@@ -281,7 +281,7 @@ impl MenuSelection {
             if s.pad_pressed() || repeated {
                 if s.pad == DPAD_DOWN {
                     self.navigation_focus = None;
-                } else {
+                } else if s.pad == DPAD_LEFT || s.pad == DPAD_RIGHT {
                     self.navigation_focus = Some(cycle(cursor, 3, s.pad == DPAD_RIGHT));
                 }
                 self.view_changed();
@@ -297,7 +297,7 @@ impl MenuSelection {
             }
             return Some(s.consume(MAPPER_L));
         }
-        let first = if self.training_tab_focus { false }
+        let first = if self.training_tab_focus { self.training_category == 0 }
             else if self.menu_actions.is_some() { self.menu_actions == Some(0) }
             else if self.details_open || self.logs_page() { true }
             else if self.appearance_page() { self.appearance_row == 0 }
@@ -373,7 +373,7 @@ impl MenuSelection {
         let cursor = self.menu_actions?;
         let actions = self.menu_action_labels();
         let repeated = self.hold.step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
-        if s.pad_pressed() || repeated {
+        if s.pad.count_ones() == 1 && (s.pad_pressed() || repeated) {
             self.menu_actions = Some(cycle(cursor, actions.len(), s.pad == DPAD_DOWN || s.pad == DPAD_RIGHT));
             self.view_changed();
         } else if select {
@@ -1160,7 +1160,7 @@ impl MenuSelection {
         }
         if self.training_tab_focus {
             let repeated = self.hold.step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
-            if s.pad_pressed() || repeated {
+            if s.pad.count_ones() == 1 && (s.pad_pressed() || repeated) {
                 let forward = s.pad == DPAD_RIGHT || s.pad == DPAD_DOWN;
                 let next = cycle(
                     self.training_category as usize,

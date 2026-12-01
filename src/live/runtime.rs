@@ -7,8 +7,9 @@ use super::*;
 static OBSERVED_TRAINING: AtomicBool = AtomicBool::new(false);
 static CLEAR_PENDING: AtomicBool = AtomicBool::new(false);
 
-/// Refreshes Training authorization independently of assistance and local-player routing.
+/// Refreshes Training authorization under the master gate, independently of local-player routing.
 pub(super) fn observe_training_tools(training: bool) {
+    let training = training && RUNTIME_ENABLED.load(Ordering::Acquire);
     if OBSERVED_TRAINING.swap(training, Ordering::AcqRel) != training {
         CLEAR_PENDING.store(true, Ordering::Release);
     }
@@ -79,7 +80,6 @@ pub(super) fn reset_state(state: &mut State, retain_battle_presentation: bool) {
     session.update(false);
     let sequence = state.observation_sequence.wrapping_add(1);
     let settings_menu = state.settings_menu.take();
-    let had_menu_context = state.menu_battle_active || state.menu_fighter_kind.is_some();
     let menu_fighter_kind = retain_battle_presentation
         .then_some(state.menu_fighter_kind)
         .flatten();
@@ -93,7 +93,7 @@ pub(super) fn reset_state(state: &mut State, retain_battle_presentation: bool) {
     state.settings_menu = settings_menu;
     state.menu_fighter_kind = menu_fighter_kind;
     state.menu_battle_active = menu_battle_active;
-    if !retain_battle_presentation && had_menu_context {
+    if !retain_battle_presentation {
         if let Some(menu) = state.settings_menu.as_mut() {
             menu.end_match();
         }
@@ -161,14 +161,16 @@ fn suspend_route(selected_index: Option<i32>, retain_battle_presentation: bool) 
     }
 }
 /// Enable or disable the runtime, resetting state and clearing relevant flags as necessary.
-/// Refuses toggles during a match, disables activity during teardown,
+/// Refuses activation during a match, disables activity during teardown,
 /// clears shared state, then publishes the requested gate value.
 pub(super) fn set_runtime_enabled(enabled: bool) {
-    if MASTER_IN_MATCH.load(Ordering::Acquire) {
+    if enabled && MASTER_IN_MATCH.load(Ordering::Acquire) {
         return;
     }
     let diagnostic_session = crate::logging::session();
     let was_enabled = RUNTIME_ENABLED.swap(false, Ordering::AcqRel);
+    observe_training_tools(false);
+    crate::diagnostics::continuous::revoke();
     LOCAL_PARTICIPANT.store(false, Ordering::Release);
     attack_sources::clear();
     if let Ok(mut state) = STATE.lock() {

@@ -66,6 +66,9 @@ pub mod runtime_toggle {
     const HOLD: Duration = Duration::from_millis(350);
     /// `RELEASE` is a configuration value used by the Smash runtime.
     const RELEASE: Duration = Duration::from_millis(150);
+    pub const fn toggle_blocked(enabled: bool, in_match: bool) -> bool {
+        !enabled && in_match
+    }
     /// Runtime Smash data carried by `RuntimeToggle`.
     pub struct RuntimeToggle {
         /// Runtime armed value used by RuntimeToggle..

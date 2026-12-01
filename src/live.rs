@@ -355,11 +355,15 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     }
     // Defer thread/socket startup until a validated fighter callback proves the game loop is active.
     // Beginner explanation: plugin loading and early title-screen startup stay free of UDP worker creation.
+    observe_master_presence(object);
+    if !RUNTIME_ENABLED.load(Ordering::Acquire) {
+        observe_training_tools(false);
+        return flags;
+    }
     continuous::start_after_validated_callback(object);
     continuous::observe(object);
     let training = game::is_training_mode();
     observe_training_tools(training);
-    observe_master_presence(object);
     if training {
         install_mapper_if_ready();
         telemetry::observe(object);

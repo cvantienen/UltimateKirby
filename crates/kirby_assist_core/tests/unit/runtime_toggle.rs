@@ -34,6 +34,21 @@ mod tests {
         s.sample(CHORD, false, at(2300));
         assert!(s.sample(CHORD, false, at(2650)));
     }
+    #[test]
+    fn emergency_off_is_allowed_in_battle_but_reactivation_is_blocked() {
+        let mut gesture = RuntimeToggle::new();
+        assert!(!gesture.sample(CHORD, toggle_blocked(true, true), at(0)));
+        assert!(gesture.sample(CHORD, toggle_blocked(true, true), at(350)));
+        gesture.sample(0, toggle_blocked(false, true), at(500));
+        gesture.sample(0, toggle_blocked(false, true), at(650));
+        assert!(!gesture.sample(CHORD, toggle_blocked(false, true), at(700)));
+        assert!(!gesture.sample(CHORD, toggle_blocked(false, true), at(1050)));
+        assert!(!gesture.sample(CHORD, toggle_blocked(false, false), at(1400)));
+        gesture.sample(0, toggle_blocked(false, false), at(1500));
+        gesture.sample(0, toggle_blocked(false, false), at(1650));
+        gesture.sample(CHORD, toggle_blocked(false, false), at(1700));
+        assert!(gesture.sample(CHORD, toggle_blocked(false, false), at(2050)));
+    }
     /// Regression test for `missing_controller_samples_cancel_a_partly_completed_gesture`.
     #[test]
     fn missing_controller_samples_cancel_a_partly_completed_gesture() {

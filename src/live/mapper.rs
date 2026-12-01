@@ -205,6 +205,9 @@ pub(super) unsafe fn prepare_standalone_menu(
     wrapper: *mut c_void,
     index: i32,
 ) -> Option<ControllerRestore> {
+    if !RUNTIME_ENABLED.load(Ordering::Acquire) {
+        return None;
+    }
     let config = CONFIG.get().map(Box::as_ref)?;
     let controller = selected_controller(wrapper, index, config.player_index)?;
     if (*controller).connected == 0 {
@@ -216,6 +219,9 @@ pub(super) unsafe fn prepare_standalone_menu(
     let physical = trace(controller);
     let consumed = {
         let mut state = STATE.try_lock().ok()?;
+        if !RUNTIME_ENABLED.load(Ordering::Acquire) {
+            return None;
+        }
         track_menu_battle(&mut state, index, true, menu_ready_go);
         let battle_active = state.menu_battle_active;
         let local_fighter_current = local_route_current(&state, index);

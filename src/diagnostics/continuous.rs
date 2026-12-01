@@ -52,6 +52,23 @@ pub(crate) fn enabled() -> bool {
     ENABLED.load(Ordering::Acquire)
 }
 
+pub(crate) fn revoke() {
+    let _gate = SEND_GATE.lock().unwrap_or_else(|error| error.into_inner());
+    RAW_ENABLED.store(false, Ordering::Release);
+    LOGS_ENABLED.store(false, Ordering::Release);
+    ENABLED.store(false, Ordering::Release);
+    ACTIVATION.fetch_add(1, Ordering::AcqRel);
+    SUBSCRIBED.store(false, Ordering::Release);
+    STREAM_SESSION.store(0, Ordering::Release);
+    if let Ok(mut queue) = QUEUE.lock() {
+        queue.clear();
+    }
+    if let Ok(mut logs) = LOG_QUEUE.lock() {
+        *logs = LogQueue::new();
+    }
+    super::lan::revoke();
+}
+
 pub(crate) fn raw_enabled() -> bool {
     RAW_ENABLED.load(Ordering::Acquire)
 }
@@ -683,6 +700,27 @@ mod tests {
             assert_eq!(queue.pop().unwrap().sequence, sequence);
         }
         assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn master_shutdown_revokes_streams_and_discards_pending_packets() {
+        let _serial = TEST_STATE.lock().unwrap();
+        ENABLED.store(true, Ordering::Release);
+        RAW_ENABLED.store(true, Ordering::Release);
+        LOGS_ENABLED.store(true, Ordering::Release);
+        SUBSCRIBED.store(true, Ordering::Release);
+        STREAM_SESSION.store(42, Ordering::Release);
+        publish(Sample::default());
+        publish_log("queued before shutdown");
+        let activation = ACTIVATION.load(Ordering::Acquire);
+        revoke();
+        assert!(!enabled() && !raw_enabled() && !logs_enabled() && !ready());
+        assert_eq!(STREAM_SESSION.load(Ordering::Acquire), 0);
+        assert_ne!(ACTIVATION.load(Ordering::Acquire), activation);
+        publish(Sample::default());
+        publish_log("after shutdown");
+        assert!(QUEUE.lock().unwrap().is_empty());
+        assert_eq!(LOG_QUEUE.lock().unwrap().length, 0);
     }
 
     #[test]

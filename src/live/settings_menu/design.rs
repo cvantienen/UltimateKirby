@@ -130,8 +130,9 @@ pub(crate) unsafe fn pop_theme() {
 pub(crate) unsafe fn options(options: &[std::ffi::CString], selected: usize, scale: f32) {
     if options.len() < 2 { return; }
     let line = igGetTextLineHeightWithSpacing();
-    let height = line * 3.5 + 8.0 * scale;
+    let height = line * (options.len().min(4) as f32) + 8.0 * scale;
     if igGetContentRegionAvail().y < height + line { return; }
+    igPushStyleColor_Vec4(ImGuiCol_Header as _, color(0.25, 0.30, 0.38, 0.25));
     if igBeginListBox(c"##options".as_ptr(), ImVec2_c { x: -1.0, y: height }) {
         let start = selected.saturating_sub(3).min(options.len().saturating_sub(7));
         for (index, option) in options.iter().enumerate().skip(start).take(7) {
@@ -142,7 +143,7 @@ pub(crate) unsafe fn options(options: &[std::ffi::CString], selected: usize, sca
             igSelectable_Bool(c"##option".as_ptr(), index == selected, 0 as _, ImVec2_c { x: 0.0, y: row_height });
             let end = igGetCursorPosY();
             igSetCursorPosY(start);
-            text(option, if index == selected { palette::focus() } else { palette::muted() });
+            text(option, if index == selected { palette::value() } else { palette::muted() });
             // Scroll to the text item before the zero-height boundary marker.
             if index == selected { igSetScrollHereY(0.5); }
             finish_cursor(end);
@@ -150,6 +151,7 @@ pub(crate) unsafe fn options(options: &[std::ffi::CString], selected: usize, sca
         }
         igEndListBox();
     }
+    igPopStyleColor(1);
 }
 
 pub(crate) unsafe fn choice_height(label: &CStr, value: &CStr, width: f32, scale: f32) -> f32 {
@@ -161,7 +163,7 @@ pub(crate) unsafe fn choice_height(label: &CStr, value: &CStr, width: f32, scale
         (width - 24.0 * scale).max(1.0),
     )
     .y;
-    label + value.max(igGetTextLineHeightWithSpacing()) + 12.0 * scale
+    label + value.max(igGetFrameHeight()) + 12.0 * scale
 }
 
 // Fields are presentation only: the mapper remains the sole owner of edits and focus.
@@ -175,7 +177,13 @@ pub(crate) unsafe fn choice(
     accent: ImVec4_c,
 ) {
     let width = (igGetContentRegionAvail().x - 12.0 * scale).max(1.0);
-    let height = choice_height(label, value, width, scale);
+    let start = igGetCursorPosY();
+    let height = if enabled.is_some() {
+        igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width).y
+            + igGetFrameHeight() + 12.0 * scale
+    } else {
+        choice_height(label, value, width, scale)
+    };
     surface(height, scale, accent, selected);
     igPushStyleColor_Vec4(ImGuiCol_FrameBg as _, if selected {
         color(accent.x, accent.y, accent.z, 0.20)
@@ -204,6 +212,7 @@ pub(crate) unsafe fn choice(
     }
     igUnindent(6.0 * scale);
     igPopStyleColor(1);
+    finish_cursor((start + height).max(igGetCursorPosY()));
 }
 
 pub(crate) unsafe fn rail(fraction: f32, scale: f32, tint: ImVec4_c) {

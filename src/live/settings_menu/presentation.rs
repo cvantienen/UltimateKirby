@@ -288,16 +288,28 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         igEndTable();
     }
     igSpacing();
-    let available = igGetContentRegionAvail();
     let line = igGetTextLineHeightWithSpacing();
+    let (focus_label, focus_tint) = if view.navigation_focus.is_some() {
+        (c"> NAVIGATION BUTTONS", palette::action())
+    } else if view.details_open {
+        (c"> DETAILS", palette::value())
+    } else if view.training_tab_focus {
+        (c"> CATEGORY LIST", accent(view))
+    } else if view.mode == 5 {
+        (c"> ACTION LIST", palette::action())
+    } else {
+        (c"> PAGE CONTENT", accent(view))
+    };
+    section(focus_label, focus_tint);
+    let available = igGetContentRegionAvail();
     let footer = if view.navigation_focus.is_some() {
-        c"Hold L | Left/Right Button | Down Content | R3 Activate"
+        c"Hold L | Left/Right Button | Down Return | R3 Activate"
     } else if view.details_open {
         c"L+D-pad Scroll | L+R3 Back"
     } else if view.training_categories_active && view.training_category == MenuSelection::LOGS_CATEGORY && !view.training_tab_focus {
         c"Hold L | Up/Down Older/Newer | Left Buttons | R3 Actions"
     } else if view.training_tab_focus {
-        c"Hold L | D-pad Choose | R3 Open | - Close"
+        c"Hold L | Up/Down Category | R3 Open | - Close"
     } else if view.mode == 5 {
         c"Hold L | Up/Down Choose | R3 Run | - Close"
     } else {
@@ -407,6 +419,17 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     section(footer, palette::muted());
 }
 
+unsafe fn keep_focus_visible(start: f32) {
+    let top = igGetWindowPos().y + 4.0;
+    let bottom = igGetWindowPos().y + igGetWindowHeight() - 4.0;
+    let end = igGetCursorScreenPos().y;
+    if start < top {
+        igSetScrollY((igGetScrollY() + start - top).max(0.0));
+    } else if end > bottom {
+        igSetScrollY(igGetScrollY() + end - bottom);
+    }
+}
+
 unsafe fn draw_categories(view: &Snapshot, scale: f32) {
     let shown = igBeginChild_Str(
         c"##categories".as_ptr(),
@@ -429,19 +452,20 @@ unsafe fn draw_categories(view: &Snapshot, scale: f32) {
             c"Theme, typography, placement and profiles",
             c"Live diagnostics retained in memory",
         ];
-        let columns = if igGetContentRegionAvail().x >= 480.0 * scale { 2 } else { 1 };
+        let columns = 1;
         let grid = igBeginTable(c"##category_grid".as_ptr(), columns, 0 as _, ImVec2_c { x: 0.0, y: 0.0 }, 0.0);
         if grid {
         for (index, label) in view.categories.iter().enumerate() {
             if index % columns as usize == 0 { igTableNextRow(0 as _, 0.0); }
             igTableNextColumn();
-            let selected = index == view.training_category as usize;
+            let selected = index == view.training_category as usize && view.navigation_focus.is_none();
+            let row_start = igGetCursorScreenPos().y;
             igPushID_Int(index as i32);
             icon_label(label, category_icon(index), scale, if selected { accent(view) } else { palette::muted() });
             lightweight::design::button(descriptions.get(index).copied().unwrap_or(c"Open category"), selected, scale, accent(view));
             igPopID();
             if selected {
-                igSetScrollHereY(0.5);
+                keep_focus_visible(row_start);
             }
             igSpacing();
         }
@@ -666,7 +690,9 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             .iter()
             .filter(|v| view.mode == 0 || v.row == view.row)
         {
-            let selected = value.row == view.row;
+            let selected = value.row == view.row && view.navigation_focus.is_none()
+                && view.focus.is_none() && !view.training_tab_focus && view.mode == 0;
+            let row_start = igGetCursorScreenPos().y;
             igPushID_Int(value.row as i32);
             lightweight::design::choice(
                 &value.label, &value.value, value.enabled,
@@ -678,7 +704,7 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             }
             igPopID();
             if selected && scroll_rows {
-                igSetScrollHereY(0.5);
+                keep_focus_visible(row_start);
             }
         }
     }
@@ -731,7 +757,8 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
             );
         }
         for (index, line) in view.body.iter().enumerate() {
-            let focused = view.focus == Some(index);
+            let focused = view.focus == Some(index) && view.navigation_focus.is_none();
+            let row_start = igGetCursorScreenPos().y;
             igPushID_Int(index as i32);
             igPushStyleColor_Vec4(
                 ImGuiCol_Text as _,
@@ -822,7 +849,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
             }
             igPopStyleColor(1);
             if focused {
-                igSetScrollHereY(0.5);
+                keep_focus_visible(row_start);
             }
             igPopID();
         }

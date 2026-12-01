@@ -67,6 +67,9 @@ pub(super) fn observe_menu_controller(now: Instant) {
 // Scene menus and pause screens need not call the battle mapper. Sample HID
 // outside the renderer so publication and save maintenance never run on GPU submission.
 unsafe fn poll_scene_menu() {
+    if !super::super::RUNTIME_ENABLED.load(Ordering::Acquire) {
+        return;
+    }
     let now = Instant::now();
     let Ok(last) = LAST_MAPPER_INPUT.try_lock() else { return; };
     if last.is_some_and(|seen| now.duration_since(seen) < Duration::from_millis(100)) {
@@ -88,6 +91,9 @@ unsafe fn poll_scene_menu() {
     };
     super::poll_maintenance();
     let Ok(mut state) = super::super::STATE.try_lock() else { return; };
+    if !super::super::RUNTIME_ENABLED.load(Ordering::Acquire) {
+        return;
+    }
     // A background presentation poll must never clear fighter routes or input owners.
     let battle = state.menu_battle_active && ready == Some(true);
     let menu = state.settings_menu.get_or_insert_with(super::SettingsMenu::default);
@@ -222,10 +228,12 @@ unsafe fn poll_master_switch() {
     };
     let probe_tick = (elapsed.as_millis() / 250) as u64;
     let periodic_probe = MASTER_PROBE_TICK.swap(probe_tick, Ordering::Relaxed) != probe_tick;
-    // During a locked match the master gesture cannot activate. Avoid native
-    // HID reads on repeated render callbacks; retain the existing 4Hz unlock
-    // probe so leaving battle remains observable without mapper callbacks.
-    if super::super::MASTER_IN_MATCH.load(Ordering::Acquire) {
+    // OFF remains available in battle; only reactivation waits for the match to end.
+    let enabled = super::super::RUNTIME_ENABLED.load(Ordering::Acquire);
+    if kirby_assist_core::runtime_toggle::toggle_blocked(
+        enabled,
+        super::super::MASTER_IN_MATCH.load(Ordering::Acquire),
+    ) {
         if periodic_probe {
             refresh_match_lock();
         }
@@ -243,7 +251,10 @@ unsafe fn poll_master_switch() {
     {
         refresh_match_lock();
     }
-    let blocked = super::super::MASTER_IN_MATCH.load(Ordering::Acquire);
+    let blocked = kirby_assist_core::runtime_toggle::toggle_blocked(
+        super::super::RUNTIME_ENABLED.load(Ordering::Acquire),
+        super::super::MASTER_IN_MATCH.load(Ordering::Acquire),
+    );
     let toggled = MASTER_GESTURE
         .try_lock()
         .is_ok_and(|mut gesture| gesture.sample(buttons, blocked, elapsed));
@@ -405,12 +416,13 @@ unsafe extern "C" fn draw() {
     // instead ended by the mapper's connected-controller + scene lifecycle;
     // local fighter presence remains a stricter gate for training-only UI work.
     poll_master_switch();
+    let enabled = super::super::RUNTIME_ENABLED.load(Ordering::Acquire);
     let active = super::super::feature_activity_allowed();
     if !active {
         clear_battle_hud();
     }
     let local_fighter_present = presence_fresh(now) == Some(true);
-    let training = BATTLE_ACTIVE.load(Ordering::Acquire)
+    let training = enabled && BATTLE_ACTIVE.load(Ordering::Acquire)
         && local_fighter_present
         && super::super::game::is_training_mode();
     super::super::observe_training_tools(training);
@@ -425,8 +437,8 @@ unsafe extern "C" fn draw() {
     // There is no dependable character-select-only scene signal in this lightweight UI
     // callback. Show confirmation only after the chord instead of leaving a
     // label across unrelated menus and single-player screens.
-    let status = toast.filter(|_| !super::super::MASTER_IN_MATCH.load(Ordering::Acquire) || active);
-    let menu_requested = MENU_VISIBLE.load(Ordering::Acquire)
+    let status = toast;
+    let menu_requested = enabled && MENU_VISIBLE.load(Ordering::Acquire)
         && MENU_CONTROLLER.try_lock().is_ok_and(|p| p.fresh(now))
         && !super::super::TRAINING_MODAL_HANDOFF.load(Ordering::Acquire);
     if status.is_none() && !menu_requested {
