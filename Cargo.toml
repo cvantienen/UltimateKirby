@@ -28,13 +28,15 @@ nnsdk = "0.6.2"
 imgui-api = { git = "https://github.com/Coolsonickirby/imgui-api", rev = "9259902433138ec9c9ef9e4b152de01403f9456f", optional = true }
 kirby_assist_core = { path = "crates/kirby_assist_core" }
 
-# Every build supports the same bounded RAM logs and menu-controlled UDP fields.
-# Raw and log streams start disabled; Training/editor permissions protect remote edits.
-# Runtime logging and stream settings, not build variants, control collection/output.
+# Every build runs the same always-on UDP stream with bounded RAM diagnostics.
+# Training/editor permissions still protect remote changes; they do not stop telemetry.
+# No build writes diagnostic files or console logs. diagnostic-logging remains
+# a compatibility alias; runtime settings are read by LiveConfig::parse.
 [features]
 default = ["imgui-menu"]
 diagnostic-logging = ["diagnostic-stream"]
-# Compatibility feature: all telemetry collectors are available in every build.
+# Enables extended diagnostic detail, not the basic stream: silent also sends
+# AutoSmash-compatible observations, connection health, and bounded live logs.
 diagnostic-stream = ["kirby_assist_core/diagnostic-stream"]
 # The battle combo engine is always available; only rendering is optional.
 # Disable default features for a headless build without the external ImGui host.

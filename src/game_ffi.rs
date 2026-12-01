@@ -318,18 +318,25 @@ extern "C" {
     /// Reads the native end-frame value for the current motion.
     pub fn motion_end_frame(module_accessor: *mut Object) -> f32;
     // Read-only scalar ABIs verified against skyline-smash d2ca90d9, cpp.rs.
+    #[cfg(feature = "diagnostic-stream")]
     #[link_name = "\u{1}_ZN3app8lua_bind29MotionModule__prev_frame_implEPNS_26BattleObjectModuleAccessorE"]
     pub fn previous_motion_frame(module_accessor: *mut Object) -> f32;
+    #[cfg(feature = "diagnostic-stream")]
     #[link_name = "\u{1}_ZN3app8lua_bind25MotionModule__is_end_implEPNS_26BattleObjectModuleAccessorE"]
     pub fn motion_ended(module_accessor: *mut Object) -> bool;
+    #[cfg(feature = "diagnostic-stream")]
     #[link_name = "\u{1}_ZN3app8lua_bind28MotionModule__is_looped_implEPNS_26BattleObjectModuleAccessorE"]
     pub fn motion_looped(module_accessor: *mut Object) -> bool;
+    #[cfg(feature = "diagnostic-stream")]
     #[link_name = "\u{1}_ZN3app8lua_bind35StatusModule__status_kind_next_implEPNS_26BattleObjectModuleAccessorE"]
     pub fn next_status(module_accessor: *mut Object) -> i32;
+    #[cfg(feature = "diagnostic-stream")]
     #[link_name = "\u{1}_ZN3app8lua_bind30StatusModule__is_changing_implEPNS_26BattleObjectModuleAccessorE"]
     pub fn status_changing(module_accessor: *mut Object) -> bool;
+    #[cfg(feature = "diagnostic-stream")]
     #[link_name = "\u{1}_ZN3app8lua_bind38StatusModule__prev_situation_kind_implEPNS_26BattleObjectModuleAccessorE"]
     pub fn previous_situation(module_accessor: *mut Object) -> i32;
+    #[cfg(feature = "diagnostic-stream")]
     #[link_name = "\u{1}_ZN3app8lua_bind36KineticModule__get_kinetic_type_implEPNS_26BattleObjectModuleAccessorE"]
     pub fn kinetic_type(module_accessor: *mut Object) -> i32;
     // Infliction asks whether Kirby registered a hit; is_attack asks whether

@@ -14,7 +14,11 @@ static LAST_POLICY: Mutex<PublicationGate> = Mutex::new(PublicationGate::new());
 static LAST_DETAILS: Mutex<PublicationGate> = Mutex::new(PublicationGate::new());
 
 fn publication_session() -> Option<u64> {
-    if crate::diagnostics::continuous::raw_enabled() && crate::diagnostics::continuous::ready() {
+    if !transport::enabled() {
+        return None;
+    }
+    #[cfg(feature = "diagnostic-stream")]
+    if crate::diagnostics::continuous::ready() {
         return Some(crate::diagnostics::continuous::session());
     }
     transport::ready().then(transport::session)
@@ -83,6 +87,7 @@ pub(super) fn publish_feature_details(
             if transport::ready() {
                 transport::publish(sample);
             }
+            #[cfg(feature = "diagnostic-stream")]
             if crate::diagnostics::continuous::ready() {
                 crate::diagnostics::continuous::publish(sample);
             }
@@ -112,6 +117,7 @@ pub(super) fn publish_policy(
     if transport::ready() {
         transport::publish(sample);
     }
+    #[cfg(feature = "diagnostic-stream")]
     if crate::diagnostics::continuous::ready() {
         crate::diagnostics::continuous::publish(sample);
     }
@@ -497,6 +503,7 @@ pub(super) unsafe fn collect_object(
         return;
     }
     publish(sample);
+    #[cfg(feature = "diagnostic-stream")]
     if fighter {
         let mut extended = sample;
         extended.group = kirby_assist_core::telemetry::EXTENDED_OBJECT_GROUP;

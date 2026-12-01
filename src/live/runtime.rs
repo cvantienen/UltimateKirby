@@ -9,7 +9,6 @@ static CLEAR_PENDING: AtomicBool = AtomicBool::new(false);
 
 /// Refreshes Training authorization independently of assistance and local-player routing.
 pub(super) fn observe_training_tools(training: bool) {
-    if !RUNTIME_ENABLED.load(Ordering::Acquire) { return; }
     if OBSERVED_TRAINING.swap(training, Ordering::AcqRel) != training {
         CLEAR_PENDING.store(true, Ordering::Release);
     }
@@ -162,36 +161,44 @@ fn suspend_route(selected_index: Option<i32>, retain_battle_presentation: bool) 
     }
 }
 /// Enable or disable the runtime, resetting state and clearing relevant flags as necessary.
-/// Allows immediate OFF; ON requires leaving the match. Saved preferences survive.
+/// Refuses toggles during a match, disables activity during teardown,
+/// clears shared state, then publishes the requested gate value.
 pub(super) fn set_runtime_enabled(enabled: bool) {
-    if enabled && MASTER_IN_MATCH.load(Ordering::Acquire) {
+    if MASTER_IN_MATCH.load(Ordering::Acquire) {
         return;
     }
+    let diagnostic_session = crate::logging::session();
     let was_enabled = RUNTIME_ENABLED.swap(false, Ordering::AcqRel);
-    crate::logging::set_runtime_active(false);
-    crate::diagnostics::continuous::set_runtime_active(false);
-    settings_menu::clear_runtime_ui();
     LOCAL_PARTICIPANT.store(false, Ordering::Release);
     attack_sources::clear();
-    TRAINING_PASSTHROUGH.store(false, Ordering::Relaxed);
-    TRAINING_MODAL_HANDOFF.store(false, Ordering::Relaxed);
-    crate::performance::set_enabled(false);
-    crate::performance::clear();
-    crate::calibration::clear();
-    crate::logging::clear_snapshot();
     if let Ok(mut state) = STATE.lock() {
         reset_state(&mut state, false);
     } else {
+        crate::logging::write_for_session(
+            diagnostic_session,
+            "runtime toggle failed: state lock poisoned; assistance remains disabled",
+        );
+        settings_menu::show_master_status(false);
         return;
     }
-    crate::logging::set_runtime_active(enabled);
-    crate::diagnostics::continuous::set_runtime_active(enabled);
-    RUNTIME_ENABLED.store(enabled, Ordering::Release);
-    if enabled && was_enabled != enabled {
-        crate::logging::write_for_session(
-            crate::logging::session(),
-            "runtime enabled: waiting for validated local participation",
-        );
-        settings_menu::show_master_status(true);
+    TRAINING_PASSTHROUGH.store(false, Ordering::Relaxed);
+    TRAINING_MODAL_HANDOFF.store(false, Ordering::Relaxed);
+    {
+        crate::performance::set_enabled(false);
+        crate::performance::clear();
+        crate::calibration::clear();
+        crate::logging::clear_snapshot();
     }
+    RUNTIME_ENABLED.store(enabled, Ordering::Release);
+    if was_enabled != enabled {
+        crate::logging::write_for_session(
+            diagnostic_session,
+            if enabled {
+                "runtime enabled: waiting for validated local participation"
+            } else {
+                "runtime disabled: routes and pending inputs cleared"
+            },
+        );
+    }
+    settings_menu::show_master_status(enabled);
 }

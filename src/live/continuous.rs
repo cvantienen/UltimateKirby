@@ -1,5 +1,6 @@
 //! Copied diagnostic observations using the shared verified collector, without Training state.
 use super::game;
+#[cfg(feature = "diagnostic-stream")]
 use super::telemetry;
 use crate::diagnostics::continuous as transport;
 use kirby_assist_core::battle_objects;
@@ -120,6 +121,7 @@ pub(super) unsafe fn observe(object: *mut game::Object) {
     *last = Some(Instant::now());
     drop(last);
     copy_basic_observations(object);
+    #[cfg(feature = "diagnostic-stream")]
     {
         let session = transport::session();
         let admit = || transport::ready() && transport::session() == session;

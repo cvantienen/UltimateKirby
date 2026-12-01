@@ -40,17 +40,6 @@ const CAPACITY: usize = 512;
 const SAMPLE_BATCH: usize = 64;
 static STARTED: AtomicBool = AtomicBool::new(false);
 static ENABLED: AtomicBool = AtomicBool::new(false);
-static RUNTIME_ACTIVE: AtomicBool = AtomicBool::new(true);
-
-pub(crate) fn set_runtime_active(active: bool) {
-    RUNTIME_ACTIVE.store(active, Ordering::Release);
-    if !active {
-        ACTIVATION.fetch_add(1, Ordering::AcqRel);
-        SUBSCRIBED.store(false, Ordering::Release);
-        STREAM_SESSION.store(0, Ordering::Release);
-        super::lan::revoke();
-    }
-}
 static RAW_ENABLED: AtomicBool = AtomicBool::new(false);
 static LOGS_ENABLED: AtomicBool = AtomicBool::new(false);
 static ACTIVATION: AtomicU64 = AtomicU64::new(0);
@@ -60,15 +49,15 @@ pub(crate) static TEST_STATE: Mutex<()> = Mutex::new(());
 static SUBSCRIBED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn enabled() -> bool {
-    RUNTIME_ACTIVE.load(Ordering::Acquire) && ENABLED.load(Ordering::Acquire)
+    ENABLED.load(Ordering::Acquire)
 }
 
 pub(crate) fn raw_enabled() -> bool {
-    RUNTIME_ACTIVE.load(Ordering::Acquire) && RAW_ENABLED.load(Ordering::Acquire)
+    RAW_ENABLED.load(Ordering::Acquire)
 }
 
 pub(crate) fn logs_enabled() -> bool {
-    RUNTIME_ACTIVE.load(Ordering::Acquire) && LOGS_ENABLED.load(Ordering::Acquire)
+    LOGS_ENABLED.load(Ordering::Acquire)
 }
 
 pub(crate) fn toggle_raw() -> Result<(), String> {
@@ -579,7 +568,6 @@ fn serve_socket(socket: UdpSocket, activation: u64) -> std::io::Result<()> {
 }
 /// Transient UDP pressure drops a packet; permanent errors restart the supervised socket.
 fn send_packet(socket: &UdpSocket, bytes: &[u8], peer: SocketAddrV4) -> std::io::Result<bool> {
-    if !enabled() { return Ok(false); }
     match network::socket_result(socket.send_to(bytes, peer)) {
         Ok(length) => Ok(length == bytes.len()),
         Err(error)
@@ -599,33 +587,6 @@ fn send_packet(socket: &UdpSocket, bytes: &[u8], peer: SocketAddrV4) -> std::io:
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn master_off_revokes_streams_and_blocks_final_send_without_losing_preferences() {
-        let _serial = TEST_STATE.lock().unwrap();
-        ENABLED.store(true, Ordering::Release);
-        RAW_ENABLED.store(true, Ordering::Release);
-        LOGS_ENABLED.store(true, Ordering::Release);
-        SUBSCRIBED.store(true, Ordering::Release);
-        STREAM_SESSION.store(42, Ordering::Release);
-        let activation = ACTIVATION.load(Ordering::Acquire);
-        set_runtime_active(false);
-        assert!(!enabled() && !raw_enabled() && !logs_enabled() && !ready());
-        assert_eq!(session(), 0);
-        assert_ne!(ACTIVATION.load(Ordering::Acquire), activation);
-        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
-        receiver.set_nonblocking(true).unwrap();
-        let SocketAddr::V4(peer) = receiver.local_addr().unwrap() else { unreachable!() };
-        assert!(!send_packet(&socket, b"disabled", peer).unwrap());
-        assert_eq!(receiver.recv_from(&mut [0; 16]).unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
-        set_runtime_active(true);
-        assert!(enabled() && raw_enabled() && logs_enabled());
-        assert!(!ready(), "ON requires a fresh subscription");
-        ENABLED.store(false, Ordering::Release);
-        RAW_ENABLED.store(false, Ordering::Release);
-        LOGS_ENABLED.store(false, Ordering::Release);
-        ACTIVATION.store(activation, Ordering::Release);
-    }
     #[test]
     fn only_private_fixed_port_heartbeats_can_lease_the_worker() {
         let packet = DiagnosticDatagram {

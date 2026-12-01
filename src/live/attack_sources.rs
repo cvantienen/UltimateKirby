@@ -39,9 +39,11 @@ pub(super) fn forget(id: u32) {
 /// Chains the native attack command, then records eligible active weapon/item IDs.
 unsafe fn remember_attack(lua_state: u64) {
     original!()(lua_state);
+    #[cfg(feature = "diagnostic-stream")]
     if crate::diagnostics::continuous::ready() {
         super::continuous::remember_attack(game::lua_object(lua_state));
     }
+    #[cfg(feature = "diagnostic-stream")]
     if crate::logging::active() && game::is_training_mode() && crate::diagnostics::telemetry::ready() {
         super::telemetry::remember_attack(game::lua_object(lua_state));
     }

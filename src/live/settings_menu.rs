@@ -85,11 +85,6 @@ pub(super) fn observe_menu_controller(now: std::time::Instant) {
     let _ = now;
 }
 
-pub(super) fn clear_runtime_ui() {
-    #[cfg(feature = "imgui-menu")]
-    menu::clear_runtime_ui();
-}
-
 pub(super) fn show_master_status(enabled: bool) {
     #[cfg(feature = "imgui-menu")]
     menu::show_master_status(enabled);

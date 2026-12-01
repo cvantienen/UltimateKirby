@@ -154,11 +154,33 @@ pub(super) unsafe fn admit_mapper_callback(
         session_ticket,
     })
 }
+#[cfg(not(feature = "diagnostic-stream"))]
+pub(super) unsafe fn capture_telemetry_input(
+    _: *mut c_void,
+    _: i32,
+) -> Option<kirby_assist_core::telemetry::Sample> {
+    None
+}
+#[cfg(not(feature = "diagnostic-stream"))]
+pub(super) unsafe fn publish_telemetry_input(
+    _: Option<kirby_assist_core::telemetry::Sample>,
+    _: *mut c_void,
+) {
+}
+
+#[cfg(feature = "diagnostic-stream")]
 pub(super) unsafe fn capture_telemetry_input(
     wrapper: *mut c_void,
     index: i32,
 ) -> Option<kirby_assist_core::telemetry::Sample> {
-    if !crate::diagnostics::telemetry::ready() {
+    let training_stream = game::is_training_mode()
+        && crate::logging::active()
+        && crate::diagnostics::telemetry::ready();
+    #[cfg(feature = "diagnostic-stream")]
+    let continuous_stream = crate::diagnostics::continuous::ready();
+    #[cfg(not(feature = "diagnostic-stream"))]
+    let continuous_stream = false;
+    if !training_stream && !continuous_stream {
         return None;
     }
     let config = CONFIG.get().map(Box::as_ref)?;
@@ -179,6 +201,7 @@ pub(super) unsafe fn capture_telemetry_input(
         game::fighter_kind(id),
     ))
 }
+#[cfg(feature = "diagnostic-stream")]
 pub(super) unsafe fn publish_telemetry_input(
     sample: Option<kirby_assist_core::telemetry::Sample>,
     output: *mut c_void,
@@ -190,7 +213,11 @@ pub(super) unsafe fn publish_telemetry_input(
         return;
     }
     super::controller::telemetry_mapped(&mut sample, &*output.cast::<MappedInputs>());
-    crate::diagnostics::telemetry::publish(sample);
+    if game::is_training_mode() && crate::logging::active() {
+        crate::diagnostics::telemetry::publish(sample);
+    }
+    #[cfg(feature = "diagnostic-stream")]
+    crate::diagnostics::continuous::publish(sample);
 }
 
 /// Controller-only menu path: no fighter pointer lookup or assist evaluation.
@@ -2168,8 +2195,12 @@ fn report_mode_snapshot(
     let ms = now.saturating_duration_since(origin).as_millis().min(u128::from(u64::MAX)) as u64;
     let log_session = crate::logging::session();
     let log_due = state.feature_log.due(log_session, ms);
+    #[cfg(feature = "diagnostic-stream")]
     let stream_due = state.associated_object.is_some_and(super::telemetry::feature_details_due);
-    let stream_active = crate::diagnostics::telemetry::ready();
+    #[cfg(feature = "diagnostic-stream")]
+    let stream_active = crate::diagnostics::telemetry::ready() || crate::diagnostics::continuous::ready();
+    #[cfg(not(feature = "diagnostic-stream"))]
+    let stream_active = false;
     if let Some((object_id, kind)) = state.associated_object.zip(state.fighter_kind).filter(|_| log_due || stream_active) {
         let config = frame.config;
         let menu = state.settings_menu.as_ref();
@@ -2229,6 +2260,8 @@ fn report_mode_snapshot(
             configured[11] = Some(turbo);
             configured[16] = Some(counter);
         }
+        #[cfg(not(feature = "diagnostic-stream"))]
+        let stream_due = false;
         if log_due || stream_due {
             let details = feature_details(state, frame, gate, snapshot, kind, configured);
             if log_due {
@@ -2237,10 +2270,12 @@ fn report_mode_snapshot(
                     prep.diagnostics.feature_report = Some((object_id, kind, changed, details));
                 }
             }
+            #[cfg(feature = "diagnostic-stream")]
             if stream_due {
                 super::telemetry::publish_feature_details(object_id, kind, details);
             }
         }
+        #[cfg(feature = "diagnostic-stream")]
         super::telemetry::publish_policy(object_id, kind, snapshot, configured);
     }
     prep.diagnostics.mode_report = state.mode_diagnostics.sample(snapshot, ms);

@@ -23,7 +23,7 @@ hmac = { version = "0.12", default-features = false }
 sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
 
 [features]
-# Compatibility features; runtime logging and telemetry capabilities are shared.
+# Diagnostic networking/menu controls; silent retains only bounded config transfer.
 diagnostic-stream = []
 diagnostic-logging = ["diagnostic-stream"]
 

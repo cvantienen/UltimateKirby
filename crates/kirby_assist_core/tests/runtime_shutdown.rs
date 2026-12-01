@@ -89,9 +89,6 @@ mod attack_sources {
     }
 }
 mod settings_menu {
-    pub fn clear_runtime_ui() {
-        super::TOAST.store(false, super::Ordering::Release);
-    }
     pub fn show_master_status(on: bool) {
         super::TOAST.store(on, super::Ordering::Relaxed);
     }
@@ -104,9 +101,6 @@ mod calibration {
     pub fn clear() {}
 }
 mod logging {
-    pub fn set_runtime_active(active: bool) {
-        if !active { super::DIAGNOSTIC_ACTIVE.store(false, super::Ordering::Release); }
-    }
     pub fn session() -> u64 {
         u64::from(super::DIAGNOSTIC_ACTIVE.load(super::Ordering::Acquire))
     }
@@ -121,14 +115,6 @@ mod logging {
     }
 }
 mod diagnostics {
-    pub mod continuous {
-        pub fn set_runtime_active(active: bool) {
-            if !active {
-                super::lan::revoke();
-                super::telemetry::revoke();
-            }
-        }
-    }
     pub mod lan {
         pub fn revoke() {
             crate::LAN_ACTIVE.store(false, crate::Ordering::Release);
@@ -146,7 +132,6 @@ mod runtime;
 #[test]
 fn training_tools_clear_before_collection_and_revoke_even_when_state_is_busy() {
     let _serial = SERIAL.lock().unwrap();
-    RUNTIME_ENABLED.store(true, Ordering::Release);
     runtime::observe_training_tools(false);
     DIAGNOSTIC_RESETS.store(0, Ordering::Relaxed);
     let state = STATE.lock().unwrap();
@@ -242,6 +227,8 @@ fn lifecycle_logs_record_transitions_without_repeating_idle_polls() {
         *LOG_MESSAGES.lock().unwrap(),
         [
             "runtime participation suspended: pending assistance revoked",
+            "runtime disabled: routes and pending inputs cleared",
+            "runtime enabled: waiting for validated local participation",
         ]
     );
     DIAGNOSTIC_ACTIVE.store(false, Ordering::Release);
@@ -450,49 +437,15 @@ fn post_map_wiring_checks_before_mutations_and_restores_rejected_packets() {
 }
 
 #[test]
-fn master_off_hooks_pass_through_before_menu_and_telemetry_work() {
-    let source = include_str!("../../../src/live.rs");
-    let mapper = source.split("unsafe fn map_controls(").nth(1).unwrap();
-    let off = mapper.find("if !RUNTIME_ENABLED.load(Ordering::Acquire) {").unwrap();
-    let scene = mapper.find("observe_training_tools(game::is_training_mode());").unwrap();
-    assert!(off < scene);
-    let passthrough = &mapper[off..scene];
-    assert!(passthrough.contains("original!()(mappings, index, output, wrapper, arg);"));
-    assert!(passthrough.contains("return;"));
-    assert!(!passthrough.contains("prepare_standalone_menu"));
-    assert!(!passthrough.contains("publish_telemetry_input"));
-    let observer = source.split("unsafe fn observe_commands(").nth(1).unwrap();
-    assert!(observer.find("!RUNTIME_ENABLED.load(Ordering::Acquire)").unwrap()
-        < observer.find("continuous::start_after_validated_callback").unwrap());
-    let menu = include_str!("../../../src/live/settings_menu/menu.rs");
-    let draw = menu.split("unsafe extern \"C\" fn draw()").nth(1).unwrap();
-    assert!(draw.find("if !super::super::RUNTIME_ENABLED.load(Ordering::Acquire) { return; }").unwrap()
-        < draw.find("let local_fighter_present").unwrap());
-    let poll = menu.split("unsafe fn poll_scene_menu()").nth(1).unwrap();
-    assert!(poll.find("RUNTIME_ENABLED.load").unwrap() < poll.find("selected_hid_buttons()").unwrap());
-}
-
-#[test]
-fn match_lock_allows_immediate_off_but_rejects_on_until_match_ends() {
+fn match_lock_rejects_master_toggles_without_resetting_play_or_input_state() {
     let _guard = SERIAL.lock().unwrap();
-    let old = seed();
-    DIAGNOSTIC_ACTIVE.store(true, Ordering::Release);
-    LAN_ACTIVE.store(true, Ordering::Release);
-    TELEMETRY_ACTIVE.store(true, Ordering::Release);
+    let _ = seed();
     MASTER_IN_MATCH.store(true, Ordering::Release);
     runtime::set_runtime_enabled(false);
-    assert!(!runtime::feature_activity_allowed());
-    assert!(!DIAGNOSTIC_ACTIVE.load(Ordering::Acquire));
-    assert!(!LAN_ACTIVE.load(Ordering::Acquire));
-    assert!(!TELEMETRY_ACTIVE.load(Ordering::Acquire));
-    assert_clean(old);
-    runtime::observe_training_tools(true);
-    assert!(!DIAGNOSTIC_ACTIVE.load(Ordering::Acquire));
-    runtime::set_runtime_enabled(true);
-    assert!(!RUNTIME_ENABLED.load(Ordering::Acquire));
+    assert!(runtime::feature_activity_allowed());
+    assert_eq!(STATE.lock().unwrap().requested, u32::MAX);
+    assert_eq!(CLEANUPS.load(Ordering::Relaxed), 0);
     MASTER_IN_MATCH.store(false, Ordering::Release);
-    runtime::set_runtime_enabled(true);
-    assert!(RUNTIME_ENABLED.load(Ordering::Acquire));
 }
 
 #[test]

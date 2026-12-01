@@ -15,27 +15,6 @@ impl Drop for Session {
 }
 
 #[test]
-fn master_off_suppresses_new_and_in_flight_logs_and_preserves_recording_choice() {
-    let _serial = TEST_LOCK.lock().unwrap();
-    let _performance = crate::performance::TEST_LOCK.lock().unwrap();
-    let _session = Session::begin();
-    let old = session();
-    set_runtime_active(false);
-    assert!(!active());
-    enqueue_for_session(old, || panic!("OFF must not construct a log payload"));
-    set_runtime_active(true);
-    assert!(active(), "recording preference survives master OFF");
-    assert_ne!(session(), old);
-    output_message(Envelope { session: old as usize, message: Message::Text("old work".into()) });
-    let batch: serde_json::Value = serde_json::from_str(&live_logs(0)).unwrap();
-    assert!(batch["entries"].as_array().unwrap().is_empty());
-    set_enabled(false);
-    set_runtime_active(false);
-    set_runtime_active(true);
-    assert!(!active(), "paused recording must not be enabled by master ON");
-}
-
-#[test]
 fn live_logs_are_bounded_plain_text_and_session_scoped() {
     let _serial = TEST_LOCK.lock().unwrap();
     let _performance = crate::performance::TEST_LOCK.lock().unwrap();
