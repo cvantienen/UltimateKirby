@@ -368,6 +368,7 @@ fn training_help_is_present_once_without_losing_controls() {
     m.quick_menu = false;
     m.modes_menu = false;
     m.row = MenuRow::AutoMash;
+    m.appearance.show_help = true;
     let snapshot = view::build(p, &m, false, 0).unwrap();
     assert!(snapshot
         .body
@@ -415,8 +416,8 @@ fn training_categories_publish_only_their_options_and_restore_after_tab_focus() 
             assert!(snapshot.values.is_empty());
             assert!(!snapshot.body.is_empty());
             if category == 5 {
-                assert_eq!(snapshot.body.len(), 3);
-                assert!(snapshot.body.iter().any(|s| s.to_str().unwrap().contains("Allow computer to save config edits: OFF")));
+                assert_eq!(snapshot.body.len(), 4);
+                assert!(matches!(snapshot.body_widgets[1], view::PanelWidget::Toggle { enabled: false, .. }));
                 assert_eq!(snapshot.focus, Some(0));
             }
         } else {

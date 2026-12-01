@@ -159,7 +159,7 @@ spatial_timeout = 60
 actions = facing_input:a+x:0:-1:4, drift:opponent:1:5
 name = Hop dair (near)
 
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 [lucina.drop.down_smash]
 default = false
 name = Low smash (spacing)
@@ -168,12 +168,12 @@ timeout = 3600
 spatial_timeout = 60
 actions = face:opponent, down_smash:1
 
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 [lucina.roll.auto_shield_grab]
 name = Automatic grab (shielded)
@@ -184,25 +184,25 @@ default = false
 reaction = auto_shield_grab:14.5:24
 actions = input:r:0:0:4
 
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 [lucina.roll.auto_shield_backup]
@@ -215,38 +215,38 @@ reaction = auto_shield_backup:10:12
 name = Shield backup > Up B
 default = false
 
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
@@ -260,37 +260,37 @@ reaction = auto_roll:10:12
 name = Roll > Up B
 default = false
 
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
@@ -305,22 +305,22 @@ reaction = auto_spot_dodge:10:12
 name = Spot dodge > Up B
 default = false
 
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
-# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-# Hold L3 for spacing; releasing it stops the assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
@@ -336,7 +336,7 @@ reaction = auto_air_dodge:15:30
 name = Air dodge > Up B
 default = false
 
-# Hold L3 for spacing; releasing it stops the assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
@@ -354,20 +354,16 @@ name = Dodged grab > Up B
 default = false
 
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
-[lucina.l3.__builtin_auto_spacing]
-default = true
-name = Built-in: Auto-Spacing & Attack (hold)
-builtin = auto_spacing
-
 [lucina.y.__builtin_counter_hold]
 default = true
 name = Built-in: Counter (hold)
 builtin = counter_hold
 
-[lucina.x.__builtin_auto_spacing]
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+[lucina.r3.__builtin_l_mode_swap]
 default = true
-name = Built-in: Auto-Spacing & Attack (hold)
-builtin = auto_spacing
+name = Built-in: L mode swap (ledge / spacing)
+builtin = l_mode_swap
 
 [lucina.settings]
 # Manual ledge-walking stick scale, not a physics speed change. Larger values give stronger movement; smaller values give gentler movement. The existing curve is slightly lower at partial stick and 50% at full stick. Recipes keep their own strengths; auto spacing uses its separate ground cap.

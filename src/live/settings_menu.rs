@@ -293,6 +293,7 @@ pub(super) struct SettingsMenu {
     passthrough_buttons: Option<(u32, kirby_assist_core::native_input::ControlLayout)>,
     /// Defers the request to open the quick menu until selection input.
     open_requested: bool,
+    appearance_browse_row: Option<usize>,
     /// Defers restoration of saved training state until gameplay resumes.
     resume_saved_state: bool,
     /// Deduplicates diagnostic configuration and retained-memory snapshots.
@@ -733,6 +734,7 @@ impl SettingsMenu {
                 training: input.training,
             },
         );
+        update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
         poll_stream_controls(selection);
         crate::performance::set_test_latency(selection.test_latency);
         if selection.revision != previous_revision {
@@ -839,6 +841,14 @@ impl SettingsMenu {
         }
         selection.appearance = self.appearance;
         selection.appearance_status = self.appearance_status.clone();
+        if let Some(row) = self.appearance_browse_row.take().filter(|_| !fighter_present) {
+            selection.menu_hidden = false;
+            selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+            selection.training_tab_focus = false;
+            selection.appearance_row = row;
+            selection.observe_physical_passthrough(physical, layout);
+            bump_content(selection);
+        }
         if selection.browsing_without_fighter != !fighter_present {
             selection.browsing_without_fighter = !fighter_present;
             bump_content(selection);
@@ -873,21 +883,7 @@ impl SettingsMenu {
                 training,
             },
         );
-        if self.appearance != selection.appearance {
-            self.appearance = selection.appearance;
-        }
-        self.appearance_status = selection.appearance_status.clone();
-        if let Some(status) = preferences::poll() {
-            self.appearance_status = Some(status.clone());
-            selection.appearance_status = Some(status);
-            bump_content(selection);
-        }
-        if std::mem::take(&mut selection.appearance_save_requested) && training {
-            let status = preferences::request(self.appearance);
-            self.appearance_status = Some(status.clone());
-            selection.appearance_status = Some(status);
-            bump_content(selection);
-        }
+        update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
         let browse = selection.browse_fighter_requested.take();
         #[cfg(feature = "imgui-menu")]
         if gameplay {
@@ -976,7 +972,8 @@ impl SettingsMenu {
                 }
             }
             self.browsing_kind = Some(next);
-            self.open_requested = true;
+            self.appearance_browse_row = Some(8);
+            self.open_requested = false;
             self.view_revision = None;
             #[cfg(feature = "imgui-menu")]
             menu::clear();
@@ -1090,7 +1087,9 @@ fn route_input(selection: &mut MenuSelection, options: &MenuPresets, input: Rout
         selection.lan_toggle_requested = false;
         selection.lan_receive_requested = false;
     }
-    if !training && !bindings_blocked {
+    if !training && !bindings_blocked
+        && selection.preview_slot.is_some_and(|slot| !slot.is_button())
+    {
         selection.preview_slot = None;
     }
     // capture_binding_input already refreshed these once. Repeat only when
@@ -1099,6 +1098,26 @@ fn route_input(selection: &mut MenuSelection, options: &MenuPresets, input: Rout
         selection.refresh_native_bindings(options);
     }
     consumed
+}
+
+fn update_appearance(
+    selection: &mut MenuSelection,
+    appearance: &mut kirby_assist_core::settings_menu::Appearance,
+    status: &mut Option<String>,
+) {
+    *appearance = selection.appearance;
+    *status = selection.appearance_status.clone();
+    if let Some(message) = preferences::poll(*appearance) {
+        *status = Some(message.clone());
+        selection.appearance_status = Some(message);
+        bump_content(selection);
+    }
+    if std::mem::take(&mut selection.appearance_save_requested) {
+        let message = preferences::request(*appearance);
+        *status = Some(message.clone());
+        selection.appearance_status = Some(message);
+        bump_content(selection);
+    }
 }
 
 fn poll_stream_controls(selection: &mut MenuSelection) {

@@ -479,15 +479,18 @@ fn row_highlight() -> ImVec4_c {
 unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     // A fixed-width card shows a bounded option window; never shrink text to
     // fit the entire catalog or horizontally scroll the gameplay overlay.
-    let gap = if view.appearance.compact { 3.0 } else { 7.0 } * scale;
-    let width = (960.0 * scale).min(display.x * 0.94)
-        .min((display.x - 16.0 * scale).max(1.0));
-    igPushFont(std::ptr::null_mut(), view.appearance.text_size as f32 * scale);
+    let gap = 4.0 * scale;
+    let [width, height] = view.appearance.panel_size(display.x, display.y);
+    let font_scale = (display.y / 720.0).clamp(0.65, 3.0);
+    igPushFont(std::ptr::null_mut(), view.appearance.text_size as f32 * font_scale);
     for (slot, value) in [
         (ImGuiCol_WindowBg, palette::surface(view.appearance.opacity as f32 / 100.0)),
         (ImGuiCol_Border, palette::border()),
         (ImGuiCol_Separator, palette::border()),
         (ImGuiCol_Text, palette::text()),
+        (ImGuiCol_FrameBg, color(0.09, 0.12, 0.18, 1.0)),
+        (ImGuiCol_PlotHistogram, { let (r, g, b) = view.appearance.accent(); color(r, g, b, 1.0) }),
+        (ImGuiCol_TableRowBgAlt, color(0.12, 0.16, 0.23, 0.40)),
     ] {
         igPushStyleColor_Vec4(slot as _, value);
     }
@@ -508,7 +511,6 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
         },
     );
     let (mut position, pivot) = view.appearance.placement(display.x, display.y);
-    let height = display.y * 0.88;
     position[0] = position[0].clamp(width * pivot[0], display.x - width * (1.0 - pivot[0]));
     position[1] = position[1].clamp(height * pivot[1], display.y - height * (1.0 - pivot[1]));
     igSetNextWindowPos(ImVec2_c { x: position[0], y: position[1] }, ImGuiCond_Always as _,
@@ -523,8 +525,27 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     }
     igEnd();
     igPopStyleVar(4);
-    igPopStyleColor(4);
+    igPopStyleColor(7);
     igPopFont();
+}
+
+unsafe fn draw_toggle(label: &CStr, enabled: bool) {
+    let mut displayed = enabled;
+    igPushStyleColor_Vec4(ImGuiCol_CheckMark as _, palette::success());
+    igCheckbox(label.as_ptr(), &mut displayed);
+    igPopStyleColor(1);
+    igSameLine(0.0, 6.0);
+    igPushStyleColor_Vec4(ImGuiCol_Text as _, if enabled { palette::success() } else { palette::muted() });
+    card_text(if enabled { c"ON" } else { c"OFF" });
+    igPopStyleColor(1);
+}
+
+unsafe fn status_marker(label: &CStr, tint: ImVec4_c) {
+    igPushStyleColor_Vec4(ImGuiCol_Text as _, tint);
+    igBullet();
+    igSameLine(0.0, 4.0);
+    card_text(label);
+    igPopStyleColor(1);
 }
 
 /// Draws cached heading/body/footer content using the supplied scale and display size.
@@ -544,17 +565,16 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         card_text(navigation);
     }
     igPopStyleColor(1);
-    if view.browsing_without_fighter {
+    if view.browsing_without_fighter && view.appearance.show_help {
         igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::warning());
         card_text(c"Profile browsing / No active fighter — playback disabled");
         igPopStyleColor(1);
     }
     if !view.lightweight && view.training_categories_active {
         igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
-        for (index, category) in view.categories.iter().enumerate() {
-            if index % 4 != 0 {
-                igSameLine(0.0, 10.0 * scale);
-            }
+        for (index, category) in view.categories.iter().enumerate()
+            .filter(|(index, _)| *index == view.training_category as usize)
+        {
             let selected = index == view.training_category as usize;
             igPushStyleColor_Vec4(ImGuiCol_Text as _, {
                 let (r, g, b) = Snapshot::category_rgb(index as u8);
@@ -576,7 +596,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         }
         igPopStyleColor(1);
     }
-    if view.category_controls {
+    if view.category_controls && view.appearance.show_help {
         igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
         card_text(if view.mode == 3 {
             c"Hold L + ZL/ZR: category | L + R + Up/Down: jump 8 settings"
@@ -589,25 +609,45 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     if view.training_categories_active && view.training_category == MenuSelection::LOGS_CATEGORY
         && !view.training_tab_focus
     {
-        card_text(c"Runtime logs | RAM only | L + Up/Down: older/newer | L + B: categories");
-        card_text(if view.logging_paused {
-            c"Local logging: OFF | Recording paused | L + A: resume"
-        } else {
-            c"Local logging: ON | Recording | L + A: pause"
-        });
-        if !crate::logging::with_runtime_logs(view.logs_offset, |line| card_text(line)) {
-            card_text(c"No runtime logs available (or logger busy)");
+        card_text(c"L + A: record/pause | L + Up/Down: history");
+        draw_toggle(c"Record locally", !view.logging_paused);
+        status_marker(if view.logging_paused { c"Paused / retained RAM history" } else { c"Recording / RAM only" },
+            if view.logging_paused { palette::muted() } else { palette::success() });
+        let visible = igBeginChild_Str(
+            c"##runtime_logs".as_ptr(), ImVec2_c { x: 0.0, y: 0.0 }, 0 as _,
+            (ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar
+                | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings) as _,
+        );
+        if visible {
+            if igBeginTable(c"##log_rows".as_ptr(), 1,
+                (ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH) as _,
+                ImVec2_c { x: 0.0, y: 0.0 }, 0.0)
+            {
+                let available = crate::logging::with_runtime_logs(view.logs_offset, |line| {
+                    igTableNextRow(0, 0.0);
+                    igTableNextColumn();
+                    card_text(line);
+                });
+                if !available {
+                    igTableNextRow(0, 0.0);
+                    igTableNextColumn();
+                    card_text(c"No runtime logs available (or logger busy)");
+                }
+                igEndTable();
+            }
+            igSetScrollHereY(1.0);
         }
+        igEndChild();
         return;
     }
-    if !view.editing_allowed {
+    if !view.editing_allowed && view.appearance.show_help {
         igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
         card_text(c"Live assist choices | Recipe editing and saving: Training only");
         igPopStyleColor(1);
     }
     if super::save::busy() {
         igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::warning());
-        card_text(c"Saving now; keep Smash open until complete");
+        status_marker(c"Saving / keep Smash open", palette::warning());
         igPopStyleColor(1);
     }
     let columns = view.mode == 0 && !view.values.is_empty();
@@ -626,9 +666,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         draw_recipe_body(view, display, scale);
     }
     for line in &view.footer {
-        igPushStyleColor_Vec4(ImGuiCol_Text as _, footer_tint(line));
-        card_text(line);
-        igPopStyleColor(1);
+        status_marker(line, footer_tint(line));
     }
     if columns { igColumns(1, std::ptr::null(), false); }
 }
@@ -636,11 +674,13 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
 /// Selects a footer tint based on the cached line's status prefix.
 fn footer_tint(line: &CStr) -> ImVec4_c {
     let bytes = line.to_bytes();
-    if bytes.starts_with(b"Save failed") {
+    if bytes.starts_with(b"Save failed") || bytes.starts_with(b"Appearance save failed")
+        || bytes.starts_with(b"Cannot start appearance save")
+    {
         palette::error()
-    } else if bytes.starts_with(b"Saved") {
+    } else if bytes.starts_with(b"Saved") || bytes.starts_with(b"Appearance saved") {
         palette::success()
-    } else if bytes.starts_with(b"Unsaved") {
+    } else if bytes.starts_with(b"Unsaved") || bytes.starts_with(b"Earlier appearance saved") {
         palette::warning()
     } else {
         palette::muted()
@@ -655,6 +695,16 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
         card_text(context);
         igPopStyleColor(1);
     }
+    if view.values.is_empty() { return; }
+    let scroll_rows = view.mode == 0;
+    let visible = !scroll_rows || igBeginChild_Str(
+        c"##menu_values".as_ptr(),
+        ImVec2_c { x: 0.0, y: igGetContentRegionAvail().y.max(24.0) },
+        0 as _,
+        (ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar
+            | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings) as _,
+    );
+    if visible {
     // Editors retain the focused option; navigation shows neighboring options.
     for value in view.values[start..end]
         .iter()
@@ -671,17 +721,24 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
         igPushStyleColor_Vec4(ImGuiCol_Text as _, if selected {
             let (r, g, b) = view.appearance.accent(); color(r, g, b, 1.0)
         } else { palette::text() });
-        card_text(&value.label);
+        if let Some(enabled) = value.enabled {
+            draw_toggle(&value.label, enabled);
+        } else {
+            card_text(&value.label);
+            igIndent(12.0 * scale);
+            igPushStyleColor_Vec4(ImGuiCol_Text as _, lightweight::value_tint(
+                None, MenuSelection::page_link(value.row)));
+            card_text(&value.value);
+            igPopStyleColor(1);
+            igUnindent(12.0 * scale);
+        }
         igPopStyleColor(1);
-        igIndent(12.0 * scale);
-        igPushStyleColor_Vec4(ImGuiCol_Text as _, lightweight::value_tint(
-            value.enabled, MenuSelection::page_link(value.row)));
-        card_text(&value.value);
-        igPopStyleColor(1);
-        igUnindent(12.0 * scale);
         igSpacing();
         igPopTextWrapPos();
+        if selected && scroll_rows { igSetScrollHereY(0.5); }
     }
+    }
+    if scroll_rows { igEndChild(); }
 }
 
 /// Tinted panel plus accent bar behind the focused row, sized to its wrapped text.
@@ -729,7 +786,7 @@ fn is_recipe_title(line: &CStr) -> bool {
 
 /// The scrolling recipe-action list. Its height is whatever the footer leaves
 /// of the screen budget, and it follows the focused line only when focus moved.
-unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
+unsafe fn draw_recipe_body(view: &Snapshot, _display: ImVec2_c, scale: f32) {
     igSeparator();
     let wrap = (igGetContentRegionAvail().x - 8.0 * scale).max(1.0);
     let measure = |line: &CString| {
@@ -739,8 +796,12 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let content_height = view
         .body
         .iter()
-        .map(|line| {
+        .enumerate()
+        .map(|(index, line)| {
             measure(line)
+                + if matches!(view.body_widgets.get(index), Some(view::PanelWidget::Meter { .. })) {
+                    igGetTextLineHeightWithSpacing()
+                } else { 0.0 }
                 + if is_recipe_title(line) {
                     7.0 * scale
                 } else {
@@ -749,14 +810,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
         })
         .sum::<f32>()
         + 8.0 * scale;
-    // Reserve room below the diagnostic editor for its cached logs.
-    let limit = display.y
-        * if !view.lightweight {
-            0.72
-        } else {
-            0.90
-        };
-    let budget = (limit - igGetCursorPosY() - footer_height - 16.0 * scale).max(32.0 * scale);
+    let budget = (igGetContentRegionAvail().y - footer_height - 8.0 * scale).max(24.0);
     let height = content_height.min(budget);
     let key = FocusKey {
         fighter: view.fighter,
@@ -791,7 +845,16 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
         if changed && view.focus.is_none() {
             igSetScrollY(0.0);
         }
+        let structured = view.body_widgets.iter().any(|widget| !matches!(widget, view::PanelWidget::Text));
+        let table = structured && igBeginTable(c"##setting_rows".as_ptr(), 1,
+            (ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH) as _,
+            ImVec2_c { x: 0.0, y: 0.0 }, 0.0);
         for (i, line) in view.body.iter().enumerate() {
+            igPushID_Int(i as i32);
+            if table {
+                igTableNextRow(0, 0.0);
+                igTableNextColumn();
+            }
             let is_title = is_recipe_title(line);
             if is_title {
                 igSeparator();
@@ -829,12 +892,21 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 palette::value()
             };
             igPushStyleColor_Vec4(ImGuiCol_Text as _, tint);
-            card_text(line);
+            match view.body_widgets.get(i) {
+                Some(view::PanelWidget::Toggle { label, enabled }) => draw_toggle(label, *enabled),
+                Some(view::PanelWidget::Meter { label, fraction, value }) => {
+                    card_text(label);
+                    igProgressBar(*fraction, ImVec2_c { x: -1.0, y: 0.0 }, value.as_ptr());
+                }
+                _ => card_text(line),
+            }
             igPopStyleColor(1);
-            if changed && focused && outside {
+            if focused && outside {
                 igSetScrollHereY(0.5);
             }
+            igPopID();
         }
+        if table { igEndTable(); }
     }
     igEndChild();
     igPopStyleVar(1);

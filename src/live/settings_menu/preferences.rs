@@ -6,7 +6,7 @@ use std::{
 };
 
 const PATH: &str = "sd:/ultimate/kirby_assist/menu.json";
-static WORKER: Mutex<Option<JoinHandle<Result<(), String>>>> = Mutex::new(None);
+static WORKER: Mutex<Option<JoinHandle<Result<Appearance, String>>>> = Mutex::new(None);
 
 pub(super) fn load() -> (Appearance, Option<String>) {
     let rollback = format!("{PATH}.menu.rollback");
@@ -53,7 +53,8 @@ pub(super) fn request(value: Appearance) -> String {
         .name("menu-appearance-save".into())
         .spawn(move || {
             let text = value.to_json().map_err(|e| e.to_string())?;
-            write_atomic(PATH, &text)
+            write_atomic(PATH, &text)?;
+            Ok(value)
         }) {
         Ok(handle) => {
             *worker = Some(handle);
@@ -63,13 +64,14 @@ pub(super) fn request(value: Appearance) -> String {
     }
 }
 
-pub(super) fn poll() -> Option<String> {
+pub(super) fn poll(current: Appearance) -> Option<String> {
     let mut worker = WORKER.try_lock().ok()?;
     if !worker.as_ref()?.is_finished() {
         return None;
     }
     Some(match worker.take()?.join() {
-        Ok(Ok(())) => "Appearance saved".into(),
+        Ok(Ok(saved)) if saved == current => "Appearance saved".into(),
+        Ok(Ok(_)) => "Earlier appearance saved; newer changes unsaved — L + Y".into(),
         Ok(Err(error)) => format!("Appearance save failed: {error}"),
         Err(_) => "Appearance save worker failed; retry".into(),
     })
@@ -115,6 +117,19 @@ fn write_atomic(path: &str, text: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn completion_does_not_claim_newer_appearance_edits_were_saved() {
+        let _guard = super::super::save_test_guard();
+        let saved = Appearance::default();
+        let mut current = saved;
+        current.scale = 125;
+        let handle = std::thread::spawn(move || Ok(saved));
+        while !handle.is_finished() { std::thread::yield_now(); }
+        *WORKER.lock().unwrap() = Some(handle);
+        assert!(poll(current).unwrap().contains("newer changes unsaved"));
+        assert!(poll(current).is_none());
+    }
+
     #[test]
     fn atomic_preferences_replace_previous_settings_and_round_trip() {
         let directory = std::env::temp_dir().join(format!("kirby-menu-{}", std::process::id()));

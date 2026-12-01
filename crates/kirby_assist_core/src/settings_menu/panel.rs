@@ -172,17 +172,16 @@ impl MenuSelection {
             "Initially OFF. Does not enable local recording; retained RAM logs remain available.",
         ];
         RecipePanel {
-            header: vec!["CONNECTION / independent streams and Training editor permissions".into(), hints[self.network_row.min(3)].into()],
+            header: vec!["Connection".into()],
             body: labels.iter().enumerate().map(|(i, label)| {
                 format!("{} {}: {}", if i == self.network_row { ">" } else { " " }, label, if states[i] { "ON" } else { "OFF" })
             }).collect(),
             footer: [
-                Some("Hold L + Up/Down: select | Hold L + Left/Right or A: toggle | ZL/ZR: category".into()),
-                Some("Editor permissions expire on Training exit; stream toggles remain available outside battles.".into()),
-                Some(if self.logging_paused { "Local logging: OFF — recording paused" } else { "Local logging: ON — recording" }.into()),
-                Some("Trusted home LAN only; unencrypted. One-hop UDP does not replace router/firewall isolation.".into()),
-                Some("Hold L + B/R3: ledge category | Minus: close | Logs page: local recording and RAM history".into()),
-                (!self.lan_editing_allowed()).then(|| "Remote edits blocked: open Training editor and save/discard all local drafts".into()),
+                Some("L + Left/Right/A: toggle | Private LAN only".into()),
+                Some(if self.logging_paused { "Local logging OFF / recording paused" } else { "Local recording ON" }.into()),
+                self.appearance.show_help.then(|| hints[self.network_row.min(3)].into()),
+                self.appearance.show_help.then(|| "Editor permissions expire outside Training. Traffic is unencrypted.".into()),
+                (!self.lan_editing_allowed()).then(|| "Remote edits blocked / Training + clean drafts required".into()),
                 self.lan_status.clone(),
                 self.telemetry_status.clone(),
             ].into_iter().flatten().collect(),

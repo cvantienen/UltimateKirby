@@ -11,6 +11,7 @@ pub struct Appearance {
     pub offset_x: u16,
     pub offset_y: u16,
     pub opacity: u16,
+    #[serde(skip_serializing)]
     pub compact: bool,
     pub show_help: bool,
 }
@@ -26,7 +27,7 @@ impl Default for Appearance {
             offset_y: 2,
             opacity: 96,
             compact: false,
-            show_help: true,
+            show_help: false,
         }
     }
 }
@@ -34,7 +35,8 @@ impl Default for Appearance {
 impl Appearance {
     pub fn validated(mut self) -> Self {
         self.theme = self.theme.min(4);
-        self.scale = self.scale.clamp(75, 150);
+        self.scale = self.scale.clamp(50, 200);
+        self.compact = false;
         self.text_size = self.text_size.clamp(12, 24);
         self.anchor = self.anchor.min(4);
         self.offset_x = self.offset_x.min(40);
@@ -61,6 +63,11 @@ impl Appearance {
         }
     }
 
+    pub fn panel_size(self, width: f32, height: f32) -> [f32; 2] {
+        let factor = self.validated().scale as f32 / 100.0;
+        [width * 0.375 * factor, height * 0.44 * factor]
+    }
+
     pub fn placement(self, width: f32, height: f32) -> ([f32; 2], [f32; 2]) {
         let v = self.validated();
         let x = width * v.offset_x as f32 / 100.0;
@@ -77,7 +84,7 @@ impl Appearance {
 
 impl MenuSelection {
     pub const APPEARANCE_CATEGORY: u8 = 6;
-    pub const APPEARANCE_ROWS: usize = 12;
+    pub const APPEARANCE_ROWS: usize = 11;
 
     pub fn appearance_page(&self) -> bool {
         !self.lightweight
@@ -105,24 +112,20 @@ impl MenuSelection {
                 format!("Horizontal inset: {}%", v.offset_x),
                 format!("Vertical inset: {}%", v.offset_y),
                 format!("Background opacity: {}%", v.opacity),
-                format!(
-                    "Spacing: {}",
-                    if v.compact { "Compact" } else { "Comfortable" }
-                ),
                 format!("Show help: {}", if v.show_help { "ON" } else { "OFF" }),
                 "Browse fighter: Left/Right to select a profile".into(),
-                "Restore defaults: A".into(),
-                "Save appearance: Y".into(),
+                "Restore defaults: L + A".into(),
+                "Save appearance: L + Y (or L + A here)".into(),
             ],
             footer: vec![self.appearance_status.clone().unwrap_or_else(|| {
-                "Live preview | Up/Down: select | Left/Right: adjust | Y: save".into()
+                "Hold L + D-pad: adjust | L + Y: save | Release L: gameplay".into()
             })],
             focus: Some(self.appearance_row),
         }
     }
 
     pub(super) fn appearance_input(&mut self, buttons: u32, pressed: u32, pad: u32) -> Option<u32> {
-        if self.menu_hidden || !self.appearance_page() || self.training_tab_focus {
+        if self.menu_hidden || !self.appearance_page() || self.training_tab_focus || !self.menu_navigation() {
             return None;
         }
         let repeat = pad.count_ones() == 1 && self.hold.step(pad);
@@ -142,31 +145,30 @@ impl MenuSelection {
                 let v = &mut self.appearance;
                 match self.appearance_row {
                     0 => v.theme = cycle(v.theme as usize, 5, forward) as u8,
-                    1 => v.scale = adjust(v.scale, 5, 75, 150),
+                    1 => v.scale = adjust(v.scale, 5, 50, 200),
                     2 => v.text_size = adjust(v.text_size, 1, 12, 24),
                     3 => v.anchor = cycle(v.anchor as usize, 5, forward) as u8,
                     4 => v.offset_x = adjust(v.offset_x, 1, 0, 40),
                     5 => v.offset_y = adjust(v.offset_y, 1, 0, 40),
                     6 => v.opacity = adjust(v.opacity, 5, 60, 100),
-                    7 => v.compact = !v.compact,
-                    8 => v.show_help = !v.show_help,
-                    9 => self.browse_fighter_requested = Some(forward),
+                    7 => v.show_help = !v.show_help,
+                    8 => self.browse_fighter_requested = Some(forward),
                     _ => {}
                 }
-                self.appearance_status = Some("Unsaved appearance — Y: Save".into());
+                if self.appearance_row < 8 {
+                    self.appearance_status = Some("Unsaved appearance — L + Y: Save".into());
+                }
             }
             self.view_changed();
         } else if pad == 0 {
             self.hold.reset();
         }
-        if pressed & MAPPER_A != 0 && self.appearance_row == 10 || pressed & MAPPER_X != 0 {
+        if pressed & MAPPER_A != 0 && self.appearance_row == 9 || pressed & MAPPER_X != 0 {
             self.appearance = Appearance::default();
-            self.appearance_status = Some("Defaults restored — Y: Save".into());
+            self.appearance_status = Some("Defaults restored — L + Y: Save".into());
             self.view_changed();
         }
-        if pressed & MAPPER_Y != 0 && buttons == MAPPER_Y
-            && (!self.unified || self.menu_editing_allowed)
-        {
+        if pressed & MAPPER_Y != 0 || pressed & MAPPER_A != 0 && self.appearance_row == 10 {
             self.appearance_save_requested = true;
             self.view_changed();
         }
@@ -208,7 +210,7 @@ mod tests {
                 v.opacity,
                 v.offset_x
             ),
-            (150, 12, 4, 4, 60, 40)
+            (200, 12, 4, 4, 60, 40)
         );
         assert!(Appearance::parse(r#"{"scale":"large"}"#).is_err());
         assert!(Appearance::parse(r#"{"unrecognized":true}"#).is_err());
@@ -223,8 +225,7 @@ mod tests {
         m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
         let tap = |m: &mut MenuSelection, b| {
             m.input(0, &p);
-            let navigation = b & crate::native_input::MAPPER_DPAD_BUTTONS != 0;
-            m.input(b | if navigation { crate::native_input::MAPPER_L } else { 0 }, &p)
+            m.input(b | crate::native_input::MAPPER_L, &p)
         };
         tap(&mut m, DPAD_RIGHT);
         assert_eq!(m.appearance.theme, 1);
@@ -239,6 +240,50 @@ mod tests {
         assert_eq!(m.appearance, Appearance::default());
         tap(&mut m, MAPPER_B);
         assert!(m.training_tab_focus);
+    }
+
+    #[test]
+    fn appearance_actions_require_navigation_but_saving_does_not_require_training() {
+        let p = MenuPresets::default();
+        let mut m = MenuSelection::new(&p);
+        m.unified = true;
+        m.menu_hidden = false;
+        m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+        m.appearance.theme = 2;
+        m.input_with_editing(0, &p, false);
+        assert_eq!(m.input_with_editing(MAPPER_X, &p, false) & MAPPER_X, 0);
+        assert_eq!(m.appearance.theme, 2);
+        m.input_with_editing(0, &p, false);
+        assert_eq!(m.input_with_editing(MAPPER_Y, &p, false) & MAPPER_Y, 0);
+        assert!(!m.appearance_save_requested);
+        m.input_with_editing(0, &p, false);
+        m.input_with_editing(MAPPER_L | MAPPER_Y, &p, false);
+        assert!(m.appearance_save_requested);
+        assert!(!m.save_requested && m.preview_slot.is_none());
+        m.input_with_editing(0, &p, false);
+        m.appearance_row = MenuSelection::APPEARANCE_ROWS - 1;
+        m.input_with_editing(MAPPER_L | MAPPER_A, &p, false);
+        assert!(m.appearance_save_requested, "the selected Save row must work too");
+        assert!(!m.save_requested && m.preview_slot.is_none());
+        assert_eq!(m.appearance.theme, 2, "Save must not reset appearance");
+    }
+
+    #[test]
+    fn panel_size_scales_both_dimensions_without_early_saturation() {
+        let mut v = Appearance::default();
+        let base = v.panel_size(1280., 720.);
+        assert!((base[0] * base[1] / (960. * 720. * 0.88) - 0.25).abs() < 0.001);
+        let mut previous = [0.; 2];
+        for scale in (50..=200).step_by(5) {
+            v.scale = scale;
+            let size = v.panel_size(1280., 720.);
+            assert!(size[0] > previous[0] && size[1] > previous[1]);
+            assert!(size[0] < 1280. && size[1] < 720.);
+            previous = size;
+        }
+        let legacy = Appearance::parse(r#"{"compact":true,"theme":2}"#).unwrap();
+        assert_eq!(legacy.theme, 2);
+        assert!(!legacy.to_json().unwrap().contains("compact"));
     }
 
     #[test]

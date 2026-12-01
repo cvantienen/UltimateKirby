@@ -156,6 +156,10 @@ impl MenuSelection {
             );
             return self.page_mask(&s, bound);
         }
+        if s.editing && self.appearance_page() && !s.navigation {
+            let bound = self.process_bindings(presets, s.buttons, s.pressed, !s.toggled, s.quarantined);
+            return s.consume(bound | s.quarantined | self.pad_quarantine);
+        }
         if let Some(mask) = self.appearance_input(s.buttons, s.pressed, s.pad) {
             return mask;
         }

@@ -138,6 +138,7 @@ pub(super) struct Snapshot {
     pub(super) header: Vec<CString>,
     /// Cached editor or recipe body lines.
     pub(super) body: Vec<CString>,
+    pub(super) body_widgets: Vec<PanelWidget>,
     /// Cached panel footer lines.
     pub(super) footer: Vec<CString>,
     /// Optional focus index for editor controls.
@@ -147,6 +148,44 @@ pub(super) struct Snapshot {
     /// Editor state discriminant used by the renderer.
     pub(super) mode: u8,
 }
+pub(super) enum PanelWidget {
+    Text,
+    Toggle { label: &'static CStr, enabled: bool },
+    Meter { label: &'static CStr, fraction: f32, value: CString },
+}
+
+fn panel_widgets(selection: &MenuSelection, count: usize) -> Vec<PanelWidget> {
+    let appearance = selection.appearance.validated();
+    (0..count).map(|index| {
+        if selection.training_tab_focus { return PanelWidget::Text; }
+        if selection.network_page() {
+            let states = [selection.lan_enabled, selection.lan_receiving,
+                selection.telemetry_enabled, selection.log_stream_enabled];
+            let labels = [c"Editor reads (Training)", c"Editor writes (Training)",
+                c"Raw telemetry", c"Log stream"];
+            return states.get(index).map_or(PanelWidget::Text, |&enabled|
+                PanelWidget::Toggle { label: labels[index], enabled });
+        }
+        if !selection.appearance_page() { return PanelWidget::Text; }
+        if index == 7 {
+            return PanelWidget::Toggle { label: c"Show help", enabled: appearance.show_help };
+        }
+        let (label, value, min, max, percent) = match index {
+            1 => (c"Panel scale", appearance.scale, 50, 200, true),
+            2 => (c"Text size", appearance.text_size, 12, 24, false),
+            4 => (c"Horizontal inset", appearance.offset_x, 0, 40, true),
+            5 => (c"Vertical inset", appearance.offset_y, 0, 40, true),
+            6 => (c"Opacity", appearance.opacity, 60, 100, true),
+            _ => return PanelWidget::Text,
+        };
+        PanelWidget::Meter {
+            label,
+            fraction: (value - min) as f32 / (max - min) as f32,
+            value: CString::new(format!("{value}{}", if percent { "%" } else { " px" })).unwrap(),
+        }
+    }).collect()
+}
+
 /// Cached row identity, enabled-state hint, and owned display text.
 pub(super) struct SavedChoice {
     /// Core menu row represented by this cached label.
@@ -518,10 +557,11 @@ pub(super) fn build(
         .cloned()
         .collect();
     let header = text_cache::copy_lines(&header_lines)?;
-    let show_details = selection.appearance.show_help || selection.recipe_editing
+    let show_details = selection.training_tab_focus || selection.appearance.show_help || selection.recipe_editing
         || selection.managing() || selection.tuning_page || selection.network_page()
         || selection.appearance_page() || selection.logs_page();
     let body = text_cache::copy_lines(if show_details { &panel.body } else { &[] })?;
+    let body_widgets = panel_widgets(selection, body.len());
     let footer = text_cache::copy_lines(&panel.footer)?;
     let categories = if selection.training_categories_active {
         text_cache::copy_lines(
@@ -582,6 +622,7 @@ pub(super) fn build(
         row_context,
         header,
         body,
+        body_widgets,
         footer,
         focus: panel.focus,
         choice: selection
