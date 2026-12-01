@@ -206,6 +206,9 @@ mod diagnostics {
         pub fn enabled() -> bool {
             with_world(|w| w.continuous_ready)
         }
+        pub fn raw_enabled() -> bool {
+            enabled()
+        }
         pub static FAIL_NEXT_START: std::sync::atomic::AtomicBool =
             std::sync::atomic::AtomicBool::new(false);
         pub fn start() -> bool {

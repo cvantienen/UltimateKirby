@@ -34,6 +34,15 @@ enum MenuIcon {
 }
 
 unsafe fn draw_icon(icon: MenuIcon, scale: f32, tint: ImVec4_c) {
+    let p = igGetCursorScreenPos();
+    let size = igGetTextLineHeightWithSpacing() * 0.72;
+    let draw = igGetWindowDrawList();
+    if matches!(icon, MenuIcon::Assist | MenuIcon::Appearance | MenuIcon::Info) {
+        let center = ImVec2_c { x: p.x + size * 0.5, y: p.y + size * 0.5 };
+        ImDrawList_AddCircleFilled(draw, center, size * 0.48, igGetColorU32_Vec4(tint), 24);
+        ImDrawList_AddCircleFilled(draw, center, size * 0.25, igGetColorU32_Vec4(palette::surface(1.0)), 20);
+        return;
+    }
     let rows: [u8; 7] = match icon {
         MenuIcon::Grid => [0b11011, 0b11011, 0, 0b11011, 0b11011, 0, 0],
         MenuIcon::Controller => [0, 0b01110, 0b11111, 0b10101, 0b11111, 0b10001, 0],
@@ -112,12 +121,13 @@ unsafe fn section(label: &CStr, tint: ImVec4_c) {
 unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     // Preserve the selected font size; bound the workspace and scroll its content.
     let scale = scale.min((display.y / 720.0).clamp(0.65, 3.0));
-    let gap = 4.0 * scale;
+    let gap = 8.0 * scale;
     let [mut width, mut height] = view.appearance.panel_size(display.x, display.y);
+    width = (width * 1.25).min(display.x * 0.90);
+    height = (height * 1.15).min(display.y * 0.90);
     let logs = view.training_categories_active && view.training_category == MenuSelection::LOGS_CATEGORY
         && !view.training_tab_focus && !view.details_open && view.mode != 5;
     if logs {
-        width = (display.x * 0.46).min(width);
         height = display.y * 0.82;
     }
     if view.details_open {
@@ -163,21 +173,17 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
         ImGuiStyleVar_FramePadding as _,
         ImVec2_c { x: 4.0 * scale, y: 2.0 * scale },
     );
-    if !logs && !view.details_open {
+    if !logs && !view.details_open && !view.training_tab_focus {
         let content_width = (width - 12.0 * scale).max(1.0);
         let line = igGetTextLineHeightWithSpacing();
-        let content = if view.training_tab_focus {
-            view.categories.iter().map(|label| {
-                igCalcTextSize(label.as_ptr(), std::ptr::null(), false, (content_width - line).max(1.0)).y + 2.0 * scale
-            }).sum::<f32>()
-        } else {
+        let content = {
             let (start, end, _) = view.row_window();
             let rows = view.values[start..end].iter().filter(|value| view.mode == 0 || value.row == view.row)
                 .map(|value| value_row_height(value, (content_width - 8.0 * scale).max(1.0), scale) + 2.0 * scale).sum::<f32>();
             let body = view.body.iter().enumerate().map(|(index, text)| {
                 let width = (content_width - line).max(1.0);
                 match view.body_widgets.get(index) {
-                    Some(view::PanelWidget::Choice { label, value }) => lightweight::design::choice_height(label, value, width, scale) + 2.0 * scale,
+                    Some(view::PanelWidget::Choice { label, value }) | Some(view::PanelWidget::Field { label, value }) => lightweight::design::choice_height(label, value, width, scale) + 2.0 * scale,
                     Some(view::PanelWidget::Toggle { label, .. }) => toggle_height(label, width) + 2.0 * scale,
                     Some(view::PanelWidget::Meter { label, .. }) => igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width).y
                         + line + 2.0 * scale,
@@ -187,7 +193,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
             }).sum::<f32>();
             rows + body + if view.row.slot().is_some() && !view.body.is_empty() { line * 3.0 } else { 0.0 }
         };
-        let chrome = line * 5.0 + 20.0 * scale;
+        let chrome = line * 7.0 + 32.0 * scale;
         height = height.min(content + chrome).max((line * 9.0 + 20.0 * scale).min(display.y * 0.85));
     }
     let (mut position, pivot) = view.appearance.placement(display.x, display.y);
@@ -211,6 +217,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
         },
         ImGuiCond_Always as _,
     );
+    lightweight::design::push_theme(accent(view), scale);
     if igBegin(
         c"##saved_options".as_ptr(),
         std::ptr::null_mut(),
@@ -219,6 +226,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
         draw_card_contents(view, display, scale);
     }
     igEnd();
+    lightweight::design::pop_theme();
     igPopStyleVar(5);
     igPopStyleColor(7);
     igPopFont();
@@ -251,27 +259,33 @@ unsafe fn status_marker(label: &CStr, tint: ImVec4_c) {
 /// The frame reserves two short lines; only the controller-focused list scrolls.
 unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let current = view.categories.get(view.training_category as usize);
+    let header_start = igGetCursorScreenPos();
+    let header_width = igGetContentRegionAvail().x.max(1.0);
+    ImDrawList_AddRectFilled(igGetWindowDrawList(), header_start,
+        ImVec2_c { x: header_start.x + header_width, y: header_start.y + 2.0 * scale },
+        igGetColorU32_Vec4(accent(view)), 1.0, 0 as _);
+    igSpacing();
+    igPushFont(std::ptr::null_mut(),
+        (view.appearance.text_size as f32 * (display.y / 720.0).clamp(0.65, 3.0) * 1.18).max(reference_font(display.y)));
     icon_label(
         if view.mode == 5 { c"MENU ACTIONS" } else { current.map_or(c"KIRBY ASSIST", |label| label.as_c_str()) },
         if view.mode == 5 { MenuIcon::Edit } else { category_icon(view.training_category as usize) },
         scale,
         accent(view),
     );
+    igPopFont();
     if let Some(navigation) = &view.navigation {
         section(navigation, palette::muted());
     }
     igSpacing();
-    for (index, label) in [c"Back", c"Categories", c"Actions"].iter().enumerate() {
-        if index > 0 { igSameLine(0.0, 12.0 * scale); }
-        let selected = view.navigation_focus == Some(index);
-        let p = igGetCursorScreenPos();
-        let size = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, f32::MAX);
-        ImDrawList_AddRectFilled(
-            igGetWindowDrawList(), p, ImVec2_c { x: p.x + size.x, y: p.y + size.y },
-            igGetColorU32_Vec4(if selected { color(0.25, 0.36, 0.50, 0.65) } else { color(0.25, 0.36, 0.50, 0.15) }),
-            4.0 * scale, 0 as _,
-        );
-        section(label, if selected { accent(view) } else { palette::muted() });
+    if igBeginTable(c"##navigation".as_ptr(), 3, 0 as _, ImVec2_c { x: 0.0, y: 0.0 }, 0.0) {
+        for (index, label) in [c"Back", c"Categories", c"Actions"].iter().enumerate() {
+            igTableNextColumn();
+            igPushID_Int(index as i32);
+            lightweight::design::button(label, view.navigation_focus == Some(index), scale, accent(view));
+            igPopID();
+        }
+        igEndTable();
     }
     igSpacing();
     let available = igGetContentRegionAvail();
@@ -309,7 +323,13 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
             (available.x - igGetTextLineHeightWithSpacing() * 0.9).max(1.0),
         ).y + 2.0 * scale
     });
-    let height = (available.y - footer_height - status_height - 6.0 * scale).max(line);
+    let help = view.contextual_help.as_ref().filter(|_| !view.details_open && available.y > line * 12.0);
+    let help_height = help.map_or(0.0, |help| {
+        igCalcTextSize(help.as_ptr(), std::ptr::null(), false, available.x.max(1.0)).y + 4.0 * scale
+    });
+    let help = help.filter(|_| help_height < available.y * 0.25);
+    let help_height = if help.is_some() { help_height } else { 0.0 };
+    let height = (available.y - footer_height - status_height - help_height - 8.0 * scale).max(line);
     if view.details_open {
         lightweight::draw_details(view, height, display.y);
         section(footer, palette::muted());
@@ -325,6 +345,12 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
             | ImGuiWindowFlags_NoSavedSettings) as _,
     );
     if shown {
+        let wide = view.appearance.show_help && !view.training_tab_focus
+            && igGetContentRegionAvail().x >= 640.0 * scale
+            && igGetContentRegionAvail().y >= line * 8.0;
+        let columns = wide && igBeginTable(c"##studio_layout".as_ptr(), 2,
+            ImGuiTableFlags_BordersInnerV as _, ImVec2_c { x: 0.0, y: 0.0 }, 0.0);
+        if columns { igTableNextColumn(); }
         if view.training_tab_focus {
             draw_categories(view, scale);
         } else if view.training_categories_active
@@ -357,17 +383,22 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 }
                 igEndChild();
                 igSeparator();
-                if let Some(value) = view.values.iter().find(|value| value.row == view.row) {
-                    section(&value.line, accent(view));
-                }
-                section(c"SEQUENCE PREVIEW - L+Left/Right Choose | L+R3 Actions", palette::muted());
+                section(c"SEQUENCE PREVIEW", palette::muted());
             }
             draw_recipe_body(view, display, scale);
         } else {
             draw_value_rows(view, scale);
         }
+        if columns {
+            igTableNextColumn();
+            draw_inspector(view, height - 4.0 * scale, scale, display.y);
+            igEndTable();
+        }
     }
     igEndChild();
+    if let Some(help) = help {
+        section(help, palette::muted());
+    }
     if let Some(status) = status {
         let tint = footer_tint(&status.value);
         tile((status_height - 2.0 * scale).max(line - 2.0 * scale), scale, tint, true);
@@ -388,25 +419,33 @@ unsafe fn draw_categories(view: &Snapshot, scale: f32) {
             as _,
     );
     if shown {
+        let descriptions = [
+            c"Ledge responses and selected input recipes",
+            c"Physical buttons and their assigned actions",
+            c"Event recipes, sequences and the library",
+            c"Automatic assistance and survival inputs",
+            c"Fighter-specific distances and input timing",
+            c"Workbench permissions and live streams",
+            c"Theme, typography, placement and profiles",
+            c"Live diagnostics retained in memory",
+        ];
+        let columns = if igGetContentRegionAvail().x >= 480.0 * scale { 2 } else { 1 };
+        let grid = igBeginTable(c"##category_grid".as_ptr(), columns, 0 as _, ImVec2_c { x: 0.0, y: 0.0 }, 0.0);
+        if grid {
         for (index, label) in view.categories.iter().enumerate() {
+            if index % columns as usize == 0 { igTableNextRow(0 as _, 0.0); }
+            igTableNextColumn();
             let selected = index == view.training_category as usize;
-            let height = igCalcTextSize(
-                label.as_ptr(),
-                std::ptr::null(),
-                false,
-                (igGetContentRegionAvail().x - igGetTextLineHeightWithSpacing() * 0.9).max(1.0),
-            )
-            .y;
-            tile(height, scale, accent(view), selected);
-            icon_label(
-                label,
-                category_icon(index),
-                scale,
-                if selected { accent(view) } else { palette::muted() },
-            );
+            igPushID_Int(index as i32);
+            icon_label(label, category_icon(index), scale, if selected { accent(view) } else { palette::muted() });
+            lightweight::design::button(descriptions.get(index).copied().unwrap_or(c"Open category"), selected, scale, accent(view));
+            igPopID();
             if selected {
                 igSetScrollHereY(0.5);
             }
+            igSpacing();
+        }
+        igEndTable();
         }
     }
     igEndChild();
@@ -438,9 +477,16 @@ unsafe fn draw_logs(view: &Snapshot, scale: f32, display_height: f32) {
                 else if contains(b"saved") || contains(b"connected") { palette::success() }
                 else if contains(b"input") || contains(b"frame") { palette::action() }
                 else { palette::text() };
-            let height = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, igGetContentRegionAvail().x.max(1.0)).y;
+            let marker = igGetTextLineHeightWithSpacing() * 0.65;
+            let p = igGetCursorScreenPos();
+            let height = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, (igGetContentRegionAvail().x - marker).max(1.0)).y;
             tile(height, scale, tint, false);
+            ImDrawList_AddCircleFilled(igGetWindowDrawList(),
+                ImVec2_c { x: p.x + marker * 0.3, y: p.y + marker * 0.6 },
+                marker * 0.15, igGetColorU32_Vec4(tint), 16);
+            igIndent(marker);
             section(line, tint);
+            igUnindent(marker);
         }) {
             card_text(c"No runtime logs available (or logger busy)");
         }
@@ -452,6 +498,18 @@ unsafe fn draw_logs(view: &Snapshot, scale: f32, display_height: f32) {
 }
 
 unsafe fn draw_detail(detail: &view::Detail) {
+    let table = detail.label.is_some() && !detail.control
+        && igGetContentRegionAvail().x >= igGetTextLineHeightWithSpacing() * 24.0
+        && igBeginTable(c"##property".as_ptr(), 2, ImGuiTableFlags_RowBg as _,
+            ImVec2_c { x: 0.0, y: 0.0 }, 0.0);
+    if table {
+        igTableNextColumn();
+        section(detail.label.as_ref().unwrap(), palette::muted());
+        igTableNextColumn();
+        section(&detail.value, footer_tint(&detail.value));
+        igEndTable();
+        return;
+    }
     if let Some(label) = &detail.label {
         let width = igGetContentRegionAvail().x;
         let label_width = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, f32::MAX).x;
@@ -614,6 +672,10 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
                 &value.label, &value.value, value.enabled,
                 MenuSelection::page_link(value.row), selected, scale, accent(view),
             );
+            if selected && scroll_rows && view.focus.is_none() && view.mode == 0
+                && !MenuSelection::page_link(value.row) {
+                lightweight::design::options(&value.options, value.selected_option, scale);
+            }
             igPopID();
             if selected && scroll_rows {
                 igSetScrollHereY(0.5);
@@ -700,7 +762,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 }
             }
             match view.body_widgets.get(index) {
-                Some(view::PanelWidget::Choice { label, value }) => {
+                Some(view::PanelWidget::Choice { label, value }) | Some(view::PanelWidget::Field { label, value }) => {
                     row_height = lightweight::design::choice_height(label, value, width, scale);
                 }
                 Some(view::PanelWidget::Action { label }) => {
@@ -727,7 +789,10 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                     lightweight::design::choice(label, value, None, false, focused, scale, accent(view));
                 }
                 Some(view::PanelWidget::Action { label }) => {
-                    section(label, if focused { accent(view) } else { palette::action() });
+                    lightweight::design::button(label, focused, scale, palette::action());
+                }
+                Some(view::PanelWidget::Field { label, value }) => {
+                    lightweight::design::field(label, value, scale);
                 }
                 Some(view::PanelWidget::Toggle { label, enabled }) => draw_toggle(label, *enabled),
                 Some(view::PanelWidget::Meter {
@@ -735,9 +800,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                     fraction,
                     value,
                 }) => {
-                    card_text(label);
-                    section(value, palette::muted());
-                    lightweight::design::rail(*fraction, scale, accent(view));
+                    lightweight::design::meter(label, value, *fraction, accent(view));
                 }
                 _ => {
                     if let Some(details) = view.body_details.get(index) {
@@ -806,6 +869,7 @@ unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec2_c) {
             palette::muted()
         },
     );
+    lightweight::design::push_theme(palette::success(), scale);
     if igBegin(
         c"##kirby_assist_master".as_ptr(),
         std::ptr::null_mut(),
@@ -814,6 +878,7 @@ unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec2_c) {
         draw_toggle(c"Kirby Assist", enabled);
     }
     igEnd();
+    lightweight::design::pop_theme();
     igPopStyleColor(2);
     igPopStyleVar(2);
     igPopFont();

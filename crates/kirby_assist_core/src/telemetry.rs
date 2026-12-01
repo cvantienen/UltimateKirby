@@ -124,6 +124,14 @@ pub struct FeatureLog {
     at_ms: Option<u64>,
 }
 impl FeatureLog {
+    pub const fn new() -> Self {
+        Self {
+            session: 0,
+            previous: None,
+            at_ms: None,
+        }
+    }
+
     pub fn due(&self, session: u64, ms: u64) -> bool {
         session != 0 && (session != self.session || self.at_ms.is_none_or(|at| ms < at || ms.saturating_sub(at) >= 250))
     }

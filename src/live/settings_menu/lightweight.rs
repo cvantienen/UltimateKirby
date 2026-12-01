@@ -124,10 +124,14 @@ pub(super) unsafe fn draw_battle_hud(
         flags as _,
     ) {
         let height = igGetTextLineHeightWithSpacing();
-        design::surface(height, scale, color(rgb.0, rgb.1, rgb.2, 1.0), true);
-        igIndent(6.0 * scale);
+        let p = igGetCursorScreenPos();
+        ImDrawList_AddCircleFilled(igGetWindowDrawList(),
+            ImVec2_c { x: p.x + height * 0.3, y: p.y + height * 0.4 },
+            height * 0.18, igGetColorU32_Vec4(color(rgb.0, rgb.1, rgb.2, 1.0)), 20);
+        design::surface(height, scale, color(rgb.0, rgb.1, rgb.2, 1.0), false);
+        igIndent(height * 0.8);
         igTextUnformatted(label.as_ptr(), std::ptr::null());
-        igUnindent(6.0 * scale);
+        igUnindent(height * 0.8);
     }
     igEnd();
     igPopStyleColor(2);
@@ -135,7 +139,7 @@ pub(super) unsafe fn draw_battle_hud(
     igPopFont();
 }
 
-/// No tables, measured rows or per-frame string formatting/allocation.
+/// Cached controller-driven widgets; no per-frame string formatting or allocation.
 pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
     if !view.lightweight {
         return;
@@ -198,6 +202,8 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
         | ImGuiWindowFlags_NoInputs
         | ImGuiWindowFlags_NoFocusOnAppearing
         | ImGuiWindowFlags_NoBringToFrontOnFocus;
+    let (r, g, b) = view.appearance.accent();
+    design::push_theme(color(r, g, b, 1.0), scale);
     if igBegin(
         c"##match_selector".as_ptr(),
         std::ptr::null_mut(),
@@ -206,7 +212,7 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
         igPushTextWrapPos(max_width - 16.0 * scale);
         let (r, g, b) = view.appearance.accent();
         igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
-        igTextUnformatted(c"MATCH · [L + R3] Menu actions".as_ptr(), std::ptr::null());
+        igTextUnformatted(c"MATCH - [L + R3] Menu actions".as_ptr(), std::ptr::null());
         igPopStyleColor(1);
         if let Some(label) = &view.lightweight_label {
             igPushStyleColor_Vec4(ImGuiCol_Text as _, color(r, g, b, 1.0));
@@ -216,13 +222,13 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
         if view.mode == 5 {
             for (index, line) in view.body.iter().enumerate() {
                 let selected = view.focus == Some(index);
-                let height = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, igGetContentRegionAvail().x.max(1.0)).y;
-                design::surface(height, scale, color(r, g, b, 1.0), selected);
-                design::text(line, if selected { palette::focus() } else { palette::action() });
+                igPushID_Int(index as i32);
+                design::button(line, selected, scale, color(r, g, b, 1.0));
+                igPopID();
                 if selected { igSetScrollHereY(0.5); }
             }
         } else if view.details_open {
-            igTextUnformatted(c"DETAILS · Read only".as_ptr(), std::ptr::null());
+            igTextUnformatted(c"DETAILS - Read only".as_ptr(), std::ptr::null());
             let help = c"[L + Up · Down] Scroll   [L + R3] Back";
             let footer = igCalcTextSize(
                 help.as_ptr(),
@@ -262,6 +268,9 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
                         MenuSelection::page_link(value.row), selected, scale,
                         color(r, g, b, 1.0),
                     );
+                    if selected && !MenuSelection::page_link(value.row) {
+                        design::options(&value.options, value.selected_option, scale);
+                    }
                     igPopID();
                     if selected {
                         igSetScrollHereY(0.5);
@@ -273,6 +282,7 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
         igPopTextWrapPos();
     }
     igEnd();
+    design::pop_theme();
     igPopStyleColor(3);
     igPopStyleVar(4);
     igPopFont();

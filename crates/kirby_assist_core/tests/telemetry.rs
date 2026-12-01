@@ -241,7 +241,8 @@ fn feature_evidence_distinguishes_safety_siblings_avoidance_and_follow_up() {
 #[test]
 fn battle_feature_logs_are_changed_only_rate_limited_and_session_fenced() {
     use kirby_assist_core::telemetry::{FeatureDetail, FeatureLog, POLICY_FEATURE_COUNT};
-    let mut recorder = FeatureLog::default();
+    const INITIAL_LOG: FeatureLog = FeatureLog::new();
+    let mut recorder = INITIAL_LOG;
     let mut details = [FeatureDetail::new(None, "Watch", "Unknown"); POLICY_FEATURE_COUNT];
     let all = (1 << POLICY_FEATURE_COUNT) - 1;
     assert_eq!(recorder.sample(0, 0, 42, 6, details), 0);

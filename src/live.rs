@@ -18,7 +18,7 @@
 //! Plain English: This is the bridge between Smash's callbacks and the helper
 //! modules that decide what buttons to send.
 
-// Do not even format diagnostic messages without fresh Training authorization.
+// Do not format human-readable messages while local recording is paused.
 macro_rules! log {
     ($message:expr $(,)?) => {
         if crate::logging::active() {
@@ -86,7 +86,6 @@ use tech::assess_tech;
 
 /// Coordinates Training Modpack input handoff and passthrough state.
 mod training;
-#[cfg(feature = "diagnostic-stream")]
 mod telemetry;
 mod continuous;
 
@@ -363,7 +362,6 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     observe_master_presence(object);
     if training {
         install_mapper_if_ready();
-        #[cfg(feature = "diagnostic-stream")]
         telemetry::observe(object);
     }
     // Plugin entrypoints have finished before battle fighter callbacks. Leaving

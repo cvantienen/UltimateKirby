@@ -491,7 +491,7 @@ impl State {
             last_combat_diagnostic: (false, false, 0),
             ledge_diagnostics: DiagnosticGate::new(),
             mode_diagnostics: kirby_assist_core::diagnostics::modes::Recorder::new(),
-            feature_log: Default::default(),
+            feature_log: kirby_assist_core::telemetry::FeatureLog::new(),
             mode_log_origin: None,
             mode_hit: None,
             last_di_diagnostic: None,

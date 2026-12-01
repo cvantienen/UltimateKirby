@@ -113,6 +113,7 @@ pub(super) struct Snapshot {
     pub(super) details: Vec<Detail>,
     pub(super) controls: Vec<Detail>,
     pub(super) body_details: Vec<Vec<Detail>>,
+    pub(super) contextual_help: Option<CString>,
     pub(super) appearance: kirby_assist_core::settings_menu::Appearance,
     pub(super) editing_allowed: bool,
     pub(super) browsing_without_fighter: bool,
@@ -177,8 +178,12 @@ pub(super) struct Snapshot {
 }
 pub(super) enum PanelWidget {
     Text,
+    Field {
+        label: CString,
+        value: CString,
+    },
     Choice {
-        label: &'static CStr,
+        label: CString,
         value: CString,
     },
     Toggle {
@@ -186,7 +191,7 @@ pub(super) enum PanelWidget {
         enabled: bool,
     },
     Action {
-        label: &'static CStr,
+        label: CString,
     },
     Meter {
         label: CString,
@@ -195,12 +200,41 @@ pub(super) enum PanelWidget {
     },
 }
 
-fn panel_widgets(selection: &MenuSelection, body: &[CString]) -> Vec<PanelWidget> {
+fn panel_widgets(profile: &FighterProfile, selection: &MenuSelection, panel: &RecipePanel, body: &[CString]) -> Vec<PanelWidget> {
     let appearance = selection.appearance.validated();
     body.iter().enumerate()
         .map(|(index, line)| {
-            if selection.training_tab_focus || selection.menu_actions.is_some() {
-                return PanelWidget::Text;
+            if selection.menu_actions.is_none() {
+                if let Some((name, cursor, picker)) = selection.rename_presentation() {
+                    match index {
+                        0 => return PanelWidget::Field {
+                            label: c"Name".to_owned(),
+                            value: CString::new(name).unwrap_or_default(),
+                        },
+                        1 => return PanelWidget::Field {
+                            label: c"Character".to_owned(),
+                            value: CString::new(format!("{} of {}: {}\n{}", name[..cursor].chars().count() + 1,
+                                name.chars().count(), name[cursor..].chars().next().unwrap_or(' '),
+                                line.to_string_lossy())).unwrap_or_default(),
+                        },
+                        2 => return PanelWidget::Choice {
+                            label: c"Name picker".to_owned(),
+                            value: CString::new(picker).unwrap_or_default(),
+                        },
+                        _ => {}
+                    }
+                }
+                if index == 0 {
+                    if let Some(name) = selection.delete_presentation(&profile.menu_options) {
+                        return PanelWidget::Field {
+                            label: c"Delete option".to_owned(),
+                            value: CString::new(format!("{name}\n{}", line.to_str().unwrap_or_default())).unwrap_or_default(),
+                        };
+                    }
+                }
+            }
+            if selection.menu_actions.is_some() || selection.training_tab_focus {
+                return presentation_cache::form_widget(selection, panel, line.to_str().unwrap_or_default());
             }
             if selection.network_page() {
                 let states = [
@@ -244,13 +278,13 @@ fn panel_widgets(selection: &MenuSelection, body: &[CString]) -> Vec<PanelWidget
                 return PanelWidget::Text;
             }
             if !selection.appearance_page() {
-                return PanelWidget::Text;
+                return presentation_cache::form_widget(selection, panel, line.to_str().unwrap_or_default());
             }
             if index == 0 || index == 3 {
                 let value = line.to_str().unwrap_or_default().trim().trim_start_matches("> ")
                     .split_once(": ").map_or("", |(_, value)| value);
                 return PanelWidget::Choice {
-                    label: if index == 0 { c"Theme" } else { c"Position" },
+                    label: if index == 0 { c"Theme" } else { c"Position" }.to_owned(),
                     value: CString::new(value).unwrap_or_default(),
                 };
             }
@@ -262,12 +296,12 @@ fn panel_widgets(selection: &MenuSelection, body: &[CString]) -> Vec<PanelWidget
             }
             if index == 9 {
                 return PanelWidget::Action {
-                    label: c"Restore defaults",
+                    label: c"Restore defaults".to_owned(),
                 };
             }
             if index == 10 {
                 return PanelWidget::Action {
-                    label: c"Save appearance",
+                    label: c"Save appearance".to_owned(),
                 };
             }
             let (label, value, min, max, percent) = match index {
@@ -299,6 +333,9 @@ pub(super) struct SavedChoice {
     pub(super) line: CString,
     pub(super) label: CString,
     pub(super) value: CString,
+    /// Exact visible preset names in controller cycling order; empty for non-preset rows.
+    pub(super) options: Vec<CString>,
+    pub(super) selected_option: usize,
 }
 impl Snapshot {
     /// Category colors stay distinct from save, error, and enabled-state colors.
@@ -364,7 +401,7 @@ impl Snapshot {
             && self.quick == (selection.quick_menu && !selection.tuning_page)
             && self.values.iter().any(|v| v.row == selection.row)
     }
-    /// Updates only cursor/revision fields when the cached content remains reusable.
+    /// Refreshes cursor, choice positions and contextual help while reusing owned row text.
     pub(super) fn refresh_cursor(
         &mut self,
         profile: &FighterProfile,
@@ -375,8 +412,20 @@ impl Snapshot {
         if !self.reusable(profile, selection, auto_mash, generation) {
             return false;
         }
+        for value in &mut self.values {
+            if let Some(slot) = value.row.slot() {
+                value.selected_option = selection.choice_position(&profile.menu_options, slot).0;
+            }
+        }
+        self.choice = selection.row.slot().map_or(0, |slot| selection.choices[slot as usize]);
         self.details_scroll = selection.details_scroll;
         self.navigation_focus = selection.navigation_focus;
+        if self.row != selection.row {
+            self.contextual_help = presentation_cache::contextual_help(
+                selection,
+                &selection.recipe_panel(&profile.menu_options),
+            );
+        }
         self.row = selection.row;
         self.revision = selection.revision;
         true
@@ -534,12 +583,19 @@ fn build_values(
         let label = text_cache::copy_text(row.label())?.ok_or("Invalid row label")?;
         let value = text_cache::copy_text(&format!("{name}{position_label}"))?
             .ok_or("Invalid row value")?;
+        let options = row.slot().map_or(Ok(Vec::new()), |slot| {
+            selection.visible_choice_labels(&profile.menu_options, slot).into_iter()
+                .map(|(_, name)| CString::new(name).map_err(|_| "Invalid preset option name"))
+                .collect::<Result<Vec<_>, _>>()
+        })?;
         values.push(SavedChoice {
             row,
             line,
             enabled,
             label,
             value,
+            options,
+            selected_option: index,
         });
     }
     Ok(values)
@@ -673,6 +729,7 @@ pub(super) fn build(
     document.extend(complete_panel.body.iter().cloned());
     document.extend(complete_panel.footer.iter().cloned());
     let details_document = text_cache::copy_lines(&document)?;
+    let contextual_help = presentation_cache::contextual_help(selection, &complete_panel);
     let mut details_reader = Vec::new();
     for (index, source) in document.iter().enumerate() {
         let body_start = complete_panel.header.len() + values.len();
@@ -720,8 +777,17 @@ pub(super) fn build(
         || selection.network_page()
         || selection.appearance_page()
         || selection.logs_page();
-    let body = text_cache::copy_lines(if show_details { &panel.body } else { &[] })?;
-    let body_widgets = panel_widgets(selection, &body);
+    let source_owned_body = selection.managing()
+        || panel.header.iter().any(|line| line.starts_with("COPY RECIPE"))
+        || selection.assist_rule_page() && !selection.recipe_editing;
+    let body = if !show_details {
+        Vec::new()
+    } else if source_owned_body {
+        panel.body.iter().filter_map(|line| CString::new(line.as_str()).ok()).collect()
+    } else {
+        text_cache::copy_lines(&panel.body)?
+    };
+    let body_widgets = panel_widgets(profile, selection, &panel, &body);
     let footer = text_cache::copy_lines(&panel.footer)?;
     let mut details = Vec::new();
     let mut controls = Vec::new();
@@ -826,6 +892,7 @@ pub(super) fn build(
         details,
         controls,
         body_details,
+        contextual_help,
         appearance: selection.appearance.validated(),
         editing_allowed: selection.editing_allowed(),
         browsing_without_fighter: selection.browsing_without_fighter,

@@ -39,8 +39,6 @@ fn remember_continuous() {
     unsafe { continuous_sampler::remember_attack(object) };
 }
 
-#[cfg(feature = "diagnostic-stream")]
-#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_only_subscription_publishes_policy_labels_and_extended_fighter_state() {
     let _serial = SERIAL.lock().unwrap();
@@ -69,7 +67,6 @@ fn continuous_only_subscription_publishes_policy_labels_and_extended_fighter_sta
     });
 }
 
-#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_unsubscribed_and_null_callbacks_do_not_read_native_state() {
     let _serial = SERIAL.lock().unwrap();
@@ -88,7 +85,6 @@ fn continuous_unsubscribed_and_null_callbacks_do_not_read_native_state() {
     });
 }
 
-#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_rejects_invalid_callback_objects() {
     let _serial = SERIAL.lock().unwrap();
@@ -112,7 +108,6 @@ fn continuous_rejects_invalid_callback_objects() {
     with_world(|w| assert!(w.samples.is_empty()));
 }
 
-#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_copies_shared_fields_without_training_state_or_api() {
     let _serial = SERIAL.lock().unwrap();
@@ -151,28 +146,16 @@ fn continuous_copies_shared_fields_without_training_state_or_api() {
     }
     assert_eq!(sample.values[16], Some(1));
     with_world(|w| {
-        assert_eq!(
-            w.samples.len(),
-            if cfg!(feature = "diagnostic-stream") {
-                10
-            } else {
-                9
-            }
-        );
+        assert_eq!(w.samples.len(), 10);
         assert_eq!(
             w.samples.iter().map(|s| s.group).collect::<Vec<_>>(),
-            if cfg!(feature = "diagnostic-stream") {
-                [0, 29, 1, 2, 3, 4, 5, 6, 7, 8].to_vec()
-            } else {
-                (0..=8).collect::<Vec<_>>()
-            }
+            [0, 29, 1, 2, 3, 4, 5, 6, 7, 8].to_vec()
         );
         assert_eq!(w.revoked, 0);
         assert!(!w.training && !w.ready && !w.enabled && !w.human);
     });
 }
 
-#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_skips_unavailable_roster_and_invalid_entries() {
     let _serial = SERIAL.lock().unwrap();
@@ -202,19 +185,11 @@ fn continuous_skips_unavailable_roster_and_invalid_entries() {
     });
     observe_continuous();
     with_world(|w| {
-        assert_eq!(
-            w.samples.len(),
-            if cfg!(feature = "diagnostic-stream") {
-                10
-            } else {
-                9
-            }
-        );
+        assert_eq!(w.samples.len(), 10);
         assert!(w.samples.iter().all(|s| s.object_id == 1));
     });
 }
 
-#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_omits_nonfinite_copied_fields() {
     let _serial = SERIAL.lock().unwrap();
@@ -231,7 +206,6 @@ fn continuous_omits_nonfinite_copied_fields() {
     }
 }
 
-#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_rechecks_admission_session_and_object_before_publication() {
     let _serial = SERIAL.lock().unwrap();
@@ -250,7 +224,6 @@ fn continuous_rechecks_admission_session_and_object_before_publication() {
     }
 }
 
-#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_skips_remembered_projectiles_that_are_no_longer_active() {
     let _serial = SERIAL.lock().unwrap();
@@ -280,64 +253,34 @@ fn continuous_skips_remembered_projectiles_that_are_no_longer_active() {
         });
         observe_continuous();
         with_world(|w| {
-            assert_eq!(
-                w.samples.len(),
-                if cfg!(feature = "diagnostic-stream") {
-                    10
-                } else {
-                    9
-                }
-            );
+            assert_eq!(w.samples.len(), 10);
             assert!(w.samples.iter().all(|s| s.object_id == 1));
         });
     }
 }
 
-#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_throttle_skips_collection_until_next_interval() {
     let _serial = SERIAL.lock().unwrap();
     reset_continuous();
     observe_continuous();
     let reads = with_world(|w| {
-        assert_eq!(
-            w.samples.len(),
-            if cfg!(feature = "diagnostic-stream") {
-                10
-            } else {
-                9
-            }
-        );
+        assert_eq!(w.samples.len(), 10);
         w.reads
     });
     let object = with_world(|w| w.actor.object());
     unsafe { continuous_sampler::observe(object) };
     with_world(|w| {
-        assert_eq!(
-            w.samples.len(),
-            if cfg!(feature = "diagnostic-stream") {
-                10
-            } else {
-                9
-            }
-        );
+        assert_eq!(w.samples.len(), 10);
         assert_eq!(w.reads, reads);
     });
     observe_continuous();
     with_world(|w| {
-        assert_eq!(
-            w.samples.len(),
-            if cfg!(feature = "diagnostic-stream") {
-                20
-            } else {
-                18
-            }
-        );
+        assert_eq!(w.samples.len(), 20);
         assert!(w.reads > reads);
     });
 }
 
-#[cfg(feature = "diagnostic-stream")]
 #[test]
 fn continuous_discovers_projectile_geometry_and_forgets_it_on_session_change() {
     let _serial = SERIAL.lock().unwrap();
@@ -364,14 +307,7 @@ fn continuous_discovers_projectile_geometry_and_forgets_it_on_session_change() {
     }
     observe_continuous();
     with_world(|w| {
-        assert_eq!(
-            w.samples.len(),
-            if cfg!(feature = "diagnostic-stream") {
-                19
-            } else {
-                18
-            }
-        );
+        assert_eq!(w.samples.len(), 19);
         for id in [1, projectile_id] {
             assert_eq!(
                 w.samples
@@ -379,7 +315,7 @@ fn continuous_discovers_projectile_geometry_and_forgets_it_on_session_change() {
                     .filter(|s| s.object_id == id)
                     .map(|s| s.group)
                     .collect::<Vec<_>>(),
-                if cfg!(feature = "diagnostic-stream") && id == 1 {
+                if id == 1 {
                     [0, 29, 1, 2, 3, 4, 5, 6, 7, 8].to_vec()
                 } else {
                     (0..=8).collect::<Vec<_>>()
@@ -414,14 +350,7 @@ fn continuous_discovers_projectile_geometry_and_forgets_it_on_session_change() {
     });
     observe_continuous();
     with_world(|w| {
-        assert_eq!(
-            w.samples.len(),
-            if cfg!(feature = "diagnostic-stream") {
-                10
-            } else {
-                9
-            }
-        );
+        assert_eq!(w.samples.len(), 10);
         assert!(w.samples.iter().all(|s| s.object_id == 1));
         assert!(w.projectile.as_ref().unwrap().active);
     });

@@ -32,6 +32,19 @@ struct Region {
     last_start: f32,
     last_end: f32,
     scroll: f32,
+    cursor_explicit: bool,
+    content_max_y: f32,
+}
+impl Region {
+    fn check_cursor_boundary(&self) {
+        assert!(!self.cursor_explicit || self.y <= self.content_max_y,
+            "ImGui cursor extends parent boundaries without an item: {} ({} > {})",
+            self.name, self.y, self.content_max_y);
+    }
+    fn submit_item(&mut self, end: f32) {
+        self.content_max_y = self.content_max_y.max(end);
+        self.cursor_explicit = false;
+    }
 }
 #[derive(Default)]
 struct Trace {
@@ -61,6 +74,7 @@ struct Trace {
     clip_tables: bool,
     rectangles: usize,
     surfaces: Vec<[f32; 4]>,
+    widgets: Vec<&'static str>,
     window_size: [f32; 2],
     collapse: bool,
     flags: i32,
@@ -98,6 +112,14 @@ pub mod bindings {
     pub const ImGuiCol_PlotHistogram: i32 = 5;
     pub const ImGuiCol_TableRowBgAlt: i32 = 6;
     pub const ImGuiCol_CheckMark: i32 = 7;
+    pub const ImGuiCol_Button: i32 = 8;
+    pub const ImGuiCol_Header: i32 = 9;
+    pub const ImGuiCol_SliderGrab: i32 = 10;
+    pub const ImGuiCol_PopupBg: i32 = 11;
+    pub const ImGuiCol_TextDisabled: i32 = 12;
+    pub const ImGuiSliderFlags_NoInput: i32 = 128;
+    pub const ImGuiStyleVar_FrameRounding: i32 = 5;
+    pub const ImGuiStyleVar_GrabRounding: i32 = 6;
     pub const ImGuiStyleVar_WindowRounding: i32 = 1;
     pub const ImGuiStyleVar_WindowBorderSize: i32 = 2;
     pub const ImGuiStyleVar_ItemSpacing: i32 = 3;
@@ -190,6 +212,9 @@ pub mod bindings {
     pub unsafe fn igGetColorU32_Vec4(_: ImVec4_c) -> u32 {
         0
     }
+    pub unsafe fn ImDrawList_AddCircleFilled(_: *mut c_void, center: ImVec2_c, radius: f32, _: u32, _: i32) {
+        assert!(center.x.is_finite() && center.y.is_finite() && radius.is_finite() && radius > 0.0);
+    }
     pub unsafe fn ImDrawList_AddRectFilled(
         _: *mut c_void,
         a: ImVec2_c,
@@ -251,7 +276,9 @@ pub mod bindings {
             t.children -= 1;
             assert!(t.children >= 0);
             let child = t.regions.pop().unwrap();
+            child.check_cursor_boundary();
             if let Some(parent) = t.regions.last_mut() {
+                parent.submit_item(parent.y + child.height);
                 parent.y += child.height + t.spacing;
             }
             t.finished.push(child);
@@ -283,15 +310,29 @@ pub mod bindings {
             assert!(t.tables >= 0);
             let (_, max, width, _, _) = t.table_layout.pop().unwrap();
             let r = t.regions.last_mut().unwrap();
+            r.check_cursor_boundary();
             r.y = r.y.max(max);
+            r.submit_item(r.y);
             r.width = width;
         });
     }
-    pub unsafe fn igTableNextRow(_: i32, _: f32) {}
+    pub unsafe fn igTableNextRow(_: i32, _: f32) {
+        record(|t| {
+            if let Some((start, max, _, _, column)) = t.table_layout.last_mut() {
+                let r = t.regions.last_mut().unwrap();
+                r.check_cursor_boundary();
+                *max = max.max(r.y);
+                *start = *max;
+                r.y = *start;
+                *column = 0;
+            }
+        });
+    }
     pub unsafe fn igTableNextColumn() -> bool {
         record(|t| {
             if let Some((start, max, _, _, column)) = t.table_layout.last_mut() {
                 let r = t.regions.last_mut().unwrap();
+                r.check_cursor_boundary();
                 *max = max.max(r.y);
                 if *column > 0 {
                     r.y = *start;
@@ -301,7 +342,55 @@ pub mod bindings {
         });
         true
     }
+    pub unsafe fn igSetCursorPosY(y: f32) {
+        record(|t| { if let Some(r) = t.regions.last_mut() { r.y = y; r.cursor_explicit = true; } });
+    }
+    pub unsafe fn igSetNextItemWidth(width: f32) { assert!(width.is_finite() && width > 0.0); }
+    fn widget(kind: &'static str, height: f32) {
+        record(|t| {
+            t.widgets.push(kind);
+            let spacing = t.spacing;
+            if let Some(r) = t.regions.last_mut() {
+                r.last_start = r.y;
+                r.submit_item(r.y + height);
+                r.y += height + spacing;
+                r.last_end = r.y;
+            }
+        });
+    }
+    pub unsafe fn igDummy(size: ImVec2_c) {
+        assert!(size.x.is_finite() && size.y.is_finite());
+        widget("dummy", size.y);
+    }
+    pub unsafe fn igButton(_: *const c_char, size: ImVec2_c) -> bool {
+        assert!(size.x > 0.0 && size.y > 0.0);
+        widget("button", size.y);
+        false
+    }
+    pub unsafe fn igBeginCombo(_: *const c_char, preview: *const c_char, _: i32) -> bool {
+        record(|t| t.widgets.push("combo"));
+        igTextUnformatted(preview, std::ptr::null());
+        false
+    }
+    pub unsafe fn igEndCombo() { panic!("read-only combo must not open without controller state"); }
+    pub unsafe fn igBeginListBox(label: *const c_char, size: ImVec2_c) -> bool {
+        record(|t| t.widgets.push("listbox"));
+        let shown = igBeginChild_Str(label, size, 0, ImGuiWindowFlags_NoInputs);
+        if !shown { igEndChild(); }
+        shown
+    }
+    pub unsafe fn igEndListBox() { igEndChild(); }
+    pub unsafe fn igSelectable_Bool(_: *const c_char, _: bool, _: i32, size: ImVec2_c) -> bool {
+        widget("selectable", size.y);
+        false
+    }
+    pub unsafe fn igSliderFloat(_: *const c_char, value: *mut f32, min: f32, max: f32, _: *const c_char, _: i32) -> bool {
+        assert!((*value).is_finite() && (min..=max).contains(&*value));
+        widget("slider", igGetTextLineHeightWithSpacing());
+        false
+    }
     pub unsafe fn igCheckbox(_: *const c_char, _: *mut bool) -> bool {
+        widget("checkbox", igGetTextLineHeightWithSpacing());
         false
     }
     pub unsafe fn igProgressBar(fraction: f32, _: ImVec2_c, label: *const c_char) {
@@ -419,6 +508,7 @@ pub mod bindings {
         record(|t| {
             t.ends += 1;
             if let Some(r) = t.regions.pop() {
+                r.check_cursor_boundary();
                 t.finished.push(r);
             }
         });
@@ -465,6 +555,7 @@ pub mod bindings {
                 }
                 r.last_start = r.y;
                 r.last_end = r.y + height;
+                r.submit_item(r.last_end);
                 t.layout_text.push((r.name.clone(), s.clone(), r.y, height));
                 if !t.join_text {
                     r.y += height + t.spacing;
@@ -550,7 +641,7 @@ fn compact_menu_uses_one_pane_and_expands_readable_details_without_mutation() {
             assert!(t.window_size[0] <= 1280.0 * 0.85);
             assert!(t.window_size[1] <= 720.0 * 0.85);
             assert!(t.window_size[0] >= 1280.0 * 0.42);
-            assert!(t.window_size[1] <= 720.0 * if category == MenuSelection::LOGS_CATEGORY as usize { 0.82 } else { 0.62 });
+            assert!(t.window_size[1] <= 720.0 * if category == MenuSelection::LOGS_CATEGORY as usize { 0.82 } else { 0.72 });
             assert!(!t.finished.iter().any(|r| r.name == "##reference"));
             assert!(t.smallest_font >= if category == MenuSelection::LOGS_CATEGORY as usize { 8.0 } else { 15.0 });
             t.window_size
@@ -661,7 +752,8 @@ fn categories_fit_content_and_highlighting_logs_does_not_expand_panel() {
         TRACE.with(|t| {
             let t = t.borrow();
             sizes.push(t.window_size);
-            assert!(t.window_size[1] < 720.0 * 0.5);
+            assert!(t.window_size[1] <= 720.0 * 0.72);
+            assert!(t.widgets.iter().filter(|widget| **widget == "button").count() >= MenuSelection::TRAINING_CATEGORIES.len());
         });
     }
     assert_eq!(sizes[0], sizes[1]);
@@ -671,7 +763,7 @@ fn categories_fit_content_and_highlighting_logs_does_not_expand_panel() {
     unsafe { full::render(&snapshot, 1280.0, 720.0); }
     TRACE.with(|t| {
         let t = t.borrow();
-        assert!(t.window_size[0] <= 1280.0 * 0.46);
+        assert!(t.window_size[0] <= 1280.0 * 0.90);
         assert!(t.window_size[1] > sizes[0][1]);
         assert!(t.smallest_font < 15.0 && t.smallest_font >= 8.0);
     });
@@ -1027,7 +1119,7 @@ fn toast_balances_styles_and_appearance_changes_invalidate_compact_cache() {
                 if !collapse {
                     assert!(t.text.iter().any(|line| line == "Kirby Assist"));
                     assert!(t.text.iter().any(|line| line == if enabled { "ON" } else { "OFF" }));
-                    assert!(t.rectangles >= 2);
+                    assert!(t.widgets.contains(&"checkbox"));
                 }
             });
         }
@@ -1116,7 +1208,7 @@ fn menu_action(m: &mut MenuSelection, p: &FighterProfile, label: &str, training:
 fn is_context(snapshot: &Snapshot, text: &str) -> bool {
     matches!(
         text,
-        "MATCH · [L + R3] Menu actions"
+        "MATCH - [L + R3] Menu actions"
             | "Hold L + D-pad: select / change"
             | "Release L: gameplay | Minus: hide"
     ) || snapshot
@@ -1185,7 +1277,8 @@ fn actual_lightweight_renderer_emits_structured_option_fields_on_all_three_pages
             assert!(snapshot
                 .values
                 .iter()
-                .any(|v| v.label.to_str().unwrap() == line || v.value.to_str().unwrap() == line));
+                .any(|v| v.label.to_str().unwrap() == line || v.value.to_str().unwrap() == line
+                    || v.row == snapshot.row && v.options.iter().any(|option| option.to_str().unwrap() == line)));
             assert!(
                 !line.contains("Up/Down:")
                     && !line.contains("Minus:")
@@ -1578,7 +1671,8 @@ fn every_configured_fighter_renders_all_three_lightweight_pages_without_headers_
                     snapshot
                         .values
                         .iter()
-                        .any(|v| v.label.to_str().unwrap() == line || v.value.to_str().unwrap() == line),
+                        .any(|v| v.label.to_str().unwrap() == line || v.value.to_str().unwrap() == line
+                            || v.row == snapshot.row && v.options.iter().any(|option| option.to_str().unwrap() == line)),
                     "unexpected text for {kind}: {line}"
                 );
             }
@@ -1850,11 +1944,84 @@ fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
 }
 
 #[test]
+fn custom_widgets_register_terminal_cursor_before_ending_native_containers() {
+    use bindings::*;
+    for kind in ["button", "field", "options"] {
+        TRACE.with(|t| *t.borrow_mut() = Trace::default());
+        unsafe {
+            igPushStyleVar_Vec2(ImGuiStyleVar_ItemSpacing, ImVec2_c { x: 4.0, y: 8.0 });
+            igBegin(c"##cursor_regression".as_ptr(), std::ptr::null_mut(), ImGuiWindowFlags_NoInputs);
+            igBeginTable(c"##cell".as_ptr(), 1, 0, ImVec2_c { x: 0.0, y: 0.0 }, 0.0);
+            igTableNextColumn();
+            match kind {
+                "button" => lightweight::design::button(c"Open", true, 1.0, lightweight::palette::focus()),
+                "field" => lightweight::design::field(c"Name", c"Recipe / name", 1.0),
+                _ => lightweight::design::options(&[c"First".to_owned(), c"Last".to_owned()], 1, 1.0),
+            }
+            igEndTable();
+            igEnd();
+            igPopStyleVar(1);
+        }
+        TRACE.with(|t| {
+            let t = t.borrow();
+            assert!(t.widgets.contains(&"dummy"), "{kind} needs a registered cursor boundary");
+            assert_eq!((t.tables, t.children, t.vars, t.colors, t.ids), (0, 0, 0, 0, 0));
+        });
+    }
+}
+
+#[test]
+fn native_controls_follow_controller_state_without_a_second_input_owner() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    menu.menu_hidden = false;
+    for (category, widget) in [(4, "slider"), (5, "checkbox"), (6, "combo")] {
+        menu.set_training_category(category);
+        let snapshot = view::build(p, &menu, false, 0).unwrap();
+        let before = (menu.revision, menu.choices, menu.appearance, menu.tuning.0);
+        TRACE.with(|t| *t.borrow_mut() = Trace::default());
+        unsafe { full::render(&snapshot, 1280.0, 720.0); }
+        TRACE.with(|t| {
+            let t = t.borrow();
+            assert!(t.widgets.contains(&widget), "category {category} must use {widget}");
+            assert_ne!(t.flags & bindings::ImGuiWindowFlags_NoInputs, 0);
+        });
+        assert_eq!(before, (menu.revision, menu.choices, menu.appearance, menu.tuning.0));
+    }
+}
+
+#[test]
+fn focused_option_list_bounds_draw_work_and_keeps_selected_source_visible() {
+    let options: Vec<_> = (0..100).map(|index| std::ffi::CString::new(format!("Recipe / {index}")).unwrap()).collect();
+    for selected in [0, 50, 99] {
+        TRACE.with(|t| *t.borrow_mut() = Trace::default());
+        unsafe { lightweight::design::options(&options, selected, 1.0); }
+        TRACE.with(|t| {
+            let t = t.borrow();
+            assert!(t.widgets.contains(&"listbox"));
+            assert_eq!(t.widgets.iter().filter(|widget| **widget == "selectable").count(), 7);
+            assert!(t.text.iter().any(|text| text == options[selected].to_str().unwrap()));
+            assert_eq!((t.children, t.ids, t.colors, t.wraps), (0, 0, 0, 0));
+        });
+    }
+}
+
+#[test]
 fn numeric_rails_never_submit_nonfinite_geometry() {
     for fraction in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0, 2.0] {
         TRACE.with(|t| *t.borrow_mut() = Trace::default());
-        unsafe { lightweight::design::rail(fraction, 1.0, lightweight::palette::success()); }
-        TRACE.with(|t| assert_eq!(t.borrow().rectangles, 2));
+        unsafe {
+            lightweight::design::rail(fraction, 1.0, lightweight::palette::success());
+            lightweight::design::meter(c"Timing", c"Inherited", fraction, lightweight::palette::success());
+        }
+        TRACE.with(|t| {
+            let t = t.borrow();
+            assert_eq!(t.rectangles, 2);
+            assert!(t.widgets.contains(&"slider"));
+            assert_eq!(t.colors, 0);
+        });
     }
 }
 
@@ -1874,7 +2041,7 @@ fn shared_fields_keep_source_names_states_and_selection_unchanged() {
             let t = t.borrow();
             assert!(t.text.iter().any(|line| line == "Binding"));
             assert!(t.text.iter().any(|line| line.ends_with(value.to_str().unwrap())));
-            assert!(t.rectangles >= if enabled.is_some() { 4 } else { 3 });
+            assert!(t.widgets.contains(&if enabled.is_some() { "checkbox" } else if action { "button" } else { "combo" }));
             assert_eq!((t.colors, t.vars, t.fonts, t.wraps, t.ids), (0, 0, 0, 0, 0));
             assert_eq!(t.begins, 0, "fields must not create an independent navigation surface");
         });
@@ -2102,13 +2269,20 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
                                 .iter()
                                 .find(|r| r.name == "##recipe_actions")
                                 .unwrap();
+                            let expected = match snapshot.body_widgets.get(focus) {
+                                Some(view::PanelWidget::Choice { value, .. }) | Some(view::PanelWidget::Field { value, .. }) => value.as_c_str(),
+                                Some(view::PanelWidget::Action { label }) => label.as_c_str(),
+                                Some(view::PanelWidget::Toggle { enabled, .. }) => if *enabled { c"ON" } else { c"OFF" },
+                                Some(view::PanelWidget::Meter { value, .. }) => value.as_c_str(),
+                                _ => detail.value.as_c_str(),
+                            };
                             let (_, _, y, h) = t
                                 .layout_text
                                 .iter()
                                 .find(|(name, text, _, _)| {
-                                    name == &r.name && text == detail.value.to_str().unwrap()
+                                    name == &r.name && text == expected.to_str().unwrap()
                                 })
-                                .unwrap();
+                                .unwrap_or_else(|| panic!("missing focused value {expected:?}"));
                             assert!(
                                 *y + *h > r.scroll && *y < r.scroll + r.height,
                                 "focused field clipped"

@@ -382,6 +382,26 @@ impl MenuSelection {
             allow_new: source.allow_new(),
         })
     }
+    /// Unmarked rename buffer, UTF-8 byte cursor and active controller picker label.
+    pub fn rename_presentation(&self) -> Option<(&str, usize, &'static str)> {
+        let catalog::Mode::Name { text, cursor, picker } = &self.catalog.as_ref()?.mode else {
+            return None;
+        };
+        Some((std::str::from_utf8(text).ok()?, *cursor, match picker {
+            catalog::NamePicker::Alphabet => "Alphabet",
+            catalog::NamePicker::Terms => "Predefined terms",
+        }))
+    }
+
+    /// Current source display name only while the catalog delete confirmation is active.
+    pub fn delete_presentation<'a>(&'a self, presets: &'a MenuPresets) -> Option<&'a str> {
+        if !matches!(&self.catalog.as_ref()?.mode, catalog::Mode::Delete) {
+            return None;
+        }
+        let slot = self.row.slot()?;
+        self.choice_labels(presets, slot, self.choices[slot as usize]).map(|(_, name)| name)
+    }
+
     /// Determines whether the `managing` condition holds.
     pub fn managing(&self) -> bool {
         self.catalog.as_ref().is_some_and(|c| c.active())
@@ -503,6 +523,22 @@ impl MenuSelection {
         visible.retain(|i| self.quick_choice(presets, slot, *i));
         visible
     }
+    /// Read-only display names and raw indices in the current controller cycling order.
+    pub fn visible_choice_labels<'a>(
+        &'a self,
+        presets: &'a MenuPresets,
+        slot: PresetSlot,
+    ) -> Vec<(usize, &'a str)> {
+        let visible = if self.quick_menu {
+            self.quick_choices(presets, slot)
+        } else {
+            self.visible_choices(presets, slot)
+        };
+        visible.into_iter().filter_map(|index| {
+            self.choice_labels(presets, slot, index).map(|(_, name)| (index, name))
+        }).collect()
+    }
+
     /// Returns the `choice_position` result.
     pub fn choice_position(&self, presets: &MenuPresets, slot: PresetSlot) -> (usize, usize) {
         let visible = if self.quick_menu {
