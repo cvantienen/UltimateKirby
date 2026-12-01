@@ -63,6 +63,7 @@ mod logging {
     pub fn active() -> bool {
         false
     }
+    pub fn toggle() {}
     pub fn observe(_: bool) {}
     pub fn write_configuration(_: kirby_assist_core::diagnostics::modes::Configuration) {}
 }
@@ -74,6 +75,7 @@ mod logging {
     pub fn active() -> bool {
         false
     }
+    pub fn toggle() {}
     pub fn observe(_: bool) {}
     pub fn write_configuration(_: kirby_assist_core::diagnostics::modes::Configuration) {}
 }

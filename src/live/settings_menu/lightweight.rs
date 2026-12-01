@@ -169,6 +169,10 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
     );
     igPushStyleVar_Float(ImGuiStyleVar_WindowRounding as _, 10.0 * scale);
     igPushStyleVar_Float(ImGuiStyleVar_WindowBorderSize as _, 1.0 * scale);
+    igPushStyleVar_Vec2(
+        ImGuiStyleVar_ItemSpacing as _,
+        ImVec2_c { x: 4.0 * scale, y: 2.0 * scale },
+    );
     igPushFont(
         std::ptr::null_mut(),
         (view.appearance.text_size as f32 * scale).max((12.0 * display.y / 720.0).max(8.0)),
@@ -260,7 +264,7 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
     }
     igEnd();
     igPopStyleColor(3);
-    igPopStyleVar(3);
+    igPopStyleVar(4);
     igPopFont();
 }
 
@@ -329,7 +333,7 @@ pub(super) fn reset_details_scroll() {
 
 /// Read-only document: manual controller offset, never mouse input or menu mutation.
 pub(super) unsafe fn draw_details(view: &Snapshot, height: f32, display_height: f32) {
-    let font = (12.0 * display_height / 720.0).max(8.0);
+    let font = (view.appearance.text_size as f32 * (display_height / 720.0).clamp(0.65, 3.0)).max(8.0);
     igPushFont(std::ptr::null_mut(), font);
     igPushStyleVar_Vec2(
         ImGuiStyleVar_ItemSpacing as _,

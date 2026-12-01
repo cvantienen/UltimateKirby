@@ -222,6 +222,18 @@ pub mod action_owner {
             self.ledge_priority = active;
         }
 
+        /// A held L mode displaces active scripts, but never passive safety input.
+        pub fn set_l_mode_hold(&mut self, mode: Option<Owner>) -> Option<Owner> {
+            self.ledge_priority = mode == Some(Owner::Ledge);
+            let displaced = self.locked.filter(|owner| {
+                mode.is_some() && Some(*owner) != mode && *owner != Owner::Safety
+            });
+            if displaced.is_some() {
+                self.unlock();
+            }
+            displaced
+        }
+
         /// Determines whether the `ledge_priority` condition holds.
         pub fn ledge_priority(&self) -> bool {
             self.ledge_priority

@@ -621,6 +621,7 @@ fn a_saved_y_dash_grab_uses_native_r_even_when_r_has_a_custom_binding() {
             profiles.add_sequence_choices(&cat).unwrap();
             let p = &profiles.profile(15).unwrap().menu_options;
             let mut menu = MenuSelection::new(p);
+            menu.unified = true;
             menu.set_binding_input(0, layout);
             menu.input_with_editing(0, p, false);
             menu.set_binding_input(MAPPER_Y, layout);

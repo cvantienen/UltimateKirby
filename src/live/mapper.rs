@@ -645,25 +645,19 @@ fn local_route_current(state: &State, index: i32) -> bool {
 
 /// Starts or ends the menu's battle session as the local fighter enters or leaves a live match.
 fn track_menu_battle(state: &mut State, index: i32, connected: bool, menu_ready_go: Option<bool>) {
-    let local_fighter_current = connected
-        && state.menu_battle_active
-        && local_route_current(state, index);
+    let local_fighter_current = connected && local_route_current(state, index);
     // A vanished local fighter is expected through death/respawn and does not
     // end presentation while the selected controller remains connected in an
     // already-established Ready-Go match.
     if menu_ready_go != Some(false) {
         state.menu_intro_object = None;
     }
-    let menu_battle_active = if connected
-        && menu_ready_go == Some(true)
-        && (state.menu_battle_active || local_fighter_current)
-    {
-        true
-    } else if !connected || menu_ready_go != Some(true) {
-        false
-    } else {
-        state.menu_battle_active
-    };
+    let menu_battle_active = kirby_assist_core::session::battle_scope_active(
+        connected,
+        menu_ready_go,
+        state.menu_battle_active,
+        local_fighter_current,
+    );
     if state.menu_battle_active != menu_battle_active {
         state.menu_battle_active = menu_battle_active;
         if menu_battle_active {
@@ -866,11 +860,7 @@ fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Option<i32>) 
         .and_then(|m| m.preview_slot())
         .is_some_and(|slot| slot.is_button());
     let ledge_held = (!spacing_held || custom_button)
-        && (menu.is_some_and(|p| p.sequence_enabled(config.assist.enabled) && p.ledge_held)
-            || state
-                .ledge
-                .as_ref()
-                .is_some_and(LedgeTrap::committed_input_pending));
+        && menu.is_some_and(|p| p.sequence_enabled(config.assist.enabled) && p.ledge_held);
     attack_sources::tracking(
         config.autopilot_shield && ledge_held
             || menu.is_some_and(|m| {
@@ -900,15 +890,18 @@ fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Option<i32>) 
         state.counter_output = ControllerOutput::default();
         state.action_owner.release(Owner::Counter);
     }
-    if spacing_held && !custom_button && state.action_owner.current_owner() != Some(Owner::Safety) {
-        if let Some(owner) = state
-            .action_owner
-            .current_owner()
-            .filter(|o| *o != Owner::Spacing)
-        {
-            state.action_owner.release(owner);
-        }
-        state.cancel_non_owner(Some(Owner::Spacing));
+    let l_mode_owner = if defensive_owner.is_some() || custom_button {
+        None
+    } else if spacing_held {
+        Some(Owner::Spacing)
+    } else if ledge_held {
+        Some(Owner::Ledge)
+    } else {
+        None
+    };
+    state.action_owner.set_l_mode_hold(l_mode_owner);
+    if let Some(owner) = l_mode_owner {
+        state.cancel_non_owner(Some(owner));
     }
     if !spacing_held || custom_button {
         state.spacing = None;
@@ -916,9 +909,7 @@ fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Option<i32>) 
         state.action_owner.release(Owner::Spacing);
     }
     // Other mode buttons block acquisition; spacing explicitly takes over above.
-    let suspend_auto = defensive_owner.is_some()
-        || spacing_held
-        || !state.action_owner.automatic_active() && ledge_inputs_reserved;
+    let suspend_auto = ledge_inputs_reserved;
     state.action_owner.set_automatic_suspended(suspend_auto);
     if suspend_auto {
         state.suspend_automatic_punishes();

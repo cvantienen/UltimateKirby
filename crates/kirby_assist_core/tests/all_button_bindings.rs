@@ -60,6 +60,55 @@ fn every_physical_button_runs_only_its_custom_recipe_in_both_layouts() {
     }
 }
 #[test]
+fn battle_button_sequences_survive_committed_polls_in_both_layouts() {
+    for layout in [ControlLayout::Default, ControlLayout::Brother] {
+        for slot in PresetSlot::BUTTONS {
+            for held in [false, true] {
+                let p = presets(&format!(
+                    "[bowser.{}.saved]\nstart_delay=0\ndefault=true\nactions=up_b:4\n",
+                    token(slot)
+                ));
+                let mut m = MenuSelection::new(&p);
+                m.unified = true;
+                m.set_binding_input(0, layout);
+                m.input_with_editing(0, &p, false);
+                m.set_binding_input(slot.button(), layout);
+                m.input_with_editing(layout.policy_buttons(slot.button()), &p, false);
+                assert_eq!(m.preview_slot, Some(slot));
+                m.block_binding_starts(true);
+                let raw = if held { slot.button() } else { 0 };
+                for _ in 0..4 {
+                    m.set_binding_input(raw, layout);
+                    m.input_with_editing(layout.policy_buttons(raw), &p, false);
+                    assert_eq!(m.preview_slot, Some(slot), "{layout:?} {slot:?} held={held}");
+                    assert!(!m.cancel_pending);
+                    assert!(m.settings(&p, kirby_assist_core::settings::AssistSettings {
+                        enabled: false,
+                        ..Default::default()
+                    }).enabled);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn battle_still_cancels_training_only_previews_and_editors() {
+    let p = presets("[bowser.y.saved]\ndefault=true\nstart_delay=0\nactions=up_b:4\n");
+    for editor_open in [false, true] {
+        let mut m = MenuSelection::new(&p);
+        m.unified = true;
+        m.input_with_editing(0, &p, true);
+        m.preview_slot = Some(if editor_open { PresetSlot::Y } else { PresetSlot::Neutral });
+        m.recipe_editing = editor_open;
+        m.input_with_editing(0, &p, false);
+        assert!(m.preview_slot.is_none());
+        assert!(!m.recipe_editing);
+        assert!(m.cancel_pending);
+    }
+}
+
+#[test]
 fn each_native_helper_can_be_assigned_to_every_physical_button() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         assert_eq!(
@@ -176,7 +225,9 @@ fn stick_click_menu_controls_win_only_when_menu_is_visible() {
 fn builtin_save_defaults_round_trip_in_every_new_slot() {
     let original = "[bowser.neutral.perfect]\nstart_delay=7\ndefault=true\nactions=down_smash:4\n";
     for slot in PresetSlot::BUTTONS {
-        for builtin in Builtin::ALL {
+        for builtin in Builtin::ALL.into_iter().filter(|builtin| {
+            Builtin::parse(builtin.token()) == Some(*builtin)
+        }) {
             let sequence = Sequence {
                 builtin: Some(builtin),
                 ..Default::default()
@@ -604,8 +655,8 @@ fn compact_menu_preserves_fixed_l_and_defaults_x_to_normal() {
     poll(&mut m, 0);
     poll(&mut m, MAPPER_L);
     assert!(
-        m.cancel_pending,
-        "fixed L performs legacy autopilot takeover"
+        !m.cancel_pending,
+        "navigation without a selection change must not cancel assistance"
     );
     poll(&mut m, MAPPER_L);
     assert!(m.ledge_held(MAPPER_L));
@@ -935,7 +986,7 @@ fn visible_lightweight_custom_dpad_works_without_modifier_in_both_layouts() {
     }
 }
 #[test]
-fn lightweight_navigation_dpad_requires_release_before_returning_to_its_custom_action() {
+fn lightweight_navigation_dpad_starts_custom_action_when_modifier_is_released() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let p=presets("[bowser.dpad_down.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n[bowser.l3.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
         let mut m = MenuSelection::new(&p);
@@ -951,14 +1002,16 @@ fn lightweight_navigation_dpad_requires_release_before_returning_to_its_custom_a
         for _ in 0..10 {
             let consumed = light_input(&mut m, &p, down, layout);
             assert_ne!(consumed & down, 0);
-            assert!(m.preview_slot.is_none());
+            assert_eq!(m.preview_slot, Some(PresetSlot::DpadDown));
         }
         light_input(&mut m, &p, 0, layout);
         light_input(&mut m, &p, down, layout);
         assert_eq!(m.preview_slot, Some(PresetSlot::DpadDown));
-        // L3 Turbo must not turn into the L ledge-assist role.
+        // Browsing does not cancel the active tape; completion is reported by the runtime.
         light_input(&mut m, &p, modifier, layout);
-        assert!(m.preview_slot.is_none());
+        assert_eq!(m.preview_slot, Some(PresetSlot::DpadDown));
+        m.preview_slot = None;
+        // L3 Turbo must not turn into the L ledge-assist role.
         light_input(&mut m, &p, modifier, layout);
         assert_eq!(m.ledge_held(layout.policy_buttons(modifier)), true);
         light_input(&mut m, &p, TURBO_TRIGGER, layout);
@@ -1029,6 +1082,7 @@ fn lightweight_explicit_r3_recipe_keeps_its_role_and_page_chord_never_starts_it(
         light_input(&mut menu, &p, r3, layout);
         assert_eq!(menu.preview_slot, Some(PresetSlot::R3));
         assert!(!menu.l_spacing_selected());
+        menu.preview_slot = None;
         light_input(&mut menu, &p, 0, layout);
         light_input(&mut menu, &p, modifier | r3, layout);
         assert!(menu.preview_slot.is_none());

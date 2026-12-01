@@ -190,7 +190,11 @@ impl MenuSelection {
             presets,
             s.buttons,
             s.pressed,
-            (!s.editing || dpad_gameplay || released_navigation_dpad) && !s.toggled,
+            (!s.editing
+                || self.lightweight && !s.navigation
+                || dpad_gameplay
+                || released_navigation_dpad)
+                && !s.toggled,
             s.quarantined,
         );
         if s.editing && (self.quick_menu || self.lightweight && self.modes_menu) {
@@ -252,8 +256,9 @@ impl MenuSelection {
                 self.lan_status = None;
             }
             let starting_match = std::mem::take(&mut self.match_visibility_pending);
+            // Button recipes are battle actions, not Training-only previews.
             let cancel = !allow_editing
-                && (self.preview_slot.is_some()
+                && (self.preview_slot.is_some_and(|slot| !slot.is_button())
                     || self.recipe_editing
                     || self.tuning_page
                     || self.mode_editor_origin.is_some()

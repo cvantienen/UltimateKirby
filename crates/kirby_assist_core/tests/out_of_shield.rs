@@ -382,6 +382,19 @@ fn ordinary_grab_defense_starts_from_controllable_ground_states() {
     }
 }
 #[test]
+fn jump_squat_grab_defense_still_requires_native_escape_readiness() {
+    let mut dodge = spot_dodge::SpotDodge::default();
+    let mut targets = [None; 8];
+    targets[0] = Some(grab());
+    let mut c = dodge_context(kirby_assist_core::native_states::status::JUMP_SQUAT, 1.);
+    c.can_spot_dodge = false;
+    assert_eq!(dodge.sample(true, c, targets).requested, 0);
+    c.can_spot_dodge = true;
+    c.frame = 2.;
+    assert_eq!(dodge.sample(true, c, targets).requested & MAPPER_ZR, MAPPER_ZR);
+}
+
+#[test]
 fn punish_requires_an_accepted_dodge_and_waits_until_actionable_then_runs_once() {
     let r = rules("grab_dodged", 12., "any", "up_b:4");
     let mut s = spot_dodge::SpotDodge::default();

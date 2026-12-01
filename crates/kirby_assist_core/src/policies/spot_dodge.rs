@@ -37,6 +37,7 @@ pub struct Context {
 /// Checks whether ground status.
 pub fn ground_status(status: i32) -> bool {
     crate::reaction_rules::automatic_start_status(status)
+        || status == crate::native_states::status::JUMP_SQUAT
 }
 // Held shields may have a stationary animation. Only these guard states may
 // use a zero motion rate; native escape readiness still gates every new request.

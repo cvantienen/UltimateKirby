@@ -117,7 +117,7 @@ fn structured_chrome_keeps_source_owned_names_paths_and_controller_chords() {
     for (control, key) in
         controls
             .iter()
-            .zip(["[L + R3]", "[L + X]", "[L + Y]", "[L + B]", "[L + ZL · ZR]"])
+            .zip(["[L + R3]", "[L + X]", "[L + Y]", "[L + B]", "[L + ZL - ZR]"])
     {
         assert!(control.control);
         assert_eq!(control.label.as_ref().unwrap().to_str().unwrap(), key);

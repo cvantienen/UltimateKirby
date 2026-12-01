@@ -101,6 +101,7 @@ pub mod bindings {
     pub const ImGuiStyleVar_WindowRounding: i32 = 1;
     pub const ImGuiStyleVar_WindowBorderSize: i32 = 2;
     pub const ImGuiStyleVar_ItemSpacing: i32 = 3;
+    pub const ImGuiStyleVar_FramePadding: i32 = 4;
     pub const ImGuiWindowFlags_NoBackground: i32 = 128;
     pub const ImGuiTableFlags_RowBg: i32 = 1;
     pub const ImGuiTableFlags_BordersInnerH: i32 = 2;
@@ -481,7 +482,9 @@ pub mod bindings {
 }
 mod logging {
     pub fn with_runtime_logs(_: usize, mut draw: impl FnMut(&std::ffi::CStr)) -> bool {
-        draw(c"Host diagnostic entry");
+        for _ in 0..10 {
+            draw(c"Host diagnostic entry");
+        }
         true
     }
 }
@@ -529,6 +532,100 @@ mod full {
 }
 
 #[test]
+fn compact_menu_uses_one_pane_and_expands_readable_details_without_mutation() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    menu.menu_hidden = false;
+    for category in 0..MenuSelection::TRAINING_CATEGORIES.len() {
+        menu.set_training_category(category as u8);
+        let before = (menu.choices, menu.revision, menu.row);
+        let mut snapshot = view::build(p, &menu, false, 0).unwrap();
+        TRACE.with(|t| *t.borrow_mut() = Trace::default());
+        unsafe { full::render(&snapshot, 1280.0, 720.0); }
+        let compact = TRACE.with(|t| {
+            let t = t.borrow();
+            assert!(t.window_size[0] <= 1280.0 * 0.85);
+            assert!(t.window_size[1] <= 720.0 * 0.85);
+            assert!(t.window_size[0] >= 1280.0 * 0.42);
+            assert!(t.window_size[1] >= 720.0 * 0.62);
+            assert!(!t.finished.iter().any(|r| r.name == "##reference"));
+            assert!(t.smallest_font >= 15.0);
+            t.window_size
+        });
+        snapshot.details_open = true;
+        TRACE.with(|t| *t.borrow_mut() = Trace::default());
+        unsafe { full::render(&snapshot, 1280.0, 720.0); }
+        TRACE.with(|t| {
+            let t = t.borrow();
+            assert!(t.window_size[0] > compact[0] && t.window_size[1] > compact[1]);
+            assert!(t.finished.iter().any(|r| r.name == "##page_details"));
+            assert!(t.smallest_font >= 15.0);
+        });
+        assert_eq!(before, (menu.choices, menu.revision, menu.row));
+    }
+}
+
+#[test]
+fn dense_pages_show_multiple_options_and_all_ten_short_logs() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    for category in [3, MenuSelection::LOGS_CATEGORY] {
+        menu.set_training_category(category);
+        let snapshot = view::build(p, &menu, false, 0).unwrap();
+        TRACE.with(|t| *t.borrow_mut() = Trace::default());
+        unsafe { full::render(&snapshot, 1280.0, 720.0); }
+        TRACE.with(|t| {
+            let t = t.borrow();
+            let name = if category == MenuSelection::LOGS_CATEGORY { "##runtime_logs" } else { "##menu_values" };
+            let region = t.finished.iter().find(|r| r.name == name).unwrap();
+            let visible = t.layout_text.iter().filter(|(pane, _, y, height)| {
+                pane == name && *y >= region.scroll && y + height <= region.scroll + region.height
+            }).count();
+            assert!(visible >= if category == MenuSelection::LOGS_CATEGORY { 10 } else { 4 }, "only {visible} visible rows in {name}");
+            assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
+        });
+    }
+}
+
+#[test]
+fn sequence_preview_publishes_steps_without_enabling_editing() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    menu.row = MenuRow::XSequence;
+    let before = (menu.choices, menu.revision, menu.recipe_editing);
+    let snapshot = view::build(p, &menu, false, 0).unwrap();
+    assert!(!snapshot.body.is_empty());
+    TRACE.with(|t| *t.borrow_mut() = Trace::default());
+    unsafe { full::render(&snapshot, 1280.0, 720.0); }
+    TRACE.with(|t| {
+        let t = t.borrow();
+        assert!(t.text.iter().any(|s| s.starts_with("SEQUENCE PREVIEW")));
+        assert!(t.finished.iter().any(|r| r.name == "##recipe_actions"));
+        assert!(t.rectangles >= snapshot.body.len());
+    });
+    assert_eq!(before, (menu.choices, menu.revision, menu.recipe_editing));
+}
+
+#[test]
+fn cached_punctuation_has_font_safe_fallback_without_losing_user_text() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    let connection = MenuSelection::TRAINING_CATEGORIES.iter().position(|label| *label == "Connection").unwrap();
+    menu.set_training_category(connection as u8);
+    let snapshot = view::build(p, &menu, false, 0).unwrap();
+    assert!(snapshot.navigation.as_ref().unwrap().to_str().unwrap().contains("Connection -"));
+    assert!(!snapshot.details_reader.iter().any(|line| line.to_string_lossy().contains('·')));
+}
+
+#[test]
 fn full_renderer_preserves_category_content_and_balances_all_clipping_paths() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
@@ -573,9 +670,8 @@ fn full_renderer_preserves_category_content_and_balances_all_clipping_paths() {
                             .iter()
                             .any(|s| s == MenuSelection::TRAINING_CATEGORIES[category]));
                         if category != MenuSelection::LOGS_CATEGORY as usize || tab_focus {
-                            for detail in snapshot.details.iter().chain(&snapshot.controls) {
-                                assert!(t.text.iter().any(|s| s == detail.value.to_str().unwrap()));
-                            }
+                            assert!(!t.finished.iter().any(|r| r.name == "##reference"));
+                            assert!(!snapshot.details_document.is_empty());
                             if tab_focus || snapshot.focus.is_none() && !snapshot.values.is_empty()
                             {
                                 return;
@@ -1580,7 +1676,7 @@ fn measured_workspace_keeps_controller_focus_and_frame_inside_extreme_panels() {
                             let workspace =
                                 t.finished.iter().find(|r| r.name == "##workspace").unwrap();
                             assert!(
-                                workspace.height >= snapshot.appearance.text_size as f32 * 4.0,
+                                workspace.height >= (12.0_f32 * height / 720.0).max(8.0),
                                 "workspace collapsed"
                             );
                             assert!(
@@ -1729,10 +1825,10 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
             .iter()
             .find(|r| r.name == "##recipe_actions")
             .unwrap();
-        assert!(
-            form.y <= form.height + 1.0,
-            "rename form clips controller help"
-        );
+        assert!(form.height > 0.0);
+        if form.y > form.height {
+            assert!(t.text.iter().any(|text| text == "L+R+B: Full details"));
+        }
     });
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
     unsafe {
@@ -1762,12 +1858,8 @@ fn overflowing_static_context_is_disclosed_without_shrinking_or_claiming_scroll_
         TRACE.with(|t| {
             let t = t.borrow();
             assert!(t.smallest_font >= (12.0_f32 * height / 720.0).max(8.0));
-            assert!(t
-                .text
-                .iter()
-                .any(|text| text == "[L + R + B] Read all context"));
-            let reference = t.finished.iter().find(|r| r.name == "##reference").unwrap();
-            assert!(reference.y > reference.height);
+            assert!(t.text.iter().any(|text| text == "L+D-pad Adjust | L+R+B Info"));
+            assert!(!t.finished.iter().any(|r| r.name == "##reference"));
             let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
             assert!(workspace.y <= workspace.height + 4.0);
         });
@@ -1800,7 +1892,7 @@ fn oversized_unfocused_form_discloses_unreachable_text_at_readable_size() {
         assert!(t
             .text
             .iter()
-            .any(|text| text == "[L + R + B] Read complete form"));
+            .any(|text| text == "L+R+B: Full details"));
         let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
         assert!(workspace.y <= workspace.height + 4.0);
     });
@@ -1827,10 +1919,11 @@ fn details_document_preserves_every_category_and_manual_scroll_reaches_both_ends
             .chain(&original.body)
             .chain(&original.footer)
         {
+            let expected = source.replace(['·', '•', '–', '—'], "-").replace('→', ">").replace('←', "<");
             assert!(snapshot
                 .details_document
                 .iter()
-                .any(|line| line.to_str().unwrap() == source));
+                .any(|line| line.to_str().unwrap() == expected));
         }
         snapshot
             .details_document

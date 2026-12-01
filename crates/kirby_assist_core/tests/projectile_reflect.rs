@@ -3,7 +3,7 @@ use kirby_assist_core::{
     autopilot_guard::Hitbox,
     fighter_profiles::{presets::MenuPresets, FighterProfiles},
     fighter_tuning::{self, Tuning},
-    native_input::MAPPER_B,
+    native_input::{MAPPER_B, MAPPER_L},
     projectile_reflect::*,
     settings_menu::{MenuRow, MenuSelection},
     timing::AnimationSample,
@@ -93,11 +93,11 @@ fn training_assist_toggle_operates_without_changing_other_punishes() {
         menu.roll_rules,
         menu.auto_tech,
     );
-    menu.input(0, &presets);
-    menu.input(DPAD_RIGHT, &presets);
+    menu.input(MAPPER_L, &presets);
+    menu.input(MAPPER_L | DPAD_RIGHT, &presets);
     assert!(menu.auto_reflect);
-    menu.input(0, &presets);
-    menu.input(DPAD_RIGHT, &presets);
+    menu.input(MAPPER_L, &presets);
+    menu.input(MAPPER_L | DPAD_RIGHT, &presets);
     assert!(!menu.auto_reflect);
     assert_eq!(
         (

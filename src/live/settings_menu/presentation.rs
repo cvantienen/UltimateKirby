@@ -54,8 +54,16 @@ unsafe fn section(label: &CStr, tint: ImVec4_c) {
 /// Draws the cached panel frame, heading, content, and status within display bounds.
 unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     // Preserve the selected font size; bound the workspace and scroll its content.
+    let scale = scale.min((display.y / 720.0).clamp(0.65, 3.0));
     let gap = 4.0 * scale;
-    let [width, height] = view.appearance.panel_size(display.x, display.y);
+    let [mut width, mut height] = view.appearance.panel_size(display.x, display.y);
+    if view.training_categories_active && view.training_category == MenuSelection::LOGS_CATEGORY {
+        width = width.max(display.x * 0.70);
+    }
+    if view.details_open {
+        width = (width * 1.35).min(display.x * 0.90);
+        height = (height * 1.25).min(display.y * 0.90);
+    }
     let font_scale = (display.y / 720.0).clamp(0.65, 3.0);
     igPushFont(
         std::ptr::null_mut(),
@@ -80,16 +88,20 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     igPushStyleVar_Vec2(
         ImGuiStyleVar_WindowPadding as _,
         ImVec2_c {
-            x: 10.0 * scale,
-            y: 8.0 * scale,
+            x: 6.0 * scale,
+            y: 4.0 * scale,
         },
     );
     igPushStyleVar_Vec2(
         ImGuiStyleVar_ItemSpacing as _,
         ImVec2_c {
             x: gap,
-            y: 3.0 * scale,
+            y: 2.0 * scale,
         },
+    );
+    igPushStyleVar_Vec2(
+        ImGuiStyleVar_FramePadding as _,
+        ImVec2_c { x: 4.0 * scale, y: 2.0 * scale },
     );
     let (mut position, pivot) = view.appearance.placement(display.x, display.y);
     position[0] = position[0].clamp(width * pivot[0], display.x - width * (1.0 - pivot[0]));
@@ -120,28 +132,35 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
         draw_card_contents(view, display, scale);
     }
     igEnd();
-    igPopStyleVar(4);
+    igPopStyleVar(5);
     igPopStyleColor(7);
     igPopFont();
 }
 
 unsafe fn draw_toggle(label: &CStr, enabled: bool) {
+    let height = igGetTextLineHeightWithSpacing().max(12.0);
+    let width = igGetContentRegionAvail().x;
+    let label_width = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, f32::MAX).x;
     card_text(label);
-    let mut displayed = enabled;
-    igPushStyleColor_Vec4(ImGuiCol_CheckMark as _, palette::success());
-    igCheckbox(c"##toggle".as_ptr(), &mut displayed);
-    igPopStyleColor(1);
-    igSameLine(0.0, 6.0);
-    igPushStyleColor_Vec4(
-        ImGuiCol_Text as _,
-        if enabled {
-            palette::success()
-        } else {
-            palette::muted()
-        },
+    if label_width + height * 4.5 <= width {
+        igSameLine(0.0, height * 0.4);
+    }
+    let p = igGetCursorScreenPos();
+    let draw = igGetWindowDrawList();
+    let tint = if enabled { palette::success() } else { palette::muted() };
+    ImDrawList_AddRectFilled(
+        draw, p, ImVec2_c { x: p.x + height * 2.0, y: p.y + height * 0.8 },
+        igGetColorU32_Vec4(color(tint.x, tint.y, tint.z, 0.35)), height * 0.4, 0 as _,
     );
-    card_text(if enabled { c"ON" } else { c"OFF" });
-    igPopStyleColor(1);
+    let x = p.x + if enabled { height * 1.2 } else { height * 0.1 };
+    ImDrawList_AddRectFilled(
+        draw, ImVec2_c { x, y: p.y + height * 0.1 },
+        ImVec2_c { x: x + height * 0.7, y: p.y + height * 0.7 },
+        igGetColorU32_Vec4(tint), height * 0.3, 0 as _,
+    );
+    igIndent(height * 2.3);
+    section(if enabled { c"ON" } else { c"OFF" }, tint);
+    igUnindent(height * 2.3);
 }
 
 unsafe fn status_marker(label: &CStr, tint: ImVec4_c) {
@@ -162,11 +181,13 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let available = igGetContentRegionAvail();
     let line = igGetTextLineHeightWithSpacing();
     let footer = if view.details_open {
-        c"[L + Up · Down] Scroll   [L + B] Back   [Minus] Close"
+        c"L+D-pad Scroll | L+B Back"
+    } else if view.training_categories_active && view.training_category == MenuSelection::LOGS_CATEGORY && !view.training_tab_focus {
+        c"L+Up/Down Older/Newer | L+A Record/Pause | L+B Back"
     } else if view.training_tab_focus {
-        c"[L + Left · Right] Category   [L + Down] Open   [L + R + B] Details"
+        c"L+D-pad Categories | - Close"
     } else {
-        c"[L + D-pad] Navigate   [L + R + B] Details   [Minus] Close"
+        c"L+D-pad Adjust | L+R+B Info"
     };
     let footer_height = igCalcTextSize(
         footer.as_ptr(),
@@ -175,7 +196,12 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         available.x.max(1.0),
     )
     .y;
-    let height = (available.y - footer_height - 6.0 * scale).max(line);
+    let status = view.details.iter().find(|detail| {
+        let value = detail.value.to_bytes();
+        value.starts_with(b"Unsaved") || value.starts_with(b"Saved") || value.starts_with(b"Save failed")
+    });
+    let status_height = status.map_or(0.0, |_| line);
+    let height = (available.y - footer_height - status_height - 6.0 * scale).max(line);
     if view.details_open {
         lightweight::draw_details(view, height, display.y);
         section(footer, palette::muted());
@@ -191,36 +217,41 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
             | ImGuiWindowFlags_NoSavedSettings) as _,
     );
     if shown {
-        let table = igBeginTable(
-            c"##workspace_columns".as_ptr(),
-            2,
-            ImGuiTableFlags_BordersInnerV as _,
-            ImVec2_c { x: 0.0, y: 0.0 },
-            0.0,
-        );
-        if table {
-            igTableNextColumn();
-        }
         if view.training_tab_focus {
             draw_categories(view, scale);
         } else if view.training_categories_active
             && view.training_category == MenuSelection::LOGS_CATEGORY
         {
             draw_logs(view, scale);
-        } else if view.focus.is_some() || view.values.is_empty() || view.mode != 0 {
+        } else if view.focus.is_some() || view.values.is_empty() || view.mode != 0
+            || view.row.slot().is_some() && !view.body.is_empty()
+        {
+            if view.mode == 0 && view.row.slot().is_some() {
+                let shown = igBeginChild_Str(
+                    c"##preview_choices".as_ptr(),
+                    ImVec2_c { x: 0.0, y: igGetContentRegionAvail().y * 0.35 },
+                    0 as _,
+                    (ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground) as _,
+                );
+                if shown {
+                    draw_value_rows(view, scale);
+                }
+                igEndChild();
+                igSeparator();
+                if let Some(value) = view.values.iter().find(|value| value.row == view.row) {
+                    section(&value.line, accent(view));
+                }
+                section(c"SEQUENCE PREVIEW - L+Left/Right Choose | L+R+B Scroll details", palette::muted());
+            }
             draw_recipe_body(view, display, scale);
         } else {
             draw_value_rows(view, scale);
         }
-        if table {
-            igTableNextColumn();
-        }
-        draw_inspector(view, height, scale, display.y);
-        if table {
-            igEndTable();
-        }
     }
     igEndChild();
+    if let Some(status) = status {
+        section(&status.value, footer_tint(&status.value));
+    }
     section(footer, palette::muted());
 }
 
@@ -263,6 +294,11 @@ unsafe fn draw_categories(view: &Snapshot, scale: f32) {
 }
 
 unsafe fn draw_logs(view: &Snapshot, scale: f32) {
+    section(
+        if view.logging_paused { c"Recording paused - retained logs" } else { c"Recording - latest logs" },
+        if view.logging_paused { palette::warning() } else { palette::success() },
+    );
+    igPushStyleVar_Vec2(ImGuiStyleVar_ItemSpacing as _, ImVec2_c { x: 2.0 * scale, y: scale });
     let shown = igBeginChild_Str(
         c"##runtime_logs".as_ptr(),
         ImVec2_c {
@@ -280,6 +316,7 @@ unsafe fn draw_logs(view: &Snapshot, scale: f32) {
         igSetScrollHereY(1.0);
     }
     igEndChild();
+    igPopStyleVar(1);
 }
 
 unsafe fn draw_detail(detail: &view::Detail) {
@@ -400,12 +437,7 @@ fn footer_tint(line: &CStr) -> ImVec4_c {
 
 /// Draws cached selectable rows and updates focus only when its identity changes.
 unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
-    let (start, end, focus) = view.row_window();
-    if let Some(context) = view.row_context.get(focus) {
-        igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
-        card_text(context);
-        igPopStyleColor(1);
-    }
+    let (start, end, _) = view.row_window();
     if view.values.is_empty() {
         return;
     }
@@ -429,21 +461,19 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             .iter()
             .filter(|v| view.mode == 0 || v.row == view.row)
         {
-            if MenuSelection::page_link(value.row) {
-                igSeparator();
-            }
             let selected = value.row == view.row;
-            let width = (igGetContentRegionAvail().x - 12.0 * scale).max(1.0);
-            let label_height =
-                igCalcTextSize(value.label.as_ptr(), std::ptr::null(), false, width).y;
-            let value_height =
-                igCalcTextSize(value.value.as_ptr(), std::ptr::null(), false, width).y;
-            tile(
-                label_height + value_height + 8.0 * scale,
-                scale,
-                accent(view),
-                selected,
-            );
+            let width = (igGetContentRegionAvail().x - 8.0 * scale).max(1.0);
+            let label_size = igCalcTextSize(value.label.as_ptr(), std::ptr::null(), false, f32::MAX);
+            let value_size = igCalcTextSize(value.value.as_ptr(), std::ptr::null(), false, f32::MAX);
+            let inline = label_size.x + value_size.x + 6.0 * scale <= width;
+            let height = if inline {
+                label_size.y.max(value_size.y)
+            } else {
+                igCalcTextSize(value.label.as_ptr(), std::ptr::null(), false, width).y
+                    + igCalcTextSize(value.value.as_ptr(), std::ptr::null(), false, width).y
+                    + 2.0 * scale
+            };
+            tile(height, scale, accent(view), selected);
             igPushID_Int(value.row as i32);
             igIndent(6.0 * scale);
             igPushTextWrapPos(0.0);
@@ -460,17 +490,17 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
                 draw_toggle(&value.label, enabled);
             } else {
                 card_text(&value.label);
-                igIndent(12.0 * scale);
+                if inline {
+                    igSameLine(0.0, 6.0 * scale);
+                }
                 igPushStyleColor_Vec4(
                     ImGuiCol_Text as _,
                     lightweight::value_tint(None, MenuSelection::page_link(value.row)),
                 );
                 card_text(&value.value);
                 igPopStyleColor(1);
-                igUnindent(12.0 * scale);
             }
             igPopStyleColor(1);
-            igSpacing();
             igPopTextWrapPos();
             igUnindent(6.0 * scale);
             igPopID();
@@ -486,8 +516,8 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
 
 /// Scroll follows controller focus, including the full height of wrapped widgets.
 unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
-    let size = reference_font(display.y);
-    let notice = c"[L + R + B] Read complete form";
+    let size = (view.appearance.text_size as f32 * (display.y / 720.0).clamp(0.65, 3.0)).max(8.0);
+    let notice = c"L+R+B: Full details";
     let notice_height = if view.focus.is_none() {
         igPushFont(std::ptr::null_mut(), size);
         let height = igCalcTextSize(
@@ -518,7 +548,6 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
         // not imply that an inaccessible overflow can be scrolled with a mouse.
         let fitted = view.focus.is_none();
         if fitted {
-            let size = reference_font(display.y);
             igPushFont(std::ptr::null_mut(), size);
             igPushStyleVar_Vec2(
                 ImGuiStyleVar_ItemSpacing as _,
@@ -539,12 +568,29 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                     palette::text()
                 },
             );
-            if focused {
-                tile(igGetTextLineHeightWithSpacing(), scale, accent(view), true);
+            let width = igGetContentRegionAvail().x.max(1.0);
+            let inline = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, f32::MAX).x <= width;
+            let mut row_height = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, width).y;
+            if !inline {
+                if let Some(details) = view.body_details.get(index) {
+                    row_height = details.iter().map(|detail| {
+                        let value = igCalcTextSize(detail.value.as_ptr(), std::ptr::null(), false, width);
+                        detail.label.as_ref().map_or(value.y, |label| {
+                            let label = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width);
+                            if label.x + value.x + 6.0 <= width {
+                                label.y.max(value.y)
+                            } else {
+                                label.y + value.y + 2.0 * scale
+                            }
+                        }) + 2.0 * scale
+                    }).sum();
+                }
             }
+            tile(row_height, scale, accent(view), focused);
             match view.body_widgets.get(index) {
                 Some(view::PanelWidget::Action { label }) => {
                     section(label, palette::action());
+                    igSameLine(0.0, 6.0 * scale);
                     section(
                         if index == 9 {
                             c"[L + A] Restore"
@@ -565,7 +611,12 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 }
                 _ => {
                     if let Some(details) = view.body_details.get(index) {
-                        for detail in details {
+                        let width = igGetContentRegionAvail().x.max(1.0);
+                        let inline = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, f32::MAX).x <= width;
+                        for (part, detail) in details.iter().enumerate() {
+                            if inline && part > 0 {
+                                igSameLine(0.0, 6.0 * scale);
+                            }
                             draw_detail(detail);
                         }
                     } else {
@@ -577,7 +628,6 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
             if focused {
                 igSetScrollHereY(0.5);
             }
-            igSpacing();
             igPopID();
         }
         if fitted {

@@ -159,6 +159,17 @@ pub mod session {
             })
         }
     }
+    /// A fresh local route starts battle scope; respawn gaps only retain an
+    /// already-started scope while the native manager still reports Ready-Go.
+    pub fn battle_scope_active(
+        connected: bool,
+        ready_go: Option<bool>,
+        was_active: bool,
+        local_route_current: bool,
+    ) -> bool {
+        connected && ready_go == Some(true) && (was_active || local_route_current)
+    }
+
     /// Represents a session ticket that uniquely identifies a match session.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct SessionTicket(

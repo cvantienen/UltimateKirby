@@ -1,5 +1,17 @@
 mod tests {
     use super::*;
+    #[test]
+    fn fresh_local_fighter_starts_battle_scope_without_previous_activation() {
+        assert!(!battle_scope_active(true, Some(true), false, false));
+        assert!(battle_scope_active(true, Some(true), false, true));
+        assert!(battle_scope_active(true, Some(true), true, false), "respawn preserves established scope");
+        for ready in [None, Some(false)] {
+            assert!(!battle_scope_active(true, ready, true, true));
+            assert!(!battle_scope_active(true, ready, false, true));
+        }
+        assert!(!battle_scope_active(false, Some(true), true, true));
+    }
+
     /// Regression test for `leaving_elite_warmup_expires_menu_without_another_mapper_callback`.
     #[test]
     fn leaving_elite_warmup_expires_menu_without_another_mapper_callback() {

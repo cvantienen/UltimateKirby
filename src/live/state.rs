@@ -357,7 +357,7 @@ impl State {
             self.oos.cancel_pending();
             self.oos_output = ControllerOutput::default();
         }
-        if keep != Some(Owner::Defense) {
+        if !matches!(keep, Some(Owner::Ledge | Owner::Defense)) {
             self.autopilot_guarding = false;
             self.guard_hold = None;
         }

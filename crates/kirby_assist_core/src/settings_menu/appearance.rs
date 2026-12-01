@@ -78,8 +78,8 @@ impl Appearance {
         let factor = v.scale as f32 / 100.0;
         let text = v.text_size as f32 * (height / 720.0).clamp(0.65, 3.0);
         [
-            (width * 0.66 * factor).max(text * 40.0).max(width * 0.85).min(width * 0.94),
-            (height * 0.82 * factor).max(text * 32.0).max(height * 0.90).min(height * 0.94),
+            (width * 0.42 * factor).max(text * 20.0).min(width * 0.85),
+            (height * 0.62 * factor).max(text * 16.0).min(height * 0.85),
         ]
     }
 
@@ -295,7 +295,8 @@ mod tests {
                     let size = v.panel_size(width, height);
                     assert!(size[0] >= previous[0] && size[1] >= previous[1]);
                     assert!(size[0] < width && size[1] < height);
-                    assert!(size[0] > width * 0.25 && size[1] > height * 0.35);
+                    assert!(size[0] >= text_size as f32 * (height / 720.0).clamp(0.65, 3.0) * 14.0);
+                    assert!(size[1] >= text_size as f32 * (height / 720.0).clamp(0.65, 3.0) * 8.0);
                     previous = size;
                 }
             }

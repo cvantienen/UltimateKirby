@@ -8,7 +8,8 @@ pub(crate) struct Detail {
 }
 
 fn owned(value: &str) -> CString {
-    CString::new(value).unwrap_or_default()
+    CString::new(value.replace(['·', '•', '–', '—'], "-").replace(['→', '›'], ">").replace(['←', '‹'], "<"))
+        .unwrap_or_default()
 }
 
 fn chrome(value: &str) -> String {

@@ -263,14 +263,9 @@ fn snapshot_observation_policy(
                 .settings_menu
                 .as_ref()
                 .and_then(|menu| menu.for_fighter(fighter_kind));
-            let committed_automatic = state.action_owner.automatic_active();
             let automatic_suspended = state.fighter_kind != Some(fighter_kind)
-                || menu.is_some_and(|menu| {
-                    menu.defensive_owner().is_some() || menu.auto_spacing_held()
-                })
-                || !committed_automatic
-                    && (state.ledge_active
-                        || menu.is_some_and(|menu| menu.reserves_automatic_modes()));
+                || state.ledge_active
+                || menu.is_some_and(|menu| menu.reserves_automatic_modes());
             let rules = (!automatic_suspended)
                 .then(|| menu.and_then(|menu| menu.rule_config()))
                 .flatten();
@@ -2450,14 +2445,12 @@ fn admit_automatic(state: &mut State, p: &Pass, c: &Collected) -> Admission {
     // A cancelled unshielded response must not add a frame to a legal OOS grab.
     // Continuation uses the committed snapshot. Once a completed owner is
     // released above, new admission must see the current physical intent.
-    let committed_automatic = state.action_owner.automatic_active();
     let admission_suspended = automatic_suspended
-        || !committed_automatic
-            && (state.ledge_active
-                || state
-                    .settings_menu
-                    .as_ref()
-                    .is_some_and(|m| m.reserves_automatic_modes()));
+        || state.ledge_active
+        || state
+            .settings_menu
+            .as_ref()
+            .is_some_and(|m| m.reserves_automatic_modes());
     state
         .action_owner
         .set_automatic_suspended(admission_suspended);

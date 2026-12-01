@@ -3,10 +3,67 @@
 use super::*;
 use kirby_assist_core::{
     fighter_profiles::{presets::PresetSlot, FighterProfiles},
-    native_input::MAPPER_Y,
+    native_input::{MAPPER_L, MAPPER_Y},
     sequence_config::{Catalog, Sequence},
     settings_menu::{MenuRow, MENU_STICK_CLICK},
 };
+
+#[test]
+fn ready_go_local_route_activates_live_l_modes_and_passive_defense() {
+    let _guard = save_test_guard();
+    PROFILES.get_or_init(FighterProfiles::default);
+    for layout in [kirby_assist_core::native_input::ControlLayout::Default,
+        kirby_assist_core::native_input::ControlLayout::Brother] {
+        let mut menu = SettingsMenu::default();
+        let gameplay = kirby_assist_core::session::battle_scope_active(true, Some(true), false, true);
+        let mut input = MenuInput {
+            available: true, gameplay, bindings_blocked: false, safety_jump: false,
+            fighter_kind: Some(kirby_assist_core::fighter_kinds::KIRBY),
+            buttons: 0, physical: 0, layout, base: AssistSettings::default(),
+            mash_default: true, grab_default: true, tech_default: true,
+            damage_defaults: [true; 2], training: false,
+        };
+        menu.input(input);
+        assert!(menu.scope);
+        for physical in [0, MAPPER_L, 0, MENU_STICK_CLICK, MAPPER_L, 0] {
+            input.physical = physical;
+            input.buttons = layout.policy_buttons(physical);
+            menu.input(input);
+            if physical == MENU_STICK_CLICK {
+                assert!(menu.current().unwrap().l_spacing_selected());
+            }
+            if physical == MAPPER_L {
+                let spacing = menu.current().unwrap().l_spacing_selected();
+                assert_eq!(menu.auto_spacing_held(), spacing);
+                assert_eq!(menu.ledge_held, !spacing);
+                assert!(menu.reserves_automatic_modes());
+            }
+            assert!(menu.auto_tech(false));
+            assert_eq!(menu.damage_sticks(kirby_assist_core::fighter_kinds::KIRBY, input.damage_defaults), [true; 2]);
+        }
+        assert!(!menu.ledge_held && !menu.auto_spacing_held());
+        assert!(!menu.reserves_automatic_modes());
+    }
+}
+
+#[test]
+fn missing_sequence_library_preserves_r3_mode_swap_for_counter_fighters() {
+    let profiles = FighterProfiles::default();
+    let kind = kirby_assist_core::fighter_kinds::LUCINA;
+    let profile = profiles.profile(kind).unwrap();
+    let mut selection = new_selection(profile, kind, &AssistSettings::default(), true, true);
+    let presets = &profile.menu_options;
+    selection.menu_hidden = true;
+    selection.input(0, presets);
+    selection.input(MENU_STICK_CLICK, presets);
+    assert!(selection.l_spacing_selected());
+    selection.input(MAPPER_L, presets);
+    assert!(selection.auto_spacing_held());
+    assert!(!selection.counter_held());
+    selection.input(0, presets);
+    selection.input(MAPPER_Y, presets);
+    assert!(selection.counter_held());
+}
 
 fn tap(selection: &mut MenuSelection, profiles: &FighterProfiles, buttons: u32) {
     let presets = &profiles.profile(15).unwrap().menu_options;

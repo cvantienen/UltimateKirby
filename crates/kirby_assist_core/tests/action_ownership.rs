@@ -13,6 +13,39 @@ fn intent(owner: Owner, committed: bool) -> Intent {
 }
 
 #[test]
+fn l_modes_preempt_scripts_switch_cleanly_and_preserve_safety() {
+    for mode in [Owner::Ledge, Owner::Spacing] {
+        for previous in [Owner::RollRead, Owner::OutOfShield, Owner::GrabDodge,
+            Owner::OptionRead, Owner::Reflect, Owner::Trip, Owner::Fair,
+            Owner::Trump, Owner::Ledge, Owner::Spacing] {
+            let mut control = ActionOwnership::new();
+            control.select(true, &[intent(previous, true)]);
+            assert_eq!(control.set_l_mode_hold(Some(mode)), (previous != mode).then_some(previous));
+            control.set_automatic_suspended(true);
+            assert!(control.allows(mode), "{previous:?} blocked {mode:?}");
+            assert_eq!(control.select(true, &[intent(mode, true)]), Some(mode));
+        }
+        let mut control = ActionOwnership::new();
+        control.select(true, &[intent(Owner::Safety, true)]);
+        assert_eq!(control.set_l_mode_hold(Some(mode)), None);
+        assert_eq!(control.current_owner(), Some(Owner::Safety));
+        control.release(Owner::Safety);
+        assert!(control.allows(mode));
+    }
+    let mut control = ActionOwnership::new();
+    control.set_l_mode_hold(Some(Owner::Ledge));
+    control.select(true, &[intent(Owner::Ledge, true)]);
+    control.set_l_mode_hold(Some(Owner::Spacing));
+    assert!(!control.ledge_priority());
+    assert!(control.allows(Owner::Spacing));
+    control.select(true, &[intent(Owner::Spacing, true)]);
+    control.release(Owner::Spacing);
+    control.set_l_mode_hold(None);
+    control.set_automatic_suspended(false);
+    assert!(control.allows(Owner::RollRead), "automatic reactions resume after L release");
+}
+
+#[test]
 fn held_spacing_reserves_modes_even_without_an_attack_packet() {
     let mut control = ActionOwnership::new();
     control.select(true, &[intent(Owner::Counter, true)]);

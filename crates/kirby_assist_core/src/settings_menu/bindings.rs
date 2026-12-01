@@ -191,8 +191,7 @@ impl MenuSelection {
             && !self.binding_starts_blocked
             && !self.lightweight_navigation()
             && physical & (MAPPER_MINUS | MAPPER_PLUS) == 0
-            && (self.auto_spacing_held() || physical & self.counter_sources == 0)
-            && physical & self.ledge_assist_sources == 0
+            && physical & (MAPPER_L | self.counter_sources | self.ledge_assist_sources) == 0
             && (physical & exclusive).count_ones() == 1;
         let mut bound = 0;
         for slot in PresetSlot::BUTTONS {

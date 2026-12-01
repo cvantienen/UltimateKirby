@@ -1034,7 +1034,7 @@ fn new_selection(
         s.load_saved_recipes(&profile.menu_options, &catalog, kind);
         s.tuning = library.tuning.get(&kind).copied().unwrap_or_default();
     } else if kirby_assist_core::auto_counter::supports(kind) {
-        let slot = kirby_assist_core::fighter_profiles::presets::PresetSlot::R3;
+        let slot = kirby_assist_core::fighter_profiles::presets::PresetSlot::Y;
         s.choices[slot as usize] = profile.menu_options.list(slot).options.len()
             + kirby_assist_core::button_bindings::Builtin::Counter
                 .visible_template_offset()

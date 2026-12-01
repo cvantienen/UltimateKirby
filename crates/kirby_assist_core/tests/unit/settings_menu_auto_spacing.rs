@@ -444,7 +444,7 @@ fn physical_l_swap_works_in_both_layouts_without_special_or_double_activation() 
 }
 
 #[test]
-fn spacing_allows_custom_buttons_and_swap_respects_menu_and_press_edges() {
+fn spacing_blocks_custom_buttons_until_l_release_and_swap_respects_press_edges() {
     use crate::{fighter_profiles::FighterProfiles, sequence_config::Catalog};
     let mut profiles = FighterProfiles::default();
     profiles
@@ -467,7 +467,10 @@ fn spacing_allows_custom_buttons_and_swap_respects_menu_and_press_edges() {
     menu.input(MAPPER_L, &presets);
     assert!(menu.auto_spacing_held());
     menu.input(MAPPER_L | MAPPER_Y, &presets);
-    assert_eq!(menu.preview_slot, Some(PresetSlot::Y));
+    assert!(menu.preview_slot.is_none(), "L reserves custom buttons in spacing mode");
+    menu.input(0, &presets);
+    menu.input(MAPPER_Y, &presets);
+    assert_eq!(menu.preview_slot, Some(PresetSlot::Y), "custom buttons work after L release");
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
     assert!(!menu.l_spacing_selected());
     assert!(menu.preview_slot.is_none());
@@ -483,6 +486,37 @@ fn spacing_allows_custom_buttons_and_swap_respects_menu_and_press_edges() {
         !menu.l_spacing_selected(),
         "visible menu navigation cannot swap L"
     );
+}
+
+#[test]
+fn l_modes_reserve_custom_buttons_in_both_layouts_and_menu_states() {
+    use crate::{fighter_profiles::FighterProfiles, sequence_config::Catalog};
+    let mut profiles = FighterProfiles::default();
+    profiles.add_sequence_choices(&Catalog::parse(
+        "[kirby.y.manual]\nstart_delay=0\ndefault=true\nactions=fair:4\n",
+    ).unwrap()).unwrap();
+    let presets = profiles.profile(crate::fighter_kinds::KIRBY).unwrap().menu_options;
+    for layout in [ControlLayout::Default, ControlLayout::Brother] {
+        for hidden in [false, true] {
+            for spacing in [false, true] {
+                let mut menu = MenuSelection::new(&presets);
+                menu.unified = true;
+                menu.menu_hidden = hidden;
+                menu.l_spacing_selected = spacing;
+                for physical in [0, MAPPER_L, MAPPER_L | MAPPER_Y] {
+                    menu.set_binding_input(physical, layout);
+                    menu.input_with_editing(layout.policy_buttons(physical), &presets, false);
+                }
+                assert!(menu.preview_slot.is_none(), "{layout:?}, hidden={hidden}, spacing={spacing}");
+                assert_eq!(menu.auto_spacing_held(), spacing);
+                for physical in [0, MAPPER_Y] {
+                    menu.set_binding_input(physical, layout);
+                    menu.input_with_editing(layout.policy_buttons(physical), &presets, false);
+                }
+                assert_eq!(menu.preview_slot, Some(PresetSlot::Y));
+            }
+        }
+    }
 }
 
 #[test]

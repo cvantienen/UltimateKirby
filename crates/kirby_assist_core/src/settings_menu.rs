@@ -1083,9 +1083,6 @@ impl MenuSelection {
     }
     /// Checks whether ledge assistance is currently held.
     pub fn ledge_held(&self, buttons: u32) -> bool {
-        if buttons & MAPPER_Y != 0 && !self.menu_navigation() {
-            return false;
-        }
         let buttons = self.native_buttons(buttons)
             & if self.menu_navigation() { !MAPPER_DPAD_BUTTONS } else { u32::MAX };
         let blocked = if self.menu_hidden {

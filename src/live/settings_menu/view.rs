@@ -57,7 +57,21 @@ mod text_cache {
         bytes
             .try_reserve_exact(size)
             .map_err(|_| "Not enough memory for menu text")?;
-        bytes.extend_from_slice(text.as_bytes());
+        // The Switch host font may lack punctuation glyphs; keep cached UI text portable.
+        for character in text.chars() {
+            let fallback = match character {
+                '·' | '•' | '–' | '—' => Some(b'-'),
+                '→' | '›' => Some(b'>'),
+                '←' | '‹' => Some(b'<'),
+                _ => None,
+            };
+            if let Some(byte) = fallback {
+                bytes.push(byte);
+            } else {
+                let mut encoded = [0; 4];
+                bytes.extend_from_slice(character.encode_utf8(&mut encoded).as_bytes());
+            }
+        }
         bytes.push(0);
         // Safe constructor, including empty strings: every retained entry owns at
         // least the NUL byte. Exact capacity avoids a shrink/reallocation step.
@@ -659,6 +673,7 @@ pub(super) fn build(
         .collect();
     let header = text_cache::copy_lines(&header_lines)?;
     let show_details = selection.training_tab_focus
+        || selection.row.slot().is_some()
         || selection.appearance.show_help
         || selection.recipe_editing
         || selection.managing()
