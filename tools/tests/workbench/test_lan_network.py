@@ -72,28 +72,37 @@ def test_windows_routes_require_on_link_hardware_adapter(direct, physical, accep
                 ORIGINAL_ROUTE_CHECK('10.0.0.2')
 
 
-def test_udp_checks_route_before_connect_and_sets_single_hop_ttl():
-    from workbench import LanDatagramPeer
-    peer = LanDatagramPeer(lambda: 1, 1024)
-    peer.peer = Mock()
-    with patch('lan_network.require_direct_lan_route', side_effect=ValueError('Gateway blocked')):
-        with pytest.raises(ValueError):
-            peer.connect(('10.0.0.2', 4242))
-    peer.peer.connect.assert_not_called()
-    with patch('lan_network.require_direct_lan_route', return_value='10.0.0.2'):
-        peer.connect(('10.0.0.2', 4242))
-    import socket
-    peer.peer.setsockopt.assert_called_once_with(socket.IPPROTO_IP, socket.IP_TTL, 1)
-    peer.peer.connect.assert_called_once_with(('10.0.0.2', 4242))
+def test_udp_checks_route_before_creating_shared_socket():
+    from workbench_local_broker import LocalBroker
+    factory = Mock()
+    broker = LocalBroker(route_check=Mock(side_effect=ValueError('Gateway blocked')),
+                         socket_factory=factory)
+    with pytest.raises(ValueError, match='Gateway blocked'):
+        broker.connect('10.0.0.2')
+    factory.assert_not_called()
 
 
-def test_telemetry_checks_route_before_forwarding():
+def test_telemetry_checks_route_before_shared_attachment():
     from workbench_telemetry import TelemetryViewer
+    from workbench_local_broker import LocalBroker
     viewer = TelemetryViewer(None)
-    viewer.process, viewer.ready, viewer.port = Mock(), True, 8765
-    viewer.process.poll.return_value = None
-    with patch('lan_network.require_direct_lan_route', side_effect=ValueError('VPN blocked')) as check, patch('workbench_telemetry.http.client.HTTPConnection') as http:
+    viewer.ready = True
+    check = Mock(side_effect=ValueError('VPN blocked'))
+    factory = Mock()
+    broker = LocalBroker(route_check=check, socket_factory=factory)
+    with patch('workbench_local_broker._SHARED', broker):
         with pytest.raises(ValueError, match='VPN blocked'):
-            viewer.request('/connect?endpoint=192.168.1.128:4243', 'POST')
-        check.assert_called_once_with('192.168.1.128')
-        http.assert_not_called()
+            viewer.request('/connect?endpoint=192.168.1.128:4244', 'POST')
+    check.assert_called_once_with('192.168.1.128')
+    factory.assert_not_called()
+
+
+@pytest.mark.parametrize('platform,output', [
+    ('linux', 'null'), ('linux', '{}'), ('linux', '[null]'),
+    ('linux', '[{"dev":null}]'), ('win32', '[]'), ('win32', 'null'),
+])
+def test_malformed_route_results_fail_closed(platform, output):
+    with patch('lan_network.sys.platform', platform), \
+         patch('lan_network.subprocess.run', return_value=Mock(stdout=output)):
+        with pytest.raises(ValueError, match='no Switch traffic'):
+            ORIGINAL_ROUTE_CHECK('10.0.0.2')

@@ -119,6 +119,12 @@ class History:
             for number, line in enumerate(self.path.read_text().splitlines(), 1):
                 try:
                     event = json.loads(line)
+                    if not isinstance(event, dict) or not isinstance(event.get('id'), str):
+                        raise ValueError('Invalid history event')
+                    if any(not isinstance(event.get(key), str) for key in ('action', 'status', 'time', 'log')):
+                        raise ValueError('Invalid history fields')
+                    if any(not isinstance(event.get(key, {}), dict) for key in ('details', 'receipt')):
+                        raise ValueError('Invalid history metadata')
                     rows[event["id"]] = event
                 except (ValueError, KeyError, TypeError):
                     print(f"History line {number} is incomplete/unreadable; retained logs may help.")

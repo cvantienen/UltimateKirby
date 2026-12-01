@@ -19,29 +19,31 @@ plugins. Both use Switch 4244; both observe the same native command-query hook.
 Kirby now publishes the AutoSmash-compatible observations through its existing
 observer rather than installing a second observer hook.
 
-On the computer, one broker owns UDP 4245. Dashboard, Workbench editing, logs, and
-timing consumers must share that broker. Do not launch an old standalone UDP
-receiver or benchmark alongside it. Stop an old receiver first if binding fails;
-the new worker reports the error and retries instead of silently changing ports.
+On the computer, Workbench's bundled Python broker owns UDP 4245. Workbench
+editing, telemetry, logs and timing share that broker. No external AutoSmash
+service is required. Do not launch an old standalone UDP receiver or benchmark
+alongside it. If binding fails, the error is reported without killing another
+service or silently changing ports.
 
-## Start the shared desktop broker
+## Start the bundled desktop broker
 
 From the repository root:
 
 ```sh
-node autosmash/dashboard/server.mjs --switch 192.168.1.105
 python3 tools/workbench.py
 ```
 
-Replace `PRIVATE_IP` with the Switch's private LAN address. Use Switch UDP port
-**4244** in Workbench. The Node process owns computer UDP **4245**; Workbench
-attaches through its protected loopback HTTP bridge instead of opening another
-UDP socket. For a custom broker HTTP port, set
-`KIRBY_BROKER_URL=http://127.0.0.1:PORT` when starting Workbench.
+Opening Workbench does not open UDP or subscribe to a Switch. In Connections,
+**Start telemetry + capture** opens the local viewer/capture; **Connect Switch
+explicitly** opens computer UDP **4245** and subscribes to the entered private
+Switch IPv4 on UDP **4244**. Timing and log reception require that connection
+and cannot reconnect it implicitly. **Stop** detaches a view; **Disconnect all**
+stops the shared connection and flushes capture. Closing Workbench also stops
+its owned broker.
 
 The old standalone Rust UDP viewer no longer opens a competing socket; it prints
 migration guidance. Detailed views, timing, logs and reliable editor operations
-use the shared broker. Raw `wire_hex` archives remain available through the
+use the bundled broker and protected loopback UI. Raw `wire_hex` archives remain available through the
 broker-owned desktop capture path (`tools/logs/telemetry.txt`); no Switch SD log
 files are created by this capture.
 

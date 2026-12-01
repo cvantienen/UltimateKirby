@@ -15,6 +15,22 @@ class BuildTests(unittest.TestCase):
     def test_toml_reader_loads_multiline_cargo_description(self):
         self.assertTrue(builder.read_release_summary().strip())
 
+    def test_tool_paths_uses_tomli_when_stdlib_tomllib_is_unavailable(self):
+        import builtins
+        import runpy
+        import sys
+        from types import ModuleType
+        original = builtins.__import__
+        backport = ModuleType("tomli")
+        def legacy_import(name, *args, **kwargs):
+            if name == "tomllib":
+                raise ModuleNotFoundError("No module named 'tomllib'")
+            return original(name, *args, **kwargs)
+        with patch.dict(sys.modules, {"tomli": backport}), \
+                patch.object(builtins, "__import__", side_effect=legacy_import):
+            loaded = runpy.run_path(str(Path(builder.tool_paths.__file__)))
+        self.assertIs(loaded["tomllib"], backport)
+
     def test_sha256_digest_reads_large_files_in_chunks(self):
         contents = b"sequence archive" * 100_000
         self.assertEqual(
@@ -103,7 +119,7 @@ class BuildTests(unittest.TestCase):
         run.assert_called_once_with(
             [
                 builder.sys.executable,
-                str(builder.ROOT / "tools" / "upload_all_switches.py"),
+                str(builder.ROOT / "tools" / "release" / "upload_all_switches.py"),
                 "-v",
                 builder.RELEASE_VERSION,
             ],

@@ -13,6 +13,25 @@ mod tests {
         assert!(toggle.sample(CHORD, false, at(1950)));
     }
 
+    #[test]
+    fn status_waits_for_display_and_replacement_gets_a_full_lifetime() {
+        let mut notice = StatusNotice::new();
+        let start = Instant::now();
+        let lifetime = Duration::from_millis(1800);
+        notice.publish(false);
+        let displayed = start + Duration::from_secs(10);
+        assert_eq!(notice.visible(displayed, lifetime), Some(false));
+        assert_eq!(notice.visible(displayed + at(1799), lifetime), Some(false));
+        assert_eq!(notice.visible(displayed + lifetime, lifetime), None);
+        notice.publish(true);
+        notice.publish(false);
+        assert_eq!(notice.visible(displayed + at(2000), lifetime), Some(false));
+        notice.publish(true);
+        assert_eq!(notice.visible(displayed + at(2100), lifetime), Some(true));
+        assert_eq!(notice.visible(displayed + at(3899), lifetime), Some(true));
+        assert_eq!(notice.visible(displayed + at(3900), lifetime), None);
+    }
+
     /// Converts a millisecond offset into a `Duration`.
     fn at(ms: u64) -> Duration {
         Duration::from_millis(ms)

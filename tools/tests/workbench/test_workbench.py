@@ -155,6 +155,20 @@ class TransferTests(unittest.TestCase):
 
 
 class HistoryAndLauncherTests(unittest.TestCase):
+    def test_malformed_history_metadata_cannot_crash_controller(self):
+        with tempfile.TemporaryDirectory() as directory:
+            history = History(Path(directory))
+            valid = {'id': 'good', 'action': 'test', 'status': 'started',
+                     'time': 'now', 'log': str(history.directory / 'logs' / 'good.log')}
+            history.append(valid)
+            for event in ({**valid, 'details': None}, {**valid, 'receipt': []},
+                          {**valid, 'action': {}}, {**valid, 'id': []}, []):
+                history.append(event)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(history.rows(), [valid])
+                controller = __import__('workbench_gui').Controller(workbench.Workbench(history))
+                self.assertEqual(controller.snapshot()['history'][0]['id'], 'good')
+
     def test_journal_restarts_failures_and_exact_receipts(self):
         with tempfile.TemporaryDirectory() as folder:
             h = History(Path(folder))

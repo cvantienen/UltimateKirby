@@ -51,6 +51,9 @@ struct Trace {
     regions: Vec<Region>,
     finished: Vec<Region>,
     table_layout: Vec<(f32, f32, f32, f32, i32)>,
+    table_weights: Vec<Vec<f32>>,
+    table_names: Vec<String>,
+    column_widths: Vec<(String, usize, f32)>,
     font_sizes: Vec<f32>,
     smallest_font: f32,
     spacing: f32,
@@ -75,6 +78,8 @@ struct Trace {
     rectangles: usize,
     surfaces: Vec<[f32; 4]>,
     widgets: Vec<&'static str>,
+    auto_resize_tables: bool,
+    button_bounds: Vec<[f32; 3]>,
     window_size: [f32; 2],
     collapse: bool,
     flags: i32,
@@ -128,6 +133,15 @@ pub mod bindings {
     pub const ImGuiTableFlags_RowBg: i32 = 1;
     pub const ImGuiTableFlags_BordersInnerH: i32 = 2;
     pub const ImGuiTableFlags_BordersInnerV: i32 = 4;
+    pub const ImGuiTableFlags_SizingStretchSame: i32 = 4 << 13;
+    pub const ImGuiTableFlags_SizingStretchProp: i32 = 3 << 13;
+    pub const ImGuiTableColumnFlags_WidthStretch: i32 = 1 << 3;
+    pub unsafe fn igGetTextLineHeight() -> f32 {
+        TRACE.with(|t| t.borrow().font_sizes.last().copied().unwrap_or(16.0))
+    }
+    pub unsafe fn igTableSetupColumn(_: *const c_char, _: i32, weight: f32, _: u32) {
+        record(|t| t.table_weights.last_mut().unwrap().push(weight));
+    }
     pub unsafe fn igPushStyleVar_Float(_: i32, _: f32) {
         record(|t| {
             t.vars += 1;
@@ -297,9 +311,9 @@ pub mod bindings {
         });
     }
     pub unsafe fn igBeginTable(
-        _: *const c_char,
+        name: *const c_char,
         columns: i32,
-        _: i32,
+        flags: i32,
         _: ImVec2_c,
         _: f32,
     ) -> bool {
@@ -308,10 +322,18 @@ pub mod bindings {
             shown = !t.clip_tables;
             if shown {
                 t.tables += 1;
+                // Auto-resizing windows default to content-sized columns. On the
+                // first frame, a width-dependent widget has no measured width.
+                let content_sized = t.auto_resize_tables
+                    && t.flags & ImGuiWindowFlags_AlwaysAutoResize != 0
+                    && flags & (7 << 13) == 0;
+                t.table_weights.push(Vec::new());
+                t.table_names.push(CStr::from_ptr(name).to_string_lossy().into_owned());
                 let r = t.regions.last_mut().unwrap();
+                let column_width = if content_sized { 1.0 } else { r.width / columns as f32 };
                 t.table_layout
-                    .push((r.y, r.y, r.width, r.width / columns as f32, 0));
-                r.width = r.width / columns as f32;
+                    .push((r.y, r.y, r.width, column_width, 0));
+                r.width = column_width;
             }
         });
         shown
@@ -321,6 +343,8 @@ pub mod bindings {
             t.tables -= 1;
             assert!(t.tables >= 0);
             let (_, max, width, _, _) = t.table_layout.pop().unwrap();
+            t.table_weights.pop();
+            t.table_names.pop();
             let r = t.regions.last_mut().unwrap();
             r.check_cursor_boundary();
             r.y = r.y.max(max);
@@ -342,13 +366,19 @@ pub mod bindings {
     }
     pub unsafe fn igTableNextColumn() -> bool {
         record(|t| {
-            if let Some((start, max, _, _, column)) = t.table_layout.last_mut() {
+            if let Some((start, max, width, default_width, column)) = t.table_layout.last_mut() {
                 let r = t.regions.last_mut().unwrap();
                 r.check_cursor_boundary();
                 *max = max.max(r.y);
                 if *column > 0 {
                     r.y = *start;
                 }
+                let weights = t.table_weights.last().unwrap();
+                let index = *column as usize;
+                r.width = if weights.is_empty() { *default_width } else {
+                    *width * weights[index % weights.len()] / weights.iter().sum::<f32>()
+                };
+                t.column_widths.push((t.table_names.last().unwrap().clone(), index, r.width));
                 *column += 1;
             }
         });
@@ -376,6 +406,7 @@ pub mod bindings {
     }
     pub unsafe fn igButton(_: *const c_char, size: ImVec2_c) -> bool {
         assert!(size.x > 0.0 && size.y > 0.0);
+        record(|t| t.button_bounds.push([size.x, size.y, t.regions.last().map_or(0.0, |r| r.y)]));
         widget("button", size.y);
         false
     }
@@ -636,6 +667,41 @@ mod full {
 }
 
 #[test]
+fn auto_resizing_menu_keeps_navigation_horizontal_and_content_visible() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    menu.menu_hidden = false;
+    menu.set_training_category(3);
+    for category_list in [false, true] {
+        menu.training_tab_focus = category_list;
+        let snapshot = view::build(p, &menu, false, 0).unwrap();
+        for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0)] {
+            TRACE.with(|t| *t.borrow_mut() = Trace { auto_resize_tables: true, ..Trace::default() });
+            unsafe { full::render(&snapshot, width, height); }
+            TRACE.with(|t| {
+                let t = t.borrow();
+                let buttons = &t.button_bounds[..3];
+                for [button_width, button_height, y] in buttons {
+                    assert!(*button_width > 80.0, "collapsed navigation width: {button_width}");
+                    assert!(*button_height < height * 0.1, "navigation consumes menu: {button_height}");
+                    assert_eq!(*y, buttons[0][2], "navigation must stay in one row");
+                }
+                let pane = if category_list { "##categories" } else { "##menu_values" };
+                let region = t.finished.iter().find(|r| r.name == pane).unwrap();
+                let visible = t.layout_text.iter().filter(|(name, _, y, text_height)| {
+                    name == pane && *y >= region.scroll && y + text_height <= region.scroll + region.height
+                }).count();
+                assert!(visible >= 4, "only {visible} visible rows in {pane}");
+                assert!(t.button_bounds.iter().all(|[w, h, _]| *w > 80.0 && *h < height * 0.15));
+                assert_eq!((t.colors, t.vars, t.fonts, t.wraps, t.tables), (0, 0, 0, 0, 0));
+            });
+        }
+    }
+}
+
+#[test]
 fn compact_menu_uses_one_pane_and_expands_readable_details_without_mutation() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
@@ -765,6 +831,7 @@ fn categories_fit_content_and_highlighting_logs_does_not_expand_panel() {
             let t = t.borrow();
             sizes.push(t.window_size);
             assert!(t.window_size[1] <= 720.0 * 0.72);
+            assert!(t.window_size[0] <= 1280.0 * 0.38, "category picker is unnecessarily wide");
             assert!(t.widgets.iter().filter(|widget| **widget == "button").count() >= MenuSelection::TRAINING_CATEGORIES.len());
         });
     }
@@ -2038,6 +2105,86 @@ fn numeric_rails_never_submit_nonfinite_geometry() {
 }
 
 #[test]
+fn field_and_button_measurements_match_wrapped_widget_height() {
+    for width in [180.0, 500.0] {
+        for scale in [0.65, 1.0, 1.5] {
+            for field in [false, true] {
+                TRACE.with(|t| *t.borrow_mut() = Trace {
+                    spacing: 2.0,
+                    regions: vec![Region { width, height: 600.0, ..Region::default() }],
+                    ..Trace::default()
+                });
+                let label = c"Selected recipe with a long name that wraps on narrow pages";
+                let measured = unsafe {
+                    if field {
+                        let height = lightweight::design::field_height(label, c"Input schedule and timing", width, scale);
+                        lightweight::design::field(label, c"Input schedule and timing", scale);
+                        height
+                    } else {
+                        let height = lightweight::design::button_height(label, width, scale);
+                        lightweight::design::button(label, true, scale, lightweight::palette::focus());
+                        height
+                    }
+                };
+                TRACE.with(|t| {
+                    let t = t.borrow();
+                    let region = t.regions.last().unwrap();
+                    assert!((region.y - measured - 2.0).abs() < 0.01,
+                        "widget measurement diverged: field={field}, {} versus {measured}", region.y);
+                });
+            }
+        }
+    }
+}
+
+#[test]
+fn wrapped_choice_values_do_not_add_an_empty_control_above_the_text() {
+    let value = c"A long saved recipe name with several words that must wrap in a narrow menu";
+    TRACE.with(|t| *t.borrow_mut() = Trace {
+        regions: vec![Region { width: 180.0, height: 400.0, ..Region::default() }],
+        ..Trace::default()
+    });
+    unsafe {
+        lightweight::design::choice(c"Binding", value, None, false, true, 1.0, lightweight::palette::focus());
+    }
+    TRACE.with(|t| {
+        let t = t.borrow();
+        assert!(!t.widgets.contains(&"combo"), "wrapped value must not have an empty combo");
+        assert!(t.text.iter().any(|text| text == value.to_str().unwrap()));
+        assert_eq!((t.colors, t.vars, t.wraps), (0, 0, 0));
+    });
+}
+
+#[test]
+fn studio_and_property_tables_prioritize_content_and_values() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.set_training_category(0);
+    menu.training_tab_focus = false;
+    menu.appearance.show_help = true;
+    menu.appearance.scale = 200;
+    let mut snapshot = view::build(p, &menu, false, 0).unwrap();
+    snapshot.details.push(view::Detail {
+        label: Some(std::ffi::CString::new("Schedule").unwrap()),
+        value: std::ffi::CString::new("A longer value describing the selected input schedule").unwrap(),
+        control: false,
+    });
+    TRACE.with(|t| *t.borrow_mut() = Trace { auto_resize_tables: true, ..Trace::default() });
+    unsafe { full::render(&snapshot, 1280.0, 720.0); }
+    TRACE.with(|t| {
+        let t = t.borrow();
+        for (table, ratio) in [("##studio_layout", 1.5_f32), ("##property", 2.0 / 3.0)] {
+            let widths: Vec<_> = t.column_widths.iter().filter(|(name, _, _)| name == table).collect();
+            assert!(widths.len() >= 2, "missing {table}");
+            assert!((widths[0].2 / widths[1].2 - ratio).abs() < 0.01);
+            assert!(widths.iter().all(|(_, _, width)| *width > 100.0));
+        }
+        assert_eq!((t.colors, t.vars, t.fonts, t.tables), (0, 0, 0, 0));
+    });
+}
+
+#[test]
 fn shared_fields_keep_source_names_states_and_selection_unchanged() {
     for (value, enabled, action) in [
         (c"Folder / Recipe: Alpha", None, false),
@@ -2167,7 +2314,7 @@ fn measured_workspace_keeps_controller_focus_and_frame_inside_extreme_panels() {
                         menu.appearance.scale = scale;
                         menu.appearance.text_size = text;
                         let snapshot = view::build(p, &menu, false, 0).unwrap();
-                        TRACE.with(|t| *t.borrow_mut() = Trace::default());
+                        TRACE.with(|t| *t.borrow_mut() = Trace { auto_resize_tables: true, ..Trace::default() });
                         unsafe {
                             full::render(&snapshot, width, height);
                         }

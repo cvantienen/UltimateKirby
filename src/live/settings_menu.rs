@@ -90,6 +90,11 @@ pub(super) fn observe_menu_controller(now: std::time::Instant) {
     let _ = now;
 }
 
+pub(super) fn clear_master_presentation() {
+    #[cfg(feature = "imgui-menu")]
+    menu::clear();
+}
+
 pub(super) fn show_master_status(enabled: bool) {
     #[cfg(feature = "imgui-menu")]
     menu::show_master_status(enabled);

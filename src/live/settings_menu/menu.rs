@@ -9,7 +9,6 @@
 use imgui_api::bindings::*;
 use kirby_assist_core::{
     fighter_profiles::FighterProfile,
-    native_input::HANDHELD_NPAD_ID,
     session::MenuPresence,
     settings_menu::{MenuRow, MenuSelection},
 };
@@ -67,7 +66,10 @@ pub(super) fn observe_menu_controller(now: Instant) {
 // Scene menus and pause screens need not call the battle mapper. Sample HID
 // outside the renderer so publication and save maintenance never run on GPU submission.
 unsafe fn poll_scene_menu() {
-    if !super::super::RUNTIME_ENABLED.load(Ordering::Acquire) {
+    if super::super::MAPPING_CALLBACK.load(Ordering::Acquire)
+        || super::super::COMMAND_CALLBACK.load(Ordering::Acquire)
+        || !super::super::RUNTIME_ENABLED.load(Ordering::Acquire)
+    {
         return;
     }
     let now = Instant::now();
@@ -120,148 +122,25 @@ unsafe fn poll_scene_menu() {
     }
     if let Ok(mut presence) = MENU_CONTROLLER.try_lock() { presence.observe(now); }
 }
-/// Pending master-switch notification and its creation time.
-static MASTER_TOAST: Mutex<Option<(bool, Instant)>> = Mutex::new(None);
+/// Pending master-switch notification; its lifetime starts on first display.
+static MASTER_TOAST: Mutex<kirby_assist_core::runtime_toggle::StatusNotice> =
+    Mutex::new(kirby_assist_core::runtime_toggle::StatusNotice::new());
 // A hidden/inactive toast needs no mutex on every shared-renderer callback.
 /// Fast-path indicator that a master-switch toast may need rendering.
 static MASTER_TOAST_PENDING: AtomicBool = AtomicBool::new(false);
 /// Maximum display duration of the master-switch toast.
 const MASTER_TOAST_LIFETIME: Duration = Duration::from_millis(1800);
-/// Publishes a switch status if the toast slot can be acquired immediately.
+/// Publishes confirmation from the input monitor without dropping a busy-frame update.
 pub(super) fn show_master_status(enabled: bool) {
     crate::logging::runtime_event(if enabled { "Assistance enabled" } else { "Assistance disabled" });
-    if let Ok(mut toast) = MASTER_TOAST.try_lock() {
-        *toast = Some((enabled, Instant::now()));
+    if let Ok(mut toast) = MASTER_TOAST.lock() {
+        toast.publish(enabled);
         MASTER_TOAST_PENDING.store(true, Ordering::Release);
     }
 }
 
-/// Serializes and debounces the physical master-switch gesture.
-static MASTER_GESTURE: Mutex<kirby_assist_core::runtime_toggle::RuntimeToggle> =
-    Mutex::new(kirby_assist_core::runtime_toggle::RuntimeToggle::new());
-/// Monotonic origin used for switch sampling cadence.
-static MASTER_CLOCK: Mutex<Option<Instant>> = Mutex::new(None);
-/// Most recent quarter-second match-lock probe tick.
-static MASTER_PROBE_TICK: AtomicU64 = AtomicU64::new(u64::MAX);
+use super::super::master_switch::selected_hid_buttons;
 
-/// Native HID style mask for a full-key controller.
-const NPAD_STYLE_FULL_KEY: u32 = 0x1;
-/// Native HID style mask for handheld controls.
-const NPAD_STYLE_HANDHELD: u32 = 0x2;
-/// Native HID style mask for paired Joy-Cons.
-const NPAD_STYLE_JOY_DUAL: u32 = 0x4;
-/// Native HID style mask for a left Joy-Con.
-const NPAD_STYLE_JOY_LEFT: u32 = 0x8;
-/// Native HID style mask for a right Joy-Con.
-const NPAD_STYLE_JOY_RIGHT: u32 = 0x10;
-/// Native HID style mask for a GameCube controller.
-const NPAD_STYLE_GAMECUBE: u32 = 0x20;
-
-/// Reads the selected player's current native HID button bitfield.
-unsafe fn selected_hid_buttons() -> Option<u64> {
-    let player = super::super::CONFIG.get()?.player_index;
-    let ids = [
-        player,
-        if player == 0 {
-            HANDHELD_NPAD_ID
-        } else {
-            u32::MAX
-        },
-    ];
-    for id in ids {
-        if id == u32::MAX {
-            continue;
-        }
-        let style = nnsdk::nn::hid::GetNpadStyleSet(&id).flags;
-        if style == 0 {
-            continue;
-        }
-        if style & NPAD_STYLE_GAMECUBE != 0 {
-            let mut state = nnsdk::nn::hid::NpadGcState::default();
-            nnsdk::nn::hid::GetNpadGcState(&mut state, &id);
-            return Some(state.Buttons);
-        }
-        let mut state = nnsdk::nn::hid::NpadHandheldState::default();
-        if style & NPAD_STYLE_FULL_KEY != 0 {
-            nnsdk::nn::hid::GetNpadFullKeyState(&mut state, &id);
-        } else if style & NPAD_STYLE_HANDHELD != 0 {
-            nnsdk::nn::hid::GetNpadHandheldState(&mut state, &id);
-        } else if style & NPAD_STYLE_JOY_DUAL != 0 {
-            nnsdk::nn::hid::GetNpadJoyDualState(&mut state, &id);
-        } else if style & NPAD_STYLE_JOY_LEFT != 0 {
-            nnsdk::nn::hid::GetNpadJoyLeftState(&mut state, &id);
-        } else if style & NPAD_STYLE_JOY_RIGHT != 0 {
-            nnsdk::nn::hid::GetNpadJoyRightState(&mut state, &id);
-        } else {
-            continue;
-        }
-        return Some(state.Buttons);
-    }
-    None
-}
-
-/// Disarms the switch recognizer when the gesture cannot be sampled.
-fn disarm_master_gesture() {
-    if let Ok(mut gesture) = MASTER_GESTURE.try_lock() {
-        gesture.disarm();
-    }
-}
-/// Refreshes the master lock from an existing read-only battle observation.
-unsafe fn refresh_match_lock() {
-    super::super::refresh_master_match_lock(super::super::observations::battle_menu_ready_go());
-}
-
-/// Samples master-toggle input, rate-limits locked-match probes, and applies a completed gesture.
-unsafe fn poll_master_switch() {
-    if !super::super::CONFIG
-        .get()
-        .is_some_and(|config| config.controls.enabled)
-    {
-        return;
-    }
-    super::super::MASTER_PULSE_REQUESTED.store(true, Ordering::Relaxed);
-    let elapsed = {
-        let Ok(mut clock) = MASTER_CLOCK.try_lock() else {
-            return;
-        };
-        clock.get_or_insert_with(Instant::now).elapsed()
-    };
-    let probe_tick = (elapsed.as_millis() / 250) as u64;
-    let periodic_probe = MASTER_PROBE_TICK.swap(probe_tick, Ordering::Relaxed) != probe_tick;
-    // OFF remains available in battle; only reactivation waits for the match to end.
-    let enabled = super::super::RUNTIME_ENABLED.load(Ordering::Acquire);
-    if kirby_assist_core::runtime_toggle::toggle_blocked(
-        enabled,
-        super::super::MASTER_IN_MATCH.load(Ordering::Acquire),
-    ) {
-        if periodic_probe {
-            refresh_match_lock();
-        }
-        if super::super::MASTER_IN_MATCH.load(Ordering::Acquire) {
-            disarm_master_gesture();
-            return;
-        }
-    }
-    let Some(buttons) = selected_hid_buttons() else {
-        disarm_master_gesture();
-        return;
-    };
-    if buttons & kirby_assist_core::runtime_toggle::CHORD
-        == kirby_assist_core::runtime_toggle::CHORD
-    {
-        refresh_match_lock();
-    }
-    let blocked = kirby_assist_core::runtime_toggle::toggle_blocked(
-        super::super::RUNTIME_ENABLED.load(Ordering::Acquire),
-        super::super::MASTER_IN_MATCH.load(Ordering::Acquire),
-    );
-    let toggled = MASTER_GESTURE
-        .try_lock()
-        .is_ok_and(|mut gesture| gesture.sample(buttons, blocked, elapsed));
-    if toggled {
-        super::super::set_runtime_enabled(!super::super::RUNTIME_ENABLED.load(Ordering::Acquire));
-    }
-}
 /// Updates session-presence state from the supplied local-fighter timestamp.
 pub(super) fn observe_local_fighter(now: Instant) {
     if let Ok(mut presence) = PRESENCE.try_lock() {
@@ -379,15 +258,11 @@ fn current_master_status(now: Instant) -> Option<bool> {
         return None;
     }
     MASTER_TOAST.try_lock().ok().and_then(|mut toast| {
-        let active = toast
-            .as_ref()
-            .copied()
-            .filter(|(_, shown)| now.duration_since(*shown) < MASTER_TOAST_LIFETIME);
+        let active = toast.visible(now, MASTER_TOAST_LIFETIME);
         if active.is_none() {
-            *toast = None;
             MASTER_TOAST_PENDING.store(false, Ordering::Release);
         }
-        active.map(|(enabled, _)| enabled)
+        active
     })
 }
 /// `None` while the presence lock is contended: callers keep their current state.
@@ -415,7 +290,6 @@ unsafe extern "C" fn draw() {
     // Fighter callbacks disappear during death/respawn. Battle presentation is
     // instead ended by the mapper's connected-controller + scene lifecycle;
     // local fighter presence remains a stricter gate for training-only UI work.
-    poll_master_switch();
     let enabled = super::super::RUNTIME_ENABLED.load(Ordering::Acquire);
     let active = super::super::feature_activity_allowed();
     if !active {
@@ -433,6 +307,9 @@ unsafe extern "C" fn draw() {
     }
     // Profile/editor cleanup and save completion run on the existing mapper
     // callback. Rendering never applies edits or destroys the fighter roster.
+    let Some(display) = display_size() else {
+        return;
+    };
     let toast = current_master_status(now);
     // There is no dependable character-select-only scene signal in this lightweight UI
     // callback. Show confirmation only after the chord instead of leaving a
@@ -444,14 +321,11 @@ unsafe extern "C" fn draw() {
     if status.is_none() && !menu_requested {
         return;
     }
-    let Some(display) = display_size() else {
-        return;
-    };
     let scale = (display.y / 720.0).clamp(0.65, 3.0);
     if let Some(enabled) = status {
         draw_master_toast(scale, enabled, display);
     }
-    if !menu_requested {
+    if !menu_requested || !super::super::RUNTIME_ENABLED.load(Ordering::Acquire) {
         return;
     }
     let Ok(view_guard) = VIEW.try_lock() else {

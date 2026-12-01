@@ -10,7 +10,8 @@ class BenchmarkTests(unittest.TestCase):
         client.broker = Mock()
         client.broker.request.return_value = {'timing': {'rttSamples': [2, 20, 4], 'sent': 10, 'received': 8, 'observedGaps': 2}}
         state = client.start('192.168.1.2', 4244, 100)
-        client.broker.connect.assert_called_once_with('192.168.1.2', 100)
+        client.broker.request.assert_any_call('/api/workbench/rate', 'POST', {'target': '192.168.1.2', 'rate': 100})
+        client.broker.connect.assert_not_called()
         self.assertEqual(state['median_ms'], 4)
         self.assertEqual(state['p99_ms'], 20)
         self.assertEqual(state['observed_gaps'], 2)

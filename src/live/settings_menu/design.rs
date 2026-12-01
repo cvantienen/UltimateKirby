@@ -67,10 +67,22 @@ unsafe fn finish_cursor(y: f32) {
     igPopStyleVar(1);
 }
 
+pub(crate) unsafe fn button_height(label: &CStr, width: f32, scale: f32) -> f32 {
+    igCalcTextSize(label.as_ptr(), std::ptr::null(), false, (width - 12.0 * scale).max(1.0)).y
+        + 12.0 * scale
+}
+
+pub(crate) unsafe fn field_height(label: &CStr, value: &CStr, width: f32, scale: f32) -> f32 {
+    igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width.max(1.0)).y
+        + igGetTextLineHeightWithSpacing() - igGetTextLineHeight()
+        + igCalcTextSize(value.as_ptr(), std::ptr::null(), false, (width - 12.0 * scale).max(1.0)).y
+        + 8.0 * scale
+}
+
 pub(crate) unsafe fn button(label: &CStr, selected: bool, scale: f32, tint: ImVec4_c) {
     let width = igGetContentRegionAvail().x.max(1.0);
     let padding = 6.0 * scale;
-    let height = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, (width - padding * 2.0).max(1.0)).y + padding * 2.0;
+    let height = button_height(label, width, scale);
     let start = igGetCursorPosY();
     igPushStyleColor_Vec4(ImGuiCol_Button as _, color(tint.x, tint.y, tint.z, if selected { 0.28 } else { 0.09 }));
     igButton(c"##action".as_ptr(), ImVec2_c { x: width, y: height });
@@ -199,13 +211,14 @@ pub(crate) unsafe fn choice(
             button(value, selected, scale, accent);
         } else {
             let width = igGetContentRegionAvail().x.max(1.0);
-            igSetNextItemWidth(width);
             let fits = igCalcTextSize(value.as_ptr(), std::ptr::null(), false, f32::MAX).x
                 <= width - igGetTextLineHeightWithSpacing() * 2.0;
-            if igBeginCombo(c"##choice".as_ptr(), if fits { value.as_ptr() } else { c"".as_ptr() }, 0 as _) {
-                igEndCombo();
-            }
-            if !fits {
+            if fits {
+                igSetNextItemWidth(width);
+                if igBeginCombo(c"##choice".as_ptr(), value.as_ptr(), 0 as _) {
+                    igEndCombo();
+                }
+            } else {
                 text(value, value_tint(None, false));
             }
         }

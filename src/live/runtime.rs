@@ -163,10 +163,18 @@ fn suspend_route(selected_index: Option<i32>, retain_battle_presentation: bool) 
 /// Enable or disable the runtime, resetting state and clearing relevant flags as necessary.
 /// Refuses activation during a match, disables activity during teardown,
 /// clears shared state, then publishes the requested gate value.
-pub(super) fn set_runtime_enabled(enabled: bool) {
+pub(super) fn set_runtime_enabled(enabled: bool) -> bool {
     if enabled && MASTER_IN_MATCH.load(Ordering::Acquire) {
-        return;
+        return true;
     }
+    // Finish native input transactions before teardown; never reset midway
+    // through a mapper overlay or allow an old callback to republish state.
+    let Some(_mapping) = controller::CallbackGuard::acquire(&MAPPING_CALLBACK) else {
+        return false;
+    };
+    let Some(_command) = controller::CallbackGuard::acquire(&COMMAND_CALLBACK) else {
+        return false;
+    };
     let diagnostic_session = crate::logging::session();
     let was_enabled = RUNTIME_ENABLED.swap(false, Ordering::AcqRel);
     observe_training_tools(false);
@@ -180,8 +188,9 @@ pub(super) fn set_runtime_enabled(enabled: bool) {
             diagnostic_session,
             "runtime toggle failed: state lock poisoned; assistance remains disabled",
         );
+        settings_menu::clear_master_presentation();
         settings_menu::show_master_status(false);
-        return;
+        return true;
     }
     TRAINING_PASSTHROUGH.store(false, Ordering::Relaxed);
     TRAINING_MODAL_HANDOFF.store(false, Ordering::Relaxed);
@@ -202,5 +211,7 @@ pub(super) fn set_runtime_enabled(enabled: bool) {
             },
         );
     }
+    settings_menu::clear_master_presentation();
     settings_menu::show_master_status(enabled);
+    true
 }

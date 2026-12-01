@@ -42,7 +42,6 @@ import sequence_sources
 
 TOOLS_DIR = tool_paths.resource_root()
 PROJECT_ROOT = ROOT
-PLATFORM_ADAPTER = None
 DEFAULT_FILE = ROOT / "deployment/ultimate/kirby_assist/assembled/sequences.txt"
 
 HELPERS = ("build_variants.py", "upload_all_switches.py", "upload_switch.py",
@@ -60,12 +59,7 @@ HELPERS = ("build_variants.py", "upload_all_switches.py", "upload_switch.py",
 
 def version():
     # Re-read so editing the manifest while the launcher stays open is supported.
-    try:
-        return str(tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"])
-    except (OSError, ValueError, KeyError):
-        if PLATFORM_ADAPTER is None:
-            raise
-        return ""
+    return str(tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"])
 
 
 def helper(name, *args):
@@ -73,8 +67,6 @@ def helper(name, *args):
         raise ValueError("Unknown helper")
     project_script = tool_paths.helper_path(PROJECT_ROOT / "tools", name)
     script = project_script if project_script.is_file() else tool_paths.helper_path(TOOLS_DIR, name)
-    if PLATFORM_ADAPTER is not None:
-        return PLATFORM_ADAPTER.helper_command(PROJECT_ROOT, name, args)
     return [sys.executable, str(script), *map(str, args)]
 
 
@@ -83,8 +75,9 @@ from workbench_broker import BrokerEditorPeer
 
 class LanClient:
     """Explicit diagnostic session; fragment retries never repeat a request."""
-    def __init__(self, *, logs_only=False):
+    def __init__(self, *, logs_only=False, offline_smoke=False):
         self.logs_only = logs_only
+        self.offline_smoke = offline_smoke
         self.capture_path = None
         self.capture_dropped = None
         self.log_session = None
@@ -107,6 +100,7 @@ class LanClient:
             self.token = ''
             self.revision = self.original = self.preview_text = None
             self.next = 0
+            self.log_session = None
             self.capture_dropped = None
         return {'connected': False}
 
@@ -134,6 +128,7 @@ class LanClient:
         if revision is not None:
             headers += f'X-Kirby-Revision: {revision}\r\n'
         connection = BrokerEditorPeer(remaining, limit + 8196)
+        connection.allow_connect = method == 'GET' and path == '/status'
         with connection as peer:
             peer.settimeout(remaining())
             peer.connect((self.host, self.port))
@@ -187,6 +182,8 @@ class LanClient:
         return payload, fields
 
     def perform(self, operation, *, background=False, **data):
+        if self.offline_smoke and operation != 'disconnect':
+            raise RuntimeError('Offline smoke mode blocks device operations')
         if self.logs_only and operation not in {'connect', 'disconnect', 'logs'}:
             raise RuntimeError('Log attachment cannot read or write config; connect the Training editor separately')
         if operation == 'disconnect':
@@ -215,7 +212,12 @@ class LanClient:
                     self.token, self.transport = token, transport
                 if self.logs_only:
                     from workbench_broker import BrokerClient
-                    BrokerClient().connect(self.host)
+                    if data.get('attach_only'):
+                        state = BrokerClient().request('/api/workbench/state')
+                        if not state.get('connected') or state.get('target') != self.host:
+                            raise RuntimeError('Connect the Switch explicitly before receiving game logs')
+                    else:
+                        BrokerClient().connect(self.host)
                     with self.publish(generation):
                         self.connected = True
                     return {'connected': True, 'editing': False, 'logs_only': True}
@@ -339,13 +341,14 @@ def lan_endpoint(host, port):
 
 
 class Workbench:
-    def __init__(self, history: History):
+    def __init__(self, history: History, *, offline_smoke=False):
         self.history = history
+        self.offline_smoke = offline_smoke
         self.preferences_path = history.directory / "preferences.json"
         self.preferences = {}
         self.noninteractive = False
-        self.lan = LanClient()
-        self.log_client = LanClient(logs_only=True)
+        self.lan = LanClient(offline_smoke=offline_smoke)
+        self.log_client = LanClient(logs_only=True, offline_smoke=offline_smoke)
         from workbench_capture import LOG_DIRECTORY
         self.log_client.capture_path = LOG_DIRECTORY / 'diagnostic.txt'
         if self.preferences_path.exists():
@@ -358,12 +361,16 @@ class Workbench:
                 self.preferences = {}
 
     def save_preferences(self):
-        temp = self.preferences_path.with_suffix(".tmp")
-        with temp.open("w") as handle:
-            json.dump(self.preferences, handle, indent=2)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp, self.preferences_path)
+        descriptor, name = tempfile.mkstemp(prefix='.preferences-', dir=self.history.directory)
+        temp = Path(name)
+        try:
+            with os.fdopen(descriptor, 'w') as handle:
+                json.dump(dict(self.preferences), handle, indent=2)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp, self.preferences_path)
+        finally:
+            temp.unlink(missing_ok=True)
 
 
     def port(self, target):
@@ -479,6 +486,8 @@ class Workbench:
         return self.history.perform(action, details, lambda: self.execute(argv))
 
     def execute(self, argv):
+        if self.offline_smoke:
+            raise RuntimeError('Offline smoke mode blocks helper commands')
         return command(argv, interactive=False) if self.noninteractive else command(argv)
 
 
@@ -659,23 +668,21 @@ def session_lock(directory):
         yield
 
 
-def main(*, platform_adapter=None):
-    global PROJECT_ROOT, ROOT, STATE, DEFAULT_FILE, PLATFORM_ADAPTER
-    PLATFORM_ADAPTER = platform_adapter
+def main():
+    global PROJECT_ROOT, ROOT, STATE, DEFAULT_FILE
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--state-dir", type=Path, default=STATE, help="local history/preferences/backups directory")
     parser.add_argument("--history", action="store_true", help="show history and exit; no build/FTP")
     parser.add_argument("--gui", "--web", dest="gui", action="store_true", help="launch the browser GUI (default)")
     parser.add_argument("--project", type=Path, help="UltimateKirby project checkout to operate on")
+    parser.add_argument('--offline-smoke', action='store_true',
+                        help='enforce local UI/view/capture only; block all operations and device connections')
     args = parser.parse_args()
     try:
         interface = 'history' if args.history else 'web'
         configured_state = Path(os.environ.get("KIRBY_ASSIST_STATE_DIR", STATE)).expanduser().resolve()
         state_dir = args.state_dir.expanduser().resolve() if args.state_dir.expanduser().resolve() != STATE else configured_state
-        if platform_adapter is not None:
-            project = platform_adapter.select_project(args.project, state_dir, PROJECT_ROOT)
-        else:
-            project = args.project.expanduser().resolve() if args.project else Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", PROJECT_ROOT)).expanduser().resolve()
+        project = args.project.expanduser().resolve() if args.project else Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", PROJECT_ROOT)).expanduser().resolve()
         manifest = project / "Cargo.toml"
         if not manifest.is_file() or not (project / "deployment/ultimate/kirby_assist/sequences.txt").is_file():
             raise RuntimeError("Select the root of a valid UltimateKirby project checkout (Cargo.toml and the deployment sequence source are required)")
@@ -683,8 +690,6 @@ def main(*, platform_adapter=None):
             raise RuntimeError("No build helper is available for the selected project")
         if state_dir.is_relative_to(project) and ".mod-workbench" not in state_dir.relative_to(project).parts:
             raise RuntimeError("Keep history in .mod-workbench or outside the project so build source archives cannot include it")
-        if platform_adapter is not None:
-            platform_adapter.save_project(project, state_dir)
         PROJECT_ROOT = ROOT = project
         DEFAULT_FILE = project / "deployment/ultimate/kirby_assist/assembled/sequences.txt"
         workbench_history.ROOT = project
@@ -706,16 +711,13 @@ def main(*, platform_adapter=None):
         build_variants.RELEASE_VERSION = version()
         build_variants.RELEASE_SUMMARY_NAME = f"RELEASE_SUMMARY-{build_variants.RELEASE_VERSION}.txt"
         with session_lock(state_dir):
-            app = Workbench(History(state_dir))
+            app = Workbench(History(state_dir), offline_smoke=args.offline_smoke)
             if interface == 'history':
                 app.show_history()
             else:
                 from workbench_gui import launch
                 launch(app)
     except (OSError, RuntimeError) as error:
-        if platform_adapter is not None:
-            platform_adapter.show_error(error)
-            return
         parser.exit(1, f"{error}\n")
 
 

@@ -14,7 +14,7 @@ static LAST_POLICY: Mutex<PublicationGate> = Mutex::new(PublicationGate::new());
 static LAST_DETAILS: Mutex<PublicationGate> = Mutex::new(PublicationGate::new());
 
 fn publication_session() -> Option<u64> {
-    if !transport::enabled() {
+    if !super::RUNTIME_ENABLED.load(Ordering::Acquire) || !transport::enabled() {
         return None;
     }
     if crate::diagnostics::continuous::ready() {
@@ -83,11 +83,10 @@ pub(super) fn publish_feature_details(
     }
     for (index, detail) in details.into_iter().enumerate() {
         if let Some(sample) = detail.sample(object_id, kind, index) {
-            if transport::ready() {
-                transport::publish(sample);
-            }
             if crate::diagnostics::continuous::ready() {
                 crate::diagnostics::continuous::publish(sample);
+            } else if transport::ready() {
+                transport::publish(sample);
             }
         }
     }
@@ -112,11 +111,10 @@ pub(super) fn publish_policy(
     }
     drop(last);
     let sample = kirby_assist_core::telemetry::policy_sample(object_id, kind, snapshot, configured);
-    if transport::ready() {
-        transport::publish(sample);
-    }
     if crate::diagnostics::continuous::ready() {
         crate::diagnostics::continuous::publish(sample);
+    } else if transport::ready() {
+        transport::publish(sample);
     }
 }
 static PROJECTILES: Mutex<ProjectileRoster> = Mutex::new(ProjectileRoster {
@@ -154,7 +152,7 @@ fn boolean(values: &mut [Option<u64>; 64], index: usize, value: bool) {
 }
 /// Called after the existing native ATTACK trampoline; never installs a second hook.
 pub(super) unsafe fn remember_attack(object: *mut game::Object) {
-    if !transport::ready() || object.is_null() {
+    if !super::RUNTIME_ENABLED.load(Ordering::Acquire) || !transport::ready() || object.is_null() {
         return;
     }
     let id = game::battle_object_id(object);
@@ -175,7 +173,9 @@ pub(super) unsafe fn remember_attack(object: *mut game::Object) {
 /// Samples the bounded fighter roster and callback-discovered attacking objects.
 /// Native reads execute synchronously; each object is revalidated before publication.
 pub(super) unsafe fn observe(object: *mut game::Object) {
-    if !transport::enabled() {
+    // The continuous callback already samples this roster into the shared worker.
+    if !super::RUNTIME_ENABLED.load(Ordering::Acquire)
+        || !transport::enabled() || crate::diagnostics::continuous::ready() {
         return;
     }
     let training = game::is_training_mode();

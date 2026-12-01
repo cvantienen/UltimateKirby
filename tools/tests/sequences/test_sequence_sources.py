@@ -140,6 +140,11 @@ class SequenceSourceTests(unittest.TestCase):
             self.assertIn(b'start_delay=9',sources.assemble(path))
             self.assertEqual(path.read_bytes(),UNIVERSAL)
 
+    def test_split_keeps_properties_after_a_divider_with_their_owner(self):
+        kirby = b'[kirby.settings]\n# ---- movement ----\nwalk_strength=0.28\n'
+        yoshi = b'[yoshi.settings]\nwalk_strength=0.3\n'
+        self.assertEqual(sources.split_bundle(kirby + yoshi), {'kirby': kirby, 'yoshi': yoshi})
+
     def test_wrong_owner_universal_fighter_sections_and_oversized_assembly_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=fixture(Path(tmp));file=path.parent/'fighters/kirby.txt'

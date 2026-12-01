@@ -134,6 +134,19 @@ class UploadSequencesTests(unittest.TestCase):
         self.assertEqual(prepare.call_args.args[1].path,uploader.ACTIVE)
         commit.assert_called_once_with(plan,uploader.BACKUP_ROOT)
 
+    def test_replace_accepts_commented_source_matching_validated_upload_bytes(self):
+        from types import SimpleNamespace
+        import sequence_transfer
+        original = b"# Editable notes\n[yoshi.settings]\nwalk_strength=0.28 # default\n"
+        data = uploader.strip_comments(original)
+        plan = SimpleNamespace(source_data=original)
+        with patch.object(sequence_transfer, "prepare", return_value=plan), \
+                patch.object(sequence_transfer, "commit", return_value={"verified": True}) as commit, \
+                patch.object(uploader.ftplib, "FTP") as ftp:
+            uploader.upload_one(uploader.TARGETS[0][0], data, replace=True, source=Path("selected.txt"))
+        commit.assert_called_once_with(plan, uploader.BACKUP_ROOT)
+        ftp.assert_not_called()
+
     def test_changed_source_never_reaches_active_commit(self):
         from types import SimpleNamespace
         import sequence_transfer

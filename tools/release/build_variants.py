@@ -343,7 +343,7 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
 
 def upload_built_release() -> None:
     """Run the fixed uploader only after main has packaged both variants."""
-    helper = ROOT / "tools" / "upload_all_switches.py"
+    helper = tool_paths.helper_path(ROOT / "tools", "upload_all_switches.py")
     command = [sys.executable, str(helper), "-v", RELEASE_VERSION]
     if getattr(sys, "frozen", False) and not helper.is_file():
         os.environ["KIRBY_ASSIST_FROZEN_ROOT"] = str(ROOT)

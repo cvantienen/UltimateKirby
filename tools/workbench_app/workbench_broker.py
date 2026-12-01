@@ -30,6 +30,7 @@ class BrokerEditorPeer:
         self.response_limit = response_limit
         self.broker = BrokerClient()
         self.buffer = b''
+        self.allow_connect = False
 
     def __enter__(self):
         return self
@@ -44,9 +45,12 @@ class BrokerEditorPeer:
         self.host, port = address
         if port != 4244:
             raise ValueError('Unified Switch UDP endpoint is 4244; desktop broker receives 4245')
-        self.broker.connect(self.host)
+        if self.allow_connect:
+            self.broker.connect(self.host)
         while True:
             state = self.broker.request("/api/workbench/state", timeout=self.remaining())
+            if not state.get('connected') or state.get('target') != self.host:
+                raise RuntimeError('Shared broker disconnected; reconnect explicitly')
             if state.get("session") and not state["timing"]["stale"]:
                 break
             self.remaining()

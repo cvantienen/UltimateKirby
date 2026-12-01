@@ -59,8 +59,7 @@ class TelemetryViewer:
             raise ValueError('Unknown telemetry route')
         if route == '/':
             bundled = tool_paths.resource_root() / 'workbench_ui' / 'telemetry_viewer.html'
-            source = self.root / 'crates/kirby_assist_core/examples/telemetry_viewer.html'
-            return 200, 'text/html', (bundled if bundled.is_file() else source).read_bytes()
+            return 200, 'text/html', bundled.read_bytes()
         state = self.broker.request('/api/workbench/state')
         if state.get('capture', {}).get('error'):
             self.status = state['capture']['error']

@@ -37,6 +37,9 @@ def split_bundle(data: bytes) -> dict[str, bytes]:
             starts.append(('universal' if owner in ('universal', 'template') else owner,
                            decoration if decoration is not None else offset))
             decoration = None
+        elif header:
+            # Dividers before properties are not the next section's prefix.
+            decoration = None
         offset += len(line)
     if not starts:
         raise RuntimeError('No configuration sections found')

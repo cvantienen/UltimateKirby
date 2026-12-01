@@ -157,6 +157,7 @@ class LiveLogs:
         self.generation = None
         self.enabled = False
         self.receive_generation = None
+        self.receive_epoch = 0
         self.epoch = 0
         self.stop_event = threading.Event()
         self.thread = threading.Thread(target=self.run, daemon=True)
@@ -167,6 +168,7 @@ class LiveLogs:
         with self.lock:
             if enabled and not self.client.connected:
                 raise RuntimeError('Connect the broker log attachment before receiving game logs')
+            self.receive_epoch += 1
             self.enabled = enabled
             self.receive_generation = self.client.generation if enabled else None
             if enabled:
@@ -193,12 +195,13 @@ class LiveLogs:
             if not self.enabled:
                 return
             generation = self.receive_generation
+            receive_epoch = self.receive_epoch
         try:
             result = self.client.perform('logs', background=True)
             if result is None:
                 return
             with self.lock:
-                if generation != self.client.generation:
+                if not self.enabled or generation != self.client.generation or receive_epoch != self.receive_epoch:
                     return
                 if self.generation != generation or result['restarted']:
                     self.entries.clear()
@@ -211,7 +214,7 @@ class LiveLogs:
                 self.error = ''
         except RuntimeError as error:
             with self.lock:
-                if self.receive_generation == generation:
+                if self.enabled and self.receive_generation == generation and receive_epoch == self.receive_epoch:
                     self.error = str(error)
 
     def snapshot(self):
@@ -228,4 +231,5 @@ class LiveLogs:
 
     def stop(self):
         self.stop_event.set()
-        self.thread.join(timeout=3)
+        if self.thread.ident is not None and self.thread is not threading.current_thread():
+            self.thread.join(timeout=3)

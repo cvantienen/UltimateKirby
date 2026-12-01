@@ -102,6 +102,15 @@ class CaptureTests(unittest.TestCase):
             monitor.configure(False)
             self.assertFalse(monitor.snapshot()['receiving'])
 
+    def test_log_view_attachment_cannot_reconnect_a_lost_broker(self):
+        client = LanClient(logs_only=True)
+        with patch('workbench_broker.BrokerClient.request', return_value={'connected': False}), \
+             patch('workbench_broker.BrokerClient.connect') as connect:
+            with self.assertRaisesRegex(RuntimeError, 'Connect the Switch explicitly'):
+                client.perform('connect', host='10.0.0.2', port=4244, attach_only=True)
+            connect.assert_not_called()
+        self.assertFalse(client.connected)
+
     def test_log_attachment_still_validates_endpoint_and_requires_explicit_attach(self):
         client = LanClient(logs_only=True)
         with patch('workbench_broker.BrokerClient.connect') as connect:
@@ -229,6 +238,21 @@ class CaptureTests(unittest.TestCase):
             self.assertEqual(request.call_count, 1)
         self.assertFalse(worker.is_alive())
         self.assertEqual(monitor.snapshot()['entries'], batch['entries'])
+
+    def test_pause_and_resume_reject_inflight_poll_from_previous_receive_epoch(self):
+        client = LanClient()
+        client.connected = True
+        monitor = LiveLogs(client)
+        monitor.configure(True)
+        def perform(*args, **kwargs):
+            monitor.configure(False)
+            monitor.configure(True)
+            return {'entries': [{'id': 1, 'text': 'old poll'}], 'dropped': 0, 'restarted': False}
+        with patch.object(client, 'perform', side_effect=perform):
+            monitor.poll()
+        self.assertEqual(monitor.snapshot()['entries'], [])
+        self.assertTrue(monitor.snapshot()['receiving'])
+        monitor.stop()
 
     def test_old_poll_error_cannot_replace_new_session_state(self):
         client = LanClient()

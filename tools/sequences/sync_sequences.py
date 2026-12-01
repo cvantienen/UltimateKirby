@@ -67,6 +67,9 @@ def sections(data: bytes) -> list[tuple[str, int, int]]:
             name = header[1:-1].split(b".", 1)[0].decode("utf-8").strip()
             starts.append(("universal" if name.lower() in ("universal", "template") else fighter_id(name), decoration_start if decoration_start is not None else offset))
             decoration_start = None
+        elif header:
+            # A property after a divider still belongs to the current section.
+            decoration_start = None
         offset += len(line)
     return [(name, start, starts[i + 1][1] if i + 1 < len(starts) else len(data))
             for i, (name, start) in enumerate(starts)]

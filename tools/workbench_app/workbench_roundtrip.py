@@ -37,7 +37,7 @@ class RoundTripBenchmark:
             raise ValueError('Unified Switch UDP endpoint is 4244; choose 60–1000 heartbeat packets/sec')
         if self.running:
             raise RuntimeError('Stop the current benchmark view first')
-        self.broker.connect(host, int(rate))
+        self.broker.request('/api/workbench/rate', 'POST', {'target': host, 'rate': int(rate)})
         self.endpoint, self.rate, self.running = f'{host}:4244', int(rate), True
         return self.snapshot()
 

@@ -8,15 +8,28 @@ python3 tools/workbench.py
 
 This opens a responsive dashboard served only on your computer, using Python's
 standard library. Keep the terminal open; **Close** stops the launcher and its
-attached telemetry view (the separately launched broker stays running). No build/upload or FTP connection happens merely by
-opening it. In **Connections**, explicitly start telemetry reception when needed;
-start the shared Node broker first; no host Cargo build is launched. All
-original helper commands still work independently. Training LAN connects only on
-explicit request through the shared broker and Training edit permissions.
+bundled broker, flushing capture output. No build/upload, FTP connection or UDP
+subscription happens merely by opening it. In **Connections**, explicitly start
+a telemetry view/capture, then connect the Switch when needed. No external broker,
+Node service or host Cargo build is required for telemetry. Standalone helper
+commands remain available. Training LAN connects only on explicit request through
+the bundled broker and Training edit permissions.
 Starting a telemetry view does not grant write permission.
 
-Ten icon-labelled pages are available in the compact left sidebar (a horizontally
-scrollable navigation strip on narrow screens). **Sidebar** hides or restores navigation;
+For browser checks without device traffic:
+
+```sh
+python3 tools/workbench.py --web --offline-smoke
+```
+
+The server blocks operations, helpers and
+all device connections; only read-only views, local telemetry capture lifecycle
+and Close remain available. The amber banner identifies this mode. Use a fresh
+`--state-dir` and `KIRBY_ASSIST_LOG_DIR` to keep test state separate from normal
+operation history and captures.
+
+Four sections—Home, Live monitor, Edit & transfer, and Build & releases—organize
+the tools in the compact sidebar, with page tabs inside each workflow. **Sidebar** hides or restores navigation;
 its state and the last page are remembered locally. Neutral charcoal surfaces, smaller
 controls and tighter spacing leave more room for observations:
 
@@ -73,23 +86,24 @@ still require the session token. Telemetry remains self-contained for standalone
 
 ## Read-only Training telemetry dashboard
 
-Start the shared dashboard broker **once** from the repository root (Node.js 22+):
+Start Workbench from the repository root:
 
 ```sh
-node autosmash/dashboard/server.mjs --switch 192.168.1.142
 python3 tools/workbench.py
 ```
 
-The broker alone receives **computer UDP 4245** and sends to **Switch UDP 4244**.
-Open http://127.0.0.1:8080 for AutoSmash. In Workbench **Connections**, choose
-**Start telemetry receiver** (now attaches a view), enter the same Switch private
-IPv4 with port **4244**, then **Subscribe explicitly**. Terminal, GUI, editor,
-logs and timing reuse this broker; none creates another UDP receiver. If the
-HTTP port changes, launch with `--port 8081` and set
-`KIRBY_BROKER_URL=http://127.0.0.1:8081` for every Python client.
-Missing broker/occupied UDP port errors are visible; existing services are never
-killed. Stop competing old clients yourself before launching the broker.
-Closing Workbench detaches its views; stop the broker separately with Ctrl+C.
+In **Connections**, choose **Start telemetry + capture** to open the bundled
+viewer and capture writer without sending network traffic. Enter the Switch's
+private IPv4 with port **4244**, then choose **Connect Switch explicitly**.
+Only Connect opens the shared **computer UDP 4245** socket and subscribes to the
+Switch. Editor, logs and timing share this broker; they do not create competing
+UDP receivers. Timing and log reception require an existing explicit connection
+and never reconnect implicitly. No AutoSmash installation or external broker
+URL is required.
+Occupied-port errors are visible; existing services are never killed. Stop
+competing clients yourself. **Stop** detaches the view without disconnecting;
+**Disconnect all** stops the connection and flushes capture. Closing Workbench
+also shuts down its owned broker.
 
 ASMS heartbeats establish the shared peer lease. ASOBv2 supplies basic fighter
 observations, ASCT context, ASLG native logs and optional ASDT typed diagnostic
@@ -209,7 +223,7 @@ All builds use the same broker connection: Switch **UDP 4244** ↔ computer
 payloads through the established heartbeat peer, not a Switch TCP listener.
 No old KALE 4242 or KATM 4243 listener/client is retained.
 
-1. Start the shared Node broker and attach Workbench as described above.
+1. Start Workbench and its bundled telemetry view as described above.
 2. In Training, explicitly enable the NETWORK send/read or receive/write action
    appropriate to the installed build. Write permission, open editor, matching
    loaded revision and exact local preview/confirmation remain mandatory.
@@ -217,7 +231,7 @@ No old KALE 4242 or KATM 4243 listener/client is retained.
 3. Open Training LAN, enter the same private Switch IPv4 and port **4244**, then
    connect explicitly. Only host/port preferences persist; optional token stays
    in memory. An active broker targeting another Switch rejects the connection:
-   change its target explicitly in AutoSmash rather than silently stealing it.
+   disconnect the current peer before explicitly connecting a different Switch.
 4. Load the complete file, preserve unknown/unrelated sections, edit fighter
    recipes or tuning, then validate and preview. Universal settings and
    templates are startup contracts and cannot be changed through live saves.
@@ -318,7 +332,6 @@ finish rather than interrupting a transfer. `--gui` explicitly selects the GUI;
 - `tools/workbench.py`: browser launcher.
 - `tools/workbench_app/`: web backend, operation history and log/transport adapters.
 - `tools/release/`: Switch mod build and upload helpers.
-- `mac_os_app/`: macOS app launcher, builder, packaging requirements/tests, icons and generated app outputs; kept outside `tools/`.
 - `tools/sequences/`: fighter editor, validation, source assembly and transfer helpers.
 - `tools/maintenance/`: standalone reference, documentation and safety tools.
 - `tools/workbench_ui/`: browser assets and frontend dependencies.

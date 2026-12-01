@@ -35,9 +35,6 @@ node_modules/
 .kilo
 data/
 notes.txt
-# Generated macOS packaging outputs; keep source, tests and icons trackable.
-/mac_os_app/build/
-/mac_os_app/dist/
 
 deployment
 deployment/*

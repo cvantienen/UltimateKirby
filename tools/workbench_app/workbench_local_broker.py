@@ -2,6 +2,7 @@
 import base64
 from collections import OrderedDict, deque
 import copy
+import math
 import secrets
 import socket
 import threading
@@ -16,6 +17,7 @@ from workbench_wire import (CHUNK, DESKTOP_PORT, MAX_MESSAGE, SWITCH_PORT,
 class LocalBroker:
     def __init__(self, *, route_check=None, socket_factory=None, clock=None, capture=None):
         self.capture = capture if capture is not None else BatchedCapture()
+        self.offline_smoke = False
         self.route_check = route_check or require_direct_lan_route
         self.socket_factory = socket_factory or socket.socket
         self.clock = clock or time.monotonic
@@ -52,12 +54,23 @@ class LocalBroker:
         self.traffic = deque(maxlen=10000)
         self.sent_traffic = deque(maxlen=10000)
 
+    def set_offline_smoke(self, enabled):
+        with self.lifecycle_lock:
+            with self.condition:
+                if self.socket is not None:
+                    raise RuntimeError('Disconnect the broker before changing offline smoke mode')
+                self.offline_smoke = bool(enabled)
+
     def connect(self, host, rate=None):
+        if self.offline_smoke:
+            raise RuntimeError('Offline smoke mode blocks device connections')
         host = private_ipv4(host)
         if rate is not None and (type(rate) is not int or not 60 <= rate <= 1000):
             raise ValueError('Heartbeat rate must be 60..1000')
         with self.lifecycle_lock:
             with self.condition:
+                if self.offline_smoke:
+                    raise RuntimeError('Offline smoke mode blocks device connections')
                 if self.socket is not None:
                     if self.target != host:
                         raise RuntimeError('Another Switch owns the shared mailbox; disconnect it explicitly first')
@@ -67,6 +80,7 @@ class LocalBroker:
             self.route_check(host)
             peer = self.socket_factory(socket.AF_INET, socket.SOCK_DGRAM)
             try:
+                peer.setsockopt(socket.IPPROTO_IP, socket.IP_TTL, 1)
                 peer.bind(('0.0.0.0', DESKTOP_PORT))
                 peer.settimeout(.01)
             except Exception:
@@ -94,7 +108,13 @@ class LocalBroker:
                 self.active = None
                 self.thread = threading.Thread(target=self._run, args=(peer,), daemon=True,
                                                name='workbench-udp')
-                self.thread.start()
+                try:
+                    self.thread.start()
+                except Exception:
+                    self.thread = None
+                    self.target = None
+                    self._close_locked()
+                    raise
             return self.state()
 
     def _close_locked(self, error=''):
@@ -116,6 +136,7 @@ class LocalBroker:
                 self.target = None
                 self.objects.clear()
                 self.logs.clear()
+                self.log_bytes = self.log_dropped = self.log_next = 0
                 self.raw.clear()
             if thread is not None and thread is not threading.current_thread():
                 thread.join(timeout=1)
@@ -145,6 +166,9 @@ class LocalBroker:
                 with self.condition:
                     if self.socket is not peer:
                         return
+                    now = self.clock()
+                    if now - (self.last_heartbeat if self.last_heartbeat is not None else self.started) >= 3:
+                        raise RuntimeError('Heartbeat lease expired; reconnect explicitly')
                     if now >= next_beat:
                         self.sequence += 1
                         stamp = int((now - self.started) * 1_000_000) + 1
@@ -276,9 +300,14 @@ class LocalBroker:
         return True
 
     def editor(self, host, request, timeout):
+        if self.offline_smoke:
+            raise RuntimeError('Offline smoke mode blocks device editor requests')
         if not isinstance(request, bytes) or not 0 < len(request) <= MAX_MESSAGE:
             raise ValueError('Invalid editor request size')
-        deadline = self.clock() + min(max(float(timeout), .01), 12)
+        timeout = float(timeout)
+        if not math.isfinite(timeout):
+            raise ValueError('Editor timeout must be finite')
+        deadline = self.clock() + min(max(timeout, .01), 12)
         if not self.editor_lock.acquire(blocking=False):
             raise RuntimeError('An editor transaction is already running')
         try:
@@ -308,6 +337,7 @@ class LocalBroker:
                             self.condition.wait(min(.15, wait_budget()))
                 while active['response_total'] is None or len(active['chunks']) != active['response_total']:
                     self.condition.wait(wait_budget())
+                wait_budget()
                 return b''.join(active['chunks'])
         finally:
             with self.condition:
@@ -340,7 +370,8 @@ class LocalBroker:
             traffic = [(stamp, size) for stamp, size in self.traffic if now - stamp < 1]
             sent_traffic = [(stamp, size) for stamp, size in self.sent_traffic if now - stamp < 1]
             jitter = [abs(b - a) for a, b in zip(self.rtts, list(self.rtts)[1:])]
-            return {'running': self.socket is not None, 'connected': self.socket is not None,
+            return {'offline_smoke': self.offline_smoke,
+                    'running': self.socket is not None, 'connected': self.socket is not None,
                     'target': self.target, 'session': str(self.session) if self.session else None,
                     'capture': self.capture.snapshot(),
                     'rate': self.rate, 'error': self.error, 'objects': objects,
@@ -357,18 +388,31 @@ class LocalBroker:
                     'sent': self.sequence, 'received': self.received}}
 
     def request(self, route, method='GET', body=None, timeout=12):
+        if method == 'POST' and not isinstance(body, dict):
+            raise ValueError('Broker request body must be an object')
         if route == '/api/workbench/capture' and method == 'POST':
             return self.capture.configure(body.get('enabled'))
         if route == '/api/workbench/connect' and method == 'POST':
             return self.connect(body['target'], body.get('rate'))
+        if route == '/api/workbench/rate' and method == 'POST':
+            host = private_ipv4(body.get('target'))
+            rate = body.get('rate')
+            if type(rate) is not int or not 60 <= rate <= 1000:
+                raise ValueError('Heartbeat rate must be 60..1000')
+            with self.condition:
+                if self.socket is None or self.target != host:
+                    raise RuntimeError('Connect the Switch explicitly before starting the benchmark')
+                self.rate = rate
+                return self.state()
         if route in ('/api/workbench/disconnect', '/disconnect') and method == 'POST':
             return self.disconnect()
         if route in ('/api/workbench/state', '/state') and method == 'GET':
             return self.state()
         if route == '/api/workbench/editor' and method == 'POST':
-            if len(body.get('request', '')) > (MAX_MESSAGE + 2) // 3 * 4:
-                raise ValueError('Oversized editor request')
-            response = self.editor(body['target'], base64.b64decode(body['request'], validate=True), timeout)
+            encoded = body.get('request')
+            if not isinstance(encoded, str) or len(encoded) > (MAX_MESSAGE + 2) // 3 * 4:
+                raise ValueError('Invalid or oversized editor request')
+            response = self.editor(body['target'], base64.b64decode(encoded, validate=True), timeout)
             return {'response': base64.b64encode(response).decode('ascii')}
         if route == '/api/workbench/logs' and method == 'GET':
             with self.condition:

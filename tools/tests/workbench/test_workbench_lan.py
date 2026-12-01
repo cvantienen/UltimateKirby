@@ -73,6 +73,18 @@ class LanTests(unittest.TestCase):
         self.responses.append(reply(text, headers=b'X-Kirby-Revision: AbC123\r\n'))
         return self.client.perform('load')
 
+    def test_editor_peer_never_reconnects_disconnected_shared_broker(self):
+        peer = BrokerEditorPeer(lambda: 1, 1024)
+        with patch.object(peer.broker, 'connect') as connect, \
+             patch.object(peer.broker, 'request', return_value={'connected': False}):
+            with self.assertRaisesRegex(RuntimeError, 'reconnect explicitly'):
+                peer.connect(('10.0.0.2', 4244))
+            connect.assert_not_called()
+            peer.allow_connect = True
+            with self.assertRaises(RuntimeError):
+                peer.connect(('10.0.0.2', 4244))
+            connect.assert_called_once_with('10.0.0.2')
+
     def test_direct_auth_and_timeout_no_proxy_or_dns(self):
         with patch.dict('os.environ', {'HTTP_PROXY': 'http://evil.test', 'ALL_PROXY': 'http://evil.test'}):
             self.connect()

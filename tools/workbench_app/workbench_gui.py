@@ -137,8 +137,10 @@ class Controller:
                     "history": [compact(r) for r in self.rows[-30:]], "shipped": shipped}
 
     def start(self, data):
-        if not isinstance(data, dict) or data.get('action') not in {
-            'ship', 'build', 'upload', 'verify', 'validate', 'preview', 'commit', 'helper',
+        if self.app.offline_smoke:
+            raise RuntimeError('Offline smoke mode blocks workbench operations')
+        if not isinstance(data, dict) or not isinstance(data.get('action'), str) or data['action'] not in {
+            'ship', 'build', 'upload', 'verify', 'validate', 'preview', 'commit', 'helper', 'connection-settings',
             'editor-load', 'editor-fighter', 'editor-preview', 'editor-commit', 'editor-discard',
             'breakdown-preview', 'breakdown-commit', 'lan-editor-configure'}:
             raise ValueError('Unknown operation')
@@ -186,6 +188,8 @@ class Controller:
                                  self.app.port(name), self.app.host(name))
 
     def perform(self, data):
+        if self.app.offline_smoke:
+            raise RuntimeError('Offline smoke mode blocks workbench operations')
         action = data['action']
         if action == 'lan-editor-configure':
             return self.app.configure_lan_editor(data.get('lan_host'), data.get('lan_port'))
@@ -296,7 +300,7 @@ class Controller:
             if name not in HELPERS:
                 raise ValueError('Unknown original helper')
             args = shlex.split(str(data.get('arguments', '--help')))
-            readonly = any(a in args for a in ('-h', '--help', '--dry-run', '--verify-only', '--check'))
+            readonly = args in (['-h'], ['--help'])
             writes = not readonly and (name.startswith('upload') or name == 'sync_sequences.py'
                 or name == 'build_variants.py' and any(a in args for a in ('--upload', '-upload')))
             # --import-file rewrites the repository fighter sources, so it is confirmed too.
@@ -412,11 +416,13 @@ def launch(app):
     benchmark = RoundTripBenchmark()
     from workbench_capture import LiveLogs, LOG_DIRECTORY, tail
     from workbench_local_broker import shared_broker
+    broker = shared_broker()
+    broker.set_offline_smoke(app.offline_smoke)
     live_logs = LiveLogs(app.log_client)
     token = secrets.token_hex(32)
     ui_root = tool_paths.resource_root()
     html = (ui_root / 'workbench_ui' / 'index.html').read_text().replace('__TOKEN__', json.dumps(token))
-    initial = {'version': version() or 'Project not selected', 'project_root': str(workbench.PROJECT_ROOT), 'cargo_home': app.preferences.get('cargo_home', '/private/tmp/kirby-assist-build-cargo'),
+    initial = {'offline_smoke': app.offline_smoke, 'version': version() or 'Project not selected', 'project_root': str(workbench.PROJECT_ROOT), 'cargo_home': app.preferences.get('cargo_home', '/private/tmp/kirby-assist-build-cargo'),
                'target': app.preferences.get('gui_target', 'all'), 'file': app.preferences.get('sequences', str(DEFAULT_FILE)),
                'source': app.preferences.get('gui_source', 'local'), 'destination': app.preferences.get('gui_destination', 'silent'),
                'source_file': str(DEFAULT_FILE),
@@ -434,8 +440,14 @@ def launch(app):
     html = html.replace('__INITIAL__', json.dumps(initial).replace('<', '\\u003c'))
 
     last_activity = [time.monotonic()]
+    smoke_rejections = []
+    rejection_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(5)
+
         def log_message(self, *args):
             pass
 
@@ -476,6 +488,8 @@ def launch(app):
                 try:
                     code, _, body = telemetry.request('/')
                     page = body.decode('utf-8').replace(
+                        'const OFFLINE_SMOKE = false;',
+                        'const OFFLINE_SMOKE = ' + str(app.offline_smoke).lower() + ';').replace(
                         "const API_BASE = '', API_HEADERS = {};",
                         "const API_BASE = '/api/telemetry/view', API_HEADERS = "
                         + json.dumps({'X-Workbench-Token': token}) + ";")
@@ -522,7 +536,11 @@ def launch(app):
                 except OSError:
                     self.respond(503, {'error': 'Capture files could not be read'})
             elif route.path == '/api/state':
-                self.respond(200, {**controller.snapshot(), 'telemetry': telemetry.snapshot(), 'benchmark': benchmark.snapshot()})
+                with rejection_lock:
+                    rejected = list(smoke_rejections)
+                self.respond(200, {**controller.snapshot(), 'offline_smoke': app.offline_smoke,
+                                   'smoke_rejections': rejected,
+                                   'telemetry': telemetry.snapshot(), 'benchmark': benchmark.snapshot()})
             elif route.path == '/api/log':
                 id = parse_qs(route.query).get('id', [''])[0]
                 row = next((r for r in controller.rows if r['id'] == id), None)
@@ -548,6 +566,10 @@ def launch(app):
             data = None
             try:
                 route = urlsplit(self.path)
+                if app.offline_smoke and route.path not in {'/api/telemetry', '/api/close'}:
+                    raise RuntimeError('Offline smoke mode blocks this action endpoint')
+                if self.headers.get('Transfer-Encoding') is not None or len(self.headers.get_all('Content-Length', [])) > 1:
+                    raise ValueError('Unsupported request framing')
                 if route.path == '/api/telemetry/view/connect':
                     if self.headers.get('Content-Length', '0') != '0':
                         raise ValueError('Telemetry subscription takes no body')
@@ -560,7 +582,13 @@ def launch(app):
                 limit = 4 * 1024 * 1024 if self.path == '/api/lan' else 65536
                 if not 0 < size <= limit:
                     raise ValueError('Invalid request size')
-                data = json.loads(self.rfile.read(size))
+                body = self.rfile.read(size)
+                if len(body) != size:
+                    raise ValueError('Incomplete request body')
+                data = json.loads(body)
+                if app.offline_smoke and route.path == '/api/telemetry':
+                    if not isinstance(data, dict) or data.get('operation') not in ('start', 'stop', 'disconnect'):
+                        raise RuntimeError('Offline smoke mode permits only local telemetry view lifecycle')
                 if self.path == '/api/lan':
                     if not isinstance(data, dict):
                         raise ValueError('Invalid LAN request')
@@ -570,9 +598,11 @@ def launch(app):
                         if type(enabled) is not bool:
                             raise ValueError('Choose whether to receive game logs')
                         if enabled and not app.log_client.connected:
-                            app.log_client.perform('connect',
-                                host=data.get('host', app.preferences.get('lan_editor_host', '')),
-                                port=data.get('port', app.preferences.get('lan_editor_port', 4244)))
+                            from workbench_broker import BrokerClient
+                            state = BrokerClient().request('/api/workbench/state')
+                            if not state.get('connected'):
+                                raise RuntimeError('Connect the Switch explicitly before receiving game logs')
+                            app.log_client.perform('connect', host=state['target'], port=4244, attach_only=True)
                         live_logs.configure(enabled)
                         if not enabled:
                             app.log_client.disconnect()
@@ -623,7 +653,16 @@ def launch(app):
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
                 else:
                     self.respond(404, {'error': 'Not found'})
-            except (ValueError, RuntimeError, OSError) as error:
+            except (ValueError, RuntimeError, OSError, RecursionError) as error:
+                if app.offline_smoke:
+                    known_paths = {'/api/run', '/api/lan', '/api/benchmark', '/api/telemetry',
+                                   '/api/telemetry/view/connect', '/api/close'}
+                    path = urlsplit(self.path).path
+                    with rejection_lock:
+                        smoke_rejections.append({'method': 'POST',
+                                                 'path': path if path in known_paths else 'other',
+                                                 'source': 'loopback', 'time': time.monotonic()})
+                        del smoke_rejections[:-32]
                 if self.path == '/api/lan' and not (isinstance(data, dict) and data.get('operation') == 'receive-logs'):
                     app.lan.disconnect()
                 self.respond(400, {'error': str(error)})
@@ -631,9 +670,8 @@ def launch(app):
     with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
         server.daemon_threads = True
         url = f'http://127.0.0.1:{server.server_port}/'
-        if workbench.PLATFORM_ADAPTER is None:
-            print('Workbench GUI:', url, flush=True)
-            print('Keep this terminal open. Use Close workbench in the window to exit.', flush=True)
+        print('Workbench GUI:', url, flush=True)
+        print('Keep this terminal open. Use Close workbench in the window to exit.', flush=True)
         try:
             live_logs.thread.start()
             webbrowser.open(url)

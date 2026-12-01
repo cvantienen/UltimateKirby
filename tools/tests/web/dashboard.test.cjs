@@ -3,13 +3,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('../../workbench_ui/node_modules/jsdom');
-function dashboard() {
-  const initial = { version: '1.2.3', target: 'all', helpers: [], lan_editor: { connected: false }, source: 'local', destination: 'local', editor_endpoint: 'local', breakdown_endpoint: 'local' };
+function dashboard({ fetch, offlineSmoke = false } = {}) {
+  const initial = { offline_smoke: offlineSmoke, version: '1.2.3', target: 'all', helpers: [], lan_editor: { connected: false }, source: 'local', destination: 'local', editor_endpoint: 'local', breakdown_endpoint: 'local' };
   const html = fs.readFileSync(path.join(__dirname, '../../workbench_ui/index.html'), 'utf8').replace('__TOKEN__', '"test"').replace('__INITIAL__', JSON.stringify(initial));
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://127.0.0.1:12345/' });
   const window = dom.window;
   window.setInterval = () => 1;
-  window.fetch = () => new Promise(() => {});
+  window.fetch = fetch || (() => new Promise(() => {}));
   const vm = require('node:vm');
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../../workbench_ui/vendor/lucide.js'), 'utf8'), dom.getInternalVMContext());
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../../workbench_ui/vendor/chart.js'), 'utf8'), dom.getInternalVMContext());
@@ -49,7 +49,7 @@ test('Home uses actual local states and navigation does not trigger writes', () 
   w.updateHome({busy:true,status:'Validating local file',telemetry:{status:'Stopped'},lan_editor:{connected:true,host:'192.168.1.10',port:4242}});
   assert.match(d.getElementById('home-operation').textContent, /running.*Validating/);
   assert.match(d.getElementById('home-receiver').textContent, /Stopped/);
-  assert.match(d.getElementById('home-events').textContent, /4242.*capture independent/);
+  assert.match(d.getElementById('home-events').textContent, /4242.*log reception is independent/);
   for (const button of d.querySelectorAll('#workbenchNav button')) button.click();
   assert.equal(requests, 0);
   w.close();
@@ -97,10 +97,26 @@ test('build/upload lock immediately and start a new visible log after explicit r
   w.api=async(path,data)=>{calls.push({path,data});return new Promise(resolve=>{release=resolve;});};
   await w.run('upload'); assert.equal(calls.length,0); assert.match(d.getElementById('error').textContent,/ready box/);
   d.getElementById('ready').checked=true; d.getElementById('target').value='diagnostic';
+  w.setConsoleOutput('previous operation log');
   const first=w.run('ship'); await w.run('build');
+  assert.equal(d.getElementById('output').textContent, '');
   assert.equal(calls.length,1); assert.equal(calls[0].data.action,'ship'); assert.equal(calls[0].data.target,'diagnostic');
   assert.equal(d.getElementById('release').disabled,true); assert.equal(d.getElementById('editorSave').disabled,true);
   release({}); await first; w.close();
+});
+test('a pre-operation state response cannot unlock a newly accepted run', async () => {
+  let resolveState;
+  const w = dashboard({ fetch: () => new Promise(resolve => { resolveState = resolve; }) }), d = w.document;
+  let writes = 0;
+  w.api = async (path, data) => { if (data) writes++; return {}; };
+  await w.run('build');
+  assert.equal(writes, 1);
+  resolveState({ ok: true, json: async () => ({ busy: false, status: 'Old idle state', output: 'old log', history: [], shipped: {}, lan_editor: { connected: false } }) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(d.getElementById('release').disabled, true);
+  assert.equal(d.getElementById('output').textContent, '');
+  await w.run('build'); assert.equal(writes, 1);
+  w.close();
 });
 test('LAN preview/save require a received file and cleared live logs never reappear', async () => {
   const w = dashboard(), d = w.document; let requests=0;
@@ -194,6 +210,127 @@ test('stream center identifies actual endpoints and never treats old archives as
   w.fetch = async () => { throw Error('offline'); }; await w.pollRaw();
   assert.match(d.getElementById('stream-telemetry-state').textContent, /state unknown/);
   assert.equal(d.getElementById('stream-telemetry-state').classList.contains('ok'), false);
+  w.close();
+});
+test('helper safety flags after argument termination never bypass confirmation', () => {
+  const w = dashboard(), d = w.document, calls = [];
+  w.run = (action, extra) => calls.push({ action, extra });
+  d.getElementById('helper').add(new w.Option('upload_sequences.py', 'upload_sequences.py'));
+  d.getElementById('helper').value = 'upload_sequences.py';
+  w.confirm = () => false;
+  for (const args of ['-- --help', '-- --dry-run', '-- --verify-only', '--write --help']) {
+    d.getElementById('arguments').value = args; w.runHelper();
+  }
+  assert.equal(calls.length, 0);
+  d.getElementById('arguments').value = '--help'; w.runHelper();
+  assert.equal(calls.length, 1);
+  w.close();
+});
+test('local validation never uses a hidden remote endpoint file path', () => {
+  const w = dashboard(), d = w.document, calls = [];
+  w.run = (action, extra) => calls.push({ action, extra });
+  d.getElementById('source').value = 'silent';
+  d.getElementById('destination').value = 'diagnostic';
+  d.getElementById('destinationFile').value = 'stale-local-file';
+  w.validateFile(); assert.equal(calls.length, 0);
+  assert.match(d.getElementById('error').textContent, /Computer file/);
+  d.getElementById('destination').value = 'local'; w.validateFile();
+  assert.equal(calls.at(-1).extra.file, 'stale-local-file');
+  w.close();
+});
+test('non-JSON API errors retain HTTP context and unavailable state blocks writes until recovery', async () => {
+  const w = dashboard({ fetch: async () => { throw Error('offline'); } }), d = w.document;
+  w.fetch = async () => ({ ok: false, status: 503, json: async () => { throw Error('bad JSON'); } });
+  await assert.rejects(w.api('/api/run', {}), /HTTP 503/);
+  await new Promise(resolve => setImmediate(resolve));
+  w.fetch = async () => { throw Error('offline'); };
+  await w.refresh();
+  assert.equal(d.getElementById('release').disabled, true);
+  assert.equal(d.getElementById('badge').textContent, 'Unknown');
+  let writes = 0; w.api = async (path, data) => {
+    if (data) { writes++; return {}; }
+    return { busy: false, status: 'Idle', output: '', history: [], shipped: {}, lan_editor: { connected: false } };
+  };
+  await w.run('build'); assert.equal(writes, 0);
+  await w.refresh(); assert.equal(d.getElementById('release').disabled, false);
+  assert.equal(d.getElementById('badge').textContent, 'Idle');
+  w.close();
+});
+test('a reported editor disconnect discards received file and preview before reconnecting', async () => {
+  const w = dashboard(), d = w.document;
+  w.showLanSetup({ connected: true });
+  w.api = async () => ({ text: '[kirby.settings]', revision: 'r', diff: 'ok' });
+  await w.lanLoad(); await w.lanPreview();
+  assert.equal(d.getElementById('lanSave').disabled, false);
+  w.showLanSetup({ connected: false }); w.showLanSetup({ connected: true });
+  assert.equal(d.getElementById('lanText').disabled, true);
+  assert.equal(d.getElementById('lanSave').disabled, true);
+  w.close();
+});
+test('raw freeze retains display but clear advances past all currently archived bytes', async () => {
+  const w = dashboard(), d = w.document;
+  w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder; w.tab('raw');
+  let text = 'first Ω\n';
+  w.api = async () => ({ telemetry: { text, bytes: Buffer.byteLength(text) }, diagnostic: { text: '', bytes: 0 }, receiver: {}, logs: {} });
+  await w.pollRaw(); w.freezeRaw('telemetry'); text += 'while frozen\n'; await w.pollRaw();
+  assert.equal(d.getElementById('raw-telemetry').textContent, 'first Ω\n');
+  w.clearRaw('telemetry'); w.freezeRaw('telemetry');
+  assert.equal(d.getElementById('raw-telemetry').textContent, '');
+  text += 'after clear\n'; await w.pollRaw();
+  assert.equal(d.getElementById('raw-telemetry').textContent, 'after clear\n');
+  w.freezeRaw('telemetry'); text += 'latest\n'; await w.pollRaw(); w.freezeRaw('telemetry');
+  assert.match(d.getElementById('raw-telemetry').textContent, /latest/);
+  w.close();
+});
+test('standalone telemetry start is view-only and connection targets are sent only on explicit connect', async () => {
+  const w = dashboard(), d = w.document, calls = [];
+  w.refresh = async () => {}; w.pollRaw = async () => {};
+  w.api = async (path, data) => { calls.push({ path, data }); return { running: data.operation === 'start', ready: data.operation === 'start', status: data.operation === 'start' ? 'Ready · waiting for connection' : 'Stopped' }; };
+  w.showTelemetry({ running: false, ready: false, status: 'Stopped' });
+  assert.equal(d.getElementById('telemetrySubscribe').disabled, true);
+  d.getElementById('telemetryEndpoint').value = '192.168.1.10:4244';
+  await w.telemetryAction('start');
+  assert.equal(calls.length, 1); assert.equal(calls[0].path, '/api/telemetry');
+  assert.equal(calls[0].data.operation, 'start'); assert.equal(calls[0].data.endpoint, undefined);
+  assert.equal(d.getElementById('telemetrySubscribe').disabled, false);
+  assert.equal(d.getElementById('telemetryFrame').getAttribute('src'), '/telemetry/?session=test');
+  let connects = 0;
+  w.fetch = async (url, options) => { connects++; assert.match(url, /connect\?endpoint=192\.168\.1\.10%3A4244/); assert.equal(options.headers['X-Workbench-Token'], 'test'); return { ok: true }; };
+  await w.telemetrySubscribe(); assert.equal(connects, 1);
+  await w.telemetryAction('stop');
+  assert.equal(d.getElementById('telemetryFrame').hidden, true);
+  assert.equal(d.getElementById('telemetryFrame').hasAttribute('src'), false);
+  assert.equal(d.getElementById('telemetrySubscribe').disabled, true);
+  w.close();
+});
+test('unavailable standalone receiver hides stale embedded view and refuses connection actions', async () => {
+  const w = dashboard({ fetch: async () => { throw Error('offline'); } }), d = w.document;
+  await new Promise(resolve => setImmediate(resolve));
+  w.showTelemetry({ running: true, ready: true, status: 'Ready' });
+  w.api = async () => { throw Error('offline'); };
+  await w.refresh();
+  assert.equal(d.getElementById('telemetryFrame').hidden, true);
+  assert.equal(d.getElementById('telemetryFrame').hasAttribute('src'), false);
+  assert.match(d.getElementById('telemetryConnectionStatus').textContent, /state unknown/);
+  let writes = 0; w.api = async () => { writes++; return {}; }; w.fetch = async () => { writes++; return { ok: true }; };
+  await w.telemetryAction('start'); await w.telemetrySubscribe(); await w.benchmarkAction('start');
+  assert.equal(writes, 0); w.close();
+});
+test('offline smoke labels the server guard and disables operations while preserving local telemetry view controls', async () => {
+  const w = dashboard({ offlineSmoke: true }), d = w.document, calls = [];
+  assert.equal(d.getElementById('offline-smoke').hidden, false);
+  assert.match(d.getElementById('offline-smoke').textContent, /Server blocks/);
+  w.operationControls(); w.showLanSetup({ connected: true });
+  w.showBenchmark({ running: false }); w.showTelemetry({ ready: true, running: true, status: 'Ready' });
+  for (const id of ['editorSave', 'lanConnect', 'lanReceiveLogs', 'benchmarkStart', 'telemetrySubscribe']) assert.equal(d.getElementById(id).disabled, true, id);
+  assert.equal(d.getElementById('close').disabled, false);
+  assert.equal(d.getElementById('telemetryStop').disabled, false);
+  w.api = async (path, data) => { calls.push({ path, data }); return { running: true, ready: true, status: 'Ready' }; };
+  await w.run('verify'); await w.lanRequest('connect'); await w.benchmarkAction('start'); await w.telemetrySubscribe();
+  assert.equal(calls.length, 0);
+  w.refresh = async () => {};
+  await w.telemetryAction('start');
+  assert.equal(calls.length, 1); assert.equal(calls[0].path, '/api/telemetry'); assert.equal(calls[0].data.operation, 'start');
   w.close();
 });
 test('raw panes filter independently, freeze display, clear by byte cursor and retain literal text', async () => {

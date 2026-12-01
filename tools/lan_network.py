@@ -34,7 +34,9 @@ def require_direct_lan_route(host):
             result = subprocess.run(['ip', '-j', 'route', 'get', host], capture_output=True,
                                     text=True, timeout=3, check=True)
             routes = json.loads(result.stdout)
-            route = routes[0] if len(routes) == 1 else {}
+            if not isinstance(routes, list) or len(routes) != 1 or not isinstance(routes[0], dict):
+                raise ValueError('Invalid route result')
+            route = routes[0]
             interface = route.get('dev', '')
             direct = bool(route) and not route.get('gateway') and route.get('type', 'unicast') == 'unicast'
             physical = re.fullmatch(r'(?:eth\d+|en[a-z0-9]+|wl[a-z0-9]+)', interface) is not None
@@ -47,6 +49,8 @@ def require_direct_lan_route(host):
             result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
                                     capture_output=True, text=True, timeout=3, check=True)
             route = json.loads(result.stdout)
+            if not isinstance(route, dict):
+                raise ValueError('Invalid route result')
             direct, physical = route.get('direct') is True, route.get('physical') is True
         else:
             raise ValueError('Direct LAN route validation is unavailable on this platform')

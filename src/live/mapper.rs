@@ -190,7 +190,7 @@ pub(super) unsafe fn publish_telemetry_input(
     let Some(mut sample) = sample else {
         return;
     };
-    if output.is_null() || !game::is_active(sample.object_id) {
+    if !RUNTIME_ENABLED.load(Ordering::Acquire) || output.is_null() || !game::is_active(sample.object_id) {
         return;
     }
     super::controller::telemetry_mapped(&mut sample, &*output.cast::<MappedInputs>());

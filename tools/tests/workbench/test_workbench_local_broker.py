@@ -32,6 +32,9 @@ class MemorySocket:
         self.timeout = .01
         self.on_send = None
 
+    def setsockopt(self, *args):
+        self.options = args
+
     def bind(self, address):
         self.bound = address
 
@@ -114,6 +117,8 @@ class LoopbackTests(unittest.TestCase):
         class LoopbackTransport:
             def __init__(self, *args):
                 self.socket = socket.socket(*args)
+            def setsockopt(self, *args):
+                self.socket.setsockopt(*args)
             def bind(self, address):
                 self.socket.bind(('127.0.0.1', 0))
             def settimeout(self, value):
@@ -196,6 +201,130 @@ class BrokerTests(unittest.TestCase):
         self.broker.pending[1] = (123, self.now)
         self.assertTrue(self.broker.accept(switch_heartbeat(), PEER))
 
+    def test_standalone_shared_workflow_editor_logs_capture_and_roundtrip(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from workbench_capture import BatchedCapture
+        from workbench_roundtrip import RoundTripBenchmark
+        from workbench_telemetry import TelemetryViewer
+        original = b'[universal.settings]\nenabled=true\n'
+        uploaded = []
+        chunks = {}
+        sequence = 0
+        def response(body, revision=None):
+            headers = b'' if revision is None else b'X-Kirby-Revision: ' + revision + b'\r\n'
+            return (b'HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: '
+                    + str(len(body)).encode() + b'\r\n' + headers + b'\r\n' + body)
+        def on_send(data, address):
+            nonlocal sequence
+            self.assertEqual(address, PEER)
+            if data[:4] == b'ASMS':
+                sequence += 1
+                ack, echoed = struct.unpack_from('!QQ', data, 16)
+                self.broker.accept(switch_heartbeat(sequence=sequence, ack=ack, echoed=echoed), PEER)
+                self.broker.accept(log_packet(sequence=sequence, text=b'synthetic game log'), PEER)
+                return
+            packet = decode(data)
+            if packet['kind'] != 1:
+                return
+            request_chunks = chunks.setdefault(packet['sequence'], {})
+            request_chunks[packet['index']] = packet['payload']
+            self.broker.accept(editor_packet(2, 77, packet['sequence'], packet['index'], packet['total']), PEER)
+            if len(request_chunks) != packet['total']:
+                return
+            request = b''.join(request_chunks[i] for i in range(packet['total']))
+            if request.startswith(b'GET /status '):
+                body = json.dumps({'protocol': 2, 'training': True, 'editing': True}).encode()
+                result = response(body)
+            elif request.startswith(b'GET /sequences '):
+                result = response(original, b'abc123')
+            else:
+                self.assertTrue(request.startswith(b'PUT /sequences '))
+                self.assertIn(b'X-Kirby-Revision: abc123\r\n', request)
+                uploaded.append(request.split(b'\r\n\r\n', 1)[1])
+                result = response(b'{"saved":true,"reloaded":true}')
+            self.broker.accept(editor_packet(3, 77, packet['sequence'], 0, 1, result), PEER)
+        with tempfile.TemporaryDirectory() as directory:
+            self.broker.capture = BatchedCapture(directory)
+            self.broker.clock = time.monotonic
+            self.peer.on_send = on_send
+            factory = Mock(return_value=self.peer)
+            self.broker.socket_factory = factory
+            with patch('workbench_local_broker._SHARED', self.broker):
+                viewer = TelemetryViewer(Path(directory))
+                viewer.start()
+                self.assertTrue(self.broker.capture.snapshot()['enabled'])
+                factory.assert_not_called()
+                self.assertFalse(self.broker.state()['connected'])
+                client = workbench.LanClient()
+                client.perform('connect', host=HOST, port=4244)
+                self.assertEqual(client.perform('load')['revision'], 'abc123')
+                draft = original.decode().replace('true', 'false')
+                with patch('workbench.transfer.validate_sequences'):
+                    client.perform('preview', text=draft)
+                self.assertTrue(client.perform('save', text=draft, confirmed=True)['saved'])
+                self.assertEqual(uploaded, [draft.encode()])
+                logs = workbench.LanClient(logs_only=True)
+                logs.perform('connect', host=HOST, port=4244)
+                self.assertTrue(logs.perform('logs')['entries'])
+                benchmark = RoundTripBenchmark()
+                self.assertGreater(benchmark.start(HOST, rate=100)['sample_count'], 0)
+                benchmark.stop()
+                viewer.stop()
+                factory.assert_called_once_with(socket.AF_INET, socket.SOCK_DGRAM)
+                self.assertTrue(self.broker.state()['connected'])
+                self.broker.disconnect()
+                self.assertTrue(self.peer.closed)
+                self.assertIsNone(self.broker.thread)
+                self.assertFalse(self.broker.capture.thread.is_alive())
+                self.assertGreater(self.broker.capture.snapshot()['written'], 0)
+                self.assertTrue((Path(directory) / 'telemetry.txt').is_file())
+                with self.assertRaisesRegex(RuntimeError, 'reconnect explicitly'):
+                    client.perform('load')
+                factory.assert_called_once()
+
+    def test_offline_smoke_broker_blocks_direct_connections_and_editor(self):
+        self.broker.set_offline_smoke(True)
+        self.assertTrue(self.broker.state()['offline_smoke'])
+        with self.assertRaisesRegex(RuntimeError, 'Offline smoke'):
+            self.broker.connect(HOST)
+        with self.assertRaisesRegex(RuntimeError, 'Offline smoke'):
+            self.broker.editor(HOST, b'GET /status HTTP/1.1\r\n\r\n', 1)
+        self.route.assert_not_called()
+        self.assertFalse(self.peer.sent)
+        self.assertIsNone(self.broker.socket)
+
+    def test_benchmark_cannot_create_socket_without_explicit_connect(self):
+        from workbench_roundtrip import RoundTripBenchmark
+        factory = Mock(return_value=self.peer)
+        self.broker.socket_factory = factory
+        with patch('workbench_local_broker._SHARED', self.broker):
+            benchmark = RoundTripBenchmark()
+            with self.assertRaisesRegex(RuntimeError, 'Connect the Switch explicitly'):
+                benchmark.start(HOST)
+            self.assertFalse(benchmark.running)
+            self.assertFalse(self.broker.state()['connected'])
+        factory.assert_not_called()
+
+    def test_competing_port_owner_is_not_replaced_or_retried(self):
+        with patch.object(self.peer, 'bind', side_effect=OSError('Address already in use')):
+            with self.assertRaisesRegex(OSError, 'already in use'):
+                self.broker.connect(HOST)
+        self.assertTrue(self.peer.closed)
+        self.assertIsNone(self.broker.socket)
+        self.assertIsNone(self.broker.thread)
+        self.assertFalse(self.peer.sent)
+
+    def test_worker_start_failure_releases_owned_port(self):
+        with patch('workbench_local_broker.threading.Thread.start', side_effect=RuntimeError('no thread')):
+            with self.assertRaisesRegex(RuntimeError, 'no thread'):
+                self.broker.connect(HOST)
+        self.assertTrue(self.peer.closed)
+        self.assertIsNone(self.broker.socket)
+        self.assertIsNone(self.broker.thread)
+        self.assertIsNone(self.broker.target)
+
     def test_idle_constructor_no_socket_and_explicit_route_checked_attachment(self):
         self.assertFalse(self.broker.state()['running'])
         self.assertFalse(self.peer.sent)
@@ -204,6 +333,7 @@ class BrokerTests(unittest.TestCase):
         self.route.assert_not_called()
         self.broker.connect(HOST)
         self.assertEqual(self.peer.bound, ('0.0.0.0', 4245))
+        self.assertEqual(self.peer.options, (socket.IPPROTO_IP, socket.IP_TTL, 1))
         self.assertTrue(self.route.called)
         with self.assertRaisesRegex(RuntimeError, 'Another Switch'):
             self.broker.connect('192.168.1.21')
@@ -302,6 +432,32 @@ class BrokerTests(unittest.TestCase):
         ids = {decode(data)['sequence'] for data, _ in self.peer.sent}
         self.assertEqual(len(ids), 1)
         self.assertTrue(self.broker.accept(editor_packet(3, 77, self.broker.transaction, 1, 2, response[1024:]), PEER))
+
+    def test_editor_rejects_nonfinite_timeout_before_sending(self):
+        self.attach_without_worker()
+        for timeout in (float('nan'), float('inf'), -float('inf')):
+            with self.subTest(timeout=timeout), self.assertRaisesRegex(ValueError, 'finite'):
+                self.broker.editor(HOST, b'request', timeout)
+        self.assertEqual(self.peer.sent, [])
+        self.assertEqual(self.broker.transaction, 0)
+
+    def test_slow_route_check_cannot_send_after_lease_expiry(self):
+        def slow_route(host):
+            self.now += 3.1
+        with patch('workbench_local_broker.threading.Thread'):
+            self.broker.connect(HOST)
+        self.route.side_effect = slow_route
+        self.broker._run(self.peer)
+        self.assertEqual(self.peer.sent, [])
+        self.assertIn('lease expired', self.broker.state()['error'])
+
+    def test_broker_operations_validate_body_and_editor_encoding(self):
+        for body in (None, [], 'request'):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                self.broker.request('/api/workbench/connect', 'POST', body)
+        for request in (None, [], 42):
+            with self.subTest(request=request), self.assertRaises(ValueError):
+                self.broker.request('/api/workbench/editor', 'POST', {'target': HOST, 'request': request})
 
     def test_editor_timeout_does_not_start_new_transaction(self):
         self.attach_without_worker()

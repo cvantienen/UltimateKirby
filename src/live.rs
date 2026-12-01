@@ -68,6 +68,7 @@ mod observations;
 mod reflect;
 /// Owns runtime gates and local-session teardown.
 mod runtime;
+mod master_switch;
 /// Manages in-game settings state and saved menu interactions.
 pub(crate) mod settings_menu;
 /// Stores callback-shared session and policy state.
@@ -80,7 +81,7 @@ use controller::{selected_controller, trace, write_trace, ControllerRestore, Map
 use kirby_assist_core::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::training_test;
 use observations::{combat_targets, fighter_ids, human_fighter, nearest_ledge_opponent};
-use runtime::{observe_training_tools, set_runtime_enabled};
+use runtime::observe_training_tools;
 use state::State;
 use tech::assess_tech;
 
@@ -136,9 +137,9 @@ static TRAINING_PASSTHROUGH: AtomicBool = AtomicBool::new(false);
 /// Distinguishes modal-menu handoff from ordinary training shortcuts.
 static TRAINING_MODAL_HANDOFF: AtomicBool = AtomicBool::new(false);
 // Startup config authorizes the plugin installation. This runtime gate can be
-// toggled only outside battle with Plus+Minus and leaves one tiny UI/HID check
-// alive so a fully disabled mod can be re-enabled without restarting Smash.
-/// Master local runtime gate, changed only outside battle.
+// disabled with Plus+Minus in battle; reactivation waits for the match to end.
+// An independent HID monitor stays alive while all features are disabled.
+/// Master local runtime gate; activation is restricted to outside battle.
 static RUNTIME_ENABLED: AtomicBool = AtomicBool::new(true);
 /// Latches whether native observations indicate an active match/intro.
 static MASTER_IN_MATCH: AtomicBool = AtomicBool::new(false);
@@ -284,11 +285,13 @@ unsafe fn map_controls(
         original!()(mappings, index, output, wrapper, arg);
         return;
     }
+    if !RUNTIME_ENABLED.load(Ordering::Acquire) {
+        original!()(mappings, index, output, wrapper, arg);
+        return;
+    }
     observe_training_tools(game::is_training_mode());
     let telemetry_input = mapper::capture_telemetry_input(wrapper, index);
-    if !RUNTIME_ENABLED.load(Ordering::Acquire)
-        || CONFIG.get().is_some_and(|c| !c.controls.enabled)
-    {
+    if CONFIG.get().is_some_and(|c| !c.controls.enabled) {
         let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);
         if let Some(saved) = restore { saved.restore(); }
@@ -510,6 +513,7 @@ pub fn install() {
         );
         skyline::install_hook!(observe_commands);
         settings_menu::install();
+        master_switch::install();
         crate::diagnostics::continuous::start();
         crate::logging::retain_startup(&format!(
             "startup ready: observer installed, mapper hook deferred; assistance={}, player={}, overrides={override_count}, training_modpack={}; Training diagnostics gated, continuous telemetry independently configured",

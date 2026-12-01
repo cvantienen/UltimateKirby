@@ -675,7 +675,16 @@ fn policy_publication_is_bounded_read_only_and_requires_an_active_lease() {
         w.session += 1;
     });
     sampler::publish_policy(42, 6, snapshot, [None; 18]);
-    with_world(|w| assert_eq!(w.samples.len(), 3));
+    with_world(|w| {
+        assert_eq!(w.samples.len(), 3);
+        w.continuous_ready = true;
+        w.continuous_session = 1236;
+    });
+    sampler::publish_policy(42, 6, snapshot, [None; 18]);
+    with_world(|w| {
+        assert_eq!(w.samples.len(), 4, "shared transport must publish policy once");
+        assert_eq!(w.reads, 0);
+    });
 }
 
 #[test]
@@ -708,6 +717,12 @@ fn feature_detail_batches_are_throttled_and_revocation_blocks_publication() {
         w.session += 1;
     });
     assert!(sampler::feature_details_due(42));
+    with_world(|w| w.continuous_ready = true);
+    sampler::publish_feature_details(42, 6, details);
+    with_world(|w| {
+        assert_eq!(w.samples.len(), 36, "shared transport must publish each feature once");
+        assert_eq!(w.reads, 0);
+    });
 }
 
 #[test]
@@ -981,6 +996,11 @@ fn disabled_transport_performs_no_native_reads_and_null_or_nonhuman_callbacks_do
     observe();
     assert_eq!(with_world(|w| w.reads), 0);
     assert!(with_world(|w| w.samples.is_empty()));
+    reset();
+    with_world(|w| w.continuous_ready = true);
+    observe();
+    assert_eq!(with_world(|w| w.reads), 0);
+    assert!(with_world(|w| w.samples.is_empty()), "shared roster must not be sampled twice");
     reset();
     unsafe {
         sampler::observe(std::ptr::null_mut());

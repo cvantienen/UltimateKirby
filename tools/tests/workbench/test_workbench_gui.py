@@ -29,6 +29,122 @@ class GuiTests(unittest.TestCase):
         self.app = workbench.Workbench(History(self.root / 'state'))
         self.gui = gui.Controller(self.app)
 
+    def test_offline_smoke_server_blocks_all_actions_before_device_or_helper_calls(self):
+        self.app.offline_smoke = True
+        self.app.lan.offline_smoke = self.app.log_client.offline_smoke = True
+        urls = queue.Queue()
+        servers = []
+        failures = []
+        server_type = gui.ThreadingHTTPServer
+        def create_server(*args):
+            server = server_type(*args)
+            servers.append(server)
+            return server
+        def serve():
+            try:
+                gui.launch(self.app)
+            except BaseException as error:
+                failures.append(error)
+        from workbench_local_broker import LocalBroker
+        from workbench_capture import BatchedCapture
+        broker = LocalBroker(capture=BatchedCapture(self.root / 'capture'),
+                             route_check=lambda host: self.fail('No route checks'),
+                             socket_factory=lambda *args: self.fail('No UDP socket'))
+        with patch.object(gui.webbrowser, 'open', side_effect=urls.put), \
+             patch.object(gui, 'version', return_value='1.2.3'), \
+             patch.object(gui, 'ThreadingHTTPServer', side_effect=create_server), \
+             patch('workbench_local_broker._SHARED', broker), \
+             patch('workbench.command', side_effect=AssertionError('No helpers')), \
+             patch('workbench.transfer.read', side_effect=AssertionError('No FTP reads')), \
+             contextlib.redirect_stdout(io.StringIO()):
+            thread = threading.Thread(target=serve)
+            thread.start()
+            address = urlsplit(urls.get(timeout=3))
+            def request(method, path, data=None, token=None):
+                with contextlib.closing(http.client.HTTPConnection(address.hostname, address.port, timeout=3)) as connection:
+                    headers = {} if token is None else {'X-Workbench-Token': token}
+                    connection.request(method, path, None if data is None else json.dumps(data), headers)
+                    response = connection.getresponse()
+                    return response.status, response.read().decode()
+            try:
+                _, html = request('GET', '/')
+                token = json.loads(re.search(r'const TOKEN=("[0-9a-f]+")', html)[1])
+                self.assertIn('"offline_smoke": true', html)
+                for action in ('ship', 'build', 'upload', 'verify', 'helper', 'validate',
+                               'preview', 'commit', 'editor-load', 'editor-commit', 'breakdown-preview'):
+                    code, body = request('POST', '/api/run', {'action': action, 'ready': True,
+                                                             'confirmed': True}, token)
+                    self.assertEqual(code, 400)
+                    self.assertIn('Offline smoke', body)
+                for path, data in (('/api/lan', {'operation': 'connect', 'host': '192.168.1.105', 'port': 4244}),
+                                   ('/api/lan', {'operation': 'save', 'confirmed': True}),
+                                   ('/api/lan', {'operation': 'receive-logs', 'enabled': True}),
+                                   ('/api/benchmark', {'operation': 'start', 'host': '192.168.1.105'}),
+                                   ('/api/telemetry/view/connect?endpoint=192.168.1.105:4244', None)):
+                    self.assertEqual(request('POST', path, data, token)[0], 400)
+                self.assertEqual(request('POST', '/api/telemetry', {'operation': 'start'}, token)[0], 200)
+                self.assertTrue(broker.capture.snapshot()['enabled'])
+                self.assertFalse(broker.state()['connected'])
+                self.assertEqual(request('GET', '/telemetry/?session=' + token)[0], 200)
+                state = json.loads(request('GET', '/api/state', token=token)[1])
+                self.assertTrue(state['offline_smoke'])
+                self.assertFalse(state['busy'])
+                self.assertEqual(state['status'], 'Ready')
+                self.assertGreaterEqual(len(state['smoke_rejections']), 16)
+                self.assertTrue(all(set(row) == {'method', 'path', 'source', 'time'}
+                                    for row in state['smoke_rejections']))
+                self.assertTrue(json.loads(request('GET', '/api/telemetry/view/state', token=token)[1])['offline_smoke'])
+                for operation in ('stop', 'disconnect'):
+                    self.assertEqual(request('POST', '/api/telemetry', {'operation': operation}, token)[0], 200)
+                self.assertFalse(broker.capture.snapshot()['enabled'])
+                self.assertEqual(request('POST', '/api/close', {}, token)[0], 200)
+            finally:
+                servers[0].shutdown()
+                thread.join(timeout=3)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(failures, [])
+            self.assertFalse(self.app.history.path.exists())
+
+    def test_offline_smoke_direct_controller_and_lan_guards(self):
+        app = workbench.Workbench(History(self.root / 'offline'), offline_smoke=True)
+        controller = gui.Controller(app)
+        with patch.object(app, 'execute') as execute:
+            for action in ('ship', 'build', 'upload', 'verify', 'helper', 'preview', 'editor-load'):
+                with self.subTest(action=action), self.assertRaisesRegex(RuntimeError, 'Offline smoke'):
+                    controller.start({'action': action})
+                with self.assertRaisesRegex(RuntimeError, 'Offline smoke'):
+                    controller.perform({'action': action})
+            execute.assert_not_called()
+        with patch('workbench.command') as command, patch('workbench.BrokerEditorPeer') as peer:
+            with self.assertRaisesRegex(RuntimeError, 'Offline smoke'):
+                app.execute(['python', 'upload_switch.py'])
+            for client in (app.lan, app.log_client):
+                for operation in ('connect', 'load', 'save', 'logs'):
+                    with self.assertRaisesRegex(RuntimeError, 'Offline smoke'):
+                        client.perform(operation)
+            command.assert_not_called()
+            peer.assert_not_called()
+
+    def test_connection_settings_can_be_started_via_http_controller(self):
+        with patch.object(self.gui, 'perform', return_value={'saved': True}) as perform:
+            self.gui.start({'action': 'connection-settings'})
+            self.gui.thread.join(timeout=2)
+        perform.assert_called_once_with({'action': 'connection-settings'})
+        self.assertEqual(self.gui.snapshot()['result'], {'saved': True})
+        self.assertFalse(self.gui.snapshot()['busy'])
+
+    def test_helper_mode_flags_cannot_bypass_confirmation(self):
+        with patch.object(self.app, 'run') as run:
+            for args in ('--verify-only --import-file draft.txt', '--dry-run --import-file draft.txt',
+                         '--check --import-file=draft.txt', '--help --import-file=draft.txt'):
+                with self.subTest(args=args), self.assertRaisesRegex(ValueError, 'Confirm'):
+                    self.gui.perform({'action': 'helper', 'helper': 'sequence_sources.py', 'arguments': args})
+            with self.assertRaisesRegex(ValueError, 'Close Smash'):
+                self.gui.perform({'action': 'helper', 'helper': 'upload_switch.py', 'arguments': '--check'})
+            run.assert_not_called()
+            self.gui.perform({'action': 'helper', 'helper': 'upload_switch.py', 'arguments': '--help'})
+            run.assert_called_once()
+
     def test_connection_settings_are_lan_only_atomic_and_do_not_connect(self):
         settings = {'action': 'connection-settings', 'silent_host': '10.0.0.1',
                     'diagnostic_host': '10.0.0.2', 'silent_port': 5000, 'diagnostic_port': 6000}
@@ -76,11 +192,12 @@ class GuiTests(unittest.TestCase):
                 address = urlsplit(urls.get(timeout=3))
             except queue.Empty:
                 self.fail(f'GUI failed to launch: {errors}')
-            def request(method, path, data=None, token=None, host=None):
+            def request(method, path, data=None, token=None, host=None, extra_headers=None):
                 with contextlib.closing(http.client.HTTPConnection(address.hostname, address.port, timeout=3)) as connection:
                     headers = {'Host': host or address.netloc}
                     if token:
                         headers['X-Workbench-Token'] = token
+                    headers.update(extra_headers or {})
                     body = None if data is None else json.dumps(data)
                     connection.request(method, path, body, headers)
                     response = connection.getresponse()
@@ -108,6 +225,12 @@ class GuiTests(unittest.TestCase):
                 self.assertEqual(request('GET', '/api/state')[0], 403)
                 self.assertEqual(request('GET', '/api/state', token='é')[0], 403)
                 self.assertEqual(request('GET', '/api/state', token=token, host='evil.test')[0], 403)
+                initial_state = json.loads(request('GET', '/api/state', token=token)[1])
+                self.assertFalse(initial_state['busy'])
+                self.assertEqual(initial_state['status'], 'Ready')
+                self.assertEqual(initial_state['output'], '')
+                self.assertIsNone(initial_state['action'])
+                self.assertIsNone(initial_state['result_id'])
                 for route in ['/api/raw', '/api/live-logs']:
                     self.assertEqual(request('GET', route)[0], 403)
                     self.assertEqual(request('GET', route, token=token, host='evil.test')[0], 403)
@@ -116,7 +239,10 @@ class GuiTests(unittest.TestCase):
                 perform.assert_called_once_with('logs')
                 perform.reset_mock()
                 self.assertEqual(request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': True})[0], 403)
-                self.assertEqual(request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': True}, token)[0], 400)
+                with patch('workbench_broker.BrokerClient.request', return_value={'connected': False}), \
+                     patch('workbench_broker.BrokerClient.connect') as connect:
+                    self.assertEqual(request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': True}, token)[0], 400)
+                    connect.assert_not_called()
                 code, body = request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': False}, token)
                 self.assertEqual(code, 200)
                 self.assertFalse(json.loads(body)['receiving'])
@@ -128,12 +254,12 @@ class GuiTests(unittest.TestCase):
                 perform.reset_mock()
                 self.app.lan.connected = True
                 with patch('workbench_broker.BrokerClient.connect', return_value={}) as attach, \
-                     patch('workbench_broker.BrokerClient.request', return_value={'next': 0, 'dropped': 0, 'entries': []}):
+                     patch('workbench_broker.BrokerClient.request', return_value={'connected': True, 'target': '10.0.0.20', 'next': 0, 'dropped': 0, 'entries': []}):
                     for enabled in (True, False):
                         code, body = request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': enabled}, token)
                         self.assertEqual(code, 200)
                         self.assertEqual(json.loads(body)['receiving'], enabled)
-                    attach.assert_called_once_with('10.0.0.20')
+                    attach.assert_not_called()
                     self.app.lan.connected = False
                     code, body = request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': True,
                                                            'host': '10.0.0.20', 'port': 4244}, token)
@@ -160,6 +286,11 @@ class GuiTests(unittest.TestCase):
                     self.assertFalse(self.app.lan.connected)
                     self.assertFalse(self.app.log_client.connected)
                     self.assertFalse(json.loads(request('GET', '/api/live-logs', token=token)[1])['receiving'])
+                self.assertEqual(request('POST', '/api/run', {'action': []}, token)[0], 400)
+                self.assertEqual(request('POST', '/api/run', {'action': 'validate'}, token,
+                                         extra_headers={'Transfer-Encoding': 'chunked'})[0], 400)
+                self.assertEqual(request('POST', '/api/run', {'action': 'validate'}, token,
+                                         extra_headers={'Content-Length': '0'})[0], 400)
                 self.assertEqual(request('POST', '/api/lan', [], token)[0], 400)
                 viewer.start.assert_not_called()
                 viewer.request.return_value = (200, 'text/html', b"<html><form id='connect'></form><script>const API_BASE = '', API_HEADERS = {};</script></html>")
@@ -228,6 +359,8 @@ const elements = new Proxy({}, {get(target, id){return target[id] ||= {value:'',
 const $ = id => elements[id];
 const document = {querySelectorAll(){return []}};
 let busy=false;
+const offlineSmoke=false;
+const offlineControls=()=>{};
 let pending;
 const api = (path,data) => data.operation==='disconnect' ? Promise.resolve({connected:false}) : new Promise(resolve=>{pending=resolve});
 const error = () => {};

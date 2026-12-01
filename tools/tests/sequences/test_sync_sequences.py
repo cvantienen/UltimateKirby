@@ -204,6 +204,16 @@ class FighterTransferTests(unittest.TestCase):
         self.assertNotIn(b"kirby.roll.old", merged)
         self.assertNotIn(b"yoshi.roll.keep", merged)
 
+    def test_fighter_replacement_preserves_other_fighter_properties_after_divider(self):
+        from fighter_editor import fighter_sections, merge
+        kirby = b'[kirby.settings]\n# ---- movement ----\nwalk_strength=0.28\n'
+        old = b'[yoshi.settings]\nwalk_strength=0.3\n'
+        new = b'[yoshi.settings]\nwalk_strength=0.4\n'
+        self.assertEqual(sync.replace_fighter(new, kirby + old, 'yoshi')[0], kirby + new)
+        self.assertEqual(fighter_sections(kirby + old, 'kirby')[0]['text'].encode(), kirby)
+        edited, _ = merge(kirby + old, 'yoshi', [{'text': new.decode()}])
+        self.assertEqual(edited, kirby + new)
+
     def test_missing_source_refuses_to_erase_destination_and_prefixes_do_not_match(self):
         with self.assertRaisesRegex(RuntimeError, "no sections for kirby"):
             sync.replace_fighter(b"[kirby_extra.x.a]\nactions=a\n", SOURCE, "kirby")

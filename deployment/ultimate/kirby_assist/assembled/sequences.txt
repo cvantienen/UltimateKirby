@@ -8937,7 +8937,7 @@ timeout = 3600
 spatial_timeout = 60
 actions = shield:255
 
-
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 [lucina.drop.down_tilt_shield]
 default = false
 name = Down tilt > shield
@@ -8946,6 +8946,15 @@ timeout = 3600
 spatial_timeout = 60
 actions = down_tilt:1, wait:30, shield:255
 
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 [lucina.drop.forward_air]
 default = false
 start_delay = 0
@@ -8954,9 +8963,42 @@ spatial_timeout = 60
 actions = opponent_input:a+x:1:0:4
 name = Hop fair (near)
 
-
-
-
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 [lucina.drop.short_hop_dair]
 default = true
 start_delay = 0
@@ -8965,12 +9007,90 @@ spatial_timeout = 60
 actions = facing_input:a+x:0:-1:4, drift:opponent:1:5
 name = Hop dair (near)
 
-
-
-
-
-
-
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 [lucina.drop.down_smash]
 default = false
 name = Low smash (spacing)
@@ -8979,12 +9099,132 @@ timeout = 3600
 spatial_timeout = 60
 actions = face:opponent, down_smash:1
 
-
-
-
-
-
-
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 [lucina.roll.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0
@@ -8994,12 +9234,132 @@ default = false
 reaction = auto_shield_grab:14.5:24
 actions = input:r:0:0:4
 
-
-
-
-
-
-
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 [lucina.roll.auto_shield_backup]
 start_delay = 0
 timeout = 240
@@ -9010,8 +9370,90 @@ reaction = auto_shield_backup:10:12
 name = Shield backup > Up B
 default = false
 
-
-
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 [lucina.roll.auto_roll]
 start_delay = 0
 timeout = 240
@@ -9022,9 +9464,42 @@ reaction = auto_roll:10:12
 name = Roll > Up B
 default = false
 
-
-
-
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
 [lucina.roll.auto_spot_dodge]
 start_delay = 0
 timeout = 240
@@ -9035,7 +9510,16 @@ reaction = auto_spot_dodge:10:12
 name = Spot dodge > Up B
 default = false
 
-
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 [lucina.roll.auto_air_dodge]
 start_delay = 0
 timeout = 240
@@ -9045,6 +9529,9 @@ ground_only = true
 reaction = auto_air_dodge:15:30
 name = Air dodge > Up B
 default = false
+
+# Hold Y for Lucina's configured counter. Y's normal jump is suppressed.
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 [lucina.roll.auto_grab_dodged]
 start_delay = 0
 timeout = 240
@@ -9055,13 +9542,13 @@ reaction = auto_grab_dodged:10:12
 name = Dodged grab > Up B
 default = false
 
-
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 [lucina.l3.__builtin_auto_spacing]
 default = true
 name = Built-in: Auto-Spacing & Attack (hold)
 builtin = auto_spacing
 
-
+# Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
 [lucina.y.__builtin_counter_hold]
 default = true
 name = Built-in: Counter (hold)
@@ -9185,12 +9672,12 @@ tilt_turn_forward = true
 # ON faces manual up C-stick tilts toward the tracked opponent; OFF keeps your own facing. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
 # ON faces manual up C-stick tilts toward the tracked opponent; OFF keeps your own facing. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
 tilt_turn_up = true
-# Enable the  counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
-# Enable the  counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
-# Enable the  counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
-# Enable the  counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
-# Enable the  counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
-# Enable the  counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
+# Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
+# Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
+# Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
+# Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
+# Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
+# Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
 counter_default = true
 # Estimated frames before the native counter becomes active. Increase to request earlier; decrease only if native startup is actually faster. This never changes the move's real startup.
 # Estimated frames before the native counter becomes active. Increase to request earlier; decrease only if native startup is actually faster. This never changes the move's real startup.
@@ -9213,6 +9700,12 @@ counter_margin = 10
 # Estimated body half-width in game units for counter threat tests. Increase for more cautious counter requests; decrease for tighter collision estimates. Does not change your hurtbox.
 # Estimated body half-width in game units for counter threat tests. Increase for more cautious counter requests; decrease for tighter collision estimates. Does not change your hurtbox.
 counter_half_width = 10
+# Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate.
+# Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate.
+# Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate.
+# Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate.
+# Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate.
+# Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate.
 counter_height = 17
 # Estimated body half-depth in game units for counter threat tests. Increase to include more off-plane hits; decrease to reject them sooner. Does not change native geometry.
 # Estimated body half-depth in game units for counter threat tests. Increase to include more off-plane hits; decrease to reject them sooner. Does not change native geometry.

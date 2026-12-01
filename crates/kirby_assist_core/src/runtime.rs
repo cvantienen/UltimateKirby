@@ -59,7 +59,37 @@ impl AssistRuntime {
 mod tests;
 pub mod runtime_toggle {
     //! Deliberate master-switch gesture. Match detection is supplied by the adapter.
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
+
+    pub struct StatusNotice {
+        pending: Option<bool>,
+        shown: Option<(bool, Instant)>,
+    }
+
+    impl StatusNotice {
+        pub const fn new() -> Self {
+            Self {
+                pending: None,
+                shown: None,
+            }
+        }
+
+        pub fn publish(&mut self, enabled: bool) {
+            self.pending = Some(enabled);
+        }
+
+        // Start the lifetime only once a usable display can show the notice.
+        pub fn visible(&mut self, now: Instant, lifetime: Duration) -> Option<bool> {
+            if let Some(enabled) = self.pending.take() {
+                self.shown = Some((enabled, now));
+            }
+            self.shown = self
+                .shown
+                .filter(|(_, shown)| now.saturating_duration_since(*shown) < lifetime);
+            self.shown.map(|(enabled, _)| enabled)
+        }
+    }
+
     /// `CHORD` is a configuration value used by the Smash runtime.
     pub const CHORD: u64 = (1 << 10) | (1 << 11);
     /// `HOLD` is a configuration value used by the Smash runtime.

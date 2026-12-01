@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('../../workbench_ui/node_modules/jsdom');
 
-const htmlPath = path.resolve(__dirname, '../../../crates/kirby_assist_core/examples/telemetry_viewer.html');
+const htmlPath = path.resolve(__dirname, '../../workbench_ui/telemetry_viewer.html');
 const html = fs.readFileSync(htmlPath, 'utf8');
 const schema = {
   object: [
@@ -63,7 +63,7 @@ async function mount({ age = 0, schemaData = schema, stateData = fixtureState({ 
   window.clearTimeout = () => {};
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)?.[1];
   assert.ok(script, 'telemetry viewer inline script exists');
-  window.eval(script + '\nwindow.testPoll = poll;');
+  window.eval((state.offline_smoke ? script.replace('const OFFLINE_SMOKE = false;', 'const OFFLINE_SMOKE = true;') : script) + '\nwindow.testPoll = poll;');
   await new Promise(resolve => setImmediate(resolve));
   await new Promise(resolve => setImmediate(resolve));
   return { dom, window, document: window.document };
@@ -75,9 +75,21 @@ test('stream preset selects the continuous endpoint without connecting or enabli
   const select = document.getElementById('stream-mode');
   select.value = '4244'; select.dispatchEvent(new window.Event('change'));
   assert.equal(document.getElementById('switch-port').value, '4244');
-  assert.match(document.getElementById('connect-status').textContent, /4242 are separate/);
+  assert.match(document.getElementById('connect-status').textContent, /bundled Python broker.*4245.*4244/);
   assert.match(document.getElementById('log-lines').previousElementSibling.previousElementSibling.textContent, /selected ASDT stream/);
   assert.equal(document.getElementById('connect-submit').disabled, false);
+});
+test('offline smoke receiver state disables embedded connection requests', async t => {
+  const stateData = fixtureState(); stateData.offline_smoke = true;
+  const { dom, document, window } = await mount({ stateData });
+  t.after(() => dom.window.close());
+  assert.equal(document.getElementById('connect-submit').disabled, true);
+  assert.match(document.getElementById('connect-status').textContent, /OFFLINE SMOKE MODE.*Server blocks/);
+  let posts = 0;
+  window.fetch = async (url, options) => { if (options?.method === 'POST') posts++; return { ok: true, json: async () => stateData }; };
+  document.getElementById('connect').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(posts, 0);
 });
 test('renders feature and observation cards with exact raw bits and unavailable values, without tables', async t => {
   const { dom, document } = await mount();

@@ -2,7 +2,10 @@
 from pathlib import Path
 import sys
 import os
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
 
 TOOLS_ROOT = Path(__file__).resolve().parent
 for folder in ("workbench_app", "release", "sequences", "maintenance"):

@@ -156,6 +156,20 @@ function initWorkspace() {
   try { saved = new URLSearchParams(location.search).get('page') || localStorage.getItem('wb-tab') || 'home'; } catch (_) {}
   navigateWorkspace(saved);
 }
+function offlineControls() {
+  if (!offlineSmoke) return;
+  for (const button of document.querySelectorAll('[data-run],[data-lan],#lanSave,#lanConnect,#lanDisconnect,#lanReceiveLogs,#lanPauseLogs,#benchmarkStart,#benchmarkStop,#telemetrySubscribe')) button.disabled = true;
+}
+function showOfflineSmoke() {
+  let banner = $('offline-smoke');
+  if (!banner) {
+    banner = document.createElement('p'); banner.id = 'offline-smoke'; banner.className = 'notice'; banner.setAttribute('role', 'status');
+    banner.textContent = 'OFFLINE SMOKE MODE · Server blocks operations, helpers and all device connections. Telemetry view/capture Start, Stop, Disconnect and Close remain available; no hardware traffic is permitted.';
+    $('error').before(banner);
+  }
+  banner.hidden = !offlineSmoke;
+  offlineControls();
+}
 function updateHome(state) {
   $('home-operation').textContent = `${state.busy ? 'Operation running' : 'No operation running'} · ${state.status}`;
   $('home-receiver').textContent = `Telemetry receiver: ${state.telemetry?.status || 'unknown'}`;
@@ -163,6 +177,7 @@ function updateHome(state) {
 }
 function initDashboard() {
   initWorkspace();
+  showOfflineSmoke();
   const icons = { ship: 'rocket', editor: 'square-pen', telemetry: 'activity', connections: 'plug', lanEditor: 'square-pen', gameLogs: 'radio', raw: 'terminal', breakdown: 'files', sequences: 'arrow-left-right', history: 'history', helpers: 'terminal', home: 'house' };
   initStreamCenter();
   try { setSidebar(localStorage.getItem('wb-sidebar-hidden') === 'true'); } catch (_) {}
@@ -217,7 +232,7 @@ function initStreamCenter() {
   center.setAttribute('aria-label', 'Incoming stream connection center');
   const heading = document.createElement('h2'); heading.textContent = 'Stream connection center';
   const guide = document.createElement('p'); guide.className = 'muted';
-  guide.textContent = 'All views share the broker on computer UDP 4245 ↔ Switch UDP 4244. Receiver ready is not proof of incoming data.';
+  guide.textContent = 'Standalone Workbench uses one bundled Python broker on computer UDP 4245 ↔ Switch UDP 4244. Start telemetry prepares the view and capture; Connect Switch is explicit. Receiver ready is not proof of incoming data.';
   center.append(heading, guide);
   for (const kind of ['telemetry', 'diagnostic']) {
     const row = document.createElement('div'); row.className = 'stream-row';
@@ -278,8 +293,14 @@ function renderRaw(kind) {
   if ($('raw-' + kind + '-follow').checked && bottom) out.scrollTop = out.scrollHeight;
   $('raw-' + kind + '-meta').textContent = `${stream.bytes.toLocaleString()} bytes archived · ${lines.filter(Boolean).length.toLocaleString()} visible lines${stream.truncated ? ' · bounded tail' : ''}${stream.frozen ? ' · display frozen, capture continues' : ''}`;
 }
+function rawTextAfterClear(incoming, cleared) {
+  const bytes = new TextEncoder().encode(incoming.text);
+  const offset = Math.max(0, cleared - (incoming.bytes - bytes.length));
+  return new TextDecoder().decode(bytes.slice(offset));
+}
 function freezeRaw(kind) {
   const stream = rawStreams[kind]; stream.frozen = !stream.frozen;
+  if (!stream.frozen && stream.pending) stream.text = rawTextAfterClear(stream.pending, stream.cleared);
   $('raw-' + kind + '-freeze').textContent = stream.frozen ? 'Resume' : 'Freeze';
   $('raw-' + kind + '-freeze').setAttribute('aria-pressed', String(stream.frozen));
   renderRaw(kind);
@@ -301,13 +322,10 @@ async function pollRaw() {
     $('rawStatus').textContent = `Local receiver: ${data.receiver.status} · Log attachment ${data.logs.connected ? 'open' : 'closed'} · decoded log capture ${data.logs.receiving ? 'enabled' : 'paused'} · native ring dropped ${data.logs.dropped ?? 'unknown'} · raw archive ${data.capture?.enabled ? 'enabled' : 'paused'} · archive queue dropped ${data.capture?.dropped ?? 'unknown'}${data.logs.error ? ' · ' + data.logs.error : ''}${data.capture?.error ? ' · ' + data.capture.error : ''}`;
     for (const kind of Object.keys(rawStreams)) {
       const stream = rawStreams[kind], incoming = data[kind];
-      if (stream.frozen) continue;
       if (incoming.bytes < stream.bytes) stream.cleared = 0;
-      stream.bytes = incoming.bytes; stream.truncated = incoming.truncated;
-      // Byte cursors also handle UTF-8 and clearing a currently truncated tail.
-      const bytes = new TextEncoder().encode(incoming.text);
-      const offset = Math.max(0, stream.cleared - (incoming.bytes - bytes.length));
-      stream.text = new TextDecoder().decode(bytes.slice(offset));
+      stream.bytes = incoming.bytes; stream.truncated = incoming.truncated; stream.pending = incoming;
+      // Keep the archive cursor current even while the visible text is frozen.
+      if (!stream.frozen) stream.text = rawTextAfterClear(incoming, stream.cleared);
       renderRaw(kind);
     }
   } catch (e) {

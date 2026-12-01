@@ -53,7 +53,7 @@ def upload_one(host: str, data: bytes, port: int = 5000, *, replace: bool = Fals
         if variant is None or source is None:
             raise RuntimeError("Active replacement requires a configured Switch and source file")
         plan = prepare(Endpoint("local", str(source)), Endpoint(variant, ACTIVE, port))
-        if plan.source_data != data:
+        if strip_comments(plan.source_data) != data:
             raise RuntimeError("Source changed since validation; nothing replaced")
         result = commit(plan, BACKUP_ROOT)
         if result.get("backup"):
