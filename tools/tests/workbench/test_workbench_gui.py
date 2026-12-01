@@ -127,10 +127,21 @@ class GuiTests(unittest.TestCase):
                 perform.assert_called_once_with('connect', host='10.0.0.20', port=4244, transport='udp')
                 perform.reset_mock()
                 self.app.lan.connected = True
-                for enabled in (True, False):
-                    code, body = request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': enabled}, token)
+                with patch('workbench_broker.BrokerClient.connect', return_value={}) as attach, \
+                     patch('workbench_broker.BrokerClient.request', return_value={'next': 0, 'dropped': 0, 'entries': []}):
+                    for enabled in (True, False):
+                        code, body = request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': enabled}, token)
+                        self.assertEqual(code, 200)
+                        self.assertEqual(json.loads(body)['receiving'], enabled)
+                    attach.assert_called_once_with('10.0.0.20')
+                    self.app.lan.connected = False
+                    code, body = request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': True,
+                                                           'host': '10.0.0.20', 'port': 4244}, token)
                     self.assertEqual(code, 200)
-                    self.assertEqual(json.loads(body)['receiving'], enabled)
+                    self.assertTrue(json.loads(body)['receiving'])
+                    self.assertFalse(self.app.lan.connected)
+                    request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': False}, token)
+                self.app.lan.connected = True
                 self.assertEqual(request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': 'yes'}, token)[0], 400)
                 self.assertTrue(self.app.lan.connected)
                 perform.assert_not_called()
@@ -141,6 +152,14 @@ class GuiTests(unittest.TestCase):
                 self.assertIn('id="projectRoot"', html)
                 self.assertIn('id="lanToken" type="password"', html)
                 self.assertFalse(self.app.history.path.exists())
+                self.app.lan.connected = self.app.log_client.connected = True
+                with patch('workbench_local_broker.LocalBroker.disconnect') as disconnect:
+                    self.assertEqual(request('POST', '/api/telemetry', {'operation': 'disconnect'}, token)[0], 200)
+                    disconnect.assert_called_once()
+                    self.assertEqual(viewer.status, 'All streams disconnected · UDP socket closed')
+                    self.assertFalse(self.app.lan.connected)
+                    self.assertFalse(self.app.log_client.connected)
+                    self.assertFalse(json.loads(request('GET', '/api/live-logs', token=token)[1])['receiving'])
                 self.assertEqual(request('POST', '/api/lan', [], token)[0], 400)
                 viewer.start.assert_not_called()
                 viewer.request.return_value = (200, 'text/html', b"<html><form id='connect'></form><script>const API_BASE = '', API_HEADERS = {};</script></html>")
@@ -372,10 +391,50 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
         self.assertTrue(upload.call_args.kwargs['sequences_synced'])
         self.assertIn('apply', events)
 
-    def test_configured_switch_ips_must_be_distinct_ipv4_addresses(self):
-        for values in ({'silent_host': 'bad-ip'}, {'silent_host': '10.0.0.2', 'diagnostic_host': '10.0.0.2'}):
-            with self.subTest(values=values), self.assertRaises(ValueError):
-                self.gui.perform({'action': 'validate', **values})
+    def test_configured_switch_ips_must_be_private_ipv4_addresses(self):
+        with self.assertRaises(ValueError):
+            self.gui.perform({'action': 'validate', 'silent_host': 'bad-ip'})
+
+    def test_one_switch_settings_persist_and_allow_either_variant(self):
+        settings = {'silent_host': '10.0.0.2', 'diagnostic_host': '10.0.0.2',
+                    'silent_port': 5000, 'diagnostic_port': 5000}
+        self.assertEqual(self.gui.perform({'action': 'connection-settings', **settings}), {'saved': True})
+        reloaded = workbench.Workbench(History(self.root / 'state'))
+        self.assertEqual(reloaded.targets(), (('10.0.0.2', 'silent'), ('10.0.0.2', 'diagnostic')))
+        for target in ('silent', 'diagnostic'):
+            with self.subTest(target=target), patch.object(self.app, 'run') as preview, \
+                 patch.object(self.app, 'upload_release', return_value=True) as upload:
+                self.gui.perform({'action': 'verify', 'version': '2.2.5', 'target': target})
+                self.assertEqual(upload.call_args.args[1], [('10.0.0.2', target)])
+                self.assertEqual(preview.call_count, 1)
+
+    def test_one_switch_both_stops_before_build_sync_or_upload(self):
+        for action in ('ship', 'upload', 'verify'):
+            for diagnostic_port in (5000, 6000):
+                with self.subTest(action=action, port=diagnostic_port), \
+                     patch.object(gui, 'set_version') as set_version, \
+                     patch.object(self.app, 'prepare_silent_sequences') as prepare, \
+                     patch.object(self.app, 'build_release') as build, \
+                     patch.object(self.app, 'run') as preview, \
+                     patch.object(self.app, 'upload_release') as upload:
+                    with self.assertRaisesRegex(ValueError, 'choose Silent only or Diagnostic only'):
+                        self.gui.perform({'action': action, 'version': '2.2.5', 'target': 'all',
+                                          'ready': True, 'silent_host': '10.0.0.2',
+                                          'diagnostic_host': '10.0.0.2', 'diagnostic_port': diagnostic_port})
+                    for operation in (set_version, prepare, build, preview, upload):
+                        operation.assert_not_called()
+
+    def test_one_switch_can_build_both_without_uploading(self):
+        with patch.object(gui, 'set_version', return_value={}), \
+             patch.object(gui, 'version', return_value='2.2.5'), \
+             patch.object(self.app, 'build_release') as build, \
+             patch.object(self.app, 'prepare_silent_sequences') as prepare, \
+             patch.object(self.app, 'upload_release') as upload:
+            self.gui.perform({'action': 'build', 'version': '2.2.5', 'target': 'all',
+                              'silent_host': '10.0.0.2', 'diagnostic_host': '10.0.0.2'})
+            self.assertEqual(build.call_args.args[0], 'all')
+            prepare.assert_not_called()
+            upload.assert_not_called()
 
     def test_upload_requires_ready_and_source_version_change_blocks_ship(self):
         with patch.object(self.app, 'run') as run:

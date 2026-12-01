@@ -1,12 +1,12 @@
 //! Compatibility API for the menu-controlled shared UDP worker.
 use kirby_assist_core::telemetry::Sample;
-/// Reports the master UDP toggle in either build variant.
+/// Reports raw-data transmission permission in either build variant.
 pub(crate) fn enabled() -> bool {
-    super::continuous::enabled()
+    super::continuous::raw_enabled()
 }
 /// Reports the current desktop lease without coupling it to Training state.
 pub(crate) fn ready() -> bool {
-    super::continuous::ready()
+    super::continuous::raw_enabled() && super::continuous::ready()
 }
 /// Supplies informational status to existing menus.
 pub(crate) fn status() -> Option<String> {

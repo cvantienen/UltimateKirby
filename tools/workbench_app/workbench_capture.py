@@ -52,8 +52,101 @@ def tail(path: Path, limit=256 * 1024):
         return {'text': '', 'bytes': 0, 'truncated': False}
 
 
+class BatchedCapture:
+    """Bound memory and flush durable batches without blocking UDP reception."""
+    def __init__(self, directory=LOG_DIRECTORY, *, writer=append_record, capacity=2048,
+                 batch_size=256, interval=.25):
+        self.directory = Path(directory)
+        self.writer = writer
+        self.capacity, self.batch_size, self.interval = capacity, batch_size, interval
+        self.condition = threading.Condition()
+        self.queue = deque()
+        self.enabled = False
+        self.stopping = False
+        self.thread = None
+        self.dropped = self.written = 0
+        self.error = ''
+
+    def configure(self, enabled):
+        if type(enabled) is not bool:
+            raise ValueError('Choose whether to capture raw packets')
+        if not enabled:
+            self.stop()
+            return self.snapshot()
+        with self.condition:
+            if self.thread is not None and self.thread.is_alive():
+                if self.stopping:
+                    raise RuntimeError('Previous capture flush is still finishing')
+                self.enabled = True
+                return self.snapshot()
+            self.enabled = True
+            self.stopping = False
+            self.error = ''
+            self.thread = threading.Thread(target=self._run, daemon=True, name='workbench-capture')
+            self.thread.start()
+        return self.snapshot()
+
+    def submit(self, record):
+        with self.condition:
+            if not self.enabled or self.stopping:
+                return
+            if len(self.queue) >= self.capacity:
+                self.dropped += 1
+                return
+            self.queue.append(record)
+            if len(self.queue) >= self.batch_size:
+                self.condition.notify()
+
+    def snapshot(self):
+        with self.condition:
+            return {'enabled': self.enabled, 'queued': len(self.queue), 'dropped': self.dropped,
+                    'written': self.written, 'error': self.error,
+                    'flushing': self.thread is not None and self.thread.is_alive() and self.stopping}
+
+    def _run(self):
+        import time
+        deadline = time.monotonic() + self.interval
+        while True:
+            with self.condition:
+                while not self.stopping and len(self.queue) < self.batch_size:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    self.condition.wait(remaining)
+                batch = [self.queue.popleft() for _ in range(min(self.batch_size, len(self.queue)))]
+                if not batch and self.stopping:
+                    return
+            groups = {}
+            for record in batch:
+                name = 'diagnostic-stream.txt' if record['family'] == 'ASLG' else 'telemetry.txt'
+                groups.setdefault(name, []).append(record)
+            for name, records in groups.items():
+                try:
+                    self.writer(self.directory / name, {'records': records})
+                except (OSError, ValueError, TypeError):
+                    with self.condition:
+                        self.dropped += len(records)
+                        self.error = 'Raw capture write failed; affected records dropped (partial writes possible)'
+                else:
+                    with self.condition:
+                        self.written += len(records)
+            deadline = time.monotonic() + self.interval
+
+    def stop(self):
+        with self.condition:
+            self.enabled = False
+            self.stopping = True
+            self.condition.notify_all()
+            thread = self.thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=3)
+            if thread.is_alive():
+                with self.condition:
+                    self.error = 'Raw capture flush still pending; storage is slow'
+
+
 class LiveLogs:
-    """Drain the native ring independently of browser filters, tabs and freezes."""
+    """Drain a log attachment independently of the Training editor and browser display."""
     def __init__(self, client):
         self.client = client
         self.lock = threading.Lock()
@@ -73,7 +166,7 @@ class LiveLogs:
             raise ValueError('Choose whether to receive game logs')
         with self.lock:
             if enabled and not self.client.connected:
-                raise RuntimeError('Connect to the Switch before receiving game logs')
+                raise RuntimeError('Connect the broker log attachment before receiving game logs')
             self.enabled = enabled
             self.receive_generation = self.client.generation if enabled else None
             if enabled:

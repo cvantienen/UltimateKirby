@@ -330,12 +330,12 @@ impl SettingsMenu {
     pub fn for_fighter(&self, kind: i32) -> Option<&Self> {
         (self.kind == Some(kind)).then_some(self)
     }
-    /// Borrows the current Training selection for read-only diagnostic labels.
+    /// Borrows the current gameplay selection for read-only diagnostic labels.
     pub(super) fn diagnostic_selection(&self, kind: i32) -> Option<&MenuSelection> {
         if !crate::logging::active() {
             return None;
         }
-        self.for_fighter(kind)?.current().filter(|s| !s.lightweight)
+        self.for_fighter(kind)?.scoped().filter(|s| !s.lightweight)
     }
     /// Finds a cached display label for a saved menu choice.
     pub fn selected_choice_labels(&self, kind: i32, slot: PresetSlot) -> Option<(&str, &str)> {
@@ -733,6 +733,8 @@ impl SettingsMenu {
                 training: input.training,
             },
         );
+        poll_stream_controls(selection);
+        crate::performance::set_test_latency(selection.test_latency);
         if selection.revision != previous_revision {
             self.view_revision = None;
         }
@@ -787,9 +789,11 @@ impl SettingsMenu {
         let gameplay = gameplay && fighter_present;
         if !available || !training {
             crate::logging::observe(false);
+        }
+        if !available || !crate::logging::active() {
             self.diagnostics = DiagnosticState::default();
         }
-        let _timing = (available && training).then(|| {
+        let _timing = (available && crate::logging::active()).then(|| {
             crate::performance::health::Trace::new(crate::performance::health::Lane::MenuInput)
         });
         #[cfg(not(test))]
@@ -894,7 +898,7 @@ impl SettingsMenu {
         self.native_buttons = selection.native_buttons(buttons);
         self.builtin_consumed = selection.builtin_consumed;
         self.rules.refresh(kind, selection, options);
-        crate::performance::set_test_latency(if training { selection.test_latency } else { 0 });
+        crate::performance::set_test_latency(selection.test_latency);
         if self.open_requested {
             self.open_requested = false;
             selection.show_quick();
@@ -943,20 +947,9 @@ impl SettingsMenu {
                 selection.lan_status = status;
                 bump_content(selection);
             }
-            if std::mem::take(&mut selection.telemetry_toggle_requested) {
-                selection.telemetry_status = crate::diagnostics::telemetry::toggle().err();
-                bump_content(selection);
-            }
-            let enabled = crate::diagnostics::telemetry::enabled();
-            let status = crate::diagnostics::telemetry::status()
-                .or_else(|| selection.telemetry_status.clone());
-            if selection.telemetry_enabled != enabled || selection.telemetry_status != status {
-                selection.telemetry_enabled = enabled;
-                selection.telemetry_status = status;
-                bump_content(selection);
-            }
         }
-        if training && crate::logging::active() {
+        poll_stream_controls(selection);
+        if crate::logging::active() {
             self.diagnostics
                 .log_configuration(kind, profile, selection, *auto_mash);
         }
@@ -966,7 +959,7 @@ impl SettingsMenu {
         {
             self.view_revision = Some(selection.revision);
         }
-        if training && crate::logging::active() {
+        if crate::logging::active() {
             self.diagnostics.record_retained(
                 (kind, selection.revision),
                 &self.selections,
@@ -992,10 +985,10 @@ impl SettingsMenu {
     }
     /// A different native fighter replaces every cached per-fighter view.
     /// Invalidates cross-fighter state and retains only the newly active fighter entry.
-    fn switch_fighter(&mut self, kind: i32, training: bool) {
+    fn switch_fighter(&mut self, kind: i32, _training: bool) {
         #[cfg(feature = "imgui-menu")]
         menu::clear_battle_hud();
-        if training {
+        if crate::logging::active() {
             crate::performance::health::event(crate::performance::health::Event::FighterChange);
         }
         crate::calibration::clear();
@@ -1037,6 +1030,7 @@ fn new_selection(
 ) -> MenuSelection {
     let mut s = MenuSelection::new(&profile.menu_options);
     s.unified = true;
+    s.logging_paused = !crate::logging::active();
     s.simplified_reactions = true;
     if let Some(saved) = super::SEQUENCES.get() {
         let library = saved.lock().unwrap_or_else(|e| e.into_inner());
@@ -1095,7 +1089,6 @@ fn route_input(selection: &mut MenuSelection, options: &MenuPresets, input: Rout
     if !training {
         selection.lan_toggle_requested = false;
         selection.lan_receive_requested = false;
-        selection.telemetry_toggle_requested = false;
     }
     if !training && !bindings_blocked {
         selection.preview_slot = None;
@@ -1106,6 +1099,41 @@ fn route_input(selection: &mut MenuSelection, options: &MenuPresets, input: Rout
         selection.refresh_native_bindings(options);
     }
     consumed
+}
+
+fn poll_stream_controls(selection: &mut MenuSelection) {
+    #[cfg(not(test))]
+    {
+        if std::mem::take(&mut selection.telemetry_toggle_requested) {
+            selection.telemetry_status = crate::diagnostics::continuous::toggle_raw().err();
+            bump_content(selection);
+        }
+        if std::mem::take(&mut selection.log_stream_toggle_requested) {
+            selection.telemetry_status = crate::diagnostics::continuous::toggle_logs().err();
+            bump_content(selection);
+        }
+        let raw = crate::diagnostics::continuous::raw_enabled();
+        let logs = crate::diagnostics::continuous::logs_enabled();
+        let status = crate::diagnostics::continuous::status()
+            .or_else(|| selection.telemetry_status.clone());
+        if selection.telemetry_enabled != raw
+            || selection.log_stream_enabled != logs
+            || selection.telemetry_status != status
+        {
+            selection.telemetry_enabled = raw;
+            selection.log_stream_enabled = logs;
+            selection.telemetry_status = status;
+            bump_content(selection);
+        }
+    }
+    if std::mem::take(&mut selection.logging_toggle_requested) {
+        crate::logging::toggle();
+    }
+    let logging_paused = !crate::logging::active();
+    if selection.logging_paused != logging_paused {
+        selection.logging_paused = logging_paused;
+        bump_content(selection);
+    }
 }
 
 // Local editing requires a connected menu controller, not permission to inject

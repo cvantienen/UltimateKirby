@@ -119,6 +119,10 @@ impl MenuSelection {
                     self.training_tab_focus = true;
                     self.pad_quarantine |= MAPPER_B;
                     self.view_changed();
+                } else if !s.toggled && s.pressed & MAPPER_A != 0 {
+                    self.logging_toggle_requested = true;
+                    self.pad_quarantine |= MAPPER_A;
+                    self.view_changed();
                 } else if s.pad_pressed() && s.pad == DPAD_UP {
                     self.logs_offset = (self.logs_offset + 10).min(127);
                     self.view_changed();
@@ -155,7 +159,7 @@ impl MenuSelection {
         if let Some(mask) = self.appearance_input(s.buttons, s.pressed, s.pad) {
             return mask;
         }
-        if let Some(mask) = self.network_input(&s) {
+        if let Some(mask) = self.network_input(presets, &s) {
             return mask;
         }
         if let Some(mask) = self.tuning_input(&s) {
@@ -191,12 +195,16 @@ impl MenuSelection {
     /// Training cancels tools that were still open.
     fn sync_scene(&mut self, presets: &MenuPresets, allow_editing: bool) -> bool {
         if self.unified {
+            if !allow_editing {
+                self.lan_enabled = false;
+                self.lan_receiving = false;
+                self.lan_status = None;
+            }
             let starting_match = std::mem::take(&mut self.match_visibility_pending);
             let cancel = !allow_editing
                 && (self.preview_slot.is_some()
                     || self.recipe_editing
                     || self.tuning_page
-                    || self.network_page()
                     || self.mode_editor_origin.is_some()
                     || self.managing()
                     || self.editor.as_ref().is_some_and(|e| e.command_active()));
@@ -243,8 +251,10 @@ impl MenuSelection {
             self.lan_enabled = false;
             self.lan_receiving = false;
             self.lan_status = None;
-            self.telemetry_enabled = false;
-            self.telemetry_status = None;
+            if !self.unified {
+                self.telemetry_enabled = false;
+                self.telemetry_status = None;
+            }
             if !self.lightweight_initialized {
                 self.menu_hidden = false;
                 self.lightweight_initialized = true;
@@ -404,9 +414,15 @@ impl MenuSelection {
         }
         None
     }
-    fn network_input(&mut self, s: &Sample) -> Option<u32> {
-        if !(s.editing && s.allow_editing && self.network_page()) {
+    fn network_input(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
+        if !(s.editing && self.network_page()) {
             return None;
+        }
+        if self.unified && !s.navigation {
+            let bound = self.process_bindings(
+                presets, s.buttons, s.pressed, !s.toggled, s.quarantined,
+            );
+            return Some(s.consume(bound | s.quarantined | self.pad_quarantine));
         }
         self.trigger_ready &= !(MAPPER_L | bindings::BUTTON_MASK);
         let repeat = self.hold.step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
@@ -414,13 +430,15 @@ impl MenuSelection {
             self.set_training_category(0);
         } else if !s.toggled && (s.pressed & MAPPER_A != 0 || s.pad_pressed() && s.pad & DPAD_SIDES != 0) {
             match self.network_row {
-                0 => self.lan_toggle_requested = true,
-                1 => self.lan_receive_requested = true,
-                _ => self.telemetry_toggle_requested = true,
+                0 if s.allow_editing => self.lan_toggle_requested = true,
+                1 if s.allow_editing => self.lan_receive_requested = true,
+                2 if !self.unified || s.navigation => self.telemetry_toggle_requested = true,
+                3 if !self.unified || s.navigation => self.log_stream_toggle_requested = true,
+                _ => {},
             }
             self.changed();
         } else if !s.toggled && (s.pad_pressed() || repeat) && s.pad & (DPAD_UP | DPAD_DOWN) != 0 {
-            self.network_row = cycle(self.network_row, 3, s.pad == DPAD_DOWN);
+            self.network_row = cycle(self.network_row, 4, s.pad == DPAD_DOWN);
             self.view_changed();
         }
         self.pad_quarantine |= s.buttons & EDITOR_OWNED_BUTTONS;
@@ -767,7 +785,7 @@ impl MenuSelection {
     }
 
     fn allowed_category(&self, mut category: u8, forward: bool, allow_editing: bool) -> u8 {
-        while self.unified && !allow_editing && matches!(category, 4 | 5) {
+        while self.unified && !allow_editing && category == 4 {
             category = cycle(category as usize, Self::TRAINING_CATEGORIES.len(), forward) as u8;
         }
         category

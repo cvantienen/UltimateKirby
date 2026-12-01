@@ -117,6 +117,7 @@ pub(super) struct Snapshot {
     /// Selected Training category index.
     pub(super) training_category: u8,
     pub(super) logs_offset: usize,
+    pub(super) logging_paused: bool,
     /// Whether shoulder category navigation is available on this page.
     pub(super) category_controls: bool,
     /// Native fighter kind used to build the rows.
@@ -410,7 +411,7 @@ fn navigation_text(
     if selection.assist_rule_page() {
         format!("{name} / ASSIST RULES")
     } else if selection.network_page() {
-        "Network / Training only".into()
+        "Connection / streams and Training editor permissions".into()
     } else if selection.tuning_page {
         format!("{name} / FIGHTER SETTINGS")
     } else if selection.training_categories_active && selection.training_tab_focus {
@@ -567,6 +568,7 @@ pub(super) fn build(
         training_categories_active: selection.training_categories_active,
         training_category: selection.training_category,
         logs_offset: selection.logs_offset,
+        logging_paused: selection.logging_paused,
         category_controls: !selection.lightweight
             && !selection.managing()
             && (!selection.recipe_editing || selection.tuning_page)

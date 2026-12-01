@@ -802,17 +802,40 @@ fn repeated_boundary_value_saves_and_invalid_axes_preserve_the_file() {
     assert!(!temp.exists());
 }
 
+fn full_roster_fixture() -> String {
+    // Keep stack and round-trip regressions independent of local deployment bundles.
+    let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let sequence = job().sequence;
+    let fighters = (0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT)
+        .filter(|kind| profiles.profile(*kind).is_some())
+        .map(|kind| {
+            let seed = persist::update("", kind, PresetSlot::Neutral, "seed", sequence, true).unwrap();
+            Catalog::parse(&seed).unwrap().entries()[0].fighter.clone()
+        })
+        .collect::<Vec<_>>();
+    let mut source = String::new();
+    for index in 0..kirby_assist_core::sequence_config::MAX_ENTRIES - 1 {
+        let fighter = &fighters[index % fighters.len()];
+        let choice = index / fighters.len();
+        let slot = if choice % 2 == 0 { "neutral" } else { "roll" };
+        source.push_str(&format!(
+            "[{fighter}.{slot}.fixture_{choice}]\nstart_delay=0\nactions=wait:2\n\n"
+        ));
+    }
+    source
+}
+
 #[test]
 /// Verifies a full-roster boundary save fits the configured worker stack.
 fn full_catalog_boundary_save_fits_the_actual_worker_stack() {
     std::thread::Builder::new().stack_size(WORKER_STACK_BYTES).spawn(|| {
-        let source=include_str!("../../../../deployment/ultimate/kirby_assist/assembled/sequences.txt");
-        let catalog=Catalog::parse(source).unwrap();let entry=&catalog.entries()[0];
+        let source=full_roster_fixture();
+        let catalog=Catalog::parse(&source).unwrap();let entry=&catalog.entries()[0];
         let mut j=job();j.kind=entry.fighter_kind;j.slot=entry.slot;j.choice=entry.choice.clone();
         j.sequence=Catalog::parse("[kirby.neutral.test]\nstart_delay=0\nactions=facing_input:b:1:-1:255,wait:255,down_smash:160\n").unwrap().entries()[0].sequence;
         drop(catalog);
         let directory=Directory::new();let path=directory.0.join("sequences.txt");
-        let temp=directory.0.join("temp");let backup=directory.0.join("backup");fs::write(&path,source).unwrap();
+        let temp=directory.0.join("temp");let backup=directory.0.join("backup");fs::write(&path,&source).unwrap();
         let saved=write_paths(&j,&path,&temp,&backup).unwrap();
         assert_eq!(saved.find(j.kind,j.slot,&j.choice),Some(j.sequence));
         assert_eq!(fs::read_to_string(backup).unwrap(),source);assert!(!temp.exists());
@@ -825,29 +848,7 @@ fn current_full_roster_edits_defaults_copies_deletes_and_settings_round_trip() {
     std::thread::Builder::new()
         .stack_size(WORKER_STACK_BYTES)
         .spawn(|| {
-            // Exercise the full roster near catalog capacity without depending on
-            // local deployment sources or a stale assembled bundle.
-            let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
-            let sequence = job().sequence;
-            let fighters = (0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT)
-                .filter(|kind| profiles.profile(*kind).is_some())
-                .map(|kind| {
-                    let seed = persist::update(
-                        "", kind, PresetSlot::Neutral, "seed", sequence, true,
-                    )
-                    .unwrap();
-                    Catalog::parse(&seed).unwrap().entries()[0].fighter.clone()
-                })
-                .collect::<Vec<_>>();
-            let mut source = String::new();
-            for index in 0..kirby_assist_core::sequence_config::MAX_ENTRIES - 1 {
-                let fighter = &fighters[index % fighters.len()];
-                let choice = index / fighters.len();
-                let slot = if choice % 2 == 0 { "neutral" } else { "roll" };
-                source.push_str(&format!(
-                    "[{fighter}.{slot}.fixture_{choice}]\nstart_delay=0\nactions=wait:2\n\n"
-                ));
-            }
+            let source = full_roster_fixture();
             let original = Catalog::parse(&source).unwrap();
             assert_eq!(
                 original.entries().len(),

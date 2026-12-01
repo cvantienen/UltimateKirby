@@ -40,6 +40,8 @@ const CAPACITY: usize = 512;
 const SAMPLE_BATCH: usize = 64;
 static STARTED: AtomicBool = AtomicBool::new(false);
 static ENABLED: AtomicBool = AtomicBool::new(false);
+static RAW_ENABLED: AtomicBool = AtomicBool::new(false);
+static LOGS_ENABLED: AtomicBool = AtomicBool::new(false);
 static ACTIVATION: AtomicU64 = AtomicU64::new(0);
 static SEND_GATE: Mutex<()> = Mutex::new(());
 #[cfg(test)]
@@ -50,19 +52,51 @@ pub(crate) fn enabled() -> bool {
     ENABLED.load(Ordering::Acquire)
 }
 
+pub(crate) fn raw_enabled() -> bool {
+    RAW_ENABLED.load(Ordering::Acquire)
+}
+
+pub(crate) fn logs_enabled() -> bool {
+    LOGS_ENABLED.load(Ordering::Acquire)
+}
+
+pub(crate) fn toggle_raw() -> Result<(), String> {
+    change_streams(Some(!raw_enabled()), None)
+}
+
+pub(crate) fn toggle_logs() -> Result<(), String> {
+    change_streams(None, Some(!logs_enabled()))
+}
+
 pub(crate) fn toggle() -> Result<(), String> {
+    let on = !enabled();
+    change_streams(Some(on), Some(on))
+}
+
+fn change_streams(raw: Option<bool>, logs: Option<bool>) -> Result<(), String> {
     let _gate = SEND_GATE.try_lock().map_err(|_| "UDP busy; retry toggle")?;
-    if enabled() {
-        ENABLED.store(false, Ordering::Release);
+    let mut samples = QUEUE.try_lock().map_err(|_| "Telemetry busy; retry toggle")?;
+    let mut messages = LOG_QUEUE.try_lock().map_err(|_| "Logs busy; retry toggle")?;
+    let previous = (raw_enabled(), logs_enabled());
+    if let Some(on) = raw {
+        RAW_ENABLED.store(on, Ordering::Release);
+        samples.clear();
+    }
+    if let Some(on) = logs {
+        LOGS_ENABLED.store(on, Ordering::Release);
+        *messages = LogQueue::new();
+    }
+    let on = raw_enabled() || logs_enabled();
+    if ENABLED.swap(on, Ordering::AcqRel) != on {
         ACTIVATION.fetch_add(1, Ordering::AcqRel);
-        SUBSCRIBED.store(false, Ordering::Release);
-        STREAM_SESSION.store(0, Ordering::Release);
-        super::lan::revoke();
-    } else {
-        ACTIVATION.fetch_add(1, Ordering::AcqRel);
-        ENABLED.store(true, Ordering::Release);
-        if !start() {
+        if !on {
+            SUBSCRIBED.store(false, Ordering::Release);
+            STREAM_SESSION.store(0, Ordering::Release);
+            super::lan::revoke();
+        } else if !start() {
             ENABLED.store(false, Ordering::Release);
+            RAW_ENABLED.store(previous.0, Ordering::Release);
+            LOGS_ENABLED.store(previous.1, Ordering::Release);
             return Err("Cannot start UDP worker; retry toggle".into());
         }
     }
@@ -191,7 +225,7 @@ pub(crate) fn publish_log(text: &str) {
 
 pub(crate) fn publish_log_for_session(session: u64, text: &str) {
     let activation = ACTIVATION.load(Ordering::Acquire);
-    if !ready() || session != LOG_SESSION.load(Ordering::Acquire) {
+    if !logs_enabled() || !ready() || session != LOG_SESSION.load(Ordering::Acquire) {
         return;
     }
     let message = LogEnvelope {
@@ -202,7 +236,7 @@ pub(crate) fn publish_log_for_session(session: u64, text: &str) {
     };
     if LOG_QUEUE
         .try_lock()
-        .is_ok_and(|mut queue| ready() && message.current() && queue.push(message))
+        .is_ok_and(|mut queue| logs_enabled() && ready() && message.current() && queue.push(message))
     {
         return;
     }
@@ -263,12 +297,12 @@ pub(crate) fn ready() -> bool {
 }
 
 pub(crate) fn publish(sample: Sample) {
-    if !ready() {
+    if !raw_enabled() || !ready() {
         return;
     }
     if QUEUE
         .try_lock()
-        .is_ok_and(|mut queue| ready() && queue.push(sample))
+        .is_ok_and(|mut queue| raw_enabled() && ready() && queue.push(sample))
     {
         return;
     }
@@ -425,6 +459,7 @@ fn serve_socket(socket: UdpSocket, activation: u64) -> std::io::Result<()> {
                 }
                 .encode(2);
                 send_packet(&socket, &packet, peer)?;
+                if raw_enabled() {
                 let context = GAME_CONTEXT
                     .try_lock()
                     .ok()
@@ -463,6 +498,7 @@ fn serve_socket(socket: UdpSocket, activation: u64) -> std::io::Result<()> {
                         last_observations[entry] = Some(sample.sampled_instant);
                     }
                 }
+                }
             }
             let mut batch = [None; SAMPLE_BATCH];
             if let Ok(mut queue) = QUEUE.try_lock() {
@@ -474,6 +510,7 @@ fn serve_socket(socket: UdpSocket, activation: u64) -> std::io::Result<()> {
                 }
             }
             for mut sample in batch.into_iter().flatten() {
+                if !raw_enabled() { continue; }
                 sequence = sequence.wrapping_add(1).max(1);
                 sample.session = session;
                 sample.sequence = sequence;
@@ -494,7 +531,7 @@ fn serve_socket(socket: UdpSocket, activation: u64) -> std::io::Result<()> {
                 }
             }
             for message in messages.into_iter().flatten() {
-                if !message.current() {
+                if !logs_enabled() || !message.current() {
                     continue;
                 }
                 sequence = sequence.wrapping_add(1).max(1);
@@ -661,6 +698,8 @@ mod tests {
         assert!(QUEUE.lock().unwrap().is_empty());
         assert_eq!(LOG_QUEUE.lock().unwrap().length, 0);
         ENABLED.store(true, Ordering::Release);
+        RAW_ENABLED.store(true, Ordering::Release);
+        LOGS_ENABLED.store(true, Ordering::Release);
         {
             let _gate = SEND_GATE.lock().unwrap();
             assert!(toggle().is_err());
@@ -673,6 +712,18 @@ mod tests {
         assert!(QUEUE.lock().unwrap().is_empty());
         assert_eq!(LOG_QUEUE.lock().unwrap().length, 0);
         SUBSCRIBED.store(true, Ordering::Release);
+        toggle_raw().unwrap();
+        assert!(!raw_enabled() && logs_enabled() && enabled());
+        publish(Sample::default());
+        publish_log("logs only");
+        assert!(QUEUE.lock().unwrap().is_empty());
+        assert_eq!(LOG_QUEUE.lock().unwrap().length, 1);
+        toggle_raw().unwrap();
+        toggle_logs().unwrap();
+        assert!(raw_enabled() && !logs_enabled() && enabled());
+        publish_log("must not forward");
+        assert_eq!(LOG_QUEUE.lock().unwrap().length, 0);
+        toggle_logs().unwrap();
         let sample_dropped = SAMPLE_DROPPED.load(Ordering::Relaxed);
         for _ in 0..CAPACITY + 10 {
             publish(Sample::default());

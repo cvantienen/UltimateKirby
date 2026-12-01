@@ -83,7 +83,8 @@ from workbench_broker import BrokerEditorPeer
 
 class LanClient:
     """Explicit diagnostic session; fragment retries never repeat a request."""
-    def __init__(self):
+    def __init__(self, *, logs_only=False):
+        self.logs_only = logs_only
         self.capture_path = None
         self.capture_dropped = None
         self.log_session = None
@@ -186,6 +187,8 @@ class LanClient:
         return payload, fields
 
     def perform(self, operation, *, background=False, **data):
+        if self.logs_only and operation not in {'connect', 'disconnect', 'logs'}:
+            raise RuntimeError('Log attachment cannot read or write config; connect the Training editor separately')
         if operation == 'disconnect':
             return self.disconnect()
         if background:
@@ -210,6 +213,12 @@ class LanClient:
                     if transport != 'udp':
                         raise ValueError('Only UDP transport is supported')
                     self.token, self.transport = token, transport
+                if self.logs_only:
+                    from workbench_broker import BrokerClient
+                    BrokerClient().connect(self.host)
+                    with self.publish(generation):
+                        self.connected = True
+                    return {'connected': True, 'editing': False, 'logs_only': True}
                 payload, _ = self._request('GET', '/status', 8191)
                 status = json.loads(payload)
                 if not isinstance(status, dict) or type(status.get('protocol')) is not int or status['protocol'] != 2 or status.get('training') is not True or type(status.get('editing')) is not bool:
@@ -336,8 +345,9 @@ class Workbench:
         self.preferences = {}
         self.noninteractive = False
         self.lan = LanClient()
+        self.log_client = LanClient(logs_only=True)
         from workbench_capture import LOG_DIRECTORY
-        self.lan.capture_path = LOG_DIRECTORY / 'diagnostic.txt'
+        self.log_client.capture_path = LOG_DIRECTORY / 'diagnostic.txt'
         if self.preferences_path.exists():
             try:
                 self.preferences = json.loads(self.preferences_path.read_text())
@@ -366,12 +376,18 @@ class Workbench:
         saved = self.preferences.get(target + "_host")
         host = str(saved or next(host for host, name in TARGETS if name == target))
         host, _ = lan_endpoint(host, self.port(target))
-        if target == "silent" and host == self.host("diagnostic"):
-            raise ValueError("Silent and Diagnostic Switch addresses must be different")
         return host
 
     def targets(self):
         return tuple((self.host(name), name) for name in ("silent", "diagnostic"))
+
+    def validate_release_targets(self, targets):
+        if not targets or any(target not in self.targets() for target in targets):
+            raise ValueError("Only the saved Switch/variant routes may be used")
+        if len({host for host, _ in targets}) != len(targets):
+            raise ValueError(
+                "Both variants require different Switch IPv4 addresses, even with different FTP ports. "
+                "For one Switch, choose Silent only or Diagnostic only; only one variant can be installed at a time.")
 
     def prepare_silent_sequences(self):
         """Download and validate Silent's active file without mutating repository files."""
@@ -494,8 +510,7 @@ class Workbench:
     def upload_release(self, release, targets, *, verify=False, sequences_synced=False, sequence_plan=None):
         """Fixed route uploads, per-target history and independent failure handling."""
         upload_switch.release_version(release)
-        if not targets or any(target not in self.targets() for target in targets):
-            raise ValueError("Only the saved Switch/variant routes may be used")
+        self.validate_release_targets(targets)
         preserve_sequences = all(name == 'diagnostic' for _, name in targets)
         if not verify and not sequences_synced and not preserve_sequences:
             sequence_plan = self.prepare_silent_sequences()

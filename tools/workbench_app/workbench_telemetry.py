@@ -30,7 +30,7 @@ def telemetry_connect_route(route):
 
 
 class TelemetryViewer:
-    """Attach a workbench view to the existing Node broker, never spawn a receiver."""
+    """Attach a view to Workbench's shared in-process receiver."""
     def __init__(self, root: Path):
         from workbench_broker import BrokerClient
         self.root = root
@@ -58,7 +58,9 @@ class TelemetryViewer:
         if method != 'GET' or route not in {'/', '/schema', '/state'}:
             raise ValueError('Unknown telemetry route')
         if route == '/':
-            return 200, 'text/html', (self.root / 'crates/kirby_assist_core/examples/telemetry_viewer.html').read_bytes()
+            bundled = tool_paths.resource_root() / 'workbench_ui' / 'telemetry_viewer.html'
+            source = self.root / 'crates/kirby_assist_core/examples/telemetry_viewer.html'
+            return 200, 'text/html', (bundled if bundled.is_file() else source).read_bytes()
         state = self.broker.request('/api/workbench/state')
         if state.get('capture', {}).get('error'):
             self.status = state['capture']['error']
@@ -67,7 +69,7 @@ class TelemetryViewer:
 
     def snapshot(self):
         return {'running': self.ready, 'ready': self.ready, 'status': self.status,
-                'url': self.broker.origin if self.ready else None}
+                'url': '/telemetry/' if self.ready else None}
 
     def stop(self):
         self.ready = False

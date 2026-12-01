@@ -10,8 +10,8 @@ fn network_category_has_explicit_independent_session_controls() {
     m.set_training_category(5);
     assert!(m.network_page() && !m.tuning_page);
     assert!(m.display_rows().is_empty());
-    assert!(!m.lan_enabled && !m.lan_receiving && !m.telemetry_enabled);
-    let rows = 3;
+    assert!(!m.lan_enabled && !m.lan_receiving && !m.telemetry_enabled && !m.log_stream_enabled);
+    let rows = 4;
     assert_eq!(m.recipe_panel(&p).body.len(), rows);
     let tuning = m.tuning;
     for row in 0..rows {
@@ -21,14 +21,15 @@ fn network_category_has_explicit_independent_session_controls() {
         assert_eq!(m.lan_toggle_requested, row == 0);
         assert_eq!(m.lan_receive_requested, row == 1);
         assert_eq!(m.telemetry_toggle_requested, row == 2);
+        assert_eq!(m.log_stream_toggle_requested, row == 3);
         m.input(MAPPER_A, &p);
-        assert!(!m.lan_toggle_requested && !m.lan_receive_requested && !m.telemetry_toggle_requested);
+        assert!(!m.lan_toggle_requested && !m.lan_receive_requested && !m.telemetry_toggle_requested && !m.log_stream_toggle_requested);
         m.input(0, &p);
         m.input(MAPPER_L | DPAD_RIGHT, &p);
-        assert!(m.lan_toggle_requested || m.lan_receive_requested || m.telemetry_toggle_requested);
+        assert!(m.lan_toggle_requested || m.lan_receive_requested || m.telemetry_toggle_requested || m.log_stream_toggle_requested);
         for _ in 0..120 {
             m.input(MAPPER_L | DPAD_RIGHT, &p);
-            assert!(!m.lan_toggle_requested && !m.lan_receive_requested && !m.telemetry_toggle_requested);
+            assert!(!m.lan_toggle_requested && !m.lan_receive_requested && !m.telemetry_toggle_requested && !m.log_stream_toggle_requested);
         }
         for button in [MAPPER_X, MAPPER_Y] {
             m.input(0, &p);

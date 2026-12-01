@@ -255,6 +255,40 @@ class HistoryAndLauncherTests(unittest.TestCase):
             payloads.assert_called_once_with(Path(folder), replace_sequences=False, preserve_sequences=True)
 
 
+    def test_one_switch_upload_rejects_both_before_any_device_operation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = workbench.Workbench(History(Path(folder)))
+            app.preferences.update(silent_host='10.0.0.2', diagnostic_host='10.0.0.2')
+            for verify in (False, True):
+                for diagnostic_port in (5000, 6000):
+                    app.preferences['diagnostic_port'] = diagnostic_port
+                    with self.subTest(verify=verify, port=diagnostic_port), \
+                         patch.object(app, 'prepare_silent_sequences') as prepare, \
+                         patch.object(app, 'execute') as execute:
+                        with self.assertRaisesRegex(ValueError, 'choose Silent only or Diagnostic only'):
+                            app.upload_release('2.2.5', app.targets(), verify=verify)
+                        prepare.assert_not_called()
+                        execute.assert_not_called()
+
+    def test_one_switch_uploads_only_selected_variant(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = workbench.Workbench(History(Path(folder)))
+            app.preferences.update(silent_host='10.0.0.2', diagnostic_host='10.0.0.2')
+            for variant in ('silent', 'diagnostic'):
+                with self.subTest(variant=variant), \
+                     patch.object(app, 'prepare_silent_sequences') as prepare, \
+                     patch.object(app, 'execute', return_value={'exit_code': 0}) as execute, \
+                     patch.object(workbench.upload_switch, 'selected_source', return_value=Path(folder)), \
+                     patch.object(workbench.upload_switch, 'upload_payloads', return_value=[]):
+                    self.assertTrue(app.upload_release('2.2.5', [(app.host(variant), variant)],
+                                                       sequences_synced=variant == 'silent'))
+                    prepare.assert_not_called()
+                    argv = execute.call_args.args[0]
+                    self.assertEqual(execute.call_count, 1)
+                    self.assertIn('-s' if variant == 'silent' else '-d', argv)
+                    self.assertIn('--replace-sequences' if variant == 'silent' else '--preserve-sequences', argv)
+                    self.assertIn('--smash-closed', argv)
+
     def test_upload_both_attempts_fixed_routes_even_after_one_failure(self):
         with tempfile.TemporaryDirectory() as folder:
             app = workbench.Workbench(History(Path(folder)))

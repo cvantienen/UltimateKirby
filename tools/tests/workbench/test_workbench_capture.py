@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from workbench import LanClient
-from workbench_capture import append_record, LiveLogs, tail
+from workbench_capture import append_record, BatchedCapture, LiveLogs, tail
 
 
 class CaptureTests(unittest.TestCase):
@@ -30,6 +30,91 @@ class CaptureTests(unittest.TestCase):
             self.assertEqual(json.loads(limited['text']), {'text': 'second'})
             self.assertEqual(tail(path)['bytes'], path.stat().st_size)
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_raw_capture_batches_durable_writes_by_stream_off_receiver(self):
+        with tempfile.TemporaryDirectory() as directory:
+            calls = []
+            def writer(path, record):
+                calls.append((path.name, len(record['records']), threading.current_thread().name))
+                append_record(path, record)
+            capture = BatchedCapture(directory, writer=writer, batch_size=256, interval=10)
+            self.assertFalse(capture.snapshot()['enabled'])
+            capture.configure(True)
+            for index in range(100):
+                capture.submit({'family': 'ASLG' if index % 2 else 'ASDT', 'sequence': index})
+            capture.stop()
+            self.assertEqual(sorted((name, count) for name, count, _ in calls),
+                             [('diagnostic-stream.txt', 50), ('telemetry.txt', 50)])
+            self.assertTrue(all(name == 'workbench-capture' for _, _, name in calls))
+            self.assertEqual(capture.snapshot()['written'], 100)
+            self.assertEqual(capture.snapshot()['dropped'], 0)
+            self.assertEqual(len(json.loads((Path(directory) / 'telemetry.txt').read_text())['records']), 50)
+            self.assertFalse(capture.thread.is_alive())
+
+    def test_raw_capture_queue_overload_and_write_failure_are_reported(self):
+        entered = threading.Event()
+        release = threading.Event()
+        def writer(path, record):
+            entered.set()
+            release.wait(timeout=2)
+            raise OSError('disk full')
+        with tempfile.TemporaryDirectory() as directory:
+            capture = BatchedCapture(directory, writer=writer, capacity=4, batch_size=4)
+            capture.configure(True)
+            try:
+                for index in range(4):
+                    capture.submit({'family': 'ASLG', 'sequence': index})
+                self.assertTrue(entered.wait(timeout=1))
+                for index in range(6):
+                    capture.submit({'family': 'ASLG', 'sequence': index + 4})
+                self.assertEqual(capture.snapshot()['queued'], 4)
+                self.assertEqual(capture.snapshot()['dropped'], 2)
+            finally:
+                release.set()
+                capture.stop()
+            self.assertEqual(capture.snapshot()['dropped'], 10)
+            self.assertIn('write failed', capture.snapshot()['error'])
+            self.assertEqual(capture.snapshot()['written'], 0)
+
+    def test_log_attachment_receives_without_training_editor_access(self):
+        client = LanClient(logs_only=True)
+        editor = LanClient()
+        monitor = LiveLogs(client)
+        batch = {'session': 'menu', 'next': 1, 'dropped': 0,
+                 'entries': [{'id': 1, 'text': 'menu diagnostic'}]}
+        with patch.object(client, '_request', side_effect=AssertionError('No editor requests')), \
+             patch('workbench_broker.BrokerClient.connect', return_value={}) as connect, \
+             patch('workbench_broker.BrokerClient.request', return_value=batch) as request:
+            client.perform('connect', host='10.0.0.2', port=4244)
+            self.assertFalse(client.editing)
+            self.assertFalse(editor.connected)
+            connect.assert_called_once_with('10.0.0.2')
+            monitor.configure(True)
+            editor.disconnect()
+            monitor.poll()
+            request.assert_called_once_with('/api/workbench/logs')
+            self.assertEqual(monitor.snapshot()['entries'], batch['entries'])
+            self.assertTrue(monitor.snapshot()['receiving'])
+            for operation in ('load', 'preview', 'save'):
+                with self.subTest(operation=operation), self.assertRaisesRegex(RuntimeError, 'cannot read or write config'):
+                    client.perform(operation, text='draft', confirmed=True)
+            self.assertTrue(client.connected)
+            monitor.configure(False)
+            self.assertFalse(monitor.snapshot()['receiving'])
+
+    def test_log_attachment_still_validates_endpoint_and_requires_explicit_attach(self):
+        client = LanClient(logs_only=True)
+        with patch('workbench_broker.BrokerClient.connect') as connect:
+            with self.assertRaisesRegex(RuntimeError, 'Connect explicitly'):
+                client.perform('logs')
+            for host, port in [('8.8.8.8', 4244), ('localhost', 4244), ('10.0.0.2', 5000)]:
+                with self.subTest(host=host, port=port), self.assertRaises(RuntimeError):
+                    client.perform('connect', host=host, port=port)
+            connect.assert_not_called()
+        with patch('workbench_broker.BrokerClient.connect', side_effect=RuntimeError('Broker unavailable')):
+            with self.assertRaisesRegex(RuntimeError, 'Broker unavailable'):
+                client.perform('connect', host='10.0.0.2', port=4244)
+        self.assertFalse(client.connected)
 
     def test_native_batch_is_saved_before_cursor_is_published(self):
         client = LanClient()

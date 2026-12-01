@@ -133,6 +133,8 @@ def build(icon: Path, name: str):
         icon_dir = work / "icon"
         make_icon(icon, icon_dir)
         datas = [
+            (str(PROJECT_ROOT / "crates/kirby_assist_core/examples/telemetry_viewer.html"), "workbench_ui"),
+            (str(TOOLS / "workbench_ui" / "telemetry_schema.json"), "workbench_ui"),
             (str(TOOLS / "workbench_ui" / "index.html"), "workbench_ui"),
             (str(TOOLS / "workbench_ui" / "dashboard.css"), "workbench_ui"),
             (str(TOOLS / "workbench_ui" / "dashboard.js"), "workbench_ui"),

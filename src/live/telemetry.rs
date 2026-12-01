@@ -14,6 +14,9 @@ static LAST_POLICY: Mutex<PublicationGate> = Mutex::new(PublicationGate::new());
 static LAST_DETAILS: Mutex<PublicationGate> = Mutex::new(PublicationGate::new());
 
 fn publication_session() -> Option<u64> {
+    if !transport::enabled() {
+        return None;
+    }
     #[cfg(feature = "diagnostic-stream")]
     if crate::diagnostics::continuous::ready() {
         return Some(crate::diagnostics::continuous::session());

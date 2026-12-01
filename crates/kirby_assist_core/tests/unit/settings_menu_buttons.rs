@@ -42,6 +42,9 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
     assert_eq!(m.auto_tech, !enabled);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_L | MAPPER_ZR, &p, false);
+    assert!(m.network_page());
+    m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_L | MAPPER_ZR, &p, false);
     assert_eq!(m.training_category, MenuSelection::APPEARANCE_CATEGORY);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_Y, &p, false);

@@ -488,6 +488,10 @@ pub struct MenuSelection {
     pub telemetry_toggle_requested: bool,
     pub telemetry_enabled: bool,
     pub telemetry_status: Option<String>,
+    pub log_stream_toggle_requested: bool,
+    pub log_stream_enabled: bool,
+    pub logging_toggle_requested: bool,
+    pub logging_paused: bool,
     pub saved_tuning: crate::fighter_tuning::Tuning,
     /// Training category tabs have focus instead of the selected page.
     pub training_tab_focus: bool,
@@ -644,7 +648,7 @@ impl MenuSelection {
     ];
     /// Category names shown by the Training menu's tab strip.
     pub const TRAINING_CATEGORIES: [&'static str; 8] =
-        ["Ledge", "Buttons", "Reactions", "Assists", "Fighter", "Network", "Settings", "Logs"];
+        ["Ledge", "Buttons", "Reactions", "Assists", "Fighter", "Connection", "Settings", "Logs"];
     pub const LOGS_CATEGORY: u8 = 7;
 
     pub fn logs_page(&self) -> bool {
@@ -1068,6 +1072,7 @@ impl MenuSelection {
     }
     pub fn lan_editing_allowed(&self) -> bool {
         !self.menu_hidden
+            && self.editing_allowed()
             && !self.lightweight
             && !self.lan_has_unsaved_edits()
             && !self.managing()
@@ -1175,7 +1180,10 @@ impl MenuSelection {
         self.default_requested = false;
         self.tuning_save_requested = false;
         self.lan_toggle_requested = false;
+        self.lan_receive_requested = false;
         self.telemetry_toggle_requested = false;
+        self.log_stream_toggle_requested = false;
+        self.logging_toggle_requested = false;
     }
 
     /// Resets the inputs.
@@ -1344,6 +1352,159 @@ fn cycle(index: usize, count: usize, forward: bool) -> usize {
         (index + 1) % count
     } else {
         (index + count - 1) % count
+    }
+}
+
+#[cfg(test)]
+mod stream_controls_tests {
+    use super::*;
+
+    fn scene_menu() -> MenuSelection {
+        let mut menu = MenuSelection::new(&MenuPresets::EMPTY);
+        menu.unified = true;
+        menu.menu_hidden = false;
+        menu.input_with_editing(0, &MenuPresets::EMPTY, false);
+        menu
+    }
+
+    fn press(menu: &mut MenuSelection, buttons: u32, training: bool) -> u32 {
+        menu.input_with_editing(0, &MenuPresets::EMPTY, training);
+        menu.input_with_editing(buttons, &MenuPresets::EMPTY, training)
+    }
+
+    #[test]
+    fn scene_categories_include_connection_and_logs_but_skip_fighter_editor() {
+        let mut menu = scene_menu();
+        menu.set_training_category(3);
+        press(&mut menu, MAPPER_L | MAPPER_ZR, false);
+        assert!(menu.network_page());
+        press(&mut menu, MAPPER_L | MAPPER_ZR, false);
+        assert!(menu.appearance_page());
+        press(&mut menu, MAPPER_L | MAPPER_ZR, false);
+        assert!(menu.logs_page());
+        press(&mut menu, MAPPER_L | MAPPER_ZL, false);
+        press(&mut menu, MAPPER_L | MAPPER_ZL, false);
+        assert!(menu.network_page());
+        press(&mut menu, MAPPER_L | DPAD_UP, false);
+        assert!(menu.training_tab_focus);
+        press(&mut menu, MAPPER_L | DPAD_LEFT, false);
+        assert_eq!(menu.training_category, 3);
+    }
+
+    #[test]
+    fn scene_stream_toggles_are_independent_and_editor_permissions_stay_blocked() {
+        let mut menu = scene_menu();
+        menu.set_training_category(5);
+        assert!(!menu.telemetry_enabled && !menu.log_stream_enabled && !menu.logging_paused);
+        for row in 0..4 {
+            menu.network_row = row;
+            for button in [MAPPER_A, DPAD_LEFT, DPAD_RIGHT] {
+                press(&mut menu, MAPPER_L | button, false);
+                assert!(menu.network_page());
+                assert_eq!(menu.telemetry_toggle_requested, row == 2);
+                assert_eq!(menu.log_stream_toggle_requested, row == 3);
+                assert!(!menu.lan_toggle_requested && !menu.lan_receive_requested);
+                assert!(!menu.logging_toggle_requested && !menu.lan_editing_allowed());
+                menu.input_with_editing(MAPPER_L | button, &MenuPresets::EMPTY, false);
+                assert!(!menu.telemetry_toggle_requested && !menu.log_stream_toggle_requested);
+            }
+        }
+        menu.network_row = 3;
+        press(&mut menu, MAPPER_L | DPAD_DOWN, false);
+        assert_eq!(menu.network_row, 0);
+        menu.telemetry_enabled = true;
+        menu.log_stream_enabled = true;
+        for training in [true, false] {
+            press(&mut menu, MAPPER_L, training);
+            assert!(menu.network_page());
+            assert!(menu.telemetry_enabled && menu.log_stream_enabled);
+        }
+        for row in 0..2 {
+            menu.network_row = row;
+            press(&mut menu, MAPPER_L | MAPPER_A, true);
+            assert_eq!(menu.lan_toggle_requested, row == 0);
+            assert_eq!(menu.lan_receive_requested, row == 1);
+        }
+        menu.lan_enabled = true;
+        menu.lan_receiving = true;
+        press(&mut menu, MAPPER_L, false);
+        assert!(!menu.lan_enabled && !menu.lan_receiving && !menu.lan_editing_allowed());
+        assert!(menu.recipe_panel(&MenuPresets::EMPTY).footer.iter().any(|s| s.contains("Remote edits blocked")));
+    }
+
+    #[test]
+    fn read_only_performance_options_remain_reachable_outside_training() {
+        let mut menu = scene_menu();
+        menu.set_training_category(3);
+        for row in [MenuRow::Performance, MenuRow::TestLatency] {
+            assert!(menu.display_rows().contains(&row));
+            assert!(menu.row_visible(row));
+            menu.row = row;
+            press(&mut menu, MAPPER_L | DPAD_RIGHT, false);
+        }
+        assert!(menu.performance);
+        assert_eq!(menu.test_latency, 1);
+        assert!(!menu.save_requested && !menu.tuning_save_requested);
+    }
+
+    #[test]
+    fn connection_reports_logs_only_without_claiming_raw_or_editor_permissions() {
+        let mut menu = scene_menu();
+        menu.set_training_category(5);
+        menu.log_stream_enabled = true;
+        menu.logging_paused = true;
+        let panel = menu.recipe_panel(&MenuPresets::EMPTY);
+        assert!(panel.body[0].ends_with("OFF"));
+        assert!(panel.body[1].ends_with("OFF"));
+        assert!(panel.body[2].ends_with("OFF"));
+        assert!(panel.body[3].ends_with("ON"));
+        assert!(panel.footer.iter().any(|s| s.contains("recording paused")));
+    }
+
+    #[test]
+    fn local_logging_toggle_preserves_paused_log_scrolling_and_requires_l() {
+        let mut menu = scene_menu();
+        menu.set_training_category(MenuSelection::LOGS_CATEGORY);
+        press(&mut menu, MAPPER_A, false);
+        assert!(!menu.logging_toggle_requested);
+        assert_ne!(press(&mut menu, MAPPER_L | MAPPER_A, false) & MAPPER_A, 0);
+        assert!(menu.logging_toggle_requested);
+        assert!(!menu.telemetry_toggle_requested && !menu.log_stream_toggle_requested);
+        menu.input_with_editing(MAPPER_L | MAPPER_A, &MenuPresets::EMPTY, false);
+        assert!(!menu.logging_toggle_requested);
+        for paused in [false, true] {
+            menu.logging_paused = paused;
+            for _ in 0..14 {
+                press(&mut menu, MAPPER_L | DPAD_UP, false);
+            }
+            assert_eq!(menu.logs_offset, 127);
+            for _ in 0..14 {
+                press(&mut menu, MAPPER_L | DPAD_DOWN, false);
+            }
+            assert_eq!(menu.logs_offset, 0);
+            assert!(!menu.training_tab_focus);
+            let panel = menu.recipe_panel(&MenuPresets::EMPTY);
+            assert_eq!(panel.body.iter().any(|s| s.contains("recording paused")), paused);
+        }
+        press(&mut menu, MAPPER_L | MAPPER_B, false);
+        assert!(menu.training_tab_focus);
+        press(&mut menu, MAPPER_L | MAPPER_A, false);
+        assert!(!menu.logging_toggle_requested);
+    }
+
+    #[test]
+    fn connection_requires_l_without_consuming_gameplay_buttons() {
+        let mut menu = scene_menu();
+        menu.set_training_category(5);
+        menu.network_row = 2;
+        let buttons = MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y;
+        let mut gameplay = MenuSelection::new(&MenuPresets::EMPTY);
+        gameplay.unified = true;
+        let expected = press(&mut gameplay, buttons, false);
+        let consumed = press(&mut menu, buttons, false);
+        assert_eq!(consumed & buttons, expected & buttons);
+        assert!(menu.network_page());
+        assert!(!menu.telemetry_toggle_requested && !menu.log_stream_toggle_requested);
     }
 }
 

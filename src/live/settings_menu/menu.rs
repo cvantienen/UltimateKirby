@@ -590,6 +590,11 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         && !view.training_tab_focus
     {
         card_text(c"Runtime logs | RAM only | L + Up/Down: older/newer | L + B: categories");
+        card_text(if view.logging_paused {
+            c"Local logging: OFF | Recording paused | L + A: resume"
+        } else {
+            c"Local logging: ON | Recording | L + A: pause"
+        });
         if !crate::logging::with_runtime_logs(view.logs_offset, |line| card_text(line)) {
             card_text(c"No runtime logs available (or logger busy)");
         }

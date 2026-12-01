@@ -70,7 +70,7 @@ pub(super) unsafe fn start_after_validated_callback(object: *mut game::Object) {
 
 /// Read-only discovery after the existing ATTACK trampoline; no separate hook.
 pub(super) unsafe fn remember_attack(object: *mut game::Object) {
-    if !transport::ready() || object.is_null() {
+    if !transport::raw_enabled() || !transport::ready() || object.is_null() {
         return;
     }
     let id = game::battle_object_id(object);
@@ -92,7 +92,7 @@ pub(super) unsafe fn remember_attack(object: *mut game::Object) {
 }
 
 pub(super) unsafe fn observe(object: *mut game::Object) {
-    if !transport::ready() {
+    if !transport::raw_enabled() || !transport::ready() {
         if let Ok(mut roster) = PROJECTILES.try_lock() {
             roster.ids = [None; 32];
         }

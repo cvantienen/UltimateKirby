@@ -198,8 +198,6 @@ class Controller:
             host, port = workbench.lan_endpoint(data[name + '_host'] if name + '_host' in data else self.app.host(name),
                                               data[name + '_port'] if name + '_port' in data else self.app.port(name))
             updated[name + '_host'], updated[name + '_port'] = host, port
-        if updated['silent_host'] == updated['diagnostic_host']:
-            raise ValueError('Silent and Diagnostic Switch addresses must be different')
         cache = str(data.get('cargo_home', self.app.preferences.get('cargo_home', '/private/tmp/kirby-assist-build-cargo'))).strip()
         updated['cargo_home'] = cache
         previous = self.app.preferences
@@ -217,6 +215,8 @@ class Controller:
             if target not in {'all', 'silent', 'diagnostic'}:
                 raise ValueError('Choose Both, Silent or Diagnostic')
             targets = [t for t in self.app.targets() if target == 'all' or t[1] == target]
+            if action != 'build':
+                self.app.validate_release_targets(targets)
             self.app.preferences['gui_target'] = target
             self.app.save_preferences()
             sequences_synced = False
@@ -411,7 +411,8 @@ def launch(app):
     from workbench_roundtrip import RoundTripBenchmark
     benchmark = RoundTripBenchmark()
     from workbench_capture import LiveLogs, LOG_DIRECTORY, tail
-    live_logs = LiveLogs(app.lan)
+    from workbench_local_broker import shared_broker
+    live_logs = LiveLogs(app.log_client)
     token = secrets.token_hex(32)
     ui_root = tool_paths.resource_root()
     html = (ui_root / 'workbench_ui' / 'index.html').read_text().replace('__TOKEN__', json.dumps(token))
@@ -516,7 +517,8 @@ def launch(app):
                 try:
                     self.respond(200, {'telemetry': tail(LOG_DIRECTORY / 'telemetry.txt'),
                                        'diagnostic': tail(LOG_DIRECTORY / 'diagnostic.txt'),
-                                       'logs': live_logs.snapshot(), 'receiver': telemetry.snapshot()})
+                                       'logs': live_logs.snapshot(), 'receiver': telemetry.snapshot(),
+                                       'capture': shared_broker().capture.snapshot()})
                 except OSError:
                     self.respond(503, {'error': 'Capture files could not be read'})
             elif route.path == '/api/state':
@@ -564,7 +566,17 @@ def launch(app):
                         raise ValueError('Invalid LAN request')
                     operation = data.get('operation')
                     if operation == 'receive-logs':
-                        self.respond(200, live_logs.configure(data.get('enabled')))
+                        enabled = data.get('enabled')
+                        if type(enabled) is not bool:
+                            raise ValueError('Choose whether to receive game logs')
+                        if enabled and not app.log_client.connected:
+                            app.log_client.perform('connect',
+                                host=data.get('host', app.preferences.get('lan_editor_host', '')),
+                                port=data.get('port', app.preferences.get('lan_editor_port', 4244)))
+                        live_logs.configure(enabled)
+                        if not enabled:
+                            app.log_client.disconnect()
+                        self.respond(200, live_logs.snapshot())
                         return
                     if operation == 'connect':
                         app.lan.disconnect()
@@ -587,6 +599,16 @@ def launch(app):
                         self.respond(200, telemetry.start())
                     elif data.get('operation') == 'stop':
                         self.respond(200, telemetry.stop())
+                    elif data.get('operation') == 'disconnect':
+                        benchmark.stop()
+                        telemetry.stop()
+                        app.lan.disconnect()
+                        app.log_client.disconnect()
+                        live_logs.configure(False)
+                        from workbench_local_broker import shared_broker
+                        shared_broker().disconnect()
+                        telemetry.status = 'All streams disconnected · UDP socket closed'
+                        self.respond(200, telemetry.snapshot())
                     else:
                         raise ValueError('Unknown telemetry operation')
                 elif self.path == '/api/run':
@@ -596,6 +618,7 @@ def launch(app):
                     if controller.snapshot()['busy']:
                         raise RuntimeError('Wait for the current operation before closing')
                     app.lan.disconnect()
+                    app.log_client.disconnect()
                     self.respond(200, {'closed': True})
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
                 else:
@@ -625,6 +648,9 @@ def launch(app):
             benchmark.stop()
             telemetry.stop()
             app.lan.disconnect()
+            app.log_client.disconnect()
+            from workbench_local_broker import shutdown
+            shutdown()
             live_logs.stop()
             if controller.thread:
                 controller.thread.join()

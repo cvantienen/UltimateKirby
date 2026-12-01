@@ -1,0 +1,316 @@
+"""Unified broker protocol tests using injected in-memory UDP, never a device."""
+import queue
+import socket
+import struct
+import threading
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+import workbench
+from workbench_local_broker import LocalBroker
+from workbench_wire import decode, editor_packet, heartbeat, MAX_MESSAGE
+
+HOST = '192.168.1.20'
+PEER = (HOST, 4244)
+
+
+def switch_heartbeat(sequence=1, session=77, ack=1, echoed=123):
+    return struct.pack('!4sBBBB7Q', b'ASMS', 1, 2, 0, 0, session, sequence, 456, ack, echoed, 1, 0)
+
+
+def log_packet(sequence=1, session=77, text=b'menu event', flags=0):
+    return b'ASLG' + struct.pack('<4H3Q', 1, flags, 36 + len(text), len(text), session, sequence, 3) + text
+
+
+class MemorySocket:
+    def __init__(self):
+        self.sent = []
+        self.incoming = queue.Queue()
+        self.closed = False
+        self.bound = None
+        self.timeout = .01
+        self.on_send = None
+
+    def bind(self, address):
+        self.bound = address
+
+    def settimeout(self, timeout):
+        self.timeout = timeout
+
+    def sendto(self, data, address):
+        if self.closed:
+            raise OSError('closed')
+        self.sent.append((data, address))
+        if self.on_send:
+            self.on_send(data, address)
+        return len(data)
+
+    def recvfrom(self, size):
+        try:
+            return self.incoming.get(timeout=self.timeout)
+        except queue.Empty:
+            raise socket.timeout() from None
+
+    def close(self):
+        self.closed = True
+
+
+class CodecTests(unittest.TestCase):
+    def test_heartbeat_and_log_exact_direction_bounds_and_utf8(self):
+        self.assertEqual(decode(switch_heartbeat())['session'], 77)
+        self.assertEqual(decode(log_packet())['text'], 'menu event')
+        for bad in (heartbeat(1, 1, 1), switch_heartbeat() + b'x', log_packet(text=b'\xff'),
+                    log_packet(flags=2), log_packet(session=0), log_packet(text=b'x' * 1025)):
+            with self.subTest(magic=bad[:4]), self.assertRaises(ValueError):
+                decode(bad)
+
+    def test_sparse_details_round_trip_identity_and_exact_words(self):
+        words = [2**64 - 1, 0x3f800000]
+        inner = struct.pack('<HHQQQIIiQQ', 2, 10, 77, 9, 2**60, 3, 0, -1, 4, 5)
+        inner += struct.pack('<2Q', *words) + bytes(32)
+        wire = b'ASDT\x01\0' + struct.pack('!HQQ', len(inner), 77, 9) + inner
+        result = decode(wire)
+        self.assertEqual(result['raw_values'][:3], [words[0], None, words[1]])
+        self.assertEqual(result['sample_us'], 2**60)
+        self.assertEqual(result['kind'], -1)
+        for offset in (6, 8, 32, len(wire) - 1):
+            bad = bytearray(wire)
+            bad[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                decode(bad)
+
+    def test_context_and_fighter_frames(self):
+        context = bytearray(64)
+        struct.pack_into('!4sBBBBQQQIIIIi', context, 0, b'ASCT', 1, 2, 0, 0, 77, 2, 50, 1, 1, 0, 2, -1)
+        self.assertEqual(decode(context)['values']['stage_identifier'], -1)
+        fighter = bytearray(104)
+        struct.pack_into('!4sBBBBQQQIIiii5fQIff', fighter, 0, b'ASOB', 2, 2, 0, 0,
+                         77, 3, 100, 0, 12, 6, 1, 0, 1., 2., 1., 10., 3., 2**60, 0xffffffff, 0.1, 0.2)
+        result = decode(fighter)
+        self.assertEqual(result['values']['motion'], str(2**60))
+        self.assertIsNone(result['values']['remaining_stocks'])
+        struct.pack_into('!f', fighter, 52, float('nan'))
+        with self.assertRaises(ValueError):
+            decode(fighter)
+
+    def test_editor_framing_rejects_unbounded_or_wrong_kind_payload(self):
+        self.assertEqual(decode(editor_packet(3, 77, 1, 0, 1, b'body'))['payload'], b'body')
+        for packet in (editor_packet(2, 77, 1, 0, 1, b'x'), editor_packet(3, 77, 1, 0, 1),
+                       editor_packet(3, 77, 1, 1, 1, b'x'), editor_packet(3, 77, 1, 0, 600, b'x')):
+            with self.assertRaises(ValueError):
+                decode(packet)
+
+
+class LoopbackTests(unittest.TestCase):
+    def test_real_udp_heartbeat_logs_details_and_editor_without_external_broker(self):
+        switch = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        switch.bind(('127.0.0.1', 0))
+        switch.settimeout(.05)
+        self.addCleanup(switch.close)
+        switch_address = switch.getsockname()
+        stopped = threading.Event()
+        failures = []
+        class LoopbackTransport:
+            def __init__(self, *args):
+                self.socket = socket.socket(*args)
+            def bind(self, address):
+                self.socket.bind(('127.0.0.1', 0))
+            def settimeout(self, value):
+                self.socket.settimeout(value)
+            def sendto(self, data, address):
+                if address != PEER:
+                    raise AssertionError('Unexpected non-test target')
+                return self.socket.sendto(data, switch_address)
+            def recvfrom(self, size):
+                data, source = self.socket.recvfrom(size)
+                return data, PEER if source == switch_address else source
+            def close(self):
+                self.socket.close()
+        def serve():
+            sequence = 0
+            try:
+                while not stopped.is_set():
+                    try:
+                        data, address = switch.recvfrom(1201)
+                    except socket.timeout:
+                        continue
+                    if data[:4] == b'ASMS':
+                        sequence += 1
+                        ack, echoed = struct.unpack_from('!QQ', data, 16)
+                        switch.sendto(switch_heartbeat(sequence=sequence, ack=ack, echoed=echoed), address)
+                        switch.sendto(log_packet(sequence=sequence, text=b'menu loopback'), address)
+                        inner = struct.pack('<HHQQQIIiQQ', 2, 0, 77, sequence, 2**60, 3, 0, 6, 0, 1)
+                        inner += struct.pack('<Q', 9) + bytes(32)
+                        switch.sendto(b'ASDT\x01\0' + struct.pack('!HQQ', len(inner), 77, sequence) + inner, address)
+                    else:
+                        packet = decode(data)
+                        if packet['kind'] == 1:
+                            switch.sendto(editor_packet(2, 77, packet['sequence'], packet['index'], packet['total']), address)
+                            if packet['index'] == packet['total'] - 1:
+                                switch.sendto(editor_packet(3, 77, packet['sequence'], 0, 1, b'HTTP/1.1 403 Forbidden\r\n\r\n'), address)
+            except Exception as error:
+                failures.append(error)
+        thread = threading.Thread(target=serve)
+        thread.start()
+        broker = LocalBroker(route_check=lambda host: host, socket_factory=LoopbackTransport)
+        try:
+            with patch('workbench_local_broker._SHARED', broker):
+                client = workbench.LanClient(logs_only=True)
+                client.perform('connect', host=HOST, port=4244)
+                deadline = time.monotonic() + 2
+                while not broker.state()['objects'] and time.monotonic() < deadline:
+                    time.sleep(.005)
+                state = broker.state()
+                self.assertFalse(state['timing']['stale'])
+                self.assertEqual(state['objects'][0]['sample_us'], str(2**60))
+                self.assertEqual(state['objects'][0]['raw'][0], '9')
+                self.assertEqual(client.perform('logs')['entries'][0]['text'], 'menu loopback')
+                self.assertEqual(broker.editor(HOST, b'GET /status HTTP/1.1\r\n\r\n', 1), b'HTTP/1.1 403 Forbidden\r\n\r\n')
+                self.assertTrue(broker.state()['running'])
+        finally:
+            broker.disconnect()
+            stopped.set()
+            thread.join(timeout=1)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(failures, [])
+        self.assertFalse(broker.state()['running'])
+
+
+class BrokerTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 10.
+        self.peer = MemorySocket()
+        self.route = Mock(return_value=HOST)
+        self.broker = LocalBroker(route_check=self.route, socket_factory=lambda *args: self.peer,
+                                  clock=lambda: self.now)
+        self.addCleanup(self.broker.disconnect)
+        forbidden = patch('socket.socket', side_effect=AssertionError('No real sockets'))
+        forbidden.start()
+        self.addCleanup(forbidden.stop)
+
+    def attach_without_worker(self):
+        self.broker.socket = self.peer
+        self.broker.target = HOST
+        self.broker.started = self.now
+        self.broker.pending[1] = (123, self.now)
+        self.assertTrue(self.broker.accept(switch_heartbeat(), PEER))
+
+    def test_idle_constructor_no_socket_and_explicit_route_checked_attachment(self):
+        self.assertFalse(self.broker.state()['running'])
+        self.assertFalse(self.peer.sent)
+        with self.assertRaises(ValueError):
+            self.broker.connect('8.8.8.8')
+        self.route.assert_not_called()
+        self.broker.connect(HOST)
+        self.assertEqual(self.peer.bound, ('0.0.0.0', 4245))
+        self.assertTrue(self.route.called)
+        with self.assertRaisesRegex(RuntimeError, 'Another Switch'):
+            self.broker.connect('192.168.1.21')
+        self.broker.disconnect()
+        self.assertTrue(self.peer.closed)
+        self.assertFalse(self.broker.state()['running'])
+
+    def test_route_failure_prevents_socket_creation(self):
+        self.route.side_effect = ValueError('VPN route denied')
+        with self.assertRaisesRegex(ValueError, 'VPN'):
+            self.broker.connect(HOST)
+        self.assertIsNone(self.peer.bound)
+        self.assertFalse(self.peer.sent)
+
+    def test_source_ack_session_and_lease_validation(self):
+        self.broker.socket, self.broker.target = self.peer, HOST
+        self.broker.pending[1] = (123, self.now)
+        for packet, peer in [(switch_heartbeat(), (HOST, 5000)), (switch_heartbeat(), ('192.168.1.99', 4244)),
+                             (switch_heartbeat(echoed=124), PEER), (log_packet(), PEER)]:
+            self.assertFalse(self.broker.accept(packet, peer))
+        self.assertEqual(self.broker.session, 0)
+        self.assertTrue(self.broker.accept(switch_heartbeat(), PEER))
+        self.assertFalse(self.broker.accept(log_packet(session=78), PEER))
+        self.assertTrue(self.broker.accept(log_packet(), PEER))
+        self.assertFalse(self.broker.accept(log_packet(), PEER))
+        self.assertEqual(self.broker.request('/api/workbench/logs')['next'], 1)
+        self.now += 3.1
+        self.assertFalse(self.broker.accept(log_packet(sequence=2), PEER))
+        self.assertTrue(self.broker.state()['timing']['stale'])
+
+    def test_session_change_fails_closed_without_replaying_requests(self):
+        self.attach_without_worker()
+        self.broker.pending[2] = (321, self.now)
+        self.assertFalse(self.broker.accept(switch_heartbeat(sequence=2, session=78, ack=2, echoed=321), PEER))
+        self.assertTrue(self.peer.closed)
+        self.assertIn('session changed', self.broker.state()['error'])
+        self.assertFalse(self.broker.state()['running'])
+
+    def test_bounded_logs_raw_and_gap_counters(self):
+        self.attach_without_worker()
+        for sequence in range(1, 302):
+            self.assertTrue(self.broker.accept(log_packet(sequence=sequence * 2, text=b'x' * 1024, flags=1), PEER))
+        state = self.broker.state()
+        self.assertLessEqual(len(state['logs']), 256)
+        self.assertEqual(state['log_evicted'], 45)
+        self.assertEqual(state['log_truncated'], 301)
+        self.assertEqual(state['gaps'], 0)
+        self.assertEqual(len(self.broker.request('/raw')['entries']), 256)
+
+    def test_worker_renews_heartbeat_and_expires_without_reconnect(self):
+        self.broker.connect(HOST)
+        deadline = time.monotonic() + 1
+        while not self.peer.sent and time.monotonic() < deadline:
+            time.sleep(.005)
+        self.assertTrue(self.peer.sent)
+        data = self.peer.sent[0][0]
+        ack, echoed = struct.unpack_from('!QQ', data, 16)
+        self.peer.incoming.put((switch_heartbeat(ack=ack, echoed=echoed), PEER))
+        deadline = time.monotonic() + 1
+        while not self.broker.session and time.monotonic() < deadline:
+            time.sleep(.005)
+        self.assertEqual(self.broker.session, 77)
+        self.now += .1
+        deadline = time.monotonic() + 1
+        while len(self.peer.sent) < 2 and time.monotonic() < deadline:
+            time.sleep(.005)
+        self.assertGreaterEqual(len(self.peer.sent), 2)
+        self.now += 3.1
+        self.broker.thread.join(timeout=1)
+        self.assertFalse(self.broker.state()['running'])
+        self.assertIn('lease expired', self.broker.state()['error'])
+
+    def test_editor_stop_wait_retries_and_assembles_response_once(self):
+        self.attach_without_worker()
+        self.broker.clock = time.monotonic
+        self.broker.last_heartbeat = time.monotonic()
+        request = b'PUT /sequences HTTP/1.1\r\n\r\n' + b'x' * 1500
+        response = b'HTTP/1.1 200 OK\r\n' + b'y' * 1200
+        attempts = {}
+        def on_send(data, address):
+            packet = decode(data)
+            if packet['kind'] == 1:
+                index = packet['index']
+                attempts[index] = attempts.get(index, 0) + 1
+                if index == 0 and attempts[index] == 1:
+                    return
+                if index != packet['total'] - 1:
+                    self.broker.accept(editor_packet(2, 77, packet['sequence'], index, packet['total']), PEER)
+                if index == packet['total'] - 1:
+                    self.broker.accept(editor_packet(3, 77, packet['sequence'], 0, 2, response[:1024]), PEER)
+            elif packet['kind'] == 4 and packet['index'] == 0:
+                self.broker.accept(editor_packet(3, 77, packet['sequence'], 1, 2, response[1024:]), PEER)
+        self.peer.on_send = on_send
+        self.assertEqual(self.broker.editor(HOST, request, 2), response)
+        self.assertEqual(attempts, {0: 2, 1: 1})
+        ids = {decode(data)['sequence'] for data, _ in self.peer.sent}
+        self.assertEqual(len(ids), 1)
+        self.assertTrue(self.broker.accept(editor_packet(3, 77, self.broker.transaction, 1, 2, response[1024:]), PEER))
+
+    def test_editor_timeout_does_not_start_new_transaction(self):
+        self.attach_without_worker()
+        self.broker.clock = time.monotonic
+        self.broker.last_heartbeat = time.monotonic()
+        with self.assertRaisesRegex(RuntimeError, 'never retry a save automatically'):
+            self.broker.editor(HOST, b'PUT /sequences HTTP/1.1\r\n\r\nx', .02)
+        self.assertEqual(self.broker.transaction, 1)
+        self.assertIsNone(self.broker.active)
+        self.assertEqual({decode(data)['sequence'] for data, _ in self.peer.sent}, {1})
+        with self.assertRaises(ValueError):
+            self.broker.editor(HOST, b'x' * (MAX_MESSAGE + 1), .02)

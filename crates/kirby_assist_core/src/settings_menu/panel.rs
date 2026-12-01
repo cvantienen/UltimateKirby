@@ -11,7 +11,7 @@ impl MenuSelection {
         } else if self.unified {
             panel.footer.insert(0, "Visible menu: hold L for menu controls | Release L for gameplay | Release used buttons before gameplay resumes".into());
         }
-        if self.unified && !self.menu_editing_allowed {
+        if self.unified && !self.menu_editing_allowed && !self.network_page() && !self.logs_page() {
             panel.footer = vec![
                 "Visible menu: hold L + D-pad for menu controls | Release L for gameplay | Minus: close".into(),
                 "Choice and assist-mode controls remain available; sequence editing, testing and file saves are only in Training.".into(),
@@ -24,7 +24,12 @@ impl MenuSelection {
         if self.logs_page() && !self.training_tab_focus {
             return RecipePanel {
                 header: vec!["Runtime logs | RAM only | latest 128 lines".into()],
-                body: vec!["Hold L + Up/Down: older/newer | L + ZL/ZR: category".into()],
+                body: vec![if self.logging_paused {
+                    "Local logging: OFF — recording paused; retained logs remain readable".into()
+                } else {
+                    "Local logging: ON — recording".into()
+                }],
+                footer: vec!["Hold L + A: toggle local logging | L + Up/Down: older/newer | L + B: categories".into()],
                 ..RecipePanel::default()
             };
         }
@@ -153,32 +158,35 @@ impl MenuSelection {
         }
     }
     fn network_panel(&self) -> RecipePanel {
-        let states = [self.lan_enabled, self.lan_receiving, self.telemetry_enabled];
+        let states = [self.lan_enabled, self.lan_receiving, self.telemetry_enabled, self.log_stream_enabled];
         let labels = [
-            "Allow Workbench editor reads (UDP 4244)",
-            "Allow computer to save config edits",
-            "Master UDP networking (4244 → desktop 4245)",
+            "Training only: allow Workbench editor reads (UDP 4244)",
+            "Training only: allow computer to save config edits",
+            "Raw telemetry stream (desktop UDP 4245)",
+            "Log stream (desktop UDP 4245)",
         ];
         let hints = [
-            "Enable master UDP first, then authorize editor reads here.",
-            "Optional write permission. Keep Training editor open; save/discard local drafts first.",
-            "Initially OFF. OFF stops all UDP traffic and cancels editor transfers; ON streams to desktop 4245.",
+            "Training only. Authorize editor reads independently of stream selection.",
+            "Training only. Keep editor open; save/discard local drafts first.",
+            "Initially OFF. Raw telemetry and Log stream can run independently or together.",
+            "Initially OFF. Does not enable local recording; retained RAM logs remain available.",
         ];
         RecipePanel {
-            header: vec!["NETWORK / Training edit permissions".into(), hints[self.network_row.min(2)].into()],
+            header: vec!["CONNECTION / independent streams and Training editor permissions".into(), hints[self.network_row.min(3)].into()],
             body: labels.iter().enumerate().map(|(i, label)| {
                 format!("{} {}: {}", if i == self.network_row { ">" } else { " " }, label, if states[i] { "ON" } else { "OFF" })
             }).collect(),
             footer: [
                 Some("Hold L + Up/Down: select | Hold L + Left/Right or A: toggle | ZL/ZR: category".into()),
-                Some("Editor permissions expire on Training exit; master UDP remains under your toggle.".into()),
+                Some("Editor permissions expire on Training exit; stream toggles remain available outside battles.".into()),
+                Some(if self.logging_paused { "Local logging: OFF — recording paused" } else { "Local logging: ON — recording" }.into()),
                 Some("Trusted home LAN only; unencrypted. One-hop UDP does not replace router/firewall isolation.".into()),
-                Some("B/R3: ledge category | Minus: close | Logs fetched separately in Workbench".into()),
+                Some("Hold L + B/R3: ledge category | Minus: close | Logs page: local recording and RAM history".into()),
                 (!self.lan_editing_allowed()).then(|| "Remote edits blocked: open Training editor and save/discard all local drafts".into()),
                 self.lan_status.clone(),
                 self.telemetry_status.clone(),
             ].into_iter().flatten().collect(),
-            focus: Some(self.network_row.min(2)),
+            focus: Some(self.network_row.min(3)),
         }
     }
 

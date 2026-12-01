@@ -117,7 +117,7 @@ function navigateWorkspace(name) {
 }
 function initWorkspace() {
   const home = document.createElement('section'); home.id = 'home'; home.className = 'tab';
-  home.innerHTML = '<div class="home-hero"><div class="eyebrow">KIRBY ASSIST / CONTROL ROOM</div><h2>One workspace. Three clear workflows.</h2><p>Inspect live evidence, refine fighter settings, or prepare a release. Nothing connects or writes to a Switch until you explicitly choose it.</p></div><div class="home-workflows"><button onclick="tab(\'live\')"><i data-lucide="radio"></i><strong>Live monitor</strong><span>Connect once, identify each stream, then inspect telemetry, events and raw evidence.</span></button><button onclick="tab(\'workshop\')"><i data-lucide="square-pen"></i><strong>Edit &amp; transfer</strong><span>Edit one fighter or a complete configuration. Preview and validate before saving.</span></button><button onclick="tab(\'releases\')"><i data-lucide="rocket"></i><strong>Build &amp; releases</strong><span>Prepare a version, verify device readiness, and review recorded release outcomes.</span></button></div><div class="home-summary"><h3>Workspace now</h3><p id="home-operation" role="status">Checking local operation status…</p><p id="home-receiver">Telemetry receiver state unknown.</p><p id="home-events">Event connection state unknown.</p><p class="help">Live evidence shares computer UDP 4245 ↔ Switch UDP 4244 through the Node broker. Release file transfers use FTP with Smash closed. These are independent connections.</p></div>';
+  home.innerHTML = '<div class="home-hero"><div class="eyebrow">KIRBY ASSIST / CONTROL ROOM</div><h2>One workspace. Three clear workflows.</h2><p>Inspect live evidence, refine fighter settings, or prepare a release. Nothing connects or writes to a Switch until you explicitly choose it.</p></div><div class="home-workflows"><button onclick="tab(\'live\')"><i data-lucide="radio"></i><strong>Live monitor</strong><span>Connect once, identify each stream, then inspect telemetry, events and raw evidence.</span></button><button onclick="tab(\'workshop\')"><i data-lucide="square-pen"></i><strong>Edit &amp; transfer</strong><span>Edit one fighter or a complete configuration. Preview and validate before saving.</span></button><button onclick="tab(\'releases\')"><i data-lucide="rocket"></i><strong>Build &amp; releases</strong><span>Prepare a version, verify device readiness, and review recorded release outcomes.</span></button></div><div class="home-summary"><h3>Workspace now</h3><p id="home-operation" role="status">Checking local operation status…</p><p id="home-receiver">Telemetry receiver state unknown.</p><p id="home-events">Event connection state unknown.</p><p class="help">Live evidence shares computer UDP 4245 ↔ Switch UDP 4244 through Workbench’s built-in shared UDP receiver; no external service is required. Release file transfers use FTP with Smash closed. These are independent connections.</p></div>';
   $('error').after(home);
   const bar = document.createElement('section'); bar.id = 'workspace-heading';
   bar.innerHTML = '<div class="workspace-heading-row"><h2 id="workspace-title">Home</h2><details id="workspace-advanced" hidden><summary>Advanced tools</summary><button id="workspace-advanced-button"></button><p class="help">Use only when needed; previews and write confirmations still apply.</p></details></div><div id="workspace-pages" role="navigation" aria-label="Tools in this section"></div>';
@@ -159,7 +159,7 @@ function initWorkspace() {
 function updateHome(state) {
   $('home-operation').textContent = `${state.busy ? 'Operation running' : 'No operation running'} · ${state.status}`;
   $('home-receiver').textContent = `Telemetry receiver: ${state.telemetry?.status || 'unknown'}`;
-  $('home-events').textContent = state.lan_editor?.connected ? `Event/config connection: ${state.lan_editor.host}:${state.lan_editor.port} · connected (capture independent)` : 'Event/config connection: disconnected';
+  $('home-events').textContent = state.lan_editor?.connected ? `Training editor: ${state.lan_editor.host}:${state.lan_editor.port} · connected; log reception is independent` : 'Training editor: disconnected; log reception remains independent';
 }
 function initDashboard() {
   initWorkspace();
@@ -298,7 +298,7 @@ async function pollRaw() {
   try {
     const data = await api('/api/raw');
     updateStreamCenter(data);
-    $('rawStatus').textContent = `Local receiver: ${data.receiver.status} · Event log connection ${data.logs.connected ? 'open' : 'closed'} · capture ${data.logs.receiving ? 'enabled' : 'paused'} · native ring dropped ${data.logs.dropped ?? 'unknown'}${data.logs.error ? ' · ' + data.logs.error : ''}`;
+    $('rawStatus').textContent = `Local receiver: ${data.receiver.status} · Log attachment ${data.logs.connected ? 'open' : 'closed'} · decoded log capture ${data.logs.receiving ? 'enabled' : 'paused'} · native ring dropped ${data.logs.dropped ?? 'unknown'} · raw archive ${data.capture?.enabled ? 'enabled' : 'paused'} · archive queue dropped ${data.capture?.dropped ?? 'unknown'}${data.logs.error ? ' · ' + data.logs.error : ''}${data.capture?.error ? ' · ' + data.capture.error : ''}`;
     for (const kind of Object.keys(rawStreams)) {
       const stream = rawStreams[kind], incoming = data[kind];
       if (stream.frozen) continue;

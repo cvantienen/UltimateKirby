@@ -19,6 +19,19 @@ class TelemetryViewerTests(unittest.TestCase):
         self.assertFalse(viewer.stop()['ready'])
         viewer.broker.stop.assert_not_called()
 
+    def test_packaged_view_uses_bundled_html_without_source_checkout(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'workbench_ui').mkdir()
+            (root / 'workbench_ui' / 'telemetry_viewer.html').write_bytes(b'<main>Bundled viewer</main>')
+            viewer = TelemetryViewer(root / 'missing-project')
+            viewer.ready = True
+            with patch('workbench_telemetry.tool_paths.resource_root', return_value=root):
+                self.assertEqual(viewer.request('/')[2], b'<main>Bundled viewer</main>')
+            self.assertEqual(viewer.snapshot()['url'], '/telemetry/')
+
     def test_routes_and_old_endpoints_fail_without_broker_calls(self):
         viewer = TelemetryViewer(Path('.'))
         viewer.broker = Mock()
@@ -37,21 +50,28 @@ class TelemetryViewerTests(unittest.TestCase):
             viewer.start()
         self.assertFalse(viewer.snapshot()['ready'])
 
-class BrokerClientTests(unittest.TestCase):
-    def test_loopback_url_guard_and_capability_requests_ignore_proxies(self):
-        from workbench_broker import BrokerClient
-        from unittest.mock import patch
-        for url in ['http://localhost:8080', 'https://127.0.0.1:8080', 'http://127.0.0.1:8080/arbitrary', 'http://user@127.0.0.1:8080']:
-            with patch.dict('os.environ', {'KIRBY_BROKER_URL': url}), self.assertRaises(ValueError):
-                BrokerClient()
-        broker = BrokerClient()
-        connection = Mock()
-        response = connection.getresponse.return_value
-        response.status = 200
-        response.read.side_effect = [b'<meta name="autosmash-capability" content="' + b'a' * 64 + b'">', b'{"objects":[]}']
-        with patch('workbench_broker.http.client.HTTPConnection', return_value=connection) as create, patch.dict('os.environ', {'HTTP_PROXY': 'http://blocked.invalid'}):
-            self.assertEqual(broker.request('/api/workbench/state'), {'objects': []})
-        self.assertEqual(create.call_args.args, ('127.0.0.1', 8080))
-        headers = connection.request.call_args.kwargs['headers']
-        self.assertEqual(headers['Origin'], 'http://127.0.0.1:8080')
-        self.assertEqual(headers['X-Autosmash-Capability'], 'a' * 64)
+class TelemetrySchemaTests(unittest.TestCase):
+    def test_typed_values_preserve_missing_signed_and_exact_bits(self):
+        from workbench_schema import detail_values
+        words = [None] * 64
+        words[0] = (1 << 64) - 1
+        words[3] = (1 << 64) - 2
+        words[4] = 0x3fc00000
+        values = detail_values(0, words)
+        self.assertEqual(values[0]['display'], '-1')
+        self.assertIsNone(values[1])
+        self.assertEqual(values[3]['raw'], str((1 << 64) - 2))
+        self.assertIsNone(values[3]['numeric'])
+        self.assertEqual(values[4]['numeric'], 1.5)
+        words[4] = 0x7f800000
+        self.assertIsNone(detail_values(0, words)[4])
+
+    def test_feature_labels_require_complete_valid_utf8(self):
+        from workbench_schema import detail_labels
+        words = [None] * 64
+        payload = 'mode 🦀'.encode().ljust(96, b'\0')
+        words[8:20] = [int.from_bytes(payload[i:i+8], 'little') for i in range(0, 96, 8)]
+        self.assertEqual(detail_labels(11, words), {'mode': 'mode 🦀', 'recipe': None})
+        words[9] = None
+        self.assertIsNone(detail_labels(11, words)['mode'])
+        self.assertEqual(detail_labels(0, words), {})

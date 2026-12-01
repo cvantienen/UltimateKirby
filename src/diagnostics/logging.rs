@@ -1,4 +1,4 @@
-//! Bounded Training-session diagnostics retained only in RAM for the live HTTP view.
+//! Menu-controlled diagnostics retained only in RAM, independent of game mode.
 //! Hooks use a nonblocking queue; report formatting stays on the lazy worker.
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -11,7 +11,7 @@ use std::time::Duration;
 mod runtime_logs;
 
 pub fn runtime_event(message: &str) {
-    runtime_logs::record(message);
+    write(message);
 }
 
 pub fn with_runtime_logs(offset: usize, draw: impl FnMut(&std::ffi::CStr)) -> bool {
@@ -21,7 +21,8 @@ pub fn with_runtime_logs(offset: usize, draw: impl FnMut(&std::ffi::CStr)) -> bo
 const QUEUE_CAPACITY: usize = 128;
 const REPORT_INTERVAL: Duration = Duration::from_millis(250);
 // Odd generations are active. Every transition invalidates in-flight work.
-static SESSION: AtomicUsize = AtomicUsize::new(0);
+static SESSION: AtomicUsize = AtomicUsize::new(1);
+static TRAINING: AtomicBool = AtomicBool::new(false);
 static SENDER: OnceLock<SyncSender<Envelope>> = OnceLock::new();
 static STARTED: AtomicBool = AtomicBool::new(false);
 static STARTUP: Mutex<Option<String>> = Mutex::new(None);
@@ -56,7 +57,7 @@ pub fn active() -> bool {
     session() != 0
 }
 
-/// Zero is inactive; nonzero tokens identify one uninterrupted Training session.
+/// Zero is paused; nonzero tokens identify one uninterrupted recording session.
 pub fn session() -> u64 {
     let generation = SESSION.load(Ordering::Acquire);
     if generation & 1 != 0 {
@@ -70,10 +71,24 @@ fn current(session: usize) -> bool {
     session & 1 != 0 && SESSION.load(Ordering::Acquire) == session
 }
 
-/// Called on every frame, including inactive frames, before diagnostic producers.
+/// Scene transitions invalidate game-derived snapshots, not the user's recording choice.
 pub fn observe(training: bool) {
+    if TRAINING.swap(training, Ordering::AcqRel) != training {
+        clear_snapshot();
+        crate::calibration::clear();
+        crate::performance::clear();
+    }
+    crate::performance::observe(active());
+    start();
+}
+
+pub fn toggle() {
+    set_enabled(!active());
+}
+
+fn set_enabled(enabled: bool) {
     let previous = SESSION.load(Ordering::Acquire);
-    if (previous & 1 != 0) == training {
+    if (previous & 1 != 0) == enabled {
         return;
     }
     if SESSION
@@ -87,24 +102,24 @@ pub fn observe(training: bool) {
     {
         return;
     }
-    runtime_event(if training { "Training diagnostics enabled" } else { "Training diagnostics disabled" });
     super::continuous::set_log_session(SESSION.load(Ordering::Acquire) as u64);
+    crate::performance::observe(enabled);
     clear_snapshot();
     crate::calibration::clear();
-    crate::performance::observe(training);
     if let Some(logs) = LIVE_LOGS.get() {
         if let Ok(mut logs) = logs.try_lock() {
             *logs = LiveLogs::default();
         }
     }
-    if training {
+    if enabled {
         start();
         replay_startup(session());
+        runtime_event("Configured logging enabled");
     }
     enqueue(|| Message::Wake);
 }
 
-/// Never creates a worker or emits startup output outside Training.
+/// Starts only the bounded RAM logger; networking has separate opt-in switches.
 pub fn start() {
     if !active() || STARTED.swap(true, Ordering::AcqRel) {
         return;
@@ -116,6 +131,7 @@ pub fn start() {
         .is_ok()
     {
         let _ = SENDER.set(sender);
+        super::continuous::set_log_session(SESSION.load(Ordering::Acquire) as u64);
     } else {
         STARTED.store(false, Ordering::Release);
     }
@@ -140,7 +156,7 @@ fn live_output(session: usize, text: &str) {
         };
     }
     logs.buffer.push(text);
-    runtime_event(text);
+    runtime_logs::record(text);
 }
 
 pub(crate) fn live_logs(after: u64) -> String {
@@ -281,6 +297,7 @@ fn enqueue_for_session(session: u64, message: impl FnOnce() -> Message) {
     if !current(session) {
         return;
     }
+    start();
     if let Some(sender) = SENDER.get() {
         enqueue_message(
             sender,

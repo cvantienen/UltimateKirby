@@ -1,4 +1,4 @@
-"""Reuse the dashboard's sole UDP socket through its protected loopback API."""
+"""In-process access to Workbench's single explicitly connected UDP broker."""
 
 import sys as _tool_sys
 from pathlib import Path as _ToolPath
@@ -6,60 +6,17 @@ _tool_sys.path.insert(0, str(_ToolPath(__file__).resolve().parents[1]))
 import tool_paths
 
 import base64
-import http.client
-import json
-import os
-import re
 import time
-from urllib.parse import urlsplit
+
+from workbench_local_broker import shared_broker
 
 
 class BrokerClient:
-    """A direct loopback connection never uses proxy settings or resolves hostnames."""
-    def __init__(self):
-        parsed = urlsplit(os.environ.get('KIRBY_BROKER_URL', 'http://127.0.0.1:8080'))
-        if (parsed.scheme != 'http' or parsed.hostname != '127.0.0.1' or parsed.username
-                or parsed.password or parsed.path not in {'', '/'} or parsed.query or parsed.fragment):
-            raise ValueError('KIRBY_BROKER_URL must be http://127.0.0.1:PORT')
-        self.port = parsed.port or 80
-        self.origin = f'http://127.0.0.1:{self.port}'
-        self.capability = None
-
-    def _http(self, method, route, body=None, timeout=12):
-        """Bound response sizes and send the exact local origin for every protected request."""
-        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=timeout)
-        headers = {'Origin': self.origin}
-        if self.capability:
-            headers['X-Autosmash-Capability'] = self.capability
-        if body is not None:
-            body = json.dumps(body).encode()
-            headers['Content-Type'] = 'application/json'
-        try:
-            connection.request(method, route, body=body, headers=headers)
-            response = connection.getresponse()
-            data = response.read(2 * 1024 * 1024 + 1)
-            if len(data) > 2 * 1024 * 1024:
-                raise ValueError('Oversized broker response')
-            if response.status != 200:
-                raise RuntimeError('Broker rejected operation: ' + str(json.loads(data).get('error', response.status))[:300])
-            return data
-        except (OSError, http.client.HTTPException) as error:
-            raise RuntimeError('Start autosmash/dashboard/server.mjs once; set KIRBY_BROKER_URL for a nondefault local port') from error
-        finally:
-            connection.close()
-
+    """Every local consumer shares one socket; construction never connects."""
     def request(self, route, method='GET', body=None, timeout=12):
-        """Read the same launch capability delivered to the local dashboard homepage."""
-        if not self.capability:
-            homepage = self._http('GET', '/', timeout=timeout).decode('utf-8')
-            match = re.search(r'<meta name="autosmash-capability" content="([a-f0-9]{64})">', homepage)
-            if not match:
-                raise RuntimeError('Local dashboard launch capability unavailable')
-            self.capability = match[1]
-        return json.loads(self._http(method, route, body, timeout))
+        return shared_broker().request(route, method, body, timeout)
 
     def connect(self, host, rate=None):
-        """Select one Switch shared by all desktop views; another active target is rejected."""
         body = {'target': host}
         if rate is not None:
             body['rate'] = rate

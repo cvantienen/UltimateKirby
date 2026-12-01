@@ -10,7 +10,7 @@ impl Session {
 }
 impl Drop for Session {
     fn drop(&mut self) {
-        observe(false);
+        set_enabled(false);
     }
 }
 
@@ -45,7 +45,7 @@ fn live_logs_are_bounded_plain_text_and_session_scoped() {
         .sum();
     assert!(bytes <= kirby_assist_core::diagnostic_http::MAX_LOG_TEXT_BYTES);
     assert!(batch["dropped"].as_u64().unwrap() > 0);
-    observe(false);
+    set_enabled(false);
     assert!(!active());
     assert_eq!(session(), 0);
     let hidden: serde_json::Value = serde_json::from_str(&live_logs(0)).unwrap();
@@ -71,7 +71,7 @@ fn live_logs_are_bounded_plain_text_and_session_scoped() {
 fn inactive_collection_never_constructs_payloads_and_has_no_io_sinks() {
     let _serial = TEST_LOCK.lock().unwrap();
     let _performance = crate::performance::TEST_LOCK.lock().unwrap();
-    observe(false);
+    set_enabled(false);
     start();
     enqueue(|| panic!("inactive enqueue must not allocate or format"));
     let (sender, receiver) = mpsc::sync_channel(1);
@@ -121,7 +121,7 @@ fn snapshot_cache_rejects_previous_sessions_and_never_blocks_rendering() {
         let _busy = SNAPSHOT_CARD.lock().unwrap();
         assert!(!with_snapshot(|_| panic!("must not wait for cache")));
     }
-    observe(false);
+    set_enabled(false);
     let _next = Session::begin();
     publish_snapshot(session, epoch, "stale match".into());
     assert!(!with_snapshot(|_| panic!("stale card leaked")));
@@ -145,7 +145,7 @@ fn bounded_queue_drops_full_disconnected_and_stale_work_without_waiting() {
     };
     assert_eq!(text, "first");
     assert!(receiver.try_recv().is_err());
-    observe(false);
+    set_enabled(false);
     let _next = Session::begin();
     enqueue_message(&sender, message("stale"));
     assert!(receiver.try_recv().is_err());
@@ -164,17 +164,18 @@ fn bounded_queue_drops_full_disconnected_and_stale_work_without_waiting() {
 }
 
 #[test]
-fn lazy_worker_delivers_only_training_messages_across_reentry() {
+fn worker_delivers_across_scenes_but_respects_recording_toggle() {
     let _serial = TEST_LOCK.lock().unwrap();
     let _performance = crate::performance::TEST_LOCK.lock().unwrap();
-    observe(false);
+    set_enabled(false);
     retain_startup(&format!("{}🦀", "x".repeat(4095)));
     assert!(!active());
     assert_eq!(STARTUP.lock().unwrap().as_ref().unwrap().len(), 4095);
     assert!(!live_logs(0).contains("startup"));
     retain_startup("startup latest status");
     write("outside before entry");
-    observe(true);
+    set_enabled(true);
+    observe(false);
     write("first training message");
     let first_session = session();
     let wait_for = |needle: &str| {
@@ -190,9 +191,22 @@ fn lazy_worker_delivers_only_training_messages_across_reentry() {
     let first = live_logs(0);
     assert!(first.contains("startup latest status"));
     assert!(!first.contains("outside before entry"));
+    observe(true);
     observe(false);
+    crate::performance::set_enabled(true);
+    assert!(crate::performance::enabled(), "configured instrumentation must work outside Training");
+    assert_eq!(session(), first_session, "scene changes must not pause logging");
+    runtime_event("scene menu event");
+    wait_for("scene menu event");
+    set_enabled(false);
+    let mut visible = Vec::new();
+    with_runtime_logs(0, |line| visible.push(line.to_string_lossy().into_owned()));
+    assert!(visible.iter().any(|line| line.contains("scene menu event")));
+    runtime_event("paused runtime event");
     write("outside after exit");
     observe(true);
+    assert!(!active(), "Training entry must not override the recording toggle");
+    set_enabled(true);
     write_for_session(first_session, "old static transition");
     write_owned_for_session(first_session, "old deferred preparation".into());
     write_owned_for_session(session(), "second training message".into());
@@ -204,5 +218,6 @@ fn lazy_worker_delivers_only_training_messages_across_reentry() {
     assert!(!second.contains("first training message"));
     assert!(!second.contains("outside after exit"));
     assert!(!second.contains("old deferred preparation"));
-    observe(false);
+    assert!(!second.contains("paused runtime event"));
+    set_enabled(false);
 }

@@ -26,10 +26,12 @@ mod calibration {
     pub fn clear() {}
 }
 mod logging {
-    static ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
     pub fn observe(training: bool) {
-        ACTIVE.store(training, std::sync::atomic::Ordering::Release);
         crate::performance::observe(training);
+    }
+    pub fn toggle() {
+        ACTIVE.fetch_xor(true, std::sync::atomic::Ordering::AcqRel);
     }
     pub fn active() -> bool {
         ACTIVE.load(std::sync::atomic::Ordering::Acquire)
@@ -62,12 +64,65 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
     };
     menu.input(input);
     assert!(menu.test_view_revision().is_some());
+    assert!(logging::active(), "recording starts enabled outside battles");
     input.buttons = kirby_assist_core::native_input::MAPPER_MINUS;
     input.physical = input.buttons;
     menu.input(input);
     assert_ne!(menu.consumed & input.buttons, 0);
     assert!(!menu.ledge_held);
     assert!(menu.diagnostic_selection(6).is_none());
+    use kirby_assist_core::native_input::{MAPPER_A, MAPPER_L, MAPPER_ZR};
+    // No-fighter menu opens on Settings; the next category is Logs.
+    for buttons in [0, MAPPER_L | MAPPER_ZR, 0, MAPPER_L | MAPPER_A] {
+        input.buttons = buttons;
+        input.physical = buttons;
+        menu.input(input);
+    }
+    assert!(!logging::active(), "Logs toggle pauses recording outside battles");
+    menu.input(input);
+    assert!(!logging::active(), "held A must not toggle again");
+    for buttons in [0, MAPPER_L | MAPPER_A] {
+        input.buttons = buttons;
+        input.physical = buttons;
+        menu.input_retained_presentation(input);
+    }
+    assert!(logging::active(), "retained presentation also services recording controls");
+    use kirby_assist_core::ledge_trap::DPAD_DOWN;
+    use kirby_assist_core::manual_controls::DPAD_RIGHT;
+    use kirby_assist_core::native_input::MAPPER_ZL;
+    for buttons in [0, MAPPER_L | MAPPER_ZL, 0, MAPPER_L | MAPPER_ZL, 0, MAPPER_L | MAPPER_ZL] {
+        input.buttons = buttons;
+        input.physical = buttons;
+        menu.input(input);
+    }
+    // Assists starts at Auto reflect; select the final read-only delay label.
+    let mut rows = kirby_assist_core::settings_menu::MenuSelection::new(
+        &kirby_assist_core::fighter_profiles::presets::MenuPresets::EMPTY,
+    );
+    rows.set_training_category(3);
+    let delay_index = rows.display_rows().iter().copied()
+        .filter(|row| rows.row_visible(*row))
+        .position(|row| row == kirby_assist_core::settings_menu::MenuRow::TestLatency)
+        .unwrap();
+    for _ in 0..delay_index {
+        for buttons in [0, MAPPER_L | DPAD_DOWN] {
+            input.buttons = buttons;
+            input.physical = buttons;
+            menu.input(input);
+        }
+    }
+    for buttons in [0, MAPPER_L | DPAD_RIGHT] {
+        input.buttons = buttons;
+        input.physical = buttons;
+        menu.input(input);
+    }
+    assert_eq!(performance::test_latency(), Some(0), "manual diagnostic label works outside Training");
+    for buttons in [0, MAPPER_L | DPAD_RIGHT] {
+        input.buttons = buttons;
+        input.physical = buttons;
+        menu.input_retained_presentation(input);
+    }
+    assert_eq!(performance::test_latency(), Some(1), "retained menu publishes the label too");
     input.fighter_kind = Some(5);
     input.buttons = 0;
     input.physical = 0;
@@ -88,6 +143,9 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
 fn configuration_logs_once_on_entry_and_on_choice_edits_but_not_navigation_or_polls() {
     let _save_guard = live_menu::save_test_guard();
     CONFIGS.lock().unwrap().clear();
+    if logging::active() {
+        logging::toggle();
+    }
     logging::observe(false);
     PROFILES.get_or_init(|| {
         let c=kirby_assist_core::sequence_config::Catalog::parse("[kirby.jump.first]\nstart_delay=0\nactions=short_hop\n[kirby.jump.second]\nstart_delay=0\nactions=nair\n").unwrap();
@@ -113,8 +171,9 @@ fn configuration_logs_once_on_entry_and_on_choice_edits_but_not_navigation_or_po
         });
     };
     sample(6, 0);
-    assert!(!logging::active(), "menu cannot bypass a pending native diagnostic reset");
+    assert!(!logging::active(), "menu must preserve the user's paused recording setting");
     assert!(CONFIGS.lock().unwrap().is_empty());
+    logging::toggle();
     logging::observe(true);
     sample(6, 0);
     assert_eq!(CONFIGS.lock().unwrap().len(), 1);
@@ -172,12 +231,12 @@ fn configuration_logs_once_on_entry_and_on_choice_edits_but_not_navigation_or_po
         tech_default: true, damage_defaults: [false; 2], training: false,
     };
     menu.input(input);
-    assert!(!logging::active());
-    assert!(menu.diagnostic_selection(5).is_none());
+    assert!(logging::active(), "leaving Training must not pause local recording");
+    assert!(menu.diagnostic_selection(5).is_some(), "read-only labels remain available during gameplay");
     input.buttons = kirby_assist_core::ledge_trap::DPAD_DOWN;
     input.physical = input.buttons;
     menu.input(input);
-    assert_eq!(CONFIGS.lock().unwrap().len(), 3, "no diagnostic sampling outside Training");
+    assert_eq!(CONFIGS.lock().unwrap().len(), 3, "unchanged configuration is deduplicated outside Training");
     input.training = true;
     logging::observe(true);
     input.buttons = 0;
@@ -186,13 +245,26 @@ fn configuration_logs_once_on_entry_and_on_choice_edits_but_not_navigation_or_po
     assert!(logging::active());
     assert!(menu.diagnostic_selection(5).is_some());
     assert!(menu.diagnostic_selection(6).is_none());
-    assert_eq!(CONFIGS.lock().unwrap().len(), 4, "new Training session republishes configuration");
+    assert_eq!(CONFIGS.lock().unwrap().len(), 3, "Training transition must not duplicate unchanged configuration");
     input.available = false;
     menu.input(input);
-    assert!(!logging::active(), "unavailable menu revokes diagnostic permission");
-    assert_eq!(CONFIGS.lock().unwrap().len(), 4);
+    assert!(logging::active(), "unavailable menu must not pause local recording");
+    assert!(menu.diagnostic_selection(5).is_none());
+    assert_eq!(CONFIGS.lock().unwrap().len(), 3);
     input.available = true;
     input.fighter_kind = None;
     menu.input(input);
-    assert!(!logging::active(), "missing fighter cannot grant diagnostic permission");
+    assert!(logging::active(), "missing fighter must not pause local recording");
+    assert!(menu.diagnostic_selection(5).is_none());
+    input.training = false;
+    input.buttons = 0;
+    input.physical = 0;
+    menu.input(input);
+    let count = CONFIGS.lock().unwrap().len();
+    input.gameplay = false;
+    input.fighter_kind = Some(6);
+    menu.input(input);
+    assert_eq!(CONFIGS.lock().unwrap().len(), count + 1, "configuration changes are recorded outside battles");
+    menu.input(input);
+    assert_eq!(CONFIGS.lock().unwrap().len(), count + 1, "unchanged scene configuration stays deduplicated");
 }
