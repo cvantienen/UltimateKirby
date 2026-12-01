@@ -145,6 +145,7 @@ def restore_comments(reference: bytes, authoritative: bytes) -> bytes:
     section_inline: dict[str, bytes] = {}
     setting_comments: dict[tuple[str, str], list[bytes]] = {}
     setting_inline: dict[tuple[str, str], bytes] = {}
+    trailing_comments: dict[str, list[bytes]] = {}
     global_comments: list[bytes] = []
     section = None
     pending: list[bytes] = []
@@ -154,11 +155,12 @@ def restore_comments(reference: bytes, authoritative: bytes) -> bytes:
         stripped = content.strip()
         inline = b'#' + comment.rstrip(b'\r\n') if marker else b''
         if stripped.startswith(b'[') and stripped.endswith(b']'):
+            next_section = stripped.decode()
             if section is None:
                 global_comments.extend(pending)
             else:
-                section_comments[section] = pending
-            section = stripped.decode()
+                section_comments[next_section] = pending
+            section = next_section
             if inline:
                 section_inline[section] = inline
             pending = []
@@ -177,31 +179,69 @@ def restore_comments(reference: bytes, authoritative: bytes) -> bytes:
             pending = []
     if section is None:
         global_comments.extend(pending)
+    else:
+        trailing_comments[section] = pending
+
+    existing: dict[str | None, set[bytes]] = {}
+    section = None
+    pending = []
+    for line in authoritative.splitlines(keepends=True):
+        content, marker, _comment = line.partition(b'#')
+        stripped = content.strip()
+        if stripped.startswith(b'[') and stripped.endswith(b']'):
+            owner = None if section is None else stripped.decode()
+            existing.setdefault(owner, set()).update(item.strip() for item in pending)
+            if section is None:
+                existing.setdefault(stripped.decode(), set()).update(item.strip() for item in pending)
+            else:
+                existing.setdefault(section, set()).update(item.strip() for item in pending)
+            section = stripped.decode()
+            pending = []
+        elif not stripped and marker:
+            pending.append(line)
+        elif stripped:
+            existing.setdefault(section, set()).update(item.strip() for item in pending)
+            pending = []
+    existing.setdefault(section, set()).update(item.strip() for item in pending)
 
     output: list[bytes] = []
+    def append_missing(lines: list[bytes], owner: str | None) -> None:
+        seen = existing.setdefault(owner, set())
+        for line in lines:
+            identity = line.strip()
+            if identity not in seen:
+                if output and not output[-1].endswith((b'\n', b'\r')):
+                    output.append(b'\n')
+                output.append(line if line.endswith(b'\n') else line + b'\n')
+                seen.add(identity)
+
     section = None
     emitted_global = False
     for line in authoritative.splitlines(keepends=True):
         content, marker, _comment = line.partition(b'#')
         stripped = content.strip()
         if stripped.startswith(b'[') and stripped.endswith(b']'):
+            if section is not None:
+                append_missing(trailing_comments.get(section, []), section)
             if not emitted_global:
-                output.extend(global_comments)
+                append_missing(global_comments, None)
                 emitted_global = True
             section = stripped.decode()
-            output.extend(section_comments.get(section, ()))
+            append_missing(section_comments.get(section, []), section)
             inline = section_inline.get(section)
             if inline and not marker:
                 line = line.rstrip(b'\r\n') + b' ' + inline + (b'\n' if line.endswith(b'\n') else b'')
         elif stripped and section is not None:
             identity = (section, stripped.split(b'=', 1)[0].strip().decode())
-            output.extend(setting_comments.get(identity, ()))
+            append_missing(setting_comments.get(identity, []), section)
             inline = setting_inline.get(identity)
             if inline and not marker:
                 line = line.rstrip(b'\r\n') + b' ' + inline + (b'\n' if line.endswith(b'\n') else b'')
         output.append(line)
+    if section is not None:
+        append_missing(trailing_comments.get(section, []), section)
     if not emitted_global:
-        output.extend(global_comments)
+        append_missing(global_comments, None)
     return b''.join(output)
 
 

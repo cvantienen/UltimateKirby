@@ -5,6 +5,16 @@ use crate::fighter_tuning::{self, Tuning};
 impl MenuSelection {
     /// Returns the `recipe_panel` result.
     pub fn recipe_panel(&self, presets: &MenuPresets) -> RecipePanel {
+        if let Some(cursor) = self.menu_actions {
+            return RecipePanel {
+                header: vec!["MENU ACTIONS".into()],
+                body: self.menu_action_labels().iter().enumerate().map(|(index, label)| {
+                    format!("{} {label}", if cursor == index { ">" } else { " " })
+                }).collect(),
+                footer: vec!["Hold L + D-pad: navigate | L + R3: select".into()],
+                focus: Some(cursor),
+            };
+        }
         let mut panel = self.recipe_panel_contents(presets);
         if !self.lightweight {
             panel.footer.insert(0, "Visible menu: hold L + D-pad for menu controls | Release L to return L and held D-pad inputs to gameplay".into());
@@ -17,6 +27,18 @@ impl MenuSelection {
                 "Choice and assist-mode controls remain available; sequence editing, testing and file saves are only in Training.".into(),
             ];
         }
+        let controls = "Hold L | D-pad: move / adjust values | R3: activate | Up at first row: navigation buttons | Minus: open/close";
+        for line in panel.header.iter_mut().chain(&mut panel.body).chain(&mut panel.footer) {
+            if ["A:", "B:", "X:", "Y:", "ZL:", "ZR:", "R3/L3:", "R+Left/Right:", "Hold R:", "L3:", "Hold L + A:", "Hold L + B:", "Hold L + Y:"].iter().any(|key| {
+                line.starts_with(key) || line.contains(&format!(" | {key}")) || line.contains(&format!("   {key}"))
+            }) {
+                *line = controls.into();
+            } else {
+                *line = line.replace("Y: Save", "Menu Actions: Save").replace("X or a menu change cancels", "Menu Actions: Test / stop sequence");
+            }
+        }
+        panel.footer.retain(|line| !line.starts_with("Visible menu:") && line != controls);
+        panel.footer.push(controls.into());
         panel
     }
 
@@ -46,9 +68,9 @@ impl MenuSelection {
                     self.row.label(),
                     Self::TRAINING_CATEGORIES[(self.training_category as usize).min(Self::TRAINING_CATEGORIES.len() - 1)]
                 )],
-                body: vec!["Up/Down: return to category settings".into()],
+                body: vec!["Up/Down: choose category | L + R3: open category".into()],
                 footer: vec![
-                    "Hold L + Left/Right: change category | Hold L + Down: open category | Minus: close".into(),
+                    "Hold L + D-pad: choose category | L + R3: open category | Minus: close".into(),
                 ],
                 focus: None,
             };

@@ -10,6 +10,22 @@ use kirby_assist_core::{
     sequence_config::{persist, Catalog, Sequence},
     settings_menu::{MenuRow, MenuSelection, MENU_STICK_CLICK},
 };
+fn menu_action(m: &mut MenuSelection, p: &MenuPresets, label: &str) {
+    use kirby_assist_core::{manual_controls::DPAD_LEFT, ledge_trap::DPAD_DOWN};
+    m.input(0, p);
+    m.input(MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK, p);
+    m.input(MAPPER_L, p);
+    for _ in 0..20 {
+        let panel = m.recipe_panel(p);
+        if panel.body.get(panel.focus.unwrap()).is_some_and(|line| line == &format!("> {label}")) {
+            m.input(MAPPER_L | MENU_STICK_CLICK, p);
+            return;
+        }
+        m.input(MAPPER_L | DPAD_DOWN, p);
+        m.input(MAPPER_L, p);
+    }
+    panic!("unavailable action: {label}");
+}
 fn token(slot: PresetSlot) -> &'static str {
     match slot {
         PresetSlot::X => "x",
@@ -211,14 +227,13 @@ fn stick_click_menu_controls_win_only_when_menu_is_visible() {
         m.show_quick();
         input(&mut m, &p, 0, ControlLayout::Default);
         input(&mut m, &p, slot.button(), ControlLayout::Default);
-        assert_ne!(
-            m.preview_slot,
-            Some(slot),
-            "menu controls must not start their assigned gameplay recipe"
-        );
-        if slot == PresetSlot::R3 {
-            assert!(m.preview_slot.is_none());
-        }
+        assert_eq!(m.preview_slot, Some(slot), "bare stick clicks keep gameplay bindings");
+        assert!(m.menu_actions.is_none());
+        m.preview_slot = None;
+        input(&mut m, &p, 0, ControlLayout::Default);
+        input(&mut m, &p, MAPPER_L | MENU_STICK_CLICK, ControlLayout::Default);
+        assert!(m.preview_slot.is_none());
+        assert!(m.menu_actions.is_some());
     }
 }
 #[test]
@@ -294,10 +309,9 @@ fn builtins_can_be_selected_and_saved_as_default_from_editor() {
         m.choices[PresetSlot::R3 as usize] =
             p.list(PresetSlot::R3).options.len() + builtin.visible_template_offset().unwrap();
         m.input(0, &p);
-        m.input(MENU_STICK_CLICK, &p);
+        menu_action(&mut m, &p, "Edit sequence");
         assert!(m.recipe_editing);
-        m.input(0, &p);
-        m.input(MAPPER_Y, &p);
+        menu_action(&mut m, &p, "Save sequence");
         assert!(m.save_requested && m.default_requested);
         assert!(m
             .recipe_panel(&p)
@@ -318,6 +332,8 @@ fn compact_helpers_keep_their_bindings_and_training_l3_tests_the_hovered_recipe(
     assert!(training.preview_slot.is_none());
     input(&mut training, &p, 0, ControlLayout::Default);
     input(&mut training, &p, 1 << 16, ControlLayout::Default);
+    assert!(training.preview_slot.is_none());
+    menu_action(&mut training, &p, "Test / stop sequence");
     assert_eq!(training.preview_slot, Some(PresetSlot::Neutral));
     let mut battle = MenuSelection::new(&p);
     battle.input_with_editing(0, &p, false);
@@ -1055,14 +1071,14 @@ fn r3_default_swaps_visible_lightweight_but_l_r3_only_navigates() {
         assert!(menu.l_spacing_selected(), "held R3 is one edge");
         light_input(&mut menu, &p, 0, layout);
         light_input(&mut menu, &p, modifier | r3, layout);
-        assert!(menu.button_menu);
-        assert!(menu.l_spacing_selected(), "page gesture cannot double-swap");
+        assert!(menu.menu_actions.is_some());
+        assert!(menu.l_spacing_selected(), "menu gesture cannot double-swap");
         light_input(&mut menu, &p, r3, layout);
         assert!(menu.l_spacing_selected(), "page press remains quarantined");
         light_input(&mut menu, &p, 0, layout);
         light_input(&mut menu, &p, r3, layout);
         assert!(!menu.l_spacing_selected());
-        assert!(menu.button_menu, "bare R3 never changes page");
+        assert!(!menu.button_menu, "bare R3 never changes page");
         light_input(&mut menu, &p, 0, layout);
         let before = menu.choices;
         light_input(&mut menu, &p, PresetSlot::DpadUp.button(), layout);
@@ -1086,7 +1102,7 @@ fn lightweight_explicit_r3_recipe_keeps_its_role_and_page_chord_never_starts_it(
         light_input(&mut menu, &p, 0, layout);
         light_input(&mut menu, &p, modifier | r3, layout);
         assert!(menu.preview_slot.is_none());
-        assert!(menu.button_menu);
+        assert!(menu.menu_actions.is_some());
         assert!(!menu.l_spacing_selected());
     }
 }

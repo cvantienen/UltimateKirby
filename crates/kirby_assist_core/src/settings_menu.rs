@@ -457,6 +457,7 @@ pub struct MenuSelection {
     pub details_open: bool,
     pub details_scroll: i32,
     pub details_session: u64,
+    pub menu_actions: Option<usize>,
     /// First Minus page: saved recipe selection and Training L3 test, without editing.
     pub quick_menu: bool,
     /// Third page groups existing non-sequence modes and toggles.
@@ -498,6 +499,7 @@ pub struct MenuSelection {
     pub saved_tuning: crate::fighter_tuning::Tuning,
     /// Training category tabs have focus instead of the selected page.
     pub training_tab_focus: bool,
+    pub navigation_focus: Option<usize>,
 
     /// Runtime out of shield value used by MenuSelection..
     pub out_of_shield: bool,
@@ -751,6 +753,7 @@ impl MenuSelection {
     /// Selects one of Training's navigation categories.
     pub fn set_training_category(&mut self, category: u8) {
         self.details_open = false;
+        self.menu_actions = None;
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;
         self.button_menu = self.training_category == 1;
@@ -1323,6 +1326,7 @@ impl MenuSelection {
     /// Resolve the new battle's visibility on its first scene-aware input.
     /// Lightweight starts visible; Training starts hidden.
     pub fn begin_match(&mut self) {
+        self.menu_actions = None;
         self.details_open = false;
         self.training_category = u8::MAX;
         self.training_categories_active = false;

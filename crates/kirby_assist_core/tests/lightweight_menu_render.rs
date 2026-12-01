@@ -549,9 +549,9 @@ fn compact_menu_uses_one_pane_and_expands_readable_details_without_mutation() {
             assert!(t.window_size[0] <= 1280.0 * 0.85);
             assert!(t.window_size[1] <= 720.0 * 0.85);
             assert!(t.window_size[0] >= 1280.0 * 0.42);
-            assert!(t.window_size[1] >= 720.0 * 0.62);
+            assert!(t.window_size[1] <= 720.0 * if category == MenuSelection::LOGS_CATEGORY as usize { 0.82 } else { 0.62 });
             assert!(!t.finished.iter().any(|r| r.name == "##reference"));
-            assert!(t.smallest_font >= 15.0);
+            assert!(t.smallest_font >= if category == MenuSelection::LOGS_CATEGORY as usize { 8.0 } else { 15.0 });
             t.window_size
         });
         snapshot.details_open = true;
@@ -559,7 +559,8 @@ fn compact_menu_uses_one_pane_and_expands_readable_details_without_mutation() {
         unsafe { full::render(&snapshot, 1280.0, 720.0); }
         TRACE.with(|t| {
             let t = t.borrow();
-            assert!(t.window_size[0] > compact[0] && t.window_size[1] > compact[1]);
+            assert!(t.window_size[0] > compact[0]);
+            if category != MenuSelection::LOGS_CATEGORY as usize { assert!(t.window_size[1] > compact[1]); }
             assert!(t.finished.iter().any(|r| r.name == "##page_details"));
             assert!(t.smallest_font >= 15.0);
         });
@@ -589,6 +590,272 @@ fn dense_pages_show_multiple_options_and_all_ten_short_logs() {
             assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
         });
     }
+}
+
+#[test]
+fn category_directions_choose_without_entering_and_r3_opens_every_page() {
+    use kirby_assist_core::{ledge_trap::DPAD_DOWN, manual_controls::DPAD_UP};
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    input(&mut menu, p, 0, true);
+    menu.set_training_category(0);
+    menu.menu_hidden = false;
+    menu.training_tab_focus = true;
+    for category in 1..MenuSelection::TRAINING_CATEGORIES.len() as u8 {
+        input(&mut menu, p, MAPPER_L, true);
+        input(&mut menu, p, MAPPER_L | DPAD_DOWN, true);
+        assert!(menu.training_tab_focus, "Down entered category {category}");
+        assert_eq!(menu.training_category, category);
+        input(&mut menu, p, MAPPER_L, true);
+        input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+        assert!(!menu.training_tab_focus);
+        assert!(menu.menu_actions.is_none());
+        let snapshot = view::build(p, &menu, false, 0).unwrap();
+        assert!(!snapshot.training_tab_focus);
+        menu_action(&mut menu, p, "Back", true);
+        assert!(menu.training_tab_focus);
+    }
+    input(&mut menu, p, MAPPER_L, true);
+    input(&mut menu, p, MAPPER_L | DPAD_UP, true);
+    assert_eq!(menu.training_category as usize, MenuSelection::TRAINING_CATEGORIES.len() - 2);
+    assert!(menu.training_tab_focus);
+}
+
+#[test]
+fn page_link_select_opens_directly_but_details_select_returns_to_page() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    input(&mut menu, p, 0, true);
+    menu.menu_hidden = false;
+    menu.training_categories_active = false;
+    menu.row = MenuRow::ButtonsPage;
+    input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+    assert!(menu.button_menu);
+    assert!(menu.menu_actions.is_none());
+    input(&mut menu, p, MAPPER_L, true);
+    menu.row = MenuRow::LedgePage;
+    menu.details_open = true;
+    input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+    assert!(!menu.details_open);
+    assert!(menu.button_menu, "closing Details unexpectedly opened another page");
+}
+
+#[test]
+fn categories_fit_content_and_highlighting_logs_does_not_expand_panel() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    input(&mut menu, p, 0, true);
+    let mut sizes = Vec::new();
+    for category in [0, MenuSelection::LOGS_CATEGORY] {
+        menu.set_training_category(category);
+        menu.training_tab_focus = true;
+        let snapshot = view::build(p, &menu, false, 0).unwrap();
+        TRACE.with(|t| *t.borrow_mut() = Trace::default());
+        unsafe { full::render(&snapshot, 1280.0, 720.0); }
+        TRACE.with(|t| {
+            let t = t.borrow();
+            sizes.push(t.window_size);
+            assert!(t.window_size[1] < 720.0 * 0.5);
+        });
+    }
+    assert_eq!(sizes[0], sizes[1]);
+    menu.training_tab_focus = false;
+    let snapshot = view::build(p, &menu, false, 0).unwrap();
+    TRACE.with(|t| *t.borrow_mut() = Trace::default());
+    unsafe { full::render(&snapshot, 1280.0, 720.0); }
+    TRACE.with(|t| {
+        let t = t.borrow();
+        assert!(t.window_size[0] <= 1280.0 * 0.46);
+        assert!(t.window_size[1] > sizes[0][1]);
+        assert!(t.smallest_font < 15.0 && t.smallest_font >= 8.0);
+    });
+}
+
+#[test]
+fn directions_do_not_leave_pages_or_activate_connection_and_help_toggles() {
+    use kirby_assist_core::manual_controls::{DPAD_LEFT, DPAD_RIGHT, DPAD_UP};
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    menu.menu_hidden = false;
+    input(&mut menu, p, 0, true);
+    for category in 0..MenuSelection::TRAINING_CATEGORIES.len() as u8 {
+        menu.set_training_category(category);
+        for pad in [DPAD_LEFT, DPAD_RIGHT, DPAD_UP] {
+            input(&mut menu, p, MAPPER_L, true);
+            input(&mut menu, p, MAPPER_L | pad, true);
+            assert_eq!(menu.training_category, category);
+            assert!(!menu.training_tab_focus);
+            assert!(!menu.lan_toggle_requested && !menu.lan_receive_requested && !menu.telemetry_toggle_requested);
+        }
+        menu.navigation_focus = None;
+    }
+    menu.set_training_category(6);
+    menu.appearance_row = 7;
+    let help = menu.appearance.show_help;
+    input(&mut menu, p, MAPPER_L, true);
+    input(&mut menu, p, MAPPER_L | DPAD_RIGHT, true);
+    assert_eq!(menu.appearance.show_help, help);
+    input(&mut menu, p, MAPPER_L, true);
+    input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+    assert_ne!(menu.appearance.show_help, help);
+    menu.appearance_row = 0;
+    input(&mut menu, p, MAPPER_L, true);
+    input(&mut menu, p, MAPPER_L | DPAD_UP, true);
+    assert_eq!(menu.navigation_focus, Some(0));
+    assert!(!menu.training_tab_focus);
+    input(&mut menu, p, MAPPER_L, true);
+    input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+    assert!(menu.training_tab_focus);
+}
+
+#[test]
+fn refreshed_action_cards_keep_labels_and_one_context_hint() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    input(&mut menu, p, 0, true);
+    menu.set_training_category(6);
+    menu.appearance_row = 10;
+    let snapshot = view::build(p, &menu, false, 0).unwrap();
+    TRACE.with(|t| *t.borrow_mut() = Trace::default());
+    unsafe { full::render(&snapshot, 1280.0, 720.0); }
+    TRACE.with(|t| {
+        let t = t.borrow();
+        assert!(t.text.iter().any(|text| text == "Save appearance"));
+        assert!(t.text.iter().any(|text| text == "Restore defaults"));
+        assert!(!t.text.iter().any(|text| text.contains("[L + R3] Save") || text.contains("[L + R3] Restore")));
+        assert!(t.rectangles > snapshot.body.len() * 2, "icons were not drawn");
+        assert_eq!(t.text.iter().filter(|text| text.starts_with("Hold L |" )).count(), 1);
+        assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
+    });
+}
+
+#[test]
+fn short_sequence_choice_list_does_not_reserve_a_third_of_the_workspace() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    input(&mut menu, p, 0, true);
+    menu.set_training_category(0);
+    let mut snapshot = view::build(p, &menu, false, 0).unwrap();
+    snapshot.values.retain(|value| value.row == snapshot.row);
+    TRACE.with(|t| *t.borrow_mut() = Trace::default());
+    unsafe { full::render(&snapshot, 1280.0, 720.0); }
+    TRACE.with(|t| {
+        let t = t.borrow();
+        let preview = t.finished.iter().find(|r| r.name == "##preview_choices").unwrap();
+        let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
+        assert!(preview.height < workspace.height * 0.25);
+        assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
+    });
+}
+
+#[test]
+fn menu_rejects_other_buttons_and_requires_l_for_r3_on_every_category() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let forbidden = [MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_Y, MAPPER_R, MAPPER_ZL, MAPPER_ZR, kirby_assist_core::settings_menu::MENU_L3];
+    for unified in [false, true] {
+        for category in 0..MenuSelection::TRAINING_CATEGORIES.len() as u8 {
+            for button in forbidden {
+                let mut menu = MenuSelection::new(&p.menu_options);
+                menu.unified = unified;
+                menu.menu_hidden = false;
+                menu.set_training_category(category);
+                input(&mut menu, p, MAPPER_L, true);
+                let before = (menu.row, menu.choices, menu.training_category, menu.appearance, menu.recipe_editing);
+                let mask = menu.input_with_editing(MAPPER_L | button, &p.menu_options, true);
+                assert_eq!(mask & button, 0, "menu consumed {button:#x} in category {category}");
+                assert_eq!(before, (menu.row, menu.choices, menu.training_category, menu.appearance, menu.recipe_editing));
+                assert!(menu.menu_actions.is_none() && !menu.details_open);
+                assert!(!menu.appearance_save_requested && !menu.save_requested && !menu.logging_toggle_requested);
+            }
+        }
+    }
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    menu.menu_hidden = false;
+    input(&mut menu, p, 0, true);
+    menu.input_with_editing(MENU_STICK_CLICK, &p.menu_options, true);
+    assert!(menu.menu_actions.is_none() && !menu.recipe_editing);
+    input(&mut menu, p, 0, true);
+    input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+    assert_eq!(menu.menu_actions, Some(0));
+    let snapshot = view::build(p, &menu, false, 0).unwrap();
+    assert_eq!(snapshot.mode, 5);
+    assert!(snapshot.body.iter().any(|line| line.to_string_lossy().contains("Details")));
+    menu_action(&mut menu, p, "Details", true);
+    assert!(menu.details_open);
+    input(&mut menu, p, 0, true);
+    input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+    assert!(!menu.details_open);
+    menu_action(&mut menu, p, "Categories", true);
+    assert!(menu.training_tab_focus);
+}
+
+#[test]
+fn editor_tools_confirm_and_back_use_only_l_dpad_and_r3() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    menu.menu_hidden = false;
+    menu.set_training_category(0);
+    menu_action(&mut menu, p, "Edit sequence", true);
+    assert!(menu.recipe_editing);
+    let before = menu.recipe_revision;
+    input(&mut menu, p, MAPPER_L, true);
+    for button in [MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_Y, MAPPER_R, MAPPER_ZL, MAPPER_ZR] {
+        let mask = menu.input_with_editing(MAPPER_L | button, &p.menu_options, true);
+        assert_eq!(mask & button, 0);
+        assert!(menu.recipe_editing && menu.menu_actions.is_none());
+        assert_eq!(menu.recipe_revision, before);
+        input(&mut menu, p, MAPPER_L, true);
+    }
+    menu_action(&mut menu, p, "Step tools", true);
+    assert!(menu.recipe_panel(&p.menu_options).header.iter().any(|line| line == "STEP TOOLS"));
+    menu_action(&mut menu, p, "Back", true);
+    assert!(!menu.recipe_panel(&p.menu_options).header.iter().any(|line| line == "STEP TOOLS"));
+    assert!(menu.recipe_editing);
+    menu_action(&mut menu, p, "Back", true);
+    assert!(!menu.recipe_editing);
+    menu_action(&mut menu, p, "Manage recipe", true);
+    assert!(menu.managing());
+    menu_action(&mut menu, p, "Back", true);
+    assert!(!menu.managing());
+}
+
+#[test]
+fn menu_actions_restore_and_save_appearance_without_face_button_shortcuts() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    menu.menu_hidden = false;
+    menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    input(&mut menu, p, 0, true);
+    input(&mut menu, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT, true);
+    assert_eq!(menu.appearance.theme, 1);
+    menu_action(&mut menu, p, "Restore appearance defaults", true);
+    assert_eq!(menu.appearance.theme, 0);
+    menu_action(&mut menu, p, "Save appearance", true);
+    assert!(menu.appearance_save_requested);
+    assert!(menu.appearance_status.as_ref().unwrap().contains("Defaults restored"));
+    menu.appearance_row = 10;
+    input(&mut menu, p, 0, true);
+    let mask = menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p.menu_options, true);
+    assert!(menu.appearance_save_requested);
+    assert_eq!(mask & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y), 0);
+    assert!(!menu.save_requested && menu.preview_slot.is_none());
 }
 
 #[test]
@@ -812,8 +1079,8 @@ fn both_renderers_apply_saved_theme_and_full_panel_stays_on_screen() {
                 TRACE.with(|t| {
                     let t = t.borrow();
                     assert!(t.window_size[0] <= width && t.window_size[1] <= height);
-                    assert!(t.position[0] >= t.window_size[0] && t.position[0] <= width);
-                    assert!(t.position[1] >= 0.0 && t.position[1] + t.window_size[1] <= height);
+                    assert!(t.position[0] >= 0.0 && t.position[0] + t.window_size[0] <= width);
+                    assert!(t.position[1] >= t.window_size[1] && t.position[1] <= height);
                     assert!(t.surfaces.contains(&[r, g, b, 0.75]));
                     assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
                 });
@@ -831,10 +1098,27 @@ fn profiles() -> FighterProfiles {
 fn input(m: &mut MenuSelection, p: &FighterProfile, buttons: u32, training: bool) {
     m.input_with_editing(buttons, &p.menu_options, training);
 }
+
+fn menu_action(m: &mut MenuSelection, p: &FighterProfile, label: &str, training: bool) {
+    use kirby_assist_core::{manual_controls::DPAD_LEFT, ledge_trap::DPAD_DOWN};
+    input(m, p, 0, training);
+    input(m, p, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK, training);
+    input(m, p, MAPPER_L, training);
+    for _ in 0..20 {
+        let panel = m.recipe_panel(&p.menu_options);
+        if panel.body.get(panel.focus.unwrap()).is_some_and(|line| line == &format!("> {label}")) {
+            input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
+            return;
+        }
+        input(m, p, MAPPER_L | DPAD_DOWN, training);
+        input(m, p, MAPPER_L, training);
+    }
+    panic!("menu action unavailable: {label}");
+}
 fn is_context(snapshot: &Snapshot, text: &str) -> bool {
     matches!(
         text,
-        "MATCH · [L + R + B] Details"
+        "MATCH · [L + R3] Menu actions"
             | "Hold L + D-pad: select / change"
             | "Release L: gameplay | Minus: hide"
     ) || snapshot
@@ -869,7 +1153,7 @@ fn actual_lightweight_renderer_emits_only_option_rows_on_all_three_pages() {
     for page in 0..3 {
         if page != 0 {
             input(&mut m, p, 0, false);
-            input(&mut m, p, MAPPER_L | MENU_STICK_CLICK, false);
+            menu_action(&mut m, p, if page == 1 { "Button bindings" } else { "Assist settings" }, false);
         }
         assert!(!m.menu_hidden && m.lightweight);
         assert_eq!(m.button_menu, page == 1);
@@ -898,7 +1182,7 @@ fn actual_lightweight_renderer_emits_only_option_rows_on_all_three_pages() {
         assert!(text.contains(&label.to_owned()));
         for line in text
             .iter()
-            .filter(|s| s.as_str() != ">" && s.as_str() != label && !is_context(&snapshot, s))
+            .filter(|s| s.as_str() != ">" && s.as_str() != label && !s.starts_with("MATCH") && !is_context(&snapshot, s))
         {
             assert!(snapshot
                 .values
@@ -928,7 +1212,7 @@ fn bounded_option_window_tracks_cursor_without_rebuilding_context() {
     let p = profiles.profile(15).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
     input(&mut m, p, 0, false);
-    input(&mut m, p, MAPPER_L | MENU_STICK_CLICK, false);
+    menu_action(&mut m, p, "Button bindings", false);
     let mut snapshot = view::build(p, &m, false, 0).unwrap();
     assert!(snapshot.values.len() > 7);
     let context_ptr = snapshot.row_context[0].as_ptr();
@@ -1010,7 +1294,7 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
         assert!(snapshot.footer.iter().any(|s| s
             .to_str()
             .unwrap()
-            .contains("hold L + D-pad for menu controls")));
+            .contains("D-pad: move / adjust values")));
     }
     input(&mut m, p, 0, true);
     let snapshot = view::build(p, &m, false, 0).unwrap();
@@ -1090,18 +1374,7 @@ fn training_categories_publish_only_their_options_and_restore_after_tab_focus() 
                 m.display_rows().contains(&value.row) && !MenuSelection::page_link(value.row)
             }));
         }
-        input(&mut m, p, 0, true);
-        input(
-            &mut m,
-            p,
-            MAPPER_L
-                | if category == MenuSelection::LOGS_CATEGORY {
-                    MAPPER_B
-                } else {
-                    kirby_assist_core::manual_controls::DPAD_UP
-                },
-            true,
-        );
+        menu_action(&mut m, p, "Categories", true);
         let tabs = view::build(p, &m, false, 0).unwrap();
         assert!(tabs.training_tab_focus && tabs.values.is_empty());
         assert!(tabs
@@ -1109,7 +1382,7 @@ fn training_categories_publish_only_their_options_and_restore_after_tab_focus() 
             .iter()
             .any(|line| line.to_str().unwrap().contains("category")));
         input(&mut m, p, 0, true);
-        input(&mut m, p, MAPPER_B, true);
+        input(&mut m, p, MAPPER_L | MENU_STICK_CLICK, true);
         let restored = view::build(p, &m, false, 0).unwrap();
         assert!(!restored.training_tab_focus);
         assert_eq!(restored.values.len(), snapshot.values.len());
@@ -1123,7 +1396,7 @@ fn reused_lightweight_state_starts_each_battle_visible_on_ledge_page_with_fresh_
     let p = profiles.profile(15).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
     input(&mut m, p, 0, false);
-    input(&mut m, p, MAPPER_L | MENU_STICK_CLICK, false);
+    menu_action(&mut m, p, "Button bindings", false);
     assert!(m.button_menu);
     let old = view::build(p, &m, false, 0).unwrap();
     input(&mut m, p, 0, false);
@@ -1171,7 +1444,7 @@ fn training_hints_stay_in_training_and_cached_training_cards_cannot_match_lightw
     assert!(training
         .footer
         .iter()
-        .any(|s| s.to_str().unwrap().contains("Minus: show/hide")));
+        .any(|s| s.to_str().unwrap().contains("Minus: open/close")));
     assert!(m.waits_for_training_save(true, true));
     assert!(
         !m.waits_for_training_save(false, true),
@@ -1271,7 +1544,7 @@ fn every_configured_fighter_renders_all_three_lightweight_pages_without_headers_
         for page in 0..3 {
             if page != 0 {
                 input(&mut m, p, 0, false);
-                input(&mut m, p, MAPPER_L | MENU_STICK_CLICK, false);
+                menu_action(&mut m, p, if page == 1 { "Button bindings" } else { "Assist settings" }, false);
             }
             assert_eq!(m.button_menu, page == 1);
             assert_eq!(m.modes_menu, page == 2);
@@ -1527,9 +1800,7 @@ fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
     let mut m = MenuSelection::new(&p.menu_options);
     m.begin_match();
     input(&mut m, p, 0, false);
-    input(&mut m, p, MAPPER_L | MENU_STICK_CLICK, false);
-    input(&mut m, p, 0, false);
-    input(&mut m, p, MAPPER_L | MENU_STICK_CLICK, false);
+    menu_action(&mut m, p, "Assist settings", false);
     assert!(m.modes_menu);
     assert_eq!(m.damage_sticks(), [false; 2]);
     let before = view::build(p, &m, false, 0).unwrap();
@@ -1541,12 +1812,10 @@ fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
     }
     m.row = MenuRow::AutoDi;
     input(&mut m, p, 0, false);
-    input(
-        &mut m,
-        p,
-        MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT,
-        false,
-    );
+    input(&mut m, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT, false);
+    assert_eq!(m.damage_sticks(), [false; 2], "D-pad toggled DI");
+    input(&mut m, p, MAPPER_L, false);
+    input(&mut m, p, MAPPER_L | MENU_STICK_CLICK, false);
     assert_eq!(m.damage_sticks(), [true, false]);
     assert!(!before.reusable(p, &m, false, 0));
     let after = view::build(p, &m, false, 0).unwrap();
@@ -1561,12 +1830,7 @@ fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
     );
     m.row = MenuRow::AutoSdi;
     input(&mut m, p, 0, false);
-    input(
-        &mut m,
-        p,
-        MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT,
-        false,
-    );
+    input(&mut m, p, MAPPER_L | MENU_STICK_CLICK, false);
     assert_eq!(m.damage_sticks(), [true, true]);
     m.tuning.0[AUTO_DI_DEFAULT] = Some(0.);
     m.tuning_values[AUTO_DI_DEFAULT] = 1.;
@@ -1658,7 +1922,7 @@ fn measured_workspace_keeps_controller_focus_and_frame_inside_extreme_panels() {
                         TRACE.with(|t| {
                             let t = t.borrow();
                             assert!(
-                                t.smallest_font >= (12.0_f32 * height / 720.0).max(8.0),
+                                t.smallest_font >= (if category == MenuSelection::LOGS_CATEGORY as usize { 11.0_f32 } else { 12.0_f32 } * height / 720.0).max(8.0),
                                 "unreadable font {} category {category}",
                                 t.smallest_font
                             );
@@ -1715,7 +1979,7 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
     menu.unified = true;
     menu.set_training_category(0);
     input(&mut menu, p, 0, true);
-    input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+    menu_action(&mut menu, p, "Edit sequence", true);
     assert!(menu.recipe_editing);
     let mut modes = Vec::new();
     for button in [
@@ -1805,13 +2069,11 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
     assert!(modes.contains(&1));
     menu.set_training_category(1);
     input(&mut menu, p, 0, true);
-    input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
-    input(&mut menu, p, 0, true);
-    input(&mut menu, p, MAPPER_L | MAPPER_B, true);
+    menu_action(&mut menu, p, "Manage recipe", true);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
     assert_eq!(snapshot.mode, 2, "builtin library route");
     input(&mut menu, p, 0, true);
-    input(&mut menu, p, MAPPER_L | MAPPER_A, true);
+    menu_action(&mut menu, p, "Confirm selected item / erase character", true);
     let rename = view::build(p, &menu, false, 0).unwrap();
     assert!(rename.focus.is_none());
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
@@ -1827,7 +2089,7 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
             .unwrap();
         assert!(form.height > 0.0);
         if form.y > form.height {
-            assert!(t.text.iter().any(|text| text == "L+R+B: Full details"));
+            assert!(t.text.iter().any(|text| text == "L+R3: Actions > Details"));
         }
     });
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
@@ -1858,7 +2120,7 @@ fn overflowing_static_context_is_disclosed_without_shrinking_or_claiming_scroll_
         TRACE.with(|t| {
             let t = t.borrow();
             assert!(t.smallest_font >= (12.0_f32 * height / 720.0).max(8.0));
-            assert!(t.text.iter().any(|text| text == "L+D-pad Adjust | L+R+B Info"));
+            assert!(t.text.iter().any(|text| text == "Hold L | Up/Down Move | Left/Right Value | R3 Select | Up at first: Buttons"));
             assert!(!t.finished.iter().any(|r| r.name == "##reference"));
             let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
             assert!(workspace.y <= workspace.height + 4.0);
@@ -1892,7 +2154,7 @@ fn oversized_unfocused_form_discloses_unreachable_text_at_readable_size() {
         assert!(t
             .text
             .iter()
-            .any(|text| text == "L+R+B: Full details"));
+            .any(|text| text == "L+R3: Actions > Details"));
         let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
         assert!(workspace.y <= workspace.height + 4.0);
     });

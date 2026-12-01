@@ -1632,6 +1632,15 @@ pub(super) unsafe fn prepare_mapper_overlay(
 
 /// Runs every overlay stage for one admitted poll while holding the state lock.
 unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut MapperPreparation) {
+    let Some(object) = state
+        .associated_object
+        .filter(|object| state.observed_object == Some(*object))
+    else {
+        // Respawn cancels observation; do not stage an overlay that the
+        // post-map fence would reject by erasing fresh physical input.
+        return;
+    };
+    prep.publication = Some((state.observation_sequence, state.raw_tick, object));
     let gate = poll_gate(state, frame);
     track_input_expiry(state, &gate);
     let mut samples = sample_tools(state, frame, &gate, prep);

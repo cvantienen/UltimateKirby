@@ -67,6 +67,51 @@ class SequenceSourceTests(unittest.TestCase):
         self.assertNotIn(b"[yoshi.roll.p]", restored)
         self.assertIn(b"[newcomer.neutral.a]", restored)
 
+    def test_restore_comments_keeps_section_ownership_and_is_repeat_safe(self):
+        reference = (b'# Overview\n[lucina.drop.shield]\nactions=shield:255\n'
+                     b'# Fair timing\n# Fair timing\n[lucina.drop.fair]\n'
+                     b'# Startup\nstart_delay=3\nactions=forward_air:4\n# End note\n')
+        incoming = (b'# Download overview\n[lucina.drop.fair]\n# Startup\n'
+                    b'start_delay=8\nactions=forward_air:4\n'
+                    b'[lucina.drop.shield]\nactions=shield:255\n')
+        restored = sources.restore_comments(reference, incoming)
+        self.assertIn(b'# Fair timing\n[lucina.drop.fair]', restored)
+        self.assertNotIn(b'# Fair timing\n[lucina.drop.shield]', restored)
+        self.assertEqual(restored.count(b'# Fair timing'), 1)
+        self.assertEqual(restored.count(b'# Startup'), 1)
+        self.assertIn(b'# Download overview', restored)
+        self.assertIn(b'start_delay=8', restored)
+        self.assertEqual(sources.strip_comments(restored), sources.strip_comments(incoming))
+        for _ in range(4):
+            self.assertEqual(sources.restore_comments(reference, restored), restored)
+            self.assertEqual(sources.restore_comments(restored, restored), restored)
+
+    def test_restore_comments_preserves_authoritative_inline_comments_and_missing_final_newline(self):
+        reference = (b'[lucina.drop.fair] # Local header\n'
+                     b'# Startup\nstart_delay=3 # Local timing\n'
+                     b'actions=forward_air:4\n# Final note')
+        incoming = (b'[lucina.drop.fair] # Remote header\r\n'
+                    b'start_delay=8 # Remote timing\r\n'
+                    b'actions=forward_air:4')
+        restored = sources.restore_comments(reference, incoming)
+        self.assertIn(b'# Remote header\r\n', restored)
+        self.assertIn(b'# Remote timing\r\n', restored)
+        self.assertNotIn(b'# Local header', restored)
+        self.assertNotIn(b'# Local timing', restored)
+        self.assertTrue(restored.endswith(b'actions=forward_air:4\n# Final note\n'))
+        self.assertEqual(sources.restore_comments(reference, restored), restored)
+
+    def test_restore_comments_drops_notes_for_removed_sections_and_keeps_final_notes(self):
+        reference = (b'[lucina.drop.shield]\nactions=shield:255\n'
+                     b'# Removed recipe\n[lucina.drop.fair]\nactions=forward_air:4\n'
+                     b'# Final note\n')
+        incoming = b'[lucina.drop.shield]\nactions=shield:255\n'
+        self.assertNotIn(b'# Removed recipe', sources.restore_comments(reference, incoming))
+        self.assertNotIn(b'# Final note', sources.restore_comments(reference, incoming))
+        restored = sources.restore_comments(reference, sources.strip_comments(reference))
+        self.assertTrue(restored.endswith(b'# Final note\n'))
+        self.assertEqual(sources.restore_comments(restored, restored), restored)
+
     def test_strip_comments_keeps_every_parsed_value_and_shrinks_the_switch_copy(self):
         data=sources.assemble()
         stripped=sources.strip_comments(data)

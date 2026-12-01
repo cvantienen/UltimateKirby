@@ -383,6 +383,29 @@ fn post_map_fence_rejects_cancelled_replaced_or_newer_packets() {
 }
 
 #[test]
+fn cancelled_respawn_observation_leaves_physical_input_unmodified() {
+    let source = include_str!("../../../src/live/mapper.rs");
+    let compose = source
+        .split("unsafe fn compose_overlay(")
+        .nth(1)
+        .unwrap()
+        .split("/// Freshness and scope gates")
+        .next()
+        .unwrap();
+    let route = compose
+        .find(".filter(|object| state.observed_object == Some(*object))")
+        .unwrap();
+    let passthrough = compose.find("return;").unwrap();
+    let publication = compose
+        .find("prep.publication = Some((state.observation_sequence, state.raw_tick, object));")
+        .unwrap();
+    let sample = compose.find("sample_tools(").unwrap();
+    let commit = compose.find("commit_overlay(").unwrap();
+    assert!(route < passthrough && passthrough < publication);
+    assert!(publication < sample && sample < commit);
+}
+
+#[test]
 fn post_map_wiring_checks_before_mutations_and_restores_rejected_packets() {
     let source = include_str!("../../../src/live/mapper.rs");
     let finish = source

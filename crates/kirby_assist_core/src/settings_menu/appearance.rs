@@ -22,7 +22,7 @@ impl Default for Appearance {
             theme: 0,
             scale: 100,
             text_size: 15,
-            anchor: 1,
+            anchor: 2,
             offset_x: 2,
             offset_y: 2,
             opacity: 96,
@@ -166,7 +166,7 @@ impl MenuSelection {
                     4 => v.offset_x = adjust(v.offset_x, 1, 0, 40),
                     5 => v.offset_y = adjust(v.offset_y, 1, 0, 40),
                     6 => v.opacity = adjust(v.opacity, 5, 60, 100),
-                    7 => v.show_help = !v.show_help,
+                    7 => {},
                     8 => self.browse_fighter_requested = Some(forward),
                     _ => {}
                 }
@@ -177,6 +177,11 @@ impl MenuSelection {
             self.view_changed();
         } else if pad == 0 {
             self.hold.reset();
+        }
+        if pressed & MAPPER_A != 0 && self.appearance_row == 7 {
+            self.appearance.show_help = !self.appearance.show_help;
+            self.appearance_status = Some("Unsaved appearance — select Save appearance".into());
+            self.view_changed();
         }
         if pressed & MAPPER_A != 0 && self.appearance_row == 9 || pressed & MAPPER_X != 0 {
             self.appearance = Appearance::default();
@@ -248,12 +253,17 @@ mod tests {
         tap(&mut m, DPAD_RIGHT);
         assert_eq!(m.appearance.scale, 105);
         let consumed = tap(&mut m, MAPPER_Y);
-        assert_ne!(consumed & MAPPER_Y, 0);
+        assert_eq!(consumed & MAPPER_Y, 0);
+        assert!(!m.appearance_save_requested);
+        m.appearance_row = 10;
+        tap(&mut m, MENU_STICK_CLICK);
         assert!(m.appearance_save_requested);
         assert!(!m.save_requested && m.preview_slot.is_none());
-        tap(&mut m, MAPPER_X);
+        m.appearance_row = 9;
+        tap(&mut m, MENU_STICK_CLICK);
         assert_eq!(m.appearance, Appearance::default());
-        tap(&mut m, MAPPER_B);
+        m.appearance_row = 0;
+        tap(&mut m, DPAD_UP);
         assert!(m.training_tab_focus);
     }
 
@@ -272,12 +282,13 @@ mod tests {
         assert_eq!(m.input_with_editing(MAPPER_Y, &p, false) & MAPPER_Y, 0);
         assert!(!m.appearance_save_requested);
         m.input_with_editing(0, &p, false);
-        m.input_with_editing(MAPPER_L | MAPPER_Y, &p, false);
+        m.appearance_row = 10;
+        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
         assert!(m.appearance_save_requested);
         assert!(!m.save_requested && m.preview_slot.is_none());
         m.input_with_editing(0, &p, false);
         m.appearance_row = MenuSelection::APPEARANCE_ROWS - 1;
-        m.input_with_editing(MAPPER_L | MAPPER_A, &p, false);
+        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
         assert!(m.appearance_save_requested, "the selected Save row must work too");
         assert!(!m.save_requested && m.preview_slot.is_none());
         assert_eq!(m.appearance.theme, 2, "Save must not reset appearance");

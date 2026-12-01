@@ -199,16 +199,23 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
         igPushTextWrapPos(max_width - 16.0 * scale);
         let (r, g, b) = view.appearance.accent();
         igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
-        igTextUnformatted(c"MATCH · [L + R + B] Details".as_ptr(), std::ptr::null());
+        igTextUnformatted(c"MATCH · [L + R3] Menu actions".as_ptr(), std::ptr::null());
         igPopStyleColor(1);
         if let Some(label) = &view.lightweight_label {
             igPushStyleColor_Vec4(ImGuiCol_Text as _, color(r, g, b, 1.0));
             igTextUnformatted(label.as_ptr(), std::ptr::null());
             igPopStyleColor(1);
         }
-        if view.details_open {
+        if view.mode == 5 {
+            for (index, line) in view.body.iter().enumerate() {
+                igPushStyleColor_Vec4(ImGuiCol_Text as _, if view.focus == Some(index) { palette::focus() } else { palette::text() });
+                igTextUnformatted(line.as_ptr(), std::ptr::null());
+                igPopStyleColor(1);
+                if view.focus == Some(index) { igSetScrollHereY(0.5); }
+            }
+        } else if view.details_open {
             igTextUnformatted(c"DETAILS · Read only".as_ptr(), std::ptr::null());
-            let help = c"[L + Up · Down] Scroll   [L + B] Back";
+            let help = c"[L + Up · Down] Scroll   [L + R3] Back";
             let footer = igCalcTextSize(
                 help.as_ptr(),
                 std::ptr::null(),

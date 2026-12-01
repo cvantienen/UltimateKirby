@@ -138,6 +138,7 @@ pub(super) struct Snapshot {
     pub(super) modes: bool,
     /// Whether the Training category strip has focus.
     pub(super) training_tab_focus: bool,
+    pub(super) navigation_focus: Option<usize>,
     /// Whether the Training categories have replaced the legacy all-rows view.
     pub(super) training_categories_active: bool,
     /// Selected Training category index.
@@ -194,7 +195,7 @@ fn panel_widgets(selection: &MenuSelection, count: usize) -> Vec<PanelWidget> {
     let appearance = selection.appearance.validated();
     (0..count)
         .map(|index| {
-            if selection.training_tab_focus {
+            if selection.training_tab_focus || selection.menu_actions.is_some() {
                 return PanelWidget::Text;
             }
             if selection.network_page() {
@@ -314,6 +315,7 @@ impl Snapshot {
     ) -> bool {
         self.lightweight
             && selection.lightweight
+            && selection.menu_actions.is_none()
             && self.details_open == selection.details_open
             && self.details_session == selection.details_session
             && self.generation == generation
@@ -341,6 +343,7 @@ impl Snapshot {
             return false;
         }
         self.details_scroll = selection.details_scroll;
+        self.navigation_focus = selection.navigation_focus;
         self.row = selection.row;
         self.revision = selection.revision;
         true
@@ -557,7 +560,9 @@ fn navigation_text(
 
 /// Selects or constructs the panel content appropriate to the active editor page.
 fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePanel {
-    if selection.lightweight {
+    if selection.menu_actions.is_some() {
+        selection.recipe_panel(&profile.menu_options)
+    } else if selection.lightweight {
         RecipePanel::default()
     } else if selection.tuning_page || selection.network_page() || selection.training_tab_focus {
         selection.recipe_panel(&profile.menu_options)
@@ -570,7 +575,7 @@ fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePa
         header.extend(selection.save_status.clone());
         panel.header.extend(header);
         panel.footer = vec![
-            "Hold L while visible: D-pad select/change | R3: edit (Training only) | ZL/ZR: category | Minus: show/hide | L assist modes remain active".into()
+            "Hold L + D-pad: navigate/adjust | L + R3: select/actions | Minus: open/close".into()
         ];
         panel
     } else {
@@ -673,6 +678,7 @@ pub(super) fn build(
         .collect();
     let header = text_cache::copy_lines(&header_lines)?;
     let show_details = selection.training_tab_focus
+        || selection.menu_actions.is_some()
         || selection.row.slot().is_some()
         || selection.appearance.show_help
         || selection.recipe_editing
@@ -800,8 +806,9 @@ pub(super) fn build(
         lightweight: selection.lightweight,
         buttons: selection.button_menu,
         modes: selection.modes_menu,
-        training_tab_focus: selection.training_tab_focus,
-        training_categories_active: selection.training_categories_active,
+        training_tab_focus: selection.training_tab_focus && selection.menu_actions.is_none(),
+        navigation_focus: selection.navigation_focus,
+        training_categories_active: selection.training_categories_active && selection.menu_actions.is_none(),
         training_category: selection.training_category,
         logs_offset: selection.logs_offset,
         logging_paused: selection.logging_paused,
@@ -825,7 +832,9 @@ pub(super) fn build(
             .row
             .slot()
             .map_or(0, |s| selection.choices[s as usize]),
-        mode: if selection.managing() {
+        mode: if selection.menu_actions.is_some() {
+            5
+        } else if selection.managing() {
             2
         } else if selection.tuning_page {
             3
