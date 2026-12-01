@@ -17,7 +17,6 @@ fn publication_session() -> Option<u64> {
     if !transport::enabled() {
         return None;
     }
-    #[cfg(feature = "diagnostic-stream")]
     if crate::diagnostics::continuous::ready() {
         return Some(crate::diagnostics::continuous::session());
     }
@@ -87,7 +86,6 @@ pub(super) fn publish_feature_details(
             if transport::ready() {
                 transport::publish(sample);
             }
-            #[cfg(feature = "diagnostic-stream")]
             if crate::diagnostics::continuous::ready() {
                 crate::diagnostics::continuous::publish(sample);
             }
@@ -117,7 +115,6 @@ pub(super) fn publish_policy(
     if transport::ready() {
         transport::publish(sample);
     }
-    #[cfg(feature = "diagnostic-stream")]
     if crate::diagnostics::continuous::ready() {
         crate::diagnostics::continuous::publish(sample);
     }
@@ -503,7 +500,6 @@ pub(super) unsafe fn collect_object(
         return;
     }
     publish(sample);
-    #[cfg(feature = "diagnostic-stream")]
     if fighter {
         let mut extended = sample;
         extended.group = kirby_assist_core::telemetry::EXTENDED_OBJECT_GROUP;

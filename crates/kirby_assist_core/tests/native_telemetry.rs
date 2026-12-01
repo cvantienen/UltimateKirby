@@ -123,7 +123,7 @@ impl World {
             session: 1,
             training: true,
             forbid_training: false,
-            continuous_ready: true,
+            continuous_ready: false,
             continuous_session: 1,
             continuous_admissions: 0,
             continuous_admissions_left: None,
@@ -206,6 +206,9 @@ mod diagnostics {
         pub fn enabled() -> bool {
             with_world(|w| w.continuous_ready)
         }
+        pub fn raw_enabled() -> bool {
+            with_world(|w| w.continuous_ready)
+        }
         pub static FAIL_NEXT_START: std::sync::atomic::AtomicBool =
             std::sync::atomic::AtomicBool::new(false);
         pub fn start() -> bool {
@@ -242,7 +245,7 @@ mod diagnostics {
     pub mod telemetry {
         use super::super::{with_world, Sample};
         pub fn enabled() -> bool {
-            with_world(|w| w.enabled)
+            with_world(|w| w.enabled || w.continuous_ready)
         }
         pub fn ready() -> bool {
             with_world(|w| w.enabled && w.ready)

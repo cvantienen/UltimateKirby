@@ -6,7 +6,7 @@ name = "kirby_assist"
 # Required by the source syntax, dependency imports, and array iteration rules.
 edition = "2021"
 # Single release-version source: logger and release builder read this value.
-version = "3.4.9"
+version = "3.5.0"
 description = """ mand the Kirby fighter page, corrects the FrameReads cache 
 description to sixteen identity slots and documents the cached_reads! extension path.
  Repairs tools/update_fighter_docs.py, which had crashed since the compact menu-name aliases 
@@ -28,15 +28,13 @@ nnsdk = "0.6.2"
 imgui-api = { git = "https://github.com/Coolsonickirby/imgui-api", rev = "9259902433138ec9c9ef9e4b152de01403f9456f", optional = true }
 kirby_assist_core = { path = "crates/kirby_assist_core" }
 
-# Every build runs the same always-on UDP stream with bounded RAM diagnostics.
-# Training/editor permissions still protect remote changes; they do not stop telemetry.
-# No build writes diagnostic files or console logs. diagnostic-logging remains
-# a compatibility alias; runtime settings are read by LiveConfig::parse.
+# Every build has identical human-readable logging and verified UDP telemetry.
+# Recording and raw/log streams remain independently controlled at runtime;
+# network streams start disabled. Training permissions still protect remote edits.
 [features]
 default = ["imgui-menu"]
+# Legacy build flags retained for compatibility; they do not select log detail.
 diagnostic-logging = ["diagnostic-stream"]
-# Enables extended diagnostic detail, not the basic stream: silent also sends
-# AutoSmash-compatible observations, connection health, and bounded live logs.
 diagnostic-stream = ["kirby_assist_core/diagnostic-stream"]
 # The battle combo engine is always available; only rendering is optional.
 # Disable default features for a headless build without the external ImGui host.
