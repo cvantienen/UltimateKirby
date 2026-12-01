@@ -387,6 +387,7 @@ impl MenuSelection {
         {
             return true;
         }
+        let revision_before = self.recipe_revision;
         let entries = self.mode_entries(presets, row);
         self.mode_rule_cursor = self.mode_rule_cursor.min(entries.len());
         if self.auto_mode_events(row).is_some()
@@ -445,7 +446,11 @@ impl MenuSelection {
                 | MAPPER_R
                 | MAPPER_ZL
                 | MAPPER_ZR);
-        self.changed();
+        if self.recipe_revision != revision_before {
+            self.changed();
+        } else {
+            self.content_changed();
+        }
         true
     }
 }

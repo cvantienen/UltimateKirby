@@ -59,13 +59,28 @@ impl Appearance {
             2 => (0.60, 0.95, 0.72),
             3 => (0.88, 0.70, 1.0),
             4 => (1.0, 1.0, 1.0),
-            _ => (1.0, 0.82, 0.48),
+            _ => (1.0, 0.62, 0.76),
+        }
+    }
+
+    pub fn surface(self) -> (f32, f32, f32) {
+        match self.theme {
+            1 => (0.035, 0.065, 0.10),
+            2 => (0.035, 0.075, 0.06),
+            3 => (0.065, 0.045, 0.09),
+            4 => (0.0, 0.0, 0.0),
+            _ => (0.055, 0.058, 0.065),
         }
     }
 
     pub fn panel_size(self, width: f32, height: f32) -> [f32; 2] {
-        let factor = self.validated().scale as f32 / 100.0;
-        [width * 0.375 * factor, height * 0.44 * factor]
+        let v = self.validated();
+        let factor = v.scale as f32 / 100.0;
+        let text = v.text_size as f32 * (height / 720.0).clamp(0.65, 3.0);
+        [
+            (width * 0.66 * factor).max(text * 40.0).max(width * 0.85).min(width * 0.94),
+            (height * 0.82 * factor).max(text * 32.0).max(height * 0.90).min(height * 0.94),
+        ]
     }
 
     pub fn placement(self, width: f32, height: f32) -> ([f32; 2], [f32; 2]) {
@@ -94,7 +109,7 @@ impl MenuSelection {
 
     pub fn appearance_panel(&self) -> RecipePanel {
         let v = self.appearance.validated();
-        let themes = ["Amber", "Ocean", "Mint", "Violet", "High contrast"];
+        let themes = ["Charcoal · Rose", "Ocean", "Mint", "Violet", "High contrast"];
         let anchors = [
             "Top left",
             "Top right",
@@ -105,7 +120,7 @@ impl MenuSelection {
         RecipePanel {
             header: vec!["Menu appearance".into()],
             body: vec![
-                format!("Accent: {}", themes[v.theme as usize]),
+                format!("Theme: {}", themes[v.theme as usize]),
                 format!("UI scale: {}%", v.scale),
                 format!("Text size: {}", v.text_size),
                 format!("Location: {}", anchors[v.anchor as usize]),
@@ -269,17 +284,21 @@ mod tests {
     }
 
     #[test]
-    fn panel_size_scales_both_dimensions_without_early_saturation() {
+    fn panel_size_scales_with_a_readable_minimum_and_screen_bound() {
         let mut v = Appearance::default();
-        let base = v.panel_size(1280., 720.);
-        assert!((base[0] * base[1] / (960. * 720. * 0.88) - 0.25).abs() < 0.001);
-        let mut previous = [0.; 2];
-        for scale in (50..=200).step_by(5) {
-            v.scale = scale;
-            let size = v.panel_size(1280., 720.);
-            assert!(size[0] > previous[0] && size[1] > previous[1]);
-            assert!(size[0] < 1280. && size[1] < 720.);
-            previous = size;
+        for (width, height) in [(1280.0, 720.0), (640.0, 360.0), (1920.0, 1080.0)] {
+            for text_size in [12, 15, 24] {
+                v.text_size = text_size;
+                let mut previous = [0.; 2];
+                for scale in (50..=200).step_by(5) {
+                    v.scale = scale;
+                    let size = v.panel_size(width, height);
+                    assert!(size[0] >= previous[0] && size[1] >= previous[1]);
+                    assert!(size[0] < width && size[1] < height);
+                    assert!(size[0] > width * 0.25 && size[1] > height * 0.35);
+                    previous = size;
+                }
+            }
         }
         let legacy = Appearance::parse(r#"{"compact":true,"theme":2}"#).unwrap();
         assert_eq!(legacy.theme, 2);

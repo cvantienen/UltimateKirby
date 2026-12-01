@@ -26,11 +26,20 @@ fn labels_and_values_remain_separate_and_help_can_be_hidden() {
     selection.set_training_category(3);
     selection.appearance.show_help = true;
     let snapshot = build(profile, &selection, false, 0).unwrap();
-    assert!(snapshot.values.iter().all(|v| !v.label.to_bytes().contains(&b':')));
-    assert!(snapshot.values.iter().any(|v| v.enabled.is_some() && !v.value.to_bytes().is_empty()));
+    assert!(snapshot
+        .values
+        .iter()
+        .all(|v| !v.label.to_bytes().contains(&b':')));
+    assert!(snapshot
+        .values
+        .iter()
+        .any(|v| v.enabled.is_some() && !v.value.to_bytes().is_empty()));
     assert!(!snapshot.body.is_empty());
     selection.appearance.show_help = false;
-    assert!(build(profile, &selection, false, 0).unwrap().body.is_empty());
+    assert!(build(profile, &selection, false, 0)
+        .unwrap()
+        .body
+        .is_empty());
 }
 
 #[test]
@@ -44,22 +53,39 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
     selection.appearance.show_help = true;
     let revision = selection.revision;
     let snapshot = build(profile, &selection, false, 0).unwrap();
-    assert!(matches!(&snapshot.body_widgets[1], PanelWidget::Meter { fraction, value, .. }
-        if *fraction == 1.0 && value.to_bytes() == b"200%"));
-    assert!(matches!(snapshot.body_widgets[7], PanelWidget::Toggle { enabled: true, .. }));
+    assert!(
+        matches!(&snapshot.body_widgets[1], PanelWidget::Meter { fraction, value, .. }
+        if *fraction == 1.0 && value.to_bytes() == b"200%")
+    );
+    assert!(matches!(
+        snapshot.body_widgets[7],
+        PanelWidget::Toggle { enabled: true, .. }
+    ));
     assert_eq!(snapshot.body_widgets.len(), snapshot.body.len());
     assert_eq!(selection.revision, revision);
     selection.set_training_category(5);
     selection.telemetry_enabled = false;
     selection.log_stream_enabled = true;
     let snapshot = build(profile, &selection, false, 0).unwrap();
-    assert!(matches!(snapshot.body_widgets[2], PanelWidget::Toggle { enabled: false, .. }));
-    assert!(matches!(snapshot.body_widgets[3], PanelWidget::Toggle { enabled: true, .. }));
+    assert!(matches!(
+        snapshot.body_widgets[2],
+        PanelWidget::Toggle { enabled: false, .. }
+    ));
+    assert!(matches!(
+        snapshot.body_widgets[3],
+        PanelWidget::Toggle { enabled: true, .. }
+    ));
     selection.training_tab_focus = true;
     selection.appearance.show_help = false;
     let snapshot = build(profile, &selection, false, 0).unwrap();
-    assert!(!snapshot.body.is_empty(), "category navigation remains visible with help off");
-    assert!(snapshot.body_widgets.iter().all(|widget| matches!(widget, PanelWidget::Text)));
+    assert!(
+        !snapshot.body.is_empty(),
+        "category navigation remains visible with help off"
+    );
+    assert!(snapshot
+        .body_widgets
+        .iter()
+        .all(|widget| matches!(widget, PanelWidget::Text)));
 }
 
 #[test]
@@ -67,4 +93,34 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
 fn toggle_rows_keep_matching_labels_and_positions() {
     assert_eq!(toggle_value(false), ("OFF".to_owned(), 0, 2));
     assert_eq!(toggle_value(true), ("ON".to_owned(), 1, 2));
+}
+
+#[test]
+fn structured_chrome_keeps_source_owned_names_paths_and_controller_chords() {
+    let name = "My / recipe | Left/Right: literal name";
+    let fragments = presentation_cache::details(name, false);
+    assert_eq!(fragments.len(), 1);
+    assert_eq!(fragments[0].value.to_str().unwrap(), name);
+    let path = "sd:/ultimate/kirby_assist/sequences.txt";
+    assert_eq!(
+        presentation_cache::details(path, true)[0]
+            .value
+            .to_str()
+            .unwrap(),
+        path
+    );
+    let controls = presentation_cache::details(
+        "R3: editor | X: test | Y: save | B: back | ZL/ZR: category",
+        true,
+    );
+    assert_eq!(controls.len(), 5);
+    for (control, key) in
+        controls
+            .iter()
+            .zip(["[L + R3]", "[L + X]", "[L + Y]", "[L + B]", "[L + ZL · ZR]"])
+    {
+        assert!(control.control);
+        assert_eq!(control.label.as_ref().unwrap().to_str().unwrap(), key);
+        assert!(!control.value.to_bytes().contains(&b'|'));
+    }
 }

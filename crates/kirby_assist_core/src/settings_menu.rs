@@ -454,6 +454,9 @@ pub struct MenuSelection {
     hold: HoldRepeat,
     /// Minus hides/shows the panel and never starts a gameplay tool.
     pub menu_hidden: bool,
+    pub details_open: bool,
+    pub details_scroll: i32,
+    pub details_session: u64,
     /// First Minus page: saved recipe selection and Training L3 test, without editing.
     pub quick_menu: bool,
     /// Third page groups existing non-sequence modes and toggles.
@@ -747,6 +750,7 @@ impl MenuSelection {
 
     /// Selects one of Training's navigation categories.
     pub fn set_training_category(&mut self, category: u8) {
+        self.details_open = false;
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;
         self.button_menu = self.training_category == 1;
@@ -775,7 +779,7 @@ impl MenuSelection {
         {
             self.row = row;
         }
-        self.changed();
+        self.content_changed();
     }
     /// Builds the navigation link for a settings page.
     pub fn page_link(row: MenuRow) -> bool {
@@ -806,11 +810,7 @@ impl MenuSelection {
             _ => MenuRow::Neutral,
         };
         self.close_catalog();
-        if self.lightweight && self.preview_slot.is_none() && self.held_binding.is_none() {
-            self.content_changed();
-        } else {
-            self.changed();
-        }
+        self.content_changed();
     }
     /// Checks whether the row is visible in the current viewport.
     pub fn row_visible(&self, row: MenuRow) -> bool {
@@ -1083,19 +1083,19 @@ impl MenuSelection {
     }
     /// Checks whether ledge assistance is currently held.
     pub fn ledge_held(&self, buttons: u32) -> bool {
-        if buttons & MAPPER_Y != 0 {
+        if buttons & MAPPER_Y != 0 && !self.menu_navigation() {
             return false;
         }
         let buttons = self.native_buttons(buttons)
             & if self.menu_navigation() { !MAPPER_DPAD_BUTTONS } else { u32::MAX };
         let blocked = if self.menu_hidden {
             MAPPER_DPAD_BUTTONS | MAPPER_Y
+        } else if self.menu_navigation() {
+            0
         } else {
             MAPPER_Y
         };
         !self.cancel_pending
-            && !self.managing()
-            && !self.recipe_editing
             && buttons & self.trigger_ready & MAPPER_L != 0
             && (!self.menu_navigation() || buttons & MAPPER_DPAD_BUTTONS == 0)
             && buttons & blocked == 0
@@ -1114,8 +1114,6 @@ impl MenuSelection {
     /// Checks whether autopilot assistance is currently held.
     pub fn autopilot_held(&self, buttons: u32) -> bool {
         self.ledge_mode()
-            && !self.recipe_editing
-            && !self.managing()
             && !self.cancel_pending
             && (buttons & MAPPER_DPAD_BUTTONS == 0
                 || (self.lightweight || self.unified) && !self.menu_hidden && self.lightweight_navigation())
@@ -1276,7 +1274,7 @@ impl MenuSelection {
         if self.row.slot().is_none() {
             self.row = MenuRow::Neutral;
         }
-        self.changed();
+        self.content_changed();
     }
     /// Builds the display for the available assistance modes.
     pub fn show_modes(&mut self) {
@@ -1298,7 +1296,7 @@ impl MenuSelection {
             self.recipe_editing = false;
             self.mode_rule_list = true;
             self.close_tools();
-            self.changed();
+            self.content_changed();
             return;
         }
         if let Some(row) = self.restore_mode_choices() {
@@ -1309,7 +1307,7 @@ impl MenuSelection {
             self.quick_menu = false;
             self.recipe_editing = false;
             self.tuning_page = false;
-            self.changed();
+            self.content_changed();
             return;
         }
         self.tuning_page = false;
@@ -1323,11 +1321,12 @@ impl MenuSelection {
         if !Self::QUICK_ROWS.contains(&self.row) {
             self.row = MenuRow::Neutral;
         }
-        self.changed();
+        self.content_changed();
     }
     /// Resolve the new battle's visibility on its first scene-aware input.
     /// Lightweight starts visible; Training starts hidden.
     pub fn begin_match(&mut self) {
+        self.details_open = false;
         self.training_category = u8::MAX;
         self.training_categories_active = false;
         self.training_tab_focus = false;

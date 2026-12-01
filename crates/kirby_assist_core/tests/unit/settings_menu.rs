@@ -361,7 +361,7 @@ fn stock_reset_preserves_choices_and_force_show_resumes_visible_menu() {
     assert!(menu.menu_hidden);
     let choices = menu.choices;
     menu.show();
-    assert!(!menu.menu_hidden && menu.cancel_pending);
+    assert!(!menu.menu_hidden && !menu.cancel_pending);
     menu.begin_match();
     assert!(menu.menu_hidden);
     assert_eq!(menu.choices, choices);
@@ -384,7 +384,7 @@ fn y_remains_available_to_its_mode_but_is_not_a_menu_or_ledge_trigger() {
         observation_buttons(MAPPER_Y | DPAD_DOWN, consumed),
         0 // Menu-owned Y and D-pad must not reach gameplay observers.
     );
-    assert!(!menu.ledge_held(MAPPER_Y));
+    assert!(menu.ledge_held(MAPPER_L | MAPPER_Y), "menu-owned Y must not stop held L");
     menu.input(0, presets);
     menu.input(MAPPER_Y, presets);
     assert!(!menu.ledge_held(MAPPER_Y));

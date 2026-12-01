@@ -10,10 +10,10 @@ use std::ffi::CStr;
 pub(super) mod palette {
     use super::{color, ImVec4_c};
     pub(crate) fn surface(alpha: f32) -> ImVec4_c {
-        color(0.035, 0.045, 0.070, alpha)
+        color(0.055, 0.058, 0.065, alpha)
     }
     pub(crate) fn border() -> ImVec4_c {
-        color(0.26, 0.31, 0.42, 0.85)
+        color(0.28, 0.29, 0.33, 0.70)
     }
     pub(crate) fn text() -> ImVec4_c {
         color(0.90, 0.93, 0.98, 1.0)
@@ -22,7 +22,7 @@ pub(super) mod palette {
         color(0.66, 0.72, 0.82, 1.0)
     }
     pub(crate) fn focus() -> ImVec4_c {
-        color(1.0, 0.91, 0.65, 1.0)
+        color(1.0, 0.86, 0.92, 1.0)
     }
     pub(crate) fn highlight() -> ImVec4_c {
         color(0.33, 0.28, 0.15, 0.65)
@@ -104,6 +104,7 @@ pub(super) unsafe fn draw_battle_hud(
             y: 3.0 * scale,
         },
     );
+    igPushStyleVar_Float(ImGuiStyleVar_WindowRounding as _, 6.0 * scale);
     igPushFont(std::ptr::null_mut(), 13.0 * scale);
     igPushStyleColor_Vec4(ImGuiCol_Text as _, color(rgb.0, rgb.1, rgb.2, 1.0));
     igPushStyleColor_Vec4(ImGuiCol_WindowBg as _, palette::surface(0.90));
@@ -123,7 +124,7 @@ pub(super) unsafe fn draw_battle_hud(
     }
     igEnd();
     igPopStyleColor(2);
-    igPopStyleVar(1);
+    igPopStyleVar(2);
     igPopFont();
 }
 
@@ -142,8 +143,14 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
     );
     // Natural text width, bounded for unusually long saved names. A fixed wrap
     // limit lets ImGui fit short text without per-frame text measurements.
-    let max_width = display.x * 0.42;
-    igSetNextWindowSize(ImVec2_c { x: 0.0, y: 0.0 }, ImGuiCond_Always as _);
+    let max_width = display.x * if view.details_open { 0.85 } else { 0.42 };
+    igSetNextWindowSize(
+        ImVec2_c {
+            x: max_width,
+            y: display.y * if view.details_open { 0.90 } else { 0.72 },
+        },
+        ImGuiCond_Always as _,
+    );
     igSetNextWindowSizeConstraints(
         ImVec2_c { x: 0.0, y: 0.0 },
         ImVec2_c {
@@ -160,9 +167,19 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
             y: 6.0 * scale,
         },
     );
-    igPushFont(std::ptr::null_mut(), 15.0 * scale);
+    igPushStyleVar_Float(ImGuiStyleVar_WindowRounding as _, 10.0 * scale);
+    igPushStyleVar_Float(ImGuiStyleVar_WindowBorderSize as _, 1.0 * scale);
+    igPushFont(
+        std::ptr::null_mut(),
+        (view.appearance.text_size as f32 * scale).max((12.0 * display.y / 720.0).max(8.0)),
+    );
     igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::text());
-    igPushStyleColor_Vec4(ImGuiCol_WindowBg as _, palette::surface(0.94));
+    let (r, g, b) = view.appearance.surface();
+    igPushStyleColor_Vec4(
+        ImGuiCol_WindowBg as _,
+        color(r, g, b, view.appearance.opacity as f32 / 100.0),
+    );
+    igPushStyleColor_Vec4(ImGuiCol_Border as _, palette::border());
     let flags = ImGuiWindowFlags_NoDecoration
         | ImGuiWindowFlags_NoScrollbar
         | ImGuiWindowFlags_AlwaysAutoResize
@@ -176,40 +193,231 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
         flags as _,
     ) {
         igPushTextWrapPos(max_width - 16.0 * scale);
-        let (r, g, b) = view.accent_rgb();
+        let (r, g, b) = view.appearance.accent();
         igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
-        igTextUnformatted(c"MATCH / GAMEPLAY ACTIVE".as_ptr(), std::ptr::null());
+        igTextUnformatted(c"MATCH · [L + R + B] Details".as_ptr(), std::ptr::null());
         igPopStyleColor(1);
         if let Some(label) = &view.lightweight_label {
             igPushStyleColor_Vec4(ImGuiCol_Text as _, color(r, g, b, 1.0));
             igTextUnformatted(label.as_ptr(), std::ptr::null());
             igPopStyleColor(1);
         }
-        let (start, end, focus) = view.row_window();
-        if let Some(context) = view.row_context.get(focus) {
-            igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
-            igTextUnformatted(context.as_ptr(), std::ptr::null());
-            igPopStyleColor(1);
-        }
-        for value in &view.values[start..end] {
-            let selected = value.row == view.row;
-            if selected {
-                igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::focus());
-                igTextUnformatted(c">".as_ptr(), std::ptr::null());
-                igSameLine(0.0, 3.0 * scale);
+        if view.details_open {
+            igTextUnformatted(c"DETAILS · Read only".as_ptr(), std::ptr::null());
+            let help = c"[L + Up · Down] Scroll   [L + B] Back";
+            let footer = igCalcTextSize(
+                help.as_ptr(),
+                std::ptr::null(),
+                false,
+                igGetContentRegionAvail().x.max(1.0),
+            )
+            .y;
+            draw_details(
+                view,
+                (igGetContentRegionAvail().y - footer - 12.0 * scale).max(1.0),
+                display.y,
+            );
+            igTextUnformatted(help.as_ptr(), std::ptr::null());
+        } else {
+            let (start, end, focus) = view.row_window();
+            if let Some(context) = view.row_context.get(focus) {
+                igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
+                igTextUnformatted(context.as_ptr(), std::ptr::null());
                 igPopStyleColor(1);
             }
-            draw_option_line(
-                &value.line,
-                selected,
-                value.enabled,
-                MenuSelection::page_link(value.row),
+            igSeparator();
+            let shown = igBeginChild_Str(
+                c"##compact_options".as_ptr(),
+                ImVec2_c { x: 0.0, y: 0.0 },
+                0 as _,
+                (ImGuiWindowFlags_NoInputs
+                    | ImGuiWindowFlags_NoScrollbar
+                    | ImGuiWindowFlags_NoBackground) as _,
             );
+            if shown {
+                for value in &view.values[start..end] {
+                    let selected = value.row == view.row;
+                    if selected {
+                        igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::focus());
+                        igTextUnformatted(c">".as_ptr(), std::ptr::null());
+                        igSameLine(0.0, 3.0 * scale);
+                        igPopStyleColor(1);
+                    }
+                    draw_option_line(
+                        &value.line,
+                        selected,
+                        value.enabled,
+                        MenuSelection::page_link(value.row),
+                    );
+                    if selected {
+                        igSetScrollHereY(0.5);
+                    }
+                }
+            }
+            igEndChild();
         }
         igPopTextWrapPos();
     }
     igEnd();
-    igPopStyleColor(2);
+    igPopStyleColor(3);
+    igPopStyleVar(3);
+    igPopFont();
+}
+
+#[derive(Clone, Copy, Default)]
+struct DetailsScroll {
+    identity: Option<(u64, u64, i32)>,
+    counter: i32,
+    pixels: f32,
+}
+impl DetailsScroll {
+    fn update(&mut self, identity: (u64, u64, i32), counter: i32, line: f32, maximum: f32) -> f32 {
+        if self.identity != Some(identity) {
+            *self = Self {
+                identity: Some(identity),
+                ..Self::default()
+            };
+        }
+        let delta = counter.wrapping_sub(self.counter);
+        self.counter = counter;
+        self.pixels = (self.pixels.min(maximum) + delta as f32 * line).clamp(0.0, maximum);
+        self.pixels
+    }
+}
+#[cfg(not(test))]
+static DETAILS_SCROLL: std::sync::Mutex<DetailsScroll> = std::sync::Mutex::new(DetailsScroll {
+    identity: None,
+    counter: 0,
+    pixels: 0.0,
+});
+
+// Host tests model independent ImGui contexts on separate worker threads.
+// Keep their viewport state with the thread-local recorder, not process-global.
+#[cfg(test)]
+std::thread_local! {
+    static DETAILS_SCROLL: std::sync::Mutex<DetailsScroll> = std::sync::Mutex::new(DetailsScroll::default());
+}
+
+fn details_scroll_position(
+    identity: (u64, u64, i32),
+    counter: i32,
+    line: f32,
+    maximum: f32,
+) -> Option<f32> {
+    let update = |state: &std::sync::Mutex<DetailsScroll>| {
+        state
+            .try_lock()
+            .ok()
+            .map(|mut scroll| scroll.update(identity, counter, line, maximum))
+    };
+    #[cfg(test)]
+    {
+        DETAILS_SCROLL.with(update)
+    }
+    #[cfg(not(test))]
+    {
+        update(&DETAILS_SCROLL)
+    }
+}
+
+#[cfg(test)]
+pub(super) fn reset_details_scroll() {
+    DETAILS_SCROLL.with(|state| {
+        *state.try_lock().expect("test viewport is not rendering") = DetailsScroll::default()
+    });
+}
+
+/// Read-only document: manual controller offset, never mouse input or menu mutation.
+pub(super) unsafe fn draw_details(view: &Snapshot, height: f32, display_height: f32) {
+    let font = (12.0 * display_height / 720.0).max(8.0);
+    igPushFont(std::ptr::null_mut(), font);
+    igPushStyleVar_Vec2(
+        ImGuiStyleVar_ItemSpacing as _,
+        ImVec2_c {
+            x: 2.0,
+            y: font * 0.2,
+        },
+    );
+    let shown = igBeginChild_Str(
+        c"##page_details".as_ptr(),
+        ImVec2_c {
+            x: 0.0,
+            y: height.max(font),
+        },
+        0 as _,
+        (ImGuiWindowFlags_NoInputs
+            | ImGuiWindowFlags_NoScrollbar
+            | ImGuiWindowFlags_NoBackground
+            | ImGuiWindowFlags_NoSavedSettings) as _,
+    );
+    if shown {
+        igPushTextWrapPos(0.0);
+        let start = igGetCursorPosY();
+        igTextUnformatted(
+            c"Read only. Page commands below apply after leaving Details.".as_ptr(),
+            std::ptr::null(),
+        );
+        for line in &view.details_reader {
+            igTextUnformatted(line.as_ptr(), std::ptr::null());
+        }
+        let content = (igGetCursorPosY() - start).max(0.0);
+        let maximum = (content - (height - start * 2.0).max(font)).max(0.0);
+        if let Some(pixels) = details_scroll_position(
+            (view.generation, view.details_session, view.fighter),
+            view.details_scroll,
+            igGetTextLineHeightWithSpacing(),
+            maximum,
+        ) {
+            igSetScrollY(pixels);
+        }
+        igPopTextWrapPos();
+    }
+    igEndChild();
     igPopStyleVar(1);
     igPopFont();
+}
+
+#[cfg(test)]
+mod details_scroll_tests {
+    use super::{details_scroll_position, reset_details_scroll, DetailsScroll};
+    #[test]
+    fn independent_host_contexts_do_not_reset_each_others_scroll() {
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let workers: Vec<_> = (0..2)
+            .map(|worker| {
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    reset_details_scroll();
+                    let identity = (1, 1, 15);
+                    let counter = if worker == 0 { 1000 } else { -1000 };
+                    assert_eq!(
+                        details_scroll_position(identity, counter, 12.0, 100.0),
+                        Some(if worker == 0 { 100.0 } else { 0.0 })
+                    );
+                    barrier.wait();
+                    let next = counter + if worker == 0 { -1 } else { 1 };
+                    assert_eq!(
+                        details_scroll_position(identity, next, 12.0, 100.0),
+                        Some(if worker == 0 { 88.0 } else { 12.0 })
+                    );
+                })
+            })
+            .collect();
+        for worker in workers {
+            worker.join().unwrap();
+        }
+    }
+    #[test]
+    fn overscroll_reverses_immediately_and_reopen_resets_without_closed_draw() {
+        let mut scroll = DetailsScroll::default();
+        let id = (3, 4, 15);
+        assert_eq!(scroll.update(id, 0, 12.0, 100.0), 0.0);
+        assert_eq!(scroll.update(id, 1000, 12.0, 100.0), 100.0);
+        assert_eq!(scroll.update(id, 999, 12.0, 100.0), 88.0);
+        assert_eq!(scroll.update(id, -1000, 12.0, 100.0), 0.0);
+        assert_eq!(scroll.update(id, -999, 12.0, 100.0), 12.0);
+        assert_eq!(scroll.update((3, 5, 15), 0, 12.0, 100.0), 0.0);
+        scroll.counter = i32::MAX;
+        assert_eq!(scroll.update((3, 5, 15), i32::MIN, 12.0, 100.0), 12.0);
+    }
 }

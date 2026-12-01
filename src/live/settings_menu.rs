@@ -321,10 +321,9 @@ impl SettingsMenu {
     fn scoped(&self) -> Option<&MenuSelection> {
         self.current().filter(|_| self.scope)
     }
-    /// Scoped selection that is not paused on an editor/tuning/manage page.
+    /// Presentation pages never suspend the active fighter's saved assist configuration.
     fn live(&self) -> Option<&MenuSelection> {
         self.scoped()
-            .filter(|s| !s.recipe_editing && !s.tuning_page && !s.managing())
     }
     /// Native fighter changes can precede the next mapper/menu poll. Never
     /// expose a previous fighter's automatic rules or ranges in that gap.

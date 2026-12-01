@@ -23,18 +23,45 @@ mod view;
 use view::Snapshot;
 #[path = "../../../src/live/settings_menu/lightweight.rs"]
 mod lightweight;
+#[derive(Default, Clone)]
+struct Region {
+    name: String,
+    width: f32,
+    height: f32,
+    y: f32,
+    last_start: f32,
+    last_end: f32,
+    scroll: f32,
+}
 #[derive(Default)]
 struct Trace {
+    regions: Vec<Region>,
+    finished: Vec<Region>,
+    table_layout: Vec<(f32, f32, f32, f32, i32)>,
+    font_sizes: Vec<f32>,
+    smallest_font: f32,
+    spacing: f32,
+    spacing_stack: Vec<f32>,
+    layout_text: Vec<(String, String, f32, f32)>,
     text: Vec<String>,
     colored_text: Vec<(String, [f32; 4])>,
     color_stack: Vec<(i32, bindings::ImVec4_c)>,
     join_text: bool,
+    same_line: bool,
     colors: i32,
     vars: i32,
     fonts: i32,
     wraps: i32,
     begins: usize,
     ends: usize,
+    children: i32,
+    tables: i32,
+    ids: i32,
+    clip_children: bool,
+    clip_tables: bool,
+    rectangles: usize,
+    surfaces: Vec<[f32; 4]>,
+    window_size: [f32; 2],
     collapse: bool,
     flags: i32,
     width: f32,
@@ -65,6 +92,220 @@ pub mod bindings {
     pub const ImGuiStyleVar_WindowPadding: i32 = 0;
     pub const ImGuiCol_Text: i32 = 0;
     pub const ImGuiCol_WindowBg: i32 = 1;
+    pub const ImGuiCol_Border: i32 = 2;
+    pub const ImGuiCol_Separator: i32 = 3;
+    pub const ImGuiCol_FrameBg: i32 = 4;
+    pub const ImGuiCol_PlotHistogram: i32 = 5;
+    pub const ImGuiCol_TableRowBgAlt: i32 = 6;
+    pub const ImGuiCol_CheckMark: i32 = 7;
+    pub const ImGuiStyleVar_WindowRounding: i32 = 1;
+    pub const ImGuiStyleVar_WindowBorderSize: i32 = 2;
+    pub const ImGuiStyleVar_ItemSpacing: i32 = 3;
+    pub const ImGuiWindowFlags_NoBackground: i32 = 128;
+    pub const ImGuiTableFlags_RowBg: i32 = 1;
+    pub const ImGuiTableFlags_BordersInnerH: i32 = 2;
+    pub const ImGuiTableFlags_BordersInnerV: i32 = 4;
+    pub unsafe fn igPushStyleVar_Float(_: i32, _: f32) {
+        record(|t| {
+            t.vars += 1;
+            t.spacing_stack.push(t.spacing);
+        });
+    }
+    pub unsafe fn igSeparator() {
+        record(|t| {
+            let spacing = t.spacing;
+            if let Some(r) = t.regions.last_mut() {
+                r.y += spacing + 1.0;
+            }
+        });
+    }
+    pub unsafe fn igSpacing() {
+        record(|t| {
+            let spacing = t.spacing;
+            if let Some(r) = t.regions.last_mut() {
+                r.y += spacing;
+            }
+        });
+    }
+    pub unsafe fn igBullet() {}
+    pub unsafe fn igIndent(_: f32) {}
+    pub unsafe fn igUnindent(_: f32) {}
+    pub unsafe fn igPushID_Int(_: i32) {
+        record(|t| t.ids += 1);
+    }
+    pub unsafe fn igPopID() {
+        record(|t| {
+            t.ids -= 1;
+            assert!(t.ids >= 0);
+        });
+    }
+    pub unsafe fn igGetContentRegionAvail() -> ImVec2_c {
+        TRACE.with(|t| {
+            let t = t.borrow();
+            t.regions
+                .last()
+                .map_or(ImVec2_c { x: 600.0, y: 400.0 }, |r| ImVec2_c {
+                    x: r.width,
+                    y: (r.height - r.y).max(0.0),
+                })
+        })
+    }
+    pub unsafe fn igGetCursorScreenPos() -> ImVec2_c {
+        ImVec2_c {
+            x: 0.0,
+            y: igGetCursorPosY(),
+        }
+    }
+    pub unsafe fn igGetCursorPosY() -> f32 {
+        TRACE.with(|t| t.borrow().regions.last().map_or(0.0, |r| r.y))
+    }
+    pub unsafe fn igGetScrollY() -> f32 {
+        TRACE.with(|t| t.borrow().regions.last().map_or(0.0, |r| r.scroll))
+    }
+    pub unsafe fn igSetScrollY(y: f32) {
+        record(|t| {
+            if let Some(r) = t.regions.last_mut() {
+                r.scroll = y;
+            }
+        });
+    }
+    pub unsafe fn igSetScrollHereY(_: f32) {
+        record(|t| {
+            if let Some(r) = t.regions.last_mut() {
+                r.scroll = ((r.last_start + r.last_end - r.height) * 0.5).max(0.0);
+            }
+        });
+    }
+    pub unsafe fn igGetTextLineHeightWithSpacing() -> f32 {
+        TRACE.with(|t| {
+            let t = t.borrow();
+            t.font_sizes.last().copied().unwrap_or(16.0) + t.spacing
+        })
+    }
+    pub unsafe fn igGetWindowDrawList() -> *mut c_void {
+        std::ptr::null_mut()
+    }
+    pub unsafe fn igGetColorU32_Vec4(_: ImVec4_c) -> u32 {
+        0
+    }
+    pub unsafe fn ImDrawList_AddRectFilled(
+        _: *mut c_void,
+        a: ImVec2_c,
+        b: ImVec2_c,
+        _: u32,
+        _: f32,
+        _: i32,
+    ) {
+        assert!(a.x.is_finite() && a.y.is_finite() && b.x.is_finite() && b.y.is_finite());
+        assert!(b.x >= a.x && b.y >= a.y);
+        record(|t| t.rectangles += 1);
+    }
+    pub unsafe fn igCalcTextSize(
+        text: *const c_char,
+        _: *const c_char,
+        _: bool,
+        wrap: f32,
+    ) -> ImVec2_c {
+        let size = TRACE.with(|t| t.borrow().font_sizes.last().copied().unwrap_or(16.0));
+        let text = CStr::from_ptr(text).to_str().unwrap();
+        let rows = text
+            .lines()
+            .map(|line| {
+                (line.chars().count() as f32 * size * 0.55 / wrap.max(1.0))
+                    .ceil()
+                    .max(1.0)
+            })
+            .sum::<f32>()
+            .max(1.0);
+        ImVec2_c {
+            x: (text.chars().count() as f32 * size * 0.55).min(wrap),
+            y: rows * size,
+        }
+    }
+    pub unsafe fn igBeginChild_Str(
+        name: *const c_char,
+        size: ImVec2_c,
+        _: i32,
+        flags: i32,
+    ) -> bool {
+        assert!(size.y >= 0.0 && size.y.is_finite());
+        assert_ne!(flags & ImGuiWindowFlags_NoInputs, 0);
+        let avail = igGetContentRegionAvail();
+        let mut shown = false;
+        record(|t| {
+            t.children += 1;
+            shown = !t.clip_children;
+            t.regions.push(Region {
+                name: CStr::from_ptr(name).to_str().unwrap().into(),
+                width: if size.x > 0.0 { size.x } else { avail.x },
+                height: if size.y > 0.0 { size.y } else { avail.y },
+                ..Default::default()
+            });
+        });
+        shown
+    }
+    pub unsafe fn igEndChild() {
+        record(|t| {
+            t.children -= 1;
+            assert!(t.children >= 0);
+            let child = t.regions.pop().unwrap();
+            if let Some(parent) = t.regions.last_mut() {
+                parent.y += child.height + t.spacing;
+            }
+            t.finished.push(child);
+        });
+    }
+    pub unsafe fn igBeginTable(
+        _: *const c_char,
+        columns: i32,
+        _: i32,
+        _: ImVec2_c,
+        _: f32,
+    ) -> bool {
+        let mut shown = false;
+        record(|t| {
+            shown = !t.clip_tables;
+            if shown {
+                t.tables += 1;
+                let r = t.regions.last_mut().unwrap();
+                t.table_layout
+                    .push((r.y, r.y, r.width, r.width / columns as f32, 0));
+                r.width = r.width / columns as f32;
+            }
+        });
+        shown
+    }
+    pub unsafe fn igEndTable() {
+        record(|t| {
+            t.tables -= 1;
+            assert!(t.tables >= 0);
+            let (_, max, width, _, _) = t.table_layout.pop().unwrap();
+            let r = t.regions.last_mut().unwrap();
+            r.y = r.y.max(max);
+            r.width = width;
+        });
+    }
+    pub unsafe fn igTableNextRow(_: i32, _: f32) {}
+    pub unsafe fn igTableNextColumn() -> bool {
+        record(|t| {
+            if let Some((start, max, _, _, column)) = t.table_layout.last_mut() {
+                let r = t.regions.last_mut().unwrap();
+                *max = max.max(r.y);
+                if *column > 0 {
+                    r.y = *start;
+                }
+                *column += 1;
+            }
+        });
+        true
+    }
+    pub unsafe fn igCheckbox(_: *const c_char, _: *mut bool) -> bool {
+        false
+    }
+    pub unsafe fn igProgressBar(fraction: f32, _: ImVec2_c, label: *const c_char) {
+        assert!((0.0..=1.0).contains(&fraction));
+        igTextUnformatted(label, std::ptr::null());
+    }
     pub const ImGuiWindowFlags_NoDecoration: i32 = 1;
     pub const ImGuiWindowFlags_NoScrollbar: i32 = 2;
     pub const ImGuiWindowFlags_AlwaysAutoResize: i32 = 4;
@@ -76,7 +317,10 @@ pub mod bindings {
         record(|t| t.position = [position.x, position.y]);
     }
     pub unsafe fn igSetNextWindowSize(size: ImVec2_c, _: i32) {
-        record(|t| t.width = size.x);
+        record(|t| {
+            t.width = size.x;
+            t.window_size = [size.x, size.y];
+        });
     }
     pub unsafe fn igSetNextWindowSizeConstraints(
         _: ImVec2_c,
@@ -85,18 +329,30 @@ pub mod bindings {
         _: *mut c_void,
     ) {
     }
-    pub unsafe fn igPushStyleVar_Vec2(_: i32, _: ImVec2_c) {
-        record(|t| t.vars += 1);
+    pub unsafe fn igPushStyleVar_Vec2(slot: i32, value: ImVec2_c) {
+        record(|t| {
+            t.vars += 1;
+            t.spacing_stack.push(t.spacing);
+            if slot == ImGuiStyleVar_ItemSpacing {
+                t.spacing = value.y;
+            }
+        });
     }
     pub unsafe fn igPopStyleVar(n: i32) {
         record(|t| {
             t.vars -= n;
+            for _ in 0..n {
+                t.spacing = t.spacing_stack.pop().unwrap();
+            }
             assert!(t.vars >= 0);
         });
     }
     pub unsafe fn igPushStyleColor_Vec4(slot: i32, color: ImVec4_c) {
         record(|t| {
             t.colors += 1;
+            if slot == ImGuiCol_WindowBg {
+                t.surfaces.push([color.x, color.y, color.z, color.w]);
+            }
             t.color_stack.push((slot, color));
         });
     }
@@ -109,12 +365,19 @@ pub mod bindings {
             }
         });
     }
-    pub unsafe fn igPushFont(_: *mut c_void, _: f32) {
-        record(|t| t.fonts += 1);
+    pub unsafe fn igPushFont(_: *mut c_void, size: f32) {
+        record(|t| {
+            t.fonts += 1;
+            t.font_sizes.push(size);
+            if t.smallest_font == 0.0 || size < t.smallest_font {
+                t.smallest_font = size;
+            }
+        });
     }
     pub unsafe fn igPopFont() {
         record(|t| {
             t.fonts -= 1;
+            t.font_sizes.pop();
             assert!(t.fonts >= 0);
         });
     }
@@ -127,20 +390,42 @@ pub mod bindings {
             assert!(t.wraps >= 0);
         });
     }
-    pub unsafe fn igBegin(_: *const c_char, _: *mut bool, flags: i32) -> bool {
+    pub unsafe fn igBegin(name: *const c_char, _: *mut bool, flags: i32) -> bool {
         let mut open = false;
         record(|t| {
             t.begins += 1;
+            t.regions.push(Region {
+                name: CStr::from_ptr(name).to_str().unwrap().into(),
+                width: if t.window_size[0] > 0.0 {
+                    t.window_size[0] - 32.0
+                } else {
+                    600.0
+                },
+                height: if t.window_size[1] > 0.0 {
+                    t.window_size[1] - 24.0
+                } else {
+                    600.0
+                },
+                ..Default::default()
+            });
             t.flags = flags;
             open = !t.collapse;
         });
         open
     }
     pub unsafe fn igEnd() {
-        record(|t| t.ends += 1);
+        record(|t| {
+            t.ends += 1;
+            if let Some(r) = t.regions.pop() {
+                t.finished.push(r);
+            }
+        });
     }
     pub unsafe fn igSameLine(_: f32, spacing: f32) {
-        record(|t| t.join_text = spacing == 0.0);
+        record(|t| {
+            t.join_text = spacing == 0.0;
+            t.same_line = true;
+        });
     }
     pub unsafe fn igTextUnformatted(text: *const c_char, end: *const c_char) {
         let s = if end.is_null() {
@@ -161,6 +446,28 @@ pub mod bindings {
                 .find(|(slot, _)| *slot == ImGuiCol_Text)
                 .map(|(_, c)| [c.x, c.y, c.z, c.w])
                 .unwrap_or([1.0; 4]);
+            let font = t.font_sizes.last().copied().unwrap_or(16.0);
+            if let Some(r) = t.regions.last_mut() {
+                let rows = s
+                    .lines()
+                    .map(|line| {
+                        (line.chars().count() as f32 * font * 0.55 / r.width.max(1.0))
+                            .ceil()
+                            .max(1.0)
+                    })
+                    .sum::<f32>()
+                    .max(1.0);
+                let height = rows * font;
+                if t.same_line {
+                    r.y = r.last_start;
+                }
+                r.last_start = r.y;
+                r.last_end = r.y + height;
+                t.layout_text.push((r.name.clone(), s.clone(), r.y, height));
+                if !t.join_text {
+                    r.y += height + t.spacing;
+                }
+            }
             t.colored_text.push((s.clone(), tint));
             if t.join_text {
                 t.text.last_mut().unwrap().push_str(&s);
@@ -168,9 +475,257 @@ pub mod bindings {
                 t.text.push(s);
             }
             t.join_text = false;
+            t.same_line = false;
         });
     }
 }
+mod logging {
+    pub fn with_runtime_logs(_: usize, mut draw: impl FnMut(&std::ffi::CStr)) -> bool {
+        draw(c"Host diagnostic entry");
+        true
+    }
+}
+mod full {
+    use super::*;
+    use bindings::*;
+    use lightweight::palette;
+    use std::sync::Mutex;
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    struct FocusKey {
+        fighter: i32,
+        row: MenuRow,
+        choice: usize,
+        mode: u8,
+        action: Option<usize>,
+        revision: u64,
+    }
+    static LAST_FOCUS: Mutex<Option<FocusKey>> = Mutex::new(None);
+    unsafe fn card_text(value: &CStr) {
+        igPushTextWrapPos(0.0);
+        igTextUnformatted(value.as_ptr(), std::ptr::null());
+        igPopTextWrapPos();
+    }
+    include!("../../../src/live/settings_menu/presentation.rs");
+    pub unsafe fn toast(enabled: bool) {
+        draw_master_toast(
+            1.0,
+            enabled,
+            ImVec2_c {
+                x: 1280.0,
+                y: 720.0,
+            },
+        );
+    }
+    pub unsafe fn render(snapshot: &Snapshot, width: f32, height: f32) {
+        draw_card(
+            snapshot,
+            ImVec2_c {
+                x: width,
+                y: height,
+            },
+            (height / 720.0).clamp(0.65, 3.0) * snapshot.appearance.scale as f32 / 100.0,
+        );
+    }
+}
+
+#[test]
+fn full_renderer_preserves_category_content_and_balances_all_clipping_paths() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.menu_hidden = false;
+    for category in 0..MenuSelection::TRAINING_CATEGORIES.len() {
+        menu.set_training_category(category as u8);
+        for tab_focus in [false, true] {
+            menu.training_tab_focus = tab_focus;
+            let snapshot = view::build(p, &menu, false, 0).unwrap();
+            for (collapse, clip_children, clip_tables) in [
+                (false, false, false),
+                (true, false, false),
+                (false, true, false),
+                (false, false, true),
+            ] {
+                TRACE.with(|t| {
+                    *t.borrow_mut() = Trace {
+                        collapse,
+                        clip_children,
+                        clip_tables,
+                        ..Default::default()
+                    }
+                });
+                unsafe {
+                    full::render(&snapshot, 1280.0, 720.0);
+                }
+                TRACE.with(|t| {
+                    let t = t.borrow();
+                    assert_eq!(
+                        (t.colors, t.vars, t.fonts, t.wraps, t.ids, t.children, t.tables),
+                        (0, 0, 0, 0, 0, 0, 0)
+                    );
+                    assert_eq!(t.begins, t.ends);
+                    assert_ne!(t.flags & bindings::ImGuiWindowFlags_NoInputs, 0);
+                    if !collapse && !clip_children && !clip_tables {
+                        if category != MenuSelection::LOGS_CATEGORY as usize {
+                            assert!(t.rectangles > 0);
+                        }
+                        assert!(t
+                            .text
+                            .iter()
+                            .any(|s| s == MenuSelection::TRAINING_CATEGORIES[category]));
+                        if category != MenuSelection::LOGS_CATEGORY as usize || tab_focus {
+                            for detail in snapshot.details.iter().chain(&snapshot.controls) {
+                                assert!(t.text.iter().any(|s| s == detail.value.to_str().unwrap()));
+                            }
+                            if tab_focus || snapshot.focus.is_none() && !snapshot.values.is_empty()
+                            {
+                                return;
+                            }
+                            for (i, details) in snapshot.body_details.iter().enumerate() {
+                                if matches!(
+                                    snapshot.body_widgets.get(i),
+                                    Some(view::PanelWidget::Text)
+                                ) {
+                                    for detail in details {
+                                        assert!(t
+                                            .text
+                                            .iter()
+                                            .any(|s| s == detail.value.to_str().unwrap()));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        }
+    }
+}
+
+#[test]
+fn recipe_views_keep_focused_actions_and_save_status_visible_to_renderer() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let menu = MenuSelection::new(&p.menu_options);
+    for mode in [1, 2, 3] {
+        let mut snapshot = view::build(p, &menu, false, 0).unwrap();
+        snapshot.mode = mode;
+        snapshot.header = vec![std::ffi::CString::new("Recipe details").unwrap()];
+        snapshot.body = vec![
+            std::ffi::CString::new("01 First action").unwrap(),
+            std::ffi::CString::new(
+                "02 Selected action with a long description that wraps within the editor",
+            )
+            .unwrap(),
+        ];
+        snapshot.body_widgets = vec![view::PanelWidget::Text, view::PanelWidget::Text];
+        snapshot.focus = Some(1);
+        snapshot.footer = vec![std::ffi::CString::new("Unsaved changes").unwrap()];
+        snapshot.details = vec![view::Detail {
+            label: None,
+            value: std::ffi::CString::new("Unsaved changes").unwrap(),
+            control: false,
+        }];
+        snapshot.body_details.clear();
+        TRACE.with(|t| *t.borrow_mut() = Trace::default());
+        unsafe {
+            full::render(&snapshot, 1280.0, 720.0);
+        }
+        TRACE.with(|t| {
+            let t = t.borrow();
+            for line in snapshot.body.iter().chain(&snapshot.footer) {
+                assert!(t.text.iter().any(|text| text == line.to_str().unwrap()));
+            }
+            assert_eq!(
+                (t.colors, t.vars, t.fonts, t.wraps, t.ids, t.children, t.tables),
+                (0, 0, 0, 0, 0, 0, 0)
+            );
+        });
+    }
+}
+
+#[test]
+fn toast_balances_styles_and_appearance_changes_invalidate_compact_cache() {
+    for enabled in [false, true] {
+        for collapse in [false, true] {
+            TRACE.with(|t| {
+                *t.borrow_mut() = Trace {
+                    collapse,
+                    ..Default::default()
+                }
+            });
+            unsafe {
+                full::toast(enabled);
+            }
+            TRACE.with(|t| {
+                let t = t.borrow();
+                assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
+                assert_eq!(t.begins, t.ends);
+                if !collapse {
+                    assert!(t.text.iter().any(|line| line
+                        == if enabled {
+                            "Kirby Assist: ON"
+                        } else {
+                            "Kirby Assist: OFF"
+                        }));
+                }
+            });
+        }
+    }
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    input(&mut menu, p, 0, false);
+    let mut cached = view::build(p, &menu, false, 0).unwrap();
+    menu.appearance.theme = 2;
+    assert!(!cached.refresh_cursor(p, &menu, false, 0));
+    let saved = menu.appearance.to_json().unwrap();
+    menu.appearance = kirby_assist_core::settings_menu::Appearance::parse(&saved).unwrap();
+    let rebuilt = view::build(p, &menu, false, 0).unwrap();
+    draw(&rebuilt, false);
+    let (r, g, b) = menu.appearance.surface();
+    TRACE.with(|t| {
+        assert!(t
+            .borrow()
+            .surfaces
+            .contains(&[r, g, b, menu.appearance.opacity as f32 / 100.0]))
+    });
+}
+
+#[test]
+fn both_renderers_apply_saved_theme_and_full_panel_stays_on_screen() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    input(&mut menu, p, 0, false);
+    for theme in 0..5 {
+        menu.appearance.theme = theme;
+        menu.appearance.opacity = 75;
+        let snapshot = view::build(p, &menu, false, 0).unwrap();
+        draw(&snapshot, false);
+        let (r, g, b) = menu.appearance.surface();
+        TRACE.with(|t| assert!(t.borrow().surfaces.contains(&[r, g, b, 0.75])));
+        for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0), (640.0, 360.0)] {
+            for scale in [50, 100, 200] {
+                let mut snapshot = view::build(p, &menu, false, 0).unwrap();
+                snapshot.appearance.scale = scale;
+                snapshot.appearance.text_size = 24;
+                TRACE.with(|t| *t.borrow_mut() = Trace::default());
+                unsafe {
+                    full::render(&snapshot, width, height);
+                }
+                TRACE.with(|t| {
+                    let t = t.borrow();
+                    assert!(t.window_size[0] <= width && t.window_size[1] <= height);
+                    assert!(t.position[0] >= t.window_size[0] && t.position[0] <= width);
+                    assert!(t.position[1] >= 0.0 && t.position[1] + t.window_size[1] <= height);
+                    assert!(t.surfaces.contains(&[r, g, b, 0.75]));
+                    assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
+                });
+            }
+        }
+    }
+}
+
 fn profiles() -> FighterProfiles {
     let source=Catalog::parse("[bowser.neutral.first]\nname=First recipe\nstart_delay=0\nactions=grab:4\n[bowser.neutral.second]\nname=Second recipe\nstart_delay=0\nactions=up_b:4\n").unwrap();
     let mut p = FighterProfiles::default();
@@ -183,7 +738,7 @@ fn input(m: &mut MenuSelection, p: &FighterProfile, buttons: u32, training: bool
 fn is_context(snapshot: &Snapshot, text: &str) -> bool {
     matches!(
         text,
-        "MATCH / GAMEPLAY ACTIVE"
+        "MATCH · [L + R + B] Details"
             | "Hold L + D-pad: select / change"
             | "Release L: gameplay | Minus: hide"
     ) || snapshot
@@ -235,7 +790,7 @@ fn actual_lightweight_renderer_emits_only_option_rows_on_all_three_pages() {
         assert!(label.starts_with(match page {
             0 => "LEDGE TRAP",
             1 => "BUTTON BINDINGS",
-            _ => "ON/OFF SETTINGS",
+            _ => "ASSIST SETTINGS",
         }));
         assert!(!label.contains("R3:"));
         assert!(label.contains("L: LEDGE TRAP"));
@@ -262,7 +817,7 @@ fn actual_lightweight_renderer_emits_only_option_rows_on_all_three_pages() {
         }
         TRACE.with(|t| {
             let t = t.borrow();
-            assert_eq!(t.width, 0.);
+            assert_eq!(t.width, 1280.0 * 0.42);
             assert_ne!(t.flags & bindings::ImGuiWindowFlags_NoInputs, 0);
         });
         assert!(
@@ -348,9 +903,18 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
         let snapshot = view::build(p, &m, false, 0).unwrap();
         assert!(!snapshot.lightweight && !snapshot.editing_allowed);
         assert!(snapshot.navigation.is_some());
-        assert_eq!(snapshot.categories.len(), MenuSelection::TRAINING_CATEGORIES.len());
-        assert!(snapshot.footer.iter().any(|s| s.to_str().unwrap().contains("only in Training")));
-        assert!(snapshot.footer.iter().any(|s| s.to_str().unwrap().contains("hold L + D-pad for menu controls")));
+        assert_eq!(
+            snapshot.categories.len(),
+            MenuSelection::TRAINING_CATEGORIES.len()
+        );
+        assert!(snapshot
+            .footer
+            .iter()
+            .any(|s| s.to_str().unwrap().contains("only in Training")));
+        assert!(snapshot.footer.iter().any(|s| s
+            .to_str()
+            .unwrap()
+            .contains("hold L + D-pad for menu controls")));
     }
     input(&mut m, p, 0, true);
     let snapshot = view::build(p, &m, false, 0).unwrap();
@@ -417,7 +981,10 @@ fn training_categories_publish_only_their_options_and_restore_after_tab_focus() 
             assert!(!snapshot.body.is_empty());
             if category == 5 {
                 assert_eq!(snapshot.body.len(), 4);
-                assert!(matches!(snapshot.body_widgets[1], view::PanelWidget::Toggle { enabled: false, .. }));
+                assert!(matches!(
+                    snapshot.body_widgets[1],
+                    view::PanelWidget::Toggle { enabled: false, .. }
+                ));
                 assert_eq!(snapshot.focus, Some(0));
             }
         } else {
@@ -428,11 +995,17 @@ fn training_categories_publish_only_their_options_and_restore_after_tab_focus() 
             }));
         }
         input(&mut m, p, 0, true);
-        input(&mut m, p, MAPPER_L | if category == MenuSelection::LOGS_CATEGORY {
-            MAPPER_B
-        } else {
-            kirby_assist_core::manual_controls::DPAD_UP
-        }, true);
+        input(
+            &mut m,
+            p,
+            MAPPER_L
+                | if category == MenuSelection::LOGS_CATEGORY {
+                    MAPPER_B
+                } else {
+                    kirby_assist_core::manual_controls::DPAD_UP
+                },
+            true,
+        );
         let tabs = view::build(p, &m, false, 0).unwrap();
         assert!(tabs.training_tab_focus && tabs.values.is_empty());
         assert!(tabs
@@ -617,7 +1190,7 @@ fn every_configured_fighter_renders_all_three_lightweight_pages_without_headers_
             assert!(label.starts_with(match page {
                 0 => "LEDGE TRAP",
                 1 => "BUTTON BINDINGS",
-                _ => "ON/OFF SETTINGS",
+                _ => "ASSIST SETTINGS",
             }));
             assert!(!label.contains("R3:"));
             assert!(label.contains("L: LEDGE TRAP"));
@@ -964,4 +1537,425 @@ fn selected_options_keep_value_state_distinct_from_focus_and_balance_styles() {
         assert_eq!(t.text, ["No value"]);
         assert_eq!(t.colors, 0);
     });
+}
+
+#[test]
+fn measured_workspace_keeps_controller_focus_and_frame_inside_extreme_panels() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.menu_hidden = false;
+    for category in 0..MenuSelection::TRAINING_CATEGORIES.len() {
+        menu.set_training_category(category as u8);
+        for help in [false, true] {
+            menu.appearance.show_help = help;
+            for (width, height) in [(640.0, 360.0), (1280.0, 720.0), (1920.0, 1080.0)] {
+                for scale in [50, 200] {
+                    for text in [12, 24] {
+                        menu.appearance.scale = scale;
+                        menu.appearance.text_size = text;
+                        let snapshot = view::build(p, &menu, false, 0).unwrap();
+                        TRACE.with(|t| *t.borrow_mut() = Trace::default());
+                        unsafe {
+                            full::render(&snapshot, width, height);
+                        }
+                        TRACE.with(|t| {
+                            let t = t.borrow();
+                            assert!(
+                                t.smallest_font >= (12.0_f32 * height / 720.0).max(8.0),
+                                "unreadable font {} category {category}",
+                                t.smallest_font
+                            );
+                            let frame = t
+                                .finished
+                                .iter()
+                                .find(|r| r.name == "##saved_options")
+                                .unwrap();
+                            assert!(
+                                frame.y <= frame.height + 1.0,
+                                "frame overflow category {category}: {} > {}",
+                                frame.y,
+                                frame.height
+                            );
+                            let workspace =
+                                t.finished.iter().find(|r| r.name == "##workspace").unwrap();
+                            assert!(
+                                workspace.height >= snapshot.appearance.text_size as f32 * 4.0,
+                                "workspace collapsed"
+                            );
+                            assert!(
+                                workspace.y <= workspace.height + 4.0,
+                                "inspector overflow category {category}: {} > {}",
+                                workspace.y,
+                                workspace.height
+                            );
+                            for region in t.finished.iter().filter(|r| {
+                                matches!(r.name.as_str(), "##menu_values" | "##recipe_actions")
+                            }) {
+                                assert!(region.height > 0.0);
+                                if snapshot.focus.is_some() || !snapshot.values.is_empty() {
+                                    assert!(t
+                                        .layout_text
+                                        .iter()
+                                        .any(|(name, _, y, h)| name == &region.name
+                                            && *y + *h > region.scroll
+                                            && *y < region.scroll + region.height));
+                                }
+                            }
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_content() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.menu_hidden = false;
+    menu.unified = true;
+    menu.set_training_category(0);
+    input(&mut menu, p, 0, true);
+    input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+    assert!(menu.recipe_editing);
+    let mut modes = Vec::new();
+    for button in [
+        0,
+        MAPPER_L | kirby_assist_core::ledge_trap::DPAD_DOWN,
+        MAPPER_L | MAPPER_A,
+        MAPPER_L | MAPPER_B,
+        MAPPER_L | MAPPER_Y,
+    ] {
+        input(&mut menu, p, 0, true);
+        input(&mut menu, p, button, true);
+        menu.appearance.show_help = true;
+        let mut snapshot = view::build(p, &menu, false, 0).unwrap();
+        modes.push(snapshot.mode);
+        let before = (
+            menu.revision,
+            menu.content_revision,
+            menu.row,
+            menu.recipe_editing,
+            menu.managing(),
+        );
+        let pointers: Vec<_> = snapshot.body.iter().map(|line| line.as_ptr()).collect();
+        for (width, height) in [(640.0, 360.0), (1280.0, 720.0)] {
+            snapshot.appearance.text_size = 24;
+            snapshot.appearance.scale = 200;
+            for _ in 0..2 {
+                TRACE.with(|t| *t.borrow_mut() = Trace::default());
+                unsafe {
+                    full::render(&snapshot, width, height);
+                }
+                TRACE.with(|t| {
+                    let t = t.borrow();
+                    let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
+                    assert!(
+                        workspace.y <= workspace.height + 4.0,
+                        "editor reference overflow"
+                    );
+                    assert!(
+                        t.smallest_font >= (12.0_f32 * height / 720.0).max(8.0),
+                        "editor font {}",
+                        t.smallest_font
+                    );
+                    if let Some(focus) = snapshot.focus {
+                        if let Some(detail) =
+                            snapshot.body_details.get(focus).and_then(|row| row.last())
+                        {
+                            let r = t
+                                .finished
+                                .iter()
+                                .find(|r| r.name == "##recipe_actions")
+                                .unwrap();
+                            let (_, _, y, h) = t
+                                .layout_text
+                                .iter()
+                                .find(|(name, text, _, _)| {
+                                    name == &r.name && text == detail.value.to_str().unwrap()
+                                })
+                                .unwrap();
+                            assert!(
+                                *y + *h > r.scroll && *y < r.scroll + r.height,
+                                "focused field clipped"
+                            );
+                        }
+                    }
+                });
+            }
+        }
+        assert_eq!(
+            before,
+            (
+                menu.revision,
+                menu.content_revision,
+                menu.row,
+                menu.recipe_editing,
+                menu.managing()
+            )
+        );
+        assert_eq!(
+            pointers,
+            snapshot
+                .body
+                .iter()
+                .map(|line| line.as_ptr())
+                .collect::<Vec<_>>()
+        );
+    }
+    assert!(modes.contains(&1));
+    menu.set_training_category(1);
+    input(&mut menu, p, 0, true);
+    input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+    input(&mut menu, p, 0, true);
+    input(&mut menu, p, MAPPER_L | MAPPER_B, true);
+    let snapshot = view::build(p, &menu, false, 0).unwrap();
+    assert_eq!(snapshot.mode, 2, "builtin library route");
+    input(&mut menu, p, 0, true);
+    input(&mut menu, p, MAPPER_L | MAPPER_A, true);
+    let rename = view::build(p, &menu, false, 0).unwrap();
+    assert!(rename.focus.is_none());
+    TRACE.with(|t| *t.borrow_mut() = Trace::default());
+    unsafe {
+        full::render(&rename, 640.0, 360.0);
+    }
+    TRACE.with(|t| {
+        let t = t.borrow();
+        let form = t
+            .finished
+            .iter()
+            .find(|r| r.name == "##recipe_actions")
+            .unwrap();
+        assert!(
+            form.y <= form.height + 1.0,
+            "rename form clips controller help"
+        );
+    });
+    TRACE.with(|t| *t.borrow_mut() = Trace::default());
+    unsafe {
+        full::render(&snapshot, 640.0, 360.0);
+    }
+    TRACE.with(|t| {
+        let t = t.borrow();
+        let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
+        assert!(workspace.y <= workspace.height + 4.0);
+    });
+}
+
+#[test]
+fn overflowing_static_context_is_disclosed_without_shrinking_or_claiming_scroll_controls() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let menu = MenuSelection::new(&p.menu_options);
+    let mut snapshot = view::build(p, &menu, false, 0).unwrap();
+    snapshot.details=(0..50).map(|_| view::Detail {
+        label:None, value:std::ffi::CString::new("Long static reference explanation with no independent controller navigation route.").unwrap(), control:false,
+    }).collect();
+    for (width, height) in [(640.0, 360.0), (1280.0, 720.0)] {
+        TRACE.with(|t| *t.borrow_mut() = Trace::default());
+        unsafe {
+            full::render(&snapshot, width, height);
+        }
+        TRACE.with(|t| {
+            let t = t.borrow();
+            assert!(t.smallest_font >= (12.0_f32 * height / 720.0).max(8.0));
+            assert!(t
+                .text
+                .iter()
+                .any(|text| text == "[L + R + B] Read all context"));
+            let reference = t.finished.iter().find(|r| r.name == "##reference").unwrap();
+            assert!(reference.y > reference.height);
+            let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
+            assert!(workspace.y <= workspace.height + 4.0);
+        });
+    }
+}
+
+#[test]
+fn oversized_unfocused_form_discloses_unreachable_text_at_readable_size() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let menu = MenuSelection::new(&p.menu_options);
+    let mut snapshot = view::build(p, &menu, false, 0).unwrap();
+    snapshot.mode = 2;
+    snapshot.focus = None;
+    snapshot.body = (0..40)
+        .map(|_| {
+            std::ffi::CString::new("Long source-owned form text without a controller cursor")
+                .unwrap()
+        })
+        .collect();
+    snapshot.body_widgets.clear();
+    snapshot.body_details.clear();
+    TRACE.with(|t| *t.borrow_mut() = Trace::default());
+    unsafe {
+        full::render(&snapshot, 640.0, 360.0);
+    }
+    TRACE.with(|t| {
+        let t = t.borrow();
+        assert!(t.smallest_font >= 8.0);
+        assert!(t
+            .text
+            .iter()
+            .any(|text| text == "[L + R + B] Read complete form"));
+        let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
+        assert!(workspace.y <= workspace.height + 4.0);
+    });
+}
+
+#[test]
+fn details_document_preserves_every_category_and_manual_scroll_reaches_both_ends() {
+    lightweight::reset_details_scroll();
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.menu_hidden = false;
+    menu.unified = true;
+    for category in 0..MenuSelection::TRAINING_CATEGORIES.len() {
+        menu.set_training_category(category as u8);
+        menu.appearance.show_help = false;
+        menu.details_open = true;
+        menu.details_session = 1000 + category as u64;
+        let original = menu.recipe_panel(&p.menu_options);
+        let mut snapshot = view::build(p, &menu, false, category as u64).unwrap();
+        for source in original
+            .header
+            .iter()
+            .chain(&original.body)
+            .chain(&original.footer)
+        {
+            assert!(snapshot
+                .details_document
+                .iter()
+                .any(|line| line.to_str().unwrap() == source));
+        }
+        snapshot
+            .details_document
+            .insert(0, std::ffi::CString::new("DOCUMENT START").unwrap());
+        snapshot.details_document.extend((0..40).map(|i| {
+            std::ffi::CString::new(format!("Reference line {i} with readable body text")).unwrap()
+        }));
+        snapshot
+            .details_document
+            .push(std::ffi::CString::new("DOCUMENT END").unwrap());
+        snapshot.details_reader = snapshot.details_document.clone();
+        let mut last_scroll = 0.0;
+        for counter in [0, 10000, 9999] {
+            snapshot.details_scroll = counter;
+            TRACE.with(|t| *t.borrow_mut() = Trace::default());
+            unsafe {
+                full::render(&snapshot, 640.0, 360.0);
+            }
+            TRACE.with(|t| {
+                let t = t.borrow();
+                assert!(t.smallest_font >= 8.0);
+                let r = t
+                    .finished
+                    .iter()
+                    .find(|r| r.name == "##page_details")
+                    .unwrap();
+                if counter == 0 {
+                    assert_eq!(r.scroll, 0.0);
+                }
+                if counter == 10000 {
+                    let (_, _, y, h) = t
+                        .layout_text
+                        .iter()
+                        .find(|(_, text, _, _)| text == "DOCUMENT END")
+                        .unwrap();
+                    assert!(
+                        *y >= r.scroll && *y + *h <= r.scroll + r.height + 1.0,
+                        "document end inaccessible"
+                    );
+                    last_scroll = r.scroll;
+                }
+                if counter == 9999 {
+                    assert!(r.scroll < last_scroll, "overscroll did not reverse");
+                }
+                for text in &snapshot.details_document {
+                    assert!(t.text.iter().any(|line| line == text.to_str().unwrap()));
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn details_cache_preserves_editor_library_and_rename_data_and_compact_cursor_updates() {
+    lightweight::reset_details_scroll();
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.menu_hidden = false;
+    menu.unified = true;
+    menu.set_training_category(1);
+    for button in [
+        MAPPER_L | MENU_STICK_CLICK,
+        MAPPER_L | MAPPER_B,
+        MAPPER_L | MAPPER_A,
+    ] {
+        input(&mut menu, p, 0, true);
+        input(&mut menu, p, button, true);
+        menu.details_open = true;
+        menu.details_session = menu.details_session.wrapping_add(1);
+        let snapshot = view::build(p, &menu, false, 700).unwrap();
+        let original = menu.recipe_panel(&p.menu_options);
+        for source in original
+            .header
+            .iter()
+            .chain(&original.body)
+            .chain(&original.footer)
+        {
+            assert!(snapshot
+                .details_document
+                .iter()
+                .any(|line| line.to_str().unwrap() == source));
+        }
+        menu.details_open = false;
+    }
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.begin_match();
+    input(&mut menu, p, 0, false);
+    menu.details_open = true;
+    menu.details_session = 9000;
+    let mut snapshot = view::build(p, &menu, false, 901).unwrap();
+    let pointers: Vec<_> = snapshot
+        .details_document
+        .iter()
+        .map(|line| line.as_ptr())
+        .collect();
+    menu.details_scroll = 10;
+    assert!(snapshot.refresh_cursor(p, &menu, false, 901));
+    assert_eq!(snapshot.details_scroll, 10);
+    assert_eq!(
+        pointers,
+        snapshot
+            .details_document
+            .iter()
+            .map(|line| line.as_ptr())
+            .collect::<Vec<_>>()
+    );
+    TRACE.with(|t| *t.borrow_mut() = Trace::default());
+    unsafe {
+        lightweight::draw(
+            &snapshot,
+            bindings::ImVec2_c {
+                x: 1280.0,
+                y: 720.0,
+            },
+            1.0,
+        );
+    }
+    TRACE.with(|t| {
+        assert!(t
+            .borrow()
+            .finished
+            .iter()
+            .any(|r| r.name == "##page_details"))
+    });
+    menu.details_session += 1;
+    assert!(!snapshot.refresh_cursor(p, &menu, false, 901));
 }

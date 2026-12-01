@@ -85,8 +85,20 @@ mod text_cache {
     mod tests;
 }
 
+#[path = "presentation_cache.rs"]
+mod presentation_cache;
+pub(super) use presentation_cache::Detail;
+
 /// Fully owned, revision-tagged presentation data consumed by the draw callback.
 pub(super) struct Snapshot {
+    pub(super) details_open: bool,
+    pub(super) details_scroll: i32,
+    pub(super) details_session: u64,
+    pub(super) details_document: Vec<CString>,
+    pub(super) details_reader: Vec<CString>,
+    pub(super) details: Vec<Detail>,
+    pub(super) controls: Vec<Detail>,
+    pub(super) body_details: Vec<Vec<Detail>>,
     pub(super) appearance: kirby_assist_core::settings_menu::Appearance,
     pub(super) editing_allowed: bool,
     pub(super) browsing_without_fighter: bool,
@@ -150,40 +162,82 @@ pub(super) struct Snapshot {
 }
 pub(super) enum PanelWidget {
     Text,
-    Toggle { label: &'static CStr, enabled: bool },
-    Meter { label: &'static CStr, fraction: f32, value: CString },
+    Toggle {
+        label: &'static CStr,
+        enabled: bool,
+    },
+    Action {
+        label: &'static CStr,
+    },
+    Meter {
+        label: &'static CStr,
+        fraction: f32,
+        value: CString,
+    },
 }
 
 fn panel_widgets(selection: &MenuSelection, count: usize) -> Vec<PanelWidget> {
     let appearance = selection.appearance.validated();
-    (0..count).map(|index| {
-        if selection.training_tab_focus { return PanelWidget::Text; }
-        if selection.network_page() {
-            let states = [selection.lan_enabled, selection.lan_receiving,
-                selection.telemetry_enabled, selection.log_stream_enabled];
-            let labels = [c"Editor reads (Training)", c"Editor writes (Training)",
-                c"Raw telemetry", c"Log stream"];
-            return states.get(index).map_or(PanelWidget::Text, |&enabled|
-                PanelWidget::Toggle { label: labels[index], enabled });
-        }
-        if !selection.appearance_page() { return PanelWidget::Text; }
-        if index == 7 {
-            return PanelWidget::Toggle { label: c"Show help", enabled: appearance.show_help };
-        }
-        let (label, value, min, max, percent) = match index {
-            1 => (c"Panel scale", appearance.scale, 50, 200, true),
-            2 => (c"Text size", appearance.text_size, 12, 24, false),
-            4 => (c"Horizontal inset", appearance.offset_x, 0, 40, true),
-            5 => (c"Vertical inset", appearance.offset_y, 0, 40, true),
-            6 => (c"Opacity", appearance.opacity, 60, 100, true),
-            _ => return PanelWidget::Text,
-        };
-        PanelWidget::Meter {
-            label,
-            fraction: (value - min) as f32 / (max - min) as f32,
-            value: CString::new(format!("{value}{}", if percent { "%" } else { " px" })).unwrap(),
-        }
-    }).collect()
+    (0..count)
+        .map(|index| {
+            if selection.training_tab_focus {
+                return PanelWidget::Text;
+            }
+            if selection.network_page() {
+                let states = [
+                    selection.lan_enabled,
+                    selection.lan_receiving,
+                    selection.telemetry_enabled,
+                    selection.log_stream_enabled,
+                ];
+                let labels = [
+                    c"Editor reads (Training)",
+                    c"Editor writes (Training)",
+                    c"Raw telemetry",
+                    c"Log stream",
+                ];
+                return states.get(index).map_or(PanelWidget::Text, |&enabled| {
+                    PanelWidget::Toggle {
+                        label: labels[index],
+                        enabled,
+                    }
+                });
+            }
+            if !selection.appearance_page() {
+                return PanelWidget::Text;
+            }
+            if index == 7 {
+                return PanelWidget::Toggle {
+                    label: c"Show help",
+                    enabled: appearance.show_help,
+                };
+            }
+            if index == 9 {
+                return PanelWidget::Action {
+                    label: c"Restore defaults",
+                };
+            }
+            if index == 10 {
+                return PanelWidget::Action {
+                    label: c"Save appearance",
+                };
+            }
+            let (label, value, min, max, percent) = match index {
+                1 => (c"Panel scale", appearance.scale, 50, 200, true),
+                2 => (c"Text size", appearance.text_size, 12, 24, false),
+                4 => (c"Horizontal inset", appearance.offset_x, 0, 40, true),
+                5 => (c"Vertical inset", appearance.offset_y, 0, 40, true),
+                6 => (c"Opacity", appearance.opacity, 60, 100, true),
+                _ => return PanelWidget::Text,
+            };
+            PanelWidget::Meter {
+                label,
+                fraction: (value - min) as f32 / (max - min) as f32,
+                value: CString::new(format!("{value}{}", if percent { "%" } else { " px" }))
+                    .unwrap(),
+            }
+        })
+        .collect()
 }
 
 /// Cached row identity, enabled-state hint, and owned display text.
@@ -246,12 +300,15 @@ impl Snapshot {
     ) -> bool {
         self.lightweight
             && selection.lightweight
+            && self.details_open == selection.details_open
+            && self.details_session == selection.details_session
             && self.generation == generation
             && self.fighter == profile.fighter_kind
             && self.content_revision == selection.content_revision
             && self.recipe_revision == selection.recipe_revision
             && self.auto_mash == auto_mash
             && self.damage_sticks == selection.damage_sticks()
+            && self.appearance == selection.appearance
             && self.buttons == selection.button_menu
             && self.modes == selection.modes_menu
             && self.lightweight_label.is_some() == selection.lightweight
@@ -269,6 +326,7 @@ impl Snapshot {
         if !self.reusable(profile, selection, auto_mash, generation) {
             return false;
         }
+        self.details_scroll = selection.details_scroll;
         self.row = selection.row;
         self.revision = selection.revision;
         true
@@ -331,7 +389,7 @@ fn slot_value(
             },
         );
     let name = if slot.is_button() && selection.rule_button_mask & slot.button() != 0 {
-        format!("Toggle rules / saved: {name}")
+        format!("Toggle rules · saved: {name}")
     } else {
         name
     };
@@ -414,19 +472,25 @@ fn build_values(
         {
             String::new()
         } else {
-            format!("  ({position}/{count})")
+            format!("  ({position} of {count})")
         };
-        let line =
-            text_cache::copy_text(&format!("{}: {name}{position_label}", row.label()))?
-                .ok_or("Invalid menu row text")?;
+        let line = text_cache::copy_text(&format!("{}: {name}{position_label}", row.label()))?
+            .ok_or("Invalid menu row text")?;
         let enabled = match name.as_str() {
             "ON" => Some(true),
             "OFF" => Some(false),
             _ => None,
         };
         let label = text_cache::copy_text(row.label())?.ok_or("Invalid row label")?;
-        let value = text_cache::copy_text(&format!("{name}{position_label}"))?.ok_or("Invalid row value")?;
-        values.push(SavedChoice { row, line, enabled, label, value });
+        let value = text_cache::copy_text(&format!("{name}{position_label}"))?
+            .ok_or("Invalid row value")?;
+        values.push(SavedChoice {
+            row,
+            line,
+            enabled,
+            label,
+            value,
+        });
     }
     Ok(values)
 }
@@ -448,32 +512,32 @@ fn navigation_text(
     };
     let name = profile.name;
     if selection.assist_rule_page() {
-        format!("{name} / ASSIST RULES")
+        format!("{name} · ASSIST RULES")
     } else if selection.network_page() {
-        "Connection / streams and Training editor permissions".into()
+        "Connection · streams and Training editor permissions".into()
     } else if selection.tuning_page {
-        format!("{name} / FIGHTER SETTINGS")
+        format!("{name} · FIGHTER SETTINGS")
     } else if selection.training_categories_active && selection.training_tab_focus {
-        format!("{name}   /   {list}   /   CATEGORY")
+        format!("{name} · {list} · CATEGORY")
     } else if selection.quick_menu {
-        format!("{name}   /   {list}")
+        format!("{name} · {list}")
     } else if selection.training_categories_active
         && !selection.recipe_editing
         && !selection.managing()
     {
-        format!("{name}   /   {list}")
+        format!("{name} · {list}")
     } else if selection.modes_menu {
-        format!("{name}   /   MODES")
+        format!("{name} · MODES")
     } else if selection.managing() {
-        format!("{name}   /   MANAGE LIST")
+        format!("{name} · MANAGE LIST")
     } else if selection.recipe_editing {
-        format!("{name}   /   EDIT RECIPE")
+        format!("{name} · EDIT RECIPE")
     } else {
         let row_number = values
             .iter()
             .position(|v| v.row == selection.row)
             .map_or(0, |i| i + 1);
-        format!("{name}   /   {list}   /   {row_number}/{}", values.len())
+        format!("{name} · {list} · {row_number} of {}", values.len())
     }
 }
 
@@ -513,7 +577,7 @@ pub(super) fn build(
         None
     } else {
         let text = format!(
-            "{}   /   L: {}",
+            "{} · L: {}",
             navigation_text(profile, selection, &values),
             if selection.l_spacing_selected() {
                 "SPACING"
@@ -525,7 +589,7 @@ pub(super) fn build(
     };
     let lightweight_label = if selection.lightweight {
         let page = if selection.modes_menu {
-            "ON/OFF SETTINGS"
+            "ASSIST SETTINGS"
         } else if selection.button_menu {
             "BUTTON BINDINGS"
         } else {
@@ -537,13 +601,50 @@ pub(super) fn build(
             "LEDGE TRAP"
         };
         Some(
-            text_cache::copy_text(&format!("{page}  |  L: {mode}"))?
+            text_cache::copy_text(&format!("{page} · L: {mode}"))?
                 .ok_or("Invalid lightweight page label")?,
         )
     } else {
         None
     };
     let panel = recipe_panel(profile, selection);
+    // Preserve the complete selected page independently of collapsed chrome/help.
+    // The read-only document deliberately retains source text byte-for-byte.
+    let complete_panel = selection.recipe_panel(&profile.menu_options);
+    let mut document = Vec::new();
+    document.extend(complete_panel.header.iter().cloned());
+    document.extend(
+        values
+            .iter()
+            .map(|value| value.line.to_string_lossy().into_owned()),
+    );
+    document.extend(complete_panel.body.iter().cloned());
+    document.extend(complete_panel.footer.iter().cloned());
+    let details_document = text_cache::copy_lines(&document)?;
+    let mut details_reader = Vec::new();
+    for (index, source) in document.iter().enumerate() {
+        let body_start = complete_panel.header.len() + values.len();
+        let body_end = body_start + complete_panel.body.len();
+        let source_owned_body = (body_start..body_end).contains(&index)
+            && (selection.managing() && index == body_start && complete_panel.focus.is_none()
+                || complete_panel
+                    .header
+                    .iter()
+                    .any(|line| line.starts_with("COPY RECIPE"))
+                || selection.assist_rule_page());
+        let source_owned_value = (complete_panel.header.len()..body_start).contains(&index);
+        if !source_owned_body && !source_owned_value && presentation_cache::is_control_line(source)
+        {
+            for detail in presentation_cache::details(source, true) {
+                if let Some(label) = detail.label {
+                    details_reader.push(label);
+                }
+                details_reader.push(detail.value);
+            }
+        } else if let Some(line) = text_cache::copy_text(source)? {
+            details_reader.push(line);
+        }
+    }
     // Some help panels repeat the same paragraph in the heading and body.
     // Keep its body copy without hiding status or editor instructions.
     let header_lines: Vec<String> = panel
@@ -557,12 +658,84 @@ pub(super) fn build(
         .cloned()
         .collect();
     let header = text_cache::copy_lines(&header_lines)?;
-    let show_details = selection.training_tab_focus || selection.appearance.show_help || selection.recipe_editing
-        || selection.managing() || selection.tuning_page || selection.network_page()
-        || selection.appearance_page() || selection.logs_page();
+    let show_details = selection.training_tab_focus
+        || selection.appearance.show_help
+        || selection.recipe_editing
+        || selection.managing()
+        || selection.tuning_page
+        || selection.network_page()
+        || selection.appearance_page()
+        || selection.logs_page();
     let body = text_cache::copy_lines(if show_details { &panel.body } else { &[] })?;
     let body_widgets = panel_widgets(selection, body.len());
     let footer = text_cache::copy_lines(&panel.footer)?;
+    let mut details = Vec::new();
+    let mut controls = Vec::new();
+    for line in header_lines.iter().chain(&panel.footer) {
+        if line.starts_with("Visible menu:") || line.starts_with("Release L to resume") {
+            continue;
+        }
+        let target = if presentation_cache::is_control_line(line) {
+            &mut controls
+        } else {
+            &mut details
+        };
+        target.extend(presentation_cache::details(line, true));
+    }
+    let source_owned_body = selection.managing()
+        || panel
+            .header
+            .iter()
+            .any(|line| line.starts_with("COPY RECIPE"));
+    let body_details: Vec<Vec<Detail>> = body
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let text = line.to_str().unwrap_or_default();
+            let source_owned = source_owned_body && !presentation_cache::is_control_line(text)
+                || selection.managing() && index == 0 && panel.focus.is_none();
+            if selection.assist_rule_page()
+                && !selection.recipe_editing
+                && !selection.managing()
+                && !text.starts_with('+')
+            {
+                // Rule names can contain the same delimiters as chrome: peel only the known suffix.
+                let count = if selection.simplified_reactions { 4 } else { 5 };
+                let mut fields: Vec<&str> = text.rsplitn(count, " | ").collect();
+                fields.reverse();
+                fields
+                    .into_iter()
+                    .flat_map(|part| presentation_cache::details(part, false))
+                    .collect()
+            } else {
+                presentation_cache::details(text, !source_owned)
+            }
+        })
+        .collect();
+    if panel.focus.is_none()
+        && !values.is_empty()
+        && selection.row.slot().is_none()
+        && !selection.recipe_editing
+        && !selection.managing()
+    {
+        for row in &body_details {
+            for detail in row {
+                details.push(Detail {
+                    label: detail.label.clone(),
+                    value: detail.value.clone(),
+                    control: detail.control,
+                });
+            }
+        }
+    }
+    if selection.network_page() {
+        if let Some(line) = panel.focus.and_then(|focus| body.get(focus)) {
+            details.extend(presentation_cache::details(
+                line.to_str().unwrap_or_default(),
+                true,
+            ));
+        }
+    }
     let categories = if selection.training_categories_active {
         text_cache::copy_lines(
             &MenuSelection::TRAINING_CATEGORIES
@@ -579,7 +752,7 @@ pub(super) fn build(
                 let start = focus.saturating_sub(3).min(values.len().saturating_sub(7));
                 let end = (start + 7).min(values.len());
                 format!(
-                    "OPTION {}/{}  |  {} {}-{} {}",
+                    "OPTION {} of {} · {} {}–{} {}",
                     focus + 1,
                     values.len(),
                     if start > 0 { "^" } else { "" },
@@ -591,6 +764,14 @@ pub(super) fn build(
             .collect::<Vec<_>>(),
     )?;
     Ok(Snapshot {
+        details_open: selection.details_open,
+        details_scroll: selection.details_scroll,
+        details_session: selection.details_session,
+        details_document,
+        details_reader,
+        details,
+        controls,
+        body_details,
         appearance: selection.appearance.validated(),
         editing_allowed: selection.editing_allowed(),
         browsing_without_fighter: selection.browsing_without_fighter,

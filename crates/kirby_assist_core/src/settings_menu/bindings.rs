@@ -60,16 +60,10 @@ impl MenuSelection {
         sources != 0
             && toggled
             && !self.cancel_pending
-            && !self.recipe_editing
-            && !self.managing()
-            && !self.tuning_page
     }
     fn native_hold_active(&self, sources: u32) -> bool {
         !self.cancel_pending
             && (!self.binding_starts_blocked || sources & (self.counter_sources | MAPPER_L) != 0)
-            && !self.recipe_editing
-            && !self.managing()
-            && !self.tuning_page
             && (self.binding_physical
                 & sources
                 & !self
@@ -117,9 +111,7 @@ impl MenuSelection {
             && !self.binding_starts_blocked
             && !self.cancel_pending
             && (self.menu_hidden || self.unified && !self.lightweight_navigation())
-            && !self.recipe_editing
-            && !self.managing()
-            && !self.tuning_page
+            && (self.unified || !self.recipe_editing && !self.managing() && !self.tuning_page)
             && source & (MAPPER_MINUS | MAPPER_PLUS | self.ledge_assist_sources) == 0
             && (source & BUTTON_MASK).count_ones() == 1;
         let clean_toggle_press = |sources: u32| {
@@ -129,9 +121,7 @@ impl MenuSelection {
             && !self.cancel_pending
             && (self.menu_hidden || self.lightweight || self.unified)
             && (!(self.lightweight || self.unified) || !self.lightweight_navigation())
-            && !self.recipe_editing
-            && !self.managing()
-            && !self.tuning_page
+            && (self.unified || !self.recipe_editing && !self.managing() && !self.tuning_page)
             && source & (MAPPER_MINUS | MAPPER_PLUS) == 0
             && (source & BUTTON_MASK).count_ones() == 1;
         if swap_eligible
@@ -410,9 +400,6 @@ impl MenuSelection {
             result |= self.binding_physical & MAPPER_B;
         }
         result |= buttons & self.rule_button_mask;
-        if self.recipe_editing || self.managing() || self.tuning_page {
-            return result;
-        }
         let reserved = if self.menu_hidden || self.unified && !self.lightweight_navigation() {
             0
         } else {

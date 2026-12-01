@@ -140,6 +140,49 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
 }
 
 #[test]
+fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
+    use kirby_assist_core::native_input::{MAPPER_L, MAPPER_MINUS, MAPPER_ZR, MAPPER_A, MAPPER_B};
+    let _save_guard = live_menu::save_test_guard();
+    PROFILES.get_or_init(|| {
+        let catalog = kirby_assist_core::sequence_config::Catalog::parse(
+            "[kirby.jump.first]\nstart_delay=0\nactions=short_hop\n[kirby.jump.second]\nstart_delay=0\nactions=nair\n",
+        ).unwrap();
+        let mut profiles = FighterProfiles::default();
+        profiles.add_sequence_choices(&catalog).unwrap();
+        profiles
+    });
+    let mut menu = live_menu::SettingsMenu::default();
+    let sample = |menu: &mut live_menu::SettingsMenu, buttons| {
+        menu.input(live_menu::MenuInput {
+            available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
+            fighter_kind: Some(6), buttons, physical: buttons,
+            layout: kirby_assist_core::native_input::ControlLayout::Default,
+            base: AssistSettings::default(), mash_default: true, grab_default: true,
+            tech_default: true, damage_defaults: [true, true], training: true,
+        })
+    };
+    sample(&mut menu, 0);
+    sample(&mut menu, MAPPER_MINUS);
+    sample(&mut menu, 0);
+    let posture = menu.posture_modes();
+    let reflect = menu.reflect_config(6).is_some();
+    let damage = menu.damage_sticks(6, [false, false]);
+    for _ in 0..8 {
+        sample(&mut menu, MAPPER_L);
+        assert!(!sample(&mut menu, MAPPER_L | MAPPER_ZR), "navigation must not cancel manual tools");
+        assert!(menu.ledge_held);
+        assert!(menu.auto_tech(false));
+        assert!(menu.grab_dodge_enabled());
+        assert_eq!(menu.posture_modes(), posture);
+        assert_eq!(menu.reflect_config(6).is_some(), reflect);
+        assert_eq!(menu.damage_sticks(6, [false, false]), damage);
+        sample(&mut menu, 0);
+        sample(&mut menu, MAPPER_A | MAPPER_B);
+        assert_eq!(menu.consumed & (MAPPER_A | MAPPER_B), 0);
+    }
+}
+
+#[test]
 fn configuration_logs_once_on_entry_and_on_choice_edits_but_not_navigation_or_polls() {
     let _save_guard = live_menu::save_test_guard();
     CONFIGS.lock().unwrap().clear();

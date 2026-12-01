@@ -51,7 +51,7 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
     assert!(!m.appearance_save_requested && !m.save_requested);
     m.set_training_category(0);
     m.input_with_editing(0, &p, true);
-    m.input_with_editing(MENU_STICK_CLICK, &p, true);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, true);
     assert!(m.recipe_editing);
     m.input_with_editing(MAPPER_L, &p, true);
     assert!(m.recipe_editing, "Training editor must survive the next frame");
@@ -62,6 +62,24 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
     m.input_with_editing(MENU_STICK_CLICK, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
     assert!(m.menu_hidden);
+}
+
+#[test]
+fn unified_recipe_editor_keeps_test_and_save_reachable_with_navigation_modifier() {
+    let p = configured();
+    let mut m = MenuSelection::new(&p);
+    m.unified = true;
+    m.set_training_category(0);
+    m.menu_hidden = false;
+    m.input_with_editing(0, &p, true);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, true);
+    assert!(m.recipe_editing);
+    m.input_with_editing(0, &p, true);
+    m.input_with_editing(MAPPER_L | MAPPER_X, &p, true);
+    assert_eq!(m.preview_slot, Some(PresetSlot::Neutral), "test: {:?}", m.save_status);
+    m.input_with_editing(0, &p, true);
+    m.input_with_editing(MAPPER_L | MAPPER_Y, &p, true);
+    assert!(m.save_requested, "save: {:?}", m.save_status);
 }
 
 #[test]
@@ -709,7 +727,7 @@ fn l_stays_reserved_and_armed_hidden_compact_navigation_and_page_switches() {
 }
 
 #[test]
-fn full_editor_reserves_l_without_running_ledge_hold() {
+fn full_editor_reserves_native_l_but_preserves_ledge_helper() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.input(0, &p);
@@ -720,7 +738,7 @@ fn full_editor_reserves_l_without_running_ledge_hold() {
     let consumed = m.input(MAPPER_L, &p);
     assert!(m.recipe_editing);
     assert_ne!(consumed & MAPPER_L, 0);
-    assert!(!m.ledge_held(MAPPER_L));
+    assert!(m.ledge_held(MAPPER_L));
 }
 
 #[test]

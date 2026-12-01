@@ -679,12 +679,11 @@ fn menu_preview_button_is_one_shot_consumed_and_menu_changes_cancel() {
     assert!(menu.preview_slot.is_some());
     tap(&mut menu, &p, MENU_STICK_CLICK);
     assert!(menu.recipe_editing);
-    assert_eq!(menu.preview_slot, None);
-    tap(&mut menu, &p, MAPPER_X);
-    assert!(menu.preview_slot.is_some());
+    assert_eq!(menu.preview_slot, Some(PresetSlot::Neutral));
     tap(&mut menu, &p, DPAD_DOWN);
-    assert_eq!(menu.preview_slot, None);
+    assert_eq!(menu.preview_slot, Some(PresetSlot::Neutral), "cursor movement is presentation only");
     tap(&mut menu, &p, MAPPER_X);
+    assert!(menu.preview_slot.is_none(), "explicit test command still stops playback");
     menu.reset_inputs();
     assert_eq!(menu.preview_slot, None);
     menu.input(0, &p);
