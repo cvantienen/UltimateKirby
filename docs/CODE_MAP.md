@@ -36,7 +36,7 @@ Recovery-punish logic now lives in `policies/option_read.rs`, with compatible
 copy a policy or create another instance.
 
 The Switch plugin keeps live adapters flat in `src/live/`, with menu rendering
-and persistence in `src/live/settings_menu/`, and diagnostic-only recording,
+and persistence in `src/live/settings_menu/`, and diagnostic recording,
 logging and performance instrumentation in `src/diagnostics/`. Tech capture
 timing, menu text caching and health counters are grouped with their parents.
 
@@ -56,7 +56,7 @@ timing, menu text caching and health counters are grouped with their parents.
 | `src/live/tech.rs` / `src/live/kirby_followups.rs` / `src/live/reflect.rs` | Native observations and adapters for collision-timed tech, Kirby follow-ups, and reflection. `tech.rs` supplies the bounded contact forecast; core `shared/survival/tech_input.rs` schedules acknowledged Guard delivery. |
 | `src/live/attack_sources.rs` | Skyline attack-callback hook over the portable `projectile_reflect::Sources` tracker, for ledge defense and projectile reflection. |
 | `src/game_ffi.rs` | Native Smash function declarations and ABI boundary. |
-| Inline `diagnostics` module in `src/lib.rs` and `src/diagnostics/` | Diagnostic-build-only logging, calibration, grab recording, and performance tools. `performance/health.rs` owns health counters; `performance.rs` exposes `performance::health`. |
+| Inline `diagnostics` module in `src/lib.rs` and `src/diagnostics/` | Diagnostic logging, calibration, grab recording, and performance tools. `performance/health.rs` owns health counters; `performance.rs` exposes `performance::health`. |
 | `crates/kirby_assist_core/src/lib.rs` | Portable core modules and compatibility re-exports. |
 | Core `config.rs`, `live_input.rs` (also holds `LiveConfig`), and `sequence_config.rs` | Settings and recipe data models, startup parsing, validation, and persistence. |
 | Core `settings_menu.rs` and `settings_menu/` | Portable menu state, choice navigation (`input.rs` input state machine, `panel.rs` recipe panel), recipe editor, commands, and presentation. |

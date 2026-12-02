@@ -23,6 +23,19 @@ def log_packet(sequence=1, session=77, text=b'menu event', flags=0):
     return b'ASLG' + struct.pack('<4H3Q', 1, flags, 36 + len(text), len(text), session, sequence, 3) + text
 
 
+def detail_packet(sequence=1, *, envelope=2, group=0, dropped=0, object_id=3):
+    inner = struct.pack('<HHQQQIIiQQ', 2, group, 77, sequence, 123, object_id, 0, 6, dropped, 1)
+    inner += struct.pack('<Q', sequence) + bytes(32)
+    return b'ASDT' + bytes((envelope, 0)) + struct.pack('!HQQ', len(inner), 77, sequence) + inner
+
+
+def reliable_packet(text, part=0, report=1, session=77, recording=1):
+    payload = text[part * 1024:(part + 1) * 1024]
+    parts = max(1, (len(text) + 1023) // 1024)
+    return (b'ASLG' + struct.pack('<4H3QIHHQ', 2, 0, 56 + len(payload), len(payload),
+            session, report, 0, len(text), part, parts, recording) + bytes(4) + payload)
+
+
 class MemorySocket:
     def __init__(self):
         self.sent = []
@@ -200,6 +213,98 @@ class BrokerTests(unittest.TestCase):
         self.broker.started = self.now
         self.broker.pending[1] = (123, self.now)
         self.assertTrue(self.broker.accept(switch_heartbeat(), PEER))
+
+    def test_reliable_text_full_utf8_dedup_and_matching_ack(self):
+        self.attach_without_worker()
+        self.broker.capture = Mock()
+        text = ('x' * 1023 + '🦀' + 'Ω' * 1000).encode()
+        self.assertTrue(self.broker.accept(reliable_packet(text), PEER))
+        self.assertEqual(len(self.broker.logs), 0)
+        self.assertTrue(self.broker.accept(reliable_packet(text), PEER))
+        self.assertFalse(self.broker.accept(reliable_packet(text, part=2), PEER))
+        for part in (1, 2):
+            self.assertTrue(self.broker.accept(reliable_packet(text, part), PEER))
+        self.assertEqual(self.broker.logs[0]['text'], text.decode())
+        self.assertEqual(self.broker.capture.submit.call_count, 1)
+        self.assertTrue(self.broker.accept(reliable_packet(text, 2), PEER))
+        self.assertFalse(self.broker.accept(reliable_packet(b'z' * len(text), 2), PEER))
+        self.assertEqual(self.broker.capture.submit.call_count, 1)
+        ack = self.peer.sent[-1][0]
+        self.assertEqual(ack[:8], b'ASLA\x02\0\0\0')
+        self.assertEqual(struct.unpack_from('<QQH', ack, 8), (77, 1, 2))
+
+    def test_reliable_text_partial_timeout_session_and_invalid_frames(self):
+        self.attach_without_worker()
+        self.broker.capture = Mock()
+        text = b'x' * 2050
+        self.assertTrue(self.broker.accept(reliable_packet(text), PEER))
+        self.now += 1.6
+        self.broker._expire_text()
+        self.assertEqual(self.broker.text_partial, 1)
+        self.assertIn('1024/2050', self.broker.logs[-1]['text'])
+        self.assertFalse(self.broker.accept(reliable_packet(text), PEER))
+        self.assertFalse(self.broker.accept(reliable_packet(text, report=2, session=78), PEER))
+        self.assertTrue(self.broker.accept(reliable_packet(text, report=2), PEER))
+        with self.broker.condition:
+            self.broker._close_locked('expired')
+        self.assertEqual(self.broker.text_partial, 2)
+        for bad in (reliable_packet(b'x' * (256 * 1024 + 1)), reliable_packet(text)[:-1]):
+            with self.assertRaises(ValueError):
+                decode(bad)
+
+    def test_raw_dedicated_sequence_reorder_duplicates_and_staleness(self):
+        self.attach_without_worker()
+        self.assertTrue(self.broker.accept(detail_packet(1, dropped=4), PEER))
+        self.assertTrue(self.broker.accept(log_packet(900), PEER))
+        self.assertTrue(self.broker.accept(detail_packet(3, dropped=5), PEER))
+        loss = self.broker.state()['raw_delivery']
+        self.assertEqual(loss['receiver_gaps_provisional'], 1)
+        self.assertEqual(loss['receiver_gaps_confirmed'], 0)
+        self.assertEqual(loss['sender_dropped'], 5)
+        self.assertTrue(self.broker.accept(detail_packet(2, dropped=4), PEER))
+        self.assertEqual(self.broker.state()['objects'][0]['sequence'], '3')
+        self.assertFalse(self.broker.accept(detail_packet(2), PEER))
+        loss = self.broker.state()['raw_delivery']
+        self.assertEqual((loss['receiver_gaps_provisional'], loss['reordered'], loss['duplicates']), (0, 1, 1))
+        self.now += .3
+        self.assertTrue(self.broker.state()['raw_delivery']['stale'])
+        self.assertTrue(self.broker.state()['objects'][0]['stale'])
+        self.assertTrue(self.broker.accept(detail_packet(4, group=1), PEER))
+        unavailable = bytearray(detail_packet(5))
+        struct.pack_into('<Q', unavailable, 72, 0)
+        del unavailable[80:88]
+        struct.pack_into('!H', unavailable, 6, len(unavailable) - 24)
+        self.assertTrue(self.broker.accept(unavailable, PEER))
+        self.assertIsNone(self.broker.state()['objects'][-1]['values'][0])
+        self.broker.disconnect()
+        self.assertTrue(self.broker.state()['raw_delivery']['stale'])
+        self.assertEqual(self.broker.state()['objects'], [])
+        self.broker.peer_sequence = 0
+        self.attach_without_worker()
+        self.assertTrue(self.broker.accept(detail_packet(1), PEER))
+        self.assertEqual(self.broker.state()['raw_delivery']['receiver_gaps_confirmed'], 0)
+
+    def test_raw_bounded_confirmation_and_legacy_gap_unknown(self):
+        self.attach_without_worker()
+        self.assertTrue(self.broker.accept(detail_packet(10), PEER))
+        self.assertEqual(self.broker.state()['raw_delivery']['receiver_gaps_provisional'], 0)
+        self.assertTrue(self.broker.accept(detail_packet(12), PEER))
+        self.now += 1.1
+        self.assertEqual(self.broker.state()['raw_delivery']['receiver_gaps_confirmed'], 1)
+        self.assertFalse(self.broker.accept(detail_packet(11), PEER))
+        self.assertTrue(self.broker.accept(detail_packet(10000), PEER))
+        tracker = self.broker.raw_tracker
+        self.assertLessEqual(len(tracker.seen) + len(tracker.missing), tracker.WINDOW)
+        self.assertEqual(tracker.confirmed + len(tracker.missing), 9988)
+        self.assertFalse(self.broker.accept(detail_packet(10001, envelope=1), PEER))
+        self.broker.disconnect()
+        self.broker.peer_sequence = 0
+        self.attach_without_worker()
+        self.assertTrue(self.broker.accept(detail_packet(1, envelope=1), PEER))
+        self.assertTrue(self.broker.accept(detail_packet(900, envelope=1), PEER))
+        self.assertIsNone(self.broker.state()['raw_delivery']['receiver_gaps_confirmed'])
+        self.assertEqual(decode(detail_packet())['sequence_scope'], 'dedicated')
+        self.assertEqual(decode(detail_packet(envelope=1))['sequence_scope'], 'legacy_shared')
 
     def test_bounded_identity_eviction_preserves_replay_guards_and_resets_with_session(self):
         self.attach_without_worker()

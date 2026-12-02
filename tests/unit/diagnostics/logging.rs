@@ -17,18 +17,17 @@ impl Drop for Session {
 #[test]
 fn live_logs_are_bounded_plain_text_and_session_scoped() {
     let _serial = TEST_LOCK.lock().unwrap();
-    let _performance = crate::performance::TEST_LOCK.lock().unwrap();
     let _session = Session::begin();
     let epoch = SESSION.load(Ordering::Acquire);
     let token = session();
     assert_ne!(token, 0);
     live_output(epoch, "ordinary <script>");
-    live_output(epoch, "RUNTIME HEALTH: timing evidence");
+    live_output(epoch, "runtime route acquired: selected controller validated");
     let batch: serde_json::Value = serde_json::from_str(&live_logs(0)).unwrap();
     assert_eq!(batch["entries"][0]["text"], "ordinary <script>");
     assert_eq!(
         batch["entries"][1]["text"],
-        "RUNTIME HEALTH: timing evidence"
+        "runtime route acquired: selected controller validated"
     );
     let next = batch["next"].as_u64().unwrap();
     let after: serde_json::Value = serde_json::from_str(&live_logs(next)).unwrap();
@@ -48,10 +47,10 @@ fn live_logs_are_bounded_plain_text_and_session_scoped() {
     set_enabled(false);
     assert!(!active());
     assert_eq!(session(), 0);
-    let hidden: serde_json::Value = serde_json::from_str(&live_logs(0)).unwrap();
-    assert!(hidden["entries"].as_array().unwrap().is_empty());
+    let paused: serde_json::Value = serde_json::from_str(&live_logs(0)).unwrap();
+    assert_eq!(paused, batch);
     let _next = Session::begin();
-    output_message(Envelope {
+    output_message(Envelope { transport: 0,
         session: epoch,
         message: Message::Text("stale work".into()),
     });
@@ -70,34 +69,31 @@ fn live_logs_are_bounded_plain_text_and_session_scoped() {
 #[test]
 fn feature_batches_emit_only_changed_rows_and_reject_stale_sessions() {
     let _serial = TEST_LOCK.lock().unwrap();
-    let _performance = crate::performance::TEST_LOCK.lock().unwrap();
     let _session = Session::begin();
     let epoch = SESSION.load(Ordering::Acquire);
     let details = [kirby_assist_core::telemetry::FeatureDetail::new(Some(true), "Ledge trap", "Neutral getup"); kirby_assist_core::telemetry::POLICY_FEATURE_COUNT];
     let report = (42, 6, 1 << 5, details);
-    output_message(Envelope { session: epoch, message: Message::Features(Box::new(report)) });
+    output_message(Envelope { transport: 0, session: epoch, message: Message::Features(Box::new(report)) });
     let batch: serde_json::Value = serde_json::from_str(&live_logs(0)).unwrap();
     let entries = batch["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 1);
     assert!(entries[0]["text"].as_str().unwrap().contains("BATTLE FEATURE 5: object=0x2a"));
     set_enabled(false);
     let _next = Session::begin();
-    output_message(Envelope { session: epoch, message: Message::Features(Box::new(report)) });
+    output_message(Envelope { transport: 0, session: epoch, message: Message::Features(Box::new(report)) });
     let batch: serde_json::Value = serde_json::from_str(&live_logs(0)).unwrap();
     assert!(batch["entries"].as_array().unwrap().is_empty());
 }
 
 #[test]
-fn queue_loss_is_visible_without_the_performance_gauge() {
+fn queue_loss_is_visible_in_live_logs() {
     let _serial = TEST_LOCK.lock().unwrap();
-    let _performance = crate::performance::TEST_LOCK.lock().unwrap();
     let _session = Session::begin();
-    crate::performance::set_enabled(false);
     DROPPED_MESSAGES.store(0, Ordering::Relaxed);
     let epoch = SESSION.load(Ordering::Acquire);
     let (sender, _receiver) = mpsc::sync_channel(1);
     for text in ["first", "lost"] {
-        enqueue_message(&sender, Envelope { session: epoch, message: Message::Text(text.into()) });
+        enqueue_message(&sender, Envelope { transport: 0, session: epoch, message: Message::Text(text.into()) });
     }
     report_dropped_messages(epoch);
     report_dropped_messages(epoch);
@@ -110,14 +106,13 @@ fn queue_loss_is_visible_without_the_performance_gauge() {
 #[test]
 fn inactive_collection_never_constructs_payloads_and_has_no_io_sinks() {
     let _serial = TEST_LOCK.lock().unwrap();
-    let _performance = crate::performance::TEST_LOCK.lock().unwrap();
     set_enabled(false);
     start();
     enqueue(|| panic!("inactive enqueue must not allocate or format"));
     let (sender, receiver) = mpsc::sync_channel(1);
     enqueue_message(
         &sender,
-        Envelope {
+        Envelope { transport: 0,
             session: SESSION.load(Ordering::Acquire),
             message: Message::Text("inactive".into()),
         },
@@ -147,7 +142,6 @@ fn inactive_collection_never_constructs_payloads_and_has_no_io_sinks() {
 #[test]
 fn snapshot_cache_rejects_previous_sessions_and_never_blocks_rendering() {
     let _serial = TEST_LOCK.lock().unwrap();
-    let _performance = crate::performance::TEST_LOCK.lock().unwrap();
     let _session = Session::begin();
     clear_snapshot();
     let epoch = SNAPSHOT_EPOCH.load(Ordering::Acquire);
@@ -170,11 +164,10 @@ fn snapshot_cache_rejects_previous_sessions_and_never_blocks_rendering() {
 #[test]
 fn bounded_queue_drops_full_disconnected_and_stale_work_without_waiting() {
     let _serial = TEST_LOCK.lock().unwrap();
-    let _performance = crate::performance::TEST_LOCK.lock().unwrap();
     let _session = Session::begin();
     let session = SESSION.load(Ordering::Acquire);
     let (sender, receiver) = mpsc::sync_channel(1);
-    let message = |text: &str| Envelope {
+    let message = |text: &str| Envelope { transport: 0,
         session,
         message: Message::Text(text.into()),
     };
@@ -192,25 +185,24 @@ fn bounded_queue_drops_full_disconnected_and_stale_work_without_waiting() {
     drop(receiver);
     enqueue_message(
         &sender,
-        Envelope {
+        Envelope { transport: 0,
             session: SESSION.load(Ordering::Acquire),
             message: Message::Text("disconnected".into()),
         },
     );
     assert_eq!(
-        bounded_text(&"é".repeat(3000)).len(),
-        kirby_assist_core::diagnostic_http::MAX_LOG_EVENT_BYTES
+        { assert!(admitted_text(&"é".repeat(3000))); "é".repeat(3000).len() },
+        6000
     );
 }
 
 #[test]
 fn worker_delivers_across_scenes_but_respects_recording_toggle() {
     let _serial = TEST_LOCK.lock().unwrap();
-    let _performance = crate::performance::TEST_LOCK.lock().unwrap();
     set_enabled(false);
     retain_startup(&format!("{}🦀", "x".repeat(4095)));
     assert!(!active());
-    assert_eq!(STARTUP.lock().unwrap().as_ref().unwrap().len(), 4095);
+    assert_eq!(STARTUP.lock().unwrap().as_ref().unwrap().len(), 4099);
     assert!(!live_logs(0).contains("startup"));
     retain_startup("startup latest status");
     write("outside before entry");
@@ -233,12 +225,12 @@ fn worker_delivers_across_scenes_but_respects_recording_toggle() {
     assert!(!first.contains("outside before entry"));
     observe(true);
     observe(false);
-    crate::performance::set_enabled(true);
-    assert!(crate::performance::enabled(), "configured instrumentation must work outside Training");
     assert_eq!(session(), first_session, "scene changes must not pause logging");
     runtime_event("scene menu event");
     wait_for("scene menu event");
     set_enabled(false);
+    let paused = live_logs(0);
+    assert!(paused.contains("scene menu event"));
     let mut visible = Vec::new();
     with_runtime_logs(0, |line| visible.push(line.to_string_lossy().into_owned()));
     assert!(visible.iter().any(|line| line.contains("scene menu event")));
@@ -246,6 +238,7 @@ fn worker_delivers_across_scenes_but_respects_recording_toggle() {
     write("outside after exit");
     observe(true);
     assert!(!active(), "Training entry must not override the recording toggle");
+    assert_eq!(live_logs(0), paused);
     set_enabled(true);
     write_for_session(first_session, "old static transition");
     write_owned_for_session(first_session, "old deferred preparation".into());
@@ -259,5 +252,21 @@ fn worker_delivers_across_scenes_but_respects_recording_toggle() {
     assert!(!second.contains("outside after exit"));
     assert!(!second.contains("old deferred preparation"));
     assert!(!second.contains("paused runtime event"));
+    visible.clear();
+    with_runtime_logs(0, |line| visible.push(line.to_string_lossy().into_owned()));
+    assert!(visible.iter().any(|line| line.contains("second training message")));
+    assert!(!visible.iter().any(|line| line.contains("scene menu event")));
     set_enabled(false);
+}
+
+#[test]
+fn oversize_reports_are_rejected_whole_and_loss_is_reported() {
+    let _serial = TEST_LOCK.lock().unwrap();
+    let _session = Session::begin();
+    DROPPED_MESSAGES.store(0, Ordering::Relaxed);
+    assert!(admitted_text(&"Ω".repeat(5000)));
+    assert!(!admitted_text(&"x".repeat(MAX_TEXT_REPORT + 1)));
+    assert_eq!(DROPPED_MESSAGES.load(Ordering::Relaxed), 1);
+    report_dropped_messages(SESSION.load(Ordering::Acquire));
+    assert!(live_logs(0).contains("LOG LOSS: 1"));
 }

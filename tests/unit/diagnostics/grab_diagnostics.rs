@@ -15,6 +15,7 @@ fn snapshot(phase: &'static str) -> RollGrabSnapshot {
 #[test]
 /// Verifies duplicate polls do not add repeated request or catch edges.
 fn repeated_polls_do_not_fill_trace_or_invent_request_edges() {
+    let _logging = crate::logging::TEST_LOCK.lock().unwrap();
     let now = Instant::now();
     let mut trace = GrabTrace::new();
     let s = snapshot("roll_request_grab");
@@ -33,6 +34,7 @@ fn repeated_polls_do_not_fill_trace_or_invent_request_edges() {
 #[test]
 /// Verifies reports distinguish undelivered overlays from wrong button mapping.
 fn mapper_evidence_distinguishes_expired_overlay_from_wrong_mapping() {
+    let _logging = crate::logging::TEST_LOCK.lock().unwrap();
     let now = Instant::now();
     let mut trace = GrabTrace::new();
     trace.observe(Some(snapshot("roll_request_grab")), Some(6), now);
@@ -73,6 +75,7 @@ fn mapper_evidence_distinguishes_expired_overlay_from_wrong_mapping() {
 #[test]
 /// Verifies capture evidence remains independent from bounded ring history.
 fn acceptance_evidence_survives_a_full_ring_and_capture_is_separate() {
+    let _logging = crate::logging::TEST_LOCK.lock().unwrap();
     let now = Instant::now();
     let mut trace = GrabTrace::new();
     trace.observe(Some(snapshot("roll_request_grab")), Some(5), now);
@@ -85,17 +88,18 @@ fn acceptance_evidence_survives_a_full_ring_and_capture_is_separate() {
         report.push(ms, Event::Observation(s));
     }
     let text = report.format();
-    assert!(text.contains("first_request"));
-    assert!(text.contains("first_native_start"));
-    assert!(text.contains("native_grab_started_no_capture_observed"));
+    assert!(text.contains("Roll grab:"));
+    assert!(text.contains("Grab started; no capture seen"));
+    assert!(!text.contains("first_native_start"));
     assert_eq!(report.checkpoints.len(), CHECKPOINTS);
     s.captured = true;
     report.last = s;
-    assert!(report.format().contains("result=capture_confirmed"));
+    assert!(report.format().contains("Grab confirmed"));
 }
 #[test]
 /// Verifies progress sampling and held-input completion behavior.
 fn idle_progress_is_sampled_and_completed_trace_does_not_restart_while_held() {
+    let _logging = crate::logging::TEST_LOCK.lock().unwrap();
     let now = Instant::now();
     let mut trace = GrabTrace::new();
     let s = snapshot("roll_fast_walk_to_grab");

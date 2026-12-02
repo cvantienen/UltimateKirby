@@ -25,7 +25,6 @@ not a promise that individual native reads form an atomic engine snapshot.
 | Mapper tick | Selected-controller updates | Exact input publication identity | Game simulation time |
 | `Instant`/elapsed milliseconds | Wall time | 35 ms request expiry, 250 ms observation/controller lease, telemetry watchdogs | Online latency or frame-perfect timing |
 | Session ticket/observation sequence | Readiness/reset/settings publication fences | Reject stale work | Native object allocation generation |
-| Diagnostic Perf epoch | Trial label/context reset | Separate reports from different trials | Added gameplay delay |
 
 `motion_progress` divides a same-motion frame delta by the **previous** rate.
 It classifies initial, duplicate, advanced, transition, rewind and invalid samples.
@@ -326,7 +325,7 @@ not treated as proof of a missed raw input.
 Fighter identities are constructed one at a time from a static table of function
 pointers. Do not restore an array of all 77 full profiles followed by `collect`:
 with eleven menu lists that array alone was roughly 25 KiB on the target and
-nested under config/parser frames on a 64 KiB loader stack. A silent startup
+nested under config/parser frames on a 64 KiB loader stack. A startup
 crash report showed SP below its stack region during allocation. This change
 preserves all profiles, file entries and defaults, removes the bulk temporary
 and bulk-sort collection, and adds an optimized host 64 KiB-stack regression.
@@ -364,7 +363,7 @@ existing observation refresh. Only the winning grounded helper may angle that
 existing down C-stick flick; both axes are restored after mapping. No new scan,
 native query, worker, attack edge or intentional wait was added.
 
-Grab dodge + punish is an ON-by-default ON/OFF row in both builds. It reuses the existing
+Grab dodge + punish is an ON-by-default ON/OFF row in the Standard build. It reuses the existing
 status-gated eight-fighter ordinary-grab reader and now covers the full six-frame
 forecast with at most 13 half-frame arithmetic tests per candidate. Its optional avoided-grab response now uses the same file timeline as OOS,
 following only the tracked grabber after native spot-dodge acceptance. The forecast
@@ -372,14 +371,14 @@ window is saved per fighter; at its maximum of eight frames it uses at most
 17 arithmetic tests per candidate. No configured follow-up means dodge only. OOS starts the first file response matching range/side after native shieldstun,
 or hands back shield/stick control immediately when no response matches. It no
 longer selects moves using compiled fighter startup/recovery timing.
-Diagnostic-only `MOVEMENT OVERRIDE` entries name the owner when a full forward
+Diagnostic `MOVEMENT OVERRIDE` entries name the owner when a full forward
 stick is overridden near-neutral/opposite, once per owner/episode change with no
 new native reads. See [Grab dodge](GRAB_DODGE.md) and [OOS](OUT_OF_SHIELD.md).
 
 Neutral raw-input diagnostic reports now survive short recipe completion and
 record first native attack activity plus first activity during target vulnerability.
 Two fixed-size copied snapshots include target motion frame/protection/recovery
-and relative gap/height. Native attack-active queries are diagnostic-only, bounded
+and relative gap/height. Native attack-active queries are diagnostic, bounded
 to eight slots per eligible observation, outside STATE locks. Formatting remains
 on the existing logger worker; there is no input-timing/acceptance/recipe change.
 See [neutral miss evidence](CALIBRATION_CARD.md#neutral-get-up-attacks-that-execute-but-miss).
@@ -389,8 +388,7 @@ rates for full local evaluations, mapping, roster discovery and draw callbacks.
 Additional fixed events count discarded publications, stale-input episodes and
 native timeline clock cancellations. Retained/save trend hints use the existing
 bounded estimates and worker gauges; they do not claim system heat or heap usage.
-A diagnostic-only manual test-delay label starts fresh Perf epochs without
-changing timing. Frozen input-path records keep request/ack/native evidence and
+Frozen input-path records keep request/ack/native evidence and
 clock-safe frame deltas separate from wall time and external latency labels.
 See [test workflow and review codes](TRAINING_MONITOR.md#labelled-latency-and-workload-trials).
 

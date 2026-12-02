@@ -45,13 +45,13 @@ impl MenuSelection {
     fn recipe_panel_contents(&self, presets: &MenuPresets) -> RecipePanel {
         if self.logs_page() && !self.training_tab_focus {
             return RecipePanel {
-                header: vec!["Runtime logs | RAM only | latest 128 lines".into()],
+                header: vec!["Logs | Latest 128 events".into()],
                 body: vec![if self.logging_paused {
-                    "Local logging: OFF — recording paused; retained logs remain readable".into()
+                    "Local recording paused — saved events remain available".into()
                 } else {
-                    "Local logging: ON — recording".into()
+                    "Recording ON — continues while browsing history".into()
                 }],
-                footer: vec!["Hold L + A: toggle local logging | L + Up/Down: older/newer | L + B: categories".into()],
+                footer: vec!["Hold L: Up/Down older/newer · Right live · A recording · B categories".into()],
                 ..RecipePanel::default()
             };
         }
@@ -97,8 +97,6 @@ impl MenuSelection {
                 MenuRow::AutoCounter => "Counter activation is assigned in Button recipes. Lucina only: hold the assigned button for detected-threat counter requests; release to stop.",
                 MenuRow::AutoDi => "ON enables experimental launch-direction stick assistance. OFF keeps your launch input. This changes controller direction only and cannot guarantee survival.",
                 MenuRow::AutoSdi => "ON enables experimental hitstop stick pulses. OFF keeps your input. Only eligible observed hitstop is used; this does not alter damage or knockback.",
-                MenuRow::TestLatency => "Adjust the test delay label with Left/Right: increase or decrease the displayed frame count. This label does not add gameplay input latency.",
-                MenuRow::Performance => "Toggle the performance display. It reports runtime work, not fighter speed; it does not improve or change gameplay timing.",
                 MenuRow::FighterSettings => "Open this fighter's numeric settings. Left/Right adjusts, X resets, Y saves. Distances are world units; input timing is frames, not animation speed.",
                 MenuRow::ButtonsPage => "Choose a physical button, then its normal action, built-in helper or input recipe. Custom assignments replace that button's normal action; saved bindings are preserved.",
                 MenuRow::ModesPage => "Choose which assist modes are enabled, or edit their event recipes. Enabling a mode still requires its observations and safety conditions.",

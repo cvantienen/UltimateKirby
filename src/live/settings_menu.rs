@@ -32,7 +32,7 @@ pub(super) struct MenuInput {
     pub(super) training: bool,
 }
 
-#[cfg(feature = "imgui-menu")]
+#[cfg(not(test))]
 #[path = "settings_menu/menu.rs"]
 /// In-game ImGui adapter for observing menu input and publishing views.
 mod menu;
@@ -46,13 +46,8 @@ mod save;
 // Serialize simulated mapper polling with worker tests just as STATE does in game.
 #[cfg(test)]
 /// Serializes host-side tests that share save-worker globals.
-pub(super) fn save_test_guard() -> (
-    std::sync::MutexGuard<'static, ()>,
-    std::sync::MutexGuard<'static, ()>,
-) {
-    let save = save::WORKER_TEST.lock().unwrap();
-    let performance = crate::performance::TEST_LOCK.lock().unwrap();
-    (save, performance)
+pub(super) fn save_test_guard() -> std::sync::MutexGuard<'static, ()> {
+    save::WORKER_TEST.lock().unwrap()
 }
 
 /// Performs startup recovery of an interrupted saved-file update.
@@ -76,29 +71,29 @@ pub(crate) fn lan_write(
 
 /// Updates menu presence from an existing local-fighter callback timestamp.
 pub(super) fn observe_local_fighter(now: std::time::Instant) {
-    #[cfg(feature = "imgui-menu")]
+    #[cfg(not(test))]
     menu::observe_local_fighter(now);
-    #[cfg(not(feature = "imgui-menu"))]
+    #[cfg(test)]
     let _ = now;
 }
 
 /// Requests a transient display of the runtime enabled state.
 pub(super) fn observe_menu_controller(now: std::time::Instant) {
-    #[cfg(feature = "imgui-menu")]
+    #[cfg(not(test))]
     menu::observe_menu_controller(now);
-    #[cfg(not(feature = "imgui-menu"))]
+    #[cfg(test)]
     let _ = now;
 }
 
 pub(super) fn clear_master_presentation() {
-    #[cfg(feature = "imgui-menu")]
+    #[cfg(not(test))]
     menu::clear();
 }
 
 pub(super) fn show_master_status(enabled: bool) {
-    #[cfg(feature = "imgui-menu")]
+    #[cfg(not(test))]
     menu::show_master_status(enabled);
-    #[cfg(not(feature = "imgui-menu"))]
+    #[cfg(test)]
     let _ = enabled;
 }
 
@@ -119,7 +114,7 @@ pub(super) fn cleanup_pending() -> bool {
 pub(super) fn poll_maintenance() {
     use std::sync::atomic::Ordering;
     save::reap_retired_libraries();
-    #[cfg(feature = "imgui-menu")]
+    #[cfg(not(test))]
     menu::finish_deferred_clear();
     let cleanup = cleanup_pending() && !super::MASTER_IN_MATCH.load(Ordering::Acquire);
     #[cfg(not(test))]
@@ -185,9 +180,6 @@ impl ResolvedSettings {
     ) {
         if self.is_current(selection) {
             return;
-        }
-        if !selection.lightweight {
-            crate::performance::health::event(crate::performance::health::Event::Resolve);
         }
         self.settings = Some(selection.settings(&profile.menu_options, profile.apply(base)));
         self.choices = Some(selection.choices);
@@ -260,14 +252,12 @@ fn end_preview(selection: &mut MenuSelection) {
 }
 
 #[derive(Default)]
-/// Caches diagnostic configuration and retained-memory accounting revisions.
+/// Caches diagnostic configuration revisions.
 struct DiagnosticState {
     /// Last resolved diagnostic configuration.
     config: Option<kirby_assist_core::diagnostics::modes::Configuration>,
     /// Current configuration cache key, including enablement.
     stamp: Option<(i32, u64, bool)>,
-    /// Last retained-memory accounting cache key.
-    retained_stamp: Option<(i32, u64)>,
 }
 
 #[derive(Default)]
@@ -306,7 +296,7 @@ pub(super) struct SettingsMenu {
     appearance_browse_row: Option<usize>,
     /// Defers restoration of saved training state until gameplay resumes.
     resume_saved_state: bool,
-    /// Deduplicates diagnostic configuration and retained-memory snapshots.
+    /// Deduplicates diagnostic configuration snapshots.
     diagnostics: DiagnosticState,
 }
 impl SettingsMenu {
@@ -372,7 +362,6 @@ impl SettingsMenu {
         result: save::ResultMessage,
         profiles: Option<&FighterProfiles>,
     ) -> bool {
-        self.diagnostics.retained_stamp = None;
         let result_kind = result.kind;
         let Some(saved) = self.selections.get_mut(&result_kind) else {
             return false;
@@ -504,11 +493,6 @@ impl SettingsMenu {
     /// Reads grab-dodge enablement from the scoped selection.
     pub fn grab_dodge_enabled(&self) -> bool {
         self.scoped().is_some_and(|s| s.grab_dodge)
-    }
-    /// Returns the current Performance diagnostic option.
-    pub fn diagnostic_options(&self) -> bool {
-        self.current()
-            .is_some_and(|s| !s.lightweight && s.performance)
     }
     /// Reads out-of-shield assistance from the scoped selection.
     pub fn out_of_shield_enabled(&self) -> bool {
@@ -663,7 +647,6 @@ impl SettingsMenu {
     /// Ends match scope and conditionally releases retained session data.
     pub fn end_match(&mut self) {
         self.display_battle(false);
-        crate::performance::clear();
         self.resume_saved_state = false;
         self.open_requested = false;
         self.invalidate();
@@ -678,7 +661,7 @@ impl SettingsMenu {
         self.diagnostics = DiagnosticState::default();
         self.resolved = ResolvedSettings::default();
         self.view_revision = None;
-        #[cfg(feature = "imgui-menu")]
+        #[cfg(not(test))]
         menu::clear();
     }
     /// Updates ImGui battle visibility without affecting menu state.
@@ -691,9 +674,9 @@ impl SettingsMenu {
             crate::diagnostics::lan::revoke();
             crate::diagnostics::telemetry::revoke();
         }
-        #[cfg(feature = "imgui-menu")]
+        #[cfg(not(test))]
         menu::set_battle_active(active);
-        #[cfg(not(feature = "imgui-menu"))]
+        #[cfg(test)]
         let _ = active;
     }
     /// True releases old proposals when navigating or changing a tool.
@@ -745,7 +728,6 @@ impl SettingsMenu {
         );
         update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
         poll_stream_controls(selection);
-        crate::performance::set_test_latency(selection.test_latency);
         if selection.revision != previous_revision {
             self.view_revision = None;
         }
@@ -754,7 +736,7 @@ impl SettingsMenu {
         self.ledge_held = false;
         self.rules.clear();
         self.resolved = ResolvedSettings::default();
-        #[cfg(feature = "imgui-menu")]
+        #[cfg(not(test))]
         {
             if self.view_revision != Some(selection.revision)
                 && menu::publish(
@@ -804,9 +786,6 @@ impl SettingsMenu {
         if !available || !crate::logging::active() {
             self.diagnostics = DiagnosticState::default();
         }
-        let _timing = (available && crate::logging::active()).then(|| {
-            crate::performance::health::Trace::new(crate::performance::health::Lane::MenuInput)
-        });
         #[cfg(not(test))]
         let other_drafts_clean = self
             .selections
@@ -827,7 +806,7 @@ impl SettingsMenu {
         #[cfg(not(test))]
         crate::diagnostics::telemetry::observe(available && training);
         let (Some(kind), Some(profile)) = (kind, profile.filter(|_| available)) else {
-            #[cfg(feature = "imgui-menu")]
+            #[cfg(not(test))]
             menu::clear_battle_hud();
             self.invalidate();
             self.observe_passthrough(physical, layout);
@@ -894,7 +873,7 @@ impl SettingsMenu {
         );
         update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
         let browse = selection.browse_fighter_requested.take();
-        #[cfg(feature = "imgui-menu")]
+        #[cfg(not(test))]
         if gameplay {
             menu::publish_battle_hud(selection);
         } else {
@@ -903,7 +882,6 @@ impl SettingsMenu {
         self.native_buttons = selection.native_buttons(buttons);
         self.builtin_consumed = selection.builtin_consumed;
         self.rules.refresh(kind, selection, options);
-        crate::performance::set_test_latency(selection.test_latency);
         if self.open_requested {
             self.open_requested = false;
             selection.show_quick();
@@ -958,18 +936,11 @@ impl SettingsMenu {
             self.diagnostics
                 .log_configuration(kind, profile, selection, *auto_mash);
         }
-        #[cfg(feature = "imgui-menu")]
+        #[cfg(not(test))]
         if self.view_revision != Some(selection.revision)
             && menu::publish(profile, selection, *auto_mash)
         {
             self.view_revision = Some(selection.revision);
-        }
-        if crate::logging::active() {
-            self.diagnostics.record_retained(
-                (kind, selection.revision),
-                &self.selections,
-                self.rules.rules.as_deref(),
-            );
         }
         if let Some(forward) = browse.filter(|_| !fighter_present) {
             let mut next = kind;
@@ -984,7 +955,7 @@ impl SettingsMenu {
             self.appearance_browse_row = Some(8);
             self.open_requested = false;
             self.view_revision = None;
-            #[cfg(feature = "imgui-menu")]
+            #[cfg(not(test))]
             menu::clear();
         }
         changed
@@ -992,11 +963,8 @@ impl SettingsMenu {
     /// A different native fighter replaces every cached per-fighter view.
     /// Invalidates cross-fighter state and retains only the newly active fighter entry.
     fn switch_fighter(&mut self, kind: i32, _training: bool) {
-        #[cfg(feature = "imgui-menu")]
+        #[cfg(not(test))]
         menu::clear_battle_hud();
-        if crate::logging::active() {
-            crate::performance::health::event(crate::performance::health::Event::FighterChange);
-        }
         crate::calibration::clear();
         self.invalidate();
         // Keep drafts and saved choices when the selected fighter changes.
@@ -1268,8 +1236,6 @@ mod config_rows {
     pub const GRAB_DODGE: usize = 12;
     /// Diagnostic row index for Auto Tech.
     pub const AUTO_TECH: usize = 13;
-    /// Diagnostic row index for Performance.
-    pub const PERFORMANCE: usize = 15;
     /// Diagnostic row index for Ledge Mode.
     pub const LEDGE_MODE: usize = 22;
     /// Diagnostic row index for Out of Shield.
@@ -1323,7 +1289,6 @@ fn configuration(
     rows[row::SPOT_PUNISH] = on_off(selection.spot_punish);
     rows[row::GRAB_DODGE] = on_off(selection.grab_dodge);
     rows[row::AUTO_TECH] = on_off(selection.auto_tech);
-    rows[row::PERFORMANCE] = on_off(selection.performance);
     rows[row::LEDGE_MODE] = on_off(selection.ledge_mode());
     rows[row::OUT_OF_SHIELD] =
         on_off(selection.effective_mode(Mode::OutOfShield, selection.out_of_shield));
@@ -1352,36 +1317,11 @@ impl DiagnosticState {
         }
         self.stamp = Some(stamp);
     }
-    /// Recomputes estimated retained payload only when its cache stamp changes.
-    fn record_retained(
-        &mut self,
-        stamp: (i32, u64),
-        selections: &BTreeMap<i32, MenuSelection>,
-        rules: Option<&kirby_assist_core::reaction_rules::Resolved>,
-    ) {
-        if self.retained_stamp == Some(stamp) {
-            return;
-        }
-        let (mut recipes, mut drafts, mut bytes) = (0, 0, 0);
-        for s in selections.values() {
-            let (r, d, b) = s.diagnostic_retained();
-            recipes += r;
-            drafts += d;
-            bytes += b + std::mem::size_of::<i32>();
-        }
-        bytes += rules.map_or(0, |r| {
-            std::mem::size_of_val(r)
-                + r.rules.capacity()
-                    * std::mem::size_of::<Option<kirby_assist_core::reaction_rules::Candidate>>()
-        });
-        crate::performance::health::retained(selections.len(), recipes, drafts, bytes);
-        self.retained_stamp = Some(stamp);
-    }
 }
 
-/// Installs the renderer callbacks when ImGui support is compiled in.
+/// Installs the renderer callbacks in the Standard plugin.
 pub(super) fn install() {
-    #[cfg(feature = "imgui-menu")]
+    #[cfg(not(test))]
     menu::install();
 }
 

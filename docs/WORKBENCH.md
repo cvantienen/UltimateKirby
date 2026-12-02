@@ -163,7 +163,7 @@ helper promises it. For the beginner runtime/tutorial use
 | Workflow | Configuration authority | Writes / limit |
 | --- | --- | --- |
 | Build only | Current repository split sources | Version/build outputs; no guided upload |
-| Guided Ship / Upload built | Validated Silent active snapshot | Imports repository sources and replaces selected active Switch files |
+| Guided Ship / Upload built | Validated first-selected-device active snapshot | Imports repository sources and replaces selected active Switch files |
 | Direct `upload_switch.py` default | Current repository sources | Stages inactive `sequences.upload.txt` alongside release payload |
 | Transfer whole file | Explicit reviewed source | Replaces all destination recipes/settings |
 | Transfer one fighter | Explicit reviewed source fighter | Preserves other fighters; destination merge requires existing file |
@@ -176,13 +176,15 @@ variant. A docs-only task must not launch any of these operations.
 ## Quick build and upload
 
 1. On **Ship**, enter the version or click **+1** to increase its last
-   number. Select **Both switches** (default), **Silent only**, or **Diagnostic only**.
+   number. Select **Both switches** (default), **Switch 1 only**, or **Switch 2 only**.
+   Device routes `switch1` (.106) and `switch2` (.142) both use Standard; they are
+   not build variants.
 2. Close Smash and open FTP on the selected Switches. Check the ready box once
    for this GUI session.
 3. Click **Build + Upload**, or press Enter in the version field. It updates
-   `[package].version`, temporarily stages the validated Silent configuration for
+   `[package].version`, temporarily stages the validated first-selected-device configuration for
    the build/preflight, then imports that configuration into split sources and
-   uploads selected variants with active sequence replacement. A failed build
+   uploads Standard to selected devices with active sequence replacement. A failed build
    prevents the guided upload stage; staging restoration is a separate local step.
 
 The tool's historical default Cargo home is
@@ -196,11 +198,11 @@ the entered built version without changing the source version. A source version
 selected before a failed build stays selected for retry; it is not marked shipped.
 
 **Guided Ship and Upload built replace active `sequences.txt`.** They first read
-and validate Silent's active file as the authoritative configuration, stage that
-snapshot during build/upload preflight, then import it into repository split
-sources and replace active files on the chosen targets. Diagnostic-only guided uploads preserve its current sequences and do not contact
-Silent. Silent must be reachable for guided synchronization when Silent or Both
-is selected. This differs
+and validate the first selected device's active file as the authoritative
+configuration, stage that snapshot during build/upload preflight, then import it
+into repository split sources and replace active files on the chosen targets.
+Selecting only Switch 2 reads Switch 2 and does not contact Switch 1. With both
+devices selected, Switch 1 supplies the source snapshot. This differs
 from the direct upload helper's default inactive staging. **History** retains logs and the last verified
 upload for each Switch. Verified deployment requires an exact completion receipt
 whose count and read-back paths match the planned SHA-256 manifest; a completion
@@ -373,7 +375,9 @@ bytes after writing. Existing remote destinations also receive a verified
 `.workbench.bak` before replacement. A failed remote replacement attempts to
 restore the original; inspect the reported recovery path if restoration fails.
 A failed first upload to a nonexistent destination can leave a partial file.
-The standalone `sync_sequences.py` helper also caps destination snapshots and
+The standalone `sync_sequences.py` helper selects its source with
+`--from switch1|switch2` (default `switch2`), independently of the Standard build.
+It retains `--fighter`, `--interactive`, `--port` and `--dry-run`, and caps destination snapshots and
 concurrency rechecks at 512 KiB, and stops read-back verification immediately
 if the remote file exceeds the expected result length.
 
@@ -390,9 +394,9 @@ Local state lives in `.mod-workbench/`:
 - Preferences and a lock preventing concurrent workbenches using this directory.
 
 Guided uploads are marked shipped only after the original uploader reports full
-verification. During Silent synchronization, repository sources are backed up and
+verification. During source-device synchronization, repository sources are backed up and
 staged for preflight, with restoration around that temporary stage. Failed guided
-uploads may attempt repository rollback when Silent was not successfully updated;
+uploads may attempt repository rollback when the source device was not successfully updated;
 inspect the reported per-target and rollback outcomes. These steps are not an
 atomic transaction across the repository and two consoles. Actual payload hashes are retained from its output. Hash equality proves byte
 identity for that payload/readback, not native input acceptance, compatibility or
@@ -409,7 +413,7 @@ building or contacting FTP:
 python3 tools/workbench.py --history
 ```
 
-See [build variants](BUILD_VARIANTS.md) for package contents and existing direct
+See [build and release](BUILD.md) for package contents and existing direct
 build/upload commands. Original helper confirmations and validation remain in
 place. The workbench does not deploy unrelated plugin patches automatically.
 

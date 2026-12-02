@@ -20,46 +20,6 @@ static STATE: Mutex<HostState> = Mutex::new(HostState {
 fn settings_for_fighter(_: Option<i32>, base: AssistSettings) -> AssistSettings {
     base
 }
-#[cfg(feature = "diagnostic-logging")]
-#[path = "../../../src/diagnostics/performance.rs"]
-mod performance;
-#[cfg(not(feature = "diagnostic-logging"))]
-mod performance {
-    pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    pub fn clear() {}
-    pub fn set_test_latency(_: u8) {}
-    pub mod health {
-        #[derive(Clone, Copy)]
-        pub enum Lane {
-            Save,
-            MenuInput,
-            Resolve,
-            FighterChange,
-        }
-        #[derive(Clone, Copy)]
-        pub enum Event {
-            SaveCompleted,
-            SaveFailed,
-            FighterChange,
-            Resolve,
-        }
-        pub struct Worker;
-        impl Worker {
-            pub fn start() -> Self {
-                Self
-            }
-        }
-        pub struct Trace;
-        impl Trace {
-            pub fn new(_: Lane) -> Self {
-                Self
-            }
-        }
-        pub fn event(_: Event) {}
-        pub fn retained(_: usize, _: usize, _: usize, _: usize) {}
-    }
-}
-#[cfg(not(feature = "diagnostic-logging"))]
 mod logging {
     pub fn active() -> bool {
         false
@@ -70,15 +30,6 @@ mod logging {
 }
 mod calibration {
     pub fn clear() {}
-}
-#[cfg(feature = "diagnostic-logging")]
-mod logging {
-    pub fn active() -> bool {
-        false
-    }
-    pub fn toggle() {}
-    pub fn observe(_: bool) {}
-    pub fn write_configuration(_: kirby_assist_core::diagnostics::modes::Configuration) {}
 }
 #[path = "../../../src/live/settings_menu.rs"]
 mod live_menu;

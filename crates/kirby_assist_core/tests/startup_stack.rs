@@ -49,25 +49,23 @@ fn bowser_dpad_up_and_y_defaults_are_independent_and_not_legacy_modes() {
     std::thread::Builder::new()
         .stack_size(64 * 1024)
         .spawn(|| {
-            for diagnostic in [false, true] {
-                let catalog = Catalog::parse(SAVED).unwrap().for_build(diagnostic);
-                let mut profiles = FighterProfiles::default();
-                profiles.add_sequence_choices(&catalog).unwrap();
-                let presets = profiles.profile(15).unwrap().menu_options;
-                let mut menu = MenuSelection::new(&presets);
-                menu.input(0, &presets);
-                assert!(menu.preview_slot.is_none());
-                for (slot, id) in [
-                    (PresetSlot::DpadUp, "grab"),
-                    (PresetSlot::Y, "menu_custom"),
-                    (PresetSlot::DpadLeft, "saved"),
-                    (PresetSlot::DpadRight, "saved"),
-                ] {
-                    let list = presets.list(slot);
-                    let selected = &list.options[menu.choices[slot as usize]];
-                    assert_eq!(selected.id, id);
-                    assert!(selected.sequence.mode.is_none());
-                }
+            let catalog = Catalog::parse(SAVED).unwrap();
+            let mut profiles = FighterProfiles::default();
+            profiles.add_sequence_choices(&catalog).unwrap();
+            let presets = profiles.profile(15).unwrap().menu_options;
+            let mut menu = MenuSelection::new(&presets);
+            menu.input(0, &presets);
+            assert!(menu.preview_slot.is_none());
+            for (slot, id) in [
+                (PresetSlot::DpadUp, "grab"),
+                (PresetSlot::Y, "menu_custom"),
+                (PresetSlot::DpadLeft, "saved"),
+                (PresetSlot::DpadRight, "saved"),
+            ] {
+                let list = presets.list(slot);
+                let selected = &list.options[menu.choices[slot as usize]];
+                assert_eq!(selected.id, id);
+                assert!(selected.sequence.mode.is_none());
             }
         })
         .unwrap()

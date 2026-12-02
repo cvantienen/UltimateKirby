@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Build/package logging variants, optionally uploading both after packaging.
+"""Build/package Standard, optionally uploading it after packaging.
 
 This supports Python 3.9+; Python versions before 3.11 use the tomli backport
 from requirements-docs.txt. Run it from any working directory; ROOT comes from
 this script's location, not the shell's current directory. Cargo/Skyline must
 already be installed. An optional --cargo-home can select an isolated cache if
 the normal cache has permission problems.
-Pass -upload to run the fixed multi-Switch uploader after both builds succeed.
+Pass -upload to run the fixed multi-Switch uploader after packaging succeeds.
 """
 from __future__ import annotations
 
@@ -80,20 +80,6 @@ def source_archive_excluded(path: Path) -> bool:
         or path.name.startswith(".env.")
         or path.suffix.lower() in (".pem", ".key", ".p12", ".pfx")
     )
-# Forbidden legacy SD sinks in every variant; live RAM messages are allowed.
-LOG_MARKERS = (
-    b"sd:/ultimate/kirby_assist/status.log",
-    b"sd:/ultimate/kirby_assist/performance.log",
-)
-
-
-def verify_no_sd_logging(binary: bytes) -> dict[str, bool]:
-    markers = {marker.decode(): marker in binary for marker in LOG_MARKERS}
-    if any(markers.values()):
-        raise RuntimeError(f"SD diagnostic logging is forbidden in every build: {markers}")
-    return markers
-
-
 def read_release_summary() -> bytes:
     """Use the Cargo package description verbatim, including multiline strings."""
     with (ROOT / "Cargo.toml").open("rb") as manifest:
@@ -103,11 +89,9 @@ def read_release_summary() -> bytes:
     return description.encode("utf-8")
 
 
-def variant_release_summary(variant: str) -> bytes:
-    """Label the packaged summary while preserving the Cargo description body."""
-    if variant not in ("silent", "diagnostic"):
-        raise ValueError("Release summary requires a single build variant")
-    heading = f"Kirby Assist {RELEASE_VERSION}\nBuild: {variant.upper()}\n\n"
+def standard_release_summary() -> bytes:
+    """Label the Standard package while preserving the Cargo description body."""
+    heading = f"Kirby Assist {RELEASE_VERSION}\nBuild: Standard\n\n"
     return heading.encode("utf-8") + read_release_summary()
 
 
@@ -125,11 +109,6 @@ def documentation_files() -> dict[str, bytes]:
     for name in ("mkdocs.yml", "requirements-docs.txt"):
         files[name] = (ROOT / name).read_bytes()
     return files
-
-
-def variant_features(diagnostic: bool) -> list[str]:
-    """Return compile-time features for one release variant."""
-    return ["imgui-menu"] + (["diagnostic-stream"] if diagnostic else [])
 
 
 def cargo_command(env: dict[str, str]) -> tuple[str, dict[str, str]]:
@@ -158,10 +137,10 @@ def cargo_command(env: dict[str, str]) -> tuple[str, dict[str, str]]:
     return cargo, environment
 
 
-def build_variant(name: str, env: dict[str, str]) -> Path:
-    """Compile once, then snapshot the result before the next build overwrites it."""
+def build_standard(env: dict[str, str]) -> Path:
+    """Compile and package the single Standard build."""
     cargo, env = cargo_command(env)
-    # Assemble current editable sources before compiling or packaging either variant.
+    # Assemble current editable sources before compiling or packaging Standard.
     sequences = assemble(ROOT / "deployment" / SEQUENCES)
     from sequence_validation import validate_sequences
     write_generated(sequences, ROOT / "deployment" / SEQUENCES.parent / "assembled/sequences.txt")
@@ -169,90 +148,46 @@ def build_variant(name: str, env: dict[str, str]) -> Path:
     # assembled artifact above keeps them for review.
     sequences = strip_comments(sequences)
     validate_sequences(sequences)
-    diagnostic = name == "diagnostic"
-    summary = variant_release_summary(name)
-    command = [cargo, "skyline", "build", "--release", "--no-default-features"]
-    command += ["--features", ",".join(variant_features(diagnostic))]
+    summary = standard_release_summary()
+    command = [cargo, "skyline", "build", "--release"]
     # Stage 1: Cargo/Skyline compiles Rust and produces the NRO. check=True
     # stops this script on any build failure; it does not package an older NRO
     # as if the current build succeeded. Cargo itself does not create our ZIP.
     subprocess.run(command, cwd=ROOT, env=env, check=True)
-    # Keep the exact output bytes in memory before building the other variant,
-    # since both feature selections use this same target filename.
     binary = (ROOT / "target/aarch64-skyline-switch/release/libkirby_assist.nro").read_bytes()
     if binary[0x10:0x14] != b"NRO0":
         raise RuntimeError("Build did not produce the expected NRO format")
-    markers = verify_no_sd_logging(binary)
 
-    # Runtime configuration is identical; only diagnostic-stream differs.
     config = (ROOT / "deployment" / CONFIG).read_bytes()
-    install = f"""Kirby Assist {RELEASE_VERSION} - {name.upper()} BUILD
+    install = f"""Kirby Assist {RELEASE_VERSION} - Standard BUILD
 
-Close Smash fully. Copy atmosphere/ and ultimate/ to the SD-card root, replacing
-this mod's plugin/config/sequence file. Install ONE variant at a time: both use the same .nro
-name and destination. Do not rename them and install both together.
-
-Use the Player 1 controller (player_index = 0), a registered human fighter, and ZR mapped to Shield.
-Compiled fighter catalogs cover the non-DLC roster, including echoes, Pokemon forms and Miis, plus separate Pyra/Mythra identities with editable starter menus.
-Existing profiles are retained; new choices use fighter-specific windows and native movement forecasts.
-See docs/NON_DLC_ROSTER.md for defaults, projectile/resource exceptions and validation limits.
-Gameplay policy is shared between the silent and diagnostic variants.
-Fighter menu choices retain compiled fallbacks. sequences.txt may override an
-existing choice's actions at startup; config.txt supplies shared settings.
-Hold L for ledge autopilot; tap Y for neutral-B reverse. No combo or mode selection.
-Automatic mash starts OFF in the supplied config; enable it from the Auto-mash menu row.
-Auto-tech and Spot punish are available and start ON in both variants; each has an ON/OFF menu row.
-Hold the button assigned to Built-in: Turbo t-bag (L3 by default) for fast crouching; press X for paired X+ZL short hop (both mapped to Jump).
-Hold L and click R3 to show/hide the bottom-left menu, which shows mash ON/OFF.
-While open, D-pad Up/Down
-selects a row and Left/Right cycles its saved options. Assign Built-in: Ledge
-trump to a button in Button configs to run the ledge-trump input sequence.
-Both builds include the imgui-smash battle menu.
-Reuse ONE matching libimgui_smash.nro host (the same library as Online Deluxe).
-The host is not bundled or installed by this packager. See docs/LEDGE_MENU.md.
-The menu shows saved ledge choices only, with no live statistics or control hints.
-Requires A=Attack, X=Jump, R=Grab, ZR=Shield, Tap Jump OFF.
-Native readiness and vulnerability gate automatic responses. You space normal
-and jump get-up responses; roll approaches automatically. See the controls docs.
-Collision coverage and frame-perfect timing require device testing.
-Upload separately with tools/release/upload_switch.py IP -v {RELEASE_VERSION} -s (silent)
-or -d (diagnostic). Before replacing the installed config, sequences, release
-summary and plugin NRO, the uploader saves previous installed
-bytes to ultimate/kirby_assist/bak/ and verifies every backup.
-It then overwrites and verifies the new files at their original destinations.
-The flat bak directory keeps one previous installed set, overwritten each upload.
-Other files remain untouched. Building uploads only with explicit -upload/--upload.
-
-
-Both variants include the shared unified UDP transport and bounded session-only
-RAM diagnostics with identical runtime configuration. Neither build creates SD
-diagnostic files or writes console logs, including at startup.
-Runtime streams default OFF in both variants; use runtime toggles to enable them.
+Close Smash fully. Copy atmosphere/ and ultimate/ to the SD-card root,
+replacing this mod's plugin/config/sequence file.
+The Standard build includes the imgui-smash battle menu, native logging and
+shared UDP transport. Reuse ONE matching libimgui_smash.nro host; the host
+is not bundled or installed by this packager.
+Runtime streams default OFF; enable them explicitly in Connection.
 Stream toggles may be used outside Training; Training permission gates remote edits,
 not transport availability. The Switch uses UDP 4244 and the computer uses 4245.
-Diagnostic-stream selects extended diagnostic detail, not networking existence.
-tech_debug is not changed between variants.
-Existing configuration and explicit sequence saves are not diagnostic logs.
-Old files are not deleted. Skyline/OS/game crash reports are outside this plugin.
-
-Neither variant hides the plugin or guarantees indistinguishability/ban protection.
-Read docs/BUILD_VARIANTS.md for scope, build commands, and hardware verification steps.
+Existing configuration and explicit sequence saves are retained.
+Upload with tools/release/upload_switch.py IP -v {RELEASE_VERSION}.
+The uploader backs up and verifies previous selected installed files before
+replacing them. Sequences are staged unless explicitly replaced or preserved.
+Other files remain untouched. Building uploads only with explicit -upload/--upload.
+See the packaged guides for controller mappings, menus and device verification.
 """
     # Stage 2: describe what this script actually checked. SHA-256 identifies
     # bytes for later comparison; it says nothing about in-game input timing.
     validation = {
         "build_id": RELEASE_VERSION,
-        "variant": name,
+        "build": "Standard",
         "release_optimized": True,
-        "cargo_features": variant_features(diagnostic),
         "requires_imgui_smash_host": True,
-        "explicit_plugin_logging": False,
+        "explicit_plugin_logging": True,
         "training_live_analysis": True,
         "continuous_udp_stream": True,
         "continuous_udp_startup_enabled": False,
         "continuous_udp_port": 4244,
-        "extended_diagnostic_detail": diagnostic,
-        "logging_marker_checks": markers,
         "plugin_sha256": hashlib.sha256(binary).hexdigest(),
         "config_sha256": hashlib.sha256(config).hexdigest(),
         "sequences_sha256": hashlib.sha256(sequences).hexdigest(),
@@ -269,20 +204,18 @@ Read docs/BUILD_VARIANTS.md for scope, build commands, and hardware verification
     }
     files.update(documentation_files())
 
-    # Separate folders prevent a later feature build from overwriting the earlier
-    # variant's installable binary. The ZIP contains the same reviewed bytes.
-    stage = ROOT / "releases" / name
+    stage = ROOT / "releases" / "Standard"
     for relative, data in files.items():
         target = stage / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     # Remove only legacy generated guide copies after their docs/ replacements
     # have been written. Historical release directories/archives are untouched.
-    for legacy_name in ("README.md", "README_BEGINNER.md", "BUILD_VARIANTS.md", "TURBO_CONTROLS.md", "LEDGE_TRAP.md", "LEDGE_TRUMP.md", "ANALOG_MASH.md", "INTEGRATION.md"):
+    for legacy_name in ("README.md", "README_BEGINNER.md", "TURBO_CONTROLS.md", "LEDGE_TRAP.md", "LEDGE_TRUMP.md", "ANALOG_MASH.md", "INTEGRATION.md"):
         legacy = stage / legacy_name
         if legacy.is_file():
             legacy.unlink()
-    output = ROOT / "releases" / f"kirby_assist-{RELEASE_VERSION}-{name}.zip"
+    output = ROOT / "releases" / f"kirby_assist-{RELEASE_VERSION}-Standard.zip"
     # Stage 3: Python compresses the already compiled files here. The ZIP is
     # an SD-card folder bundle, not another program or another compilation.
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -296,11 +229,11 @@ Read docs/BUILD_VARIANTS.md for scope, build commands, and hardware verification
         for relative, data in files.items():
             if archive.read(relative) != data:
                 raise RuntimeError(f"Packaged bytes differ: {relative}")
-    print(f"Verified {output.name}: {len(binary):,}-byte NRO; SD log markers absent", flush=True)
+    print(f"Verified {output.name}: {len(binary):,}-byte NRO", flush=True)
     return output
 
 def copy_release_output(source: Path, destination: Path) -> None:
-    """Copy one variant's plugin, startup configs and summary to its flat folder."""
+    """Copy Standard's plugin, startup configs and summary to its flat folder."""
     destination.mkdir(parents=True, exist_ok=True)
     # Retire only this known former generated payload; preserve unrelated files.
     obsolete = destination / "fighter_configs.json"
@@ -351,19 +284,15 @@ def create_source_backup(destination: Path) -> Path:
 
 def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("-v", "--variant", choices=("all", "silent", "diagnostic"), default="all",
-                        help="Build variant (default: all — silent and diagnostic)")
     parser.add_argument("--cargo-home", type=Path, help="Optional isolated Cargo cache")
     parser.add_argument("-upload", "--upload", action="store_true",
-                        help="After a successful all-variant build, upload using the saved Switch routes")
+                        help="After a successful Standard build, upload using the saved Switch routes")
     options = parser.parse_args(argv)
-    if options.upload and options.variant != "all":
-        parser.error("-upload requires -v all so neither Switch receives a stale variant")
     return options
 
 
 def upload_built_release() -> None:
-    """Run the fixed uploader only after main has packaged both variants."""
+    """Run the fixed uploader only after main has packaged Standard."""
     helper = tool_paths.helper_path(ROOT / "tools", "upload_all_switches.py")
     command = [sys.executable, str(helper), "-v", RELEASE_VERSION]
     if getattr(sys, "frozen", False) and not helper.is_file():
@@ -389,26 +318,10 @@ def main() -> None:
     env = os.environ.copy()
     if options.cargo_home:
         env["CARGO_HOME"] = str(options.cargo_home.expanduser().resolve())
-    variants = ("silent", "diagnostic") if options.variant == "all" else (options.variant,)
-    latest_build = ROOT.parent / f"Latestbuild-{RELEASE_VERSION}"
-    for variant in variants:  # Sequential: Cargo output path is shared.
-        build_variant(variant, env)
-    # Publish each selected variant separately. A single-variant build never
-    # refreshes the other variant or copies its NRO from a shared target path.
-    for variant in variants:
-        copy_release_output(ROOT / "releases" / variant, latest_build / variant)
-    # Source is identical for both feature selections. Archive it once, then
-    # copy those exact verified bytes into the other selected variant folder.
-    source_archive = create_source_backup(latest_build / variants[0])
-    with source_archive.open("rb") as archive_file:
-        source_hash = sha256_digest(archive_file)
-    for variant in variants[1:]:
-        target = latest_build / variant / source_archive.name
-        shutil.copy2(source_archive, target)
-        with target.open("rb") as archive_file:
-            if sha256_digest(archive_file) != source_hash:
-                raise RuntimeError(f"Source backup copy differs: {target}")
-        print(f"Copied verified source backup to {target}", flush=True)
+    latest_build = ROOT.parent / f"Latestbuild-{RELEASE_VERSION}" / "Standard"
+    build_standard(env)
+    copy_release_output(ROOT / "releases" / "Standard", latest_build)
+    create_source_backup(latest_build)
     if options.upload:
         upload_built_release()
     print(

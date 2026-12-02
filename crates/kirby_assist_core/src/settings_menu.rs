@@ -157,16 +157,12 @@ pub enum MenuRow {
     GrabDodge,
     /// `AutoTech` option in the `MenuRow` Smash policy state.
     AutoTech,
-    /// `Performance` option in the `MenuRow` Smash policy state.
-    Performance,
     /// `AutoLedge` option in the `MenuRow` Smash policy state.
-    AutoLedge,
+    AutoLedge = 19,
     /// `OutOfShield` option in the `MenuRow` Smash policy state.
     OutOfShield,
-    /// `TestLatency` option in the `MenuRow` Smash policy state.
-    TestLatency = 26,
     /// `ButtonsPage` option in the `MenuRow` Smash policy state.
-    ButtonsPage,
+    ButtonsPage = 27,
     /// `ModesPage` option in the `MenuRow` Smash policy state.
     ModesPage,
     /// `LedgePage` option in the `MenuRow` Smash policy state.
@@ -192,7 +188,7 @@ pub enum MenuRow {
 }
 impl MenuRow {
     /// `ALL` is a configuration value used by the Smash runtime.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 32] = [
         Self::Neutral,
         Self::Jump,
         Self::Roll,
@@ -211,10 +207,8 @@ impl MenuRow {
         Self::SpotPunish,
         Self::GrabDodge,
         Self::AutoTech,
-        Self::Performance,
         Self::AutoLedge,
         Self::OutOfShield,
-        Self::TestLatency,
         Self::ButtonsPage,
         Self::ModesPage,
         Self::LedgePage,
@@ -251,14 +245,12 @@ impl MenuRow {
             | Self::SpotPunish
             | Self::GrabDodge
             | Self::AutoTech
-            | Self::Performance
             | Self::AutoLedge
             | Self::OutOfShield
             | Self::AutoReflect
             | Self::AutoCounter
             | Self::AutoDi
             | Self::AutoSdi
-            | Self::TestLatency
             | Self::ButtonsPage
             | Self::ModesPage
             | Self::LedgePage
@@ -293,14 +285,12 @@ impl MenuRow {
             Self::SpotPunish => "Spot punish",
             Self::GrabDodge => "Dodge incoming grabs",
             Self::AutoTech => "Auto-tech",
-            Self::Performance => "Performance gauge",
             Self::AutoLedge => "Ledge trap mode",
             Self::OutOfShield => "Automatic grabs",
             Self::AutoReflect => "Auto-reflect",
             Self::AutoCounter => "Auto-counter",
             Self::AutoDi => "Auto DI (experimental)",
             Self::AutoSdi => "Auto SDI (experimental)",
-            Self::TestLatency => "Test delay label",
             Self::ButtonsPage => "Button recipes",
             Self::ModesPage => "Assist modes",
             Self::LedgePage => "Ledge traps",
@@ -520,10 +510,6 @@ pub struct MenuSelection {
     pub auto_reflect: bool,
     /// Runtime auto-counter toggle.
     pub auto_counter: bool,
-    /// Runtime performance value used by MenuSelection..
-    pub performance: bool,
-    /// Diagnostic annotation only: 0=unset, 1..=31 label external delay 0..=30f.
-    pub test_latency: u8,
     /// Runtime previous value used by MenuSelection..
     previous: Option<u32>,
     // Menu-held directions must be released before becoming gameplay triggers.
@@ -537,38 +523,6 @@ pub struct MenuSelection {
     pub cancel_pending: bool,
 }
 impl MenuSelection {
-    /// Estimated owned payload, not allocator bookkeeping or game memory.
-    /// Diagnostic adapter calls only after revisions, never scans on idle polls.
-    pub fn diagnostic_retained(&self) -> (usize, usize, usize) {
-        let (recipes, editor_bytes) = self.editor.as_ref().map_or((0, 0), |e| e.retained());
-        let (drafts, catalog_bytes) = self.catalog.as_ref().map_or((0, 0), |c| {
-            let name_bytes = match &c.mode {
-                catalog::Mode::Name { text, .. } => text.capacity(),
-                _ => 0,
-            };
-            (
-                c.drafts.len(),
-                std::mem::size_of::<catalog::Catalog>()
-                    + name_bytes
-                    + c.drafts
-                        .values()
-                        .map(|d| {
-                            std::mem::size_of::<((usize, usize), catalog::Draft)>()
-                                + d.id.capacity()
-                                + d.name.capacity()
-                        })
-                        .sum::<usize>(),
-            )
-        });
-        (
-            recipes,
-            drafts,
-            std::mem::size_of::<Self>()
-                + editor_bytes
-                + catalog_bytes
-                + self.save_status.as_ref().map_or(0, String::capacity),
-        )
-    }
     /// `QUICK_ROWS` is a configuration value used by the Smash runtime.
     pub const QUICK_ROWS: [MenuRow; PresetSlot::COUNT] = [
         MenuRow::Neutral,
@@ -638,7 +592,7 @@ impl MenuSelection {
         MenuRow::AutoCounter,
     ];
     /// Rows shown in Training's assist-toggle and advanced category.
-    pub const TOGGLE_ROWS: [MenuRow; 11] = [
+    pub const TOGGLE_ROWS: [MenuRow; 9] = [
         MenuRow::AutoReflect,
         MenuRow::AutoLedge,
         MenuRow::AutoTech,
@@ -648,8 +602,6 @@ impl MenuSelection {
         MenuRow::TiltTurn,
         MenuRow::IdleCrouch,
         MenuRow::RollRead,
-        MenuRow::Performance,
-        MenuRow::TestLatency,
     ];
     /// Category names shown by the Training menu's tab strip.
     pub const TRAINING_CATEGORIES: [&'static str; 8] =
@@ -667,7 +619,7 @@ impl MenuSelection {
     /// Numeric settings available on the final Training category.
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];
     /// `ASSIST_ROWS` is a configuration value used by the Smash runtime.
-    pub const ASSIST_ROWS: [MenuRow; 21] = [
+    pub const ASSIST_ROWS: [MenuRow; 19] = [
         MenuRow::RollRules,
         MenuRow::ShieldPressure,
         MenuRow::SpotPunish,
@@ -683,8 +635,6 @@ impl MenuSelection {
         MenuRow::TiltTurn,
         MenuRow::IdleCrouch,
         MenuRow::RollRead,
-        MenuRow::Performance,
-        MenuRow::TestLatency,
         MenuRow::LedgePage,
         MenuRow::ButtonsPage,
         MenuRow::FighterSettings,
@@ -852,7 +802,6 @@ impl MenuSelection {
     /// Rows hidden by the build, the fighter or the reaction mode.
     fn row_available(&self, row: MenuRow) -> bool {
         match row {
-            MenuRow::Performance | MenuRow::TestLatency => !self.lightweight,
             MenuRow::RollRead | MenuRow::AutoCounter => false,
             MenuRow::ShieldPressure | MenuRow::SpotPunish => !self.simplified_reactions,
             MenuRow::IdleCrouch => self.y_fighter_kind == crate::fighter_kinds::KIRBY,
@@ -900,7 +849,6 @@ impl MenuSelection {
             MenuRow::AutoReflect => &mut self.auto_reflect,
             MenuRow::AutoCounter => &mut self.auto_counter,
             MenuRow::AutoLedge => &mut self.auto_ledge,
-            MenuRow::Performance => &mut self.performance,
             MenuRow::IdleCrouch => &mut self.idle_crouch,
             MenuRow::TiltTurn => &mut self.tilt_turn,
             MenuRow::OutOfShield => &mut self.out_of_shield,
@@ -918,7 +866,7 @@ impl MenuSelection {
         .map(|i| self.tuning.0[i].unwrap_or(self.tuning_values[i]) == 1.0)
     }
     /// Applies the selected adjustment mode to the value.
-    fn adjust_mode(&mut self, forward: bool) {
+    fn adjust_mode(&mut self, _forward: bool) {
         match self.row {
             MenuRow::AutoDi | MenuRow::AutoSdi => {
                 let i = if self.row == MenuRow::AutoDi {
@@ -931,9 +879,6 @@ impl MenuSelection {
                 self.recipes_edited("Unsaved fighter settings — Fighter settings / Y: Save");
             }
             MenuRow::AutoMash => self.toggle_mash = true,
-            MenuRow::TestLatency => {
-                self.test_latency = cycle(self.test_latency as usize, 32, forward) as u8;
-            }
             row => {
                 if let Some(flag) = self.mode_flag(row) {
                     *flag = !*flag;
@@ -1395,10 +1340,6 @@ mod stream_controls_tests {
         if menu.logs_page() && buttons == MAPPER_L | MAPPER_B {
             return action(menu, "Categories", training);
         }
-        if menu.row == MenuRow::Performance && buttons == MAPPER_L | DPAD_RIGHT {
-            menu.input_with_editing(0, &MenuPresets::EMPTY, training);
-            return menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &MenuPresets::EMPTY, training);
-        }
         menu.input_with_editing(0, &MenuPresets::EMPTY, training);
         menu.input_with_editing(buttons, &MenuPresets::EMPTY, training)
     }
@@ -1467,21 +1408,6 @@ mod stream_controls_tests {
     }
 
     #[test]
-    fn read_only_performance_options_remain_reachable_outside_training() {
-        let mut menu = scene_menu();
-        menu.set_training_category(3);
-        for row in [MenuRow::Performance, MenuRow::TestLatency] {
-            assert!(menu.display_rows().contains(&row));
-            assert!(menu.row_visible(row));
-            menu.row = row;
-            press(&mut menu, MAPPER_L | DPAD_RIGHT, false);
-        }
-        assert!(menu.performance);
-        assert_eq!(menu.test_latency, 1);
-        assert!(!menu.save_requested && !menu.tuning_save_requested);
-    }
-
-    #[test]
     fn connection_reports_logs_only_without_claiming_raw_or_editor_permissions() {
         let mut menu = scene_menu();
         menu.set_training_category(5);
@@ -1508,13 +1434,15 @@ mod stream_controls_tests {
         assert!(!menu.logging_toggle_requested);
         for paused in [false, true] {
             menu.logging_paused = paused;
-            for _ in 0..14 {
+            press(&mut menu, MAPPER_L | DPAD_UP, false);
+            assert_eq!(menu.logs_offset, 1);
+            for _ in 0..140 {
                 press(&mut menu, MAPPER_L | DPAD_UP, false);
             }
             assert_eq!(menu.logs_offset, 127);
-            for _ in 0..14 {
-                press(&mut menu, MAPPER_L | DPAD_DOWN, false);
-            }
+            press(&mut menu, MAPPER_L | DPAD_DOWN, false);
+            assert_eq!(menu.logs_offset, 126);
+            press(&mut menu, MAPPER_L | DPAD_RIGHT, false);
             assert_eq!(menu.logs_offset, 0);
             assert!(!menu.training_tab_focus);
             let panel = menu.recipe_panel(&MenuPresets::EMPTY);

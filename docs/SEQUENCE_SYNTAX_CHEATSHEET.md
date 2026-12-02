@@ -565,7 +565,7 @@ python3 tools/sequence_validation.py deployment/ultimate/kirby_assist/fighters/b
 python3 tools/sequence_validation.py deployment/ultimate/kirby_assist/sequences.txt
 ```
 
-The second command assembles and validates all fighter files for both builds.
+The second command assembles and validates all fighter files for the Standard package.
 These commands do not build the Switch mod or connect/upload to a Switch.
 Parser validation cannot prove that a move will hit or that authored timing is
 appropriate in a match.

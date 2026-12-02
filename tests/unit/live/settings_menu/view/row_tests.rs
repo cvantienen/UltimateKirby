@@ -1,6 +1,45 @@
 use super::*;
 
 #[test]
+fn compact_status_is_cached_without_help_and_diagnostics_stay_on_their_page() {
+    let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let profile = profiles.profile(0).unwrap();
+    let mut selection = MenuSelection::new(&profile.menu_options);
+    selection.appearance.show_help = false;
+    selection.save_status = Some("Save failed: disk unavailable".into());
+    selection.set_training_category(5);
+    selection.lan_status = Some("Connection unavailable".into());
+    let snapshot = build(profile, &selection, false, 0).unwrap();
+    assert_eq!(snapshot.status.unwrap().to_bytes(), b"Save failed: disk unavailable");
+    assert!(!snapshot.diagnostics.is_empty());
+    selection.training_tab_focus = true;
+    let snapshot = build(profile, &selection, false, 0).unwrap();
+    assert!(snapshot.diagnostics.is_empty() && snapshot.timing.is_empty());
+    selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    selection.appearance_status = Some("Appearance saved".into());
+    let snapshot = build(profile, &selection, false, 0).unwrap();
+    assert_eq!(snapshot.status.unwrap().to_bytes(), b"Appearance saved");
+}
+
+#[test]
+fn selected_recipe_timing_uses_current_choice_and_stays_out_of_categories() {
+    let catalog = kirby_assist_core::sequence_config::Catalog::parse(
+        "[kirby.neutral.preview]\nstart_delay=3\nactions=wait:2,nair\n",
+    ).unwrap();
+    let mut profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    profiles.add_sequence_choices(&catalog).unwrap();
+    let profile = profiles.profile(6).unwrap();
+    let mut selection = MenuSelection::new(&profile.menu_options);
+    selection.set_training_category(0);
+    let snapshot = build(profile, &selection, false, 0).unwrap();
+    assert_eq!(snapshot.timing.first(), Some(&(3, false)));
+    assert!(snapshot.timing_label.is_some());
+    selection.training_tab_focus = true;
+    let snapshot = build(profile, &selection, false, 0).unwrap();
+    assert!(snapshot.timing.is_empty() && snapshot.timing_label.is_none());
+}
+
+#[test]
 fn settings_snapshot_keeps_appearance_focus_and_rejects_stale_requests() {
     let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
     let profile = profiles.profile(0).unwrap();

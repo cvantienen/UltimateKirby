@@ -1,6 +1,6 @@
 //! Compatibility API for the menu-controlled shared UDP worker.
 use kirby_assist_core::telemetry::Sample;
-/// Reports raw-data transmission permission in either build variant.
+/// Reports the runtime raw-data transmission permission.
 pub(crate) fn enabled() -> bool {
     super::continuous::raw_enabled()
 }

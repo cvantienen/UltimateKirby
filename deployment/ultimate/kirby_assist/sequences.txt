@@ -1,5 +1,5 @@
 [universal.settings]
-enabled = false
+enabled = true
 control_layout = default
 auto_mash = false
 auto_tech = true

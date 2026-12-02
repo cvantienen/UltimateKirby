@@ -51,7 +51,7 @@ nav:
           - Pac-Man and Mac ledge notes: PACMAN_MAC_LEDGE.md
           - Kirby Fair confirm: KIRBY_FAIR_CONFIRM.md
   - Build and release:
-      - Build variants: BUILD_VARIANTS.md
+      - Standard build: BUILD.md
       - Interactive workbench: WORKBENCH.md
       - GitHub PR workflow: GITHUB_WORKFLOW.md
   - Developer guide:

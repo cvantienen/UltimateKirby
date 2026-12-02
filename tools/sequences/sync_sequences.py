@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Copy active sequences.txt between the diagnostic and silent Switches.
+"""Copy active sequences.txt between the switch2 and switch1 Switches.
 
 Close Smash and open FTP on both Switches first. Unlike ordinary uploads, this
 explicit sync replaces the destination Switch's ACTIVE file. Source is read-only.
-Use --from diagnostic (default) or --from silent to choose which copy to keep.
+Use --from switch2 (default) or --from switch1 to choose which copy to keep.
 --fighter kirby replaces only that fighter; omit it to copy the whole file.
 --interactive asks for direction and fighter.
 --dry-run previews/validates the transfer without writing anything.
@@ -34,14 +34,14 @@ REMOTE_BACKUP = "/ultimate/kirby_assist/sequences.sync.bak"
 BACKUP_ROOT = Path(__file__).resolve().parents[2] / ".sequence-sync-backups"
 
 
-def targets(source_variant: str = "diagnostic") -> tuple[str, str]:
-    if source_variant not in ("diagnostic", "silent"):
-        raise RuntimeError("Source must be diagnostic or silent")
-    destination_variant = "silent" if source_variant == "diagnostic" else "diagnostic"
-    sources = [host for host, variant in TARGETS if variant == source_variant]
-    destinations = [host for host, variant in TARGETS if variant == destination_variant]
+def targets(source_target: str = "switch2") -> tuple[str, str]:
+    if source_target not in ("switch2", "switch1"):
+        raise RuntimeError("Source must be switch2 or switch1")
+    destination_target = "switch1" if source_target == "switch2" else "switch2"
+    sources = [host for host, target in TARGETS if target == source_target]
+    destinations = [host for host, target in TARGETS if target == destination_target]
     if len(sources) != 1 or len(destinations) != 1 or sources[0] == destinations[0]:
-        raise RuntimeError("Expected one distinct diagnostic Switch and silent Switch")
+        raise RuntimeError("Expected one distinct switch2 Switch and switch1 Switch")
     return sources[0], destinations[0]
 
 
@@ -143,19 +143,19 @@ def read_bounded_existing(ftp: ftplib.FTP) -> bytes | None:
     return read_existing(BoundedFTP(), ACTIVE)
 
 
-def sync_sequences(*, source_variant: str = "diagnostic", port: int = 5000, dry_run: bool = False,
+def sync_sequences(*, source_target: str = "switch2", port: int = 5000, dry_run: bool = False,
                    backup_root: Path = BACKUP_ROOT, fighter: str | None = None) -> None:
     fighter = fighter_id(fighter) if fighter is not None else None
     from upload_switch import ftp_ip
-    source_host, destination_host = (ftp_ip(host) for host in targets(source_variant))
+    source_host, destination_host = (ftp_ip(host) for host in targets(source_target))
     from lan_network import require_direct_lan_route
     require_direct_lan_route(source_host)
     require_direct_lan_route(destination_host)
-    destination_variant = "silent" if source_variant == "diagnostic" else "diagnostic"
+    destination_target = "switch1" if source_target == "switch2" else "switch2"
     print("Close Smash on both Switches and keep FTP open before transferring.", flush=True)
     print(f"Scope: {fighter or 'ALL fighters (whole file)'}", flush=True)
-    print(f"Source: {source_variant} {source_host}:{port}{ACTIVE}", flush=True)
-    print(f"Destination: {destination_variant} {destination_host}:{port}{ACTIVE}", flush=True)
+    print(f"Source: {source_target} {source_host}:{port}{ACTIVE}", flush=True)
+    print(f"Destination: {destination_target} {destination_host}:{port}{ACTIVE}", flush=True)
     data = bytearray()
 
     def receive(block: bytes) -> None:
@@ -170,7 +170,7 @@ def sync_sequences(*, source_variant: str = "diagnostic", port: int = 5000, dry_
     source = bytes(data)
     validate_sequences(source)
     if dry_run and fighter is None:
-        print(f"Dry run: {source_variant} file validated; no {destination_variant} connection, backups or writes.")
+        print(f"Dry run: {source_target} file validated; no {destination_target} connection, backups or writes.")
         return
     with ftplib.FTP() as ftp:
         ftp.connect(destination_host, port, timeout=15)
@@ -189,16 +189,16 @@ def sync_sequences(*, source_variant: str = "diagnostic", port: int = 5000, dry_
         else:
             updated = source
         if original == updated:
-            print(f"{destination_variant.capitalize()} already matches the requested transfer; nothing changed.")
+            print(f"{destination_target.capitalize()} already matches the requested transfer; nothing changed.")
             return
         # Keep unique local snapshots before any SD write, including if backup
         # publication or the active transfer subsequently fails.
         backup_root.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-")
         snapshot = Path(tempfile.mkdtemp(prefix=stamp, dir=backup_root))
-        (snapshot / f"{source_variant}-sequences.txt").write_bytes(source)
+        (snapshot / f"{source_target}-sequences.txt").write_bytes(source)
         if original is not None:
-            (snapshot / f"{destination_variant}-sequences.txt").write_bytes(original)
+            (snapshot / f"{destination_target}-sequences.txt").write_bytes(original)
         (snapshot / "transfer-result.txt").write_bytes(updated)
         print(f"Local snapshots: {snapshot}", flush=True)
         # Reject a concurrent in-game/FTP edit before touching the active file.
@@ -209,7 +209,7 @@ def sync_sequences(*, source_variant: str = "diagnostic", port: int = 5000, dry_
             try:
                 store_verified(ftp, REMOTE_BACKUP, original)
             except (OSError, EOFError, ftplib.Error, RuntimeError) as error:
-                raise RuntimeError(f"{destination_variant.capitalize()} backup failed; its active file is unchanged. {error}") from error
+                raise RuntimeError(f"{destination_target.capitalize()} backup failed; its active file is unchanged. {error}") from error
         if read_bounded_existing(ftp) != original:
             raise RuntimeError("Destination changed before replacement; nothing overwritten")
         try:
@@ -220,23 +220,23 @@ def sync_sequences(*, source_variant: str = "diagnostic", port: int = 5000, dry_
                     store_verified(ftp, ACTIVE, original)
                 except (OSError, EOFError, ftplib.Error, RuntimeError) as restore_error:
                     raise RuntimeError(
-                        f"Sync failed ({error}); restoring {destination_variant} also failed ({restore_error}). "
-                        f"Its active file may be incomplete. Restore {snapshot / (destination_variant + '-sequences.txt')} "
+                        f"Sync failed ({error}); restoring {destination_target} also failed ({restore_error}). "
+                        f"Its active file may be incomplete. Restore {snapshot / (destination_target + '-sequences.txt')} "
                         f"or SD {REMOTE_BACKUP} before starting Smash."
                     ) from error
-                raise RuntimeError(f"Sync failed; original {destination_variant} sequences restored and verified: {error}") from error
+                raise RuntimeError(f"Sync failed; original {destination_target} sequences restored and verified: {error}") from error
             raise RuntimeError(
-                f"Sync failed; {destination_variant} had no previous active file. Its new file may be incomplete. "
+                f"Sync failed; {destination_target} had no previous active file. Its new file may be incomplete. "
                 f"Retry before starting Smash. Source snapshot: {snapshot}. {error}"
             ) from error
     scope = f"{fighter} recipes match" if fighter else "active sequences.txt matches"
-    print(f"Done: {destination_variant} {scope} {source_variant} (SHA-256 verified). Restart Smash on {destination_variant}.")
+    print(f"Done: {destination_target} {scope} {source_target} (SHA-256 verified). Restart Smash on {destination_target}.")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--from", dest="source_variant", choices=("diagnostic", "silent"),
-                        default=None, help="Switch with the copy to keep (default: diagnostic)")
+    parser.add_argument("--from", dest="source_target", choices=("switch2", "switch1"),
+                        default=None, help="Switch with the copy to keep (default: switch2)")
     parser.add_argument("--fighter", help="replace all sections for only this fighter, e.g. kirby")
     parser.add_argument("--interactive", action="store_true", help="ask for transfer direction and fighter")
     parser.add_argument("--port", type=int, default=5000)
@@ -245,20 +245,20 @@ def main() -> None:
     if not 1 <= args.port <= 65535:
         parser.error("--port must be 1..65535")
     if args.interactive:
-        if args.source_variant or args.fighter:
+        if args.source_target or args.fighter:
             parser.error("Use --interactive alone, or specify --from and --fighter")
         try:
-            direction = input("Transfer: 1 = diagnostic -> silent; 2 = silent -> diagnostic: ").strip()
+            direction = input("Transfer: 1 = switch2 -> switch1; 2 = switch1 -> switch2: ").strip()
             if direction not in ("1", "2"):
                 parser.error("Choose 1 or 2; nothing transferred")
-            args.source_variant = "diagnostic" if direction == "1" else "silent"
+            args.source_target = "switch2" if direction == "1" else "switch1"
             args.fighter = input("Fighter (e.g. kirby, yoshi, captain_falcon): ").strip()
             if not args.fighter:
                 parser.error("A fighter is required; nothing transferred")
         except (EOFError, KeyboardInterrupt):
             parser.exit(1, "Transfer cancelled; nothing transferred.\n")
     try:
-        sync_sequences(source_variant=args.source_variant or "diagnostic", port=args.port,
+        sync_sequences(source_target=args.source_target or "switch2", port=args.port,
                        dry_run=args.dry_run, fighter=args.fighter)
     except (OSError, EOFError, ftplib.Error, RuntimeError) as error:
         parser.exit(1, f"Sequence sync failed: {error}\n")

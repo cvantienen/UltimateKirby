@@ -66,6 +66,17 @@ class TelemetrySchemaTests(unittest.TestCase):
         words[4] = 0x7f800000
         self.assertIsNone(detail_values(0, words)[4])
 
+    def test_feature_target_and_commitment_preserve_unknown_vs_observed(self):
+        from workbench_schema import detail_values, schema
+        words = [None] * 64
+        self.assertEqual([field['name'] for field in schema()['feature'][5:7]],
+                         ['target_object', 'committed'])
+        self.assertEqual(detail_values(11, words)[5:7], [None, None])
+        words[5], words[6] = 0x1234, 0
+        values = detail_values(11, words)
+        self.assertEqual(values[5]['display'], '0x0000000000001234')
+        self.assertEqual(values[6]['display'], 'false')
+
     def test_feature_labels_require_complete_valid_utf8(self):
         from workbench_schema import detail_labels
         words = [None] * 64

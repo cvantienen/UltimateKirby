@@ -2,7 +2,7 @@
 #[path = "network.rs"]
 mod network;
 use kirby_assist_core::{
-    telemetry::{self, Sample},
+    telemetry::Sample,
     unified_udp::{
         self as protocol, DiagnosticDatagram, GameContextObservation, TimedFighterObservation,
     },
@@ -64,6 +64,7 @@ pub(crate) fn revoke() {
         queue.clear();
     }
     if let Ok(mut logs) = LOG_QUEUE.lock() {
+        LOG_DROPPED.fetch_add(logs.length as u64, Ordering::Relaxed);
         *logs = LogQueue::new();
     }
     super::lan::revoke();
@@ -100,7 +101,9 @@ fn change_streams(raw: Option<bool>, logs: Option<bool>) -> Result<(), String> {
         samples.clear();
     }
     if let Some(on) = logs {
+        LOG_ACTIVATION.fetch_add(1, Ordering::AcqRel);
         LOGS_ENABLED.store(on, Ordering::Release);
+        LOG_DROPPED.fetch_add(messages.length as u64, Ordering::Relaxed);
         *messages = LogQueue::new();
     }
     let on = raw_enabled() || logs_enabled();
@@ -142,7 +145,9 @@ impl SampleQueue {
         self.length == 0
     }
     fn clear(&mut self) {
-        while self.pop().is_some() {}
+        while self.pop().is_some() {
+            note_sample_drop();
+        }
     }
     fn push(&mut self, sample: Sample) -> bool {
         if self.length == CAPACITY {
@@ -164,36 +169,38 @@ impl SampleQueue {
 }
 
 fn note_sample_drop() {
-    let previous = SAMPLE_DROPPED.load(Ordering::Relaxed);
-    let _ = SAMPLE_DROPPED.compare_exchange(
-        previous,
-        previous.saturating_add(1),
-        Ordering::Relaxed,
-        Ordering::Relaxed,
-    );
+    let _ = SAMPLE_DROPPED.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+        Some(value.saturating_add(1))
+    });
 }
 const LOG_CAPACITY: usize = 16;
-const LOG_BATCH: usize = 4;
+const LOG_QUEUE_BYTES: usize = 512 * 1024;
+static LOG_ACTIVATION: AtomicU64 = AtomicU64::new(0);
+static LOG_OMITTED: AtomicU64 = AtomicU64::new(0);
+static LOG_OMISSION_FIRST: AtomicU64 = AtomicU64::new(0);
+static LOG_OMISSION_LAST: AtomicU64 = AtomicU64::new(0);
 static LOG_QUEUE: Mutex<LogQueue> = Mutex::new(LogQueue::new());
 static LOG_DROPPED: AtomicU64 = AtomicU64::new(0);
 static LOG_SESSION: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn set_log_session(session: u64) {
     LOG_SESSION.store(session, Ordering::Release);
+    LOG_ACTIVATION.fetch_add(1, Ordering::AcqRel);
 }
 
-#[derive(Clone, Copy)]
 struct LogEnvelope {
     session: u64,
     activation: u64,
     stream: u64,
-    message: telemetry::LogMessage,
+    message: String,
+    log_activation: u64,
 }
 impl LogEnvelope {
     fn current(&self) -> bool {
         self.session == LOG_SESSION.load(Ordering::Acquire)
             && self.activation == ACTIVATION.load(Ordering::Acquire)
             && self.stream == STREAM_SESSION.load(Ordering::Acquire)
+            && self.log_activation == LOG_ACTIVATION.load(Ordering::Acquire)
     }
 }
 static STREAM_SESSION: AtomicU64 = AtomicU64::new(0);
@@ -205,21 +212,24 @@ pub(crate) fn session() -> u64 {
 
 struct LogQueue {
     messages: [Option<LogEnvelope>; LOG_CAPACITY],
+    bytes: usize,
     head: usize,
     length: usize,
 }
 impl LogQueue {
     const fn new() -> Self {
         Self {
-            messages: [None; LOG_CAPACITY],
+            messages: [const { None }; LOG_CAPACITY],
+            bytes: 0,
             head: 0,
             length: 0,
         }
     }
     fn push(&mut self, message: LogEnvelope) -> bool {
-        if self.length == LOG_CAPACITY {
+        if self.length == LOG_CAPACITY || self.bytes + message.message.len() > LOG_QUEUE_BYTES {
             return false;
         }
+        self.bytes += message.message.len();
         self.messages[(self.head + self.length) % LOG_CAPACITY] = Some(message);
         self.length += 1;
         true
@@ -229,6 +239,7 @@ impl LogQueue {
             return None;
         }
         let message = self.messages[self.head].take();
+        self.bytes -= message.as_ref().map_or(0, |item| item.message.len());
         self.head = (self.head + 1) % LOG_CAPACITY;
         self.length -= 1;
         message
@@ -240,35 +251,69 @@ pub(crate) fn publish_log(text: &str) {
     publish_log_for_session(LOG_SESSION.load(Ordering::Acquire), text);
 }
 
+pub(crate) fn log_ticket() -> u64 {
+    if logs_enabled() && ready() { LOG_ACTIVATION.load(Ordering::Acquire).wrapping_add(1) } else { 0 }
+}
+
+pub(crate) fn publish_log_with_ticket(session: u64, text: &str, ticket: u64) {
+    if ticket == 0 || ticket != log_ticket() {
+        if session & 1 != 0 && session == LOG_SESSION.load(Ordering::Acquire) { note_log_omission(); }
+        return;
+    }
+    publish_log_for_session(session, text);
+}
+
 pub(crate) fn publish_log_for_session(session: u64, text: &str) {
-    let activation = ACTIVATION.load(Ordering::Acquire);
-    if !logs_enabled() || !ready() || session != LOG_SESSION.load(Ordering::Acquire) {
+    if session & 1 == 0 || session != LOG_SESSION.load(Ordering::Acquire) { return; }
+    if !logs_enabled() || !ready() {
+        note_log_omission();
+        return;
+    }
+    if text.len() > protocol::MAX_TEXT_REPORT {
+        note_log_drop();
         return;
     }
     let message = LogEnvelope {
         session,
-        activation,
+        activation: ACTIVATION.load(Ordering::Acquire),
         stream: STREAM_SESSION.load(Ordering::Acquire),
-        message: protocol::bounded_log(text),
+        log_activation: LOG_ACTIVATION.load(Ordering::Acquire),
+        message: text.to_owned(),
     };
-    if LOG_QUEUE
-        .try_lock()
-        .is_ok_and(|mut queue| logs_enabled() && ready() && message.current() && queue.push(message))
-    {
-        return;
-    }
+    if LOG_QUEUE.try_lock().is_ok_and(|mut queue| logs_enabled() && ready() && message.current() && queue.push(message)) { return; }
     note_log_drop();
 }
 
-// Bounded single attempt: contention may undercount, but never blocks producers.
-fn note_log_drop() {
-    let previous = LOG_DROPPED.load(Ordering::Relaxed);
-    let _ = LOG_DROPPED.compare_exchange(
-        previous,
-        previous.saturating_add(1),
-        Ordering::Relaxed,
-        Ordering::Relaxed,
-    );
+fn note_log_drop() { LOG_DROPPED.fetch_add(1, Ordering::Relaxed); }
+
+fn note_log_omission() {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |time| time.as_micros().min(u64::MAX as u128) as u64);
+    let _ = LOG_OMISSION_FIRST.compare_exchange(0, now, Ordering::Relaxed, Ordering::Relaxed);
+    LOG_OMISSION_LAST.store(now, Ordering::Relaxed);
+    LOG_OMITTED.fetch_add(1, Ordering::Relaxed);
+}
+
+struct TextTransfer {
+    envelope: LogEnvelope,
+    report: u64,
+    part: u16,
+    attempts: u8,
+    sent: Option<Instant>,
+}
+impl Drop for TextTransfer {
+    fn drop(&mut self) {
+        if usize::from(self.part) < self.envelope.message.len().max(1).div_ceil(protocol::TEXT_CHUNK) { note_log_drop(); }
+    }
+}
+impl TextTransfer {
+    fn acknowledge(&mut self, report: u64, part: u16) -> bool {
+        if self.report != report || self.part != part || self.sent.is_none() { return false; }
+        self.part += 1;
+        self.attempts = 0;
+        self.sent = None;
+        usize::from(self.part) >= self.envelope.message.len().max(1).div_ceil(protocol::TEXT_CHUNK)
+    }
 }
 
 /// Starts one supervisor; failed sockets are retried without stopping the stream.
@@ -378,12 +423,15 @@ fn serve_socket(socket: UdpSocket, activation: u64) -> std::io::Result<()> {
         });
     let session = session.max(LAST_SESSION.load(Ordering::Relaxed).wrapping_add(1).max(1));
     LAST_SESSION.store(session, Ordering::Relaxed);
+    LOG_ACTIVATION.fetch_add(1, Ordering::AcqRel);
     STREAM_SESSION.store(session, Ordering::Release);
+    LOG_ACTIVATION.fetch_add(1, Ordering::AcqRel);
     drop(gate);
     if let Ok(mut queue) = QUEUE.try_lock() {
         queue.clear();
     }
     if let Ok(mut logs) = LOG_QUEUE.try_lock() {
+        LOG_DROPPED.fetch_add(logs.length as u64, Ordering::Relaxed);
         *logs = LogQueue::new();
     }
     let started = Instant::now();
@@ -392,7 +440,11 @@ fn serve_socket(socket: UdpSocket, activation: u64) -> std::io::Result<()> {
     let mut sequence = 0u64;
     // Heartbeats have their own sequence so other packet families do not look like loss.
     let mut heartbeat_sequence = 0u64;
+    let mut raw_sequence = 0u64;
     let mut latest_peer = None::<DiagnosticDatagram>;
+    let mut text_transfer: Option<TextTransfer> = None;
+    let mut report_id = 0u64;
+    let mut loss_announced = 0;
     let mut received = 0u64;
     let mut last_observations = [None; 8];
     let mut request = [0; 1200];
@@ -435,6 +487,12 @@ fn serve_socket(socket: UdpSocket, activation: u64) -> std::io::Result<()> {
                             latest_peer = Some(packet);
                         }
                         received = received.saturating_add(1);
+                    } else if request[..length].starts_with(b"ASLA") {
+                        if subscriber.is_some_and(|(current, renewed)| SocketAddr::V4(current) == peer && renewed.elapsed() < Duration::from_secs(3)) {
+                            if let Some((report, part)) = protocol::decode_text_ack(&request[..length], session) {
+                                if text_transfer.as_mut().is_some_and(|transfer| transfer.envelope.current() && transfer.acknowledge(report, part)) { text_transfer = None; }
+                            }
+                        }
                     } else if request[..length].starts_with(b"ASRQ") {
                         let lease_valid = subscriber.is_some_and(|(current, renewed)| {
                             SocketAddr::V4(current) == peer
@@ -526,49 +584,63 @@ fn serve_socket(socket: UdpSocket, activation: u64) -> std::io::Result<()> {
                     }
                 }
             }
-            for mut sample in batch.into_iter().flatten() {
+            let batch_len = batch.iter().flatten().count();
+            for (index, mut sample) in batch.into_iter().flatten().enumerate() {
                 if !raw_enabled() { continue; }
-                sequence = sequence.wrapping_add(1).max(1);
+                raw_sequence = raw_sequence.wrapping_add(1).max(1);
                 sample.session = session;
-                sample.sequence = sequence;
+                sample.sequence = raw_sequence;
                 sample.sample_us = started.elapsed().as_micros() as u64;
                 sample.dropped = SAMPLE_DROPPED.load(Ordering::Relaxed);
                 if let Ok(length) = protocol::encode_detail(&sample, &mut wire) {
-                    if !send_packet(&socket, &wire[..length], peer)? {
-                        note_sample_drop();
+                    match send_packet(&socket, &wire[..length], peer) {
+                        Ok(true) => {}
+                        Ok(false) => note_sample_drop(),
+                        Err(error) => {
+                            // The remaining copied batch is discarded when this session exits.
+                            for _ in index..batch_len {
+                                note_sample_drop();
+                            }
+                            return Err(error);
+                        }
                     }
                 } else {
                     note_sample_drop();
                 }
             }
-            let mut messages = [None; LOG_BATCH];
-            if let Ok(mut logs) = LOG_QUEUE.try_lock() {
-                for message in &mut messages {
-                    *message = logs.pop();
+            if text_transfer.as_ref().is_some_and(|transfer| !logs_enabled() || !transfer.envelope.current()) {
+                text_transfer = None;
+            }
+            if logs_enabled() && text_transfer.is_none() {
+                let omitted = LOG_OMITTED.swap(0, Ordering::Relaxed);
+                let dropped = LOG_DROPPED.load(Ordering::Relaxed);
+                let message = if omitted != 0 || dropped != loss_announced {
+                    let first = LOG_OMISSION_FIRST.swap(0, Ordering::Relaxed);
+                    let last = LOG_OMISSION_LAST.load(Ordering::Relaxed);
+                    let text = format!("TEXT LOSS: uncaptured_reports={omitted}, interval_unix_us={first}..{last}, unrecoverable_reports_total={dropped}; no disconnected backlog; overflow/oversize/retry/session invalidation may lose whole reports.");
+                    loss_announced = dropped;
+                    Some(LogEnvelope { session: LOG_SESSION.load(Ordering::Acquire), activation, stream: session,
+                        log_activation: LOG_ACTIVATION.load(Ordering::Acquire), message: text })
+                } else { LOG_QUEUE.try_lock().ok().and_then(|mut logs| logs.pop()) };
+                if let Some(envelope) = message {
+                    if envelope.current() {
+                        report_id = report_id.wrapping_add(1).max(1);
+                        text_transfer = Some(TextTransfer { envelope, report: report_id, part: 0, attempts: 0, sent: None });
+                    } else { note_log_drop(); }
                 }
             }
-            for message in messages.into_iter().flatten() {
-                if !logs_enabled() || !message.current() {
-                    continue;
-                }
-                sequence = sequence.wrapping_add(1).max(1);
-                if let Ok(length) = protocol::encode_log(
-                    &message.message,
-                    session,
-                    sequence,
-                    LOG_DROPPED.load(Ordering::Relaxed),
-                    &mut wire,
-                ) {
-                    match send_packet(&socket, &wire[..length], peer) {
-                        Ok(true) => {}
-                        Ok(false) => note_log_drop(),
-                        Err(error) => {
-                            note_log_drop();
-                            return Err(error);
-                        }
+            if let Some(transfer) = text_transfer.as_mut() {
+                if transfer.sent.is_none_or(|sent| sent.elapsed() >= protocol::TEXT_RETRY) {
+                    if transfer.attempts >= protocol::TEXT_ATTEMPTS {
+                        text_transfer = None;
+                    } else {
+                        let length = protocol::encode_text_chunk(transfer.envelope.message.as_bytes(), session,
+                            transfer.report, transfer.envelope.session, transfer.part,
+                            LOG_DROPPED.load(Ordering::Relaxed), &mut wire).expect("bounded text report");
+                        transfer.attempts += 1;
+                        transfer.sent = Some(Instant::now());
+                        send_packet(&socket, &wire[..length], peer)?;
                     }
-                } else {
-                    note_log_drop();
                 }
             }
         } else {
@@ -576,6 +648,7 @@ fn serve_socket(socket: UdpSocket, activation: u64) -> std::io::Result<()> {
                 queue.clear();
             }
             if let Ok(mut logs) = LOG_QUEUE.try_lock() {
+                LOG_DROPPED.fetch_add(logs.length as u64, Ordering::Relaxed);
                 *logs = LogQueue::new();
             }
         }
@@ -649,33 +722,35 @@ mod tests {
     fn log_queue_is_bounded_fifo_and_copies_utf8_text() {
         let mut queue = LogQueue::new();
         assert!(queue.pop().is_none());
-        let mut wire = [0; telemetry::LOG_PACKET_LEN];
         for i in 0..LOG_CAPACITY {
-            assert!(queue.push(LogEnvelope {
-                session: 0,
-                activation: 0,
-                stream: 0,
-                message: telemetry::LogMessage::new(&format!("log {i} 🦀")),
-            }));
+            assert!(queue.push(LogEnvelope { session: 0, activation: 0, stream: 0, log_activation: 0,
+                message: format!("log {i} 🦀") }));
         }
-        let envelope = LogEnvelope {
-            session: 0,
-            activation: 0,
-            stream: 0,
-            message: telemetry::LogMessage::new("overflow"),
-        };
-        assert!(!queue.push(envelope));
-        for i in 0..LOG_CAPACITY {
-            let message = queue.pop().unwrap();
-            let n = telemetry::encode_log(&message.message, 1, i as u64, 0, &mut wire).unwrap();
-            assert_eq!(
-                telemetry::decode_log(&wire[..n]).unwrap().text,
-                format!("log {i} 🦀")
-            );
-        }
+        assert!(!queue.push(LogEnvelope { session: 0, activation: 0, stream: 0, log_activation: 0,
+            message: "overflow".into() }));
+        for i in 0..LOG_CAPACITY { assert_eq!(queue.pop().unwrap().message, format!("log {i} 🦀")); }
         assert!(queue.pop().is_none());
-        assert!(queue.push(envelope));
-        assert!(queue.pop().is_some());
+        assert_eq!(queue.bytes, 0);
+        for _ in 0..2 { assert!(queue.push(LogEnvelope { session: 0, activation: 0, stream: 0,
+            log_activation: 0, message: "x".repeat(protocol::MAX_TEXT_REPORT) })); }
+        assert!(!queue.push(LogEnvelope { session: 0, activation: 0, stream: 0,
+            log_activation: 0, message: "overflow".into() }));
+    }
+    #[test]
+    fn text_transfer_only_advances_for_matching_sent_part() {
+        let mut transfer = TextTransfer { envelope: LogEnvelope { session: 1, activation: 0,
+            stream: 1, log_activation: 0, message: "🦀".repeat(300) }, report: 7, part: 0,
+            attempts: 0, sent: None };
+        assert!(!transfer.acknowledge(7, 0));
+        assert_eq!(transfer.part, 0);
+        transfer.sent = Some(Instant::now());
+        assert!(!transfer.acknowledge(8, 0));
+        assert!(!transfer.acknowledge(7, 1));
+        assert!(!transfer.acknowledge(7, 0));
+        assert_eq!(transfer.part, 1);
+        assert!(!transfer.acknowledge(7, 0));
+        transfer.sent = Some(Instant::now());
+        assert!(transfer.acknowledge(7, 1));
     }
     #[test]
     fn sample_queue_retains_complete_roster_and_wraps_without_allocating() {
@@ -703,6 +778,27 @@ mod tests {
     }
 
     #[test]
+    fn raw_discard_and_concurrent_drop_accounting_are_explicit() {
+        let _serial = TEST_STATE.lock().unwrap();
+        let before = SAMPLE_DROPPED.load(Ordering::Relaxed);
+        let mut queue = Box::new(SampleQueue::new());
+        assert!(queue.push(Sample::default()));
+        assert!(queue.push(Sample::default()));
+        queue.clear();
+        queue.clear();
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..100 {
+                        note_sample_drop();
+                    }
+                });
+            }
+        });
+        assert_eq!(SAMPLE_DROPPED.load(Ordering::Relaxed), before + 402);
+    }
+
+    #[test]
     fn master_shutdown_revokes_streams_and_discards_pending_packets() {
         let _serial = TEST_STATE.lock().unwrap();
         ENABLED.store(true, Ordering::Release);
@@ -710,6 +806,7 @@ mod tests {
         LOGS_ENABLED.store(true, Ordering::Release);
         SUBSCRIBED.store(true, Ordering::Release);
         STREAM_SESSION.store(42, Ordering::Release);
+        set_log_session(1);
         publish(Sample::default());
         publish_log("queued before shutdown");
         let activation = ACTIVATION.load(Ordering::Acquire);
@@ -752,6 +849,12 @@ mod tests {
         SUBSCRIBED.store(true, Ordering::Release);
         toggle_raw().unwrap();
         assert!(!raw_enabled() && logs_enabled() && enabled());
+        for session in [0, 2] {
+            set_log_session(session);
+            publish_log_for_session(session, "inactive recording");
+            assert_eq!(LOG_QUEUE.lock().unwrap().length, 0);
+        }
+        set_log_session(1);
         publish(Sample::default());
         publish_log("logs only");
         assert!(QUEUE.lock().unwrap().is_empty());
@@ -787,6 +890,12 @@ mod tests {
         STREAM_SESSION.store(9, Ordering::Release);
         assert!(!current.current(), "desktop reconnect invalidates queued logs");
         STREAM_SESSION.store(current.stream, Ordering::Release);
+        let ticket = log_ticket();
+        LOG_ACTIVATION.fetch_add(1, Ordering::AcqRel);
+        let omitted = LOG_OMITTED.load(Ordering::Relaxed);
+        publish_log_with_ticket(3, "deferred before reconnect", ticket);
+        assert_eq!(LOG_QUEUE.lock().unwrap().length, 0);
+        assert_eq!(LOG_OMITTED.load(Ordering::Relaxed), omitted + 1);
         let dropped = LOG_DROPPED.load(Ordering::Relaxed);
         {
             let _guard = LOG_QUEUE.lock().unwrap();

@@ -69,6 +69,19 @@ async function mount({ age = 0, schemaData = schema, stateData = fixtureState({ 
   return { dom, window, document: window.document };
 }
 
+test('compact battle strip uses observed values only and clears stale state', async t => {
+  const stateData=fixtureState(); stateData.objects[0].values[19]=wireValue('37.5');
+  stateData.objects.push({object_id:'object-a',group:9,age_ms:0,values:Array.from({length:12},(_,i)=>i===11?wireValue('0x10'):null)});
+  const {dom,document,window}=await mount({stateData}); t.after(()=>dom.window.close());
+  assert.equal(document.getElementById('battle-object').textContent,'Object object-a');
+  assert.equal(document.getElementById('battle-damage').textContent,'37.5');
+  assert.equal(document.getElementById('battle-input').textContent,'0x10');
+  assert.equal(document.getElementById('fighter-summary').closest('details').open,false);
+  assert.equal(document.querySelector('.feature-data').closest('details').open,false);
+  stateData.objects.forEach(o=>{o.age_ms=500;}); await window.testPoll();
+  assert.equal(document.getElementById('battle-damage').textContent,'—');
+  assert.equal(document.getElementById('battle-input').textContent,'Unknown / stale');
+});
 test('current broker contract reports fresh heartbeat and exact log ids, then clears on disconnect', async t => {
   const stateData = fixtureState();
   delete stateData.status;

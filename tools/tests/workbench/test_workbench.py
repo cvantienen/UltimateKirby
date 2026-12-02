@@ -111,7 +111,7 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(list(self.root.glob("*.workbench-*")), [])
 
     def test_remote_preview_readonly_backup_failure_and_failed_write_rollback(self):
-        remote = transfer.Endpoint("silent", transfer.ACTIVE)
+        remote = transfer.Endpoint("switch1", transfer.ACTIVE)
         ftp = FakeFTP({transfer.ACTIVE: DEST})
         with patch.object(transfer, "connect", return_value=ftp):
             plan = transfer.prepare(self.local, remote, "kirby")
@@ -128,10 +128,10 @@ class TransferTests(unittest.TestCase):
             self.assertEqual(ftp.files[transfer.ACTIVE], DEST)
 
     def test_switch_to_local_and_remote_to_remote_whole_file(self):
-        source = transfer.Endpoint("diagnostic", transfer.ACTIVE)
-        destination = transfer.Endpoint("silent", transfer.ACTIVE)
+        source = transfer.Endpoint("switch2", transfer.ACTIVE)
+        destination = transfer.Endpoint("switch1", transfer.ACTIVE)
         a, b = FakeFTP({transfer.ACTIVE: SOURCE}), FakeFTP({transfer.ACTIVE: DEST})
-        with patch.object(transfer, "connect", side_effect=lambda endpoint: a if endpoint.kind == "diagnostic" else b):
+        with patch.object(transfer, "connect", side_effect=lambda endpoint: a if endpoint.kind == "switch2" else b):
             local_plan = transfer.prepare(source, self.dest)
             transfer.commit(local_plan, self.root / "backups")
             self.assertEqual(self.destination.read_bytes(), SOURCE)
@@ -147,9 +147,9 @@ class TransferTests(unittest.TestCase):
         self.assertTrue(result["unchanged"])
         self.assertFalse((self.root / "backups").exists())
         with self.assertRaises(ValueError):
-            transfer.Endpoint("silent", "/arbitrary.nro")
+            transfer.Endpoint("switch1", "/arbitrary.nro")
         with self.assertRaises(ValueError):
-            transfer.Endpoint("silent", transfer.ACTIVE, 0)
+            transfer.Endpoint("switch1", transfer.ACTIVE, 0)
         with self.assertRaises(RuntimeError):
             transfer.prepare(self.local, self.local)
 
@@ -173,7 +173,7 @@ class HistoryAndLauncherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             h = History(Path(folder))
             archive = h.archive(b"payload")
-            details = {"target": "silent", "version": "2.2.2", "artifacts": [archive]}
+            details = {"target": "switch1", "version": "2.2.2", "artifacts": [archive]}
             def upload_output():
                 print(f"  /plugin.nro (7 bytes; SHA-256 {archive['sha256']})")
                 print("Uploaded and verified /plugin.nro")
@@ -220,7 +220,7 @@ class HistoryAndLauncherTests(unittest.TestCase):
                 self.assertTrue(Path(argv[1]).is_file())
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)
-            script = project / "tools" / "release" / "build_variants.py"
+            script = project / "tools" / "release" / "build.py"
             script.parent.mkdir(parents=True)
             script.write_text("# selected project helper\n")
             with patch.object(workbench, "PROJECT_ROOT", project):
@@ -228,7 +228,7 @@ class HistoryAndLauncherTests(unittest.TestCase):
         self.assertEqual(workbench.helper("upload_switch.py", "$(not-a-shell)")[-1], "$(not-a-shell)")
         with self.assertRaises(ValueError):
             workbench.helper("../bad.py")
-        self.assertEqual(dict(workbench.TARGETS)["192.168.1.106"], "silent")
+        self.assertEqual(dict(workbench.TARGETS)["192.168.1.106"], "switch1")
 
 
 
@@ -245,77 +245,63 @@ class HistoryAndLauncherTests(unittest.TestCase):
             (release / "config.txt").write_bytes(b"config")
             app = workbench.Workbench(History(root / "state"))
             with patch.object(workbench, "version", return_value="2.2.2"), patch.object(workbench.upload_switch, "selected_source", return_value=release), patch.object(workbench, "command", return_value={"exit_code": 0}) as run, contextlib.redirect_stdout(io.StringIO()):
-                self.assertTrue(app.build_release("all", ""))
+                self.assertTrue(app.build_release(""))
             argv = run.call_args.args[0]
-            self.assertIn("build_variants.py", Path(argv[1]).name)
-            self.assertEqual(argv[-2:], ["--variant", "all"])
+            self.assertIn("build.py", Path(argv[1]).name)
+            self.assertTrue(argv[-1].endswith("build.py"))
             self.assertNotIn("--upload", argv)
             self.assertEqual(app.preferences["last_built_version"], "2.2.2")
             row = app.history.rows()[-1]
-            self.assertEqual(len(row["result"]["artifacts"]), 2)
+            self.assertEqual(len(row["result"]["artifacts"]), 1)
             self.assertEqual(row["status"], "success")
-
-    def test_diagnostic_release_only_never_prepares_silent_sequences(self):
-        with tempfile.TemporaryDirectory() as folder:
-            app = workbench.Workbench(History(Path(folder)))
-            with patch.object(app, 'prepare_silent_sequences') as prepare, \
-                 patch.object(app, 'execute', return_value={'exit_code': 0}) as execute, \
-                 patch.object(workbench.upload_switch, 'selected_source', return_value=Path(folder)), \
-                 patch.object(workbench.upload_switch, 'upload_payloads', return_value=[]) as payloads:
-                self.assertTrue(app.upload_release('2.2.5', [(app.host('diagnostic'), 'diagnostic')]))
-            prepare.assert_not_called()
-            argv = execute.call_args.args[0]
-            self.assertIn('--preserve-sequences', argv)
-            self.assertNotIn('--replace-sequences', argv)
-            payloads.assert_called_once_with(Path(folder), replace_sequences=False, preserve_sequences=True)
-
 
     def test_one_switch_upload_rejects_both_before_any_device_operation(self):
         with tempfile.TemporaryDirectory() as folder:
             app = workbench.Workbench(History(Path(folder)))
-            app.preferences.update(silent_host='10.0.0.2', diagnostic_host='10.0.0.2')
+            app.preferences.update(switch1_host='10.0.0.2', switch2_host='10.0.0.2')
             for verify in (False, True):
-                for diagnostic_port in (5000, 6000):
-                    app.preferences['diagnostic_port'] = diagnostic_port
-                    with self.subTest(verify=verify, port=diagnostic_port), \
-                         patch.object(app, 'prepare_silent_sequences') as prepare, \
+                for switch2_port in (5000, 6000):
+                    app.preferences['switch2_port'] = switch2_port
+                    with self.subTest(verify=verify, port=switch2_port), \
+                         patch.object(app, 'prepare_device_sequences') as prepare, \
                          patch.object(app, 'execute') as execute:
-                        with self.assertRaisesRegex(ValueError, 'choose Silent only or Diagnostic only'):
+                        with self.assertRaisesRegex(ValueError, 'select just its saved route'):
                             app.upload_release('2.2.5', app.targets(), verify=verify)
                         prepare.assert_not_called()
                         execute.assert_not_called()
 
-    def test_one_switch_uploads_only_selected_variant(self):
+    def test_one_switch_uploads_only_selected_device(self):
         with tempfile.TemporaryDirectory() as folder:
             app = workbench.Workbench(History(Path(folder)))
-            app.preferences.update(silent_host='10.0.0.2', diagnostic_host='10.0.0.2')
-            for variant in ('silent', 'diagnostic'):
+            app.preferences.update(switch1_host='10.0.0.2', switch2_host='10.0.0.2')
+            for variant in ('switch1', 'switch2'):
                 with self.subTest(variant=variant), \
-                     patch.object(app, 'prepare_silent_sequences') as prepare, \
+                     patch.object(app, 'prepare_device_sequences') as prepare, \
                      patch.object(app, 'execute', return_value={'exit_code': 0}) as execute, \
                      patch.object(workbench.upload_switch, 'selected_source', return_value=Path(folder)), \
                      patch.object(workbench.upload_switch, 'upload_payloads', return_value=[]):
                     self.assertTrue(app.upload_release('2.2.5', [(app.host(variant), variant)],
-                                                       sequences_synced=variant == 'silent'))
+                                                       sequences_synced=True))
                     prepare.assert_not_called()
                     argv = execute.call_args.args[0]
                     self.assertEqual(execute.call_count, 1)
-                    self.assertIn('-s' if variant == 'silent' else '-d', argv)
-                    self.assertIn('--replace-sequences' if variant == 'silent' else '--preserve-sequences', argv)
+                    self.assertNotIn('-s', argv)
+                    self.assertNotIn('-d', argv)
+                    self.assertIn('--replace-sequences', argv)
                     self.assertIn('--smash-closed', argv)
 
     def test_upload_both_attempts_fixed_routes_even_after_one_failure(self):
         with tempfile.TemporaryDirectory() as folder:
             app = workbench.Workbench(History(Path(folder)))
-            sequence_plan = {"origin": "silent", "original": sources.assemble(sources.SOURCE), "data": sources.assemble(sources.SOURCE), "original_fighters": {}}
-            with patch.object(app, "run"), patch.object(app, "prepare_silent_sequences", return_value=sequence_plan), patch.object(app, "apply_silent_sequences", return_value={}), patch.object(app.history, "perform", side_effect=lambda *args: args[2]()) as execute, contextlib.redirect_stdout(io.StringIO()):
+            sequence_plan = {"origin": "switch1", "original": sources.assemble(sources.SOURCE), "data": sources.assemble(sources.SOURCE), "original_fighters": {}}
+            with patch.object(app, "run"), patch.object(app, "prepare_device_sequences", return_value=sequence_plan), patch.object(app, "apply_device_sequences", return_value={}), patch.object(app.history, "perform", side_effect=lambda *args: args[2]()) as execute, contextlib.redirect_stdout(io.StringIO()):
                 app.upload_release("2.2.2", app.targets())
             self.assertEqual(execute.call_count, 3)
             first, second = [call.args[1] for call in execute.call_args_list[-2:]]
-            self.assertEqual((first["host"], first["target"]), ("192.168.1.106", "silent"))
-            self.assertIn("-s", first["command"])
-            self.assertEqual((second["host"], second["target"]), ("192.168.1.142", "diagnostic"))
-            self.assertIn("-d", second["command"])
+            self.assertEqual((first["host"], first["target"]), ("192.168.1.106", "switch1"))
+            self.assertNotIn("-s", first["command"])
+            self.assertEqual((second["host"], second["target"]), ("192.168.1.142", "switch2"))
+            self.assertNotIn("-d", second["command"])
 
     def test_real_child_failure_keeps_its_output_and_failed_status(self):
         import sys

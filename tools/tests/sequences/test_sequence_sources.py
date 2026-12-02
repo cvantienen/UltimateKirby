@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import sequence_sources as sources
 import sequence_transfer as transfer
-import build_variants as builder
+import build as builder
 
 UNIVERSAL=b'[universal.settings]\nenabled=true\n\n[template.shield]\nname=Shield\nstart_delay=0\nactions=input:zr:0:0:4\n'
 KIRBY=b'[kirby.neutral.jab]\nstart_delay=3\nactions=jab:4\ndefault=true\n'
@@ -55,10 +55,10 @@ class SequenceSourceTests(unittest.TestCase):
                     "# Keep this documented\n" "enabled=true # default stays on\n"
                     "[kirby.neutral.jab]\n" "# Jab timing\n" "start_delay=3\n"
                     "[yoshi.roll.p]\n" "actions=roll\n").encode()
-        silent = ("[universal.settings]\n" "enabled=false\n"
+        switch1 = ("[universal.settings]\n" "enabled=false\n"
                   "[kirby.neutral.jab]\n" "start_delay=8\n"
                   "[newcomer.neutral.a]\n" "actions=jump\n").encode()
-        restored = sources.restore_comments(reference, silent)
+        restored = sources.restore_comments(reference, switch1)
         self.assertIn(b"# Repository overview\n[universal.settings]", restored)
         self.assertIn(b"[universal.settings] # shared settings", restored)
         self.assertIn(b"# Keep this documented\n", restored)
@@ -202,9 +202,9 @@ class SequenceSourceTests(unittest.TestCase):
                 binary=root/'target/aarch64-skyline-switch/release/libkirby_assist.nro'
                 binary.parent.mkdir(parents=True);binary.write_bytes(b'\0'*16+b'NRO0'+b'\0'*100)
             with patch.object(builder,'ROOT',root),patch.object(builder,'documentation_files',return_value={}),patch.object(builder.subprocess,'run',side_effect=compile_mock),patch('sequence_validation.validate_sequences') as validate,contextlib.redirect_stdout(io.StringIO()):
-                builder.build_variant('silent',{})
+                builder.build_standard({})
             validate.assert_called_once_with(expected)
-            stage=root/'releases/silent'
+            stage=root/'releases/Standard'
             self.assertEqual((stage/builder.SEQUENCES).read_bytes(),expected)
             self.assertEqual(source.read_bytes(),UNIVERSAL)
 

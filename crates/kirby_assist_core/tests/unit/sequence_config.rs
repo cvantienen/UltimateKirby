@@ -226,9 +226,9 @@ fn timeline_bounds_unknown_names_and_nonfinite_axes_are_rejected() {
     )
     .is_err());
 }
-/// Regression test for `timeline_deployment_validates_and_filters_only_diagnostic_tests`.
+/// Regression test for validation of the complete deployed catalog.
 #[test]
-fn timeline_deployment_validates_and_filters_only_diagnostic_tests() {
+fn timeline_deployment_validates_all_recipes() {
     let catalog = Catalog::parse(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
@@ -252,13 +252,8 @@ fn timeline_deployment_validates_and_filters_only_diagnostic_tests() {
         *gamewatch
     )
     .is_some());
-    for diagnostic in [false, true] {
-        let mut profiles = FighterProfiles::default();
-        profiles
-            .add_sequence_choices(&catalog.clone().for_build(diagnostic))
-            .unwrap();
-    }
-    assert!(catalog.clone().for_build(false).len() < catalog.for_build(true).len());
+    let mut profiles = FighterProfiles::default();
+    profiles.add_sequence_choices(&catalog).unwrap();
 }
 
 #[test]

@@ -114,6 +114,10 @@ pub(super) struct Snapshot {
     pub(super) controls: Vec<Detail>,
     pub(super) body_details: Vec<Vec<Detail>>,
     pub(super) contextual_help: Option<CString>,
+    pub(super) status: Option<CString>,
+    pub(super) timing: Vec<(u32, bool)>,
+    pub(super) timing_label: Option<CString>,
+    pub(super) diagnostics: Vec<CString>,
     pub(super) appearance: kirby_assist_core::settings_menu::Appearance,
     pub(super) editing_allowed: bool,
     pub(super) browsing_without_fighter: bool,
@@ -397,6 +401,8 @@ impl Snapshot {
             && self.auto_mash == auto_mash
             && self.damage_sticks == selection.damage_sticks()
             && self.appearance == selection.appearance
+            && self.status.as_ref().map(|status| status.to_bytes())
+                == selection.save_status.as_deref().map(str::as_bytes)
             && self.buttons == selection.button_menu
             && self.modes == selection.modes_menu
             && self.lightweight_label.is_some() == selection.lightweight
@@ -525,20 +531,12 @@ fn row_value(
         MenuRow::ShieldPressure => selection.shield_pressure,
         MenuRow::SpotPunish => selection.effective_mode(Mode::SpotPunish, selection.spot_punish),
         MenuRow::GrabDodge => selection.grab_dodge,
-        MenuRow::Performance => selection.performance,
         MenuRow::AutoTech => selection.effective_mode(Mode::AutoTech, selection.auto_tech),
         MenuRow::AutoDi => selection.damage_sticks()[0],
         MenuRow::AutoSdi => selection.damage_sticks()[1],
         MenuRow::AutoLedge => selection.ledge_mode(),
         MenuRow::RollRules => selection.roll_rules,
         MenuRow::AutoMash => auto_mash,
-        MenuRow::TestLatency => {
-            let label = match selection.test_latency {
-                0 => "Unset (label only)".into(),
-                n => format!("External +{}f (label only)", n - 1),
-            };
-            return Some((label, selection.test_latency as usize, 32));
-        }
         _ => return None,
     };
     Some(toggle_value(toggle))
@@ -719,6 +717,30 @@ pub(super) fn build(
         None
     };
     let panel = recipe_panel(profile, selection);
+    let status_source = if selection.appearance_page() {
+        selection.appearance_status.as_deref()
+    } else {
+        selection.save_status.as_deref()
+    };
+    let status = status_source.map(text_cache::copy_text).transpose()?.flatten();
+    let timing = if !selection.lightweight && !selection.training_tab_focus
+        && selection.menu_actions.is_none() && !selection.managing() && !selection.tuning_page
+    {
+        selection.row.slot().and_then(|slot| selection.recipe_preview_timing(
+            &profile.menu_options, slot, selection.choices[slot as usize],
+        )).unwrap_or_default()
+    } else { Vec::new() };
+    let timing_label = if timing.is_empty() { None } else {
+        let total: u32 = timing.iter().map(|(frames, _)| frames).sum();
+        text_cache::copy_text(&format!("{} scheduled frames{}", total,
+            if timing.iter().any(|(_, variable)| *variable) { " + variable checks" } else { "" }))?
+    };
+    let diagnostics = if !selection.training_tab_focus && selection.menu_actions.is_none() {
+        if selection.network_page() {
+            text_cache::copy_lines(&[selection.lan_status.clone(), selection.telemetry_status.clone()]
+                .into_iter().flatten().collect::<Vec<_>>())?
+        } else { Vec::new() }
+    } else { Vec::new() };
     // Preserve the complete selected page independently of collapsed chrome/help.
     // The read-only document deliberately retains source text byte-for-byte.
     let complete_panel = selection.recipe_panel(&profile.menu_options);
@@ -896,6 +918,10 @@ pub(super) fn build(
         controls,
         body_details,
         contextual_help,
+        status,
+        timing,
+        timing_label,
+        diagnostics,
         appearance: selection.appearance.validated(),
         editing_allowed: selection.editing_allowed(),
         browsing_without_fighter: selection.browsing_without_fighter,

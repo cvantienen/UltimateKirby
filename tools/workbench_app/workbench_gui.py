@@ -181,7 +181,7 @@ class Controller:
             if not path or not str(path).strip():
                 raise ValueError('Choose a local sequence file')
             return transfer.Endpoint('local', str(path))
-        if kind not in {'silent', 'diagnostic', 'silent-staged', 'diagnostic-staged'}:
+        if kind not in {'switch1', 'switch2', 'switch1-staged', 'switch2-staged'}:
             raise ValueError('Unknown sequence endpoint')
         name = kind.split('-')[0]
         return transfer.Endpoint(name, transfer.STAGED if kind.endswith('-staged') else transfer.ACTIVE,
@@ -196,13 +196,13 @@ class Controller:
         if action.startswith('lan-editor-'):
             raise ValueError('Use the dedicated LAN request endpoint')
         if action in {'ship', 'upload'} and data.get('ready') is not True:
-            raise ValueError('Close Smash and open FTP on Diagnostic for Diagnostic only; otherwise on Silent and selected targets. Then check the ready box')
+            raise ValueError('Close Smash and open FTP on the selected Switches. Then check the ready box')
         updated = dict(self.app.preferences)
-        for name in ('silent', 'diagnostic'):
+        for name in ('switch1', 'switch2'):
             host, port = workbench.lan_endpoint(data[name + '_host'] if name + '_host' in data else self.app.host(name),
                                               data[name + '_port'] if name + '_port' in data else self.app.port(name))
             updated[name + '_host'], updated[name + '_port'] = host, port
-        cache = str(data.get('cargo_home', self.app.preferences.get('cargo_home', '/private/tmp/kirby-assist-build-cargo'))).strip()
+        cache = str(data.get('cargo_home', self.app.preferences.get('cargo_home', ''))).strip()
         updated['cargo_home'] = cache
         previous = self.app.preferences
         self.app.preferences = updated
@@ -216,8 +216,8 @@ class Controller:
         if action in {'ship', 'build', 'upload', 'verify'}:
             release = upload_switch.release_version(str(data.get('version', '')).strip())
             target = data.get('target', 'all')
-            if target not in {'all', 'silent', 'diagnostic'}:
-                raise ValueError('Choose Both, Silent or Diagnostic')
+            if target not in {'all', 'switch1', 'switch2'}:
+                raise ValueError('Choose Both, Switch 1 or Switch 2')
             targets = [t for t in self.app.targets() if target == 'all' or t[1] == target]
             if action != 'build':
                 self.app.validate_release_targets(targets)
@@ -225,35 +225,35 @@ class Controller:
             self.app.save_preferences()
             sequences_synced = False
             sync_plan = None
-            preserve_sequences = target == 'diagnostic'
+            preserve_sequences = False
             if action in {'ship', 'upload'} and not preserve_sequences:
-                sync_plan = self.app.prepare_silent_sequences()
+                sync_plan = self.app.prepare_device_sequences(targets[0][1])
                 if action == 'ship' or data.get('sequences_confirmed') is True:
                     data['sequences_confirmed'] = True
             if action in {'ship', 'build'}:
                 if sync_plan and sync_plan.get('original') != sources.assemble(sources.SOURCE):
-                    sync_plan = self.app.prepare_silent_sequences()
-                with self.app.stage_silent_sequences(sync_plan) if sync_plan else contextlib.nullcontext():
+                    sync_plan = self.app.prepare_device_sequences(targets[0][1])
+                with self.app.stage_device_sequences(sync_plan) if sync_plan else contextlib.nullcontext():
                     self.app.history.perform('set-version', {'version': release}, lambda: set_version(workbench.PROJECT_ROOT / 'Cargo.toml', release))
-                    self.app.build_release(target, cache)
+                    self.app.build_release(cache)
                 if version() != release:
                     raise RuntimeError('Source version changed during build; upload cancelled')
             if action in {'ship', 'upload', 'verify'}:
-                # Validate every selected payload against the authoritative Silent snapshot.
+                # Validate every selected payload against the authoritative selected-device snapshot.
                 if sync_plan and sync_plan.get('original') != sources.assemble(sources.SOURCE):
-                    sync_plan = self.app.prepare_silent_sequences()
-                with self.app.stage_silent_sequences(sync_plan) if sync_plan else contextlib.nullcontext():
+                    sync_plan = self.app.prepare_device_sequences(targets[0][1])
+                with self.app.stage_device_sequences(sync_plan) if sync_plan else contextlib.nullcontext():
                     for host, name in targets:
                         self.app.run('upload-preview', helper('upload_switch.py', host, '-v', release,
-                            '-s' if name == 'silent' else '-d', '--port', self.app.port(name),
-                            '--preserve-sequences' if preserve_sequences else '--replace-sequences', '--allow-diagnostic-on-silent-ip', '--dry-run'),
+                            '--port', self.app.port(name),
+                            '--preserve-sequences' if preserve_sequences else '--replace-sequences', '--dry-run'),
                             {'version': release, 'target': name, 'host': host})
                 if action in {'ship', 'upload'} and data.get('ready') is True and not preserve_sequences:
                     if not data.get('sequences_confirmed'):
-                        raise ValueError('Confirm synchronizing Silent sequences and replacing active files')
-                    self.app.history.perform('silent-sequence-sync',
+                        raise ValueError('Confirm synchronizing selected-device sequences and replacing active files')
+                    self.app.history.perform('device-sequence-sync',
                         {'source': sync_plan['origin'], 'destination': str(sources.SOURCE)},
-                        lambda: self.app.apply_silent_sequences(sync_plan))
+                        lambda: self.app.apply_device_sequences(sync_plan))
                     sequences_synced = True
                 if not self.app.upload_release(release, targets, verify=action == 'verify', sequences_synced=sequences_synced, sequence_plan=sync_plan):
                     raise RuntimeError('Some Switches failed; inspect individual upload results')
@@ -302,7 +302,7 @@ class Controller:
             args = shlex.split(str(data.get('arguments', '--help')))
             readonly = args in (['-h'], ['--help'])
             writes = not readonly and (name.startswith('upload') or name == 'sync_sequences.py'
-                or name == 'build_variants.py' and any(a in args for a in ('--upload', '-upload')))
+                or name == 'build.py' and any(a in args for a in ('--upload', '-upload')))
             # --import-file rewrites the repository fighter sources, so it is confirmed too.
             imports = not readonly and name == 'sequence_sources.py' and any(a.startswith('--import-file') for a in args)
             sequence_write = writes and name in {'sync_sequences.py', 'upload_sequences.py'} or imports
@@ -422,20 +422,20 @@ def launch(app):
     token = secrets.token_hex(32)
     ui_root = tool_paths.resource_root()
     html = (ui_root / 'workbench_ui' / 'index.html').read_text().replace('__TOKEN__', json.dumps(token))
-    initial = {'offline_smoke': app.offline_smoke, 'version': version() or 'Project not selected', 'project_root': str(workbench.PROJECT_ROOT), 'cargo_home': app.preferences.get('cargo_home', '/private/tmp/kirby-assist-build-cargo'),
+    initial = {'offline_smoke': app.offline_smoke, 'version': version() or 'Project not selected', 'project_root': str(workbench.PROJECT_ROOT), 'cargo_home': app.preferences.get('cargo_home', ''),
                'target': app.preferences.get('gui_target', 'all'), 'file': app.preferences.get('sequences', str(DEFAULT_FILE)),
-               'source': app.preferences.get('gui_source', 'local'), 'destination': app.preferences.get('gui_destination', 'silent'),
+               'source': app.preferences.get('gui_source', 'local'), 'destination': app.preferences.get('gui_destination', 'switch1'),
                'source_file': str(DEFAULT_FILE),
                'destination_file': str(DEFAULT_FILE),
                'fighter': app.preferences.get('gui_fighter', ''),
                'editor_endpoint': app.preferences.get('gui_editor_endpoint', 'local'),
                'editor_file': app.preferences.get('gui_editor_file', str(DEFAULT_FILE)),
                'editor_fighter': app.preferences.get('gui_editor_fighter', ''),
-               'breakdown_endpoint': app.preferences.get('gui_breakdown_endpoint', 'silent'),
+               'breakdown_endpoint': app.preferences.get('gui_breakdown_endpoint', 'switch1'),
                'breakdown_file': app.preferences.get('gui_breakdown_file', str(DEFAULT_FILE)),
                'breakdown_destination': app.preferences.get('gui_breakdown_destination', str(sources.SOURCE)),
-               'silent_port': app.port('silent'), 'diagnostic_port': app.port('diagnostic'),
-               'silent_host': app.host('silent'), 'diagnostic_host': app.host('diagnostic'),
+               'switch1_port': app.port('switch1'), 'switch2_port': app.port('switch2'),
+               'switch1_host': app.host('switch1'), 'switch2_host': app.host('switch2'),
                'lan_editor': app.lan_editor_state(), 'helpers': list(HELPERS)}
     html = html.replace('__INITIAL__', json.dumps(initial).replace('<', '\\u003c'))
 
@@ -532,7 +532,8 @@ def launch(app):
                     self.respond(200, {'telemetry': tail(LOG_DIRECTORY / 'telemetry.txt'),
                                        'diagnostic': tail(LOG_DIRECTORY / 'diagnostic.txt'),
                                        'logs': live_logs.snapshot(), 'receiver': telemetry.snapshot(),
-                                       'capture': shared_broker().capture.snapshot()})
+                                       'capture': shared_broker().capture.snapshot(),
+                                       'raw_delivery': shared_broker().state()['raw_delivery']})
                 except OSError:
                     self.respond(503, {'error': 'Capture files could not be read'})
             elif route.path == '/api/state':

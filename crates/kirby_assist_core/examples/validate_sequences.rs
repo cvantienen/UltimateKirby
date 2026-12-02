@@ -16,12 +16,9 @@ fn validate() -> Result<(usize, usize), String> {
     }
     let source = std::str::from_utf8(&bytes).map_err(|e| format!("invalid UTF-8: {e}"))?;
     let catalog = Catalog::parse(source)?;
-    // Match startup validation, including menu capacity after test filtering.
-    for diagnostic in [false, true] {
-        let mut profiles = FighterProfiles::default();
-        profiles.validate()?;
-        profiles.add_sequence_choices(&catalog.clone().for_build(diagnostic))?;
-    }
+    let mut profiles = FighterProfiles::default();
+    profiles.validate()?;
+    profiles.add_sequence_choices(&catalog)?;
     Ok((catalog.entries().len(), catalog.tuning.len()))
 }
 
@@ -61,7 +58,7 @@ fn main() {
     }
     match validate() {
         Ok((count, settings)) => {
-            println!("Validated {count} sequence sections and {settings} fighter settings sections for silent and diagnostic builds.")
+            println!("Validated {count} sequence sections and {settings} fighter settings sections.")
         }
         Err(error) => {
             eprintln!("Invalid sequences.txt: {error}");

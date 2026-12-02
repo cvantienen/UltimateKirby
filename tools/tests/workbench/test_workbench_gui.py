@@ -26,6 +26,13 @@ class GuiTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        source = self.root / 'sequences.txt'
+        source.write_bytes(b'[universal.settings]\nenabled=true\n')
+        (self.root / 'fighters').mkdir()
+        for name, value in [('SOURCE', source), ('GENERATED', self.root / 'assembled/sequences.txt')]:
+            mocked = patch.object(sources, name, value)
+            mocked.start()
+            self.addCleanup(mocked.stop)
         self.app = workbench.Workbench(History(self.root / 'state'))
         self.gui = gui.Controller(self.app)
 
@@ -146,18 +153,18 @@ class GuiTests(unittest.TestCase):
             run.assert_called_once()
 
     def test_connection_settings_are_lan_only_atomic_and_do_not_connect(self):
-        settings = {'action': 'connection-settings', 'silent_host': '10.0.0.1',
-                    'diagnostic_host': '10.0.0.2', 'silent_port': 5000, 'diagnostic_port': 6000}
+        settings = {'action': 'connection-settings', 'switch1_host': '10.0.0.1',
+                    'switch2_host': '10.0.0.2', 'switch1_port': 5000, 'switch2_port': 6000}
         with patch.object(self.app.lan, 'perform', side_effect=AssertionError('No connection')):
             self.assertEqual(self.gui.perform(settings), {'saved': True})
         previous = dict(self.app.preferences)
         for host in ['8.8.8.8', '127.0.0.1', '169.254.1.2', '::1', 'localhost']:
             with self.subTest(host=host), self.assertRaises(ValueError):
-                self.gui.perform({**settings, 'diagnostic_host': host})
+                self.gui.perform({**settings, 'switch2_host': host})
             self.assertEqual(self.app.preferences, previous)
         with patch.object(self.app, 'save_preferences', side_effect=OSError('disk full')):
             with self.assertRaises(OSError):
-                self.gui.perform({**settings, 'diagnostic_host': '10.0.0.3'})
+                self.gui.perform({**settings, 'switch2_host': '10.0.0.3'})
         self.assertEqual(self.app.preferences, previous)
 
     def test_loopback_server_auth_and_dedicated_lan_route(self):
@@ -310,7 +317,7 @@ class GuiTests(unittest.TestCase):
                 self.assertEqual(request('POST', '/api/telemetry/view/connect?endpoint=8.8.8.8:4244', token=token)[0], 400)
                 viewer.request.assert_not_called()
                 self.assertIn('id="connections"', html)
-                self.assertEqual(html.count('id="silentHost"'), 1)
+                self.assertEqual(html.count('id="switch1Host"'), 1)
                 self.assertEqual(html.count('id="telemetryEndpoint"'), 1)
                 self.assertEqual(request('POST', '/api/telemetry', {'operation': 'stop'})[0], 403)
                 self.assertEqual(request('POST', '/api/telemetry', {'operation': 'stop'}, token)[0], 200)
@@ -465,18 +472,18 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
         self.assertEqual(manifest.read_bytes(), saved)
 
     def test_build_failure_prevents_upload_and_does_not_fall_back_to_old_release(self):
-        with patch.object(gui, 'set_version', return_value={}), patch.object(self.app, 'prepare_silent_sequences', return_value={'original': sources.assemble(sources.SOURCE), 'data': sources.assemble(sources.SOURCE)}), patch.object(self.app, 'build_release', side_effect=RuntimeError('build failed')), patch.object(self.app, 'upload_release') as upload:
+        with patch.object(gui, 'set_version', return_value={}), patch.object(self.app, 'prepare_device_sequences', return_value={'original': sources.assemble(sources.SOURCE), 'data': sources.assemble(sources.SOURCE)}), patch.object(self.app, 'build_release', side_effect=RuntimeError('build failed')), patch.object(self.app, 'upload_release') as upload:
             with self.assertRaisesRegex(RuntimeError, 'build failed'):
                 self.gui.perform({'action': 'ship', 'version': '2.2.5', 'target': 'all', 'ready': True})
             upload.assert_not_called()
 
     def test_one_click_ship_builds_requested_target_then_previews_fixed_routes(self):
         events = []
-        plan = {'original': sources.assemble(sources.SOURCE), 'data': sources.assemble(sources.SOURCE), 'origin': 'silent'}
-        with patch.object(gui, 'set_version', side_effect=lambda *a: events.append('version')), patch.object(gui, 'version', return_value='2.2.5'), patch.object(self.app, 'prepare_silent_sequences', side_effect=lambda: (events.append('sync') or dict(plan))),  patch.object(self.app.history, 'perform', side_effect=lambda action, details, operation: operation()), patch.object(self.app, 'build_release', side_effect=lambda *a: events.append(('build', a))), patch.object(self.app, 'run', side_effect=lambda *a: events.append(('preview', a))), patch.object(self.app, 'upload_release', return_value=True) as upload, patch.object(self.app, 'apply_silent_sequences', side_effect=lambda *a: events.append('apply')):
-            self.gui.perform({'action': 'ship', 'version': '2.2.5', 'target': 'all', 'ready': True, 'sequences_confirmed': True, 'silent_host': '192.168.1.106', 'diagnostic_host': '192.168.1.142', 'cargo_home': '/tmp/cache'})
+        plan = {'original': sources.assemble(sources.SOURCE), 'data': sources.assemble(sources.SOURCE), 'origin': 'switch1'}
+        with patch.object(gui, 'set_version', side_effect=lambda *a: events.append('version')), patch.object(gui, 'version', return_value='2.2.5'), patch.object(self.app, 'prepare_device_sequences', side_effect=lambda *args: (events.append('sync') or dict(plan))),  patch.object(self.app.history, 'perform', side_effect=lambda action, details, operation: operation()), patch.object(self.app, 'build_release', side_effect=lambda *a: events.append(('build', a))), patch.object(self.app, 'run', side_effect=lambda *a: events.append(('preview', a))), patch.object(self.app, 'upload_release', return_value=True) as upload, patch.object(self.app, 'apply_device_sequences', side_effect=lambda *a: events.append('apply')):
+            self.gui.perform({'action': 'ship', 'version': '2.2.5', 'target': 'all', 'ready': True, 'sequences_confirmed': True, 'switch1_host': '192.168.1.106', 'switch2_host': '192.168.1.142', 'cargo_home': '/tmp/cache'})
         self.assertIn('version', events)
-        self.assertIn(('build', ('all', '/tmp/cache')), events)
+        self.assertIn(('build', ('/tmp/cache',)), events)
         self.assertIn('apply', events)
         previews = [e[1][1] for e in events if isinstance(e, tuple) and e[0] == 'preview']
         self.assertEqual(len(previews), 2)
@@ -484,57 +491,48 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
         self.assertTrue(all('--replace-sequences' in p for p in previews))
         upload.assert_called_once_with('2.2.5', list(workbench.TARGETS), verify=False, sequences_synced=True, sequence_plan=plan)
 
-    def test_diagnostic_only_skips_silent_sync_and_preserves_device_sequences(self):
-        for action in ('ship', 'upload', 'verify'):
-            with self.subTest(action=action), \
-                 patch.object(gui, 'set_version', return_value={}), \
-                 patch.object(gui, 'version', return_value='2.2.5'), \
-                 patch.object(self.app, 'prepare_silent_sequences') as prepare, \
-                 patch.object(self.app, 'apply_silent_sequences') as apply, \
-                 patch.object(self.app, 'build_release') as build, \
-                 patch.object(self.app, 'run') as preview, \
-                 patch.object(self.app, 'upload_release', return_value=True) as upload:
-                self.gui.perform({'action': action, 'version': '2.2.5', 'target': 'diagnostic', 'ready': True})
-                prepare.assert_not_called()
-                apply.assert_not_called()
-                self.assertEqual(build.call_count, int(action == 'ship'))
-                argv = preview.call_args.args[1]
-                self.assertIn('--preserve-sequences', argv)
-                self.assertNotIn('--replace-sequences', argv)
-                self.assertEqual([name for _, name in upload.call_args.args[1]], ['diagnostic'])
-                self.assertIsNone(upload.call_args.kwargs['sequence_plan'])
+    def test_single_device_sync_uses_selected_device_only(self):
+        plan = {'original': sources.assemble(sources.SOURCE), 'data': sources.assemble(sources.SOURCE), 'origin': 'switch2'}
+        with patch.object(self.app, 'prepare_device_sequences', return_value=plan) as prepare, \
+                patch.object(self.app, 'apply_device_sequences', return_value={}), patch.object(self.app, 'run') as preview, \
+                patch.object(self.app, 'upload_release', return_value=True) as upload:
+            self.gui.perform({'action': 'upload', 'version': '2.2.5', 'target': 'switch2', 'ready': True, 'sequences_confirmed': True})
+        prepare.assert_called_once_with('switch2')
+        self.assertEqual([name for _, name in upload.call_args.args[1]], ['switch2'])
+        self.assertIn('--replace-sequences', preview.call_args.args[1])
+        self.assertNotIn('-d', preview.call_args.args[1])
 
-    def test_ship_synchronizes_silent_before_build_and_uses_configured_targets(self):
+    def test_ship_synchronizes_switch1_before_build_and_uses_configured_targets(self):
         events = []
-        plan = {'original': sources.assemble(sources.SOURCE), 'data': sources.assemble(sources.SOURCE), 'origin': 'silent'}
+        plan = {'original': sources.assemble(sources.SOURCE), 'data': sources.assemble(sources.SOURCE), 'origin': 'switch1'}
         with (patch.object(gui, 'set_version', return_value={}),
               patch.object(gui, 'version', return_value='2.2.5'),
-              patch.object(self.app, 'prepare_silent_sequences', side_effect=lambda: (events.append('sync') or dict(plan))),
+              patch.object(self.app, 'prepare_device_sequences', side_effect=lambda *args: (events.append('sync') or dict(plan))),
               patch.object(self.app.history, 'perform', side_effect=lambda action, details, operation: events.append(action) or operation()),
               patch.object(self.app, 'build_release', side_effect=lambda *args: events.append('build')),
               patch.object(self.app, 'run', side_effect=lambda *args: events.append('preview')),
               patch.object(self.app, 'upload_release', return_value=True) as upload,
-              patch.object(self.app, 'apply_silent_sequences', side_effect=lambda *args: events.append('apply'))):
+              patch.object(self.app, 'apply_device_sequences', side_effect=lambda *args: events.append('apply'))):
             self.gui.perform({'action': 'ship', 'version': '2.2.5', 'target': 'all', 'ready': True,
-                              'silent_host': '10.0.0.10', 'diagnostic_host': '10.0.0.11'})
+                              'switch1_host': '10.0.0.10', 'switch2_host': '10.0.0.11'})
         self.assertIn('sync', events)
         self.assertIn('build', events)
-        self.assertEqual(upload.call_args.args[1], [('10.0.0.10', 'silent'), ('10.0.0.11', 'diagnostic')])
+        self.assertEqual(upload.call_args.args[1], [('10.0.0.10', 'switch1'), ('10.0.0.11', 'switch2')])
         self.assertTrue(upload.call_args.kwargs['verify'] is False)
         self.assertTrue(upload.call_args.kwargs['sequences_synced'])
         self.assertIn('apply', events)
 
     def test_configured_switch_ips_must_be_private_ipv4_addresses(self):
         with self.assertRaises(ValueError):
-            self.gui.perform({'action': 'validate', 'silent_host': 'bad-ip'})
+            self.gui.perform({'action': 'validate', 'switch1_host': 'bad-ip'})
 
-    def test_one_switch_settings_persist_and_allow_either_variant(self):
-        settings = {'silent_host': '10.0.0.2', 'diagnostic_host': '10.0.0.2',
-                    'silent_port': 5000, 'diagnostic_port': 5000}
+    def test_one_switch_settings_persist_and_allow_either_device(self):
+        settings = {'switch1_host': '10.0.0.2', 'switch2_host': '10.0.0.2',
+                    'switch1_port': 5000, 'switch2_port': 5000}
         self.assertEqual(self.gui.perform({'action': 'connection-settings', **settings}), {'saved': True})
         reloaded = workbench.Workbench(History(self.root / 'state'))
-        self.assertEqual(reloaded.targets(), (('10.0.0.2', 'silent'), ('10.0.0.2', 'diagnostic')))
-        for target in ('silent', 'diagnostic'):
+        self.assertEqual(reloaded.targets(), (('10.0.0.2', 'switch1'), ('10.0.0.2', 'switch2')))
+        for target in ('switch1', 'switch2'):
             with self.subTest(target=target), patch.object(self.app, 'run') as preview, \
                  patch.object(self.app, 'upload_release', return_value=True) as upload:
                 self.gui.perform({'action': 'verify', 'version': '2.2.5', 'target': target})
@@ -543,29 +541,29 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
 
     def test_one_switch_both_stops_before_build_sync_or_upload(self):
         for action in ('ship', 'upload', 'verify'):
-            for diagnostic_port in (5000, 6000):
-                with self.subTest(action=action, port=diagnostic_port), \
+            for switch2_port in (5000, 6000):
+                with self.subTest(action=action, port=switch2_port), \
                      patch.object(gui, 'set_version') as set_version, \
-                     patch.object(self.app, 'prepare_silent_sequences') as prepare, \
+                     patch.object(self.app, 'prepare_device_sequences') as prepare, \
                      patch.object(self.app, 'build_release') as build, \
                      patch.object(self.app, 'run') as preview, \
                      patch.object(self.app, 'upload_release') as upload:
-                    with self.assertRaisesRegex(ValueError, 'choose Silent only or Diagnostic only'):
+                    with self.assertRaisesRegex(ValueError, 'select just its saved route'):
                         self.gui.perform({'action': action, 'version': '2.2.5', 'target': 'all',
-                                          'ready': True, 'silent_host': '10.0.0.2',
-                                          'diagnostic_host': '10.0.0.2', 'diagnostic_port': diagnostic_port})
+                                          'ready': True, 'switch1_host': '10.0.0.2',
+                                          'switch2_host': '10.0.0.2', 'switch2_port': switch2_port})
                     for operation in (set_version, prepare, build, preview, upload):
                         operation.assert_not_called()
 
-    def test_one_switch_can_build_both_without_uploading(self):
+    def test_one_switch_can_build_standard_without_uploading(self):
         with patch.object(gui, 'set_version', return_value={}), \
              patch.object(gui, 'version', return_value='2.2.5'), \
              patch.object(self.app, 'build_release') as build, \
-             patch.object(self.app, 'prepare_silent_sequences') as prepare, \
+             patch.object(self.app, 'prepare_device_sequences') as prepare, \
              patch.object(self.app, 'upload_release') as upload:
             self.gui.perform({'action': 'build', 'version': '2.2.5', 'target': 'all',
-                              'silent_host': '10.0.0.2', 'diagnostic_host': '10.0.0.2'})
-            self.assertEqual(build.call_args.args[0], 'all')
+                              'switch1_host': '10.0.0.2', 'switch2_host': '10.0.0.2'})
+            self.assertEqual(build.call_args.args, ('',))
             prepare.assert_not_called()
             upload.assert_not_called()
 
@@ -574,13 +572,13 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
             with self.assertRaisesRegex(ValueError, 'Close Smash'):
                 self.gui.perform({'action': 'upload', 'version': '2.2.5'})
             run.assert_not_called()
-        with patch.object(gui, 'set_version', return_value={}), patch.object(gui, 'version', return_value='9.9.9'), patch.object(self.app, 'prepare_silent_sequences', return_value={'original': sources.assemble(sources.SOURCE), 'data': sources.assemble(sources.SOURCE), 'origin': 'silent'}), patch.object(self.app, 'run'), patch.object(self.app, 'build_release'), patch.object(self.app, 'upload_release') as upload, patch.object(self.app, 'apply_silent_sequences'): 
+        with patch.object(gui, 'set_version', return_value={}), patch.object(gui, 'version', return_value='9.9.9'), patch.object(self.app, 'prepare_device_sequences', return_value={'original': sources.assemble(sources.SOURCE), 'data': sources.assemble(sources.SOURCE), 'origin': 'switch1'}), patch.object(self.app, 'run'), patch.object(self.app, 'build_release'), patch.object(self.app, 'upload_release') as upload, patch.object(self.app, 'apply_device_sequences'):
             with self.assertRaisesRegex(RuntimeError, 'changed during build'):
                 self.gui.perform({'action': 'ship', 'version': '2.2.5', 'ready': True})
             upload.assert_not_called()
 
     def test_sequence_replace_requires_matching_preview_confirmation_and_closed_game(self):
-        self.gui.plan = SimpleNamespace(source=SimpleNamespace(kind='local'), destination=SimpleNamespace(kind='silent'), details=lambda: {})
+        self.gui.plan = SimpleNamespace(source=SimpleNamespace(kind='local'), destination=SimpleNamespace(kind='switch1'), details=lambda: {})
         self.gui.plan_id = 'preview-id'
         with patch.object(gui.transfer, 'commit', return_value={'verified': True}) as commit:
             for values in [{}, {'plan_id': 'wrong', 'confirmed': True, 'ready': True}, {'plan_id': 'preview-id', 'confirmed': False, 'ready': True}, {'plan_id': 'preview-id', 'confirmed': True, 'ready': False}]:
@@ -613,11 +611,11 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
         self.assertIn('fake failure', self.gui.snapshot()['status'])
 
     def test_last_shipped_is_retained_beyond_recent_history_window(self):
-        record = {'id': 'old', 'action': 'upload', 'status': 'success', 'details': {'version': '2.2.5', 'target': 'silent'}, 'receipt': {'verified_deployment': True}}
+        record = {'id': 'old', 'action': 'upload', 'status': 'success', 'details': {'version': '2.2.5', 'target': 'switch1'}, 'receipt': {'verified_deployment': True}}
         self.gui.rows = [record] + [{'id': str(i), 'action': 'validate', 'status': 'success'} for i in range(35)]
         snapshot = self.gui.snapshot()
         self.assertEqual(len(snapshot['history']), 30)
-        self.assertEqual(snapshot['shipped']['silent']['details']['version'], '2.2.5')
+        self.assertEqual(snapshot['shipped']['switch1']['details']['version'], '2.2.5')
 
     def test_sequence_source_import_needs_confirmation_but_check_does_not(self):
         with patch.object(self.app, 'run') as run:
@@ -650,7 +648,7 @@ class BreakdownTests(unittest.TestCase):
 
     def preview(self, combined):
         with patch.object(gui.transfer, 'read', return_value=combined), contextlib.redirect_stdout(io.StringIO()):
-            return self.gui.perform({'action': 'breakdown-preview', 'breakdown_endpoint': 'silent',
+            return self.gui.perform({'action': 'breakdown-preview', 'breakdown_endpoint': 'switch1',
                                      'breakdown_file': '', 'breakdown_destination': str(self.source)})
 
     def test_preview_classifies_new_replaced_and_removed_files_without_writing(self):
@@ -703,7 +701,7 @@ class BreakdownTests(unittest.TestCase):
         plain.write_bytes(EDITED)
         with patch.object(gui.transfer, 'read', return_value=EDITED), contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(RuntimeError, 'fighters/ directory|deployment/ultimate'):
-                self.gui.perform({'action': 'breakdown-preview', 'breakdown_endpoint': 'silent',
+                self.gui.perform({'action': 'breakdown-preview', 'breakdown_endpoint': 'switch1',
                                   'breakdown_file': '', 'breakdown_destination': str(plain)})
 
 
@@ -744,7 +742,7 @@ class FighterEditorTests(unittest.TestCase):
 
     def test_switch_destination_still_requires_closed_game_and_confirmation(self):
         with patch.object(gui.transfer, 'read', return_value=EDITED):
-            self.assertTrue(self.load('silent')['requires_ready'])
+            self.assertTrue(self.load('switch1')['requires_ready'])
             preview = self.edit('[kirby.neutral.a]\nstart_delay=0\nactions=a:12\n')
             self.assertTrue(preview['requires_ready'])
             with contextlib.redirect_stdout(io.StringIO()):

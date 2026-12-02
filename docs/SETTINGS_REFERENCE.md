@@ -111,7 +111,7 @@ configuration cannot verify that the game's C-stick is set to Tilt Attack.
 | --- | --- | --- | --- |
 | `auto_mash` | `false` | `false` | Boolean. Enables analog-direction requests in supported native clatter states; not ordinary attack-button spam |
 | `auto_tech` | `false` | `true` | Boolean. Enables collision prediction and eligible Guard-edge scheduling; does not force a tech |
-| `tech_debug` | `false` | `true` | Boolean. Extra diagnostic evidence where logging is compiled in. Silent builds do not become diagnostic through this key |
+| `tech_debug` | `false` | `true` | Boolean. Extra diagnostic evidence in the Standard build; runtime log delivery still requires activation |
 | `tech_cooldown_frames` | `40` | `40` | Unsigned 16-bit integer `0..65535`. Parser storage limit, not the game's native lockout; lowering it cannot bypass eligibility |
 | `tech_lookahead_frames` | `3` | `5` | Finite number `1..5`. Prediction horizon used by native collision queries, not a guaranteed successful-tech window |
 | `auto_di` | `false` | `true` | Boolean. Enables automatic DI preference; fighter `auto_di_default` can override it |
@@ -216,7 +216,7 @@ fighter settings rather than copying obsolete tuning blocks.
 | Projectile reflect | Supported fighter switch/reflect settings; no generic universal counter recipe | [Projectile reflect](PROJECTILE_REFLECT.md) |
 | Ledge trump | Assign its button built-in; not the retired ledge-trump mode | [Ledge trump](LEDGE_TRUMP.md) |
 | Turbo t-bag | Assign its button built-in and set creep strength | [Turbo controls](TURBO_CONTROLS.md) |
-| Training test / diagnostics | Training editor controls; diagnostic build-only evidence where indicated | [Training monitor](TRAINING_MONITOR.md), [Calibration](CALIBRATION_CARD.md) |
+| Training test / diagnostics | Training editor controls; diagnostic evidence where indicated | [Training monitor](TRAINING_MONITOR.md), [Calibration](CALIBRATION_CARD.md) |
 
 The built-in token `normal` means **Short hop**, not a separate physical
 passthrough entry. Empty slot fallbacks use L3 Auto Defense, D-pad Down Turbo,

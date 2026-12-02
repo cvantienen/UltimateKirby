@@ -9,7 +9,7 @@ from unittest.mock import patch
 import sync_sequences as sync
 
 SOURCE = b"[yoshi.roll.grab]\nstart_delay=0\nactions=grab\n"
-ORIGINAL = b"# silent custom recipes\n"
+ORIGINAL = b"# switch1 custom recipes\n"
 
 
 class FakeFTP:
@@ -47,7 +47,7 @@ class FakeFTP:
         consume(data)
 
     def storbinary(self, command, source):
-        assert not self.readonly, "Diagnostic must never be written"
+        assert not self.readonly, "Switch 2 must never be written"
         self.commands.append(command)
         path = command.removeprefix("STOR ")
         data = source.read()
@@ -69,15 +69,15 @@ class SequenceSyncTests(unittest.TestCase):
         self.source = FakeFTP(SOURCE, readonly=True)
         self.destination = FakeFTP(ORIGINAL)
 
-    def run_sync(self, *, dry_run=False, invalid=False, source_variant="diagnostic"):
+    def run_sync(self, *, dry_run=False, invalid=False, source_target="switch2"):
         with patch.object(sync.ftplib, "FTP", side_effect=[self.source, self.destination]) as connect, \
                 patch.object(sync, "validate_sequences", side_effect=RuntimeError("invalid sequence") if invalid else None) as validate, \
                 contextlib.redirect_stdout(io.StringIO()):
-            sync.sync_sequences(source_variant=source_variant, dry_run=dry_run, backup_root=self.backups)
+            sync.sync_sequences(source_target=source_target, dry_run=dry_run, backup_root=self.backups)
         validate.assert_called_once_with(SOURCE)
         return connect.call_count
 
-    def test_copies_diagnostic_active_to_silent_after_verified_backup(self):
+    def test_copies_switch2_active_to_switch1_after_verified_backup(self):
         self.assertEqual(self.run_sync(), 2)
         self.assertEqual(self.source.connection, ("192.168.1.142", 5000))
         self.assertEqual(self.destination.connection, ("192.168.1.106", 5000))
@@ -87,8 +87,8 @@ class SequenceSyncTests(unittest.TestCase):
         self.assertLess(self.destination.commands.index(f"RETR {sync.REMOTE_BACKUP}"),
                         self.destination.commands.index(f"STOR {sync.ACTIVE}"))
         snapshot, = self.backups.iterdir()
-        self.assertEqual((snapshot / "diagnostic-sequences.txt").read_bytes(), SOURCE)
-        self.assertEqual((snapshot / "silent-sequences.txt").read_bytes(), ORIGINAL)
+        self.assertEqual((snapshot / "switch2-sequences.txt").read_bytes(), SOURCE)
+        self.assertEqual((snapshot / "switch1-sequences.txt").read_bytes(), ORIGINAL)
 
     def test_oversized_destination_stops_before_backups_or_writes(self):
         self.destination = FakeFTP(b'x' * (sync.MAX_BYTES + 1))
@@ -111,32 +111,32 @@ class SequenceSyncTests(unittest.TestCase):
         self.assertFalse(self.backups.exists())
         self.assertEqual(self.destination.commands, [])
 
-    def test_reverse_sync_keeps_silent_source_and_backs_up_diagnostic_destination(self):
-        self.assertEqual(self.run_sync(source_variant="silent"), 2)
+    def test_reverse_sync_keeps_switch1_source_and_backs_up_switch2_destination(self):
+        self.assertEqual(self.run_sync(source_target="switch1"), 2)
         self.assertEqual(self.source.connection, ("192.168.1.106", 5000))
         self.assertEqual(self.destination.connection, ("192.168.1.142", 5000))
         self.assertEqual(self.source.commands, [f"RETR {sync.ACTIVE}"])
         self.assertEqual(self.destination.files[sync.ACTIVE], SOURCE)
         self.assertEqual(self.destination.files[sync.REMOTE_BACKUP], ORIGINAL)
         snapshot, = self.backups.iterdir()
-        self.assertEqual((snapshot / "silent-sequences.txt").read_bytes(), SOURCE)
-        self.assertEqual((snapshot / "diagnostic-sequences.txt").read_bytes(), ORIGINAL)
+        self.assertEqual((snapshot / "switch1-sequences.txt").read_bytes(), SOURCE)
+        self.assertEqual((snapshot / "switch2-sequences.txt").read_bytes(), ORIGINAL)
 
-    def test_reverse_failure_restores_diagnostic_and_reverse_dry_run_never_connects_to_it(self):
-        self.assertEqual(self.run_sync(source_variant="silent", dry_run=True), 1)
+    def test_reverse_failure_restores_switch2_and_reverse_dry_run_never_connects_to_it(self):
+        self.assertEqual(self.run_sync(source_target="switch1", dry_run=True), 1)
         self.assertFalse(self.backups.exists())
         self.destination.fail_active = True
-        with self.assertRaisesRegex(RuntimeError, "original diagnostic sequences restored and verified"):
-            self.run_sync(source_variant="silent")
+        with self.assertRaisesRegex(RuntimeError, "original switch2 sequences restored and verified"):
+            self.run_sync(source_target="switch1")
         self.assertEqual(self.destination.files[sync.ACTIVE], ORIGINAL)
 
     def test_invalid_direction_stops_before_any_connection(self):
         with patch.object(sync.ftplib, "FTP") as ftp:
             with self.assertRaisesRegex(RuntimeError, "Source must be"):
-                sync.sync_sequences(source_variant="newest")
+                sync.sync_sequences(source_target="newest")
         ftp.assert_not_called()
 
-    def test_invalid_source_never_connects_to_silent(self):
+    def test_invalid_source_never_connects_to_switch1(self):
         with self.assertRaisesRegex(RuntimeError, "invalid sequence"):
             self.run_sync(invalid=True)
         self.assertEqual(self.destination.commands, [])
@@ -153,17 +153,17 @@ class SequenceSyncTests(unittest.TestCase):
         for failure in ["fail_active", "corrupt_active"]:
             with self.subTest(failure=failure):
                 self.destination = FakeFTP(ORIGINAL, **{failure: True})
-                with self.assertRaisesRegex(RuntimeError, "original silent sequences restored and verified"):
+                with self.assertRaisesRegex(RuntimeError, "original switch1 sequences restored and verified"):
                     self.run_sync()
                 self.assertEqual(self.destination.files[sync.ACTIVE], ORIGINAL)
 
     def test_failed_restore_reports_manual_recovery_and_keeps_backups(self):
         self.destination = FakeFTP(ORIGINAL, fail_active=True, fail_restore=True)
-        with self.assertRaisesRegex(RuntimeError, "Restore .*silent-sequences.txt"):
+        with self.assertRaisesRegex(RuntimeError, "Restore .*switch1-sequences.txt"):
             self.run_sync()
         self.assertEqual(self.destination.files[sync.REMOTE_BACKUP], ORIGINAL)
         snapshot, = self.backups.iterdir()
-        self.assertEqual((snapshot / "silent-sequences.txt").read_bytes(), ORIGINAL)
+        self.assertEqual((snapshot / "switch1-sequences.txt").read_bytes(), ORIGINAL)
 
     def test_identical_files_skip_all_writes_and_backups(self):
         self.destination = FakeFTP(SOURCE)
@@ -245,7 +245,7 @@ class FighterTransferTests(unittest.TestCase):
         with patch.object(sync.ftplib, "FTP", side_effect=[self.source, self.destination]), \
                 patch.object(sync, "validate_sequences", side_effect=validations) as validate, \
                 contextlib.redirect_stdout(io.StringIO()):
-            sync.sync_sequences(source_variant="silent", fighter="kirby", dry_run=dry_run, backup_root=self.backups)
+            sync.sync_sequences(source_target="switch1", fighter="kirby", dry_run=dry_run, backup_root=self.backups)
         self.assertEqual(validate.call_count, 3)
 
     def test_fighter_transfer_validates_merge_backs_up_and_writes_only_destination(self):
@@ -272,7 +272,7 @@ class FighterTransferTests(unittest.TestCase):
                 patch("builtins.input", side_effect=["2", "yoshi"]), \
                 patch.object(sync, "sync_sequences") as transfer:
             sync.main()
-        transfer.assert_called_once_with(source_variant="silent", port=5000, dry_run=True, fighter="yoshi")
+        transfer.assert_called_once_with(source_target="switch1", port=5000, dry_run=True, fighter="yoshi")
 
 
 if __name__ == "__main__":

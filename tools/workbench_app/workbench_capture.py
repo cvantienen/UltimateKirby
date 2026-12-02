@@ -62,6 +62,10 @@ class BatchedCapture:
         self.capacity, self.batch_size, self.interval = capacity, batch_size, interval
         self.condition = threading.Condition()
         self.queue = deque()
+        self.queued_bytes = 0
+        self.byte_capacity = 2 * 1024 * 1024
+        self.text_dropped = self.uncaptured_text = 0
+        self.uncaptured_first_us = self.uncaptured_last_us = 0
         self.enabled = False
         self.stopping = False
         self.thread = None
@@ -89,19 +93,40 @@ class BatchedCapture:
 
     def submit(self, record):
         with self.condition:
+            is_text = record['family'] == 'ASLG'
+            now = time.time_ns() // 1000
             if not self.enabled or self.stopping:
-                return
-            if len(self.queue) >= self.capacity:
+                if is_text:
+                    self.uncaptured_text += 1
+                    self.uncaptured_first_us = self.uncaptured_first_us or now
+                    self.uncaptured_last_us = now
+                return False
+            record = {**record, 'received_unix_us': now}
+            if is_text and self.uncaptured_text:
+                record['uncaptured_interval'] = dict(reports=self.uncaptured_text,
+                    first_unix_us=self.uncaptured_first_us, last_unix_us=self.uncaptured_last_us,
+                    reason='capture disabled; no backlog')
+            size = len(json.dumps(record, ensure_ascii=True, separators=(',', ':')).encode())
+            if len(self.queue) >= self.capacity or self.queued_bytes + size > self.byte_capacity:
                 self.dropped += 1
-                return
-            self.queue.append({**record, 'received_unix_us': time.time_ns() // 1000})
+                self.text_dropped += int(is_text)
+                self.error = 'Capture queue overflow; affected records unrecoverable'
+                return False
+            self.queue.append(record)
+            self.queued_bytes += size
+            if is_text:
+                self.uncaptured_text = self.uncaptured_first_us = self.uncaptured_last_us = 0
             if len(self.queue) >= self.batch_size:
                 self.condition.notify()
+            return True
 
     def snapshot(self):
         with self.condition:
             return {'enabled': self.enabled, 'queued': len(self.queue), 'dropped': self.dropped,
                     'written': self.written, 'error': self.error,
+                    'queued_bytes': self.queued_bytes, 'text_unrecoverable': self.text_dropped,
+                    'uncaptured_text': self.uncaptured_text,
+                    'uncaptured_first_us': self.uncaptured_first_us, 'uncaptured_last_us': self.uncaptured_last_us,
                     'flushing': self.thread is not None and self.thread.is_alive() and self.stopping}
 
     def _run(self):
@@ -115,6 +140,7 @@ class BatchedCapture:
                         break
                     self.condition.wait(remaining)
                 batch = [self.queue.popleft() for _ in range(min(self.batch_size, len(self.queue)))]
+                self.queued_bytes -= sum(len(json.dumps(record, ensure_ascii=True, separators=(',', ':')).encode()) for record in batch)
                 if not batch and self.stopping:
                     return
             groups = {}
@@ -127,7 +153,8 @@ class BatchedCapture:
                 except (OSError, ValueError, TypeError):
                     with self.condition:
                         self.dropped += len(records)
-                        self.error = 'Raw capture write failed; affected records dropped (partial writes possible)'
+                        self.text_dropped += sum(record['family'] == 'ASLG' for record in records)
+                        self.error = 'Capture write failed; affected records unrecoverable (partial writes possible; text ACK is RAM admission only)'
                 else:
                     with self.condition:
                         self.written += len(records)
@@ -154,6 +181,7 @@ class LiveLogs:
         self.poll_lock = threading.Lock()
         self.entries = deque(maxlen=2048)
         self.dropped = 0
+        self.text_delivery = {}
         self.error = ''
         self.generation = None
         self.enabled = False
@@ -209,9 +237,10 @@ class LiveLogs:
                     self.epoch += 1
                 self.generation = generation
                 self.entries.extend(result['entries'])
-                while self.entries and sum(len(e['text']) for e in self.entries) > 256 * 1024:
+                while self.entries and sum(len(e['text'].encode('utf-8')) for e in self.entries) > 256 * 1024:
                     self.entries.popleft()
                 self.dropped = result['dropped']
+                self.text_delivery = result.get('text_delivery', {})
                 self.error = ''
         except RuntimeError as error:
             with self.lock:
@@ -223,6 +252,7 @@ class LiveLogs:
             if self.receive_generation != self.client.generation or not self.client.connected:
                 self.enabled = False
             return {'entries': list(self.entries), 'dropped': self.dropped, 'error': self.error,
+                    'text_delivery': self.text_delivery,
                     'epoch': self.epoch, 'connected': self.client.connected,
                     'receiving': self.enabled}
 

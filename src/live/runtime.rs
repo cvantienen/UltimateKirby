@@ -151,8 +151,6 @@ fn suspend_route(selected_index: Option<i32>, retain_battle_presentation: bool) 
             TRAINING_PASSTHROUGH.store(false, Ordering::Relaxed);
             TRAINING_MODAL_HANDOFF.store(false, Ordering::Relaxed);
             {
-                crate::performance::set_enabled(false);
-                crate::performance::clear();
                 crate::calibration::clear();
                 crate::logging::clear_snapshot();
             }
@@ -195,8 +193,6 @@ pub(super) fn set_runtime_enabled(enabled: bool) -> bool {
     TRAINING_PASSTHROUGH.store(false, Ordering::Relaxed);
     TRAINING_MODAL_HANDOFF.store(false, Ordering::Relaxed);
     {
-        crate::performance::set_enabled(false);
-        crate::performance::clear();
         crate::calibration::clear();
         crate::logging::clear_snapshot();
     }

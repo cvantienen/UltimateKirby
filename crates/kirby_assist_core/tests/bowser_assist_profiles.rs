@@ -12,39 +12,37 @@ fn source() -> String {
     s
 }
 #[test]
-fn bowser_current_assists_resolve_one_sequence_per_event_in_both_builds() {
-    for diagnostic in [false, true] {
-        let cat = Catalog::parse(&source()).unwrap().for_build(diagnostic);
-        let mut p = FighterProfiles::default();
-        p.add_sequence_choices(&cat).unwrap();
-        p.validate().unwrap();
-        let mut r = Resolved::default();
-        for e in cat
-            .entries()
-            .iter()
-            .filter(|e| e.sequence.reaction.active())
-        {
-            r.add(Candidate {
-                slot: e.slot as usize,
-                index: 0,
-                sequence: e.sequence,
-            })
-            .unwrap();
-        }
-        assert_eq!(r.len, 3);
-        for event in 0..3 {
-            assert!(r.simple_sequence(event).is_some());
-        }
-        let menu = p.profile(15).unwrap().menu_options;
-        assert_eq!(
-            menu.list(PresetSlot::Neutral).options[menu.list(PresetSlot::Neutral).selected].id,
-            "keep"
-        );
-        assert_eq!(
-            menu.list(PresetSlot::Y).options[menu.list(PresetSlot::Y).selected].id,
-            "keep"
-        );
+fn bowser_current_assists_resolve_one_sequence_per_event() {
+    let cat = Catalog::parse(&source()).unwrap();
+    let mut p = FighterProfiles::default();
+    p.add_sequence_choices(&cat).unwrap();
+    p.validate().unwrap();
+    let mut r = Resolved::default();
+    for e in cat
+        .entries()
+        .iter()
+        .filter(|e| e.sequence.reaction.active())
+    {
+        r.add(Candidate {
+            slot: e.slot as usize,
+            index: 0,
+            sequence: e.sequence,
+        })
+        .unwrap();
     }
+    assert_eq!(r.len, 3);
+    for event in 0..3 {
+        assert!(r.simple_sequence(event).is_some());
+    }
+    let menu = p.profile(15).unwrap().menu_options;
+    assert_eq!(
+        menu.list(PresetSlot::Neutral).options[menu.list(PresetSlot::Neutral).selected].id,
+        "keep"
+    );
+    assert_eq!(
+        menu.list(PresetSlot::Y).options[menu.list(PresetSlot::Y).selected].id,
+        "keep"
+    );
 }
 #[test]
 fn saving_auto_react_does_not_rewrite_manual_ledge_or_button_recipes() {

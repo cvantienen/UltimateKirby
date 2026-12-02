@@ -81,7 +81,7 @@ Append a small summary of completed changes to `[package].description`; preserve
 all existing text and earlier summaries. Do not replace, reorder or remove old
 entries. Keep the docs aligned with each behavior/tooling change. The builder reads both
 fields from Cargo and generates `releases/RELEASE_SUMMARY-<version>.txt` from the
-description automatically; manual edits to that generated file are overwritten. The [release builder](BUILD_VARIANTS.md) packages the complete
+description automatically; manual edits to that generated file are overwritten. The [release builder](BUILD.md) packages the complete
 `docs/` tree and MkDocs setup alongside the release summary. New Markdown pages
 are included automatically; no Python guide list needs updating.
 

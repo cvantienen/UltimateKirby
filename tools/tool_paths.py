@@ -29,7 +29,7 @@ for folder in ("workbench_app", "release", "sequences", "maintenance"):
         sys.path.insert(0, path)
 
 HELPER_FOLDERS = {
-    "build_variants.py": "release",
+    "build.py": "release",
     "upload_switch.py": "release",
     "upload_all_switches.py": "release",
     "upload_sequences.py": "sequences",

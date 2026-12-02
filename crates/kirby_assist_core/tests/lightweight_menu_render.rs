@@ -78,6 +78,7 @@ struct Trace {
     rectangles: usize,
     surfaces: Vec<[f32; 4]>,
     widgets: Vec<&'static str>,
+    item_widths: Vec<f32>,
     auto_resize_tables: bool,
     button_bounds: Vec<[f32; 3]>,
     window_size: [f32; 2],
@@ -387,7 +388,10 @@ pub mod bindings {
     pub unsafe fn igSetCursorPosY(y: f32) {
         record(|t| { if let Some(r) = t.regions.last_mut() { r.y = y; r.cursor_explicit = true; } });
     }
-    pub unsafe fn igSetNextItemWidth(width: f32) { assert!(width.is_finite() && width > 0.0); }
+    pub unsafe fn igSetNextItemWidth(width: f32) {
+        assert!(width.is_finite() && width > 0.0);
+        record(|t| t.item_widths.push(width));
+    }
     fn widget(kind: &'static str, height: f32) {
         record(|t| {
             t.widgets.push(kind);
@@ -616,11 +620,24 @@ pub mod bindings {
     }
 }
 mod logging {
-    pub fn with_runtime_logs(_: usize, mut draw: impl FnMut(&std::ffi::CStr)) -> bool {
-        for _ in 0..10 {
-            draw(c"Host diagnostic entry");
-        }
-        true
+    pub struct Page {
+        pub events: Vec<std::ffi::CString>,
+        pub first: usize,
+        pub last: usize,
+        pub total: usize,
+        pub newer: u64,
+        pub history: bool,
+    }
+    pub fn runtime_log_page(offset: usize, rows: usize) -> Option<Page> {
+        let count = rows.min(128 - offset.min(127));
+        Some(Page {
+            events: (0..count).map(|_| std::ffi::CString::new("Host diagnostic entry").unwrap()).collect(),
+            first: 128 - offset.min(127) - count + 1,
+            last: 128 - offset.min(127),
+            total: 128,
+            newer: offset as u64,
+            history: offset != 0,
+        })
     }
 }
 mod full {
@@ -718,7 +735,7 @@ fn compact_menu_uses_one_pane_and_expands_readable_details_without_mutation() {
             let t = t.borrow();
             assert!(t.window_size[0] <= 1280.0 * 0.85);
             assert!(t.window_size[1] <= 720.0 * 0.85);
-            assert!(t.window_size[0] >= 1280.0 * 0.42);
+            assert!(t.window_size[0] <= if category == MenuSelection::LOGS_CATEGORY as usize { 760.0 } else { 520.0 });
             assert!(t.window_size[1] <= 720.0 * if category == MenuSelection::LOGS_CATEGORY as usize { 0.82 } else { 0.72 });
             assert!(!t.finished.iter().any(|r| r.name == "##reference"));
             assert!(t.smallest_font >= if category == MenuSelection::LOGS_CATEGORY as usize { 8.0 } else { 15.0 });
@@ -739,7 +756,25 @@ fn compact_menu_uses_one_pane_and_expands_readable_details_without_mutation() {
 }
 
 #[test]
-fn dense_pages_show_multiple_options_and_all_ten_short_logs() {
+fn compact_controls_keep_labels_and_values_without_stretched_sliders() {
+    TRACE.with(|t| *t.borrow_mut() = Trace::default());
+    unsafe {
+        lightweight::design::toggle(c"Enable assistance", true);
+        lightweight::design::meter(c"Text size", c"16 px", 0.5, color(1.0, 1.0, 1.0, 1.0));
+    }
+    TRACE.with(|t| {
+        let t = t.borrow();
+        assert_eq!(t.item_widths, [160.0]);
+        assert!(t.text.iter().any(|s| s == "Enable assistance"));
+        assert!(t.text.iter().any(|s| s == "16 px"));
+        assert!(!t.text.iter().any(|s| s == "ON"));
+        assert!(t.widgets.contains(&"checkbox") && t.widgets.contains(&"slider"));
+        assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
+    });
+}
+
+#[test]
+fn dense_pages_fit_options_and_height_aware_log_rows() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
@@ -757,6 +792,11 @@ fn dense_pages_show_multiple_options_and_all_ten_short_logs() {
                 pane == name && *y >= region.scroll && y + height <= region.scroll + region.height
             }).count();
             assert!(visible >= if category == MenuSelection::LOGS_CATEGORY { 10 } else { 4 }, "only {visible} visible rows in {name}");
+            if category == MenuSelection::LOGS_CATEGORY {
+                let drawn = t.layout_text.iter().filter(|(pane, _, _, _)| pane == name).count();
+                assert_eq!(visible, drawn, "log rows must not overflow the viewport");
+                assert!(t.text.iter().any(|text| text.starts_with("LIVE | Events")));
+            }
             assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
         });
     }
@@ -843,8 +883,8 @@ fn categories_fit_content_and_highlighting_logs_does_not_expand_panel() {
     TRACE.with(|t| {
         let t = t.borrow();
         assert!(t.window_size[0] <= 1280.0 * 0.90);
-        assert!(t.window_size[1] > sizes[0][1]);
-        assert!(t.smallest_font < 15.0 && t.smallest_font >= 8.0);
+        assert!(t.window_size[1] <= 720.0 * 0.58);
+        assert!(t.smallest_font >= 15.0);
     });
 }
 
@@ -1779,30 +1819,8 @@ mod save {
         }
     }
 }
-mod performance {
-    pub mod health {
-        pub enum Event {
-            MenuPublish,
-            MenuBuild,
-            MenuRetry,
-        }
-        pub enum Lane {
-            MenuBuild,
-        }
-        pub struct Trace;
-        impl Trace {
-            pub fn new(_: Lane) -> Self {
-                Self
-            }
-        }
-        pub fn event(_: Event) {}
-        pub fn view_bytes(_: usize) {}
-    }
-}
 mod publisher {
-    use super::view::SavedChoice;
     use super::*;
-    use std::ffi::CString;
     use std::sync::{
         atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
         Arc, Mutex,
@@ -2240,7 +2258,9 @@ fn shared_fields_keep_source_names_states_and_selection_unchanged() {
         TRACE.with(|t| {
             let t = t.borrow();
             assert!(t.text.iter().any(|line| line == "Binding"));
-            assert!(t.text.iter().any(|line| line.ends_with(value.to_str().unwrap())));
+            if enabled.is_none() {
+                assert!(t.text.iter().any(|line| line.ends_with(value.to_str().unwrap())));
+            }
             assert!(t.widgets.contains(&if enabled.is_some() { "checkbox" } else if action { "button" } else { "combo" }));
             assert_eq!((t.colors, t.vars, t.fonts, t.wraps, t.ids), (0, 0, 0, 0, 0));
             assert_eq!(t.begins, 0, "fields must not create an independent navigation surface");

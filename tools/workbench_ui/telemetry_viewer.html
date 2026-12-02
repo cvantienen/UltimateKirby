@@ -12,6 +12,8 @@
 @media(max-width:600px){main{padding:6px}.filters,.chart-grid{grid-template-columns:1fr}.compact-summary{grid-template-columns:auto minmax(0,1fr)}.connect-bar .actions{flex-basis:100%}.connect-bar label{flex:1;flex-wrap:wrap}.connect-bar input{width:100%}.connect-bar input[type=number]{width:70px}.observation-card{grid-template-columns:minmax(0,1fr)}.observation-meta{grid-row:auto}.feature-grid{grid-template-columns:1fr}.feature-controls{flex-wrap:wrap}.feature-controls input[type=search]{flex-basis:100%}.card .number{font-size:17px}.cards{gap:4px}.card{padding:6px}.section-title .actions{gap:4px}}
 .brand>.icon{width:44px;height:44px;color:var(--pink);padding:9px;background:#30223b;border-radius:50%}header{padding:12px 4px}.panel{border-radius:3px;border-top-width:1px}.cards{display:flex;flex-wrap:wrap;border:1px solid var(--line);background:var(--surface);gap:0}.cards>.card{flex:1;min-width:170px;border:0;border-right:1px solid var(--line);border-radius:0;padding:12px}.feature-grid{display:block;border-top:1px solid var(--line);max-height:380px;overflow:auto}.feature-card{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:9px 6px}.feature-data{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.feature-data section{grid-template-columns:1fr}.feature-controls{margin:10px 0}.analysis-panel{background:linear-gradient(110deg,#201b28,var(--surface))}.observation-card{padding:8px 10px}.data-value{font-size:12px}.chart{height:180px}.connect-panel{position:relative}.connect-bar label{align-items:flex-start;flex-direction:column}.connect-bar input{width:170px}.connect-bar select{width:220px;margin:0}.notice{padding:10px}.compact-summary{padding:12px}.panel>h2{margin-bottom:9px}
 @media(max-width:700px){.feature-data{grid-template-columns:1fr}.cards>.card{min-width:140px}.connect-bar select{width:100%}}
+.battle-now{display:flex;align-items:center;gap:14px;padding:12px 0;flex-wrap:wrap}.fighter-placeholder{width:54px;height:54px;display:grid;place-items:center;border-radius:50%;background:#30223b;border:1px dashed var(--muted);font-size:28px;color:var(--muted)}.battle-now h3{margin:3px 0}.battle-now>div:nth-child(2){flex:1;min-width:180px}.battle-now strong{display:block}.battle-damage strong{font:700 30px var(--mono);color:var(--pink)}.battle-input{max-width:260px;overflow-wrap:anywhere}.feature-head{align-items:center;flex-wrap:wrap}.feature-head h3{flex:1;min-width:150px}.feature-head>.chip{max-width:none}.feature-card{padding:7px}.feature-details{border:0;padding:0;margin:3px 0}.feature-details summary{font-weight:400}.cards>.card{padding:7px;min-width:130px}.cards .number{font-size:16px}.notice{padding:6px 8px}.panel{padding:10px}.battle-now small{font-size:10px}
+@media(max-width:600px){.battle-input{flex-basis:100%;max-width:none}.feature-head h3{flex-basis:100%}.battle-now{gap:8px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto;transition:none!important}}
 </style>
 </head>
@@ -38,14 +40,14 @@
 <div class="card"><div class="label">Accepted packets / s</div><div id="packet-rate" class="number">—</div><small>Receiver window · not game FPS</small></div>
 <div class="card"><div class="label">Payload KiB / s</div><div id="byte-rate" class="number">—</div><small>Accepted UDP payloads</small></div>
 <div class="card"><div class="label">Observed objects</div><div id="object-count" class="number">0</div><small id="group-count">0 current object / group records</small></div>
-<div class="card"><div class="label">Sequence gaps</div><div id="gap-count" class="number">0</div><small>Unseen positions · not confirmed loss</small></div>
+<div class="card"><div class="label">RAW receiver gaps · confirmed</div><div id="gap-count" class="number">—</div><small id="raw-delivery">Best effort · sender discarded/failed samples are separate</small></div>
 </section>
 <section class="panel filter-panel"><h2><svg class="icon" aria-hidden="true"><use href="#icon-filter"/></svg>Selection &amp; display</h2><div class="filters">
 <label>Object<select id="object"><option value="">No observed objects</option></select></label>
 <label>Publication group<select id="group"><option value="0">Object state · group 0</option><option value="9">Controller input · group 9</option><option value="10">Assist policy · group 10</option><option value="29">Extended fighter state · group 29</option><option value="1">Attack slot 0 · group 1</option><option value="2">Attack slot 1 · group 2</option><option value="3">Attack slot 2 · group 3</option><option value="4">Attack slot 3 · group 4</option><option value="5">Attack slot 4 · group 5</option><option value="6">Attack slot 5 · group 6</option><option value="7">Attack slot 6 · group 7</option><option value="8">Attack slot 7 · group 8</option></select></label>
 <label>Field filter<input id="search" type="search" placeholder="Name, wire type, or source" autocomplete="off"></label>
 </div><div class="checks"><label><input id="technical" type="checkbox">Wire metadata &amp; exact bits</label><label><input id="charts-visible" type="checkbox" checked>Charts</label><label><input id="card-view" type="checkbox">Observation cards</label></div><details><summary>Selection guidance</summary><p class="muted">Select an engine object, not a player slot. Fighter kind IDs remain raw when no verified roster name is available.</p></details></section>
-<section class="panel analysis-panel" aria-labelledby="analysis-title" style="margin-top:7px"><h2 id="analysis-title"><svg class="icon" aria-hidden="true"><use href="#icon-layers"/></svg>Fighter state &amp; assistance</h2><p class="muted analysis-help">Observed state, configured preferences and proposals are separate evidence. Selected does not mean executed; unknown does not mean disabled.</p><dl id="fighter-summary" class="metadata compact-summary"></dl><h3 class="active-flags-title">Fresh observed true flags · not tool activity</h3><div id="active-flags" class="flag-grid"></div><div class="feature-controls"><input id="feature-search" type="search" placeholder="Find assist tool…" aria-label="Find assist tool"><label><input id="feature-active" type="checkbox">Enabled / proposing only</label></div><div id="features" class="feature-grid"><div class="empty">Waiting for schema</div></div><details><summary>Sampling &amp; delivery limits</summary><p><small>Policy snapshots are independently sampled (group 10), not atomic with native state or controller input. Group 9 is a confirmed final mapper-output observation, not proof an action executed or attribution to a particular tool. Feature detail groups 11–28 copy resolved mode/recipe labels (96 UTF-8 bytes each) and only known constraints; missing evidence never invents a blocking reason. Short pulses can be missed.</small></p></details></section>
+<section class="panel analysis-panel" aria-labelledby="analysis-title" style="margin-top:7px"><h2 id="analysis-title"><svg class="icon" aria-hidden="true"><use href="#icon-layers"/></svg>Fighter state &amp; assistance</h2><p class="muted analysis-help">Observed state, configured preferences and proposals are separate evidence. Selected does not mean executed; unknown does not mean disabled.</p><div class="battle-now" aria-label="Current observed object"><div class="fighter-placeholder" aria-label="Fighter portrait unavailable">?</div><div><small>SELECTED ENGINE OBJECT · NOT PLAYER SLOT</small><h3 id="battle-object">No object selected</h3><strong id="battle-action">Waiting for observation</strong></div><div class="battle-damage"><strong id="battle-damage">—</strong><small>Observed damage %</small></div><div class="battle-input"><small>Final mapper output · not game execution</small><strong id="battle-input">Unknown / stale</strong></div></div><details><summary>Technical fighter &amp; input evidence</summary><dl id="fighter-summary" class="metadata compact-summary"></dl></details><h3 class="active-flags-title">Fresh observed true flags · not tool activity</h3><div id="active-flags" class="flag-grid"></div><div class="feature-controls"><input id="feature-search" type="search" placeholder="Find assist tool…" aria-label="Find assist tool"><label><input id="feature-active" type="checkbox">Enabled / proposing only</label></div><div id="features" class="feature-grid"><div class="empty">Waiting for schema</div></div><details><summary>Sampling &amp; delivery limits</summary><p><small>Policy snapshots are independently sampled (group 10), not atomic with native state or controller input. Group 9 is a confirmed final mapper-output observation, not proof an action executed or attribution to a particular tool. Feature detail groups 11–28 copy resolved mode/recipe labels (96 UTF-8 bytes each) and only known constraints; missing evidence never invents a blocking reason. Short pulses can be missed.</small></p></details></section>
 <div class="grid">
 <section class="panel" aria-labelledby="fields-title">
 <div class="section-title"><h2 id="fields-title"><svg class="icon" aria-hidden="true"><use href="#icon-code"/></svg>Detailed observations</h2><div class="actions"><button id="pause" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-pause"/></svg><span>Freeze values</span></button><button id="export" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#icon-download"/></svg>Export CSV</button></div></div>
@@ -61,10 +63,10 @@
 <h2 id="reference-title"><svg class="icon" aria-hidden="true"><use href="#icon-info"/></svg>Field reference</h2><div id="field-reference"><p class="muted">Select any field name to inspect its type, source and exact bit representation.</p></div>
 <h3>Stream diagnostics</h3><div id="diagnostics" class="metrics"></div><p id="alert" role="status"></p>
 <details><summary>How to read this dashboard</summary><ul>
-<li>Freshness uses this computer’s monotonic receive clock. A record is stale at 250 ms and expires at 1 second. Frozen views do not stop these clocks.</li>
+<li>Freshness uses this computer’s monotonic receive clock. A record is stale and live values clear at 250 ms; selection records expire at 1 second. Frozen views do not stop these clocks. Exact historical wire evidence remains in the raw archive, not as a fresh observation.</li>
 <li><code>sample_us</code> is a sender publication timestamp in microseconds. It is not a game frame, wall-clock date or end-to-end latency measurement. Clocks are not synchronized.</li>
 <li><code>sequence</code> orders publications across all objects and groups in a session, not just the selected object. Jumps here are expected when other groups publish.</li>
-<li>Sequence gaps count unseen sequence positions. Sender queue drops are a separate reported counter; neither is a measured network-loss rate.</li>
+<li>RAW is best effort, not lossless. Dedicated ASDT v2 sequence gaps remain provisional for 1 second or a 256-position reorder window, then become confirmed unseen positions (not measured network loss). Late packets beyond that bound are ignored. Legacy shared sequences cannot measure gaps. Sender queue/encode/send drops are separate and may overlap gaps; never add the counters.</li>
 <li>Motion frames are animation observations, not elapsed receiver time. Rates and history here measure publications, not game FPS.</li>
 <li>Coverage is bounded: up to 16 fighters, 32 observed attacking weapons/items, and attack slots 0–7. Not every engine variable is available.</li>
 </ul></details>
@@ -182,7 +184,7 @@ function explanation(f) {
 }
 function renderReference(v, list) {
   const f = list.find(f => f.index === selectedField), target = $('field-reference');
-  const value = f && !v.schema && !v.expired ? v.o?.values[f.index] : null;
+  const value = f && !v.schema && !v.stale && !v.expired ? v.o?.values[f.index] : null;
   const nextKey = JSON.stringify([$('group').value, f?.index, value?.raw, value?.display]);
   if (referenceKey === nextKey) return;
   referenceKey = nextKey; target.replaceChildren();
@@ -201,6 +203,10 @@ function renderAnalysis(v) {
   const native = record(0), policy = record(10), nativeFresh = fresh(native);
   const policyFresh = fresh(policy), valid = policyFresh && policy?.values?.[0]?.display === 'true';
   const field = i => nativeFresh ? displayValue(native?.values[i]) : 'Unknown / stale';
+  $('battle-object').textContent = object ? 'Object ' + object : 'No object selected';
+  $('battle-action').textContent = 'Observed action: ' + field(0);
+  $('battle-damage').textContent = nativeFresh ? displayValue(native?.values[19]) : '—';
+  $('battle-input').textContent = fresh(record(9)) ? displayValue(record(9)?.values?.[11]) : 'Unknown / stale';
   metadata($('fighter-summary'), [['Selected object', object || 'None'], ['Observed action', field(0)],
     ['Previous action', field(1)], ['Damage (%)', field(19)], ['Animation frame', field(4)],
     ['Victim hitlag', field(17)], ['Hitlag remaining', field(18)], ['Shieldstun frames', field(37)],
@@ -274,9 +280,10 @@ function renderAnalysis(v) {
     addData('Observed constraints', constraints.join(' · '), !detailFresh || constraints.some(c => c !== 'No reported constraints (not proof eligible)') ? 'warn' : 'neutral');
     const details = document.createElement('details'); details.className = 'feature-details'; details.dataset.featureIndex = String(index);
     details.open = expandedFeatures.has(index);
-    details.append(text('summary', 'Purpose & limits'), text('p', f.description, 'muted'));
+    details.append(text('summary', 'Recipe, constraints & limits'), data, text('p', f.description, 'muted'));
     details.addEventListener('toggle', () => { if (details.isConnected) { if (details.open) expandedFeatures.add(index); else expandedFeatures.delete(index); } });
-    card.append(head, data, details); $('features').append(card);
+    head.append(chip(enabled, configured === 'true' ? 'good' : 'neutral'));
+    card.append(head, details); $('features').append(card);
   }
   if (focusedFeature !== undefined) $('features').querySelector('[data-feature-index="' + focusedFeature + '"] summary')?.focus({ preventScroll: true });
   if (!$('features').children.length) $('features').append(text('div', 'No assist tools match these filters.', 'empty'));
@@ -302,22 +309,24 @@ function render() {
   const current = (state?.objects || []).filter(o => observationAge(o, v.now, lastFetch) < 1000);
   $('object-count').textContent = metricsFresh ? String(new Set(current.map(o => o.object_id)).size) : '—';
   $('group-count').textContent = metricsFresh ? current.length + ' current object / group records' : 'Current records unknown';
-  $('gap-count').textContent = state?.gaps ?? '—';
+  const delivery = state?.raw_delivery;
+  $('gap-count').textContent = delivery?.receiver_gaps_confirmed ?? '—';
+  $('raw-delivery').textContent = `Best effort · ${delivery?.stale !== false || !metricsFresh ? 'stale / unavailable' : 'recent RAW'} · provisional gaps ${delivery?.receiver_gaps_provisional ?? 'unknown (legacy / no data)'} · sender discarded/failed samples ${delivery?.sender_dropped ?? 'unknown'} (separate)`;
   const list = schemaFor(Number($('group').value)); recordHistory(v);
   $('selection-note').textContent = v.schema ? 'Schema reference · live values hidden; select any group, even without a publication.' : !v.o || v.expired ? 'No current publication for this object / group. Records expire at 1 second; missing does not mean zero.' : (frozen ? 'Frozen display · ' : '') + (v.stale ? 'Stale observation' : 'Fresh observation') + ' · ' + Math.round(v.age) + ' ms since receiver observation. Changed values highlight for 500 ms.';
-  metadata($('publication'), v.o ? [['Object / group', v.o.object_id + ' / ' + groupName(v.o.group)], ['Category / kind (raw IDs)', v.o.category + ' / ' + v.o.kind], ['Session', v.o.session], ['Global sequence (exact)', v.o.sequence], ['Publication sample_us (exact)', v.o.sample_us]] : [['Publication', 'Unavailable for this selection']]);
+  metadata($('publication'), v.o ? [['Object / group', v.o.object_id + ' / ' + groupName(v.o.group)], ['Category / kind (raw IDs)', v.o.category + ' / ' + v.o.kind], ['Session', v.o.session], ['ASDT sequence (exact)', v.o.sequence], ['Publication sample_us (exact)', v.o.sample_us]] : [['Publication', 'Unavailable for this selection']]);
   const focusedField = document.activeElement?.dataset?.fieldIndex;
   $('rows').replaceChildren(); visible = [];
   const search = $('search').value.trim().toLowerCase();
   for (const f of list) {
-    const value = !v.schema && !v.expired ? v.o?.values[f.index] : null;
+    const value = !v.schema && !v.stale && !v.expired ? v.o?.values[f.index] : null;
     if (![f.name, f.label || '', f.kind, f.source].join(' ').toLowerCase().includes(search) || (!v.schema && $('available-only').checked && !value)) continue;
     const raw = value?.raw ?? null, card = document.createElement('article'); card.className = 'observation-card';
     if (!frozen && !v.schema && !v.stale) { if (previous.has(f.index) && previous.get(f.index) !== raw) highlights.set(f.index, v.now + 500); previous.set(f.index, raw); }
     if (!v.schema && v.stale) card.classList.add('stale'); if ((highlights.get(f.index) || 0) > v.now) card.classList.add('changed'); if (selectedField === f.index) card.classList.add('selected');
     const head = document.createElement('div'); head.className = 'observation-head';
     const button = text('button', f.label || f.name, 'field-button'); button.type = 'button'; button.dataset.fieldIndex = String(f.index); button.onclick = () => { selectedField = f.index; render(); };
-    head.append(button, chip(v.schema ? 'Schema' : v.expired || !value ? 'Unavailable' : v.stale ? 'Stale' : frozen ? 'Frozen' : 'Fresh', v.schema ? 'neutral' : v.expired || !value || v.stale ? 'warn' : frozen ? 'frozen' : 'good'));
+    head.append(button, chip(v.schema ? 'Schema' : v.stale && v.o ? 'Stale · values cleared' : v.expired || !value ? 'Unavailable' : frozen ? 'Frozen' : 'Fresh', v.schema ? 'neutral' : v.expired || !value || v.stale ? 'warn' : frozen ? 'frozen' : 'good'));
     const meta = text('div', f.name + ' · wire index ' + f.index + ' · ' + f.kind + ' · ' + f.source, 'observation-meta');
     const parts = document.createElement('div'); parts.className = 'observation-parts';
     const decoded = document.createElement('div'); decoded.className = 'observation-part'; decoded.append(text('span', 'Decoded value', 'data-label'), text('div', v.schema ? '— (schema)' : value ? displayValue(value) : 'Unknown / unavailable', 'data-value'));
@@ -328,7 +337,7 @@ function render() {
   if (focusedField !== undefined) $('rows').querySelector('[data-field-index="' + focusedField + '"]')?.focus({ preventScroll: true });
   $('row-count').textContent = visible.length + ' / ' + list.length + ' schema fields shown · reserved wire slots omitted · select a field for reference.';
   $('export').disabled = !visible.length; renderReference(v, list);
-  const diagnostics = [['Accepted packets', state?.packets], ['Accepted payload bytes', state?.bytes], ['Sender queue drops', state?.sender_dropped], ['Reordered / duplicate', state?.reordered], ['Rejected packets', state?.rejected], ['Wrong source', state?.wrong_source], ['Session transitions', state?.session_changes], ['Receiver uptime (s)', state?.uptime_seconds]];
+  const diagnostics = [['Accepted packets', state?.packets], ['Accepted payload bytes', state?.bytes], ['RAW sender discarded/failed samples (queue / toggle / encode / send)', delivery?.sender_dropped], ['RAW provisional receiver gaps', delivery?.receiver_gaps_provisional], ['RAW confirmed unseen positions', delivery?.receiver_gaps_confirmed], ['RAW reordered', delivery?.reordered], ['RAW duplicate / too late', delivery ? delivery.duplicates + ' / ' + delivery.too_late : null], ['Rejected packets', state?.rejected], ['Wrong source', state?.wrong_source], ['Session transitions', state?.session_changes], ['Receiver uptime (s)', state?.uptime_seconds]];
   $('diagnostics').replaceChildren(); for (const [name, value] of diagnostics) { const d = document.createElement('div'); d.append(text('span', name), text('strong', value ?? '—')); $('diagnostics').append(d); }
   $('alert').textContent = state?.session_history_full ? 'Session history full. Restart the receiver to admit another session.' : frozen ? 'Values frozen; freshness and the live receiver continue.' : !live ? 'Rates may reflect the last receiver window; not a current connectivity guarantee.' : '';
   drawChart('field-chart', 'field-chart-label', v.schema ? [] : history, v.now, $('graph').selectedOptions[0]?.textContent || 'numeric value');

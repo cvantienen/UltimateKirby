@@ -130,7 +130,7 @@ by itself.
    and run strict documentation checks for doc changes. Host success does not
    prove Switch timing; do not claim hardware behavior without device evidence.
 
-When stuck, use the test harness and diagnostic build to observe each boundary
+When stuck, use the test harness and diagnostic evidence to observe each boundary
 in order. Do not start by adding logs or native reads to a hot callback:
 diagnostic sampling is conditional and rate-limited, and repeated native scans
 can change performance or callback behavior. Check [runtime safety](RUNTIME_SAFETY.md),
@@ -264,7 +264,7 @@ the core crate; a positional filter selects names, not filenames:
 ```sh
 cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline --lib runtime::tests
 cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline --test shared_observations
-cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline --features diagnostic-logging --lib diagnostics
+cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline --lib diagnostics
 ```
 
 Private unit bodies now live under `crates/kirby_assist_core/tests/unit/`, with
@@ -316,8 +316,8 @@ resolution, or hardware behavior. The portable core example can be run with
 
 ## Build and troubleshoot
 
-Build/release commands and variant packaging belong in
-[build variants](BUILD_VARIANTS.md); workbench transfers are described in
+Build/release commands and Standard packaging belong in
+[build and release](BUILD.md); workbench transfers are described in
 [the workbench guide](WORKBENCH.md). For unexpected gameplay behavior, first
 confirm the active configuration and restart requirements in
 [installation and compatibility](INTEGRATION.md), then collect the diagnostic

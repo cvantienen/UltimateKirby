@@ -168,10 +168,13 @@ impl MenuSelection {
                     self.pad_quarantine |= MAPPER_A;
                     self.view_changed();
                 } else if s.pad_pressed() && s.pad == DPAD_UP {
-                    self.logs_offset = (self.logs_offset + 10).min(127);
+                    self.logs_offset = (self.logs_offset + 1).min(127);
                     self.view_changed();
                 } else if s.pad_pressed() && s.pad == DPAD_DOWN {
-                    self.logs_offset = self.logs_offset.saturating_sub(10);
+                    self.logs_offset = self.logs_offset.saturating_sub(1);
+                    self.view_changed();
+                } else if s.pad_pressed() && s.pad == DPAD_RIGHT {
+                    self.logs_offset = 0;
                     self.view_changed();
                 }
                 self.pad_quarantine |= s.pad;
@@ -281,6 +284,10 @@ impl MenuSelection {
         if s.toggled {
             self.navigation_focus = None;
         }
+        if self.training_tab_focus {
+            self.navigation_focus = None;
+            return None;
+        }
         if !s.editing || !s.navigation || s.toggled {
             return None;
         }
@@ -328,6 +335,15 @@ impl MenuSelection {
             return None;
         }
         let select = s.pressed & MENU_STICK_CLICK != 0 && (s.pad == 0 || s.pad == DPAD_LEFT);
+        if self.training_tab_focus {
+            if select && s.pad == 0 {
+                self.training_tab_focus = false;
+                self.content_changed();
+                self.pad_quarantine |= MENU_STICK_CLICK;
+                return Some(s.consume(MAPPER_L));
+            }
+            return None;
+        }
         if self.menu_actions.is_none() && select {
             if s.pad == DPAD_LEFT {
                 self.menu_actions = Some(0);
@@ -362,7 +378,7 @@ impl MenuSelection {
                 self.changed();
             } else if !self.recipe_editing && !self.appearance_page() && !self.network_page() && !self.tuning_page
                 && !Self::page_link(self.row) && self.row.slot().is_none()
-                && self.row != MenuRow::TestLatency && !self.logs_page()
+                && !self.logs_page()
             {
                 self.adjust_mode(true);
                 self.changed();
@@ -660,14 +676,13 @@ impl MenuSelection {
     /// Minus toggles visibility without changing selection, modes, or active tools.
     fn toggle_menu(&mut self) {
         if self.menu_hidden {
-            if !self.quick_menu && !self.button_menu && !self.modes_menu {
+            if !self.training_categories_active && !self.quick_menu && !self.button_menu && !self.modes_menu {
                 self.quick_menu = true;
                 self.row = MenuRow::Neutral;
-                if self.unified {
+                if self.unified || self.browsing_without_fighter {
                     self.set_training_category(0);
-                }
-                if self.browsing_without_fighter {
-                    self.set_training_category(Self::APPEARANCE_CATEGORY);
+                    self.quick_menu = true;
+                    self.training_tab_focus = true;
                 }
             }
             self.menu_hidden = false;
@@ -924,9 +939,6 @@ impl MenuSelection {
                     self.choices[slot as usize] = next;
                     self.changed();
                 }
-            } else if self.row == MenuRow::TestLatency {
-                self.adjust_mode(pad == DPAD_RIGHT);
-                self.changed();
             }
         }
         self.trigger_ready |= !s.buttons & (MAPPER_L | bindings::BUTTON_MASK);
@@ -1162,7 +1174,9 @@ impl MenuSelection {
                 s.buttons & MAPPER_ZR != 0,
             );
             let next = self.allowed_category(next as u8, s.buttons & MAPPER_ZR != 0, s.allow_editing);
+            let categories = self.training_tab_focus;
             self.set_training_category(next);
+            self.training_tab_focus = categories;
             self.pad_quarantine |= s.buttons & shoulders;
             return Some(s.consume(MAPPER_L | shoulders));
         }
@@ -1302,8 +1316,6 @@ impl MenuSelection {
             for _ in 0..Self::navigation_steps(s.buttons) {
                 self.choices[slot as usize] = self.cycle_choice(presets, slot, positive);
             }
-        } else if self.row == MenuRow::TestLatency {
-            self.adjust_mode(positive);
         }
         if cursor_only {
             self.view_changed();

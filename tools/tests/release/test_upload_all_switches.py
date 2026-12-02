@@ -17,9 +17,9 @@ class UploadAllTests(unittest.TestCase):
             self.assertTrue(uploader.parse_options(args + [extra]).replace_sequences)
         self.assertFalse(uploader.parse_options(["-v", "2.3.1"]).replace_sequences)
 
-    def test_configured_hosts_route_silent_and_diagnostic_without_misbinding(self):
-        self.assertEqual(uploader.TARGETS, (("192.168.1.106", "silent"),
-                                           ("192.168.1.142", "diagnostic")))
+    def test_configured_hosts_route_switch1_and_switch2_without_misbinding(self):
+        self.assertEqual(uploader.TARGETS, (("192.168.1.106", "switch1"),
+                                           ("192.168.1.142", "switch2")))
         self.assertEqual(uploader.deployment_plan("2.3.1"), uploader.TARGETS)
 
     def test_both_targets_receive_replacement_and_selected_read_only_flags(self):
@@ -33,7 +33,8 @@ class UploadAllTests(unittest.TestCase):
             for call, (host, variant) in zip(run.call_args_list, uploader.TARGETS):
                 command = call.args[0]
                 self.assertIn(host, command)
-                self.assertIn("-s" if variant == "silent" else "-d", command)
+                self.assertNotIn("-s", command)
+                self.assertNotIn("-d", command)
                 self.assertIn("--replace-sequences", command)
                 self.assertIn("--smash-closed", command)
                 for flag in mode:

@@ -503,13 +503,9 @@ fn saving_first_nondefault_y_recipe_remains_valid_on_restart() {
         })
         .unwrap();
     assert!(!y.default);
-    for diagnostic in [false, true] {
-        let mut profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
-        profiles
-            .add_sequence_choices(&catalog.clone().for_build(diagnostic))
-            .unwrap();
-        profiles.validate().unwrap();
-    }
+    let mut profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    profiles.add_sequence_choices(&catalog).unwrap();
+    profiles.validate().unwrap();
     assert_eq!(fs::read_to_string(&backup).unwrap(), SOURCE);
 }
 #[test]

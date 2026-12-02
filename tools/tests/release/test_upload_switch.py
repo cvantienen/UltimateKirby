@@ -109,7 +109,7 @@ class UploadTests(unittest.TestCase):
         self.binary = b"\0" * 16 + b"NRO0" + b"prepared binary"
         (self.source / "libkirby_assist.nro").write_bytes(self.binary)
         (self.source / "config.txt").write_bytes(b"enabled = true\n")
-        (self.source / "RELEASE_SUMMARY.txt").write_bytes(b"Prepared update")
+        (self.source / "RELEASE_SUMMARY.txt").write_bytes(b"Build: Standard\nPrepared update")
         self.output = io.StringIO()
         redirect = contextlib.redirect_stdout(self.output)
         redirect.__enter__()
@@ -187,19 +187,6 @@ class UploadTests(unittest.TestCase):
         self.assertIn(b"[template.basic]", payloads[builder.ACTIVE_SEQUENCES])
         self.assertNotIn(builder.SEQUENCES, payloads)
 
-    def test_workbench_override_skips_hardcoded_silent_ip_diagnostic_guard(self):
-        fake = FakeFTP()
-        (self.source / "RELEASE_SUMMARY.txt").write_bytes(b"Build: DIAGNOSTIC\n")
-        diagnostic_binary = self.binary + b"Training RAM diagnostics"
-        (self.source / "libkirby_assist.nro").write_bytes(diagnostic_binary)
-        payloads = builder.upload_payloads(self.source)
-        for remote, data in payloads:
-            fake.allowed.add("/" + str(remote))
-        with patch.object(builder.ftplib, "FTP", return_value=fake):
-            builder.upload_files(self.source, "10.0.0.10", variant="diagnostic",
-                                 allow_diagnostic_on_silent_ip=True)
-        self.assertIn("/" + str(builder.PLUGIN), fake.stores)
-
     def test_active_replacement_cli_requires_closed_game_except_read_only_modes(self):
         args = ["192.168.50.10", "-v", "2.3.1", "--replace-sequences"]
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
@@ -218,7 +205,7 @@ class UploadTests(unittest.TestCase):
         self.assertEqual(fake.files["/ultimate/kirby_assist/sequences.txt"], b"custom active recipes")
         self.assertEqual(str(builder.SEQUENCES), "ultimate/kirby_assist/sequences.upload.txt")
         self.assertEqual(fake.files["/" + str(builder.PLUGIN)], self.binary)
-        self.assertEqual(fake.files["/" + str(builder.SUMMARY)], b"Prepared update")
+        self.assertEqual(fake.files["/" + str(builder.SUMMARY)], b"Build: Standard\nPrepared update")
         self.assertEqual(set(fake.files) - set(fake.backup_stores), set(fake.original))
         self.assertEqual(len(fake.backup_stores), 4)
         for path in fake.backup_stores:
@@ -286,60 +273,21 @@ class UploadTests(unittest.TestCase):
         self.assertEqual(len(fake.stores), 4)
         self.assertFalse(any("source.zip" in path for _, path in fake.events))
 
-    def test_diagnostic_variant_is_checked_before_any_connection(self):
-        binary = self.binary + b"Training RAM diagnostics"
-        (self.source / "libkirby_assist.nro").write_bytes(binary)
-        (self.source / "RELEASE_SUMMARY.txt").write_bytes(b"Kirby Assist 1.1.0\nBuild: DIAGNOSTIC\n\nChanges")
-        def connect_after_check():
-            self.assertIn("Local build check passed: DIAGNOSTIC", self.output.getvalue())
-            return FakeFTP()
-        with patch("builtins.input") as confirmation, \
-                patch.object(builder.ftplib, "FTP", side_effect=connect_after_check):
-            builder.upload_files(self.source, "192.168.1.142")
-        confirmation.assert_not_called()
-
-    def test_diagnostic_confirmation_decline_or_missing_input_never_connects(self):
-        (self.source / "libkirby_assist.nro").write_bytes(self.binary)
-        (self.source / "RELEASE_SUMMARY.txt").write_bytes(b"Build: DIAGNOSTIC")
-        for answer in ["no", "", "y", EOFError(), KeyboardInterrupt()]:
-            kwargs = {"side_effect": answer} if isinstance(answer, BaseException) else {"return_value": answer}
-            with patch("builtins.input", **kwargs), patch.object(builder.ftplib, "FTP") as ftp:
-                builder.upload_files(self.source, "192.168.1.106")
-                ftp.assert_not_called()
-
-    def test_diagnostic_dry_run_and_verify_only_do_not_prompt(self):
-        binary = self.binary
-        (self.source / "libkirby_assist.nro").write_bytes(binary)
-        (self.source / "RELEASE_SUMMARY.txt").write_bytes(b"Build: DIAGNOSTIC")
-        fake = FakeFTP()
-        for remote, data in builder.upload_payloads(self.source):
-            fake.files["/" + str(remote)] = data
-        with patch("builtins.input") as confirmation, patch.object(builder.ftplib, "FTP", return_value=fake):
-            builder.upload_files(self.source, "192.168.1.106", dry_run=True)
-            builder.upload_files(self.source, "192.168.1.106", verify_only=True)
-            confirmation.assert_not_called()
-        self.assertEqual(fake.stores, [])
-
-    def test_sd_logging_and_invalid_build_labels_never_connect(self):
-        diagnostic = self.binary + b"|".join(builder.LOG_MARKERS)
-        for binary, summary in [
-            (self.binary, b"Build: UNKNOWN"),
-            (diagnostic, b"Build: DIAGNOSTIC"),
-            (diagnostic, b"Build: SILENT"),
-            (self.binary + builder.LOG_MARKERS[0], b"Build: DIAGNOSTIC"),
-            (diagnostic, b"Unlabeled legacy summary"),
-            (diagnostic, b"Build: DIAGNOSTIC\nBuild: SILENT"),
-        ]:
-            (self.source / "libkirby_assist.nro").write_bytes(binary)
+    def test_nonstandard_or_ambiguous_labels_never_connect(self):
+        for summary in [b"Build: legacy", b"Unlabeled summary", b"Build: Standard\nBuild: Standard"]:
             (self.source / "RELEASE_SUMMARY.txt").write_bytes(summary)
-            with patch.object(builder.ftplib, "FTP") as ftp:
-                with self.assertRaises(RuntimeError):
-                    builder.upload_files(self.source, "192.168.50.10")
-                ftp.assert_not_called()
+            with patch.object(builder.ftplib, "FTP") as ftp, self.assertRaises(RuntimeError):
+                builder.upload_files(self.source, "192.168.50.10", dry_run=True)
+            ftp.assert_not_called()
+
+    def test_standard_upload_never_prompts_for_device_specific_build(self):
+        with patch("builtins.input") as confirmation, patch.object(builder.ftplib, "FTP", return_value=FakeFTP()):
+            builder.upload_files(self.source, "192.168.1.106")
+        confirmation.assert_not_called()
 
     def test_versioned_summary_is_accepted_but_multiple_summaries_are_rejected(self):
         (self.source / "RELEASE_SUMMARY.txt").rename(self.source / "RELEASE_SUMMARY-9.0.0.txt")
-        self.assertEqual(builder.upload_payloads(self.source)[1], (builder.SUMMARY, b"Prepared update"))
+        self.assertEqual(builder.upload_payloads(self.source)[1], (builder.SUMMARY, b"Build: Standard\nPrepared update"))
         (self.source / "RELEASE_SUMMARY.txt").write_bytes(b"ambiguous")
         with patch.object(builder.ftplib, "FTP") as ftp:
             with self.assertRaisesRegex(RuntimeError, "exactly one"):
@@ -424,41 +372,24 @@ class UploadTests(unittest.TestCase):
         self.assertEqual(fake.credentials, ("switch", "secret"))
         self.assertNotIn("secret", self.output.getvalue())
 
-    def test_cli_selects_version_and_variant_without_upload_folder(self):
+    def test_cli_selects_version_without_build_selection(self):
         options = builder.parse_options(["192.168.50.10", "-v", "1.1.2"])
-        self.assertEqual(options.port, 5000)
-        self.assertEqual(options.variant, "silent")
         self.assertEqual(options.version, "1.1.2")
-        self.assertEqual(builder.parse_options(["192.168.50.10", "-v", "1.1.2", "-d"]).variant, "diagnostic")
-        self.assertEqual(builder.parse_options(["192.168.50.10", "-v", "1.1.2", "-s"]).variant, "silent")
-        for args in [[], ["192.168.50.10"], ["ftp://192.168.50.10", "-v", "1.1.2"],
-                     ["192.168.50.10", "-v", "../../bad"],
-                     ["192.168.50.10", "-v", "1.1.2", "-s", "-d"],
-                     ["192.168.50.10", "-v", "1.1.2", "--port", "0"],
-                     ["192.168.50.10", "-v", "1.1.2", "--root", "/sdcard/../other"]]:
+        for flag in ["-s", "-d", "--headless"]:
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                builder.parse_options(args)
+                builder.parse_options(["192.168.50.10", "-v", "1.1.2", flag])
 
-    def test_selection_uses_exact_latestbuild_folder_and_checks_version_and_variant(self):
-        folder = self.source / "Latestbuild-1.2.3" / "silent"
+    def test_selection_requires_standard_package_and_exact_version(self):
+        folder = self.source / "Latestbuild-1.2.3/Standard"
         folder.mkdir(parents=True)
         with patch.object(builder, "DEFAULT_RELEASE_ROOT", self.source):
-            self.assertEqual(builder.selected_source("1.2.3", "silent"), folder)
-            with self.assertRaisesRegex(RuntimeError, "Selected build folder missing"):
-                builder.selected_source("1.2.3", "diagnostic")
-        for summary, version, variant in [
-            (b"Kirby Assist 1.2.3\nBuild: SILENT\n", "1.2.4", "silent"),
-            (b"Kirby Assist 1.2.3\nBuild: SILENT\n", "1.2.3", "diagnostic"),
-            (b"Kirby Assist 1.2.3\n", "1.2.3", "silent")]:
-            (self.source / "RELEASE_SUMMARY.txt").write_bytes(summary)
-            with patch.object(builder.ftplib, "FTP") as ftp:
-                with self.assertRaises(RuntimeError):
-                    builder.upload_files(self.source, "192.168.50.10", version=version, variant=variant)
-                ftp.assert_not_called()
-        (self.source / "RELEASE_SUMMARY.txt").write_bytes(b"Kirby Assist 1.2.3\nBuild: SILENT\n")
+            self.assertEqual(builder.selected_source("1.2.3"), folder)
+        (self.source / "RELEASE_SUMMARY.txt").write_bytes(b"Kirby Assist 1.2.3\nBuild: Standard\n")
         with patch.object(builder.ftplib, "FTP") as ftp:
-            builder.upload_files(self.source, "192.168.50.10", version="1.2.3", variant="silent", dry_run=True)
-            ftp.assert_not_called()
+            with self.assertRaises(RuntimeError):
+                builder.upload_files(self.source, "192.168.50.10", version="1.2.4")
+            builder.upload_files(self.source, "192.168.50.10", version="1.2.3", dry_run=True)
+        ftp.assert_not_called()
 
     def test_all_backups_are_verified_before_any_installed_file_is_overwritten(self):
         fake = FakeFTP()

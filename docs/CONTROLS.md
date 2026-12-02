@@ -5,9 +5,8 @@ Use this page for physical buttons and mode activation. Use
 layers, accepted keys, defaults, bounds and extension workflow; use
 [Ledge menu](LEDGE_MENU.md) for exact page-specific edit/save controls.
 
-Both silent and diagnostic builds contain gameplay assists. Diagnostic-only
-rows such as **Perf** do not become available by enabling a text key in a silent
-build. A mode being ON means its eligibility checks may run, not that a move is
+The Standard build includes gameplay assists, ImGui and diagnostic observation.
+The retired **Perf** / performance-log controls are not menu options. A mode being ON means its eligibility checks may run, not that a move is
 guaranteed. Recipe-driven reactions need a matching saved action tape.
 
 **Defaults have three meanings:** Rust fallback, the supplied SD configuration,
@@ -90,8 +89,7 @@ Auto-duck has been removed; an older `kirby_auto_duck` setting has no effect.
 The old Y Finisher binding is retired; Y uses its selected saved recipe or
 current helper fallback. See [sequence files](SEQUENCE_FILES.md).
 
-Menus appear in the **top-left in silent builds** and **top-right in diagnostic
-builds**, using translucent dark rounded panels and distinct sky-blue, lavender, amber, rose and green category accents. Training edit/save control hints are visible; lightweight gameplay selectors
+Menus use a single Standard layout, using translucent dark rounded panels and distinct sky-blue, lavender, amber, rose and green category accents. Training edit/save control hints are visible; lightweight gameplay selectors
 remain compact. Save/error statuses, action-slot numbers and edited values remain
 visible.
 
@@ -99,7 +97,7 @@ visible.
 
 ### Training Modpack installed
 
-Only when **diagnostic build + Training Modpack detected + Training Mode**:
+Only when **Training Modpack detected + Training Mode**:
 
 - **Press Minus:** open the ledge home; close from any page.
   Open the Button recipes / Assist modes / Ledge traps rows with Left/Right
@@ -116,7 +114,7 @@ Only when **diagnostic build + Training Modpack detected + Training Mode**:
   other gameplay buttons pass through; a manual action cancels a running test.
   The first page contains five ledge lists; the second contains eight button bindings (X/Y, D-pad, L3/R3). The modes page shows
   every available mode and its current
-  ON/OFF state or selected behavior; fighter/build restrictions still apply.
+  ON/OFF state or selected behavior; fighter/mode restrictions still apply.
   On compact and modes pages, Up/Down selects a row and Left/Right changes it.
   Action editing retains Up/Down for fields and Left/Right for values. Release
   each control before pressing it again. Menu navigation blocks
@@ -134,8 +132,7 @@ Only when **diagnostic build + Training Modpack detected + Training Mode**:
 - Leave Minus unassigned in Training's custom shortcuts. Custom Training chords
   beyond the defaults are not automatically detected.
 
-This uses stock Training Modpack and no additional hook/companion. Silent builds,
-standalone Switches and non-Training modes use **Minus** for our menu. See
+This uses stock Training Modpack and no additional hook/companion. Standalone Switches and non-Training modes use **Minus** for our menu. See
 [compatibility and test steps](INTEGRATION.md#training-modpack-compatibility).
 
 Map **A to Attack**, **B to Special**, **R to Grab**, **ZR to Shield**, and
@@ -195,7 +192,7 @@ game-action translation is unchanged; button labels refer to physical buttons.
 
 ## Runtime master switch
 
-Auto-mash starts OFF in both builds. Enable it explicitly from its menu row if
+Auto-mash starts OFF in the Standard build. Enable it explicitly from its menu row if
 wanted; enabling the runtime master does not turn auto-mash on by itself.
 
 On Arena character select or results, hold **Plus+Minus together for about
@@ -243,8 +240,7 @@ during the current battle. Outside Training it shows five ledge choices;
 **L + R3** switches between the Ledge, Buttons and Assists pages. **L + Up/Down**
 navigates and **L + Left/Right** changes saved choices/toggles. Bare R3 uses its
 configured gameplay binding, defaulting to Ledge/Spacing mode swap. Navigation
-suppresses the affected D-pad binding, not unrelated gameplay buttons. The text-only selector is top left in
-silent and top right in diagnostic; closing skips menu drawing. The separate small
+suppresses the affected D-pad binding, not unrelated gameplay buttons. Closing the selector skips menu drawing. The separate small
 bottom mode indicator remains visible during battle, showing the selected Ledge
 or Spacing mode even when L is released. Its screen-relative placement near the
 configured player's damage panel needs an in-game check for the current HUD layout.

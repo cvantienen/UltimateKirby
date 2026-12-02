@@ -21,11 +21,7 @@ fn named_templates_are_inert_bounded_and_survive_organizing_and_saving() {
     )
     .unwrap();
     assert_eq!(Catalog::parse(&updated).unwrap().templates, c.templates);
-    for diagnostic in [false, true] {
-        let c = c.clone().for_build(diagnostic);
-        assert_eq!(c.templates.len(), 1);
-        c.validate(&FighterProfiles::default()).unwrap();
-    }
+    c.validate(&FighterProfiles::default()).unwrap();
 }
 /// Regression test for `templates_cannot_activate_modes_reactions_or_defaults_and_reject_duplicate_ids`.
 #[test]

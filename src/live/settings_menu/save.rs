@@ -318,19 +318,8 @@ fn spawn_worker(
             // the input/render callbacks never wait or discard the snapshot.
             let ui_gate = UI_SAVE_GATE.lock().unwrap_or_else(|e| e.into_inner());
             drop(ui_gate);
-            let _worker = crate::performance::health::Worker::start();
-            let _save_time =
-                crate::performance::health::Trace::new(crate::performance::health::Lane::Save);
             let outcome = operation(&job);
             let success = outcome.is_ok();
-            {
-                crate::performance::health::event(crate::performance::health::Event::SaveCompleted);
-                if !success {
-                    crate::performance::health::event(
-                        crate::performance::health::Event::SaveFailed,
-                    );
-                }
-            }
             publish(ResultMessage {
                 message: completion_message(&job, &outcome),
                 success,
@@ -346,7 +335,6 @@ fn spawn_worker(
         }) {
         Ok(handle) => Some(handle),
         Err(error) => {
-            crate::performance::health::event(crate::performance::health::Event::SaveFailed);
             publish(ResultMessage::failure(
                 identity,
                 format!("Cannot start save worker: {error}"),
@@ -430,8 +418,7 @@ fn reload_saved_catalog(
     }
     let source = String::from_utf8(bytes).map_err(|error| error.to_string())?;
     persist::validate_output(&source)?;
-    Ok(kirby_assist_core::sequence_config::Catalog::parse(&source)?
-        .for_build(true))
+    kirby_assist_core::sequence_config::Catalog::parse(&source)
 }
 pub(super) fn lan_read() -> Result<(Vec<u8>, String), String> {
     let _gate = try_ui_edit().ok_or("Save or menu edit busy")?;

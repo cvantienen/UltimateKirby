@@ -17,6 +17,7 @@ fn action(m: &mut MenuSelection, p: &MenuPresets, label: &str, training: bool) -
         m.input_with_editing(0, p, training);
         m.input_with_editing(MAPPER_L | buttons, p, training)
     };
+    if m.training_tab_focus { tap(m, MENU_STICK_CLICK); }
     if m.navigation_focus.is_some() { tap(m, DPAD_DOWN); }
     if m.menu_actions.is_some() {
         while m.menu_actions != Some(0) { tap(m, DPAD_UP); }
@@ -184,8 +185,7 @@ fn fighter_setting_navigation_repeats_and_jumps_only_visible_rows() {
     m.show();
     m.input(0, &p);
     m.set_training_category(4);
-    let visible = (0..crate::fighter_tuning::COUNT
-        + usize::from(cfg!(feature = "diagnostic-logging")))
+    let visible = (0..crate::fighter_tuning::COUNT)
         .filter(|i| m.tuning_group_visible(*i))
         .collect::<Vec<_>>();
     let expected = visible[8.min(visible.len() - 1)];
@@ -413,27 +413,6 @@ fn fighter_button_choices_and_edits_are_not_shared() {
     assert_eq!(k.sequence_overrides[5].unwrap().start_delay, 1);
     assert_eq!(y.sequence_overrides[5].unwrap().start_delay, 4);
     assert_ne!(k.sequence_overrides[5], y.sequence_overrides[5]);
-}
-
-#[cfg(feature = "diagnostic-logging")]
-#[test]
-fn retained_editor_payload_stays_stable_during_idle_and_reopening_same_recipe() {
-    let p = configured();
-    let mut m = MenuSelection::new(&p);
-    assert_eq!(m.diagnostic_retained().0, 0);
-    m.show_quick();
-    m.input(0, &p);
-    m.input(MENU_STICK_CLICK, &p);
-    let retained = m.diagnostic_retained();
-    assert_eq!(retained.0, 1);
-    for _ in 0..100 {
-        m.input(0, &p);
-    }
-    assert_eq!(m.diagnostic_retained(), retained);
-    m.input(MENU_STICK_CLICK, &p); // Back to compact.
-    m.input(0, &p);
-    m.input(MENU_STICK_CLICK, &p); // Same editor; no duplicate retained recipe.
-    assert_eq!(m.diagnostic_retained(), retained);
 }
 
 #[test]
@@ -1057,10 +1036,6 @@ fn match_optional_fighter_modes_update_without_exposing_diagnostic_controls() {
         };
         assert_eq!((m.idle_crouch, m.tilt_turn), expected);
     }
-    for row in [MenuRow::Performance, MenuRow::TestLatency] {
-        assert!(!m.row_visible(row));
-    }
-    assert!(!m.performance && m.test_latency == 0);
 }
 
 #[test]

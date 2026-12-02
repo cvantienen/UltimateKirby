@@ -179,6 +179,8 @@ fn feature_details_are_bounded_utf8_and_preserve_missing_vs_explicit_choices() {
     detail.blockers = Some(16);
     detail.proposed = Some(true);
     detail.selected = Some(false);
+    detail.target = Some(0x1234);
+    detail.committed = Some(false);
     for feature in 0..POLICY_FEATURE_COUNT {
         let sample = detail.sample(42, 6, feature).unwrap();
         assert_eq!(feature_label(&sample, false).unwrap(), "🦀".repeat(24));
@@ -186,7 +188,7 @@ fn feature_details_are_bounded_utf8_and_preserve_missing_vs_explicit_choices() {
             feature_label(&sample, true).as_deref(),
             Some("None selected")
         );
-        assert_eq!(sample.values[..5], [Some(0), Some(0), Some(16), Some(1), Some(0)]);
+        assert_eq!(sample.values[..7], [Some(0), Some(0), Some(16), Some(1), Some(0), Some(0x1234), Some(0)]);
         let mut bytes = [0; 1200];
         let size = encode(&sample, b"", &mut bytes).unwrap();
         assert!(size <= PACKET_LEN);
@@ -195,6 +197,7 @@ fn feature_details_are_bounded_utf8_and_preserve_missing_vs_explicit_choices() {
     assert!(detail.sample(42, 6, POLICY_FEATURE_COUNT).is_none());
     let mut unknown = FeatureDetail::new(None, "", "").sample(42, 6, 0).unwrap();
     assert!(feature_label(&unknown, false).is_none());
+    assert_eq!(unknown.values[5..7], [None, None]);
     unknown.values[8..20].fill(Some(0));
     unknown.values[8] = Some(0xff);
     assert!(feature_label(&unknown, false).is_none());

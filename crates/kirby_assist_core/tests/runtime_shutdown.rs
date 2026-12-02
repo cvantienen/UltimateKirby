@@ -101,10 +101,6 @@ mod settings_menu {
         super::TOAST.store(on, super::Ordering::Relaxed);
     }
 }
-mod performance {
-    pub fn set_enabled(_: bool) {}
-    pub fn clear() {}
-}
 mod calibration {
     pub fn clear() {}
 }

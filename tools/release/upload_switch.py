@@ -2,20 +2,19 @@
 """Upload a selected built version after backing up installed files on the SD.
 
 Examples (run from the project root; default FTP port 5000):
-    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 -s
-    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 -d
-    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 -s --dry-run
-    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 -s --verify-only
-    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 -s --root /sdcard
+    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2
+    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2
+    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 --dry-run
+    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 --verify-only
+    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 --root /sdcard
 
-Reads AutoSmashMod/Latestbuild-<version>/silent or /diagnostic (default: silent).
+Reads AutoSmashMod/Latestbuild-<version>/Standard.
 By default reads deployment sequences.txt and uploads an inactive sequences.upload.txt copy.
 --preserve-sequences uploads release files only, leaving device sequence files untouched.
 --replace-sequences --smash-closed backs up and replaces active sequences.txt.
 Source ZIPs stay local and are never read, uploaded, backed up, or verified on the SD.
 Never builds, extracts archives, or reads the old UPLOAD folder.
 Close Smash and start the Switch FTP server first.
-Diagnostic uploads require typing yes only when targeting an IP ending in .106.
 Before replacing anything, retrieve all existing selected destination files,
 copy them to /ultimate/kirby_assist/bak/, and read back every backup to
 verify SHA-256. Failed backup means no installed files are overwritten.
@@ -52,31 +51,15 @@ SEQUENCES = PurePosixPath("ultimate/kirby_assist/sequences.upload.txt")
 ACTIVE_SEQUENCES = PurePosixPath("ultimate/kirby_assist/sequences.txt")
 SUMMARY = PurePosixPath("ultimate/kirby_assist/RELEASE_SUMMARY.txt")
 
-# Reject legacy SD log sinks regardless of the selected build label.
-LOG_MARKERS = (
-    b"sd:/ultimate/kirby_assist/status.log",
-    b"sd:/ultimate/kirby_assist/performance.log",
-)
-
-
-def verify_build_variant(binary: bytes, summary: bytes) -> str:
-    """Reject legacy SD log sinks before FTP; variant labels no longer imply logging."""
+def verify_standard_summary(summary: bytes) -> None:
+    """Require an unambiguous Standard package before any connection."""
     try:
         text = summary.decode("utf-8")
     except UnicodeDecodeError as error:
         raise RuntimeError("Release summary must be UTF-8 text") from error
     labels = re.findall(r"^Build:[ \t]*([^\r\n]+)", text, re.MULTILINE | re.IGNORECASE)
-    if len(labels) > 1:
-        raise RuntimeError("Release summary contains multiple Build labels")
-    expected = labels[0].strip().lower() if labels else None
-    if expected not in (None, "silent", "diagnostic"):
-        raise RuntimeError("Release summary Build label must be SILENT or DIAGNOSTIC")
-    if any(marker in binary for marker in LOG_MARKERS):
-        raise RuntimeError("SD diagnostic logging is forbidden in every build; refusing upload")
-    variant = expected or "silent"
-    print(f"Local build check passed: {variant.upper()} label; SD log markers absent. "
-          "Binary marker checks do not prove runtime Training isolation.", flush=True)
-    return variant
+    if len(labels) != 1 or labels[0].strip() != "Standard":
+        raise RuntimeError("Release summary must contain exactly one Build: Standard label")
 
 
 def ftp_root(value: str) -> str:
@@ -114,7 +97,7 @@ def upload_payloads(source: Path, *, replace_sequences: bool = False, preserve_s
         payloads.append((remote, data))
     if payloads[-1][1][0x10:0x14] != b"NRO0":
         raise RuntimeError("libkirby_assist.nro does not have the expected NRO header")
-    verify_build_variant(payloads[-1][1], payloads[1][1])
+    verify_standard_summary(payloads[1][1])
     if preserve_sequences and replace_sequences:
         raise ValueError('Cannot preserve and replace sequences together')
     if not preserve_sequences:
@@ -137,19 +120,17 @@ def release_version(value: str) -> str:
         raise argparse.ArgumentTypeError(str(error)) from error
 
 
-def selected_source(version: str, variant: str) -> Path:
-    source = DEFAULT_RELEASE_ROOT / f"Latestbuild-{version}" / variant
+def selected_source(version: str) -> Path:
+    source = DEFAULT_RELEASE_ROOT / f"Latestbuild-{version}" / "Standard"
     if not source.is_dir() or source.is_symlink() or source.parent.is_symlink():
-        raise RuntimeError(f"Selected build folder missing or a symlink: {source}. Build this version/variant first.")
+        raise RuntimeError(f"Selected build folder missing or a symlink: {source}. Build this Standard version first.")
     return source
 
 
-def verify_selection(payloads, version: str | None, variant: str | None) -> None:
-    summary = next(data for remote, data in payloads if remote == SUMMARY).decode("utf-8")
-    if variant is not None:
-        labels = re.findall(r"^Build:[ \t]*([^\r\n]+)", summary, re.MULTILINE | re.IGNORECASE)
-        if len(labels) != 1 or labels[0].strip().lower() != variant:
-            raise RuntimeError(f"Selected {variant.upper()} folder must contain a matching Build label")
+def verify_selection(payloads, version: str | None) -> None:
+    summary_bytes = next(data for remote, data in payloads if remote == SUMMARY)
+    verify_standard_summary(summary_bytes)
+    summary = summary_bytes.decode("utf-8")
     if version is not None:
         versions = re.findall(r"^Kirby Assist[ \t]+([^\s]+)[ \t]*$", summary, re.MULTILINE)
         if versions != [version]:
@@ -213,13 +194,12 @@ def backup_installed(ftp: ftplib.FTP, plan, backup: PurePosixPath) -> None:
 def upload_files(source: Path, host: str, *, port: int = 5000, root: str = "/",
                  user: str = "anonymous", password: str = "", dry_run: bool = False,
                  verify_only: bool = False, version: str | None = None,
-                 variant: str | None = None, replace_sequences: bool = False,
-                 preserve_sequences: bool = False,
-                 allow_diagnostic_on_silent_ip: bool = False) -> None:
+                 replace_sequences: bool = False,
+                 preserve_sequences: bool = False) -> None:
     host = ftp_ip(host)
     root_path = PurePosixPath(ftp_root(root))
     payloads = upload_payloads(source, replace_sequences=replace_sequences, preserve_sequences=preserve_sequences)
-    verify_selection(payloads, version, variant)
+    verify_selection(payloads, version)
     plan = tuple((str(root_path / remote), data) for remote, data in payloads)
     operation = "verification" if verify_only else "update"
     backup = root_path / "ultimate/kirby_assist/bak"
@@ -237,18 +217,6 @@ def upload_files(source: Path, host: str, *, port: int = 5000, root: str = "/",
     if dry_run:
         print("Dry run: no FTP connection or remote changes.", flush=True)
         return
-    binary = next(data for remote, data in payloads if remote == PLUGIN)
-    summary = next(data for remote, data in payloads if remote == SUMMARY)
-    variant = verify_build_variant(binary, summary)
-    if (not verify_only and host.endswith(".106") and not allow_diagnostic_on_silent_ip
-            and variant == "diagnostic"):
-        try:
-            answer = input("Are you sure you want to upload diagnostic? Type yes to continue [default: no]: ")
-        except (EOFError, KeyboardInterrupt):
-            answer = ""
-        if answer.strip().lower() != "yes":
-            print("Upload cancelled. No FTP connection or remote changes.", flush=True)
-            return
     from lan_network import require_direct_lan_route
     require_direct_lan_route(host)
     total = len(plan)
@@ -301,12 +269,6 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("ip", type=ftp_ip, help="Switch FTP IP address")
     parser.add_argument("-v", "--version", required=True, type=release_version,
                         help="Built version to select, e.g. 1.1.2")
-    variants = parser.add_mutually_exclusive_group()
-    variants.add_argument("-s", "--silent", dest="variant", action="store_const", const="silent",
-                          help="Upload silent variant (default)")
-    variants.add_argument("-d", "--diagnostic", dest="variant", action="store_const", const="diagnostic",
-                          help="Upload diagnostic variant (requires confirmation)")
-    parser.set_defaults(variant="silent")
     parser.add_argument("--port", type=int, default=5000, help="FTP port (default: 5000)")
     parser.add_argument("--root", type=ftp_root, default="/", help="Server's SD-root prefix (default: /)")
     parser.add_argument("--user", default="anonymous", help="FTP login (default: anonymous)")
@@ -314,7 +276,6 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     sequence_mode = parser.add_mutually_exclusive_group()
     sequence_mode.add_argument("--replace-sequences", action="store_true", help="back up and replace active sequences.txt instead of staging an inactive copy")
     sequence_mode.add_argument("--preserve-sequences", action="store_true", help="upload/verify release files only; do not read or write active or staged sequences")
-    parser.add_argument("--allow-diagnostic-on-silent-ip", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--smash-closed", action="store_true", help="confirm Smash is fully closed; required for active sequence replacement")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Check files and print paths without connecting")
@@ -332,14 +293,13 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
 def main() -> None:
     options = parse_options()
     try:
-        upload_files(selected_source(options.version, options.variant), options.ip, port=options.port,
+        upload_files(selected_source(options.version), options.ip, port=options.port,
                      root=options.root, user=options.user,
                      password=os.environ[options.password_env] if options.password_env else "",
                      dry_run=options.dry_run, verify_only=options.verify_only,
-                     version=options.version, variant=options.variant,
+                     version=options.version,
                      replace_sequences=options.replace_sequences,
-                     preserve_sequences=options.preserve_sequences,
-                     allow_diagnostic_on_silent_ip=options.allow_diagnostic_on_silent_ip)
+                     preserve_sequences=options.preserve_sequences)
     except (OSError, RuntimeError) as error:
         raise SystemExit(str(error)) from error
 

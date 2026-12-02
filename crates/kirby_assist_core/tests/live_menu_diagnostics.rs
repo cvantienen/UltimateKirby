@@ -18,8 +18,6 @@ static STATE: Mutex<HostState> = Mutex::new(HostState {
 fn settings_for_fighter(_: Option<i32>, base: AssistSettings) -> AssistSettings {
     base
 }
-#[path = "../../../src/diagnostics/performance.rs"]
-mod performance;
 static CONFIGS: Mutex<Vec<kirby_assist_core::diagnostics::modes::Configuration>> =
     Mutex::new(Vec::new());
 mod calibration {
@@ -27,9 +25,7 @@ mod calibration {
 }
 mod logging {
     static ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-    pub fn observe(training: bool) {
-        crate::performance::observe(training);
-    }
+    pub fn observe(_: bool) {}
     pub fn toggle() {
         ACTIVE.fetch_xor(true, std::sync::atomic::Ordering::AcqRel);
     }
@@ -72,13 +68,11 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
     assert!(!menu.ledge_held);
     assert!(menu.diagnostic_selection(6).is_none());
     use kirby_assist_core::native_input::MAPPER_L;
-    // Open Categories through the action menu, then select Logs.
-    use kirby_assist_core::native_input::{MAPPER_DPAD_LEFT, MAPPER_DPAD_DOWN, MAPPER_DPAD_RIGHT};
+    // Opening starts in Categories at Ledge; wrap left to Logs and enter its page.
+    use kirby_assist_core::native_input::{MAPPER_DPAD_LEFT, MAPPER_DPAD_DOWN};
     use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
-    for buttons in [0, MAPPER_L | MAPPER_DPAD_LEFT | MENU_STICK_CLICK,
-        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MAPPER_DPAD_DOWN,
-        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MENU_STICK_CLICK,
-        0, MAPPER_L | MAPPER_DPAD_RIGHT, 0, MAPPER_L | MENU_STICK_CLICK,
+    for buttons in [0, MAPPER_L | MAPPER_DPAD_LEFT,
+        0, MAPPER_L | MENU_STICK_CLICK,
         0, MAPPER_L | MAPPER_DPAD_LEFT | MENU_STICK_CLICK,
         0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MAPPER_DPAD_DOWN,
         0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MAPPER_DPAD_DOWN,
@@ -99,46 +93,6 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
         menu.input_retained_presentation(input);
     }
     assert!(logging::active(), "retained presentation also services recording controls");
-    use kirby_assist_core::ledge_trap::DPAD_DOWN;
-    use kirby_assist_core::manual_controls::DPAD_RIGHT;
-    for buttons in [0, MAPPER_L | MAPPER_DPAD_LEFT | MENU_STICK_CLICK,
-        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MAPPER_DPAD_DOWN,
-        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MENU_STICK_CLICK,
-        0, MAPPER_L | MAPPER_DPAD_LEFT, 0, MAPPER_L | MAPPER_DPAD_LEFT,
-        0, MAPPER_L | MAPPER_DPAD_LEFT,
-        0, MAPPER_L | MENU_STICK_CLICK] {
-        input.buttons = buttons;
-        input.physical = buttons;
-        menu.input(input);
-    }
-    // Assists starts at Auto reflect; select the final read-only delay label.
-    let mut rows = kirby_assist_core::settings_menu::MenuSelection::new(
-        &kirby_assist_core::fighter_profiles::presets::MenuPresets::EMPTY,
-    );
-    rows.set_training_category(3);
-    let delay_index = rows.display_rows().iter().copied()
-        .filter(|row| rows.row_visible(*row))
-        .position(|row| row == kirby_assist_core::settings_menu::MenuRow::TestLatency)
-        .unwrap();
-    for _ in 0..delay_index {
-        for buttons in [0, MAPPER_L | DPAD_DOWN] {
-            input.buttons = buttons;
-            input.physical = buttons;
-            menu.input(input);
-        }
-    }
-    for buttons in [0, MAPPER_L | DPAD_RIGHT] {
-        input.buttons = buttons;
-        input.physical = buttons;
-        menu.input(input);
-    }
-    assert_eq!(performance::test_latency(), Some(0), "manual diagnostic label works outside Training");
-    for buttons in [0, MAPPER_L | DPAD_RIGHT] {
-        input.buttons = buttons;
-        input.physical = buttons;
-        menu.input_retained_presentation(input);
-    }
-    assert_eq!(performance::test_latency(), Some(1), "retained menu publishes the label too");
     input.fighter_kind = Some(5);
     input.buttons = 0;
     input.physical = 0;
@@ -237,6 +191,8 @@ fn configuration_logs_once_on_entry_and_on_choice_edits_but_not_navigation_or_po
     sample(6, 0);
     assert_eq!(CONFIGS.lock().unwrap().len(), 1);
     sample(6, kirby_assist_core::native_input::MAPPER_MINUS);
+    sample(6, 0);
+    sample(6, kirby_assist_core::native_input::MAPPER_L | kirby_assist_core::settings_menu::MENU_STICK_CLICK);
     sample(6, 0);
     for _ in 0..600 {
         sample(6, 0);

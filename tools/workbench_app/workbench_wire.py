@@ -7,6 +7,11 @@ DESKTOP_PORT = 4245
 CHUNK = 1024
 MAX_MESSAGE = 512 * 1024 + 8192
 MAX_CHUNKS = (MAX_MESSAGE + CHUNK - 1) // CHUNK
+TEXT_MAX = 256 * 1024
+
+
+def text_ack(session, report, part):
+    return struct.pack('<4sBBBBQQHH', b'ASLA', 2, 0, 0, 0, session, report, part, 0)
 
 
 def heartbeat(session, sequence, timestamp, ack=0, echoed=0, received=0):
@@ -27,10 +32,22 @@ def decode(data):
         if len(data) < 36:
             raise ValueError('Short log header')
         version, flags, length, text_length, session, sequence, dropped = struct.unpack_from('<4H3Q', data, 4)
-        if version != 1 or flags & ~1 or length != len(data) or text_length > 1024 or length != 36 + text_length:
-            raise ValueError('Invalid log framing')
-        result = dict(family='ASLG', session=session, sequence=sequence, dropped=dropped,
-                      truncated=bool(flags), text=data[36:].decode('utf-8'))
+        if version == 2:
+            if len(data) < 56 or flags or any(data[52:56]):
+                raise ValueError('Invalid reliable text header')
+            report_length, part, parts, recording = struct.unpack_from('<IHHQ', data, 36)
+            if (report_length > TEXT_MAX or parts != max(1, (report_length + CHUNK - 1) // CHUNK)
+                    or not 0 <= part < parts or text_length != min(CHUNK, report_length - part * CHUNK)
+                    or length != len(data) or length != 56 + text_length or not recording):
+                raise ValueError('Invalid reliable text chunk')
+            result = dict(family='ASLG', session=session, sequence=sequence, dropped=dropped,
+                          version=2, report_length=report_length, part=part, parts=parts,
+                          recording=recording, payload=data[56:])
+        else:
+            if version != 1 or flags & ~1 or length != len(data) or text_length > 1024 or length != 36 + text_length:
+                raise ValueError('Invalid log framing')
+            result = dict(family='ASLG', session=session, sequence=sequence, dropped=dropped,
+                          truncated=bool(flags), text=data[36:].decode('utf-8'))
     elif magic == b'ASRQ':
         if not 28 <= len(data) <= 28 + CHUNK or data[4] != 1 or data[6:8] != b'\0\0':
             raise ValueError('Invalid editor framing')
@@ -44,7 +61,7 @@ def decode(data):
         result = dict(family='ASRQ', session=session, sequence=transaction, kind=kind,
                       index=index, total=total, payload=payload)
     elif magic == b'ASDT':
-        if len(data) < 112 or data[4:6] != b'\x01\0' or struct.unpack_from('!H', data, 6)[0] != len(data) - 24:
+        if len(data) < 112 or data[4:6] not in (b'\x01\0', b'\x02\0') or struct.unpack_from('!H', data, 6)[0] != len(data) - 24:
             raise ValueError('Invalid detail envelope')
         session, sequence = struct.unpack_from('!QQ', data, 8)
         version, group, inner_session, inner_sequence, sample_us, object_id, category, kind, dropped, valid = struct.unpack_from('<HHQQQIIiQQ', data, 24)
@@ -56,7 +73,8 @@ def decode(data):
         raw = [next(words) if valid & (1 << index) else None for index in range(64)]
         result = dict(family='ASDT', session=session, sequence=sequence, sample_us=sample_us,
                       object_id=str(object_id), category=category, kind=kind, group=group,
-                      dropped=dropped, raw_values=raw, values={})
+                      dropped=dropped, raw_values=raw, values={},
+                      sequence_scope='dedicated' if data[4] == 2 else 'legacy_shared')
     elif magic in (b'ASMS', b'ASCT', b'ASOB'):
         version = 2 if magic == b'ASOB' else 1
         size = 104 if magic == b'ASOB' else 64

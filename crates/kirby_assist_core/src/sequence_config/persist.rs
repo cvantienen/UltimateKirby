@@ -513,7 +513,7 @@ fn matches_section(clean: &str, fighter: &str, slot: PresetSlot, choice: &str) -
 }
 /// Parses and validates replacement text without publishing runtime menus.
 ///
-/// This checks the diagnostic superset against default fighter profiles. It
+/// This checks all recipes against default fighter profiles. It
 /// returns validation only: callers still own disk backup, atomic replacement
 /// and read-back verification. No gameplay state or file is changed here.
 pub fn validate_output(source: &str) -> Result<(), String> {
@@ -525,8 +525,7 @@ pub fn validate_output(source: &str) -> Result<(), String> {
 fn validate_catalog(catalog: &Catalog) -> Result<(), String> {
     // add_sequence_choices is a startup publisher: it deliberately leaks frozen
     // menu references for the game's lifetime. Saves must NEVER call it.
-    // Check the full diagnostic superset without publishing anything. Silent
-    // only removes test entries, so cannot increase row sizes/default counts.
+    // Check all recipes without publishing anything.
     let profiles = FighterProfiles::default();
     profiles.validate()?;
     catalog.validate(&profiles)?;

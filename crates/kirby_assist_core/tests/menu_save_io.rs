@@ -13,8 +13,6 @@ mod live {
 }
 
 #[allow(dead_code)]
-#[path = "../../../src/diagnostics/performance.rs"]
-mod performance;
 
 // Exercise the exact cache-copy implementation without loading ImGui/native UI.
 #[allow(dead_code)]

@@ -34,8 +34,8 @@ class Endpoint:
     address: str | None = None
 
     def __post_init__(self):
-        if self.kind not in ("local", "silent", "diagnostic"):
-            raise ValueError("Endpoint must be local, silent or diagnostic")
+        if self.kind not in ("local", "switch1", "switch2"):
+            raise ValueError("Endpoint must be local, switch1 or switch2")
         if self.kind != "local" and self.path not in (ACTIVE, STAGED):
             raise ValueError("Only active/staged sequence files may be transferred")
         if not 1 <= self.port <= 65535:
@@ -50,7 +50,7 @@ class Endpoint:
     def host(self) -> str:
         if self.kind == "local":
             raise ValueError("Local files do not have a Switch address")
-        return self.address or next(host for host, variant in TARGETS if variant == self.kind)
+        return self.address or next(host for host, target in TARGETS if target == self.kind)
 
     def label(self) -> str:
         return self.path if self.kind == "local" else f"{self.kind} {self.host}:{self.port}{self.path}"

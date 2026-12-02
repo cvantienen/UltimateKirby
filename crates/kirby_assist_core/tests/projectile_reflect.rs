@@ -558,7 +558,6 @@ fn reflector_and_punishes_cannot_own_input_together_and_ledge_off_safety_win() {
     ownership.set_ledge_priority(true);
     assert!(ownership.allows(Owner::Reflect));
     assert_eq!(ownership.select(false, &[input(Owner::Reflect)]), None);
-    #[cfg(feature = "diagnostic-logging")]
     assert_eq!(
         kirby_assist_core::diagnostics::modes::bit(Owner::Reflect),
         1 << 12

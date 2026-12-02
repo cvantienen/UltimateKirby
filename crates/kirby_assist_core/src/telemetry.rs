@@ -106,6 +106,8 @@ impl FeatureDetail {
         sample.values[2] = self.blockers;
         sample.values[3] = self.proposed.map(u64::from);
         sample.values[4] = self.selected.map(u64::from);
+        sample.values[5] = self.target.map(u64::from);
+        sample.values[6] = self.committed.map(u64::from);
         for (offset, bytes) in [(8, self.mode), (20, self.recipe)] {
             if bytes[0] == 0 {
                 continue;
@@ -549,6 +551,16 @@ pub const FEATURE_FIELDS: [Field; FIELD_COUNT] = {
         name: "selected",
         kind: ValueKind::Boolean,
         source: "feature-specific proposal selected by arbitration; not a game receipt",
+    };
+    f[5] = Field {
+        name: "target_object",
+        kind: ValueKind::Hex,
+        source: "existing feature target; absent means unknown or no retained target",
+    };
+    f[6] = Field {
+        name: "committed",
+        kind: ValueKind::Boolean,
+        source: "existing feature commitment state; not native startup or hit confirmation",
     };
     let mut i = 8;
     while i < 32 {

@@ -103,6 +103,7 @@ fn frame(slot: PresetSlot) -> CalibrationFrame {
 #[test]
 /// Verifies raw recipes do not fabricate readiness or opponent failures.
 fn raw_recipe_diagnostics_do_not_invent_readiness_or_opponent_failures() {
+    let _logging = crate::logging::TEST_LOCK.lock().unwrap();
     let mut f = frame(PresetSlot::Drop);
     f.expected = CalibrationMove::unknown();
     f.enemy = None;
@@ -122,6 +123,7 @@ fn raw_recipe_diagnostics_do_not_invent_readiness_or_opponent_failures() {
 #[test]
 /// Verifies each option channel creates one report without live publication.
 fn all_five_options_record_once_without_live_report_updates() {
+    let _logging = crate::logging::TEST_LOCK.lock().unwrap();
     let now = Instant::now();
     for slot in PresetSlot::ALL {
         let mut recorder = Recorder::new();
@@ -139,6 +141,7 @@ fn all_five_options_record_once_without_live_report_updates() {
 #[test]
 /// Verifies jump mapping is not misclassified as attack/aerial confirmation.
 fn jump_mapping_does_not_confirm_attack_or_wrong_aerial() {
+    let _logging = crate::logging::TEST_LOCK.lock().unwrap();
     let now = Instant::now();
     let mut recorder = Recorder::new();
     let mut f = frame(PresetSlot::Neutral);
@@ -182,6 +185,7 @@ fn jump_mapping_does_not_confirm_attack_or_wrong_aerial() {
 #[test]
 /// Verifies grounded startup/charge does not count as active attack pose.
 fn grounded_startup_or_charge_is_not_an_active_attack_pose() {
+    let _logging = crate::logging::TEST_LOCK.lock().unwrap();
     let now = Instant::now();
     let mut recorder = Recorder::new();
     let mut f = frame(PresetSlot::Roll);
@@ -214,6 +218,7 @@ fn grounded_startup_or_charge_is_not_an_active_attack_pose() {
 #[test]
 /// Verifies shield preparation retains independent grab-request spacing.
 fn shield_preparation_does_not_replace_grab_request_spacing() {
+    let _logging = crate::logging::TEST_LOCK.lock().unwrap();
     let now = Instant::now();
     let mut recorder = Recorder::new();
     let mut f = frame(PresetSlot::Attack);
@@ -256,6 +261,7 @@ fn shield_preparation_does_not_replace_grab_request_spacing() {
 #[test]
 /// Verifies completed reports stay closed until the option is revisited.
 fn completed_result_stays_closed_until_next_option_visit() {
+    let _logging = crate::logging::TEST_LOCK.lock().unwrap();
     let now = Instant::now();
     let mut recorder = Recorder::new();
     let f = frame(PresetSlot::Jump);
@@ -270,6 +276,7 @@ fn completed_result_stays_closed_until_next_option_visit() {
 #[test]
 /// Verifies neutral raw reports include actual active/protection/spacing facts.
 fn raw_neutral_report_survives_recipe_end_and_captures_real_active_protection_and_spacing() {
+    let _logging = crate::logging::TEST_LOCK.lock().unwrap();
     let now = Instant::now();
     let mut recorder = Recorder::new();
     let mut f = frame(PresetSlot::Neutral);
@@ -334,6 +341,7 @@ fn raw_neutral_report_survives_recipe_end_and_captures_real_active_protection_an
 #[test]
 /// Verifies only raw neutral attack traces continue after recipe completion.
 fn only_raw_neutral_attack_reports_extend_past_recipe_completion() {
+    let _logging = crate::logging::TEST_LOCK.lock().unwrap();
     for slot in [PresetSlot::Neutral, PresetSlot::Jump] {
         let mut recorder = Recorder::new();
         let mut f = frame(slot);
@@ -349,6 +357,7 @@ fn only_raw_neutral_attack_reports_extend_past_recipe_completion() {
 #[test]
 /// Requires matching target-clock evidence before calculating native frame delta.
 fn input_path_only_computes_native_delta_with_matching_clock_evidence() {
+    let _logging = crate::logging::TEST_LOCK.lock().unwrap();
     let a = Stamp::new(frame(PresetSlot::Neutral), 0);
     let mut b = a;
     b.target_frame = Some(a.target_frame.unwrap() + 4.0);
@@ -366,6 +375,7 @@ fn input_path_only_computes_native_delta_with_matching_clock_evidence() {
 #[test]
 /// Verifies mapper acknowledgment is timestamped separately and retains trial label.
 fn mapper_ack_has_its_own_point_and_report_uses_stored_trial_label() {
+    let _logging = crate::logging::TEST_LOCK.lock().unwrap();
     let mut r = Recorder::new();
     let f = frame(PresetSlot::Jump);
     r.observe(Some(f), ("kirby", 6), "Nair", Instant::now());
@@ -375,11 +385,10 @@ fn mapper_ack_has_its_own_point_and_report_uses_stored_trial_label() {
         native_input::MAPPED_ATTACK | native_input::MAPPED_JUMP,
         "test",
     );
-    r.active.as_mut().unwrap().test_latency = Some(4);
     let report = r.active.as_ref().unwrap();
-    assert_eq!(report.test_latency, Some(4));
     assert!(report.mapped_first[1].is_some());
-    assert!(report.format().contains("INPUT PATH [Attack]"));
-    assert!(report.format().contains("external +4f"));
-    assert!(report.format().contains("MAPPED ACK LIMIT"));
+    let text = report.format();
+    assert!(text.contains("kirby: Jump → Nair"));
+    assert!(text.contains("Jump:"));
+    assert!(!text.contains("MAPPED ACK LIMIT"));
 }

@@ -7,6 +7,18 @@ use crate::{
     settings_menu::{MenuSelection, MENU_STICK_CLICK},
 };
 
+#[test]
+fn preview_timing_keeps_delays_inputs_and_variable_checks_distinct() {
+    let mut sequence = Sequence { start_delay: 3, len: 4, ..Sequence::default() };
+    sequence.actions[0] = Action::Wait(2);
+    sequence.actions[1] = Action::Input { buttons: MAPPER_A, stick: [0.0, 0.0], frames: 4, relative: true };
+    sequence.actions[2] = Action::ShieldUntilBlock(90);
+    sequence.actions[3] = Action::Input { buttons: MAPPER_ZR, stick: [0.0, 0.0], frames: 0, relative: true };
+    assert_eq!(RecipeEditor::preview_timing(sequence), vec![(3, false), (2, false), (4, false), (0, true), (0, true)]);
+    sequence.actions[2] = Action::ElseFacing;
+    assert!(RecipeEditor::preview_timing(sequence)[3].1);
+}
+
 /// Regression test for `edited_actions_keep_their_matching_preset_kind`.
 #[test]
 fn edited_actions_keep_their_matching_preset_kind() {

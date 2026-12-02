@@ -11,9 +11,6 @@ mod native_abi;
 #[allow(unexpected_cfgs)]
 #[path = "../../../src/live/telemetry.rs"]
 mod sampler;
-mod performance {
-    pub fn ray() {}
-}
 mod native_params {
     pub const PARAM_GROUND_BRAKE: u64 = 0x0c8cc9db76;
     pub const PARAM_AIR_ACCEL_Y: u64 = 0xba18057d9;

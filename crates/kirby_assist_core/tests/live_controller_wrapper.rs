@@ -53,15 +53,14 @@ fn native_training_entrypoints_remain_gated_with_separate_diagnostic_input_strea
     let mapper = include_str!("../../../src/live/mapper.rs");
     let capture = mapper.split("pub(super) unsafe fn capture_telemetry_input").nth(1).unwrap()
         .split("pub(super) unsafe fn publish_telemetry_input").next().unwrap();
-    assert!(capture.find("if !training_stream && !continuous_stream").unwrap() < capture.find("selected_controller(").unwrap());
-    assert!(capture.contains("let continuous_stream = crate::diagnostics::continuous::ready()"));
+    assert!(capture.find("!crate::diagnostics::telemetry::ready()").unwrap() < capture.find("selected_controller(").unwrap());
+    assert!(capture.contains("!RUNTIME_ENABLED.load(Ordering::Acquire)"));
+    assert!(!capture.contains("game::is_training_mode()"));
+    assert!(!capture.contains("crate::logging::active()"));
     let publish = mapper.split("pub(super) unsafe fn publish_telemetry_input").nth(1).unwrap()
         .split("pub(super) unsafe fn prepare_telemetry_menu").next().unwrap();
-    assert!(publish.contains("if game::is_training_mode() && crate::logging::active()"));
-    // Readiness is transport-owned; the independent stream is not Training-gated.
-    assert!(publish.find("crate::diagnostics::telemetry::publish(sample)").unwrap()
-        < publish.find("crate::diagnostics::continuous::publish(sample)").unwrap());
-    assert!(publish.contains("crate::diagnostics::continuous::publish(sample)"));
+    assert_eq!(publish.matches("::publish(sample)").count(), 1);
+    assert!(publish.contains("crate::diagnostics::telemetry::publish(sample)"));
     for source in [mapper, include_str!("../../../src/live/observation.rs"), include_str!("../../../src/live/state.rs")] {
         assert!(!source.contains("#[cfg(feature = \"diagnostic-logging\")]"));
     }

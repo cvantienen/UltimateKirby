@@ -8,7 +8,7 @@ use kirby_assist_core::{
     manual_controls::RIGHT_STICK_DIRECTIONS,
     native_input::{self, MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_X, MAPPER_ZL, MAPPER_ZR},
 };
-#[cfg(all(feature = "imgui-menu", test))]
+#[cfg(test)]
 use std::{
     ffi::{CStr, CString},
     sync::Mutex,
@@ -21,7 +21,7 @@ use std::{
 
 /// Generation counter invalidating stale rendered calibration cards.
 static EPOCH: AtomicUsize = AtomicUsize::new(0);
-#[cfg(all(feature = "imgui-menu", test))]
+#[cfg(test)]
 /// Mutex-protected cached calibration-card text and its generation.
 static CARD: Mutex<Option<(usize, CString)>> = Mutex::new(None);
 /// Time limit after which an unfinished trace is considered stalled.
@@ -169,10 +169,6 @@ pub struct Report {
     mapped: [bool; 5],
     /// First mapper-acknowledgment timestamp for each input channel.
     mapped_first: [Option<Stamp>; 5],
-    /// Optional input-to-mapper latency sample in milliseconds.
-    test_latency: Option<u8>,
-    /// Performance-recorder epoch used for this latency sample.
-    test_epoch: usize,
     /// Calibration frame at the first accepted raw request.
     first_request: Option<CalibrationFrame>,
     /// Timestamp when native jump/squat startup was observed.
@@ -264,6 +260,7 @@ impl Report {
     }
 
     /// Returns a caveated narrative consistent with the available native evidence.
+    #[cfg(test)]
     fn explanation(&self) -> &'static str {
         if self.captured {
             "The game confirmed a capture."
@@ -361,109 +358,43 @@ impl Report {
     }
     /// Worker thread only. Native frames and wall time are kept separate.
     pub fn format(&self) -> String {
-        let mut text = String::with_capacity(3_072);
+        let mut text = String::with_capacity(256);
         let label = match self.first.slot {
-            kirby_assist_core::fighter_profiles::presets::PresetSlot::Neutral => "NEUTRAL",
-            kirby_assist_core::fighter_profiles::presets::PresetSlot::Jump => "JUMP",
-            kirby_assist_core::fighter_profiles::presets::PresetSlot::Roll => "ROLL",
-            kirby_assist_core::fighter_profiles::presets::PresetSlot::Attack => "ATTACK",
-            kirby_assist_core::fighter_profiles::presets::PresetSlot::Drop => "DROP",
-            kirby_assist_core::fighter_profiles::presets::PresetSlot::X => "X BUTTON",
-            kirby_assist_core::fighter_profiles::presets::PresetSlot::Y => "Y BUTTON",
-            kirby_assist_core::fighter_profiles::presets::PresetSlot::DpadUp => "D-PAD UP",
-            kirby_assist_core::fighter_profiles::presets::PresetSlot::DpadDown => "D-PAD DOWN",
-            kirby_assist_core::fighter_profiles::presets::PresetSlot::DpadLeft => "D-PAD LEFT",
-            kirby_assist_core::fighter_profiles::presets::PresetSlot::DpadRight => "D-PAD RIGHT",
+            kirby_assist_core::fighter_profiles::presets::PresetSlot::Neutral => "Neutral",
+            kirby_assist_core::fighter_profiles::presets::PresetSlot::Jump => "Jump",
+            kirby_assist_core::fighter_profiles::presets::PresetSlot::Roll => "Roll",
+            kirby_assist_core::fighter_profiles::presets::PresetSlot::Attack => "Attack",
+            kirby_assist_core::fighter_profiles::presets::PresetSlot::Drop => "Drop",
+            kirby_assist_core::fighter_profiles::presets::PresetSlot::X => "X button",
+            kirby_assist_core::fighter_profiles::presets::PresetSlot::Y => "Y button",
+            kirby_assist_core::fighter_profiles::presets::PresetSlot::DpadUp => "D-pad up",
+            kirby_assist_core::fighter_profiles::presets::PresetSlot::DpadDown => "D-pad down",
+            kirby_assist_core::fighter_profiles::presets::PresetSlot::DpadLeft => "D-pad left",
+            kirby_assist_core::fighter_profiles::presets::PresetSlot::DpadRight => "D-pad right",
             kirby_assist_core::fighter_profiles::presets::PresetSlot::L3 => "L3",
             kirby_assist_core::fighter_profiles::presets::PresetSlot::R3 => "R3",
         };
-        let result = self.result();
-        let _ = writeln!(text, "What happened: {result}\nWhy: {}", self.explanation());
         let _ = writeln!(
             text,
-            "LEDGE RESULT | {} ({:#x}) | {label} > {}",
-            self.fighter.replace('_', " ").to_uppercase(),
-            self.fighter_kind,
-            self.choice
+            "{}: {label} → {} — {}",
+            self.fighter.replace('_', " "),
+            self.choice,
+            self.result()
         );
         let _ = writeln!(
             text,
-            "{result}\nEnd: {}; +{}ms",
-            self.end, self.last_stamp.ms
+            "Ended: {} (+{}ms)",
+            self.end.replace('_', " "),
+            self.last_stamp.ms
         );
         let _ = writeln!(
             text,
-            "TEST CONTEXT: perf_epoch={}; {}",
-            self.test_epoch,
-            crate::performance::latency_text(self.test_latency)
+            "Jump: {} | Move: {} | Protection off: {} | Hit: {}",
+            point(self.jump_start),
+            point(self.move_start),
+            point(self.vulnerable),
+            point(self.hit)
         );
-        let _ = writeln!(text,"TIMING LIMIT: native deltas use one unchanged target motion/rate; wall ms include stalls. Neither is network latency.");
-        text.push_str("MAPPED ACK LIMIT: our hook boundary only; another hook/external delay queue may run afterward. Ack native fields use the last copied observation.\n");
-        let _ = writeln!(text, "Recognized: {}", self.first_stamp.describe());
-        let _ = writeln!(
-            text,
-            "Protection first observed off: {}",
-            point(self.vulnerable)
-        );
-        let first = self
-            .model
-            .first
-            .map_or_else(|| "?".into(), |v| v.to_string());
-        let last = self
-            .model
-            .last
-            .map_or_else(|| "?".into(), |v| v.to_string());
-        let hop =
-            self.model.full_hop.map_or(
-                "not committed/n.a.",
-                |full| if full { "full" } else { "short" },
-            );
-        let _ = writeln!(text, "Configured move window: {first}-{last}; hop: {hop}");
-        if let Some(frame) = self.model.fast_fall_from {
-            let _ = writeln!(
-                text,
-                "Configured fast fall: accepted nair f{frame}+; downward velocity required"
-            );
-        }
-        if let Some(lead) = self.last.lead.or(self.first.lead) {
-            let _ = writeln!(text, "Configured early lead: {lead:.1}f");
-        }
-        if let Some(drift) = self.model.drift {
-            let _ = writeln!(
-                text,
-                "Configured stick drift: {drift:.2}; end frame: {:?}",
-                self.model.drift_until
-            );
-        }
-        for (i, name) in CHANNELS.iter().enumerate() {
-            if self.requests[i].is_some() {
-                let _ = writeln!(
-                    text,
-                    "{name}: {} | mapped {}",
-                    point(self.requests[i]),
-                    if self.mapped[i] {
-                        "YES"
-                    } else {
-                        "not observed"
-                    }
-                );
-            }
-        }
-        for (i, name) in CHANNELS.iter().enumerate() {
-            if let Some(request) = self.requests[i] {
-                let ack = self.mapped_first[i];
-                let _=writeln!(text,"INPUT PATH [{name}]: request {}; mapped ack {}; request_to_ack_wall_ms={:?}; request_to_ack_target_frames={:?}",
-                    request.describe(),point(ack),ack.map(|s|s.ms.saturating_sub(request.ms)),ack.and_then(|s| target_delta(request,s)));
-            }
-        }
-        if let Some(request) = self.requests[1] {
-            let observed = self
-                .neutral_first_active
-                .map(|p| p.stamp)
-                .or(self.move_start);
-            let _=writeln!(text,"INPUT PATH [Attack observation]: request_to_observed_wall_ms={:?}; request_to_observed_target_frames={:?}; observed={}",
-                observed.map(|s|s.ms.saturating_sub(request.ms)),observed.and_then(|s|target_delta(request,s)),point(observed));
-        }
         let _ = writeln!(
             text,
             "SEQUENCE END: {}",
@@ -590,18 +521,6 @@ impl Report {
         text
     }
 }
-/// Stores or classifies the sequence end marker used by calibration reports.
-fn note_timeline_end(reason: Option<&'static str>) {
-    match reason {
-        Some("native_clock_gap") => {
-            crate::performance::health::event(crate::performance::health::Event::TimelineGap)
-        }
-        Some("clock_invalid_or_timeout") => {
-            crate::performance::health::event(crate::performance::health::Event::TimelineClockAbort)
-        }
-        _ => {}
-    }
-}
 
 /// Computes target-motion frame delta only when target clock evidence matches.
 fn target_delta(a: Stamp, b: Stamp) -> Option<f32> {
@@ -709,7 +628,6 @@ impl Recorder {
             return;
         }
         if self.active.is_none() {
-            note_timeline_end(frame.timeline_end);
             let stamp = Stamp::new(frame, 0);
             self.active = Some(Report {
                 epoch: EPOCH.load(Ordering::Acquire),
@@ -725,8 +643,6 @@ impl Recorder {
                 requests: [None; 5],
                 mapped: [false; 5],
                 mapped_first: [None; 5],
-                test_latency: crate::performance::test_latency(),
-                test_epoch: crate::performance::context_epoch(),
                 first_request: None,
                 jump_start: None,
                 move_start: None,
@@ -761,9 +677,6 @@ impl Recorder {
         }
         if report.action_requested() {
             report.first_request.get_or_insert(frame);
-        }
-        if frame.timeline_end != report.last.timeline_end {
-            note_timeline_end(frame.timeline_end);
         }
         report.raw_requested |= frame.output.requested;
         let neutral_raw_attack = report.first.slot
@@ -934,7 +847,7 @@ pub fn publish(report: &Report) {
     if report.epoch != EPOCH.load(Ordering::Acquire) {
         return;
     }
-    #[cfg(all(feature = "imgui-menu", test))]
+    #[cfg(test)]
     {
         let text = CString::new(report.card_text()).ok();
         if let Ok(mut card) = CARD.lock() {
@@ -943,18 +856,18 @@ pub fn publish(report: &Report) {
             }
         }
     }
-    #[cfg(not(all(feature = "imgui-menu", test)))]
+    #[cfg(not(test))]
     let _ = report;
 }
 /// Advances the recorder epoch and clears the cached menu card.
 pub fn clear() {
     EPOCH.fetch_add(1, Ordering::AcqRel);
-    #[cfg(all(feature = "imgui-menu", test))]
+    #[cfg(test)]
     if let Ok(mut card) = CARD.try_lock() {
         *card = None;
     }
 }
-#[cfg(all(feature = "imgui-menu", test))]
+#[cfg(test)]
 /// Invokes the renderer with the cached card only when its epoch is current.
 pub fn with_card(draw: impl FnOnce(&CStr)) {
     if let Ok(card) = CARD.try_lock() {

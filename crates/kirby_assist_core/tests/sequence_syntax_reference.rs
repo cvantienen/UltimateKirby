@@ -10,12 +10,10 @@ const SHEET: &str = include_str!("../../../docs/SEQUENCE_SYNTAX_CHEATSHEET.md");
 
 fn validate(text: &str) {
     let parsed = Catalog::parse(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
-    for diagnostic in [false, true] {
-        let mut profiles = FighterProfiles::default();
-        profiles
-            .add_sequence_choices(&parsed.clone().for_build(diagnostic))
-            .unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
-    }
+    let mut profiles = FighterProfiles::default();
+    profiles
+        .add_sequence_choices(&parsed)
+        .unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
 }
 fn has_word(word: &str) -> bool {
     SHEET
@@ -24,7 +22,7 @@ fn has_word(word: &str) -> bool {
 }
 
 #[test]
-fn every_copyable_action_reaction_and_ini_example_passes_both_build_filters() {
+fn every_copyable_action_reaction_and_ini_example_validates() {
     let mut checked = 0;
     for snippet in SHEET.split('`') {
         let snippet = snippet.trim();

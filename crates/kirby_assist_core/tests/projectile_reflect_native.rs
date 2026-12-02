@@ -1,9 +1,6 @@
 //! Compile the production read-only adapter and its real ABI prefix on the host.
 #![allow(dead_code, unexpected_cfgs)]
 use std::cell::{Cell, RefCell};
-mod performance {
-    pub fn ray() {}
-}
 #[path = "../../../src/game_ffi.rs"]
 mod abi;
 thread_local! {

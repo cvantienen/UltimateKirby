@@ -102,11 +102,9 @@ snapshot. `OnceLock` publishes one initialized value, but a value containing a
 
 `#[cfg(test)]` includes code only in a test compilation. A gated `#[path] mod`
 or `include!` keeps test bodies under the implementation's private scope while
-storing them in `tests/unit/`. `#[cfg(feature = "diagnostic-logging")]` includes
-diagnostic code only when Cargo enables that feature. It is independent of
-`--release` optimization and runtime settings such as `tech_debug`.
-The plugin's feature forwards to the core feature; core-only diagnostic tests
-need their own `--features diagnostic-logging` argument.
+storing them in `tests/unit/`. Diagnostic code is part of the Standard build. No Cargo feature selection is
+required for core diagnostic tests; release optimization and runtime settings
+such as `tech_debug` are separate concerns.
 
 `unsafe` identifies operations whose preconditions Rust cannot prove. It does
 not validate a pointer, establish a correct ABI, or grant permission to alter
@@ -367,7 +365,7 @@ From the repository root, select the smallest existing test first:
 cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline --lib runtime::tests
 cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline --lib timing::tests
 cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline --test shared_observations
-cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline --features diagnostic-logging --lib diagnostics
+cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline --lib diagnostics
 ```
 
 A positional filter matches test names, not source filenames. `--lib` runs core

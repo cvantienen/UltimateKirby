@@ -693,20 +693,6 @@ impl Catalog {
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
-    /// Startup-only filtering, before menus are frozen and recipes can execute.
-    pub fn for_build(mut self, diagnostic: bool) -> Self {
-        if !diagnostic {
-            self.entries.retain(|entry| {
-                !entry.choice.starts_with("test")
-                    && !entry.name.as_deref().is_some_and(|name| {
-                        name.as_bytes()
-                            .windows(b"[test]".len())
-                            .any(|window| window.eq_ignore_ascii_case(b"[test]"))
-                    })
-            });
-        }
-        self
-    }
 }
 
 // Return only the validation result here. Expanded button settings must not

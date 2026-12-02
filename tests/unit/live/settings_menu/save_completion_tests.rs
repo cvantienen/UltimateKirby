@@ -479,10 +479,8 @@ fn no_fighter_menu_browses_a_profile_without_claiming_gameplay_scope() {
     assert_ne!(menu.consumed & MAPPER_MINUS, 0);
     assert!(menu.scoped().is_none());
 
-    use kirby_assist_core::native_input::{MAPPER_L, MAPPER_DPAD_UP, MAPPER_DPAD_DOWN, MAPPER_DPAD_RIGHT};
-    for buttons in [MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT | MENU_STICK_CLICK,
-        MAPPER_L | MAPPER_DPAD_DOWN, MAPPER_L | MAPPER_DPAD_DOWN, MAPPER_L | MAPPER_DPAD_DOWN,
-        MAPPER_L | MENU_STICK_CLICK, MAPPER_L | MAPPER_DPAD_RIGHT, MAPPER_L | MENU_STICK_CLICK]
+    use kirby_assist_core::native_input::{MAPPER_L, MAPPER_DPAD_UP, MAPPER_DPAD_LEFT};
+    for buttons in [MAPPER_L | MAPPER_DPAD_LEFT, MAPPER_L | MENU_STICK_CLICK]
     {
         menu.input(input(0));
         menu.input(input(buttons));

@@ -434,6 +434,12 @@ impl MenuSelection {
         }
         self.source(presets, slot, index).map(|s| s.sequence())
     }
+    pub fn recipe_preview_timing(&self, presets: &MenuPresets, slot: PresetSlot, index: usize) -> Option<Vec<(u32, bool)>> {
+        self.recipe_snapshot(presets, slot, index)
+            .filter(|sequence| sequence.actions().iter().any(|action| *action != crate::sequence_config::Action::Empty))
+            .map(editor::RecipeEditor::preview_timing)
+    }
+
     /// Returns the `visible_choices` result.
     pub(super) fn visible_choices(&self, presets: &MenuPresets, slot: PresetSlot) -> Vec<usize> {
         let choices: Vec<_> = self

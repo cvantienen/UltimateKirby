@@ -28,7 +28,8 @@ function freezeConsole() {
 }
 async function copyLog(id, selected = false) {
   const selection = window.getSelection();
-  const value = selected ? selection && $(id).contains(selection.anchorNode) && $(id).contains(selection.focusNode) ? selection.toString() : '' : $(id).textContent;
+  const target = id === 'lanLogs' && !$('event-feed').hidden ? $('event-feed') : $(id);
+  const value = selected ? selection && target.contains(selection.anchorNode) && target.contains(selection.focusNode) ? selection.toString() : '' : id === 'lanLogs' ? gameLogText : target.textContent;
   if (!value) { error(selected ? 'Select text inside this log first.' : 'No visible log text to copy.'); return; }
   try {
     await navigator.clipboard.writeText(value);
@@ -36,7 +37,7 @@ async function copyLog(id, selected = false) {
   } catch (_) { error('Clipboard unavailable. Select the log text and use your system Copy shortcut.'); }
 }
 function downloadLog(id) {
-  const value = $(id).textContent;
+  const value = id === 'lanLogs' ? gameLogText : $(id).textContent;
   if (!value) { error('No visible log text to export.'); return; }
   const url = URL.createObjectURL(new Blob([value], { type: 'text/plain;charset=utf-8' }));
   const link = document.createElement('a');
@@ -177,6 +178,7 @@ function updateHome(state) {
 }
 function initDashboard() {
   initWorkspace();
+  initGameLogs();
   showOfflineSmoke();
   const icons = { ship: 'rocket', editor: 'square-pen', telemetry: 'activity', connections: 'plug', lanEditor: 'square-pen', gameLogs: 'radio', raw: 'terminal', breakdown: 'files', sequences: 'arrow-left-right', history: 'history', helpers: 'terminal', home: 'house' };
   initStreamCenter();
@@ -196,6 +198,96 @@ function initDashboard() {
   $('output').addEventListener('scroll', () => { $('outputFollow').checked = $('output').scrollHeight - $('output').scrollTop - $('output').clientHeight < 40; });
 }
 
+let gameLogText = '', gameLogSignature = '', gameLogSeen = 0, gameLogPending = 0;
+function gameEvent(text) {
+  // Labels describe reported evidence, never infer successful game execution.
+  const category = /\b(error|warning|warn|loss|dropped|failed|unrecoverable)\b/i.test(text) ? 'warnings' :
+    /\b(mapper|mapped|delivery|delivered)\b/i.test(text) ? 'inputs' :
+    /\b(proposal|proposed|decision|selected|request|requested)\b/i.test(text) ? 'decisions' :
+    /\b(connect|connected|disconnect|heartbeat|session)\b/i.test(text) ? 'connection' : 'other';
+  const labels = { warnings: 'Warning / loss', inputs: 'Reported mapper input', decisions: 'Assist decision / request', connection: 'Connection', other: 'Game / debug event' };
+  const time = text.match(/^(?:\[)?(\d{2}:\d{2}:\d{2}(?:\.\d+)?)(?:\])?\s*/);
+  return { category, label: labels[category], time: time?.[1] || '', message: time ? text.slice(time[0].length) : text };
+}
+function initGameLogs() {
+  const panel = $('lanLogs').closest('.card'); panel.classList.add('event-workspace');
+  panel.querySelector('h2').textContent = 'Game event feed';
+  const intro = panel.querySelector('p.muted');
+  const setup = document.createElement('details'); setup.className = 'workflow-help';
+  setup.innerHTML = '<summary>How to connect &amp; receive logs</summary>';
+  intro.before(setup); setup.append(intro);
+  const toolbar = panel.querySelector('.row'); toolbar.classList.add('event-filters');
+  $('lanFilter').type = 'search'; $('lanFilter').placeholder = 'Search reported events…';
+  const category = document.createElement('select'); category.id = 'event-category'; category.setAttribute('aria-label', 'Event category');
+  for (const [value, label] of [['all','All events'],['decisions','Assist decisions'],['inputs','Mapper inputs'],['warnings','Warnings / loss'],['connection','Connection'],['other','Game / debug']]) {
+    const option = document.createElement('option'); option.value = value; option.textContent = label; category.append(option);
+  }
+  const format = document.createElement('select'); format.id = 'event-format'; format.setAttribute('aria-label', 'Log presentation');
+  for (const [value, label] of [['readable','Readable events'],['raw','Raw text']]) {
+    const option = document.createElement('option'); option.value = value; option.textContent = label; format.append(option);
+  }
+  toolbar.append(category, format);
+  const meta = document.createElement('p'); meta.id = 'event-meta'; meta.className = 'help'; meta.setAttribute('role', 'status');
+  const jump = document.createElement('button'); jump.id = 'event-jump'; jump.className = 'small'; jump.hidden = true; jump.onclick = followGameLogs;
+  $('lanLogs').before(meta, jump);
+  const feed = document.createElement('div'); feed.id = 'event-feed'; feed.tabIndex = 0; feed.setAttribute('aria-label', 'Readable game events');
+  $('lanLogs').after(feed);
+  const diagnostics = document.createElement('details'); diagnostics.className = 'workflow-help';
+  diagnostics.innerHTML = '<summary>Delivery &amp; capture diagnostics</summary>';
+  $('lanDropped').before(diagnostics); diagnostics.append($('lanDropped'));
+  for (const control of [category, format, $('lanPause')]) control.addEventListener('change', () => { gameLogSignature = ''; drawLanLogs(); });
+  for (const out of [feed, $('lanLogs')]) out.addEventListener('scroll', () => {
+    if (out.hidden) return;
+    $('lanFollow').checked = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+    if ($('lanFollow').checked) { gameLogPending = 0; $('event-jump').hidden = true; }
+  });
+  $('lanFollow').addEventListener('change', () => { if ($('lanFollow').checked) followGameLogs(); });
+  drawLanLogs();
+}
+function followGameLogs() {
+  $('lanFollow').checked = true; gameLogPending = 0; $('event-jump').hidden = true;
+  const out = $('event-format').value === 'raw' ? $('lanLogs') : $('event-feed'); out.scrollTop = out.scrollHeight;
+}
+function renderGameLogs(entries) {
+  if (!$('event-feed')) return;
+  const query = $('lanFilter').value.trim().toLowerCase(), category = $('event-category').value;
+  const rows = entries.map(entry => ({ ...entry, event: gameEvent(entry.text) })).filter(entry => entry.text.toLowerCase().includes(query) && (category === 'all' || category === entry.event.category));
+  gameLogText = rows.map(entry => `${entry.id}: ${entry.text}`).join('\n');
+  const raw = $('event-format').value === 'raw'; $('lanLogs').hidden = !raw; $('event-feed').hidden = raw;
+  const signature = JSON.stringify(rows.map(entry => [entry.id, entry.text]));
+  if (signature !== gameLogSignature) {
+    const out = raw ? $('lanLogs') : $('event-feed'), scroll = out.scrollTop;
+    const open = new Set([...$('event-feed').querySelectorAll('details[open]')].map(detail => detail.dataset.id));
+    const focused = document.activeElement?.closest('#event-feed details')?.dataset.id;
+    const latest = entries.at(-1)?.id || 0;
+    if (latest < gameLogSeen) gameLogSeen = 0;
+    if (!$('lanFollow').checked) gameLogPending += rows.filter(entry => entry.id > gameLogSeen).length;
+    gameLogSeen = latest; gameLogSignature = signature;
+    $('lanLogs').textContent = gameLogText; $('event-feed').replaceChildren();
+    const groups = [];
+    for (const row of rows) {
+      const previous = groups.at(-1);
+      if (previous?.text === row.text) { previous.count++; previous.entries.push(row); }
+      else groups.push({ ...row, count: 1, entries: [row] });
+    }
+    for (const row of groups) {
+      const detail = document.createElement('details'); detail.className = 'event-row event-' + row.event.category; detail.dataset.id = String(row.id); detail.open = open.has(String(row.id));
+      const summary = document.createElement('summary');
+      const marker = document.createElement('span'); marker.className = 'event-marker'; marker.textContent = row.event.category === 'warnings' ? '!' : row.event.category === 'inputs' ? '↳' : '•'; marker.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span'); label.className = 'event-label'; label.textContent = row.event.label;
+      const message = document.createElement('strong'); message.textContent = row.event.message;
+      const stamp = document.createElement('small'); stamp.textContent = (row.event.time || '#' + row.id) + (row.count > 1 ? ' · ×' + row.count : '');
+      summary.append(marker, label, message, stamp);
+      const evidence = document.createElement('pre'); evidence.textContent = row.entries.map(entry => `${entry.id}: ${entry.text}`).join('\n');
+      detail.append(summary, evidence); $('event-feed').append(detail);
+    }
+    if (focused) $('event-feed').querySelector('[data-id="' + focused + '"] summary')?.focus({ preventScroll: true });
+    out.scrollTop = $('lanFollow').checked ? out.scrollHeight : scroll;
+  }
+  $('event-meta').textContent = `${rows.length} matching / ${entries.length} retained events · ${$('lanPause').checked ? 'View paused — enabled reception / capture continues' : 'Live view'} · expand an event for raw evidence`;
+  $('event-jump').hidden = $('lanFollow').checked || gameLogPending === 0;
+  $('event-jump').textContent = `${gameLogPending} new matching events ↓`;
+}
 function setSidebar(hidden) {
   document.body.classList.toggle('sidebar-hidden', hidden);
   $('sidebarToggle').setAttribute('aria-expanded', String(!hidden));
@@ -233,7 +325,7 @@ function initStreamCenter() {
   const center = document.createElement('section');
   center.id = 'stream-center'; center.className = 'stream-center';
   center.setAttribute('aria-label', 'Incoming stream connection center');
-  const heading = document.createElement('h2'); heading.textContent = 'Stream connection center';
+  const heading = document.createElement('h2'); heading.textContent = 'Live stream status';
   const guide = document.createElement('p'); guide.className = 'muted';
   guide.textContent = 'Standalone Workbench uses one bundled Python broker on computer UDP 4245 ↔ Switch UDP 4244. Start telemetry prepares the view and capture; Connect Switch is explicit. Receiver ready is not proof of incoming data.';
   center.append(heading, guide);
@@ -265,13 +357,17 @@ function updateStreamCenter(data) {
   for (const kind of ['telemetry', 'diagnostic']) {
     const incoming = data[kind], evidence = archiveEvidence(incoming, kind), age = Date.now() - evidence.time;
     const enabled = kind === 'telemetry' ? data.receiver.running && data.receiver.ready : data.logs.connected && data.logs.receiving;
-    const fresh = Number.isFinite(age) && age >= 0 && age < 2000;
+    const fresh = kind === 'telemetry' ? data.raw_delivery?.stale === false : Number.isFinite(age) && age >= 0 && age < 2000;
     const status = enabled ? fresh ? 'Incoming · recent data' : 'Open · waiting / stale' : incoming.bytes ? 'Closed / paused · archive retained' : 'Closed · no data';
     $('stream-' + kind + '-name').textContent = streamName(evidence.source, kind);
     $('raw-' + kind + '-pane').querySelector('h3').textContent = streamName(evidence.source, kind);
     const badge = $('stream-' + kind + '-state'); badge.textContent = status; badge.classList.toggle('ok', enabled && fresh);
     $('stream-' + kind + '-detail').textContent = `${evidence.source} · last archived receipt ${Number.isFinite(evidence.time) ? new Date(evidence.time).toLocaleString() : 'unknown'} · ${incoming.bytes.toLocaleString()} bytes retained${rawStreams[kind].frozen ? ' · display frozen (capture unchanged)' : ''}`;
     const record = evidence.record;
+    if (kind === 'telemetry') {
+      const loss = data.raw_delivery;
+      $('stream-' + kind + '-detail').textContent += ` · best-effort RAW · sender discarded/failed samples ${loss?.sender_dropped ?? 'unknown'} · receiver provisional gaps ${loss?.receiver_gaps_provisional ?? 'unknown'} / confirmed unseen ${loss?.receiver_gaps_confirmed ?? 'unknown'} (separate; never add)`;
+    }
     $('raw-' + kind + '-summary').textContent = kind === 'diagnostic' ? record ? `Latest batch: ${record.entries?.length ?? 0} events · native ring dropped ${record.dropped ?? 'unknown'} · session ${record.generation ?? 'unknown'}. Events are requests/observations, not confirmed game actions.` : 'No decoded event batch in tail.' : record?.decoded ? `Latest publication: object ${record.decoded.object_id} · group ${record.decoded.group} · kind ${record.decoded.kind} · sequence ${record.decoded.sequence}. Hex values below are exact wire bits; null means unavailable.` : 'No decoded publication in tail.';
   }
 }

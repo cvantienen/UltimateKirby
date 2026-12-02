@@ -329,6 +329,4 @@ X/Y, start delay, leading input, native readiness and confirmation. A zero start
 delay requests the first input immediately on admission; it does not automatically
 align startup with enemy recovery. A legacy `roll_vulnerable` example is not the
 same live trigger as `auto_roll`. Inspect delivered-input/startup evidence where
-available; missing diagnostics cannot prove a successful move. Silent and
-diagnostic builds share input semantics, but diagnostic evidence is not available
-in silent output. See the [current/legacy reference](REACTION_RULE_CHEATSHEET.md).
+available; missing diagnostics cannot prove a successful move. The Standard build includes diagnostic evidence without changing input semantics. See the [current/legacy reference](REACTION_RULE_CHEATSHEET.md).

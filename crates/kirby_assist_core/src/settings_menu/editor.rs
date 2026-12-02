@@ -1078,40 +1078,21 @@ pub(super) struct RecipeEditor {
     last_edit: Option<String>,
 }
 impl RecipeEditor {
-    /// Returns the `retained` result.
-    pub(super) fn retained(&self) -> (usize, usize) {
-        let bytes = std::mem::size_of::<Self>()
-            + self.undo.as_ref().map_or(0, |undo| {
-                std::mem::size_of_val(&**undo)
-                    + undo.1.imported.capacity() * std::mem::size_of::<Action>()
-            })
-            + self.copy_templates.capacity() * std::mem::size_of::<String>()
-            + self
-                .copy_templates
-                .iter()
-                .map(String::capacity)
-                .sum::<usize>()
-            + self.copy_sources.capacity() * std::mem::size_of::<CopySource>()
-            + self
-                .copy_sources
-                .iter()
-                .map(|s| s.name.capacity())
-                .sum::<usize>()
-            + self.last_edit.as_ref().map_or(0, String::capacity)
-            + self
-                .recipes
-                .values()
-                .map(|r| {
-                    std::mem::size_of::<((usize, usize), Recipe)>()
-                        + r.imported.capacity() * std::mem::size_of::<Action>()
-                })
-                .sum::<usize>();
-        (self.recipes.len(), bytes)
-    }
     /// Returns the `preview_panel` result.
     pub fn preview_panel(sequence: Sequence) -> super::RecipePanel {
         let recipe = Recipe::new(sequence);
         recipe_panel(&recipe, &fields(&recipe), None, false, None)
+    }
+
+    pub fn preview_timing(sequence: Sequence) -> Vec<(u32, bool)> {
+        let mut segments = vec![(u32::from(sequence.start_delay), false)];
+        segments.extend(sequence.actions().iter().filter(|action| **action != Action::Empty).map(|action| {
+            let frames = presentation::scheduled_frames(*action);
+            let conditional = matches!(action, Action::IfFacingLedge { .. }
+                | Action::IfFacingOpponent { .. } | Action::ElseFacing | Action::EndFacing);
+            (frames.unwrap_or(0), frames.is_none() || conditional)
+        }));
+        segments
     }
     /// Determines whether the `has` condition holds.
     pub fn has(&self, key: (usize, usize)) -> bool {

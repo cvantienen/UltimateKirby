@@ -303,7 +303,7 @@ fighter/situation. Dash Attack expands to two steps; a checked grab adds a range
 step; a turnaround prefix adds Face. Files are limited to 512 KiB. Duplicate
 normalized headers/properties, unknown inputs and invalid numbers are errors.
 Names normalize case, spaces and hyphens; labels keep their authored spelling.
-Comments start with `#`. IDs/labels marked `test` / `[TEST]` are diagnostic-only.
+Comments start with `#`. IDs/labels marked `test` / `[TEST]` are diagnostic.
 
 The parser ignores everything from `#` onward, so assembly strips comments and
 blank lines from the copy written to the Switch and measures the 512 KiB limit
@@ -644,7 +644,7 @@ restart because gameplay uses the loaded in-memory catalog.
 ### In-game save safety
 
 
-Editing, saving, renaming, adding and deleting are Training-only in both builds.
+Editing, saving, renaming, adding and deleting are Training-only in the Standard build.
 **Y Save** immediately starts one short-lived background worker. There is no
 pending-save queue and no need to exit Training. Until the result is consumed,
 a second Save/Delete returns a busy/retry message rather than storing another

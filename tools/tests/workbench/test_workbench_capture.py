@@ -78,6 +78,20 @@ class CaptureTests(unittest.TestCase):
             self.assertIn('write failed', capture.snapshot()['error'])
             self.assertEqual(capture.snapshot()['written'], 0)
 
+    def test_text_capture_no_backlog_and_byte_overflow_are_explicit(self):
+        capture = BatchedCapture(writer=lambda *args: None, interval=10)
+        self.assertFalse(capture.submit({'family': 'ASLG', 'decoded': {'text': 'not captured'}}))
+        self.assertEqual(capture.snapshot()['uncaptured_text'], 1)
+        with capture.condition:
+            capture.enabled = True
+            self.assertTrue(capture.submit({'family': 'ASLG', 'decoded': {'text': 'full Ω' * 2000}}))
+            self.assertEqual(capture.queue[0]['uncaptured_interval']['reports'], 1)
+            self.assertEqual(len(capture.queue), 1)
+            capture.byte_capacity = capture.queued_bytes
+            self.assertFalse(capture.submit({'family': 'ASLG', 'decoded': {'text': 'overflow'}}))
+        self.assertEqual(capture.snapshot()['text_unrecoverable'], 1)
+        self.assertIn('overflow', capture.snapshot()['error'])
+
     def test_log_attachment_receives_without_training_editor_access(self):
         client = LanClient(logs_only=True)
         editor = LanClient()

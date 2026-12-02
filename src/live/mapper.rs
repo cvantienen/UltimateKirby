@@ -158,11 +158,9 @@ pub(super) unsafe fn capture_telemetry_input(
     wrapper: *mut c_void,
     index: i32,
 ) -> Option<kirby_assist_core::telemetry::Sample> {
-    let training_stream = game::is_training_mode()
-        && crate::logging::active()
-        && crate::diagnostics::telemetry::ready();
-    let continuous_stream = crate::diagnostics::continuous::ready();
-    if !training_stream && !continuous_stream {
+    if !RUNTIME_ENABLED.load(Ordering::Acquire)
+        || !crate::diagnostics::telemetry::ready()
+    {
         return None;
     }
     let config = CONFIG.get().map(Box::as_ref)?;
@@ -194,10 +192,7 @@ pub(super) unsafe fn publish_telemetry_input(
         return;
     }
     super::controller::telemetry_mapped(&mut sample, &*output.cast::<MappedInputs>());
-    if game::is_training_mode() && crate::logging::active() {
-        crate::diagnostics::telemetry::publish(sample);
-    }
-    crate::diagnostics::continuous::publish(sample);
+    crate::diagnostics::telemetry::publish(sample);
 }
 
 /// Controller-only menu path: no fighter pointer lookup or assist evaluation.
@@ -648,7 +643,6 @@ fn track_menu_battle(state: &mut State, index: i32, connected: bool, menu_ready_
     if state.menu_battle_active != menu_battle_active {
         state.menu_battle_active = menu_battle_active;
         if menu_battle_active {
-            #[cfg(feature = "imgui-menu")]
             state
                 .settings_menu
                 .get_or_insert_with(settings_menu::SettingsMenu::default)
@@ -1568,7 +1562,6 @@ pub(super) unsafe fn prepare_mapper_overlay(
     } = admission;
     let mut prep = MapperPreparation::default();
     prep.diagnostics.session = crate::logging::session();
-    sync_diagnostic_options();
     if output.is_null() {
         return Some(prep);
     }
@@ -1630,7 +1623,6 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     };
     prep.publication = Some((state.observation_sequence, state.raw_tick, object));
     let gate = poll_gate(state, frame);
-    track_input_expiry(state, &gate);
     let mut samples = sample_tools(state, frame, &gate, prep);
     let arbitration = arbitrate_owner(state, &gate, &samples, prep);
     samples.turbo_output.stick = winner_left_stick(&arbitration, &samples);
@@ -1736,21 +1728,6 @@ fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
         mash_stick,
         now,
     }
-}
-
-/// Diagnostic only: reports the transition into an expired-input state once.
-fn track_input_expiry(state: &mut State, gate: &PollGate) {
-    if !crate::logging::active() {
-        return;
-    }
-    let expired = gate.manual_scope
-        && state.menu_battle_active
-        && !gate.fresh
-        && state.request_seen.is_some();
-    if expired && !state.last_input_expired {
-        crate::performance::health::event(crate::performance::health::Event::InputExpired);
-    }
-    state.last_input_expired = expired;
 }
 
 /// Each manual tool's proposal for this poll, before owner arbitration.

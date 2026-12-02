@@ -29,11 +29,8 @@ mod diagnostics {
     pub(crate) mod telemetry;
     /// Owns the only UDP socket in every build.
     pub(crate) mod continuous;
-    pub(crate) mod roundtrip;
-    /// Provides runtime performance measurements and reports.
-    pub(crate) mod performance;
 }
-use diagnostics::{calibration, grab_diagnostics, logging, performance};
+use diagnostics::{calibration, grab_diagnostics, logging};
 
 // This attribute generates the native entry point/module metadata Skyline needs.
 // Adding a tool does not require another main function; extend the core policy

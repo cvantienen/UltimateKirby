@@ -5,10 +5,9 @@ compiled expected move-window/lead fields are unknown; they do not add timing or
 force acceptance. Compare requested press/release frames and visible game results
 when calibrating [file delays](SEQUENCE_FILES.md).
 
-The diagnostic build records a **completed result card** for each recognized
+Standard records **completed calibration evidence** for each recognized
 ledge response attempt: **Neutral, Jump, Roll, Attack and Drop**, using the
-selected fighter's saved response. Silent builds exclude the recorder, core
-telemetry and card. This is a viewer, not automatic tuning: it changes no move,
+selected fighter's saved response. This is observation, not automatic tuning: it changes no move,
 input priority, spacing decision or response timing.
 
 ## Source and evidence boundaries
@@ -32,17 +31,15 @@ are deliberately not zero. The beginner explanation of these contracts is in
 
 ## Use it
 
-1. Use a newly built diagnostic NRO with `imgui-menu` and its matching ImGui host.
-   Source edits do not update existing releases or the installed plugin.
-2. In battle, select a fighter response in the normal menu. Hold L and have the
-   opponent perform that ledge option. Training is useful for repeatable tests.
-3. Once the attempt ends, a compact card appears **to the right of the menu**.
-   It freezes there while you try again; the next completed result replaces it.
-4. **Minus** hides/shows both panels. Results still record while hidden. Cards
-   clear when the battle ends or the controlled fighter changes; stock loss
-   alone does not clear the last completed card.
-5. Read the full report in `SD:/ultimate/kirby_assist/status.log`. Search for
-   `LEDGE RESULT`. This also works in diagnostic builds without the GUI feature.
+1. Use a newly built Standard NRO and matching ImGui host. Source edits do not
+   update releases or the installed plugin.
+2. Select the fighter's response in the normal menu, hold the assigned ledge
+   helper and have the opponent perform that option. Training enables repeatable trials.
+3. Explicitly enable runtime streams and read `LEDGE RESULT` in
+   [Workbench live logs](WORKBENCH.md#training-lan-editor-and-live-diagnostic-logs).
+   The former in-game result HUD is removed; ordinary menu indicators remain.
+4. Preserve evidence before session reset. The bounded ring can overwrite/truncate
+   records. There is no plugin `status.log` or headless build.
 
 A result finishes on capture, eligible hit evidence, response handback, selected
 move exit/interruption, passive shield block, target option ending, cancellation
@@ -153,7 +150,7 @@ four-second diagnostic watchdog. Pure jump recipes and other ledge categories
 retain their existing completion behavior. No request, frame clock, move timing,
 physics or recipe is changed; the report still formats once on the logger worker.
 
-Search `LEDGE RESULT` in `status.log`, then compare the two new rows with the
+Search `LEDGE RESULT` in Workbench live logs, then compare the two new rows with the
 recognition and protection-off stamps. Activity observed only while protected
 suggests checking early timing; first activity after the get-up window suggests
 checking lateness. Activity during vulnerability with a miss calls for checking
@@ -164,7 +161,7 @@ needed before changing a configured delay or adding an optional timing anchor.
 
 ## Input path and termination evidence
 
-Full reports now include a frozen manual test-delay label/Perf epoch and
+Full reports include frozen
 `INPUT PATH` rows for request → first mapped acknowledgment → observed attack.
 Wall time and rate-normalized target-animation deltas are separate; the latter
 are withheld across unknown, changed, rewound or invalid clocks. Mapping native

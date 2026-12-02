@@ -33,26 +33,21 @@ loaded after a restart; the latter require a separately built/installed plugin.
 Run commands from the repository root. The build/upload examples below are
 manual deployment workflows, not prerequisites for reading or editing docs.
 Do not build or upload while Smash is running; preserve the active SD
-configuration and choose a single plugin variant deliberately.
+configuration and install only the Standard plugin (no renamed duplicate).
 
-**Build the optimized Switch plugin (silent):**
+**Build the optimized Standard Switch plugin (ImGui included):**
 ```sh
-cargo skyline build --release --no-default-features --features imgui-menu
+cargo skyline build --release
 ```
 
-**Build both packaged variants (silent and diagnostic):**
+**Build the Standard package:**
 ```sh
-python3 tools/release/build_variants.py
+python3 tools/release/build.py
 ```
 
-**Upload a built silent variant to your Switch** (replace both placeholders; close Smash and start the Switch FTP server first):
+**Upload a built Standard package to your Switch** (replace both placeholders; close Smash and start the Switch FTP server first):
 ```sh
-python3 tools/release/upload_switch.py <SWITCH_IP> -v <VERSION> -s
-```
-
-**Upload a diagnostic variant instead:**
-```sh
-python3 tools/release/upload_switch.py <SWITCH_IP> -v <VERSION> -d
+python3 tools/release/upload_switch.py <SWITCH_IP> -v <VERSION>
 ```
 
 **Run the core Rust tests offline:**
@@ -60,9 +55,9 @@ python3 tools/release/upload_switch.py <SWITCH_IP> -v <VERSION> -d
 cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline
 ```
 
-**Run the diagnostic-feature host suite:**
+**Run the host suite:**
 ```sh
-cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --all-features --no-fail-fast
+cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --no-fail-fast
 ```
 
 **Check formatting for a touched Rust file:**
@@ -76,7 +71,7 @@ New external unit-test files should be fully formatted.
 
 **Run core lint checks offline:**
 ```sh
-cargo clippy --offline --manifest-path crates/kirby_assist_core/Cargo.toml --all-features --all-targets
+cargo clippy --offline --manifest-path crates/kirby_assist_core/Cargo.toml --all-targets
 ```
 
 The existing lint baseline has warnings. `-D warnings` is stricter than that

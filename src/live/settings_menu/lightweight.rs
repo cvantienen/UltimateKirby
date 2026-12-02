@@ -144,21 +144,25 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
     if !view.lightweight {
         return;
     }
+    let scale = scale.min((display.y / 720.0).clamp(0.65, 3.0));
+    let text_size = (view.appearance.text_size as f32 * (display.y / 720.0).clamp(0.65, 3.0))
+        .max(super::reference_font(display.y));
+    let [width, _] = view.appearance.panel_size(display.x, display.y);
+    let max_width = if view.details_open { width.min(display.x * 0.85) }
+        else { width.min(text_size * 20.0 + 12.0 * scale) };
+    let height = display.y * if view.details_open { 0.90 } else { 0.62 };
+    let (mut position, pivot) = view.appearance.placement(display.x, display.y);
+    position[0] = position[0].clamp(max_width * pivot[0], display.x - max_width * (1.0 - pivot[0]));
+    position[1] = position[1].clamp(height * pivot[1], display.y - height * (1.0 - pivot[1]));
     igSetNextWindowPos(
-        ImVec2_c {
-            x: 8.0 * scale,
-            y: 8.0 * scale,
-        },
+        ImVec2_c { x: position[0], y: position[1] },
         ImGuiCond_Always as _,
-        ImVec2_c { x: 0.0, y: 0.0 },
+        ImVec2_c { x: pivot[0], y: pivot[1] },
     );
-    // Natural text width, bounded for unusually long saved names. A fixed wrap
-    // limit lets ImGui fit short text without per-frame text measurements.
-    let max_width = display.x * if view.details_open { 0.85 } else { 0.42 };
     igSetNextWindowSize(
         ImVec2_c {
             x: max_width,
-            y: display.y * if view.details_open { 0.90 } else { 0.72 },
+            y: height,
         },
         ImGuiCond_Always as _,
     );
@@ -186,7 +190,7 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
     );
     igPushFont(
         std::ptr::null_mut(),
-        (view.appearance.text_size as f32 * scale).max((12.0 * display.y / 720.0).max(8.0)),
+        text_size,
     );
     igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::text());
     let (r, g, b) = view.appearance.surface();
@@ -215,9 +219,12 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
         igTextUnformatted(c"MATCH - [L + R3] Menu actions".as_ptr(), std::ptr::null());
         igPopStyleColor(1);
         if let Some(label) = &view.lightweight_label {
-            igPushStyleColor_Vec4(ImGuiCol_Text as _, color(r, g, b, 1.0));
-            igTextUnformatted(label.as_ptr(), std::ptr::null());
-            igPopStyleColor(1);
+            let title = label.to_bytes();
+            let icon = if view.mode == 5 { super::MenuIcon::Edit }
+                else if title.windows(6).any(|part| part.eq_ignore_ascii_case(b"button")) { super::MenuIcon::Controller }
+                else if title.windows(6).any(|part| part.eq_ignore_ascii_case(b"assist")) { super::MenuIcon::Assist }
+                else { super::MenuIcon::Grid };
+            super::icon_label(label, icon, scale, color(r, g, b, 1.0));
         }
         if view.mode == 5 {
             for (index, line) in view.body.iter().enumerate() {
@@ -244,6 +251,9 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
             );
             igTextUnformatted(help.as_ptr(), std::ptr::null());
         } else {
+            if let Some(status) = &view.status {
+                super::icon_label(status, super::MenuIcon::Save, scale, super::footer_tint(status));
+            }
             let (start, end, focus) = view.row_window();
             if let Some(context) = view.row_context.get(focus) {
                 igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
@@ -268,9 +278,6 @@ pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
                         MenuSelection::page_link(value.row), selected, scale,
                         color(r, g, b, 1.0),
                     );
-                    if selected && !MenuSelection::page_link(value.row) {
-                        design::options(&value.options, value.selected_option, scale);
-                    }
                     igPopID();
                     if selected {
                         igSetScrollHereY(0.5);

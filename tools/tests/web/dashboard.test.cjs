@@ -139,6 +139,42 @@ test('live log polls do not overlap and raw follow preserves a scrolled-up view'
   out.scrollTop=900; w.renderRaw('telemetry'); assert.equal(out.scrollTop,1000);
   w.close();
 });
+test('readable events group repeats, filter categories, preserve raw export and escape markup', async () => {
+  const w = dashboard(), d = w.document;
+  const entries = [{id:1,text:'12:34:08 mapper delivered <img src=x>'},{id:2,text:'waiting'},{id:3,text:'waiting'},{id:4,text:'warning dropped report'}];
+  w.renderGameLogs(entries);
+  assert.equal(d.querySelectorAll('#event-feed details').length,3);
+  assert.match(d.getElementById('event-feed').textContent,/×2/);
+  assert.equal(d.querySelector('#event-feed img'),null);
+  const detail=d.querySelector('#event-feed details'); detail.open=true;
+  w.renderGameLogs(entries); assert.equal(d.querySelector('#event-feed details'),detail);
+  d.getElementById('event-category').value='inputs'; w.renderGameLogs(entries);
+  assert.equal(d.querySelectorAll('#event-feed details').length,1);
+  let copied=''; Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async text=>{copied=text;}}});
+  await w.copyLog('lanLogs'); assert.equal(copied,'1: 12:34:08 mapper delivered <img src=x>');
+  d.getElementById('event-format').value='raw'; d.getElementById('event-format').dispatchEvent(new w.Event('change'));
+  assert.equal(d.getElementById('lanLogs').hidden,false);
+  assert.equal(d.getElementById('event-feed').hidden,true);
+  w.close();
+});
+test('scrolled event feed stays put, reports new matches and pause leaves display frozen', async () => {
+  const w=dashboard(), d=w.document, out=d.getElementById('event-feed');
+  w.api=async()=>({epoch:'e',receiving:true,dropped:0,entries:[{id:1,text:'first'}]});
+  await w.lanPoll();
+  Object.defineProperty(out,'scrollHeight',{value:1000}); Object.defineProperty(out,'clientHeight',{value:100});
+  out.scrollTop=200; out.dispatchEvent(new w.Event('scroll'));
+  w.api=async()=>({epoch:'e',receiving:true,dropped:0,entries:[{id:1,text:'first'},{id:2,text:'second'}]});
+  await w.lanPoll(); assert.equal(out.scrollTop,200);
+  assert.match(d.getElementById('event-jump').textContent,/1 new/);
+  d.getElementById('event-jump').click(); assert.equal(out.scrollTop,1000);
+  d.getElementById('lanPause').checked=true; d.getElementById('lanPause').dispatchEvent(new w.Event('change'));
+  w.api=async()=>({epoch:'e',receiving:true,dropped:0,entries:[{id:3,text:'third'}]});
+  await w.lanPoll(); assert.doesNotMatch(out.textContent,/third/);
+  assert.match(d.getElementById('event-meta').textContent,/View paused/);
+  w.lanClearLogs(); assert.equal(out.textContent,'');
+  d.getElementById('lanPause').checked=false; await w.lanPoll(); assert.match(out.textContent,/third/);
+  w.close();
+});
 test('compact console filters, freezes latest output and preserves literal log content', () => {
   const w = dashboard(), d = w.document;
   w.setConsoleOutput('build ok\nERROR <img src=x>\nlast line');

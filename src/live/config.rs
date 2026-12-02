@@ -111,7 +111,6 @@ fn prepare_runtime(config: LiveConfig, mut sequences: Catalog) -> Result<LoadedC
     }
     let mut profiles = FighterProfiles::default();
     profiles.validate()?;
-    let sequences = sequences.for_build(true);
     sequences.validate(&profiles)?;
     profiles.add_sequence_templates(&sequences.templates);
     // Keep dormant definitions compact. Only the selected fighter is expanded

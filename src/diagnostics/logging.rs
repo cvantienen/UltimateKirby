@@ -14,8 +14,8 @@ pub fn runtime_event(message: &str) {
     write(message);
 }
 
-pub fn with_runtime_logs(offset: usize, draw: impl FnMut(&std::ffi::CStr)) -> bool {
-    runtime_logs::with_lines(offset, draw)
+pub fn runtime_log_page(offset: usize, rows: usize) -> Option<runtime_logs::Page> {
+    runtime_logs::page(SESSION.load(Ordering::Acquire), offset, rows)
 }
 
 const QUEUE_CAPACITY: usize = 128;
@@ -29,6 +29,8 @@ static STARTUP: Mutex<Option<String>> = Mutex::new(None);
 static LIVE_LOGS: OnceLock<Mutex<LiveLogs>> = OnceLock::new();
 static SNAPSHOT_EPOCH: AtomicUsize = AtomicUsize::new(0);
 static DROPPED_MESSAGES: AtomicUsize = AtomicUsize::new(0);
+static TEXT_QUEUED_BYTES: AtomicUsize = AtomicUsize::new(0);
+const TEXT_QUEUE_BYTES: usize = 512 * 1024;
 #[cfg(test)]
 static SNAPSHOT_CARD: Mutex<Option<(usize, usize, std::ffi::CString)>> = Mutex::new(None);
 #[cfg(test)]
@@ -43,6 +45,7 @@ struct LiveLogs {
 struct Envelope {
     session: usize,
     message: Message,
+    transport: u64,
 }
 
 enum Message {
@@ -78,9 +81,7 @@ pub fn observe(training: bool) {
     if TRAINING.swap(training, Ordering::AcqRel) != training {
         clear_snapshot();
         crate::calibration::clear();
-        crate::performance::clear();
     }
-    crate::performance::observe(active());
     start();
 }
 
@@ -106,14 +107,8 @@ fn set_enabled(enabled: bool) {
     }
     DROPPED_MESSAGES.store(0, Ordering::Relaxed);
     super::continuous::set_log_session(SESSION.load(Ordering::Acquire) as u64);
-    crate::performance::observe(enabled);
     clear_snapshot();
     crate::calibration::clear();
-    if let Some(logs) = LIVE_LOGS.get() {
-        if let Ok(mut logs) = logs.try_lock() {
-            *logs = LiveLogs::default();
-        }
-    }
     if enabled {
         start();
         replay_startup(session());
@@ -141,12 +136,16 @@ pub fn start() {
 }
 
 fn live_output(session: usize, text: &str) {
+    live_output_with_ticket(session, text, super::continuous::log_ticket());
+}
+
+fn live_output_with_ticket(session: usize, text: &str, ticket: u64) {
     if !current(session) {
         return;
     }
     // Every build publishes existing live log output through the shared UDP worker.
     // This only queues a bounded copy; it never creates an SD log or waits on the socket.
-    super::continuous::publish_log_for_session(session as u64, text);
+    super::continuous::publish_log_with_ticket(session as u64, text, ticket);
     let logs = LIVE_LOGS.get_or_init(|| Mutex::new(LiveLogs::default()));
     let mut logs = logs.lock().unwrap_or_else(|e| e.into_inner());
     if !current(session) {
@@ -159,24 +158,22 @@ fn live_output(session: usize, text: &str) {
         };
     }
     logs.buffer.push(text);
-    runtime_logs::record(text);
+    runtime_logs::record(session, text);
 }
 
 pub(crate) fn live_logs(after: u64) -> String {
-    let session = SESSION.load(Ordering::Acquire);
+    let generation = SESSION.load(Ordering::Acquire);
+    let recording = runtime_logs::recording_session(generation);
     let empty = || kirby_assist_core::diagnostic_http::LogBuffer::default().logs_json(after);
-    if !current(session) {
-        return empty();
-    }
     let Some(logs) = LIVE_LOGS.get() else {
         return empty();
     };
     let logs = logs.lock().unwrap_or_else(|e| e.into_inner());
-    if logs.session != session || !current(session) {
+    if logs.session != recording || SESSION.load(Ordering::Acquire) != generation {
         return empty();
     }
     let json = logs.buffer.logs_json(after);
-    if current(session) {
+    if SESSION.load(Ordering::Acquire) == generation {
         json
     } else {
         empty()
@@ -218,28 +215,31 @@ pub fn with_snapshot(draw: impl FnOnce(&std::ffi::CStr)) -> bool {
     false
 }
 
-fn bounded_text(message: &str) -> &str {
-    let mut end = message
-        .len()
-        .min(kirby_assist_core::diagnostic_http::MAX_LOG_EVENT_BYTES);
-    while !message.is_char_boundary(end) {
-        end -= 1;
-    }
-    &message[..end]
+const MAX_TEXT_REPORT: usize = kirby_assist_core::unified_udp::MAX_TEXT_REPORT;
+
+fn admitted_text(message: &str) -> bool {
+    if message.len() <= MAX_TEXT_REPORT { return true; }
+    DROPPED_MESSAGES.fetch_add(1, Ordering::Relaxed);
+    false
 }
 
 /// Retains only the latest bounded startup status, without starting any output worker.
 pub fn retain_startup(message: &str) {
     runtime_event(message);
-    if let Ok(mut startup) = STARTUP.try_lock() {
-        *startup = Some(bounded_text(message).to_owned());
+    if admitted_text(message) {
+        if let Ok(mut startup) = STARTUP.try_lock() {
+            *startup = Some(message.to_owned());
+        }
     }
 }
 
 fn replay_startup(session: u64) {
     if let Ok(startup) = STARTUP.try_lock() {
         if let Some(message) = startup.as_deref() {
-            write_for_session(session, message);
+            if let Some(sender) = SENDER.get() {
+                enqueue_message(sender, Envelope { session: session as usize, transport: 0,
+                    message: Message::Text(message.to_owned()) });
+            }
         }
     }
 }
@@ -249,19 +249,22 @@ pub fn write(message: &str) {
 }
 
 pub fn write_for_session(session: u64, message: &str) {
-    enqueue_for_session(session, || Message::Text(bounded_text(message).to_owned()));
+    if session != self::session() || session == 0 { return; }
+    if admitted_text(message) {
+        enqueue_for_session(session, || Message::Text(message.to_owned()));
+    }
 }
 
 pub fn write_owned(message: String) {
     write_owned_for_session(session(), message);
 }
 
-pub fn write_owned_for_session(session: u64, mut message: String) {
-    enqueue_for_session(session, || {
-        message.truncate(bounded_text(&message).len());
-        // Do not retain the caller's potentially unbounded allocation in the queue.
-        Message::Text(message.into_boxed_str().into_string())
-    });
+pub fn write_owned_for_session(session: u64, message: String) {
+    if session != self::session() || session == 0 { return; }
+    if admitted_text(&message) {
+        // Do not retain a caller's oversized spare allocation in the bounded queue.
+        enqueue_for_session(session, || Message::Text(message.into_boxed_str().into_string()));
+    }
 }
 
 pub fn write_grab(report: crate::grab_diagnostics::Report) {
@@ -311,6 +314,7 @@ fn enqueue_for_session(session: u64, message: impl FnOnce() -> Message) {
             Envelope {
                 session,
                 message: message(),
+                transport: super::continuous::log_ticket(),
             },
         );
     }
@@ -320,15 +324,15 @@ fn enqueue_message(sender: &SyncSender<Envelope>, message: Envelope) {
     if !current(message.session) {
         return;
     }
-    crate::performance::health::queue_enter();
-    if let Err(error) = sender.try_send(message) {
-        crate::performance::health::queue_leave();
-        match error {
-            TrySendError::Full(_) | TrySendError::Disconnected(_) => {
-                DROPPED_MESSAGES.fetch_add(1, Ordering::Relaxed);
-                crate::performance::health::event(crate::performance::health::Event::LogDropped);
-            }
-        }
+    let bytes = match &message.message { Message::Text(text) => text.len(), _ => 0 };
+    if TEXT_QUEUED_BYTES.fetch_update(Ordering::AcqRel, Ordering::Acquire,
+        |queued| (queued + bytes <= TEXT_QUEUE_BYTES).then_some(queued + bytes)).is_err() {
+        DROPPED_MESSAGES.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+    if let Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) = sender.try_send(message) {
+        TEXT_QUEUED_BYTES.fetch_sub(bytes, Ordering::AcqRel);
+        DROPPED_MESSAGES.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -336,7 +340,7 @@ fn report_dropped_messages(session: usize) {
     if !current(session) { return; }
     let dropped = DROPPED_MESSAGES.swap(0, Ordering::Relaxed);
     if dropped != 0 {
-        live_output(session, &format!("LOG LOSS: {dropped} queued messages dropped since the last report (queue full or disconnected). Missing events are not evidence that assistance did not run."));
+        live_output(session, &format!("LOG LOSS: {dropped} queued messages dropped since the last report (queue full, oversize report or disconnected). Missing events are not evidence that assistance did not run."));
     }
 }
 
@@ -348,11 +352,9 @@ fn writer_loop(receiver: Receiver<Envelope>) {
         let received = receiver.try_recv();
         match received {
             Ok(message) => {
-                crate::performance::health::queue_leave();
-                output_message(message);
+                output_queued_message(message);
                 for message in receiver.try_iter().take(63) {
-                    crate::performance::health::queue_leave();
-                    output_message(message);
+                    output_queued_message(message);
                 }
             }
             Err(mpsc::TryRecvError::Empty) => std::thread::sleep(Duration::from_millis(10)),
@@ -363,26 +365,24 @@ fn writer_loop(receiver: Receiver<Envelope>) {
             if last_report.elapsed() >= REPORT_INTERVAL {
                 last_report = std::time::Instant::now();
                 report_dropped_messages(session);
-                if let Some(report) = crate::performance::report() {
-                    live_output(session, &report);
-                }
-            }
-        } else if let Some(logs) = LIVE_LOGS.get() {
-            if let Ok(mut logs) = logs.try_lock() {
-                if !active() {
-                    *logs = LiveLogs::default();
-                }
             }
         }
     }
 }
 
+fn output_queued_message(envelope: Envelope) {
+    if let Message::Text(text) = &envelope.message {
+        TEXT_QUEUED_BYTES.fetch_sub(text.len(), Ordering::AcqRel);
+    }
+    output_message(envelope);
+}
+
 fn output_message(envelope: Envelope) {
     let session = envelope.session;
+    let transport = envelope.transport;
     if !current(session) {
         return;
     }
-    let _work = crate::performance::health::Trace::new(crate::performance::health::Lane::LogWork);
     let text = match envelope.message {
         Message::Wake => return,
         Message::Text(text) => text,
@@ -397,7 +397,7 @@ fn output_message(envelope: Envelope) {
             let (object_id, kind, changed, details) = *report;
             for (index, detail) in details.iter().enumerate() {
                 if changed & (1 << index) != 0 {
-                    live_output(session, &detail.log_text(object_id, kind, index));
+                    live_output_with_ticket(session, &detail.log_text(object_id, kind, index), transport);
                 }
             }
             return;
@@ -411,7 +411,7 @@ fn output_message(envelope: Envelope) {
             report.format()
         }
     };
-    live_output(session, &text);
+    live_output_with_ticket(session, &text, transport);
 }
 
 #[cfg(test)]

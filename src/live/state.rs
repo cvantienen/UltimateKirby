@@ -92,8 +92,6 @@ pub(super) struct State {
     pub(super) action_owner: ActionOwnership,
     /// Last diagnostic owner that blocked movement.
     pub(super) last_movement_blocker: Option<Owner>,
-    /// Whether the most recent diagnostic request expired before mapping.
-    pub(super) last_input_expired: bool,
     /// Kirby forward-air follow-up policy state.
     pub(super) fair_followup: Option<FairFollowup>,
     /// Current forward-air follow-up controller proposal.
@@ -251,7 +249,6 @@ impl State {
         self.ledge_log_origin = None;
         self.pending_ledge_log = None;
         self.last_movement_blocker = None;
-        self.last_input_expired = false;
         if let Some(ledge) = self.ledge.as_mut() {
             ledge.diagnostics(false);
         }
@@ -434,7 +431,6 @@ impl State {
             turbo_ready: false,
             action_owner: ActionOwnership::new(),
             last_movement_blocker: None,
-            last_input_expired: false,
             fair_followup: None,
             fair_output: ControllerOutput::NONE,
             trip_followup: None,
@@ -524,7 +520,6 @@ impl State {
         self.action_owner = ActionOwnership::new();
         {
             self.last_movement_blocker = None;
-            self.last_input_expired = false;
         }
         self.guard_hold = None;
         self.spot_dodge = None;
@@ -569,7 +564,6 @@ impl State {
         let changed = self.session.update(ready);
         if changed || !ready {
             if changed {
-                crate::performance::health::event(crate::performance::health::Event::StateReset);
                 if crate::logging::active() {
                     crate::logging::write(if ready {
                         "match session started: fresh observation and input fences established"

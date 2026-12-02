@@ -8,51 +8,70 @@ use kirby_assist_core::{
 fn whole_roster_round_trips_one_fighter_at_a_time_without_static_menu_publication() {
     let source = include_str!("../../../deployment/ultimate/kirby_assist/assembled/sequences.txt");
     let profiles = FighterProfiles::default();
-    for diagnostic in [false, true] {
-        let catalog = Catalog::parse(source).unwrap().for_build(diagnostic);
-        let library = SequenceLibrary::from_catalog(catalog.clone());
-        assert_eq!(library.len(), catalog.len());
-        assert_eq!(library.templates, catalog.templates);
+    let catalog = Catalog::parse(source).unwrap();
+    let library = SequenceLibrary::from_catalog(catalog.clone());
+    assert_eq!(library.len(), catalog.len());
+    assert_eq!(library.templates, catalog.templates);
+    assert!(
+        library.action_slots() < library.len() * MAX_ACTIONS / 3,
+        "dormant definitions must not retain full tapes"
+    );
+    let mut fighters = 0;
+    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+        let Some(profile) = profiles.profile(kind) else {
+            continue;
+        };
+        fighters += 1;
         assert!(
-            library.action_slots() < library.len() * MAX_ACTIONS / 3,
-            "dormant definitions must not retain full tapes"
-        );
-        let mut fighters = 0;
-        for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
-            let Some(profile) = profiles.profile(kind) else {
-                continue;
-            };
-            fighters += 1;
-            assert!(
-                profile
-                    .menu_options
-                    .lists
-                    .iter()
-                    .all(|list| list.options.is_empty()),
-                "base registry must not publish fighter recipes"
-            );
-            let active = library.for_fighter(kind);
-            let expected: Vec<_> = catalog
-                .entries()
+            profile
+                .menu_options
+                .lists
                 .iter()
-                .filter(|e| e.fighter_kind == kind)
-                .cloned()
-                .collect();
-            assert_eq!(active.entries(), expected, "fighter {kind}");
-            assert_eq!(library.fighter_entries(kind), expected.len());
-            assert!(
-                active.templates.is_empty(),
-                "templates remain shared, not cloned into fighter snapshots"
-            );
-            assert_eq!(active.tuning.get(&kind), catalog.tuning.get(&kind));
-            assert!(active.tuning.keys().all(|k| *k == kind));
-        }
-        assert_eq!(fighters, 90);
-        for kind in [-1, 0x7fff] {
-            assert_eq!(library.for_fighter(kind).len(), 0);
-            assert_eq!(library.fighter_entries(kind), 0);
-        }
+                .all(|list| list.options.is_empty()),
+            "base registry must not publish fighter recipes"
+        );
+        let active = library.for_fighter(kind);
+        let expected: Vec<_> = catalog
+            .entries()
+            .iter()
+            .filter(|e| e.fighter_kind == kind)
+            .cloned()
+            .collect();
+        assert_eq!(active.entries(), expected, "fighter {kind}");
+        assert_eq!(library.fighter_entries(kind), expected.len());
+        assert!(
+            active.templates.is_empty(),
+            "templates remain shared, not cloned into fighter snapshots"
+        );
+        assert_eq!(active.tuning.get(&kind), catalog.tuning.get(&kind));
+        assert!(active.tuning.keys().all(|k| *k == kind));
     }
+    assert_eq!(fighters, 90);
+    for kind in [-1, 0x7fff] {
+        assert_eq!(library.for_fighter(kind).len(), 0);
+        assert_eq!(library.fighter_entries(kind), 0);
+    }
+}
+
+#[test]
+fn test_prefixed_ids_and_test_names_remain_available_in_library_and_menus() {
+    use kirby_assist_core::{fighter_kinds::KIRBY, fighter_profiles::presets::PresetSlot};
+    let source = "[kirby.x.test_custom]\nname=Custom\nstart_delay=0\ndefault=true\nactions=jab\n[kirby.x.named]\nname=Recipe [TeSt]\nstart_delay=0\nactions=shield:4\n[kirby.x.ordinary]\nname=Ordinary\nstart_delay=0\nactions=grab\n";
+    let catalog = Catalog::parse(source).unwrap();
+    assert_eq!(catalog.len(), 3);
+    let library = SequenceLibrary::from_catalog(catalog.clone());
+    let active = library.for_fighter(KIRBY);
+    assert_eq!(active.entries(), catalog.entries());
+    let mut profiles = FighterProfiles::default();
+    profiles.add_sequence_choices(&active).unwrap();
+    let menu = profiles.profile(KIRBY).unwrap().menu_options;
+    let options = menu.list(PresetSlot::X);
+    assert_eq!(
+        options.options.iter().map(|option| option.id).collect::<Vec<_>>(),
+        ["test_custom", "named", "ordinary"]
+    );
+    assert_eq!(options.options[options.selected].id, "test_custom");
+    assert_eq!(active.entries()[1].name.as_deref(), Some("Recipe [TeSt]"));
 }
 
 #[test]

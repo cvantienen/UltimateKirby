@@ -655,8 +655,7 @@ impl FighterProfiles {
             env!("CARGO_MANIFEST_DIR"),
             "/../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
         )))
-        .unwrap()
-        .for_build(cfg!(feature = "diagnostic-logging"));
+        .unwrap();
         let mut profiles = Self::default();
         profiles.add_sequence_choices(&catalog).unwrap();
         profiles

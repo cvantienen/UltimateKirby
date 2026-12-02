@@ -225,7 +225,6 @@ pub(super) fn finish_deferred_clear() {
         DEFERRED_CLEAR.store(false, Ordering::Release);
         drop(view);
         drop(old);
-        crate::performance::health::view_bytes(0);
     }
 }
 
@@ -303,11 +302,6 @@ unsafe extern "C" fn draw() {
         && local_fighter_present
         && super::super::game::is_training_mode();
     super::super::observe_training_tools(training);
-    let _draw_time = training
-        .then(|| crate::performance::health::Trace::new(crate::performance::health::Lane::Draw));
-    if training {
-        crate::performance::health::draw_tick(now);
-    }
     // Profile/editor cleanup and save completion run on the existing mapper
     // callback. Rendering never applies edits or destroys the fighter roster.
     let Some(display) = display_size() else {

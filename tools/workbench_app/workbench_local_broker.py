@@ -2,6 +2,7 @@
 import base64
 from collections import OrderedDict, deque
 import copy
+import hashlib
 import math
 import secrets
 import socket
@@ -11,7 +12,74 @@ import time
 from lan_network import private_ipv4, require_direct_lan_route
 from workbench_capture import BatchedCapture
 from workbench_wire import (CHUNK, DESKTOP_PORT, MAX_MESSAGE, SWITCH_PORT,
-                            decode, editor_packet, heartbeat)
+                            decode, editor_packet, heartbeat, text_ack)
+
+
+class RawSequenceTracker:
+    """Bounded ASDT-only reorder window; never infer gaps from legacy shared IDs."""
+    WINDOW = 256
+    GRACE = 1.0
+
+    def __init__(self):
+        self.highest = 0
+        self.seen = set()
+        self.missing = {}
+        self.confirmed = self.duplicates = self.reordered = self.too_late = 0
+        self.sender_dropped = None
+        self.last_received = None
+        self.scope = None
+
+    def expire(self, now):
+        expired = [seq for seq, stamp in self.missing.items() if now - stamp >= self.GRACE]
+        self.confirmed += len(expired)
+        for seq in expired:
+            del self.missing[seq]
+
+    def accept(self, packet, now):
+        scope = packet['sequence_scope']
+        if self.scope is not None and self.scope != scope:
+            return False
+        self.scope = scope
+        if scope == 'dedicated':
+            self.expire(now)
+            seq = packet['sequence']
+            if seq in self.seen:
+                self.duplicates += 1
+                return False
+            if seq <= self.highest and seq not in self.missing:
+                self.too_late += 1
+                return False
+            if seq < self.highest:
+                self.reordered += 1
+                del self.missing[seq]
+            elif seq > self.highest:
+                floor = max(1, seq - self.WINDOW + 1)
+                old = [number for number in self.missing if number < floor]
+                self.confirmed += len(old)
+                for number in old:
+                    del self.missing[number]
+                if self.highest:
+                    start = self.highest + 1
+                    self.confirmed += max(0, floor - start)
+                    for number in range(max(start, floor), seq):
+                        self.missing[number] = now
+                self.highest = seq
+                self.seen = {number for number in self.seen if number >= floor}
+            self.seen.add(seq)
+        self.sender_dropped = max(packet['dropped'], self.sender_dropped or 0)
+        self.last_received = now
+        return True
+
+    def state(self, now, unavailable):
+        self.expire(now)
+        age = None if self.last_received is None else max(0, now - self.last_received) * 1000
+        return {'delivery': 'best_effort', 'sequence_scope': self.scope,
+                'sender_dropped': self.sender_dropped,
+                'receiver_gaps_provisional': len(self.missing) if self.scope == 'dedicated' else None,
+                'receiver_gaps_confirmed': self.confirmed if self.scope == 'dedicated' else None,
+                'duplicates': self.duplicates, 'reordered': self.reordered, 'too_late': self.too_late,
+                'reorder_window': self.WINDOW, 'confirmation_ms': self.GRACE * 1000,
+                'age_ms': age, 'stale': unavailable or age is None or age >= 250}
 
 
 class LocalBroker:
@@ -46,8 +114,14 @@ class LocalBroker:
         self.log_bytes = 0
         self.log_dropped = 0
         self.log_next = 0
+        self.text_active = None
+        self.text_completed = 0
+        self.text_ack_cache = None
+        self.text_partial = self.text_unrecoverable = 0
+        self.text_error = ''
         self.raw = deque(maxlen=256)
         self.raw_id = 0
+        self.raw_tracker = RawSequenceTracker()
         self.objects = OrderedDict()
         self.active = None
         self.completed = deque(maxlen=64)
@@ -102,6 +176,7 @@ class LocalBroker:
                 self.logs.clear()
                 self.log_bytes = self.log_dropped = self.log_next = 0
                 self.raw.clear()
+                self.raw_tracker = RawSequenceTracker()
                 self.objects.clear()
                 self.completed.clear()
                 self.log_truncated = self.log_evicted = self.gaps = 0
@@ -123,7 +198,10 @@ class LocalBroker:
         peer, self.socket = self.socket, None
         if peer is not None:
             peer.close()
+        self._expire_text(force=True)
         self.session = 0
+        self.text_completed = 0
+        self.text_ack_cache = None
         self.pending.clear()
         self.high_water.clear()
         self.family_high_water.clear()
@@ -161,6 +239,7 @@ class LocalBroker:
                     if self.socket is not peer:
                         return
                     now = self.clock()
+                    self._expire_text()
                     if now - (self.last_heartbeat if self.last_heartbeat is not None else self.started) >= 3:
                         raise RuntimeError('Heartbeat lease expired; reconnect explicitly')
                     host = self.target
@@ -212,6 +291,8 @@ class LocalBroker:
                     return False
                 if packet['sequence'] <= self.peer_sequence:
                     return False
+                if not self.session:
+                    self.raw_tracker = RawSequenceTracker()
                 self.session = packet['session']
                 if self.peer_sequence:
                     self.gaps += max(0, packet['sequence'] - self.peer_sequence - 1)
@@ -231,17 +312,30 @@ class LocalBroker:
                 return False
             if packet['family'] == 'ASRQ':
                 return self._editor_packet(packet)
+            if packet['family'] == 'ASLG' and packet.get('version') == 2:
+                self.traffic.append((now, len(data)))
+                return self._text_packet(packet, now)
             key = (packet['family'], packet.get('object_id'), packet.get('group'))
-            if packet['sequence'] <= self.high_water.get(key, 0):
+            is_detail = packet['family'] == 'ASDT'
+            if is_detail and self.raw_tracker.scope not in (None, packet['sequence_scope']):
+                return False
+            if is_detail and packet['sequence_scope'] == 'dedicated' and not self.raw_tracker.accept(packet, now):
+                return False
+            if not is_detail and packet['sequence'] <= self.high_water.get(key, 0):
                 return False
             family = packet['family']
             if key not in self.high_water and len(self.high_water) >= 2048:
                 # Sender sequences are global within each stream family. A new or
                 # evicted identity must be newer than all accepted family packets.
-                if packet['sequence'] <= self.family_high_water.get(family, 0):
+                if (not is_detail or packet['sequence_scope'] == 'legacy_shared') and packet['sequence'] <= self.family_high_water.get(family, 0):
                     return False
                 self.high_water.popitem(last=False)
-            self.high_water[key] = packet['sequence']
+            previous_sequence = self.high_water.get(key, 0)
+            if is_detail and packet['sequence_scope'] == 'legacy_shared':
+                if packet['sequence'] <= previous_sequence:
+                    return False
+                self.raw_tracker.accept(packet, now)
+            self.high_water[key] = max(previous_sequence, packet['sequence'])
             self.high_water.move_to_end(key)
             self.family_high_water[family] = max(packet['sequence'], self.family_high_water.get(family, 0))
             self.traffic.append((now, len(data)))
@@ -266,11 +360,94 @@ class LocalBroker:
                 self.log_dropped = packet['dropped']
             else:
                 key = (packet['object_id'], packet['group'])
+                current = self.objects.get(key)
+                if current is not None and packet['sequence'] <= current['sequence']:
+                    return True
                 self.objects[key] = {**packet, 'received_at': now}
                 self.objects.move_to_end(key)
                 while len(self.objects) > 256:
                     self.objects.popitem(last=False)
             return True
+
+    def _append_text(self, report, text, *, status='complete', dropped=0):
+        entry = {'id': self.log_next + 1, 'report': str(report), 'text': text, 'truncated': False, 'status': status}
+        if len(self.logs) == self.logs.maxlen:
+            self.log_bytes -= len(self.logs[0]['text'].encode('utf-8'))
+            self.log_evicted += 1
+        self.logs.append(entry)
+        self.log_bytes += len(text.encode('utf-8'))
+        while self.log_bytes > 256 * 1024:
+            self.log_bytes -= len(self.logs.popleft()['text'].encode('utf-8'))
+            self.log_evicted += 1
+        self.log_next = entry['id']
+        self.log_dropped = max(self.log_dropped, dropped)
+        self.capture.submit({'family': 'ASLG', 'session': str(self.session),
+                             'report': str(report), 'decoded': entry,
+                             'source': f'{self.target}:{SWITCH_PORT}'})
+
+    def _expire_text(self, force=False):
+        active = self.text_active
+        if active is None or (not force and self.clock() - active['updated'] < 1.5):
+            return
+        self.text_partial += 1
+        self.text_unrecoverable += 1
+        self.text_error = (f"TEXT LOSS: report {active['id']} partial/unrecoverable: "
+                           f"{len(active['data'])}/{active['length']} bytes received; no replay after session expiry")
+        self._append_text(active['id'], self.text_error, status='partial/unrecoverable')
+        self.text_active = None
+        self.text_completed = max(self.text_completed, active['id'])
+
+    def _text_packet(self, packet, now):
+        report, part = packet['sequence'], packet['part']
+        if report <= self.text_completed:
+            cached = self.text_ack_cache
+            if (cached is not None and report == cached['id']
+                    and (packet['report_length'], packet['parts'], packet['recording']) == cached['identity']
+                    and hashlib.sha256(packet['payload']).digest() == cached['hashes'][part]):
+                self._send_locked(text_ack(self.session, report, part))
+                return True
+            return False
+        active = self.text_active
+        if active is not None and report != active['id']:
+            if report < active['id']:
+                return False
+            self._expire_text(force=True)
+            active = None
+        if active is None:
+            if part != 0:
+                return False
+            if report > self.text_completed + 1:
+                lost = report - self.text_completed - 1
+                self.text_unrecoverable += lost
+                self._append_text(report, f'TEXT LOSS: {lost} report IDs unseen before report {report}; unrecoverable', status='unrecoverable')
+            active = self.text_active = dict(id=report, length=packet['report_length'],
+                parts=packet['parts'], recording=packet['recording'], next=0, data=bytearray(), updated=now)
+        if (active['length'], active['parts'], active['recording']) != (packet['report_length'], packet['parts'], packet['recording']):
+            return False
+        if part > active['next']:
+            return False
+        if part < active['next']:
+            start = part * CHUNK
+            if active['data'][start:start + len(packet['payload'])] != packet['payload']:
+                return False
+            self._send_locked(text_ack(self.session, report, part))
+            return True
+        active['data'].extend(packet['payload'])
+        active['next'] += 1
+        active['updated'] = now
+        if active['next'] == active['parts']:
+            try:
+                text = active['data'].decode('utf-8')
+            except UnicodeError:
+                self._expire_text(force=True)
+                return False
+            self.text_ack_cache = dict(id=report, identity=(active['length'], active['parts'], active['recording']),
+                hashes=[hashlib.sha256(active['data'][index * CHUNK:(index + 1) * CHUNK]).digest() for index in range(active['parts'])])
+            self._append_text(report, text, dropped=packet['dropped'])
+            self.text_active = None
+            self.text_completed = report
+        self._send_locked(text_ack(self.session, report, part))
+        return True
 
     def _editor_packet(self, packet):
         transaction = packet['sequence']
@@ -385,9 +562,12 @@ class LocalBroker:
                     'running': self.socket is not None, 'connected': self.socket is not None,
                     'target': self.target, 'session': str(self.session) if self.session else None,
                     'capture': self.capture.snapshot(),
+                    'raw_delivery': self.raw_tracker.state(now, stale),
                     'rate': self.rate, 'error': self.error, 'objects': objects,
                     'schema': schema(), 'logs': list(self.logs), 'log_dropped': self.log_dropped,
                     'log_truncated': self.log_truncated, 'log_evicted': self.log_evicted,
+                    'text_partial': self.text_partial, 'text_unrecoverable': self.text_unrecoverable,
+                    'text_error': self.text_error, 'text_pending_bytes': len(self.text_active['data']) if self.text_active else 0,
                     'gaps': self.gaps, 'packets_per_second': len(traffic),
                     'bytes_per_second': sum(size for _, size in traffic),
                     'timing': {'stale': stale, 'age_ms': age, 'samples': len(samples),
@@ -430,10 +610,13 @@ class LocalBroker:
                 if self.socket is None:
                     raise RuntimeError(self.error or 'Broker disconnected; connect explicitly')
                 return {'session': str(self.session) if self.session else None, 'next': self.log_next,
-                        'dropped': self.log_dropped, 'entries': list(self.logs)}
+                        'dropped': self.log_dropped, 'entries': list(self.logs),
+                        'text_delivery': dict(partial=self.text_partial, unrecoverable=self.text_unrecoverable,
+                            error=self.text_error, tail_evicted=self.log_evicted, capture=self.capture.snapshot())}
         if route in ('/api/workbench/raw', '/raw') and method == 'GET':
             with self.condition:
-                return {'entries': copy.deepcopy(list(self.raw)), 'next': self.raw_id}
+                return {'entries': copy.deepcopy(list(self.raw)), 'next': self.raw_id,
+                        'raw_delivery': self.raw_tracker.state(self.clock(), self.socket is None)}
         raise ValueError('Unknown local broker operation')
 
 

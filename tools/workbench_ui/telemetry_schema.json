@@ -806,14 +806,14 @@
     {
       "index": 5,
       "kind": "Hex",
-      "name": "reserved",
-      "source": "reserved"
+      "name": "target_object",
+      "source": "existing feature target; absent means unknown or no retained target"
     },
     {
       "index": 6,
-      "kind": "Hex",
-      "name": "reserved",
-      "source": "reserved"
+      "kind": "Boolean",
+      "name": "committed",
+      "source": "existing feature commitment state; not native startup or hit confirmation"
     },
     {
       "index": 7,

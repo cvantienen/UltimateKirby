@@ -195,31 +195,6 @@ static SEQUENCES_UPDATED: AtomicBool = AtomicBool::new(false);
 // instead of panicking inside a native callback.
 /// Protects mutable callback-shared session and policy state.
 static STATE: Mutex<State> = Mutex::new(State::new());
-/// Applies current menu diagnostic options to the background recorder.
-fn sync_diagnostic_options() {
-    if !crate::logging::active() {
-        crate::performance::set_enabled(false);
-        return;
-    }
-    {
-        let perf = STATE
-            .lock()
-            .ok()
-            .and_then(|state| {
-                state
-                    .settings_menu
-                    .as_ref()
-                    .map(|menu| menu.diagnostic_options())
-            })
-            .unwrap_or_default();
-        crate::performance::set_enabled(perf);
-    }
-}
-/// Synchronizes performance settings before returning the config unchanged.
-fn diagnostic_config(config: Config) -> Config {
-    sync_diagnostic_options();
-    config
-}
 // Only a freshly revalidated selected-controller route may authorize gameplay,
 // UI telemetry or projectile tracking. Native ownership discovery stays read-only.
 /// Indicates that a fresh selected-controller route authorizes local work.
@@ -306,8 +281,6 @@ unsafe fn map_controls(
         return;
     };
     let session_ticket = admission.session_ticket;
-    let _mapping_time =
-        crate::performance::health::Trace::new(crate::performance::health::Lane::Mapping);
     // Installed Training Modpack + actual Training Mode, in both builds.
     // Standalone Switches and other battle modes retain the normal path.
     // Copy this native scene fact before acquiring STATE. The menu and

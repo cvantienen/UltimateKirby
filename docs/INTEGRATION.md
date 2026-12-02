@@ -22,7 +22,7 @@ logic and the existing exact-source native host harnesses, not current Switch
 runtime behavior. A successful host or plugin build cannot verify the installed
 executable's internal layouts, controller routing, collision timing or online
 compatibility. Use diagnostic evidence and a repeatable device test when runtime
-verification is needed; the silent variant intentionally has no plugin log.
+verification is needed. Standard delivers bounded live logs only when runtime streams are enabled.
 
 This is a direct on-Switch mod. No extra controller hardware, Wi-Fi transport, or computer during play is required.
 
@@ -49,7 +49,7 @@ The old live path also required a particular single-state SDK HID hook to run; o
 ## Installation with an existing compatible Skyline setup
 
 1. Fully close Smash.
-2. Choose `releases/kirby_assist-<version>-silent.zip` or `releases/kirby_assist-<version>-diagnostic.zip`. Copy its `atmosphere` and `ultimate` directories to the SD-card root, preserving the directory structure. Install only one; see [build variants](BUILD_VARIANTS.md).
+2. Choose `releases/kirby_assist-<version>-Standard.zip`. Copy its `atmosphere` and `ultimate` directories to the SD-card root, preserving the directory structure. Install only one; see [build and release](BUILD.md).
 3. Confirm there is only one `libkirby_assist.nro` installed. Do not leave an older differently named copy of this mod in the plugins directory.
 4. Use local controller 1 (`player_index = 0`) with the required control mappings. Physical Npad identity selects the controller; its mapper slot is followed dynamically. Controller style is unrestricted.
 5. Start Smash and select your fighter. There is no training-only gate.
@@ -88,11 +88,11 @@ fixed-address fallback. Scanning happens at startup, not during each frame.
 
 The companion/bridge approach has been removed. Use stock Training Modpack; no
 Training code changes, extra NROs or rebuilt Training plug-in are required.
-The workaround is gated by **all three** conditions: diagnostic build, the
+The workaround is gated by **both** conditions: the
 standard `libtraining_modpack.nro` detected at startup, and actual Training Mode.
 The filename is checked once, not every frame.
 
-In diagnostic Training compatibility, **Minus toggles Kirby Assist’s menu**.
+In Training compatibility, **Minus toggles Kirby Assist’s menu**.
 D-pad Up/Down selects a row and Left/Right changes it while visible. Minus creates
 an internal menu event; it does not fabricate a gameplay Minus or L press for
 Training. **L** retains its fixed ledge/walk role in the default layout. X, Y,
@@ -118,9 +118,9 @@ regenerate recipes while Training owns input. No Training-private menu state
 or custom shortcut assignments are inspected. Leave Minus unassigned in Training;
 custom chords beyond the defaults are not automatically detected.
 
-Silent builds, Switches without Training Modpack and non-Training battles use
+Switches without Training Modpack and non-Training battles use
 **Minus** for Kirby Assist’s menu. This compatibility path changes only the
-diagnostic Training input routing, using the existing hook chain and stock
+Training input routing, using the existing hook chain and stock
 Training NRO. It does not patch Training or add another hook.
 
 Test Minus/menu navigation, L autopilot, Y, X, mash/tech/SDI and Minus/save/record
@@ -151,7 +151,7 @@ compatibility-only key, unit, range and editing workflow.
 | `tech_cooldown_frames` | `40` | Shared retry limit; never changes native tech lockout. |
 | `autopilot_shield` | `true` | Ledge approach defense; distinct from the OOS follow-up mode. |
 | `auto_spot_dodge` | `true` | Startup grab-dodge setting; fighter settings can override it. |
-| `tech_debug` | `true` | Extra messages in diagnostic builds; silent still compiles logging out. |
+| `tech_debug` | `true` | Extra diagnostic evidence; runtime log delivery must be enabled. |
 
 Unknown keys or invalid values reject configuration. See
 [master-file syntax](SEQUENCE_FILES.md), [fighter settings](LEDGE_MENU.md#fighter-settings-in-training)
@@ -166,7 +166,7 @@ Hold the button currently assigned to Built-in: Turbo t-bag for crouching with
 slight facing creep; D-pad Down is the built-in fallback, not a guarantee about
 saved fighter choices. Use the current Short hop binding or explicit short-hop
 recipe for that input. Releasing the assigned turbo button stops the helper. Turbo runs only during supported grounded movement for the selected fighter;
-controller association, manual input and competing ownership checks still apply. See [settings, implementation, and device checks](TURBO_CONTROLS.md). Both logging variants include it.
+controller association, manual input and competing ownership checks still apply. See [settings, implementation, and device checks](TURBO_CONTROLS.md). Standard includes it.
 
 ## What each tool does
 
@@ -257,16 +257,12 @@ or missing identities do not silently inherit Kirby's native stats. Consult
 and the supported-helper guides rather than assuming every feature applies to
 every fighter.
 
-## Read the status log before changing code
+## Read live logs before changing code
 
-Use the **diagnostic** variant for this section. Silent does not create/truncate or append to this log; an unchanged older log may remain on the SD card.
-
-Use the diagnostic variant and fully restart Smash. The startup header should
-exist even before entering a match. On the SD card, inspect:
-
-```text
-SD:/ultimate/kirby_assist/status.log
-```
+Use the Standard build and explicitly enable the runtime stream. View bounded
+live logs in [Workbench](WORKBENCH.md#training-lan-editor-and-live-diagnostic-logs).
+The plugin does not create or append SD/console diagnostic logs; an old
+`status.log` on the SD card is not evidence from the current installation.
 
 | Message | What it establishes |
 | --- | --- |
@@ -282,25 +278,16 @@ SD:/ultimate/kirby_assist/status.log
 | `predicted_tech_collision=true` | The heuristic found an eligible nearby collision. |
 | `raw controller mapper button overlay confirmed` | The raw button trace was changed before mapping. This does not prove the game accepted an action. |
 
-The first line identifies `Kirby Assist diagnostic build <version>`, using the
-Cargo package version from the installed build. Read the current source version
-from root `Cargo.toml` rather than relying on an older number in a guide. The version alone cannot distinguish
-later edits built without a version bump; compare the intended package and
-installed artifact. Silent does not create or update this file.
+Compare the installed package and NRO identity, not just the Cargo version:
+later edits can be built without a version bump. Install only one plugin copy
+and fully restart Smash after an authorized update. If live evidence is absent,
+check runtime stream activation, connection state and Workbench drop counters.
+Missing/overwritten messages do not prove the code path did not execute.
 
-If the file is missing, check the SD-root path `/ultimate/kirby_assist/status.log`,
-the selected variant and plugin loading. The uploader defaults to silent; use
-`-d` to select a prepared diagnostic build. Replace only one NRO and fully restart
-Smash. A menu appearing does not prove diagnostic was installed: both variants
-include it. Directory/file-open/thread failures now report to the diagnostic
-console. If still missing, retain the upload command and verification output.
-
-For grab failures, collect a few attempts, release L, wait one second for the
-writer, then copy the log. [Roll-grab trace fields and result labels](BUILD_VARIANTS.md#diagnostic-performance)
-separate movement/timing gates, mapped CATCH, native startup and capture. A
-request or startup without capture is a different observation from a lost input.
-
-The log resets at launch. It records scenario changes and first confirmations, not a full per-frame trace. A startup crash may occur before a usable log if another mod/runtime is incompatible; a signature match cannot validate every ABI field.
+For grab failures, keep movement/timing gates, mapped CATCH, native startup and
+capture observations together. Request or startup without capture differs from
+a lost input. A startup crash may precede usable evidence; matching a signature
+does not validate every ABI field.
 
 ### Diagnose an online ledge-jump nair
 
@@ -310,7 +297,7 @@ begin sending A. Once committed, it finishes from Kirby's own state, independent
 of target lookup or aerial-readiness flags. Normal-getup and shield-hop nairs
 share that follow-through. None of these paths reads the online input queue.
 
-In a newly built diagnostic plugin, `short-hop mapped pair` reports whether the
+In a newly built Standard plugin, `short-hop mapped pair` reports whether the
 original mapper produced both JUMP and ATTACK with neutral stick. A missing bit
 points to mapping/input generation; both bits present confirms mapping only.
 The following ledge observations must show native status `0x36` with motion
@@ -323,14 +310,15 @@ The committed-input stall-preservation feature has been removed. All proposals
 again obey the 35 ms request and 250 ms observation-gap watchdogs, even when
 native fighter progress appears frozen. No learned delay compensation is enabled.
 
-Source edits do not update an installed NRO. Build and install the diagnostic
-variant only when requested, then restart Smash before comparing results.
+Source edits do not update an installed NRO. Build and install Standard only when requested, then restart Smash before comparing results.
 
 ### Diagnose the reported spike test
 
 A spike is not automatically a legal tech opportunity. In Ultimate, a meteor hit on an already-grounded standing opponent cannot be floor-teched. An airborne hit into the floor is a different case and can still be untechable depending on the native collision/knockback rules. Compare a manually successful ZR tech in the exact same setup before treating the failed automation as a timing failure. [SmashWiki tech mechanics](https://www.ssbwiki.com/Tech)
 
-In the diagnostic build with `tech_debug = true`, the mod queues state-change diagnostics after the mapper consumes the input. A bounded background writer batches console/SD writes; the gameplay callbacks do not perform that I/O. Ledge wait snapshots are capped at two per second; action changes and input edges remain immediate queue events:
+With `tech_debug = true`, distinguish state-change diagnostic evidence after
+mapping from actual native acceptance. Bounded live log delivery is runtime
+opt-in and does not write plugin SD/console logs.
 
 | Diagnostic | Meaning |
 | --- | --- |
@@ -350,8 +338,8 @@ If an airborne collision that you can tech manually still fails, provide the ful
 
 Before diagnosing Rust code, check the configuration layers in order:
 
-1. **Installed variant:** one plugin NRO, with the expected silent/diagnostic
-   build. An existing old log is not proof the new silent build writes logs.
+1. **Installed build:** one Standard plugin NRO with the expected version/hash.
+   An existing old SD log is not evidence from the current plugin.
 2. **Shared settings source:** `[universal.settings]` shadows `config.txt`;
    omitted keys use Rust defaults, not the rest of an older file.
 3. **Fighter section:** the correct native fighter name, valid tuning bounds and
@@ -375,7 +363,7 @@ add native status writes to make an input request appear successful.
 
 ## On-device acceptance checks still required
 
-First verify mash with a normal mashable grab/bury state while not physically holding A. Compare escape behavior with `auto_mash = false` and `true`, restarting for each configuration. Check the status log for both scenario detection and raw mapper button overlay.
+First verify mash with a normal mashable grab/bury state while not physically holding A. Compare escape behavior with `auto_mash = false` and `true`, restarting for each configuration. Check enabled Workbench live logs for both scenario detection and raw mapper button overlay.
 
 Then isolate tech: set `auto_mash = false`, leave `auto_tech = true`, and use a repeatable tumble into a flat floor. Verify an actual tech occurs, ZR does not remain held afterwards, and ordinary aerial movement does not receive unrelated air dodges. Check wall/ceiling cases separately. A prediction log without a successful tech means timing, eligibility, or collision geometry still needs investigation.
 
@@ -403,32 +391,31 @@ above and remain a compatibility risk until checked on the target executable.
 
 ## Build from source
 
-Run from the project root (the folder containing the main `Cargo.toml`). The Skyline CLI and its Switch toolchain must already be configured. The explicit silent build command is `cargo skyline build --release --no-default-features --features imgui-menu`. The diagnostic variant adds `diagnostic-logging` alongside `imgui-menu`; use the build-variant guide to avoid accidentally mixing features. Use `python3 tools/build_variants.py` to build/package both separately; see [BUILD_VARIANTS.md](BUILD_VARIANTS.md).
-
+Run from the project root with a configured Skyline CLI and Switch toolchain.
+Standard includes ImGui and diagnostic support with no Cargo feature selection.
+See [Build and release](BUILD.md).
 ```sh
 cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --no-fail-fast
-cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --all-features --no-fail-fast
-cargo clippy --offline --manifest-path crates/kirby_assist_core/Cargo.toml --all-features --all-targets
+cargo clippy --offline --manifest-path crates/kirby_assist_core/Cargo.toml --all-targets
 # Only when a Switch build is deliberately requested:
-cargo skyline build --release --no-default-features --features imgui-menu
+cargo skyline build --release
 ```
 
 The release plugin is `target/aarch64-skyline-switch/release/libkirby_assist.nro`. If the user's existing Cargo cache has permission errors, an isolated `CARGO_HOME` in a writable temporary directory can be used for these Skyline commands; changing the project source is not needed to work around that cache problem.
 
 ## Rebuild the SD-card packages
 
-Use the helper so one build does not overwrite the other variant's release files:
+Use the single-build helper:
 
 ```sh
-python3 tools/build_variants.py
+python3 tools/release/build.py
 ```
 
-It builds both optimized variants and produces `releases/kirby_assist-silent.zip` and `releases/kirby_assist-diagnostic.zip`, plus separate copyable folders. For one variant use `--variant silent` or `--variant diagnostic`. Both install to the same plugin path; replace rather than rename/load both. The default build/package workflow does not upload. The helper also has an
-explicit upload workflow for the supported all-variant selection; do not use
-that option unless deployment is intended. See [Build variants](BUILD_VARIANTS.md)
-for exact flags, sequence preservation and active-file replacement risks.
-
-See [build variants](BUILD_VARIANTS.md) for individual Cargo commands, the optional isolated Cargo cache, exact logging scope, and hardware checks. The old numbered candidate ZIPs are previous builds, not the new dual-variant outputs.
+It builds Standard once and produces `releases/kirby_assist-<version>-Standard.zip`
+and the prepared Standard folder. Replace the plugin rather than loading a
+renamed duplicate. Default packaging does not upload; `-upload` / `--upload` is
+an explicit device-write option. See [Build and release](BUILD.md) for exact flags,
+cache settings, sequence preservation and active-file replacement risks.
 
 ## Opponent ledge observations
 
@@ -465,9 +452,9 @@ Roster discovery remains in callbacks; validated cached IDs feed bounded active-
 information query also runs during a revalidated pre-map refresh. Observation gaps expire
 the session across loading transitions.
 
-Gameplay file/console output uses a bounded background logger. Startup directory,
-file-open and writer-thread failures are reported to the diagnostic console; see
-[diagnostic performance](BUILD_VARIANTS.md#diagnostic-performance). File I/O errors remain nonfatal.
+Gameplay diagnostic output uses bounded live UDP logs, not plugin SD/console files;
+see [live results](BUILD.md#live-diagnostic-results-in-workbench). Save/config file I/O
+errors remain nonfatal.
 
 Source fixtures cover warm-up/loading/match session tickets and invalid controller
 chain addresses. They are regression cases, not current compilation results.
@@ -482,7 +469,7 @@ combination. Rebuild and install the patch before retesting the transition.
 Saving successfully, then crashing on a later scene transition, does not by
 itself prove a malformed recipe or save-worker failure. Compare the actual
 crash thread, active file validation and installed binary identities first.
-A silent match-end investigation found a game MainThread null access and a
+A match-end investigation found a game MainThread null access and a
 separate SDK-thread assertion; neither directly identified Kirby's save code.
 The active file validated and the installed shared ImGui host still matched
 the version with the known backing-allocation-first release-order hazard.

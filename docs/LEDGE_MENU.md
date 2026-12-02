@@ -6,7 +6,7 @@ every picker entry, its behavior, corresponding file syntax and examples. A
 
 ## Which menu and defaults am I using?
 
-Actual Training Mode permits the full editor in both silent and diagnostic builds.
+Actual Training Mode permits the full editor in the Standard build.
 Other active battles use a lightweight selector only. Training starts hidden;
 the lightweight selector starts visible on ledge choices at actual match entry.
 Minus opens ledge home or closes any page. A stock loss does not reset your
@@ -23,14 +23,12 @@ avoidance and Automatic grabs ON, then live startup settings/resolvers apply;
 a mode with no matching recipe does not invent a custom response. Current live
 Auto react has six events, no `auto_grab`, and no live legacy priority list.
 
-Diagnostic-only rows include Perf and latency tests. Silent excludes diagnostic
-`test...` IDs and `[TEST]` labels at startup; diagnostic retains them. Both builds
-share input grammar and Training save/editor semantics. A release artifact name
-alone is not proof that diagnostic features are enabled; use its feature/build
-configuration. Diagnostics can provide timing/evidence, not guaranteed native
-acceptance, hit confirmation or a measured cure for a hardware crash.
+The Standard build retains all valid `test...` IDs and `[TEST]` labels as ordinary
+recipe choices. There is no build-specific catalog filtering. The retired Perf
+and performance-log controls are not menu options. Diagnostic evidence does not
+guarantee native acceptance, hit confirmation or hardware crash resolution.
 
-The lightweight menu starts visible on ledge choices at non-Training battle entry. It contains a compact page/mode heading and option rows, without tooltips or control hints; Training retains its editor hints. Training starts hidden and keeps its editor heading and hints. **Minus** opens/closes either menu in every build, including silent and diagnostic Training compatibility. **L + R3** changes lightweight pages; bare **R3** uses its gameplay assignment (the L mode swap by default). While
+The lightweight menu starts visible on ledge choices at non-Training battle entry. It contains a compact page/mode heading and option rows, without tooltips or control hints; Training retains its editor hints. Training starts hidden and keeps its editor heading and hints. **Minus** opens/closes either menu in every build, including Training compatibility. **L + R3** changes lightweight pages; bare **R3** uses its gameplay assignment (the L mode swap by default). While
 visible in Training, **Up/Down** selects a row and **Left/Right** changes its choice.
 Minus always opens the ledge home from hidden and closes from any page.
 Outside Training, Minus opens only the five ledge choices. **L + R3** switches
@@ -112,8 +110,7 @@ before using it for gameplay. Minus is reserved for menu visibility.
 The menu uses a translucent dark rounded card with distinct category accents:
 sky blue for Ledge, lavender for Buttons, amber for Reactions, rose for Assists
 and green for Fighter settings. Selection, saved/unsaved feedback and list position use
-text cues as well as color. The bounded navigation area keeps long lists compact. Silent stays at the **top left**; diagnostic stays at
-the **top right**. Compact shows the selected option for every row. The wider
+text cues as well as color. The bounded navigation area keeps long lists compact. The Standard build uses one menu layout. Compact shows the selected option for every row. The wider
 editor keeps numbered action summaries and their settings together, marks edited
 steps, and highlights the exact selected value. The pinned header identifies
 **STEP N / M** while the action list scrolls. **Action slots** at the bottom
@@ -170,8 +167,8 @@ validated in-memory `sequences.txt` definitions on activation. File order,
 the menu and its behavior. No compiled choices are appended and missing entries
 have no fallback. Changing a selection caches that file timeline; no files or
 strings are read while playing. Diagnostic `[TEST]` sections are ordinary file
-choices filtered by build type. See [the action/timing guide](SEQUENCE_FILES.md).
-Silent builds filter test IDs and `[TEST]` labels at startup. Long editor recipes
+choices available in Standard. See [the action/timing guide](SEQUENCE_FILES.md).
+Long editor recipes
 scroll vertically while the selected step remains identified in the pinned header.
 
 The adapter caches labels until a menu revision and resolves response metadata
@@ -190,12 +187,10 @@ install separately to use source changes.
 
 ## Frozen diagnostic calibration results
 
-Diagnostic builds provide a [frozen result card](CALIBRATION_CARD.md) for all
-five ledge response lists. The compact card appears beside the menu after an
-attempt ends; Minus hides/shows both. It records available configured timing,
-request/mapping/startup evidence, root spacing and waiting gates. Full detail
-is written to `status.log`. Missing metadata stays unknown; configured frames
-are not measured hitboxes. Silent builds exclude this feature.
+Standard records [completed calibration evidence](CALIBRATION_CARD.md) for all
+five ledge response lists. The former in-game result HUD is removed; view enabled
+bounded live logs in Workbench. Missing metadata stays unknown and configured
+frames are not measured hitboxes.
 
 Minus close requests update a separate visibility flag before attempting the cached-text lock, so the next draw skips the menu even if its previous snapshot is still in use. Closing preserves selections; release Minus before pressing it again to reopen.
 
@@ -214,14 +209,14 @@ his own confirmed down-tilt hits and takes priority over background Roll read.
 
 ## Shared editing and save limits
 
-Silent and diagnostic use the same Training-only recipe manager. **Y Save**
+Standard uses the Training-only recipe manager. **Y Save**
 starts one temporary worker immediately in Training; there is no pending-save
 queue or outside-battle wait. While a save runs, the visible editor waits without queuing invisible edits
 or repeated Save/Delete requests. Other explicit save requests are rejected
 as busy; no second snapshot is retained. Keep Smash running until
 success or error appears. SD reads, validation, backup and verified replacement
 run on that worker, not on the input/render callback. Its 2 MiB stack is released
-after completion and worker cleanup; silent gains no logging or performance timers.
+after completion and worker cleanup.
 
 An available local Training editor can save even while gameplay input is
 temporarily unavailable. Press **Y alone**; holding another button shows a
@@ -301,7 +296,7 @@ This schedules inputs, not a promise that two native jabs occur.
 
 ## Faster recipe editing
 
-Both builds share the same editor controls and wider corner-anchored editor card.
+The Standard build share the same editor controls and wider corner-anchored editor card.
 The selected step expands its settings onto separate lines; other steps stay
 compact. The pinned step header and scrolling focus identify the current value.
 Compact ledge selection and its gameplay controls are unchanged.
@@ -396,7 +391,7 @@ additional background work.
 
 ## Hidden-menu work
 
-Recipe editing is available only in actual Training Mode, in both builds.
+Recipe editing is available only in actual Training Mode, in the Standard build.
 Outside Training, the two-page plain-text selector never opens editor/list tools
 or preview tests. Visible text is rebuilt on revisions; hidden menus skip ImGui
 context/IO access. The shared renderer/callback remains loaded, so this is not a
@@ -446,7 +441,7 @@ Ordinary ledge/button editors do not offer reaction tagging.
 ## Fighter settings in Training
 
 Open **Minus → Fighter settings** on the ledge home, then press **Left/Right**
-or **R3** to enter. This separate page exists only in Training, in both builds.
+or **R3** to enter. This separate page exists only in Training, in the Standard build.
 Up/Down selects a setting; Left/Right adjusts it, **X** restores that setting's
 configured startup value, **Y alone** saves the fighter's overrides, and **R3** returns
 to ledge choices. Minus closes. Existing defaults and each explicit recipe's
@@ -608,7 +603,7 @@ I/O stays off the input/render threads. Match-end cached-text cleanup is retried
 once saving finishes. Temporary-file verification and recovery backups remain.
 
 This hardening addresses the observed save-start/menu-text destruction overlap.
-The silent crash report showed a null write while freeing cached C strings;
+The crash report showed a null write while freeing cached C strings;
 on-device confirmation is still required to establish that the crash is resolved.
 
 ### Training frame references
@@ -729,7 +724,7 @@ lightweight cursor moves still reuse cached strings; the draw callback still
 uses the existing immutable snapshot. Master-switch polling and battle-presence
 checks remain independent of selector visibility.
 
-Portable checks cover both core feature variants, all 77 fighter selector pages,
+Portable checks cover the core, all 77 fighter selector pages,
 retired-row filtering, Training-to-battle transitions, editor commands, binding
 quarantine, save/recovery and cached text ownership. They do not verify the
 Switch renderer, native input acceptance or a particular hardware frame cost.

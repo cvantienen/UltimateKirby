@@ -1,7 +1,6 @@
 # Unified Kirby Assist UDP networking
 
-Kirby Assist owns one always-running UDP socket on the Switch. Both silent and
-diagnostic builds use it; the build label is not a network-on/off switch.
+Kirby Assist owns one always-running UDP socket on the Switch. The Standard build includes it; runtime activation, not build selection, controls streams.
 
 ```text
 Desktop broker :4245  -- heartbeat / reliable requests -->  Kirby Switch :4244
@@ -79,15 +78,27 @@ prove cross-file/runtime atomicity; existing reload/save rules apply.
   pointers are never sent; stale observations are omitted.
 - Extended diagnostic fields are optional typed snapshots, not arbitrary network
   commands. Values retain their existing diagnostic schema/meaning.
-- Logs use a bounded live queue with a send quota and drop counts. When there is
-  no subscriber, old messages are discarded rather than replayed in a burst.
-  Existing Training-only log-production rules remain; enabling transport does
-  not manufacture logs outside their existing scope.
-- **ASLG v1:** UTF-8 live log messages are bounded to 1024 bytes, with session,
-  ordering and drop-count metadata. They are best-effort snapshots, not reliable
-  log storage.
-- **ASDT v1:** an optional typed envelope preserves the existing rich diagnostic
-  field payload; it is not a separate subscription or socket.
+- Text recording remains independently controlled. There is no disconnected
+  backlog: events produced without an active text subscription are omitted, and
+  the next active subscription receives a `TEXT LOSS` count and event-time range.
+  Session/toggle changes invalidate queued and in-flight reports.
+- **ASLG v2 / ASLA v2:** complete UTF-8 reports up to 256 KiB are split into
+  1024-byte chunks with a 56-byte header. One report is sent at a time, with each
+  chunk retried every 100 ms for at most eight attempts until its matching ACK.
+  The sender queue holds at most 16 reports / 512 KiB. Overflow, oversized reports,
+  retry exhaustion and session invalidation are explicit unrecoverable losses.
+  The receiver reassembles before decoding UTF-8 and suppresses duplicate delivery;
+  incomplete reports expire after 1.5 seconds of inactivity. ACK means receiver
+  RAM admission, not durable disk storage. Capture must be enabled separately;
+  its overflow, disabled intervals and write failures are reported separately.
+  Mod RAM/menu histories still have their own display/retention limits.
+- **ASLG v1:** older best-effort, potentially truncated text remains readable by
+  the updated desktop. Old receivers cannot ACK v2; update mod and desktop together.
+- **ASDT v2:** the existing typed payload uses a dedicated raw sequence so other
+  packet families cannot create false gaps. Raw delivery remains best-effort;
+  sender discarded/failed samples and receiver provisional/confirmed gaps are
+  distinct, overlapping observations, not a combined network-loss percentage.
+  Legacy ASDT v1 stays readable with gap inference disabled.
 - **ASRQ v1:** reliable editor transactions use a 28-byte header, Switch-session
   binding, monotonically increasing transaction IDs, and at most 1024-byte chunks.
   One transaction is active at a time; retries run at 150 ms and expire at 12

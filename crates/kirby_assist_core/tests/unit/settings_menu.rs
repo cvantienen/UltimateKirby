@@ -7,8 +7,7 @@ fn file_profiles() -> crate::fighter_profiles::FighterProfiles {
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
             )))
-            .unwrap()
-            .for_build(cfg!(feature = "diagnostic-logging"));
+            .unwrap();
             let mut profiles = crate::fighter_profiles::FighterProfiles::default();
             profiles.add_sequence_choices(&catalog).unwrap();
             profiles
@@ -85,7 +84,32 @@ fn action_list_ignores_diagonal_input_without_running_a_command() {
 }
 
 #[test]
-fn category_list_ignores_diagonals_and_returns_through_navigation_buttons() {
+fn categories_start_first_open_and_reopen_resumes_selected_page() {
+    let presets = MenuPresets::EMPTY;
+    for browsing_without_fighter in [false, true] {
+        let mut menu = MenuSelection::new(&presets);
+        menu.unified = true;
+        menu.browsing_without_fighter = browsing_without_fighter;
+        tap_menu(&mut menu, &presets, MAPPER_MINUS);
+        assert!(!menu.menu_hidden);
+        assert!(menu.training_categories_active && menu.training_tab_focus);
+        assert_eq!(menu.training_category, 0);
+        assert!(menu.navigation_focus.is_none() && menu.menu_actions.is_none());
+        tap_menu(&mut menu, &presets, MAPPER_MINUS);
+        tap_menu(&mut menu, &presets, MAPPER_MINUS);
+        assert!(menu.training_tab_focus);
+        menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+        let appearance = menu.appearance;
+        tap_menu(&mut menu, &presets, MAPPER_MINUS);
+        tap_menu(&mut menu, &presets, MAPPER_MINUS);
+        assert!(menu.appearance_page());
+        assert!(!menu.training_tab_focus);
+        assert_eq!(menu.appearance, appearance);
+    }
+}
+
+#[test]
+fn category_list_ignores_diagonals_and_never_focuses_navigation_buttons() {
     let presets = MenuPresets::EMPTY;
     let mut menu = MenuSelection::new(&presets);
     menu.unified = true;
@@ -104,14 +128,25 @@ fn category_list_ignores_diagonals_and_returns_through_navigation_buttons() {
     tap(&mut menu, DPAD_UP);
     assert_eq!(menu.training_category, 0);
     tap(&mut menu, DPAD_UP);
-    assert_eq!(menu.navigation_focus, Some(0));
-    tap(&mut menu, DPAD_DOWN);
+    assert_eq!(menu.training_category, MenuSelection::LOGS_CATEGORY);
     assert_eq!(menu.navigation_focus, None);
+    tap(&mut menu, DPAD_DOWN);
+    assert_eq!(menu.training_category, 0);
+    assert!(menu.training_tab_focus);
+    tap(&mut menu, DPAD_LEFT | MENU_STICK_CLICK);
+    assert!(menu.training_tab_focus);
+    assert!(menu.menu_actions.is_none());
+    tap(&mut menu, DPAD_RIGHT);
+    assert_eq!(menu.training_category, 0);
+    tap(&mut menu, DPAD_DOWN);
+    assert_eq!(menu.training_category, 1);
     assert!(menu.training_tab_focus);
     menu.input(0, &presets);
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
     assert!(!menu.training_tab_focus);
-    assert_eq!(menu.training_category, 0);
+    assert_eq!(menu.training_category, 1);
+    tap(&mut menu, DPAD_UP);
+    assert_eq!(menu.navigation_focus, Some(0));
 }
 
 #[test]
@@ -168,7 +203,7 @@ fn quick_selector_cycles_saved_recipes_only_and_cannot_edit_or_manage() {
 }
 
 #[test]
-fn diagnostic_rows_are_available_only_in_training() {
+fn assist_rows_preserve_navigation_and_defaults() {
     let profiles = file_profiles();
     let presets = &profiles.profile(6).unwrap().menu_options;
     let mut menu = MenuSelection::new(presets);
@@ -183,17 +218,14 @@ fn diagnostic_rows_are_available_only_in_training() {
     menu.input(0, presets);
     menu.input(MAPPER_L | DPAD_DOWN, presets);
     assert_eq!(menu.row, MenuRow::AutoMash);
-    assert!(menu.row_visible(MenuRow::Performance));
     assert!(menu.row_visible(MenuRow::GrabDodge));
-    assert!(!menu.performance && menu.grab_dodge && menu.out_of_shield);
+    assert!(menu.grab_dodge && menu.out_of_shield);
     assert!(menu.spot_punish && !menu.auto_tech);
     menu.input_with_editing(0, presets, false);
-    assert!(!menu.row_visible(MenuRow::Performance));
-    assert!(!menu.row_visible(MenuRow::TestLatency));
 }
 
 #[test]
-fn spot_punish_starts_on_and_is_reachable_and_toggleable_in_both_builds() {
+fn spot_punish_starts_on_and_is_reachable_and_toggleable() {
     let profiles = file_profiles();
     let presets = &profiles.profile(6).unwrap().menu_options;
     let mut menu = MenuSelection::new(presets);
@@ -485,7 +517,7 @@ fn y_remains_available_to_its_mode_but_is_not_a_menu_or_ledge_trigger() {
     menu.input(0, presets);
     menu.input(MAPPER_Y, presets);
     assert!(!menu.ledge_held(MAPPER_Y));
-    assert_eq!(MenuRow::ALL.len(), 34);
+    assert_eq!(MenuRow::ALL.len(), 32);
 }
 
 #[test]
@@ -543,25 +575,6 @@ fn editor_and_modes_pages_keep_navigation_and_settings_separate() {
     m.input(0, p);
     m.input(MAPPER_MINUS, p);
     assert!(m.menu_hidden);
-}
-
-#[test]
-fn latency_trial_label_is_training_only_and_does_not_change_recipe_timing() {
-    let profiles = file_profiles();
-    let p = &profiles.profile(6).unwrap().menu_options;
-    let mut m = MenuSelection::new(p);
-    m.show_modes();
-    assert!(m.row_visible(MenuRow::TestLatency));
-    {
-        let before = m.settings(p, Default::default());
-        m.row = MenuRow::TestLatency;
-        m.input(0, p);
-        m.input(MAPPER_L | DPAD_RIGHT, p);
-        assert_eq!(m.test_latency, 1); // External 0f, not a timing adjustment.
-        let after = m.settings(p, Default::default());
-        assert_eq!(before.sequence_overrides, after.sequence_overrides);
-        assert_eq!(before.response_choices, after.response_choices);
-    }
 }
 
 #[test]

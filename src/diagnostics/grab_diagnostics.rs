@@ -116,62 +116,37 @@ impl Report {
     /// Formats the report into a human-readable string for logging or display.
     pub fn format(&self) -> String {
         let result = if self.last.captured {
-            "capture_confirmed"
+            "Grab confirmed"
         } else if self.native_started {
-            "native_grab_started_no_capture_observed"
+            "Grab started; no capture seen"
         } else if self.requests == 0 {
-            "no_grab_requested_check_last_gate"
+            "No grab requested"
         } else if self.proposed_polls == 0 {
-            "request_not_seen_by_mapper"
+            "Input did not reach mapper"
         } else if self.applied_polls == 0 {
-            "overlay_not_delivered_check_priority_or_expiry"
+            "Input not delivered"
         } else if self.catch_polls == 0 {
-            "raw_button_not_mapped_to_CATCH_check_controller_mapping"
+            "Grab button not mapped"
         } else {
-            "mapped_CATCH_no_native_start_observed"
+            "Grab did not start"
         };
-        let mut text = String::with_capacity(8_192);
-        let _ = writeln!(text, "roll grab trace: id={}, fighter={:?}, target={:?}, end={}, result={}, observations={}, requests={}, native_started={}, whiff_or_interrupt_exits={}, mapper_polls={}, proposed={}, applied={}, CATCH_polls={}, CATCH_edges={}, overwritten={}", self.id, self.fighter, self.target, self.end, result, self.observations, self.requests, self.native_started, self.whiff_exits, self.mapper_polls, self.proposed_polls, self.applied_polls, self.catch_polls, self.catch_edges, self.written.saturating_sub(CHECKPOINTS));
-        Self::format_observation(&mut text, "first", 0, self.first);
-        for (label, point) in [
-            ("first_request", self.first_request),
-            ("first_native_start", self.first_native_start),
-            ("last_wait", self.last_wait),
-        ] {
-            if let Some(Checkpoint {
-                ms,
-                event: Event::Observation(snapshot),
-            }) = point
-            {
-                Self::format_observation(&mut text, label, ms, snapshot);
-            }
-        }
-        let start = self.written.saturating_sub(CHECKPOINTS);
-        for index in start..self.written {
-            if let Some(point) = self.checkpoints[index % CHECKPOINTS] {
-                match point.event {
-                    Event::Observation(snapshot) => {
-                        Self::format_observation(&mut text, "observe", point.ms, snapshot)
-                    }
-                    Event::Mapper {
-                        proposed,
-                        applied,
-                        pressed,
-                        mapped,
-                        stick,
-                        gate,
-                    } => {
-                        let _ = writeln!(text, "  +{}ms mapper gate={} proposed={:#x} applied={:#x} pressed={:#x} mapped={:#x} CATCH={} stick={:?}", point.ms, gate, proposed, applied, pressed, mapped, mapped & MAPPED_CATCH != 0, stick);
-                    }
-                }
-            }
-        }
-        Self::format_observation(&mut text, "last", self.latest_ms, self.last);
+        let mut text = String::with_capacity(256);
+        let _ = writeln!(
+            text,
+            "Roll grab: {:?} → {:?} — {result}",
+            self.fighter, self.target
+        );
+        let _ = write!(
+            text,
+            "Requests: {} | Inputs mapped: {}/{} | Capture: {} | Ended: {} (+{}ms)",
+            self.requests,
+            self.applied_polls,
+            self.proposed_polls,
+            if self.last.captured { "yes" } else { "no" },
+            self.end.replace('_', " "),
+            self.latest_ms
+        );
         text
-    }
-    /// Appends the copied native snapshot fields to the report buffer.
-    fn format_observation(text: &mut String, label: &str, ms: u64, s: RollGrabSnapshot) {
-        let _ = writeln!(text, "  +{ms}ms {label} gate={} status={:#x}@{:.2} pos={:?} vx={:.3} facing={} endpoint={:?} stand={:?} endpoint_gap={:?} target_gap_facing={:?} usable_reach={:.2} grab_range={:.2} ready(control/act/grab)={}/{}/{} stopped={} safe_ground={:?} enemy_status={:?}@{:?} enemy_pos={:?} vulnerable={:?} opens_in={:?} adjusted_opens_in={:?} actionable_in={:?} active={:?} request={:#x} grab_button={:#x} attempts={} animations={} native_grabbing={} captured={}", s.phase, s.status, s.motion_frame, s.position, s.velocity_x, s.facing, s.endpoint, s.stand_x, s.endpoint.map(|x| x-s.position[0]), s.enemy_position.map(|p| (p[0]-s.position[0])*s.facing), s.usable_reach, s.grab_range, s.can_control, s.can_act, s.can_grab, s.stopped, s.safe_ground, s.enemy_status, s.enemy_frame, s.enemy_position, s.vulnerable, s.vulnerable_in, s.adjusted_opens_in, s.actionable_in, s.active, s.requested, s.grab_button, s.attempts, s.animations, s.native_grabbing, s.captured);
     }
 }
 /// Represents the trace of a roll grab, including the active report and its completion status.

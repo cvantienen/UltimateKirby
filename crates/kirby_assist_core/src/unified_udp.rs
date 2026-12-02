@@ -194,7 +194,8 @@ pub fn encode_detail(
     let mut payload = [0; 1200];
     let length = crate::telemetry::encode(sample, &[], &mut payload)?;
     out[..4].copy_from_slice(b"ASDT");
-    out[4] = 1;
+    // Envelope v2 identifies a dedicated ASDT sequence; payload layout is unchanged.
+    out[4] = 2;
     out[5] = 0;
     out[6..8].copy_from_slice(&((length - 4) as u16).to_be_bytes());
     out[8..16].copy_from_slice(&sample.session.to_be_bytes());
@@ -227,9 +228,75 @@ pub fn encode_log(
     out[..4].copy_from_slice(b"ASLG");
     Ok(length)
 }
+/// Reliable text uses byte chunks; UTF-8 is validated only after full reconstruction.
+pub const TEXT_CHUNK: usize = 1024;
+pub const MAX_TEXT_REPORT: usize = 256 * 1024;
+pub const TEXT_HEADER: usize = 56;
+pub const TEXT_ATTEMPTS: u8 = 8;
+pub const TEXT_RETRY: std::time::Duration = std::time::Duration::from_millis(100);
+
+pub fn encode_text_chunk(text: &[u8], session: u64, report: u64, recording: u64,
+    part: u16, dropped: u64, out: &mut [u8; 1200]) -> Result<usize, &'static str> {
+    let parts = text.len().max(1).div_ceil(TEXT_CHUNK);
+    if text.len() > MAX_TEXT_REPORT || usize::from(part) >= parts || session == 0 || report == 0 {
+        return Err("invalid text report");
+    }
+    let start = usize::from(part) * TEXT_CHUNK;
+    let end = (start + TEXT_CHUNK).min(text.len());
+    let length = TEXT_HEADER + end - start;
+    out[..TEXT_HEADER].fill(0);
+    out[..4].copy_from_slice(b"ASLG");
+    out[4..6].copy_from_slice(&2u16.to_le_bytes());
+    out[8..10].copy_from_slice(&(length as u16).to_le_bytes());
+    out[10..12].copy_from_slice(&((end - start) as u16).to_le_bytes());
+    out[12..20].copy_from_slice(&session.to_le_bytes());
+    out[20..28].copy_from_slice(&report.to_le_bytes());
+    out[28..36].copy_from_slice(&dropped.to_le_bytes());
+    out[36..40].copy_from_slice(&(text.len() as u32).to_le_bytes());
+    out[40..42].copy_from_slice(&part.to_le_bytes());
+    out[42..44].copy_from_slice(&(parts as u16).to_le_bytes());
+    out[44..52].copy_from_slice(&recording.to_le_bytes());
+    out[TEXT_HEADER..length].copy_from_slice(&text[start..end]);
+    Ok(length)
+}
+
+/// ACKs cannot renew the heartbeat lease and are scoped to one Switch session.
+pub fn decode_text_ack(bytes: &[u8], session: u64) -> Option<(u64, u16)> {
+    if bytes.len() != 28 || &bytes[..8] != b"ASLA\x02\0\0\0"
+        || u64::from_le_bytes(bytes[8..16].try_into().ok()?) != session
+        || bytes[26..28] != [0, 0] {
+        return None;
+    }
+    let report = u64::from_le_bytes(bytes[16..24].try_into().ok()?);
+    (report != 0).then(|| (report, u16::from_le_bytes(bytes[24..26].try_into().unwrap())))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reliable_text_chunks_preserve_split_utf8_and_validate_ack_identity() {
+        let text = format!("{}🦀{}", "x".repeat(1023), "Ω".repeat(700));
+        let mut wire = [0; 1200];
+        let mut rebuilt = Vec::new();
+        for part in 0..text.len().div_ceil(TEXT_CHUNK) as u16 {
+            let length = encode_text_chunk(text.as_bytes(), 9, 7, 1, part, 3, &mut wire).unwrap();
+            assert!(length <= 1080);
+            assert_eq!(&wire[..6], b"ASLG\x02\0");
+            rebuilt.extend_from_slice(&wire[TEXT_HEADER..length]);
+        }
+        assert_eq!(String::from_utf8(rebuilt).unwrap(), text);
+        assert!(encode_text_chunk(&vec![0; MAX_TEXT_REPORT + 1], 9, 7, 1, 0, 0, &mut wire).is_err());
+        let mut ack = [0; 28];
+        ack[..8].copy_from_slice(b"ASLA\x02\0\0\0");
+        ack[8..16].copy_from_slice(&9u64.to_le_bytes());
+        ack[16..24].copy_from_slice(&7u64.to_le_bytes());
+        assert_eq!(decode_text_ack(&ack, 9), Some((7, 0)));
+        assert_eq!(decode_text_ack(&ack, 8), None);
+        assert_eq!(decode_text_ack(&ack[..27], 9), None);
+        ack[26] = 1;
+        assert_eq!(decode_text_ack(&ack, 9), None);
+    }
     #[test]
     fn heartbeat_direction_length_and_nonzero_identity_are_enforced() {
         let packet = DiagnosticDatagram {
@@ -306,6 +373,7 @@ mod tests {
         sample.values[63] = Some((-1.25f64).to_bits());
         let mut bytes = [0; 1200];
         let length = encode_detail(&sample, &mut bytes).unwrap();
+        assert_eq!(&bytes[..6], b"ASDT\x02\0");
         assert_eq!(
             usize::from(u16::from_be_bytes(bytes[6..8].try_into().unwrap())),
             length - 24

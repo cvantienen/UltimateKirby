@@ -6,53 +6,12 @@ pub(super) fn publish_hud(selection: &MenuSelection, player_index: u32) {
     BATTLE_HUD.publish(selection, player_index);
 }
 
-/// Records that a menu publish could not acquire its required locks.
-fn menu_retry(training: bool) -> bool {
-    if training {
-        crate::performance::health::event(crate::performance::health::Event::MenuRetry);
-    }
-    false
-}
-/// Estimated owned payload of one cached view, for the retained-memory gauge.
-/// Sums struct storage and owned string/vector capacities for a snapshot.
-fn snapshot_bytes(v: &Snapshot) -> usize {
-    let lines_bytes = |lines: &Vec<CString>| {
-        lines.capacity() * std::mem::size_of::<CString>()
-            + lines
-                .iter()
-                .map(|s| s.as_bytes_with_nul().len())
-                .sum::<usize>()
-    };
-    std::mem::size_of::<Snapshot>()
-        + v.navigation
-            .as_ref()
-            .map_or(0, |s| s.as_bytes_with_nul().len())
-        + v.values.capacity() * std::mem::size_of::<SavedChoice>()
-        + v.values
-            .iter()
-            .map(|r| r.line.as_bytes_with_nul().len()
-                + r.label.as_bytes_with_nul().len() + r.value.as_bytes_with_nul().len())
-            .sum::<usize>()
-        + v.body_widgets.capacity() * std::mem::size_of::<view::PanelWidget>()
-        + v.body_widgets.iter().map(|widget| match widget {
-            view::PanelWidget::Choice { value, .. } => value.as_bytes_with_nul().len(),
-            view::PanelWidget::Toggle { label, .. } => label.as_bytes_with_nul().len(),
-            view::PanelWidget::Meter { label, value, .. } => label.as_bytes_with_nul().len() + value.as_bytes_with_nul().len(),
-            _ => 0,
-        }).sum::<usize>()
-        + lines_bytes(&v.header)
-        + lines_bytes(&v.body)
-        + lines_bytes(&v.footer)
-}
 /// Publishes a complete cached view or defers/retries when an edit/save lock is busy.
 pub(super) fn publish(
     profile: &FighterProfile,
     selection: &MenuSelection,
     auto_mash: bool,
 ) -> bool {
-    if !selection.lightweight {
-        crate::performance::health::event(crate::performance::health::Event::MenuPublish);
-    }
     LIGHTWEIGHT_REQUESTED.store(selection.lightweight, Ordering::Release);
     REQUESTED_FIGHTER.store(profile.fighter_kind, Ordering::Release);
     let was_visible = MENU_VISIBLE.swap(!selection.menu_hidden, Ordering::AcqRel);
@@ -98,24 +57,15 @@ pub(super) fn publish(
         }
     }
     let Some(_save_gate) = super::save::try_ui_edit() else {
-        return menu_retry(!selection.lightweight);
+        return false;
     };
-    let _build_time = (!selection.lightweight).then(|| {
-        crate::performance::health::Trace::new(crate::performance::health::Lane::MenuBuild)
-    });
-    if !selection.lightweight {
-        crate::performance::health::event(crate::performance::health::Event::MenuBuild);
-    }
     let Ok(next) = view::build(profile, selection, auto_mash, generation) else {
         return false;
     };
     let next = Arc::new(next);
-    if !selection.lightweight {
-        crate::performance::health::view_bytes(snapshot_bytes(&next));
-    }
     // Build outside the render lock; only swap complete owned snapshots under it.
     let Ok(mut view) = VIEW.try_lock() else {
-        return menu_retry(!selection.lightweight);
+        return false;
     };
     if VIEW_GENERATION.load(Ordering::Acquire) != generation {
         return false;

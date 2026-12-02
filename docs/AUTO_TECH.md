@@ -25,8 +25,7 @@ tech_debug = true
 This is a focused configuration example, not an instruction to overwrite the
 whole section. Rust fallback lookahead is 3 (accepted 1–5), cooldown 40 and
 takeover/debug false. Supplied universal lookahead is 5 and takeover/debug true.
-Only diagnostic builds produce debug evidence; the flag does not add logging to
-silent. See [Fighter settings](FIGHTER_SETTINGS.md) for body-probe estimates and
+`tech_debug` controls extra diagnostic evidence in the Standard build. See [Fighter settings](FIGHTER_SETTINGS.md) for body-probe estimates and
 startup preferences and [Sequence files](SEQUENCE_FILES.md) for settings precedence.
 The guard button in the selected game mapping must really be Shield.
 
@@ -89,12 +88,11 @@ exclusive authored tape during incapacitation.
 
 ## Diagnose before changing timing
 
-In diagnostic builds with `tech_debug`, distinguish a collision forecast,
+With `tech_debug`, distinguish a collision forecast,
 requested Shield, mapped fresh Guard edge and actual native tech status. Those
 are four different observations. Check controller mapping and takeover first,
 then contact/stop/eligibility and the probe estimates. Do not interpret a proposal
-or mapper receipt as a successful tech. Silent provides behavior without these
-logs; see [Training monitor](TRAINING_MONITOR.md).
+or mapper receipt as a successful tech. Runtime logging is independent of assistance; see [Training monitor](TRAINING_MONITOR.md).
 
 For Rust readers, `src/live/tech.rs::assess_tech` reads eligibility/contact and
 `input_feedback` reads consumed Guard and damage reaction time. The live scheduler

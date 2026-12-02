@@ -44,7 +44,7 @@ TOOLS_DIR = tool_paths.resource_root()
 PROJECT_ROOT = ROOT
 DEFAULT_FILE = ROOT / "deployment/ultimate/kirby_assist/assembled/sequences.txt"
 
-HELPERS = ("build_variants.py", "upload_all_switches.py", "upload_switch.py",
+HELPERS = ("build.py", "upload_all_switches.py", "upload_switch.py",
            "upload_sequences.py", "sync_sequences.py", "sequence_validation.py",
            "sequence_sources.py")
 # The assembled bundle is the default transfer file. It is the exact file that
@@ -278,6 +278,7 @@ class LanClient:
                 payload = json.dumps({'entries': entries, 'next': entries[-1]['id'] if entries else cursor,
                                       'dropped': int(batch['dropped'])}).encode()
                 result = json.loads(payload)
+                result['text_delivery'] = batch.get('text_delivery', {})
                 def u64(value):
                     return type(value) is int and 0 <= value <= 2**64 - 1
                 if not isinstance(result, dict) or not u64(result.get('next')) or not u64(result.get('dropped')):
@@ -386,22 +387,22 @@ class Workbench:
         return host
 
     def targets(self):
-        return tuple((self.host(name), name) for name in ("silent", "diagnostic"))
+        return tuple((self.host(name), name) for name in ("switch1", "switch2"))
 
     def validate_release_targets(self, targets):
         if not targets or any(target not in self.targets() for target in targets):
-            raise ValueError("Only the saved Switch/variant routes may be used")
+            raise ValueError("Only the saved Switch routes may be used")
         if len({host for host, _ in targets}) != len(targets):
             raise ValueError(
-                "Both variants require different Switch IPv4 addresses, even with different FTP ports. "
-                "For one Switch, choose Silent only or Diagnostic only; only one variant can be installed at a time.")
+                "Selected Switch routes require different IPv4 addresses, even with different FTP ports. "
+                "For one Switch, select just its saved route.")
 
-    def prepare_silent_sequences(self):
-        """Download and validate Silent's active file without mutating repository files."""
-        endpoint = transfer.Endpoint("silent", transfer.ACTIVE, self.port("silent"), self.host("silent"))
+    def prepare_device_sequences(self, target="switch1"):
+        """Download and validate the selected Switch's active file without mutating repository files."""
+        endpoint = transfer.Endpoint(target, transfer.ACTIVE, self.port(target), self.host(target))
         downloaded = transfer.read(endpoint)
         if downloaded is None:
-            raise RuntimeError("Silent active sequences.txt is missing; repository was not changed")
+            raise RuntimeError("Selected Switch active sequences.txt is missing; repository was not changed")
         current = sources.assemble(sources.SOURCE)
         restored = sources.restore_comments(current, downloaded)
         transfer.validate_sequences(restored)
@@ -412,34 +413,34 @@ class Workbench:
         plan["original_fighters"] = {str(path): data for path, data in ((Path(name), value) for name, value in plan["original_files"].items()) if path != sources.SOURCE}
         return {key: value for key, value in plan.items() if key != "original_files"}
 
-    def rollback_silent_sequences(self, plan):
+    def rollback_device_sequences(self, plan):
         """Restore split sources and assembled output after an unsuccessful deployment."""
         current = sources.assemble(sources.SOURCE)
         if current == plan["original"]:
             return
         rollback = Path(tempfile.mkdtemp(
-            prefix="silent-sync-rollback-", dir=self.history.directory))
+            prefix="device-sync-rollback-", dir=self.history.directory))
         sources.replace_sources(sources.SOURCE, plan["original"], rollback, expected=current)
         for filename, data in plan.get("original_fighters", {}).items():
             path = Path(filename)
             if path.exists() and path.is_file():
                 sources.write_generated(data, path)
         for path in sources.SOURCE.parent.joinpath('fighters').glob('*.txt'):
-            if str(path) not in plan.get("original_fighters", {}):
+            if "original_fighters" in plan and str(path) not in plan["original_fighters"]:
                 path.unlink()
         sources.write_generated(plan["original"])
 
     @contextmanager
-    def stage_silent_sequences(self, plan):
-        """Temporarily expose a reviewed Silent snapshot to build/upload preflight."""
+    def stage_device_sequences(self, plan):
+        """Temporarily expose a reviewed device snapshot to build/upload preflight."""
         current = sources.assemble(sources.SOURCE)
         if current != plan["original"]:
-            raise RuntimeError("Repository sequence sources changed after Silent preview; nothing overwritten")
+            raise RuntimeError("Repository sequence sources changed after device preview; nothing overwritten")
         if not plan.get("data"):
             plan["data"] = current
         generated = sources.GENERATED
         previous_generated = generated.read_bytes() if generated.exists() else None
-        scratch = Path(tempfile.mkdtemp(prefix="silent-sequence-stage-", dir=self.history.directory))
+        scratch = Path(tempfile.mkdtemp(prefix="device-sequence-stage-", dir=self.history.directory))
         sources.replace_sources(sources.SOURCE, plan["data"], scratch / "before")
         try:
             sources.write_generated(plan["data"])
@@ -451,18 +452,18 @@ class Workbench:
                 if path.exists():
                     sources.write_generated(data, path)
             for path in sources.SOURCE.parent.joinpath('fighters').glob('*.txt'):
-                if str(path) not in plan.get("original_fighters", {}):
+                if "original_fighters" in plan and str(path) not in plan["original_fighters"]:
                     path.unlink()
             if previous_generated is None:
                 generated.unlink(missing_ok=True)
             else:
                 sources.write_generated(previous_generated)
 
-    def apply_silent_sequences(self, plan):
-        """Apply a reviewed Silent snapshot to split sources and assembled deployment file."""
+    def apply_device_sequences(self, plan):
+        """Apply a reviewed device snapshot to split sources and assembled deployment file."""
         current = sources.assemble(sources.SOURCE)
         if current != plan["original"]:
-            raise RuntimeError("Repository sequence sources changed after Silent preview; nothing overwritten")
+            raise RuntimeError("Repository sequence sources changed after device preview; nothing overwritten")
         if current == plan["data"]:
             return {"unchanged": True, "source": plan["origin"], "destination": str(sources.SOURCE)}
         backup_root = self.history.directory / "source-breakdowns"
@@ -473,10 +474,10 @@ class Workbench:
         try:
             sources.write_generated(plan["data"])
         except BaseException:
-            rollback = Path(tempfile.mkdtemp(prefix="silent-sync-rollback-", dir=backup_root))
+            rollback = Path(tempfile.mkdtemp(prefix="device-sync-rollback-", dir=backup_root))
             sources.replace_sources(sources.SOURCE, current, rollback)
             raise
-        print(f"Synchronized Silent active sequences into {plan['fighters']} fighter sources; backup: {backup}")
+        print(f"Synchronized device active sequences into {plan['fighters']} fighter sources; backup: {backup}")
         return {"source": plan["origin"], "destination": str(sources.SOURCE), "backup": str(backup),
                 "fighters": plan["fighters"], "sections": plan["sections"], "bytes": plan["bytes"]}
 
@@ -491,24 +492,18 @@ class Workbench:
         return command(argv, interactive=False) if self.noninteractive else command(argv)
 
 
-    def build_release(self, variant, cache):
-        """Prompt-free build for the web UI; archive only successful outputs."""
-        if variant not in ("all", "silent", "diagnostic"):
-            raise ValueError("Invalid build variant selection")
-        argv = helper("build_variants.py", "--variant", variant)
+    def build_release(self, cache):
+        """Build Standard once and archive only successful outputs."""
+        argv = helper("build.py")
         if cache:
             argv += ["--cargo-home", str(Path(cache).expanduser())]
         built_version = version()
-        variants = ["silent", "diagnostic"] if variant == "all" else [variant]
-        details = {"command": argv, "version": built_version, "variants": variants}
+        details = {"command": argv, "version": built_version, "build": "Standard"}
         def operation():
             result = self.execute(argv)
-            artifacts = []
-            for name in variants:
-                folder = upload_switch.selected_source(built_version, name)
-                for path in sorted(folder.iterdir()):
-                    if path.is_file() and not path.is_symlink():
-                        artifacts.append({"variant": name, "source": str(path), **self.history.archive(path.read_bytes())})
+            folder = upload_switch.selected_source(built_version)
+            artifacts = [{"build": "Standard", "source": str(path), **self.history.archive(path.read_bytes())}
+                         for path in sorted(folder.iterdir()) if path.is_file() and not path.is_symlink()]
             return {**result, "artifacts": artifacts}
         self.history.perform("build", details, operation)
         self.preferences["last_built_version"] = built_version
@@ -520,21 +515,21 @@ class Workbench:
         """Fixed route uploads, per-target history and independent failure handling."""
         upload_switch.release_version(release)
         self.validate_release_targets(targets)
-        preserve_sequences = all(name == 'diagnostic' for _, name in targets)
+        preserve_sequences = False
         if not verify and not sequences_synced and not preserve_sequences:
-            sequence_plan = self.prepare_silent_sequences()
-            with self.stage_silent_sequences(sequence_plan):
+            sequence_plan = self.prepare_device_sequences(targets[0][1])
+            with self.stage_device_sequences(sequence_plan):
                 for host, name in targets:
                     preview = helper("upload_switch.py", host, "-v", release,
-                                     "-s" if name == "silent" else "-d", "--port", self.port(name),
-                                     "--replace-sequences", "--allow-diagnostic-on-silent-ip", "--dry-run")
+                                     "--port", self.port(name),
+                                     "--replace-sequences", "--dry-run")
                     self.run("upload-preview", preview, {"version": release, "target": name, "host": host})
-            self.history.perform("silent-sequence-sync", {"source": sequence_plan["origin"], "destination": str(sources.SOURCE)}, lambda: self.apply_silent_sequences(sequence_plan))
+            self.history.perform("device-sequence-sync", {"source": sequence_plan["origin"], "destination": str(sources.SOURCE)}, lambda: self.apply_device_sequences(sequence_plan))
             sequences_synced = True
         failures = []
         uploaded = []
         for host, name in targets:
-            argv = helper("upload_switch.py", host, "-v", release, "-s" if name == "silent" else "-d", "--port", self.port(name), "--preserve-sequences" if preserve_sequences else "--replace-sequences", "--allow-diagnostic-on-silent-ip")
+            argv = helper("upload_switch.py", host, "-v", release, "--port", self.port(name), "--preserve-sequences" if preserve_sequences else "--replace-sequences")
             if verify:
                 argv.append("--verify-only")
             else:
@@ -544,26 +539,26 @@ class Workbench:
                 # Keep local payload snapshots; actual uploaded hashes are read
                 # separately from the original helper's output, never guessed.
                 details["artifacts"] = [{"remote": "/" + str(path), **self.history.archive(data)}
-                    for path, data in upload_switch.upload_payloads(upload_switch.selected_source(release, name), replace_sequences=not preserve_sequences, preserve_sequences=preserve_sequences)]
+                    for path, data in upload_switch.upload_payloads(upload_switch.selected_source(release), replace_sequences=not preserve_sequences, preserve_sequences=preserve_sequences)]
                 return self.execute(argv)
             try:
                 self.history.perform("verify" if verify else "upload", details, operation)
                 if not verify:
                     uploaded.append(name)
-                    if name == "silent" and sequence_plan:
-                        sequence_plan["silent_uploaded"] = True
+                    if name == targets[0][1] and sequence_plan:
+                        sequence_plan["source_uploaded"] = True
             except (OSError, RuntimeError) as error:
                 failures.append(name)
                 print(f"{name}: {error}")
-                if not verify and name == "silent" and sequence_plan:
+                if not verify and name == targets[0][1] and sequence_plan:
                     try:
-                        self.rollback_silent_sequences(sequence_plan)
+                        self.rollback_device_sequences(sequence_plan)
                         sequences_synced = False
                     except (OSError, RuntimeError) as rollback_error:
-                        print(f"Repository rollback failed after Silent upload failure: {rollback_error}")
-        if failures and not verify and sequences_synced and sequence_plan and not sequence_plan.get("silent_uploaded"):
+                        print(f"Repository rollback failed after source Switch upload failure: {rollback_error}")
+        if failures and not verify and sequences_synced and sequence_plan and not sequence_plan.get("source_uploaded"):
             try:
-                self.rollback_silent_sequences(sequence_plan)
+                self.rollback_device_sequences(sequence_plan)
             except (OSError, RuntimeError) as error:
                 print(f"Repository rollback failed after upload failure: {error}")
         print("Finished." if not failures else "Failed/unconfirmed targets: " + ", ".join(failures))
@@ -698,7 +693,7 @@ def main():
         manifest = project / "Cargo.toml"
         if not manifest.is_file() or not (project / "deployment/ultimate/kirby_assist/sequences.txt").is_file():
             raise RuntimeError("Select the root of a valid UltimateKirby project checkout (Cargo.toml and the deployment sequence source are required)")
-        if not tool_paths.helper_path(project / "tools", "build_variants.py").is_file() and not tool_paths.helper_path(TOOLS_DIR, "build_variants.py").is_file():
+        if not tool_paths.helper_path(project / "tools", "build.py").is_file() and not tool_paths.helper_path(TOOLS_DIR, "build.py").is_file():
             raise RuntimeError("No build helper is available for the selected project")
         if state_dir.is_relative_to(project) and ".mod-workbench" not in state_dir.relative_to(project).parts:
             raise RuntimeError("Keep history in .mod-workbench or outside the project so build source archives cannot include it")
@@ -718,10 +713,10 @@ def main():
         upload_switch.DEPLOYMENT_SEQUENCES = sequence_sources.SOURCE
         import sequence_validation
         sequence_validation.PROJECT_ROOT = project
-        import build_variants
-        build_variants.ROOT = project
-        build_variants.RELEASE_VERSION = version()
-        build_variants.RELEASE_SUMMARY_NAME = f"RELEASE_SUMMARY-{build_variants.RELEASE_VERSION}.txt"
+        import build
+        build.ROOT = project
+        build.RELEASE_VERSION = version()
+        build.RELEASE_SUMMARY_NAME = f"RELEASE_SUMMARY-{build.RELEASE_VERSION}.txt"
         with session_lock(state_dir):
             app = Workbench(History(state_dir), offline_smoke=args.offline_smoke)
             if interface == 'history':

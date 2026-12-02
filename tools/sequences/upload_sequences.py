@@ -49,10 +49,10 @@ def upload_one(host: str, data: bytes, port: int = 5000, *, replace: bool = Fals
         # Keep the proven backup/recheck/recovery implementation shared with
         # workbench transfers. Do not write active bytes through the staged path.
         from sequence_transfer import Endpoint, prepare, commit
-        variant = next((variant for target, variant in TARGETS if target == host), None)
-        if variant is None or source is None:
+        target = next((target for target, target in TARGETS if target == host), None)
+        if target is None or source is None:
             raise RuntimeError("Active replacement requires a configured Switch and source file")
-        plan = prepare(Endpoint("local", str(source)), Endpoint(variant, ACTIVE, port))
+        plan = prepare(Endpoint("local", str(source)), Endpoint(target, ACTIVE, port))
         if strip_comments(plan.source_data) != data:
             raise RuntimeError("Source changed since validation; nothing replaced")
         result = commit(plan, BACKUP_ROOT)
@@ -75,7 +75,7 @@ def upload_one(host: str, data: bytes, port: int = 5000, *, replace: bool = Fals
 def upload_both(data: bytes, port: int = 5000, *, replace: bool = False,
                 source: Path | None = None) -> bool:
     failures = []
-    for host, _variant in TARGETS:
+    for host, _target in TARGETS:
         try:
             if replace:
                 upload_one(host, data, port, replace=True, source=source)
@@ -121,7 +121,7 @@ def main() -> None:
     print(f"Source: {args.file}")
     print(f"Destination: {ACTIVE if args.replace else REMOTE}")
     if args.dry_run:
-        for host, _variant in TARGETS:
+        for host, _target in TARGETS:
             print(f"Would upload {len(data)} bytes to {host}:{args.port}")
         return
     success = upload_both(data, args.port, replace=True, source=args.file) if args.replace else upload_both(data, args.port)

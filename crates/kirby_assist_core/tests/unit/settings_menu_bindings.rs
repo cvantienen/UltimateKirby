@@ -333,13 +333,9 @@ fn mode_and_sequence_save_round_trip_and_nondefault_restart_are_valid() {
         let c = Catalog::parse(&saved).unwrap();
         assert_eq!(c.entries()[1].sequence, sequence);
         assert!(!c.entries()[1].default);
-        for diag in [false, true] {
-            let mut profiles = FighterProfiles::default();
-            profiles
-                .add_sequence_choices(&c.clone().for_build(diag))
-                .unwrap();
-            profiles.validate().unwrap();
-        }
+        let mut profiles = FighterProfiles::default();
+        profiles.add_sequence_choices(&c).unwrap();
+        profiles.validate().unwrap();
         let actions = Catalog::parse("[kirby.x.actions]\nstart_delay=3\nactions=hold:a:4\n")
             .unwrap()
             .entries()[0]

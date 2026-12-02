@@ -248,8 +248,6 @@ mod game_ffi {
     }
 }
 use game_ffi as game;
-#[path = "../../../src/diagnostics/performance.rs"]
-mod performance;
 struct Menu;
 impl Menu {
     fn preview_slot(&self) -> Option<kirby_assist_core::fighter_profiles::presets::PresetSlot> {
