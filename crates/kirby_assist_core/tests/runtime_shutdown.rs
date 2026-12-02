@@ -9,6 +9,10 @@ use std::sync::{
     Mutex,
 };
 
+#[path = "../../../src/live/controller.rs"]
+mod controller;
+static MAPPING_CALLBACK: AtomicBool = AtomicBool::new(false);
+static COMMAND_CALLBACK: AtomicBool = AtomicBool::new(false);
 static RUNTIME_ENABLED: AtomicBool = AtomicBool::new(true);
 static LOCAL_PARTICIPANT: AtomicBool = AtomicBool::new(false);
 static MASTER_IN_MATCH: AtomicBool = AtomicBool::new(false);
@@ -90,6 +94,9 @@ mod attack_sources {
     }
 }
 mod settings_menu {
+    pub fn clear_master_presentation() {
+        super::TOAST.store(false, super::Ordering::Relaxed);
+    }
     pub fn show_master_status(on: bool) {
         super::TOAST.store(on, super::Ordering::Relaxed);
     }

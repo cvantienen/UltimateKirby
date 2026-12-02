@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import threading
+import time
 
 LOG_DIRECTORY = Path(os.environ.get('KIRBY_ASSIST_LOG_DIR', tool_paths.TOOLS_ROOT / 'logs')).expanduser().resolve()
 
@@ -93,7 +94,7 @@ class BatchedCapture:
             if len(self.queue) >= self.capacity:
                 self.dropped += 1
                 return
-            self.queue.append(record)
+            self.queue.append({**record, 'received_unix_us': time.time_ns() // 1000})
             if len(self.queue) >= self.batch_size:
                 self.condition.notify()
 

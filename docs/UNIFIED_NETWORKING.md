@@ -45,7 +45,10 @@ The old standalone Rust UDP viewer no longer opens a competing socket; it prints
 migration guidance. Detailed views, timing, logs and reliable editor operations
 use the bundled broker and protected loopback UI. Raw `wire_hex` archives remain available through the
 broker-owned desktop capture path (`tools/logs/telemetry.txt`); no Switch SD log
-files are created by this capture.
+files are created by this capture. Archive lines contain bounded `records` batches.
+Each new record includes wall-clock `received_unix_us` for archive freshness and
+monotonic `received_at` for local timing. Older monotonic-only captures remain
+readable but cannot establish wall-clock freshness.
 
 ## Continuous diagnostics versus authorized edits
 
@@ -69,7 +72,10 @@ prove cross-file/runtime atomicity; existing reload/save rules apply.
   acknowledgements. Each packet is 64 bytes; acknowledgements measure round-trip
   time, not reliable delivery or one-way latency.
 - **ASCT:** AutoSmash-compatible fresh game context or explicit unavailability.
-- **ASOB:** AutoSmash-compatible copied primary-fighter measurements. Native
+- **ASOB:** AutoSmash-compatible copied fighter measurements. Each validated
+  callback can copy its fighter's scalar observations, capped at one sample per
+  fighter per 50 ms; the independent global 8 ms throttle limits heavier
+  roster/detail collection, not scalar sampling of other fighters. Native
   pointers are never sent; stale observations are omitted.
 - Extended diagnostic fields are optional typed snapshots, not arbitrary network
   commands. Values retain their existing diagnostic schema/meaning.
@@ -90,6 +96,16 @@ prove cross-file/runtime atomicity; existing reload/save rules apply.
   Retrying a request must not execute a completed save twice.
   Packet/body limits, transaction timeout, session/generation checks and existing
   validation protect that path.
+
+The desktop retains at most 2,048 stream identity/group replay watermarks.
+At capacity it automatically evicts the least recently accepted identity, admitting
+new or evicted identities only above their packet family's historical sequence
+maximum. Retained identities keep their own ordering checks. Sender ASOB/ASDT
+sequence numbers are globally comparable across objects/groups within a session.
+Consequently, reordered first publications below that family cutoff are dropped
+conservatively; later newer publications are admitted. Tracking resets only when
+the connection/session closes or reconnects. Sequence-counter wrap is not treated
+as a new epoch: reconnect explicitly rather than accepting wrapped old identities.
 
 Game callbacks only copy observations or attempt bounded queue publication.
 Rendering never waits for network I/O. File parsing/writes belong to the bounded

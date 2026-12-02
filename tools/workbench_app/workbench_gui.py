@@ -326,7 +326,7 @@ class Controller:
                 plan = self.app.breakdown_plan(endpoint, destination)
                 plans.append(plan)
                 print(sources.describe_breakdown(plan))
-                return {k: v for k, v in plan.items() if k != 'data'}
+                return {k: v for k, v in plan.items() if k not in {'data', 'original', 'original_files'}}
             summary = self.app.history.perform(
                 'breakdown-preview', {'source': endpoint.label(), 'destination': destination}, prepare)
             self.breakdown = plans[0]

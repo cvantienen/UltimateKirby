@@ -585,7 +585,18 @@ class Workbench:
         if source.resolve() == sources.SOURCE.resolve():
             data = sources.restore_comments(sources.assemble(source), data)
             transfer.validate_sequences(data)
+        baseline_files = {str(path): path.read_bytes()
+                          for path in [source, *source.parent.joinpath('fighters').glob('*.txt')]
+                          if path.is_file()}
+        baseline = sources.assemble(source)
         plan = sources.plan_breakdown(source, data)
+        current_files = {str(path): path.read_bytes()
+                         for path in [source, *source.parent.joinpath('fighters').glob('*.txt')]
+                         if path.is_file()}
+        if current_files != baseline_files:
+            raise RuntimeError('Split source files changed during preview; prepare again')
+        plan["original"] = baseline
+        plan["original_files"] = baseline_files
         plan["origin"] = endpoint.label()
         return plan
 
@@ -596,7 +607,8 @@ class Workbench:
         backup_root.mkdir(parents=True, exist_ok=True)
         backup = Path(tempfile.mkdtemp(
             prefix=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S-"), dir=backup_root))
-        sources.replace_sources(source, plan["data"], backup)
+        sources.replace_sources(source, plan["data"], backup,
+                                expected=plan["original"], expected_files=plan["original_files"])
         written = len(plan["created"]) + len(plan["updated"])
         print(f"Wrote {written} source files; {len(plan['removed'])} removed. Backup: {backup}")
         return {"source": str(source), "origin": plan.get("origin"), "backup": str(backup),

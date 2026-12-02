@@ -48,7 +48,9 @@ class CaptureTests(unittest.TestCase):
             self.assertTrue(all(name == 'workbench-capture' for _, _, name in calls))
             self.assertEqual(capture.snapshot()['written'], 100)
             self.assertEqual(capture.snapshot()['dropped'], 0)
-            self.assertEqual(len(json.loads((Path(directory) / 'telemetry.txt').read_text())['records']), 50)
+            records = json.loads((Path(directory) / 'telemetry.txt').read_text())['records']
+            self.assertEqual(len(records), 50)
+            self.assertTrue(all(record['received_unix_us'] > 1_000_000_000_000_000 for record in records))
             self.assertFalse(capture.thread.is_alive())
 
     def test_raw_capture_queue_overload_and_write_failure_are_reported(self):

@@ -201,6 +201,33 @@ class BrokerTests(unittest.TestCase):
         self.broker.pending[1] = (123, self.now)
         self.assertTrue(self.broker.accept(switch_heartbeat(), PEER))
 
+    def test_bounded_identity_eviction_preserves_replay_guards_and_resets_with_session(self):
+        self.attach_without_worker()
+        def observation(object_id, sequence):
+            packet = bytearray(104)
+            struct.pack_into('!4sBBBBQQQIIiii5fQIff', packet, 0,
+                             b'ASOB', 2, 2, 0, 0, 77, sequence, 0, 0, object_id,
+                             6, 1, 0, 1., 2., 1., 10., 3., 0, 0xffffffff, 0., 0.)
+            return packet
+        for identity in range(1, 2051):
+            self.assertTrue(self.broker.accept(observation(identity, identity), PEER))
+        self.assertEqual(len(self.broker.high_water), 2048)
+        self.assertEqual(len(self.broker.objects), 256)
+        self.assertFalse(self.broker.accept(observation(1, 1), PEER))
+        self.assertFalse(self.broker.accept(observation(3000, 2049), PEER))
+        # A retained identity still uses its own watermark, not the family floor.
+        self.assertTrue(self.broker.accept(observation(100, 150), PEER))
+        self.assertFalse(self.broker.accept(observation(100, 150), PEER))
+        self.assertTrue(self.broker.accept(observation(3000, 2051), PEER))
+        self.assertTrue(self.broker.accept(observation(1, 2052), PEER))
+        self.assertFalse(self.broker.accept(observation(4000, 1), PEER))
+        self.broker.disconnect()
+        self.assertEqual(self.broker.high_water, {})
+        self.assertEqual(self.broker.family_high_water, {})
+        self.broker.peer_sequence = 0
+        self.attach_without_worker()
+        self.assertTrue(self.broker.accept(observation(1, 1), PEER))
+
     def test_standalone_shared_workflow_editor_logs_capture_and_roundtrip(self):
         import json
         import tempfile

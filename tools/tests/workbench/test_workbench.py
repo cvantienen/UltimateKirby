@@ -188,7 +188,8 @@ class HistoryAndLauncherTests(unittest.TestCase):
             self.assertTrue(rows[0]["receipt"]["verified_deployment"])
             self.assertEqual(rows[0]["receipt"]["payloads"][0]["archive"], archive["archive"])
             self.assertEqual(Path(archive["archive"]).read_bytes(), b"payload")
-            h.append({"id": "unfinished", "status": "started"})
+            h.append({"id": "unfinished", "status": "started", "action": "upload",
+                      "time": "2026-01-01T00:00:00Z", "log": str(Path(folder) / "logs" / "unfinished.log")})
             self.assertEqual(h.rows()[-1]["status"], "started")
 
     def test_completion_marker_requires_exact_verified_manifest(self):

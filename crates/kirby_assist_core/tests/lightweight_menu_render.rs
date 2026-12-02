@@ -1196,9 +1196,9 @@ fn toast_balances_styles_and_appearance_changes_invalidate_compact_cache() {
                 assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
                 assert_eq!(t.begins, t.ends);
                 if !collapse {
-                    assert!(t.text.iter().any(|line| line == "Kirby Assist"));
-                    assert!(t.text.iter().any(|line| line == if enabled { "ON" } else { "OFF" }));
-                    assert!(t.widgets.contains(&"checkbox"));
+                    let label = if enabled { "Kirby Assist ON" } else { "Kirby Assist OFF" };
+                    assert!(t.text.iter().any(|line| line == label));
+                    assert!(!t.widgets.contains(&"checkbox"));
                 }
             });
         }
@@ -1805,11 +1805,11 @@ mod publisher {
     use std::ffi::CString;
     use std::sync::{
         atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
-        Mutex,
+        Arc, Mutex,
     };
     static TEST: Mutex<()> = Mutex::new(());
     static BATTLE_HUD: view::BattleHud = view::BattleHud::new();
-    static VIEW: Mutex<Option<Snapshot>> = Mutex::new(None);
+    static VIEW: Mutex<Option<Arc<Snapshot>>> = Mutex::new(None);
     static VIEW_GENERATION: AtomicU64 = AtomicU64::new(0);
     static DEFERRED_CLEAR: AtomicBool = AtomicBool::new(false);
     static MENU_VISIBLE: AtomicBool = AtomicBool::new(false);
@@ -1826,6 +1826,35 @@ mod publisher {
         }
     }
     include!("../../../src/live/settings_menu/publish.rs");
+    include!("../../../src/live/settings_menu/render_cache.rs");
+
+    #[test]
+    fn render_retains_complete_card_during_lock_contention_and_rejects_other_sessions() {
+        let profiles = profiles();
+        let p = profiles.profile(15).unwrap();
+        let mut m = MenuSelection::new(&p.menu_options);
+        input(&mut m, p, 0, false);
+        let original = Arc::new(view::build(p, &m, false, 7).unwrap());
+        let published = Mutex::new(Some(original.clone()));
+        let mut retained = None;
+        assert!(Arc::ptr_eq(&render_snapshot(&published, &mut retained).unwrap(), &original));
+        {
+            let _lock = published.lock().unwrap();
+            let rendered = render_snapshot(&published, &mut retained).unwrap();
+            assert!(Arc::ptr_eq(&rendered, &original));
+            assert!(rendered.matches_session(true, p.fighter_kind, 7));
+            assert!(!rendered.matches_session(false, p.fighter_kind, 7));
+            assert!(!rendered.matches_session(true, p.fighter_kind + 1, 7));
+            assert!(!rendered.matches_session(true, p.fighter_kind, 8));
+        }
+        m.revision += 1;
+        let updated = Arc::new(view::build(p, &m, false, 7).unwrap());
+        *published.lock().unwrap() = Some(updated.clone());
+        assert!(Arc::ptr_eq(&render_snapshot(&published, &mut retained).unwrap(), &updated));
+        *published.lock().unwrap() = None;
+        assert!(render_snapshot(&published, &mut retained).is_none());
+    }
+
     #[test]
     fn hidden_mode_publication_does_not_wait_for_cached_menu_or_depend_on_l_hold() {
         let _test = TEST.lock().unwrap();
@@ -1925,6 +1954,18 @@ mod publisher {
         input(&mut m, p, MAPPER_MINUS, true);
         assert!(!m.lightweight && !m.menu_hidden);
         assert!(publish(p, &m, false));
+        let published_revision = REQUESTED_REVISION.load(Ordering::Acquire);
+        m.revision += 1;
+        {
+            let locked = VIEW.lock().unwrap();
+            assert!(!publish(p, &m, false));
+            assert_eq!(REQUESTED_REVISION.load(Ordering::Acquire), published_revision);
+            assert!(locked.as_ref().unwrap().matches_session(false, p.fighter_kind, 0));
+        }
+        let rendered = VIEW.lock().unwrap().as_ref().unwrap().clone();
+        assert!(publish(p, &m, false), "a retained render snapshot must not block replacement");
+        assert_eq!(rendered.revision, published_revision);
+        assert_eq!(REQUESTED_REVISION.load(Ordering::Acquire), m.revision);
         super::save::BUSY.store(true, Ordering::Release);
         m.save_status = Some("Saving now; keep Smash open until complete".into());
         m.revision += 1;

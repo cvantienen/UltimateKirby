@@ -2,6 +2,21 @@
 from pathlib import Path
 import sys
 import os
+import re
+
+
+def release_version(value: str) -> str:
+    """Validate a release folder version using SemVer without path characters."""
+    number = r"(?:0|[1-9][0-9]*)"
+    prerelease = rf"(?:{number}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+    if not re.fullmatch(
+        rf"{number}\.{number}\.{number}(?:-{prerelease}(?:\.{prerelease})*)?"
+        r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", value
+    ):
+        raise ValueError("Version must be a semantic version like 1.1.2, without a path or Latestbuild- prefix")
+    return value
+
+
 try:
     import tomllib
 except ModuleNotFoundError:

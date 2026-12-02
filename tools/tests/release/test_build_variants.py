@@ -12,6 +12,37 @@ import build_variants as builder
 
 
 class BuildTests(unittest.TestCase):
+    def test_source_backup_excludes_private_files_without_reading_them(self):
+        private = [".cargo-home/config.toml", ".venv/token.txt", "venv/token.txt", ".kilo/session.json",
+                   ".cargo/credentials.toml", ".env", ".env.local", "nested/credentials.toml",
+                   ".netrc", "private.key", "certificate.p12"]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "project"
+            root.mkdir()
+            (root / "Cargo.toml").write_text("harmless source fixture")
+            (root / "requirements-docs.txt").write_text("harmless dependency fixture")
+            for relative in private:
+                file = root / relative
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("harmless exclusion fixture")
+            with patch.object(builder, "ROOT", root):
+                output = builder.create_source_backup(Path(temporary) / "output")
+            with zipfile.ZipFile(output) as archive:
+                self.assertEqual(set(archive.namelist()), {"project/Cargo.toml", "project/requirements-docs.txt"})
+
+    def test_builder_and_uploader_share_semver_validation(self):
+        import argparse
+        import upload_switch
+        for version in ["0.0.0", "1.2.3", "1.2.3-rc.1+build.7", "1.2.3+001", "1.2.3-alpha-beta"]:
+            with self.subTest(version=version), patch.object(Path, "read_text", return_value=f'[package]\nversion = "{version}"\n'):
+                self.assertEqual(upload_switch.release_version(builder.read_release_version()), version)
+        for version in ["1.2", "1.2.3.4", "01.2.3", "1.2.3-01", "1.2.3-rc..1", "1.2.3+", "../1.2.3"]:
+            with self.subTest(version=version), patch.object(Path, "read_text", return_value=f'[package]\nversion = "{version}"\n'):
+                with self.assertRaises(RuntimeError):
+                    builder.read_release_version()
+                with self.assertRaises(argparse.ArgumentTypeError):
+                    upload_switch.release_version(version)
+
     def test_toml_reader_loads_multiline_cargo_description(self):
         self.assertTrue(builder.read_release_summary().strip())
 
@@ -105,7 +136,15 @@ class BuildTests(unittest.TestCase):
                     stage = root / "releases" / variant
                     self.assertEqual((stage / builder.CONFIG).read_bytes(), config)
                     metadata = json.loads((stage / "VALIDATION.json").read_text())
-                    self.assertEqual(metadata["continuous_udp_stream"], variant == "diagnostic")
+                    self.assertTrue(metadata["continuous_udp_stream"])
+                    self.assertFalse(metadata["continuous_udp_startup_enabled"])
+                    self.assertEqual(metadata["extended_diagnostic_detail"], variant == "diagnostic")
+                    with zipfile.ZipFile(root / "releases" / f"kirby_assist-{builder.RELEASE_VERSION}-{variant}.zip") as archive:
+                        instructions = archive.read("INSTALL.txt").decode()
+                    self.assertIn("Runtime streams default OFF in both variants", instructions)
+                    self.assertIn("Stream toggles may be used outside Training", instructions)
+                    self.assertIn("Training permission gates remote edits", instructions)
+                    self.assertNotIn("silent excludes it", instructions)
 
     def test_packaging_rejects_each_sd_sink_but_allows_training_ram_messages(self):
         self.assertFalse(any(builder.verify_no_sd_logging(b"tech observation: Training RAM").values()))

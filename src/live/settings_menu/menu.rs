@@ -16,7 +16,7 @@ use std::{
     ffi::{CStr, CString},
     sync::{
         atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU64, Ordering},
-        Mutex,
+        Arc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -32,7 +32,10 @@ mod lightweight;
 use lightweight::palette;
 
 /// Cached owned snapshot consumed by the immediate-mode renderer.
-static VIEW: Mutex<Option<Snapshot>> = Mutex::new(None);
+static VIEW: Mutex<Option<Arc<Snapshot>>> = Mutex::new(None);
+thread_local! {
+    static RENDER_VIEW: std::cell::RefCell<Option<Arc<Snapshot>>> = const { std::cell::RefCell::new(None) };
+}
 /// Signals that cached owned UI data must be released on a safe callback.
 static DEFERRED_CLEAR: AtomicBool = AtomicBool::new(false);
 /// Invalidates requests and snapshots across menu lifecycle transitions.
@@ -318,8 +321,11 @@ unsafe extern "C" fn draw() {
     let menu_requested = enabled && MENU_VISIBLE.load(Ordering::Acquire)
         && MENU_CONTROLLER.try_lock().is_ok_and(|p| p.fresh(now))
         && !super::super::TRAINING_MODAL_HANDOFF.load(Ordering::Acquire);
-    if status.is_none() && !menu_requested {
-        return;
+    if !menu_requested {
+        RENDER_VIEW.with(|retained| retained.borrow_mut().take());
+        if status.is_none() {
+            return;
+        }
     }
     let scale = (display.y / 720.0).clamp(0.65, 3.0);
     if let Some(enabled) = status {
@@ -328,30 +334,26 @@ unsafe extern "C" fn draw() {
     if !menu_requested || !super::super::RUNTIME_ENABLED.load(Ordering::Acquire) {
         return;
     }
-    let Ok(view_guard) = VIEW.try_lock() else {
+    let Some(view) = RENDER_VIEW.with(|retained| render_snapshot(&VIEW, &mut retained.borrow_mut())) else {
         return;
     };
-    let Some(view) = view_guard.as_ref() else {
-        return;
-    };
-    // A busy save may postpone replacement; reject mismatched fighter, layout,
-    // revision or lifecycle generation before reading cached content.
+    // A pending update may reuse the last complete card, but never another session.
     let lightweight = LIGHTWEIGHT_REQUESTED.load(Ordering::Acquire);
-    if !view.matches_request(
+    if !view.matches_session(
         lightweight,
         REQUESTED_FIGHTER.load(Ordering::Acquire),
-        REQUESTED_REVISION.load(Ordering::Acquire),
         VIEW_GENERATION.load(Ordering::Acquire),
     ) {
         return;
     }
     if lightweight {
-        lightweight::draw(view, display, scale);
+        lightweight::draw(&view, display, scale);
         return;
     }
-    draw_card(view, display, scale * view.appearance.scale as f32 / 100.0);
+    draw_card(&view, display, scale * view.appearance.scale as f32 / 100.0);
 }
 
+include!("render_cache.rs");
 include!("presentation.rs");
 
 /// Registers the ImGui setup and draw callbacks when the feature is enabled.

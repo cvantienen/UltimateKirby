@@ -275,11 +275,19 @@ integration targets remain directly under `tests/`. Root native unit bodies unde
 `tests/unit/diagnostics/` and `tests/unit/live/` need their existing stub/source
 harnesses; core tests do not run the Switch hooks.
 
-Legacy source-contract helpers are not all current after the callback split:
-`tools/check_action_ownership.py` still extracts mapper symbols from `src/live.rs`,
-while `mapper_action_intents` and `selected_owner_output` live in
-`src/live/mapper.rs`. Inspect a harness's actual extraction paths before treating
-its output as wiring evidence; this docs update does not repair executable tools.
+The live-contract helpers under `tools/maintenance/` check the current callback
+modules and run focused existing Cargo regression targets offline:
+
+```sh
+python3 tools/maintenance/check_input_publication.py
+python3 tools/maintenance/check_action_ownership.py
+python3 tools/maintenance/check_projectile_reflect_wiring.py
+```
+
+They check publication/freshness fences, owner arbitration, and reflection
+publication/cancellation/delivery wiring before running host tests. They no longer
+compile duplicated fragments scraped from the former monolithic `src/live.rs`.
+These are host/source contracts, not Switch execution or ABI certification.
 Use broader core checks only when the task requires them, and do not fetch missing
 offline dependencies without authorization.
 

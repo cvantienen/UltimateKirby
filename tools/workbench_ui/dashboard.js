@@ -219,8 +219,11 @@ function archiveEvidence(incoming, kind) {
   const lines = incoming.text.split('\n').filter(Boolean).slice(-20);
   for (let i = lines.length - 1; i >= 0; i--) {
     try {
-      const record = JSON.parse(lines[i]);
-      const time = kind === 'diagnostic' ? Date.parse(record.received_at) : Number(record.received_unix_us) / 1000;
+      const batch = JSON.parse(lines[i]);
+      const record = Array.isArray(batch.records) ? batch.records.at(-1) : batch;
+      if (!record || typeof record !== 'object') continue;
+      const time = record.received_unix_us != null ? Number(record.received_unix_us) / 1000 :
+        typeof record.received_at === 'string' ? Date.parse(record.received_at) : NaN;
       return { source: record.source || 'Unknown source', time, record };
     } catch (_) {}
   }

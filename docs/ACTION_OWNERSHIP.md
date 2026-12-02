@@ -95,13 +95,17 @@ The canonical Rust/API tutorial and worked safe extension are in
 Private selector regressions now live in
 `crates/kirby_assist_core/tests/unit/controller_action_owner_takeover.rs`, gated
 into the original module. Use a library test filter for those tests, or the
-existing public integration target below. The legacy
-`tools/check_action_ownership.py` still searches `src/live.rs` for moved mapper
-symbols and is not currently a reliable validation command without repair.
+existing public integration target below. The maintenance checker verifies
+arbitration and cancellation order in `src/live/mapper.rs`, then runs the
+ownership, punish-grab, and shield-handoff integration targets offline.
 
 ```sh
+python3 tools/maintenance/check_action_ownership.py
+# Ownership policy only:
 cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline --test action_ownership
 ```
+
+These source/host checks do not certify native input acceptance on a Switch.
 
 See [assist rules](REACTION_RULES.md), [ledge controls](LEDGE_MENU.md#l-and-the-autopilot-toggle)
 and [input timing](SEQUENCE_FILES.md). Host tests cannot establish actual Switch

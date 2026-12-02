@@ -114,6 +114,9 @@ pub(super) unsafe fn observe(object: *mut game::Object) {
         return;
     }
     let _guard = SamplingGuard;
+    // Scalar reads are callback-local and independently capped per fighter.
+    // A global roster throttle must not starve later callbacks in the frame.
+    copy_basic_observations(object);
     let Ok(mut last) = LAST.try_lock() else {
         return;
     };
@@ -122,7 +125,6 @@ pub(super) unsafe fn observe(object: *mut game::Object) {
     }
     *last = Some(Instant::now());
     drop(last);
-    copy_basic_observations(object);
     {
         let session = transport::session();
         let admit = || transport::ready() && transport::session() == session;

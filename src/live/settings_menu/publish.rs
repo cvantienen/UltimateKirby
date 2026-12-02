@@ -55,13 +55,6 @@ pub(super) fn publish(
     }
     LIGHTWEIGHT_REQUESTED.store(selection.lightweight, Ordering::Release);
     REQUESTED_FIGHTER.store(profile.fighter_kind, Ordering::Release);
-    // Training input is frozen during a save, and the save gate prevents
-    // replacing its text. Keep the last published revision drawable until
-    // completion; layout, fighter and generation checks still reject stale
-    // cards when the scene or session changes.
-    if selection.lightweight || !super::save::busy() {
-        REQUESTED_REVISION.store(selection.revision, Ordering::Release);
-    }
     let was_visible = MENU_VISIBLE.swap(!selection.menu_hidden, Ordering::AcqRel);
     #[cfg(not(test))]
     if was_visible != !selection.menu_hidden {
@@ -86,10 +79,19 @@ pub(super) fn publish(
     // while a save worker blocks replacement of the cached strings.
     if selection.lightweight {
         if let Ok(mut cached) = VIEW.try_lock() {
+            if cached.as_ref().is_some_and(|v| {
+                v.revision == selection.revision && v.reusable(profile, selection, auto_mash, generation)
+            }) {
+                REQUESTED_REVISION.store(selection.revision, Ordering::Release);
+                DEFERRED_CLEAR.store(false, Ordering::Release);
+                return true;
+            }
             if cached
                 .as_mut()
+                .and_then(Arc::get_mut)
                 .is_some_and(|v| v.refresh_cursor(profile, selection, auto_mash, generation))
             {
+                REQUESTED_REVISION.store(selection.revision, Ordering::Release);
                 DEFERRED_CLEAR.store(false, Ordering::Release);
                 return true;
             }
@@ -98,10 +100,6 @@ pub(super) fn publish(
     let Some(_save_gate) = super::save::try_ui_edit() else {
         return menu_retry(!selection.lightweight);
     };
-    let Ok(mut view) = VIEW.try_lock() else {
-        return menu_retry(!selection.lightweight);
-    };
-    DEFERRED_CLEAR.store(false, Ordering::Release);
     let _build_time = (!selection.lightweight).then(|| {
         crate::performance::health::Trace::new(crate::performance::health::Lane::MenuBuild)
     });
@@ -111,11 +109,20 @@ pub(super) fn publish(
     let Ok(next) = view::build(profile, selection, auto_mash, generation) else {
         return false;
     };
-    // Publish a complete replacement before retiring the old snapshot.
-    let retired = view.replace(next);
-    if let Some(v) = view.as_ref().filter(|_| !selection.lightweight) {
-        crate::performance::health::view_bytes(snapshot_bytes(v));
+    let next = Arc::new(next);
+    if !selection.lightweight {
+        crate::performance::health::view_bytes(snapshot_bytes(&next));
     }
+    // Build outside the render lock; only swap complete owned snapshots under it.
+    let Ok(mut view) = VIEW.try_lock() else {
+        return menu_retry(!selection.lightweight);
+    };
+    if VIEW_GENERATION.load(Ordering::Acquire) != generation {
+        return false;
+    }
+    let retired = view.replace(next);
+    REQUESTED_REVISION.store(selection.revision, Ordering::Release);
+    DEFERRED_CLEAR.store(false, Ordering::Release);
     drop(view);
     drop(retired);
     true

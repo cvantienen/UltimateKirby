@@ -282,18 +282,21 @@ function renderAnalysis(v) {
   if (!$('features').children.length) $('features').append(text('div', 'No assist tools match these filters.', 'empty'));
 }
 function render() {
-  const v = view(), elapsed = v.now - lastFetch, live = connected && elapsed < 250 && state?.status === 'streaming';
+  const v = view(), elapsed = v.now - lastFetch;
+  const brokerLive = state?.connected === true && state?.session != null && state?.timing?.stale === false;
+  const live = connected && elapsed < 250 && (state?.timing ? brokerLive : state?.status === 'streaming');
   $('connection').classList.toggle('live', live);
   $('connection').textContent = !connected || elapsed >= 250 ? 'Receiver unavailable / stale' : live ? 'Streaming' : 'Waiting / stream stale';
   $('display-status').classList.toggle('frozen', frozen);
   $('display-status').classList.toggle('live', !frozen && !v.schema);
   $('display-status').textContent = v.schema ? (frozen ? 'Schema · frozen display' : 'Schema reference') : frozen ? 'Frozen · ages still advance' : 'Live display';
-  const logs = connected && elapsed < 250 ? (state?.logs || []).slice(-128) : [];
-  $('log-lines').textContent = logs.map(log => '[' + log.sequence + '] ' + log.text + (log.truncated ? ' [truncated]' : '')).join('\n');
-  $('log-summary').textContent = connected && elapsed < 250 ? 'Retained ' + logs.length + ' / 128 records · sender drops (lower bound) ' + (state?.log_dropped || '0') + ' · truncated ' + (state?.log_truncated || '0') + ' · evicted ' + (state?.log_evicted || '0') : 'Disconnected / receiver stale · log pane cleared';
+  const logsLive = connected && elapsed < 250 && (!state?.timing || brokerLive);
+  const logs = logsLive ? (state?.logs || []).slice(-128) : [];
+  $('log-lines').textContent = logs.map(log => '[' + (log.id ?? log.sequence) + '] ' + log.text + (log.truncated ? ' [truncated]' : '')).join('\n');
+  $('log-summary').textContent = logsLive ? 'Retained ' + logs.length + ' / 128 records · sender drops (lower bound) ' + (state?.log_dropped || '0') + ' · truncated ' + (state?.log_truncated || '0') + ' · evicted ' + (state?.log_evicted || '0') : 'Disconnected / receiver stale · log pane cleared';
   if (!schemas) return;
   renderAnalysis(v);
-  const metricsFresh = connected && elapsed < 250;
+  const metricsFresh = connected && elapsed < 250 && (!state?.timing || brokerLive);
   $('packet-rate').textContent = metricsFresh && Number.isFinite(state?.packets_per_second) ? state.packets_per_second.toFixed(1) : '—';
   $('byte-rate').textContent = metricsFresh && Number.isFinite(state?.bytes_per_second) ? (state.bytes_per_second / 1024).toFixed(2) : '—';
   const current = (state?.objects || []).filter(o => observationAge(o, v.now, lastFetch) < 1000);

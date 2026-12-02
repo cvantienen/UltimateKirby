@@ -69,6 +69,22 @@ async function mount({ age = 0, schemaData = schema, stateData = fixtureState({ 
   return { dom, window, document: window.document };
 }
 
+test('current broker contract reports fresh heartbeat and exact log ids, then clears on disconnect', async t => {
+  const stateData = fixtureState();
+  delete stateData.status;
+  stateData.connected = true;
+  stateData.timing = {stale:false};
+  stateData.logs = [{id:42,text:'broker event',truncated:false}];
+  const {dom, document, window} = await mount({stateData});
+  t.after(() => dom.window.close());
+  assert.equal(document.getElementById('connection').textContent, 'Streaming');
+  assert.equal(document.getElementById('log-lines').textContent, '[42] broker event');
+  stateData.connected = false; stateData.timing.stale = true;
+  await window.testPoll();
+  assert.equal(document.getElementById('connection').textContent, 'Waiting / stream stale');
+  assert.equal(document.getElementById('log-lines').textContent, '');
+  assert.equal(document.getElementById('packet-rate').textContent, '—');
+});
 test('stream preset selects the continuous endpoint without connecting or enabling gameplay', async t => {
   const { dom, document, window } = await mount();
   t.after(() => dom.window.close());

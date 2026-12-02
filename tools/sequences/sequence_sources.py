@@ -296,7 +296,8 @@ def describe_breakdown(plan: dict) -> str:
     return '\n'.join(lines)
 
 
-def replace_sources(source: Path, data: bytes, backup: Path, expected: bytes | None = None) -> None:
+def replace_sources(source: Path, data: bytes, backup: Path, expected: bytes | None = None,
+                    expected_files: dict[str, bytes] | None = None) -> None:
     """Explicit, backed-up source import with concurrent-edit checks and rollback."""
     data=canonical_bundle(data)
     if len(data)>MAX_BYTES:
@@ -307,11 +308,17 @@ def replace_sources(source: Path, data: bytes, backup: Path, expected: bytes | N
     files={source:blocks.pop('universal')}
     files.update({fighters/(name+'.txt'):body for name,body in blocks.items()})
     old={p:p.read_bytes() for p in [source,*fighters.glob('*.txt')] if p.exists()}
+    if expected_files is not None and {str(p): body for p, body in old.items()} != expected_files:
+        raise RuntimeError('Split source files changed after preview; nothing overwritten')
     backup.mkdir(parents=True,exist_ok=True)
     for file,body in old.items():
         write_generated(body,backup/('universal.txt' if file==source else file.name))
     if expected is not None and assemble(source)!=expected:
         raise RuntimeError('Split sources changed before import; nothing overwritten')
+    if expected_files is not None:
+        current = {str(p): p.read_bytes() for p in [source, *fighters.glob('*.txt')] if p.exists()}
+        if current != expected_files:
+            raise RuntimeError('Split source files changed before import; nothing overwritten')
     try:
         for file,body in files.items():
             if old.get(file)!=body:

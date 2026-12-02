@@ -40,6 +40,7 @@ class LocalBroker:
         self.error = ''
         self.pending = OrderedDict()
         self.high_water = OrderedDict()
+        self.family_high_water = {}
         self.rtts = deque(maxlen=4096)
         self.logs = deque(maxlen=2048)
         self.log_bytes = 0
@@ -96,6 +97,7 @@ class LocalBroker:
                 self.rate = rate or 100
                 self.pending.clear()
                 self.high_water.clear()
+                self.family_high_water.clear()
                 self.rtts.clear()
                 self.logs.clear()
                 self.log_bytes = self.log_dropped = self.log_next = 0
@@ -123,6 +125,8 @@ class LocalBroker:
             peer.close()
         self.session = 0
         self.pending.clear()
+        self.high_water.clear()
+        self.family_high_water.clear()
         self.active = None
         self.error = error
         self.condition.notify_all()
@@ -230,9 +234,16 @@ class LocalBroker:
             key = (packet['family'], packet.get('object_id'), packet.get('group'))
             if packet['sequence'] <= self.high_water.get(key, 0):
                 return False
+            family = packet['family']
             if key not in self.high_water and len(self.high_water) >= 2048:
-                return False
+                # Sender sequences are global within each stream family. A new or
+                # evicted identity must be newer than all accepted family packets.
+                if packet['sequence'] <= self.family_high_water.get(family, 0):
+                    return False
+                self.high_water.popitem(last=False)
             self.high_water[key] = packet['sequence']
+            self.high_water.move_to_end(key)
+            self.family_high_water[family] = max(packet['sequence'], self.family_high_water.get(family, 0))
             self.traffic.append((now, len(data)))
             self.raw_id += 1
             record = {'id': self.raw_id, 'family': packet['family'], 'received_at': now,

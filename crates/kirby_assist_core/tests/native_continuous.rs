@@ -386,6 +386,52 @@ fn basic_always_on_observer_copies_motion_velocity_and_context_without_training(
 }
 
 #[test]
+fn basic_observer_samples_both_fighters_in_stable_callback_order() {
+    let _serial = SERIAL.lock().unwrap();
+    reset_continuous();
+    let (first, second) = with_world(|world| {
+        world.second_fighter = Some(Box::new(Actor::new(2)));
+        world.manager_entry_count = 2;
+        world.roster.as_mut().unwrap()[1] = Some(2);
+        (world.actor.object(), world.second_fighter.as_mut().unwrap().object())
+    });
+    let mut manager_pointer = first;
+    MANAGER_SLOT.store(
+        (&mut manager_pointer as *mut *mut game::Object) as usize,
+        std::sync::atomic::Ordering::Release,
+    );
+    // Discard scheduling gaps instead of treating a preempted test thread as a
+    // second callback inside the production eight-millisecond throttle window.
+    let mut paired_callbacks = 0;
+    for _ in 0..8 {
+        std::thread::sleep(Duration::from_millis(20));
+        let started = std::time::Instant::now();
+        unsafe {
+            continuous_sampler::observe(first);
+            continuous_sampler::observe(second);
+        }
+        if started.elapsed() < Duration::from_millis(8) {
+            paired_callbacks += 1;
+            if paired_callbacks == 3 {
+                break;
+            }
+        } else {
+            *diagnostics::continuous::FIGHTER_OBSERVATIONS.lock().unwrap() = [None; 8];
+            paired_callbacks = 0;
+        }
+    }
+    MANAGER_SLOT.store(0, std::sync::atomic::Ordering::Release);
+    let observations = *diagnostics::continuous::FIGHTER_OBSERVATIONS.lock().unwrap();
+    drop(_serial);
+    assert_eq!(paired_callbacks, 3, "could not schedule three bounded callback pairs");
+    assert_eq!(observations[0].unwrap().observation.fighter_object_identifier, 1);
+    assert!(
+        observations[1].is_some_and(|sample| sample.observation.fighter_object_identifier == 2),
+        "fighter 2 starved across three frames with fighter 1 called first"
+    );
+}
+
+#[test]
 fn basic_observer_invalid_roster_clears_snapshots_before_context_reads() {
     let _serial = SERIAL.lock().unwrap();
     reset_continuous();

@@ -678,6 +678,26 @@ class BreakdownTests(unittest.TestCase):
         self.assertEqual(gui.sources.assemble(self.source), gui.sources.canonical_bundle(EDITED))
         self.assertTrue(Path(result['backup']).is_dir())
 
+    def test_breakdown_rejects_post_preview_edits_and_file_membership_changes(self):
+        for change in ('edit', 'add', 'remove'):
+            with self.subTest(change=change):
+                plan = self.preview(EDITED)
+                path = self.source.parent / 'fighters' / 'yoshi.txt'
+                original = path.read_bytes()
+                added = path.with_name('new_fighter.txt')
+                if change == 'edit':
+                    path.write_bytes(original + b'# concurrent edit\n')
+                elif change == 'add':
+                    added.write_bytes(b'[new_fighter.neutral.a]\nactions=a:4\n')
+                else:
+                    path.unlink()
+                before = {p.name: p.read_bytes() for p in path.parent.glob('*.txt')}
+                with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(RuntimeError, 'changed'):
+                    self.gui.perform({'action': 'breakdown-commit', 'plan_id': plan['plan_id'], 'confirmed': True})
+                self.assertEqual({p.name: p.read_bytes() for p in path.parent.glob('*.txt')}, before)
+                path.write_bytes(original)
+                added.unlink(missing_ok=True)
+
     def test_breakdown_requires_a_split_source_destination(self):
         plain = self.root / 'loose.txt'
         plain.write_bytes(EDITED)

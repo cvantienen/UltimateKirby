@@ -2,6 +2,9 @@
 use kirby_assist_core::{native_states as native, telemetry::Sample};
 use std::{cell::RefCell, sync::Mutex, time::Duration};
 
+static RUNTIME_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(true);
+
 #[allow(dead_code, unused_imports)]
 #[path = "../../../src/game_ffi.rs"]
 mod native_abi;
@@ -83,6 +86,7 @@ impl Actor {
 #[allow(dead_code)]
 struct World {
     actor: Box<Actor>,
+    second_fighter: Option<Box<Actor>>,
     projectile: Option<Box<Actor>>,
     enabled: bool,
     ready: bool,
@@ -117,6 +121,7 @@ impl World {
     fn new() -> Self {
         Self {
             actor: Box::new(Actor::new(1)),
+            second_fighter: None,
             projectile: None,
             enabled: true,
             ready: true,
@@ -300,10 +305,12 @@ mod game {
     }
     pub unsafe fn is_active(id: u32) -> bool {
         with_world(|w| {
-            let active = w.projectile.as_ref().filter(|a| a.id == id).map_or_else(
-                || w.active_id.unwrap_or(w.actor.id) == id && w.actor.active,
-                |a| a.active,
-            );
+            let active = w.second_fighter.as_ref().filter(|a| a.id == id)
+                .or_else(|| w.projectile.as_ref().filter(|a| a.id == id))
+                .map_or_else(
+                    || w.active_id.unwrap_or(w.actor.id) == id && w.actor.active,
+                    |a| a.active,
+                );
             active && w.invalidate_after_reads.is_none_or(|limit| w.reads < limit)
         })
     }
@@ -311,6 +318,9 @@ mod game {
         with_world(|w| {
             if w.null_accessor {
                 return std::ptr::null_mut();
+            }
+            if let Some(fighter) = w.second_fighter.as_mut().filter(|a| a.id == id) {
+                return fighter.object();
             }
             if let Some(projectile) = w.projectile.as_mut().filter(|a| a.id == id) {
                 return projectile.object();
@@ -329,14 +339,21 @@ mod game {
     pub unsafe fn entry_count(_: *mut Object) -> i32 {
         with_world(|w| w.manager_entry_count)
     }
-    pub unsafe fn entry_id(_: *mut Object, _: i32) -> i32 {
-        0
+    pub unsafe fn entry_id(_: *mut Object, ordinal: i32) -> i32 {
+        with_world(|w| if w.second_fighter.is_some() { ordinal } else { 0 })
     }
-    pub unsafe fn fighter_entry(_: *mut Object, _: i32) -> u64 {
-        with_world(|w| w.actor.object() as u64)
+    pub unsafe fn fighter_entry(_: *mut Object, entry: i32) -> u64 {
+        with_world(|w| {
+            if entry == 1 {
+                if let Some(fighter) = w.second_fighter.as_mut() {
+                    return fighter.object() as u64;
+                }
+            }
+            w.actor.object() as u64
+        })
     }
-    pub unsafe fn current_fighter_id(_: *mut Object) -> u64 {
-        with_world(|w| u64::from(w.manager_fighter_id.unwrap_or(w.actor.id)))
+    pub unsafe fn current_fighter_id(entry: *mut Object) -> u64 {
+        with_world(|w| u64::from(w.manager_fighter_id.unwrap_or((*entry.cast::<Actor>()).id)))
     }
     pub unsafe fn fighter_information(_: *mut Object, _: i32) -> *mut Object {
         std::ptr::null_mut()

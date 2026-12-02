@@ -1,12 +1,13 @@
 # Silent and diagnostic builds
 
 The variants share gameplay source, local Training tools, RAM logging, runtime
-configuration, and the **always-on unified UDP stream**. Kirby alone binds Switch
+configuration, and the **shared unified UDP transport**. Runtime streams default
+**OFF** in both variants and require runtime toggles. When enabled, Kirby uses Switch
 **4244** and sends to the computer's **4245**. AutoSmash-compatible connection,
 game-context and fighter-observation packets, bounded live logs, and reliable
 editor transactions share that transport; no separate 4242/4243/4245 Switch
 listener is needed. Training/editor permissions still protect remote changes,
-not the continuous observation stream. `diagnostic-stream` enables extended
+not transport availability; stream toggles may be used outside Training. `diagnostic-stream` enables extended
 diagnostic detail; `diagnostic-logging` remains its compatibility alias and never
 enables SD/console logging. Default features remain silent (`imgui-menu` only).
 Existing NROs must be rebuilt before these networking changes take effect.
@@ -16,7 +17,7 @@ See [unified networking](UNIFIED_NETWORKING.md) for clients, packet types and li
 | --- | --- | --- |
 | Gameplay and config reading | Same | Same |
 | Training config/sequence transfer over unified UDP | Explicit edit authorization | Explicit edit authorization |
-| AutoSmash-compatible observations and connection stream | Always on | Always on |
+| AutoSmash-compatible observations and connection stream | Runtime opt-in | Runtime opt-in |
 | Training RAM logs and `tech_debug` behavior | Same | Same |
 | Bounded live logs over unified UDP | Included when produced | Included when produced |
 | Extended diagnostic fields | Excluded | Included |
@@ -34,7 +35,7 @@ excludes extended diagnostic detail; basic observations and network log transpor
 local Training logger and performance instrumentation remain shared.
 
 Silent is a compatibility build label, **not a network-off mode**: the unified
-UDP listener starts automatically in both variants. It does **not** hide the loaded NRO or hooks, erase old logs, suppress crashes, or control Skyline/OS/game reporting. It is not a ban-prevention or hardware-indistinguishability guarantee.
+UDP transport is compiled into both variants, but streams start OFF and require runtime activation. It does **not** hide the loaded NRO or hooks, erase old logs, suppress crashes, or control Skyline/OS/game reporting. It is not a ban-prevention or hardware-indistinguishability guarantee.
 
 Keep maintained docs aligned with changes. Only for an explicitly requested
 release, append a short change summary to `[package].description` in `Cargo.toml`,
@@ -67,7 +68,7 @@ cargo skyline build --release --no-default-features --features imgui-menu,diagno
 Each command writes `target/aarch64-skyline-switch/release/libkirby_assist.nro`. Copy that result before building the other variant, or use the helper below to keep them separate automatically.
 
 ```sh
-python3 tools/build_variants.py
+python3 tools/release/build_variants.py
 ```
 
 The helper defaults to building both silent and diagnostic sequentially.
@@ -107,7 +108,7 @@ Latestbuild-<version>/
         kirby_assist-<version>-source.zip
 ```
 
-Build both folders with `python3 tools/build_variants.py -v all`. A single-variant
+Build both folders with `python3 tools/release/build_variants.py -v all`. A single-variant
 build refreshes only its own folder; it leaves the other variant unchanged.
 Each NRO/config is copied from that variant's staged release, not from the shared
 Cargo output. Each summary is labeled with its version and SILENT or DIAGNOSTIC variant, and the source ZIP is generated
@@ -115,7 +116,7 @@ once and copied byte-for-byte with SHA-256 verification. The separate uploader s
 Building without the explicit `-upload` flag never uploads.
 
 The source backup contains the project under a `kirby_assist_v2/` folder.
-Generated `target`, `releases`, cache, and Git metadata directories are excluded.
+Generated `target`, `releases`, private Cargo caches, virtual environments, Git metadata, and known credential-bearing local files are excluded. Keep secrets outside the source tree; filename exclusions are not a secret scanner.
 The helper reopens the archive and verifies its CRC and file list. Older backups
 and legacy flat files at the Latestbuild root are left untouched; use the new
 variant subfolders for current outputs.
@@ -158,16 +159,16 @@ Close Smash, start the Switch FTP server, then select the built version and vari
 
 ```sh
 # Silent build (also the default if -s/-d is omitted):
-python3 tools/upload_switch.py 192.0.2.10 -v 1.1.2 -s
+python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 -s
 
 # Diagnostic build; additional confirmation applies on the saved silent-IP route:
-python3 tools/upload_switch.py 192.0.2.10 -v 1.1.2 -d
+python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 -d
 
 # Validate the selected local files and display paths without connecting:
-python3 tools/upload_switch.py 192.0.2.10 -v 1.1.2 -s --dry-run
+python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 -s --dry-run
 
 # Compare installed bytes against that build without writing or backing up:
-python3 tools/upload_switch.py 192.0.2.10 -v 1.1.2 -s --verify-only
+python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 -s --verify-only
 ```
 
 Replace `192.0.2.10` with your Switch's IP address; it is a documentation-only
@@ -184,7 +185,7 @@ AutoSmashMod/Latestbuild-1.1.2/diagnostic/
 The old `UPLOAD` folder is no longer used; no manual copying is needed. Paths do
 not depend on the current working directory. The uploader never builds or extracts
 archives. It validates the selected folder, release-summary version and Build label,
-NRO header and diagnostic markers, and optional source ZIP structure/CRCs before FTP.
+NRO header and forbidden SD-log markers before FTP. Source ZIPs remain local and are not read or uploaded.
 A missing version/variant folder or mismatched metadata stops the operation.
 
 FTP defaults to port **5000**, anonymous login, and SD root **/**. Optional settings
@@ -207,7 +208,6 @@ The other fixed installation destinations remain:
 ```text
 /ultimate/kirby_assist/config.txt
 /ultimate/kirby_assist/RELEASE_SUMMARY.txt
-/ultimate/kirby_assist/kirby_assist-source.zip  # when present in the selected build
 /atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libkirby_assist.nro
 ```
 
@@ -221,7 +221,6 @@ and verifies every backup by read-back SHA-256:
     RELEASE_SUMMARY.txt
     sequences.upload.txt   # default staged destination, when previously present
     # sequences.txt instead when active replacement was selected
-    kirby_assist-source.zip  # if selected and previously installed
     libkirby_assist.nro
 ```
 
@@ -271,84 +270,26 @@ Grab dodge is available in both builds; the current supplied universal section
 enables it, as does the Rust fallback. Other gates differ: supplied auto-tech,
 DI/SDI and takeover are ON while their Rust fallbacks are OFF. See
 [the settings reference](SETTINGS_REFERENCE.md) for the exact distinction. Both universal defensive
-modes run file-authored responses and have per-fighter saved startup switches. Diagnostic-only tools/logging
-remain excluded from silent. See [current controls](CONTROLS.md). Logging and
-instrumentation can add diagnostic overhead without changing authored input timing.
+modes run file-authored responses and have per-fighter saved startup switches.
+See [current controls](CONTROLS.md).
 
 ## What silent actually excludes
 
-The logger module, background writer thread/queue, explicit console printing, SD log path, startup directory/file creation, queued tech messages, and logging-only counters are guarded by compile-time `cfg` attributes. A disabled log macro also removes its message expression, so diagnostic formatting is not evaluated in the silent build.
+Silent excludes extended diagnostic detail selected by `diagnostic-stream`, not
+shared transport or session-only RAM logging. Neither variant writes plugin SD
+or console diagnostic logs. Existing SD logs are not deleted; Skyline, OS, game
+and other-plugin reports are outside this guarantee.
 
-The plugin still reads the master `SD:/ultimate/kirby_assist/sequences.txt` (or legacy `config.txt` fallback), loads through Skyline, scans the executable, installs its hooks, and changes raw button states plus the left stick during the held turbo control. Normal native calls and runtime failure paths still exist. Do not interpret an absent diagnostic string as proof that a module or gameplay change cannot be observed.
-
-Silent does not delete/truncate previous `status.log` or `performance.log` files; an old file may therefore remain unchanged after switching variants. If config is invalid, the mod is disabled, or the executable signature is unsupported, the silent build returns without giving a diagnostic. Switch to the diagnostic build to investigate.
-
-Diagnostic writes to console, with ordinary evidence in `SD:/ultimate/kirby_assist/status.log` and enabled Perf timing/health reports in `SD:/ultimate/kirby_assist/performance.log`. Both files reset at plugin startup. Its first line identifies `Kirby Assist diagnostic build <version>`. `tech_debug = false` disables detailed tech messages but leaves basic/startup logging enabled.
-
-## Diagnostic performance
-
-Gameplay hooks no longer open or write the SD log. They submit messages with
-`try_send` to a 128-message queue; one diagnostic-only worker keeps the file open,
-buffers console/file output and flushes about every 250 ms. If output stalls and
-the queue fills, new messages are dropped and a later `diagnostic queue: dropped`
-line reports the count. Gameplay never waits for the file/console writer.
-
-Bulky general ledge observations are capped at eight messages per second, even
-when readiness or input requests chatter. `tech_debug=true` also enables a waiting
-snapshot at most twice per second. `periodic=true` identifies those snapshots;
-`coalesced_updates` counts suppressed observations. Tech-edge logging remains.
-
-Roll grabs use a dedicated `roll grab trace:` report instead of those general
-snapshots and repeated mapper lines. Each attempt has a fixed 32-checkpoint ring,
-plus retained first-observation, first-request, first-native-start, last-wait and last
-snapshots. Movement is sampled at most eight times per second; request, mapping,
-native-start and outcome edges are recorded immediately as copied numbers. The
-background writer formats the entire report after capture, the roll window ends,
-tracking ends, release, menu changes or session cancellation. A three-second
-diagnostic watchdog also finishes a report without changing gameplay. Look for:
-
-- `no_grab_requested_check_last_gate`: inspect the final movement/readiness/timing gate.
-- `request_not_seen_by_mapper`: the policy proposed a grab, but no matching mapper sample was observed.
-- `overlay_not_delivered...`: inspect mapper priority/expired-observation gates.
-- `raw_button_not_mapped_to_CATCH...`: the physical grab button did not produce logical Grab.
-- `mapped_CATCH_no_native_start_observed`: mapped Grab was seen without observed grab startup.
-- `native_grab_started_no_capture_observed`: the animation started; inspect spacing, facing and protection timing.
-- `capture_confirmed`: native capture was observed and control handed back.
-
-For automatic Grab troubleshooting, `grab mapping comparison` lines record up
-to eight mapper polls per manual R or Out of shield Grab press, including the winning owner, raw
-button histories, sticks, triggers, and mapped buttons before and after the
-mod's adjustments. Compare a manual R press with Out of shield disabled against
-an automatic attempt with physical controls released. These lines show mapper
-inputs and outputs, not proof that the game started a grab.
-
-Reports include own/enemy positions and motion frames, speed/facing, endpoint and
-signed gaps, configured usable reach, active frames, raw/adjusted vulnerability
-opening, recovery deadline, request/animation counts, raw/mapped button evidence
-and cancellation reason. `overwritten` reports ring saturation; logger queue
-drops are reported separately. Signed target gap is negative behind the fighter.
-Reach remains an approximate root-based envelope, not a measured hurtbox or grab
-collision. A report pinpoints the observed stage of failure; it cannot prove every
-collision cause or infer missing native observations. No additional game queries,
-fighter scans, timing compensation or input changes are added. Silent builds
-exclude the recorder, core telemetry fields, formatting and logger entirely.
-
-For testing, try a few rolls from different starting distances, include a miss
-and a success, release L after each trial, then allow one second before collecting
-`SD:/ultimate/kirby_assist/status.log`. `tech_debug=false` reduces unrelated tech
-details; focused grab reports still work. No per-frame SD writes or screenshots
-are needed.
-
-This reduces logging overhead but is not an on-device FPS guarantee. The final
-buffered messages can be lost in a crash/power loss; allow at least a moment for
-the worker to flush before collecting the log. Silent has no logger thread/queue.
-The source change needs a new diagnostic NRO to take effect.
+Runtime streams start OFF in both variants. Enable them deliberately with runtime
+toggles, including outside Training. Training permissions gate remote edits, not
+stream activation. Local observations and diagnostic reports do not prove native
+input acceptance, collision coverage, or frame-perfect timing.
 
 ## Verification and remaining limits
 
-The helper checks that our selected log markers are absent from the silent NRO and present in the diagnostic NRO. This is a binary/source check, not a measurement of Nintendo telemetry, panic output, other plugins, or every dependency's failure behavior. `VALIDATION.json` records hashes and the exact feature selection for each package.
+The helper rejects the selected legacy SD-log markers in both variant NROs. This is a binary/source check, not a measurement of Nintendo telemetry, panic output, other plugins, or every dependency's failure behavior. `VALIDATION.json` records hashes and the exact feature selection for each package.
 
-On hardware, compare the existing SD log's timestamp/content before and after running the silent variant; it should not be created or changed by this plugin. Then install diagnostic and verify a fresh log appears. Compare ordinary movement, mash, tech, release, pause/resume, and controller reconnect behavior with each variant. Those two-variant hardware checks have not been performed here.
+On hardware, compare the existing SD log's timestamp/content before and after running the silent variant; it should not be created or changed by this plugin. Then install diagnostic and verify it also does not create or change plugin SD logs. Check that streams start OFF in both variants, runtime activation works, and remote edits remain Training-gated. Compare ordinary movement, mash, tech, release, pause/resume, and controller reconnect behavior with each variant. Those two-variant hardware checks have not been performed here.
 
 These are broader reference checks for an authorized implementation/release task,
 not commands executed for this docs review. Prefer the focused core checks in
@@ -368,7 +309,7 @@ The source includes [predictive grounded ledge assistance](LEDGE_TRAP.md) plus [
 current supplied fighter sources rather than assuming a universal neutral-air
 default from a historical release. Captures always return manual control, without automatic pummel or throw. Host checks do not refresh release ZIPs; install the rebuilt plugin and updated config together.
 
-Use A=Attack, B=Special, R=Grab, ZR=Shield, X=Jump and ZL=Jump, with Tap Jump off. Kirby attack-cancel bair also needs Tilt Attack C-stick. The menu selects fighter-specific responses; it does not use a universal bair/forward-smash sequence. Both variants share the gameplay policy; silent keeps logging compiled out. Device testing remains required, including the Pichu-on-FD small-character baseline. No guaranteed frame-perfect coverage is claimed.
+Use A=Attack, B=Special, R=Grab, ZR=Shield, X=Jump and ZL=Jump, with Tap Jump off. Kirby attack-cancel bair also needs Tilt Attack C-stick. The menu selects fighter-specific responses; it does not use a universal bair/forward-smash sequence. Both variants share gameplay policy and session-only RAM logging; silent excludes extended diagnostic detail. Device testing remains required, including the Pichu-on-FD small-character baseline. No guaranteed frame-perfect coverage is claimed.
 
 ## Battle ledge menu
 
@@ -378,8 +319,9 @@ that is not certification of every battle mode or online environment. No build o
 
 ## Live diagnostic results in Workbench
 
-Both builds provide bounded live UDP logs through the always-on shared stream;
-Training permissions gate editing, not log delivery. The former in-game diagnostic/result HUD is removed;
+Both builds support bounded live UDP logs through the shared transport, with
+runtime streams OFF until explicitly enabled. Training permissions gate editing,
+not stream activation or log delivery. The former in-game diagnostic/result HUD is removed;
 ordinary menu and assist-state indicators remain. Use the
 [Workbench setup and log guide](WORKBENCH.md#training-lan-editor-and-live-diagnostic-logs)
 for activation, viewing, and safe saves. The Switch service uses UDP only;
@@ -387,8 +329,8 @@ localhost HTTP remains solely for the desktop browser/viewer.
 
 Completed calibration reports still record available configured timing,
 request/mapping/startup evidence, root spacing and waiting gates for all five
-ledge response lists. They are available in Workbench and `status.log`, alongside
-mode, grab, configuration and performance reports. Missing metadata stays
+ledge response lists. They are available through enabled Workbench log delivery,
+alongside mode, grab, configuration and performance reports. Missing metadata stays
 unknown; configured frames are not measured hitboxes. Request or mapper evidence
 alone does not prove the native move occurred. The live ring is bounded and
-reports overwritten/truncated entries; SD logs remain a separate fallback.
+reports overwritten/truncated entries; neither build writes plugin SD diagnostic logs.

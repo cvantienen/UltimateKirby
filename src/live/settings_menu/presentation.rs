@@ -123,7 +123,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let scale = scale.min((display.y / 720.0).clamp(0.65, 3.0));
     let gap = 8.0 * scale;
     let [mut width, mut height] = view.appearance.panel_size(display.x, display.y);
-    width = (width * 1.25).min(display.x * 0.90);
+    width = width.min(display.x * 0.90);
     height = (height * 1.15).min(display.y * 0.90);
     let logs = view.training_categories_active && view.training_category == MenuSelection::LOGS_CATEGORY
         && !view.training_tab_focus && !view.details_open && view.mode != 5;
@@ -133,7 +133,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     if view.training_tab_focus && !view.details_open {
         let text = (view.appearance.text_size as f32 * (display.y / 720.0).clamp(0.65, 3.0))
             .max(reference_font(display.y));
-        width = width.min((display.x * 0.36).max(text * 22.0).min(display.x * 0.85));
+        width = width.min((text * 18.0 + 24.0 * scale).min(display.x * 0.85));
     }
     if view.details_open {
         width = (width * 1.35).min(display.x * 0.90);
@@ -199,7 +199,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
             }).sum::<f32>();
             rows + body + if view.row.slot().is_some() && !view.body.is_empty() { line * 3.0 } else { 0.0 }
         };
-        let chrome = line * 7.0 + 32.0 * scale;
+        let chrome = line * 4.0 + 24.0 * scale;
         height = height.min(content + chrome).max((line * 9.0 + 20.0 * scale).min(display.y * 0.85));
     }
     let (mut position, pivot) = view.appearance.placement(display.x, display.y);
@@ -263,7 +263,7 @@ unsafe fn status_marker(label: &CStr, tint: ImVec4_c) {
     igPopStyleColor(1);
 }
 
-/// The frame reserves two short lines; only the controller-focused list scrolls.
+/// The compact heading and navigation leave the controller-focused list room to scroll.
 unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let current = view.categories.get(view.training_category as usize);
     let header_start = igGetCursorScreenPos();
@@ -271,44 +271,23 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     ImDrawList_AddRectFilled(igGetWindowDrawList(), header_start,
         ImVec2_c { x: header_start.x + header_width, y: header_start.y + 2.0 * scale },
         igGetColorU32_Vec4(accent(view)), 1.0, 0 as _);
-    igSpacing();
-    igPushFont(std::ptr::null_mut(),
-        (view.appearance.text_size as f32 * (display.y / 720.0).clamp(0.65, 3.0) * 1.18).max(reference_font(display.y)));
     icon_label(
         if view.mode == 5 { c"MENU ACTIONS" } else { current.map_or(c"KIRBY ASSIST", |label| label.as_c_str()) },
         if view.mode == 5 { MenuIcon::Edit } else { category_icon(view.training_category as usize) },
         scale,
         accent(view),
     );
-    igPopFont();
-    if let Some(navigation) = &view.navigation {
-        section(navigation, palette::muted());
-    }
-    igSpacing();
-    // Auto-resizing windows otherwise content-size columns from these same buttons.
+    // Keep navigation on one short row instead of stacked header cards.
     if igBeginTable(c"##navigation".as_ptr(), 3, ImGuiTableFlags_SizingStretchSame as _, ImVec2_c { x: 0.0, y: 0.0 }, 0.0) {
         for (index, label) in [c"Back", c"Categories", c"Actions"].iter().enumerate() {
             igTableNextColumn();
             igPushID_Int(index as i32);
-            lightweight::design::button(label, view.navigation_focus == Some(index), scale, accent(view));
+            lightweight::design::compact_button(label, view.navigation_focus == Some(index), scale, accent(view));
             igPopID();
         }
         igEndTable();
     }
-    igSpacing();
     let line = igGetTextLineHeightWithSpacing();
-    let (focus_label, focus_tint) = if view.navigation_focus.is_some() {
-        (c"> NAVIGATION BUTTONS", palette::action())
-    } else if view.details_open {
-        (c"> DETAILS", palette::value())
-    } else if view.training_tab_focus {
-        (c"> CATEGORY LIST", accent(view))
-    } else if view.mode == 5 {
-        (c"> ACTION LIST", palette::action())
-    } else {
-        (c"> PAGE CONTENT", accent(view))
-    };
-    section(focus_label, focus_tint);
     let available = igGetContentRegionAvail();
     let footer = if view.navigation_focus.is_some() {
         c"Hold L | Left/Right Button | Down Return | R3 Activate"
@@ -454,16 +433,6 @@ unsafe fn draw_categories(view: &Snapshot, scale: f32) {
             as _,
     );
     if shown {
-        let descriptions = [
-            c"Ledge responses and selected input recipes",
-            c"Physical buttons and their assigned actions",
-            c"Event recipes, sequences and the library",
-            c"Automatic assistance and survival inputs",
-            c"Fighter-specific distances and input timing",
-            c"Workbench permissions and live streams",
-            c"Theme, typography, placement and profiles",
-            c"Live diagnostics retained in memory",
-        ];
         let columns = 1;
         let grid = igBeginTable(c"##category_grid".as_ptr(), columns, ImGuiTableFlags_SizingStretchSame as _, ImVec2_c { x: 0.0, y: 0.0 }, 0.0);
         if grid {
@@ -473,8 +442,7 @@ unsafe fn draw_categories(view: &Snapshot, scale: f32) {
             let selected = index == view.training_category as usize && view.navigation_focus.is_none();
             let row_start = igGetCursorScreenPos().y;
             igPushID_Int(index as i32);
-            icon_label(label, category_icon(index), scale, if selected { accent(view) } else { palette::muted() });
-            lightweight::design::button(descriptions.get(index).copied().unwrap_or(c"Open category"), selected, scale, accent(view));
+            lightweight::design::compact_button(label, selected, scale, accent(view));
             igPopID();
             if selected {
                 keep_focus_visible(row_start);

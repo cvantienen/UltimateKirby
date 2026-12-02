@@ -198,8 +198,9 @@ selected before a failed build stays selected for retry; it is not marked shippe
 **Guided Ship and Upload built replace active `sequences.txt`.** They first read
 and validate Silent's active file as the authoritative configuration, stage that
 snapshot during build/upload preflight, then import it into repository split
-sources and replace active files on the chosen targets. Silent must be reachable
-for that guided synchronization even if only Diagnostic is selected. This differs
+sources and replace active files on the chosen targets. Diagnostic-only guided uploads preserve its current sequences and do not contact
+Silent. Silent must be reachable for guided synchronization when Silent or Both
+is selected. This differs
 from the direct upload helper's default inactive staging. **History** retains logs and the last verified
 upload for each Switch. Verified deployment requires an exact completion receipt
 whose count and read-back paths match the planned SHA-256 manifest; a completion
@@ -291,7 +292,8 @@ computer), confirm the repository universal source to write beside, then click
 **Preview split**. The preview lists each fighter file as new, replaced,
 deleted or unchanged, with its section count — nothing is written yet.
 **Write source files…** then applies it after a confirmation that names the
-deletions.
+deletions. Any source content or fighter-file membership change after preview
+cancels the import; preview again rather than overwriting newer local edits.
 
 Fighters present in `fighters/` but absent from the combined file are deleted,
 so the sources always match the file you split. Every replaced file is copied

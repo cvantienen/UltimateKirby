@@ -131,9 +131,10 @@ def upload_payloads(source: Path, *, replace_sequences: bool = False, preserve_s
 
 
 def release_version(value: str) -> str:
-    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}(?:[-+][A-Za-z0-9][A-Za-z0-9.-]*)?", value):
-        raise argparse.ArgumentTypeError("Version must look like 1.1.2, without a path or Latestbuild- prefix")
-    return value
+    try:
+        return tool_paths.release_version(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
 
 
 def selected_source(version: str, variant: str) -> Path:

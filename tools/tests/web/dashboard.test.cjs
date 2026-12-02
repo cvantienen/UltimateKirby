@@ -212,6 +212,24 @@ test('stream center identifies actual endpoints and never treats old archives as
   assert.equal(d.getElementById('stream-telemetry-state').classList.contains('ok'), false);
   w.close();
 });
+test('stream center reads producer batches and does not date legacy monotonic receipts', async () => {
+  const w = dashboard(), d = w.document;
+  w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder; w.tab('connections');
+  let receipt = Date.now() * 1000;
+  w.fetch = async () => ({ok:true,json:async()=>({
+    telemetry:{text:JSON.stringify({records:[{family:'ASDT',source:'192.168.1.20:4244',received_at:12345,
+      ...(receipt == null ? {} : {received_unix_us:receipt}),decoded:{object_id:'3',group:0,kind:6,sequence:'9'}}]})+'\n',bytes:400,truncated:false},
+    diagnostic:{text:'',bytes:0,truncated:false},receiver:{running:true,ready:true,status:'Ready'},logs:{connected:false,receiving:false}
+  })});
+  await w.pollRaw();
+  assert.match(d.getElementById('stream-telemetry-state').textContent, /Incoming/);
+  assert.match(d.getElementById('stream-telemetry-detail').textContent, /192.168.1.20:4244/);
+  assert.match(d.getElementById('raw-telemetry-summary').textContent, /object 3.*sequence 9/);
+  receipt = null; await w.pollRaw();
+  assert.match(d.getElementById('stream-telemetry-state').textContent, /waiting \/ stale/);
+  assert.match(d.getElementById('stream-telemetry-detail').textContent, /receipt unknown/);
+  w.close();
+});
 test('helper safety flags after argument termination never bypass confirmation', () => {
   const w = dashboard(), d = w.document, calls = [];
   w.run = (action, extra) => calls.push({ action, extra });

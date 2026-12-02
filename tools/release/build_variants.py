@@ -38,9 +38,12 @@ def read_release_version() -> str:
     manifest = (ROOT / "Cargo.toml").read_text()
     package = re.search(r"(?ms)^\[package\][ \t]*\n(.*?)(?=^\[|\Z)", manifest)
     version = re.search(r'^version\s*=\s*"([^"]+)"', package[1], re.MULTILINE) if package else None
-    if not version or not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version[1]):
-        raise RuntimeError("Cargo.toml [package].version must be a literal semantic version")
-    return version[1]
+    if version:
+        try:
+            return tool_paths.release_version(version[1])
+        except ValueError:
+            pass
+    raise RuntimeError("Cargo.toml [package].version must be a literal semantic version")
 
 
 RELEASE_VERSION = read_release_version()
@@ -57,9 +60,26 @@ SOURCE_ARCHIVE_EXCLUDES = {
     "target",
     "__pycache__",
     ".venv-docs",
+    ".venv",
+    "venv",
+    ".cargo-home",
+    ".cargo",
+    ".kilo",
+    ".ssh",
+    ".aws",
+    ".azure",
     "site",
 }
-SOURCE_ARCHIVE_EXCLUDED_FILES = {".DS_Store"}
+SOURCE_ARCHIVE_EXCLUDED_FILES = {".DS_Store", ".env", ".netrc", "credentials", "credentials.toml", "id_rsa", "id_ed25519"}
+
+
+def source_archive_excluded(path: Path) -> bool:
+    return (
+        any(part in SOURCE_ARCHIVE_EXCLUDES for part in path.parts)
+        or path.name in SOURCE_ARCHIVE_EXCLUDED_FILES
+        or path.name.startswith(".env.")
+        or path.suffix.lower() in (".pem", ".key", ".p12", ".pfx")
+    )
 # Forbidden legacy SD sinks in every variant; live RAM messages are allowed.
 LOG_MARKERS = (
     b"sd:/ultimate/kirby_assist/status.log",
@@ -201,17 +221,17 @@ summary and plugin NRO, the uploader saves previous installed
 bytes to ultimate/kirby_assist/bak/ and verifies every backup.
 It then overwrites and verifies the new files at their original destinations.
 The flat bak directory keeps one previous installed set, overwritten each upload.
-Other files remain untouched. Building never uploads.
+Other files remain untouched. Building uploads only with explicit -upload/--upload.
 
 
-Both variants: Training-only live editor and analytical telemetry, with bounded
-session-only RAM diagnostics and identical runtime configuration. Neither build
-creates SD diagnostic files or writes console logs, including at startup.
-Diagnostic alone includes the automatically listening read-only UDP 4244 stream;
-silent excludes it. tech_debug is not changed between variants.
-Outside Training, the lightweight menu is unchanged and Training diagnostic
-collection and network services are disabled. LAN/telemetry require explicit
-Training activation and are revoked on exit; re-entering does not reactivate them.
+Both variants include the shared unified UDP transport and bounded session-only
+RAM diagnostics with identical runtime configuration. Neither build creates SD
+diagnostic files or writes console logs, including at startup.
+Runtime streams default OFF in both variants; use runtime toggles to enable them.
+Stream toggles may be used outside Training; Training permission gates remote edits,
+not transport availability. The Switch uses UDP 4244 and the computer uses 4245.
+Diagnostic-stream selects extended diagnostic detail, not networking existence.
+tech_debug is not changed between variants.
 Existing configuration and explicit sequence saves are not diagnostic logs.
 Old files are not deleted. Skyline/OS/game crash reports are outside this plugin.
 
@@ -228,8 +248,10 @@ Read docs/BUILD_VARIANTS.md for scope, build commands, and hardware verification
         "requires_imgui_smash_host": True,
         "explicit_plugin_logging": False,
         "training_live_analysis": True,
-        "continuous_udp_stream": diagnostic,
-        "continuous_udp_port": 4244 if diagnostic else None,
+        "continuous_udp_stream": True,
+        "continuous_udp_startup_enabled": False,
+        "continuous_udp_port": 4244,
+        "extended_diagnostic_detail": diagnostic,
         "logging_marker_checks": markers,
         "plugin_sha256": hashlib.sha256(binary).hexdigest(),
         "config_sha256": hashlib.sha256(config).hexdigest(),
@@ -299,10 +321,9 @@ def create_source_backup(destination: Path) -> Path:
         for path in ROOT.rglob("*")
         if path.is_file()
         and not path.is_symlink()
-        and path.name not in SOURCE_ARCHIVE_EXCLUDED_FILES
         and (
             path.relative_to(ROOT) == Path("releases") / RELEASE_SUMMARY_NAME
-            or not any(part in SOURCE_ARCHIVE_EXCLUDES for part in path.relative_to(ROOT).parts)
+            or not source_archive_excluded(path.relative_to(ROOT))
         )
     )
     if not source_files:

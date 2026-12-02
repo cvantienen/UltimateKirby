@@ -440,10 +440,11 @@ impl Snapshot {
         revision: u64,
         generation: u64,
     ) -> bool {
-        self.matches_layout(lightweight)
-            && self.fighter == fighter
-            && self.revision == revision
-            && self.generation == generation
+        self.matches_session(lightweight, fighter, generation) && self.revision == revision
+    }
+    /// Keeps a complete card drawable during updates without crossing session boundaries.
+    pub(super) fn matches_session(&self, lightweight: bool, fighter: i32, generation: u64) -> bool {
+        self.matches_layout(lightweight) && self.fighter == fighter && self.generation == generation
     }
     /// Compares only the requested lightweight/full layout flag.
     pub(super) fn matches_layout(&self, lightweight: bool) -> bool {
