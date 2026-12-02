@@ -20,15 +20,15 @@ mod live;
 mod diagnostics {
     /// Provides calibration capture and analysis routines.
     pub(crate) mod calibration;
-    /// Provides grab-related diagnostic collection and reporting.
-    pub(crate) mod grab_diagnostics;
-    /// Provides the diagnostic logging backend.
-    pub(crate) mod logging;
-    pub(crate) mod lan;
-    /// Compatibility wrappers delegate to the one always-on worker.
-    pub(crate) mod telemetry;
     /// Owns the only UDP socket in every build.
     pub(crate) mod continuous;
+    /// Provides grab-related diagnostic collection and reporting.
+    pub(crate) mod grab_diagnostics;
+    pub(crate) mod lan;
+    /// Provides the diagnostic logging backend.
+    pub(crate) mod logging;
+    /// Compatibility wrappers delegate to the one always-on worker.
+    pub(crate) mod telemetry;
 }
 use diagnostics::{calibration, grab_diagnostics, logging};
 

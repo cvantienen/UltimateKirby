@@ -33,11 +33,11 @@ macro_rules! log {
 // visible before its imports and runtime implementation.
 /// Tracks bounded copied IDs for attacks that may be projectiles.
 mod attack_sources;
-mod counter;
 /// Loads and validates startup configuration before hook installation.
 mod config;
 /// Defines the native controller layout and mapper restoration helpers.
 mod controller;
+mod counter;
 /// Builds cached blast-zone and trajectory observations during damage stop.
 mod damage;
 /// Caches copied native facts for one synchronous observation.
@@ -60,6 +60,7 @@ mod native_params {
 }
 /// Supplies mapper callback admission and temporary input overlays.
 mod mapper;
+mod master_switch;
 /// Coordinates full fighter observation and policy publication.
 mod observation;
 /// Implements bounded read-only native queries for fighters and stage geometry.
@@ -68,7 +69,6 @@ mod observations;
 mod reflect;
 /// Owns runtime gates and local-session teardown.
 mod runtime;
-mod master_switch;
 /// Manages in-game settings state and saved menu interactions.
 pub(crate) mod settings_menu;
 /// Stores callback-shared session and policy state.
@@ -85,10 +85,10 @@ use runtime::observe_training_tools;
 use state::State;
 use tech::assess_tech;
 
+mod continuous;
+mod telemetry;
 /// Coordinates Training Modpack input handoff and passthrough state.
 mod training;
-mod telemetry;
-mod continuous;
 
 use crate::game_ffi as game;
 use kirby_assist_core::combat_assist::{SdiContext, SdiState};
@@ -269,14 +269,18 @@ unsafe fn map_controls(
     if CONFIG.get().is_some_and(|c| !c.controls.enabled) {
         let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);
-        if let Some(saved) = restore { saved.restore(); }
+        if let Some(saved) = restore {
+            saved.restore();
+        }
         mapper::publish_telemetry_input(telemetry_input, output);
         return;
     }
     let Some(admission) = mapper::admit_mapper_callback(wrapper, index) else {
         let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);
-        if let Some(saved) = restore { saved.restore(); }
+        if let Some(saved) = restore {
+            saved.restore();
+        }
         mapper::publish_telemetry_input(telemetry_input, output);
         return;
     };
@@ -308,7 +312,9 @@ unsafe fn map_controls(
     else {
         let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);
-        if let Some(saved) = restore { saved.restore(); }
+        if let Some(saved) = restore {
+            saved.restore();
+        }
         mapper::publish_telemetry_input(telemetry_input, output);
         return;
     };
@@ -428,13 +434,17 @@ fn publish_startup_config(config: Box<Config>) {
 pub fn install() {
     // Diagnostics start lazily after Training authorization, never at plugin load.
     if let Err(error) = kirby_assist_core::fighter_data::initialize() {
-        crate::logging::retain_startup(&format!("startup failed: fighter catalog initialization: {error}"));
+        crate::logging::retain_startup(&format!(
+            "startup failed: fighter catalog initialization: {error}"
+        ));
         return;
     }
     let (config, profiles, sequences) = match load_config() {
         Ok(settings) => settings,
         Err(error) => {
-            crate::logging::retain_startup(&format!("startup failed: configuration loading: {error}"));
+            crate::logging::retain_startup(&format!(
+                "startup failed: configuration loading: {error}"
+            ));
             return;
         }
     };
@@ -449,14 +459,18 @@ pub fn install() {
     // Keep Training editor/telemetry available even with assistance disabled.
     // Parse static grab reference facts before any gameplay hooks can run.
     if let Err(error) = kirby_assist_core::fighter_data::prepare_grab_references() {
-        crate::logging::retain_startup(&format!("startup failed: grab reference preparation: {error}"));
+        crate::logging::retain_startup(&format!(
+            "startup failed: grab reference preparation: {error}"
+        ));
         return;
     }
     unsafe {
         let start = getRegionAddress(Region::Text) as usize;
         let end = getRegionAddress(Region::Rodata) as usize;
         if start == 0 || end <= start {
-            crate::logging::retain_startup("startup failed: invalid executable region; hooks not installed");
+            crate::logging::retain_startup(
+                "startup failed: invalid executable region; hooks not installed",
+            );
             return;
         }
         // Build a borrowed view of executable bytes for the signature scan.
@@ -475,7 +489,9 @@ pub fn install() {
                 .cast(),
         );
         if slot == 0 {
-            crate::logging::retain_startup("startup failed: FighterManager singleton unavailable; hooks not installed");
+            crate::logging::retain_startup(
+                "startup failed: FighterManager singleton unavailable; hooks not installed",
+            );
             return;
         }
         MAPPING_OFFSET.store(offset, Ordering::Relaxed);

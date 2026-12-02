@@ -994,6 +994,7 @@ type GrabMappingComparison = (
 #[derive(Default)]
 struct MapperDiagnostics {
     session: u64,
+    menu_sample: Option<(u64, kirby_assist_core::menu_logs::Indicators, u32, Option<[f32; 2]>)>,
     /// Whether the current poll pressed the configured trump input.
     trump_pressed: bool,
     /// Ledge edge timestamp captured for diagnostic reporting.
@@ -1625,6 +1626,28 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     let gate = poll_gate(state, frame);
     let mut samples = sample_tools(state, frame, &gate, prep);
     let arbitration = arbitrate_owner(state, &gate, &samples, prep);
+    let menu_session = kirby_assist_core::menu_logs::session();
+    if menu_session != 0 {
+        use kirby_assist_core::{diagnostics::modes, menu_logs::Indicators};
+        let indicators = Indicators {
+            available: gate.fresh && gate.manual_scope,
+            assistance_enabled: super::RUNTIME_ENABLED.load(Ordering::Acquire),
+            selected: arbitration.winner,
+            proposed: arbitration.intents.iter().filter(|intent| intent.present)
+                .fold(0, |mask, intent| mask | modes::bit(intent.owner)),
+            safety: (if state.tech_output.press || state.tech_output.owns_guard { modes::SAFETY_TECH_GUARD } else { 0 })
+                | (if gate.mash_stick.is_some() { modes::SAFETY_MASH } else { 0 })
+                | (if samples.damage.di_stick.is_some() { modes::SAFETY_DI }
+                    else if samples.damage.sdi_stick.is_some() { modes::SAFETY_SDI } else { 0 }),
+            delivered: false,
+            recipe: state.settings_menu.as_ref().zip(state.fighter_kind)
+                .and_then(|(menu, kind)| state.ledge.as_ref().and_then(LedgeTrap::calibration_slot)
+                    .or(menu.preview_slot()).and_then(|slot| menu.selected_choice_labels(kind, slot)))
+                .map_or([0; 32], |(_, name)| kirby_assist_core::menu_logs::recipe_label(name)),
+        };
+        prep.diagnostics.menu_sample = Some((menu_session, indicators, arbitration.selected.requested,
+            winner_left_stick(&arbitration, &samples)));
+    }
     samples.turbo_output.stick = winner_left_stick(&arbitration, &samples);
     state.cancel_non_owner(arbitration.winner);
     report_mode_snapshot(state, frame, &gate, &samples, &arbitration, prep);
@@ -2058,7 +2081,7 @@ fn report_mode_snapshot(
     arbitration: &Arbitration,
     prep: &mut MapperPreparation,
 ) {
-    if !crate::logging::active() {
+    if !crate::logging::active() && !crate::diagnostics::telemetry::ready() {
         return;
     }
     let OverlayFrame { physical_stick, .. } = *frame;
@@ -2104,7 +2127,7 @@ fn report_mode_snapshot(
     };
     if blocker != state.last_movement_blocker {
         state.last_movement_blocker = blocker;
-        if let Some(owner) = blocker {
+        if let Some(owner) = blocker.filter(|_| crate::logging::active()) {
             messages.push(format!("MOVEMENT OVERRIDE: owner={}, native_status={status:#x}, physical_stick={physical_stick:?}, proposed_stick={:?}, requested={:#x}, ledge_active={}",
                                         kirby_assist_core::diagnostics::modes::name(owner),proposed_stick,ledge.requested,state.ledge_active));
         }
@@ -2234,7 +2257,9 @@ fn report_mode_snapshot(
         }
         super::telemetry::publish_policy(object_id, kind, snapshot, configured);
     }
-    prep.diagnostics.mode_report = state.mode_diagnostics.sample(snapshot, ms);
+    if crate::logging::active() {
+        prep.diagnostics.mode_report = state.mode_diagnostics.sample(snapshot, ms);
+    }
 }
 
 /// Publishes copied configuration labels without deriving preferences from proposals.
@@ -3062,6 +3087,7 @@ pub(super) unsafe fn finish_mapper_overlay(
         mut messages,
         mode_report,
         feature_report,
+        menu_sample,
     } = diagnostics;
     let diagnostics_current =
         diagnostic_session != 0 && diagnostic_session == crate::logging::session();
@@ -3080,6 +3106,15 @@ pub(super) unsafe fn finish_mapper_overlay(
     if reserved_dpad != 0 && !output.is_null() {
         let mapped = output.cast::<MappedInputs>();
         (*mapped).buttons = suppress_reserved_taunts((*mapped).buttons, reserved_dpad);
+    }
+    if let Some((ticket, mut indicators, requested, stick)) = menu_sample {
+        if restore.is_some() && !output.is_null() {
+            let mapped = &*output.cast::<MappedInputs>();
+            indicators.delivered = indicators.available && indicators.selected.is_some()
+                && kirby_assist_core::menu_logs::mapped_delivery(requested, stick,
+                    mapped.buttons, [mapped.left_x, mapped.left_y]);
+        }
+        kirby_assist_core::menu_logs::publish(ticket, indicators);
     }
     drop(state_guard);
     if restore.is_some() && !output.is_null() {

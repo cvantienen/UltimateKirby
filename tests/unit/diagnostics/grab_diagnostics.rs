@@ -29,7 +29,7 @@ fn repeated_polls_do_not_fill_trace_or_invent_request_edges() {
     assert_eq!(report.written, 2);
     assert!(report
         .format()
-        .contains("mapped_CATCH_no_native_start_observed"));
+        .contains("Grab did not start"));
 }
 #[test]
 /// Verifies reports distinguish undelivered overlays from wrong button mapping.
@@ -44,7 +44,7 @@ fn mapper_evidence_distinguishes_expired_overlay_from_wrong_mapping() {
         .as_ref()
         .unwrap()
         .format()
-        .contains("overlay_not_delivered"));
+        .contains("Input not delivered"));
     // GUARD is not CATCH; a shield mapping must not confirm grab delivery.
     trace.mapped(
         MAPPER_R,
@@ -60,7 +60,7 @@ fn mapper_evidence_distinguishes_expired_overlay_from_wrong_mapping() {
         .as_ref()
         .unwrap()
         .format()
-        .contains("raw_button_not_mapped_to_CATCH"));
+        .contains("Grab button not mapped"));
     trace.mapped(
         MAPPER_R,
         MAPPER_R,

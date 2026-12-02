@@ -231,8 +231,8 @@ fn worker_delivers_across_scenes_but_respects_recording_toggle() {
     set_enabled(false);
     let paused = live_logs(0);
     assert!(paused.contains("scene menu event"));
-    let mut visible = Vec::new();
-    with_runtime_logs(0, |line| visible.push(line.to_string_lossy().into_owned()));
+    let visible = runtime_log_page(0, 128).unwrap().events;
+    let visible: Vec<_> = visible.iter().map(|line| line.to_string_lossy()).collect();
     assert!(visible.iter().any(|line| line.contains("scene menu event")));
     runtime_event("paused runtime event");
     write("outside after exit");
@@ -252,8 +252,8 @@ fn worker_delivers_across_scenes_but_respects_recording_toggle() {
     assert!(!second.contains("outside after exit"));
     assert!(!second.contains("old deferred preparation"));
     assert!(!second.contains("paused runtime event"));
-    visible.clear();
-    with_runtime_logs(0, |line| visible.push(line.to_string_lossy().into_owned()));
+    let visible = runtime_log_page(0, 128).unwrap().events;
+    let visible: Vec<_> = visible.iter().map(|line| line.to_string_lossy()).collect();
     assert!(visible.iter().any(|line| line.contains("second training message")));
     assert!(!visible.iter().any(|line| line.contains("scene menu event")));
     set_enabled(false);

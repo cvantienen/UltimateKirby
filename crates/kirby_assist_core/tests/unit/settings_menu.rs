@@ -333,7 +333,7 @@ fn logs_page_preserves_battle_buttons_and_requires_l_for_navigation() {
         assert!(menu.logs_page(), "shield/jump cannot change categories");
         menu.input_with_editing(0, presets, training);
         menu.input_with_editing(MAPPER_L | DPAD_UP, presets, training);
-        assert_eq!(menu.logs_offset, 10);
+        assert_eq!(menu.logs_offset, 1);
         menu.input_with_editing(0, presets, training);
         menu.input_with_editing(MAPPER_L | DPAD_DOWN, presets, training);
         assert_eq!(menu.logs_offset, 0);
@@ -343,6 +343,14 @@ fn logs_page_preserves_battle_buttons_and_requires_l_for_navigation() {
         menu.input_with_editing(0, presets, training);
         menu.input_with_editing(MAPPER_L | MAPPER_ZR, presets, training);
         assert!(menu.logs_page());
+        for _ in 0..5 {
+            menu.input_with_editing(0, presets, training);
+            menu.input_with_editing(MAPPER_L | DPAD_UP, presets, training);
+        }
+        assert_eq!(menu.logs_offset, 3);
+        menu.input_with_editing(0, presets, training);
+        menu.input_with_editing(MAPPER_L | DPAD_RIGHT, presets, training);
+        assert_eq!(menu.logs_offset, 0);
     }
 }
 

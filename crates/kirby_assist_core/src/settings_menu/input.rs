@@ -168,7 +168,7 @@ impl MenuSelection {
                     self.pad_quarantine |= MAPPER_A;
                     self.view_changed();
                 } else if s.pad_pressed() && s.pad == DPAD_UP {
-                    self.logs_offset = (self.logs_offset + 1).min(127);
+                    self.logs_offset = (self.logs_offset + 1).min(3);
                     self.view_changed();
                 } else if s.pad_pressed() && s.pad == DPAD_DOWN {
                     self.logs_offset = self.logs_offset.saturating_sub(1);
@@ -382,6 +382,9 @@ impl MenuSelection {
             {
                 self.adjust_mode(true);
                 self.changed();
+            } else if self.logs_page() {
+                self.logging_toggle_requested = true;
+                self.content_changed();
             } else if self.network_page() {
                 let mut confirm = *s;
                 confirm.buttons = MAPPER_L | MAPPER_A;

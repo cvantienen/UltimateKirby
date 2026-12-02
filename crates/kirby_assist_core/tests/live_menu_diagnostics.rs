@@ -60,7 +60,8 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
     };
     menu.input(input);
     assert!(menu.test_view_revision().is_some());
-    assert!(logging::active(), "recording starts enabled outside battles");
+    if kirby_assist_core::menu_logs::enabled() { kirby_assist_core::menu_logs::toggle(); }
+    assert!(!kirby_assist_core::menu_logs::enabled());
     input.buttons = kirby_assist_core::native_input::MAPPER_MINUS;
     input.physical = input.buttons;
     menu.input(input);
@@ -69,30 +70,24 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
     assert!(menu.diagnostic_selection(6).is_none());
     use kirby_assist_core::native_input::MAPPER_L;
     // Opening starts in Categories at Ledge; wrap left to Logs and enter its page.
-    use kirby_assist_core::native_input::{MAPPER_DPAD_LEFT, MAPPER_DPAD_DOWN};
+    use kirby_assist_core::native_input::MAPPER_DPAD_LEFT;
     use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
     for buttons in [0, MAPPER_L | MAPPER_DPAD_LEFT,
         0, MAPPER_L | MENU_STICK_CLICK,
-        0, MAPPER_L | MAPPER_DPAD_LEFT | MENU_STICK_CLICK,
-        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MAPPER_DPAD_DOWN,
-        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MAPPER_DPAD_DOWN,
         0, MAPPER_L | MENU_STICK_CLICK] {
         input.buttons = buttons;
         input.physical = buttons;
         menu.input(input);
     }
-    assert!(!logging::active(), "Logs toggle pauses recording outside battles");
+    assert!(kirby_assist_core::menu_logs::enabled(), "Logs toggle enables indicators outside battles");
     menu.input(input);
-    assert!(!logging::active(), "held A must not toggle again");
-    for buttons in [0, MAPPER_L | MAPPER_DPAD_LEFT | MENU_STICK_CLICK,
-        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MAPPER_DPAD_DOWN,
-        0, MAPPER_L | MAPPER_DPAD_DOWN, 0, MAPPER_L | MAPPER_DPAD_DOWN,
-        0, MAPPER_L | MENU_STICK_CLICK] {
+    assert!(kirby_assist_core::menu_logs::enabled(), "held R3 must not toggle again");
+    for buttons in [0, MAPPER_L | MENU_STICK_CLICK] {
         input.buttons = buttons;
         input.physical = buttons;
         menu.input_retained_presentation(input);
     }
-    assert!(logging::active(), "retained presentation also services recording controls");
+    assert!(!kirby_assist_core::menu_logs::enabled(), "retained presentation also services indicator controls");
     input.fighter_kind = Some(5);
     input.buttons = 0;
     input.physical = 0;

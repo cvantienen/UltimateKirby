@@ -76,6 +76,7 @@ pub(super) unsafe fn admit_selected_route(index: i32) -> bool {
 /// Reset runtime policy while retaining session identity, observation sequence,
 /// and the settings menu's presentation/selection state.
 pub(super) fn reset_state(state: &mut State, retain_battle_presentation: bool) {
+    kirby_assist_core::menu_logs::clear();
     let mut session = state.session;
     session.update(false);
     let sequence = state.observation_sequence.wrapping_add(1);

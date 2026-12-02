@@ -1418,7 +1418,27 @@ mod stream_controls_tests {
         assert!(panel.body[1].ends_with("OFF"));
         assert!(panel.body[2].ends_with("OFF"));
         assert!(panel.body[3].ends_with("ON"));
-        assert!(panel.footer.iter().any(|s| s.contains("recording paused")));
+        assert!(panel.footer.iter().any(|s| s.contains("Menu indicators OFF")));
+    }
+
+    #[test]
+    fn logs_page_r3_toggles_recording_directly_once_per_press() {
+        let mut menu = scene_menu();
+        menu.set_training_category(MenuSelection::LOGS_CATEGORY);
+        menu.input_with_editing(0, &MenuPresets::EMPTY, false);
+        menu.input_with_editing(MENU_STICK_CLICK, &MenuPresets::EMPTY, false);
+        assert!(!menu.logging_toggle_requested);
+        for paused in [false, true] {
+            menu.logging_paused = paused;
+            menu.input_with_editing(0, &MenuPresets::EMPTY, false);
+            let consumed = menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &MenuPresets::EMPTY, false);
+            assert!(menu.logging_toggle_requested);
+            assert_ne!(consumed & MENU_STICK_CLICK, 0);
+            assert!(menu.menu_actions.is_none());
+            assert!(!menu.telemetry_toggle_requested && !menu.log_stream_toggle_requested);
+            menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &MenuPresets::EMPTY, false);
+            assert!(!menu.logging_toggle_requested);
+        }
     }
 
     #[test]
@@ -1439,14 +1459,14 @@ mod stream_controls_tests {
             for _ in 0..140 {
                 press(&mut menu, MAPPER_L | DPAD_UP, false);
             }
-            assert_eq!(menu.logs_offset, 127);
+            assert_eq!(menu.logs_offset, 3);
             press(&mut menu, MAPPER_L | DPAD_DOWN, false);
-            assert_eq!(menu.logs_offset, 126);
+            assert_eq!(menu.logs_offset, 2);
             press(&mut menu, MAPPER_L | DPAD_RIGHT, false);
             assert_eq!(menu.logs_offset, 0);
             assert!(!menu.training_tab_focus);
             let panel = menu.recipe_panel(&MenuPresets::EMPTY);
-            assert_eq!(panel.body.iter().any(|s| s.contains("recording paused")), paused);
+            assert_eq!(panel.body.iter().any(|s| s.contains("no capture")), paused);
         }
         press(&mut menu, MAPPER_L | MAPPER_B, false);
         assert!(menu.training_tab_focus);

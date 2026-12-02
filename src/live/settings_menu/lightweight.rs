@@ -140,17 +140,17 @@ pub(super) unsafe fn draw_battle_hud(
 }
 
 /// Cached controller-driven widgets; no per-frame string formatting or allocation.
-pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
+pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     if !view.lightweight {
         return;
     }
-    let scale = scale.min((display.y / 720.0).clamp(0.65, 3.0));
-    let text_size = (view.appearance.text_size as f32 * (display.y / 720.0).clamp(0.65, 3.0))
-        .max(super::reference_font(display.y));
-    let [width, _] = view.appearance.panel_size(display.x, display.y);
+    let scale = view.appearance.ui_scale(display.y);
+    let text_size = view.appearance.font_size(display.y);
+    let [width, panel_height] = view.appearance.panel_size(display.x, display.y);
     let max_width = if view.details_open { width.min(display.x * 0.85) }
         else { width.min(text_size * 20.0 + 12.0 * scale) };
-    let height = display.y * if view.details_open { 0.90 } else { 0.62 };
+    let height = if view.details_open { (panel_height * 1.25).min(display.y * 0.90) }
+        else { panel_height };
     let (mut position, pivot) = view.appearance.placement(display.x, display.y);
     position[0] = position[0].clamp(max_width * pivot[0], display.x - max_width * (1.0 - pivot[0]));
     position[1] = position[1].clamp(height * pivot[1], display.y - height * (1.0 - pivot[1]));
@@ -360,13 +360,14 @@ pub(super) fn reset_details_scroll() {
 
 /// Read-only document: manual controller offset, never mouse input or menu mutation.
 pub(super) unsafe fn draw_details(view: &Snapshot, height: f32, display_height: f32) {
-    let font = (view.appearance.text_size as f32 * (display_height / 720.0).clamp(0.65, 3.0)).max(8.0);
+    let scale = view.appearance.ui_scale(display_height);
+    let font = view.appearance.font_size(display_height);
     igPushFont(std::ptr::null_mut(), font);
     igPushStyleVar_Vec2(
         ImGuiStyleVar_ItemSpacing as _,
         ImVec2_c {
-            x: 2.0,
-            y: font * 0.2,
+            x: 2.0 * scale,
+            y: 2.0 * scale,
         },
     );
     let shown = igBeginChild_Str(
@@ -399,7 +400,7 @@ pub(super) unsafe fn draw_details(view: &Snapshot, height: f32, display_height: 
                 else { palette::text() };
             if heading || command {
                 let height = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, igGetContentRegionAvail().x.max(1.0)).y;
-                design::surface(height, display_height / 720.0, tint, false);
+                design::surface(height, scale, tint, false);
             }
             design::text(line, tint);
         }

@@ -340,11 +340,12 @@ unsafe extern "C" fn draw() {
     ) {
         return;
     }
+    let menu_scale = view.appearance.ui_scale(display.y);
     if lightweight {
-        lightweight::draw(&view, display, scale);
+        lightweight::draw(&view, display, menu_scale);
         return;
     }
-    draw_card(&view, display, scale * view.appearance.scale as f32 / 100.0);
+    draw_card(&view, display, menu_scale);
 }
 
 include!("render_cache.rs");

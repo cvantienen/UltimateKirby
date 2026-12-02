@@ -320,15 +320,14 @@ def main() -> None:
         env["CARGO_HOME"] = str(options.cargo_home.expanduser().resolve())
     latest_build = ROOT.parent / f"Latestbuild-{RELEASE_VERSION}" / "Standard"
     build_standard(env)
+    print(f"Kirby Assist {RELEASE_VERSION} Standard build complete", flush=True)
     copy_release_output(ROOT / "releases" / "Standard", latest_build)
-    create_source_backup(latest_build)
+    print(f"Copied: Standard build to {latest_build}", flush=True)
+    # create_source_backup(latest_build)
+    print(f"Skipped: Source backup created in {latest_build}", flush=True)
     if options.upload:
+        print("Uploading: Standard build to Switches using saved routes", flush=True)
         upload_built_release()
-    print(
-        "REMINDER: revisit the deferred Training-to-online GPU crash. "
-        "Compare fresh boot -> Elite with Training -> online.",
-        flush=True,
-    )
 
 
 

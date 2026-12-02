@@ -1,4 +1,4 @@
-//! Menu-controlled diagnostics retained only in RAM, independent of game mode.
+//! Opt-in desktop diagnostics; compact menu indicators use a separate fixed store.
 //! Hooks use a nonblocking queue; report formatting stays on the lazy worker.
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -7,6 +7,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
+#[cfg(test)]
 #[path = "runtime_logs.rs"]
 mod runtime_logs;
 
@@ -14,6 +15,7 @@ pub fn runtime_event(message: &str) {
     write(message);
 }
 
+#[cfg(test)]
 pub fn runtime_log_page(offset: usize, rows: usize) -> Option<runtime_logs::Page> {
     runtime_logs::page(SESSION.load(Ordering::Acquire), offset, rows)
 }
@@ -59,11 +61,16 @@ enum Message {
 }
 
 pub fn active() -> bool {
-    session() != 0
+    #[cfg(test)]
+    { session() != 0 }
+    #[cfg(not(test))]
+    { session() != 0 && super::continuous::logs_enabled() && super::continuous::ready() }
 }
 
 /// Zero is paused; nonzero tokens identify one uninterrupted recording session.
 pub fn session() -> u64 {
+    #[cfg(not(test))]
+    if !super::continuous::logs_enabled() || !super::continuous::ready() { return 0; }
     let generation = SESSION.load(Ordering::Acquire);
     if generation & 1 != 0 {
         generation as u64
@@ -73,7 +80,7 @@ pub fn session() -> u64 {
 }
 
 fn current(session: usize) -> bool {
-    session & 1 != 0 && SESSION.load(Ordering::Acquire) == session
+    session & 1 != 0 && SESSION.load(Ordering::Acquire) == session && active()
 }
 
 /// Scene transitions invalidate game-derived snapshots, not the user's recording choice.
@@ -158,12 +165,13 @@ fn live_output_with_ticket(session: usize, text: &str, ticket: u64) {
         };
     }
     logs.buffer.push(text);
+    #[cfg(test)]
     runtime_logs::record(session, text);
 }
 
 pub(crate) fn live_logs(after: u64) -> String {
     let generation = SESSION.load(Ordering::Acquire);
-    let recording = runtime_logs::recording_session(generation);
+    let recording = if generation & 1 != 0 { generation } else { generation.wrapping_sub(1) };
     let empty = || kirby_assist_core::diagnostic_http::LogBuffer::default().logs_json(after);
     let Some(logs) = LIVE_LOGS.get() else {
         return empty();
@@ -347,6 +355,15 @@ fn report_dropped_messages(session: usize) {
 fn writer_loop(receiver: Receiver<Envelope>) {
     let mut last_report = std::time::Instant::now();
     loop {
+        if !active() {
+            for message in receiver.try_iter() {
+                if let Message::Text(text) = message.message {
+                    TEXT_QUEUED_BYTES.fetch_sub(text.len(), Ordering::AcqRel);
+                }
+            }
+            std::thread::sleep(REPORT_INTERVAL);
+            continue;
+        }
         // Switch's blocking mpmc wait can abort while unregistering a receiver.
         // Polling keeps the bounded queue without entering that native wait path.
         let received = receiver.try_recv();

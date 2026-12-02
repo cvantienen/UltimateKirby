@@ -173,6 +173,7 @@ mod tests {
 
     #[test]
     fn recording_pause_retains_events_and_new_session_resets_history() {
+        let _serial = super::super::TEST_LOCK.lock().unwrap();
         record(3, "first session");
         assert_eq!(
             page(4, 0, 3).unwrap().events[0].to_str().unwrap(),

@@ -73,10 +73,20 @@ impl Appearance {
         }
     }
 
+    pub fn ui_scale(self, display_height: f32) -> f32 {
+        let v = self.validated();
+        ((display_height / 720.0).clamp(0.65, 3.0) * v.scale as f32 / 100.0)
+            .max(8.0 / v.text_size as f32)
+    }
+
+    pub fn font_size(self, display_height: f32) -> f32 {
+        self.validated().text_size as f32 * self.ui_scale(display_height)
+    }
+
     pub fn panel_size(self, width: f32, height: f32) -> [f32; 2] {
         let v = self.validated();
-        let factor = v.scale as f32 / 100.0;
-        let text = v.text_size as f32 * (height / 720.0).clamp(0.65, 3.0);
+        let factor = v.ui_scale(height) / (height / 720.0).clamp(0.65, 3.0);
+        let text = v.font_size(height);
         [
             (width * 0.42 * factor).max(text * 20.0).min(width * 0.85),
             (height * 0.62 * factor).max(text * 16.0).min(height * 0.85),
@@ -309,8 +319,8 @@ mod tests {
                     let size = v.panel_size(width, height);
                     assert!(size[0] >= previous[0] && size[1] >= previous[1]);
                     assert!(size[0] < width && size[1] < height);
-                    assert!(size[0] >= text_size as f32 * (height / 720.0).clamp(0.65, 3.0) * 14.0);
-                    assert!(size[1] >= text_size as f32 * (height / 720.0).clamp(0.65, 3.0) * 8.0);
+                    assert!(size[0] >= (v.font_size(height) * 20.0).min(width * 0.85));
+                    assert!(size[1] >= (v.font_size(height) * 16.0).min(height * 0.85));
                     previous = size;
                 }
             }

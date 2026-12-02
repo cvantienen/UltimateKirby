@@ -198,9 +198,11 @@ pub(super) struct State {
     /// Deferred tech diagnostic text awaiting logger output.
     pub(super) pending_tech_log: Option<String>,
     /// Copied tech lifecycle key: session/object fences, never per-frame clocks.
-    pub(super) last_tech_lifecycle: Option<(u64, u32, kirby_assist_core::tech_input::TechDiagnostic)>,
+    pub(super) last_tech_lifecycle:
+        Option<(u64, u32, kirby_assist_core::tech_input::TechDiagnostic)>,
     /// One bounded latest observation awaiting the mapper's session-fenced writer.
-    pub(super) pending_tech_lifecycle: Option<(u64, u32, kirby_assist_core::tech_input::TechDiagnostic)>,
+    pub(super) pending_tech_lifecycle:
+        Option<(u64, u32, kirby_assist_core::tech_input::TechDiagnostic)>,
     /// Deferred combat diagnostic text awaiting logger output.
     pub(super) pending_combat_log: Option<String>,
     /// Last combat diagnostic transition and target tuple.
@@ -226,8 +228,6 @@ pub(super) struct State {
     pub(super) calibration: crate::calibration::Recorder,
 }
 impl State {
-
-
     /// Discards old Training captures without submitting unfinished reports.
     pub(super) fn clear_diagnostics(&mut self) {
         self.last_logged_scenario = (false, false);
@@ -260,8 +260,12 @@ impl State {
     pub(super) fn suspend_automatic_punishes(&mut self) {
         self.reflector.cancel();
         self.reflect_output = ControllerOutput::default();
-        if !self.settings_menu.as_ref().is_some_and(|m| m.counter_held())
-            && !self.counter.awaiting_receipt() {
+        if !self
+            .settings_menu
+            .as_ref()
+            .is_some_and(|m| m.counter_held())
+            && !self.counter.awaiting_receipt()
+        {
             self.counter.cancel();
             self.counter_output = ControllerOutput::default();
         }
@@ -518,9 +522,7 @@ impl State {
         self.posture_side_aliases = Default::default();
         self.posture_floor_safe = false;
         self.action_owner = ActionOwnership::new();
-        {
-            self.last_movement_blocker = None;
-        }
+        self.last_movement_blocker = None;
         self.guard_hold = None;
         self.spot_dodge = None;
         self.spot_output = ControllerOutput::default();
@@ -570,8 +572,16 @@ impl State {
                     } else {
                         "match session ended: pending assistance and observations invalidated"
                     });
-                    self.grab_trace.reset(if ready { "match_session_started" } else { "match_session_ended" });
-                    self.calibration.reset(if ready { "match session started" } else { "match session ended" });
+                    self.grab_trace.reset(if ready {
+                        "match_session_started"
+                    } else {
+                        "match_session_ended"
+                    });
+                    self.calibration.reset(if ready {
+                        "match session started"
+                    } else {
+                        "match session ended"
+                    });
                 }
             }
             let session = self.session;
@@ -599,6 +609,7 @@ impl State {
     // session; its next native observation decides whether pulsing continues.
     /// Cancels all pending tool proposals and resets transient assistance state.
     pub(super) fn cancel(&mut self) {
+        kirby_assist_core::menu_logs::clear();
         self.reflector = kirby_assist_core::projectile_reflect::Reflector::new();
         self.counter = kirby_assist_core::auto_counter::Counter::new();
         self.clear_tool_proposals();

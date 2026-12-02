@@ -19,6 +19,7 @@
 
 pub mod config;
 pub mod diagnostics;
+pub mod menu_logs;
 pub mod diagnostic_http;
 pub mod telemetry;
 /// Shared AutoSmash-compatible UDP packet encoding for the Kirby worker.

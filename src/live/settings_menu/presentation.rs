@@ -16,7 +16,7 @@ unsafe fn tile(height: f32, scale: f32, tint: ImVec4_c, selected: bool) {
 }
 
 #[derive(Clone, Copy)]
-enum MenuIcon {
+pub(super) enum MenuIcon {
     Grid,
     Controller,
     Assist,
@@ -145,7 +145,7 @@ fn action_icon(label: &CStr) -> MenuIcon {
     }
 }
 
-unsafe fn icon_label(label: &CStr, icon: MenuIcon, scale: f32, tint: ImVec4_c) {
+pub(super) unsafe fn icon_label(label: &CStr, icon: MenuIcon, scale: f32, tint: ImVec4_c) {
     draw_icon(icon, scale, tint);
     let inset = igGetTextLineHeightWithSpacing() * 0.9;
     igIndent(inset);
@@ -160,36 +160,30 @@ unsafe fn section(label: &CStr, tint: ImVec4_c) {
 }
 
 /// Draws the cached panel frame, heading, content, and status within display bounds.
-unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
+unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     // Preserve the selected font size; bound the workspace and scroll its content.
-    let scale = scale.min((display.y / 720.0).clamp(0.65, 3.0));
+    let scale = view.appearance.ui_scale(display.y);
     let gap = 8.0 * scale;
     let [mut width, mut height] = view.appearance.panel_size(display.x, display.y);
     width = width.min(display.x * 0.90);
     height = (height * 1.15).min(display.y * 0.90);
     let logs = view.training_categories_active && view.training_category == MenuSelection::LOGS_CATEGORY
         && !view.training_tab_focus && !view.details_open && view.mode != 5;
-    let text_size = (view.appearance.text_size as f32 * (display.y / 720.0).clamp(0.65, 3.0))
-        .max(reference_font(display.y));
+    let text_size = view.appearance.font_size(display.y);
     if logs {
         width = (text_size * 44.0 + 12.0 * scale).min(display.x * 0.85);
     } else if !view.details_open {
         width = width.min(text_size * 20.0 + 12.0 * scale);
     }
     if view.training_tab_focus && !view.details_open {
-        let text = (view.appearance.text_size as f32 * (display.y / 720.0).clamp(0.65, 3.0))
-            .max(reference_font(display.y));
+        let text = text_size;
         width = width.min((text * 18.0 + 24.0 * scale).min(display.x * 0.85));
     }
     if view.details_open {
         width = (width * 1.35).min(display.x * 0.90);
         height = (height * 1.25).min(display.y * 0.90);
     }
-    let font_scale = (display.y / 720.0).clamp(0.65, 3.0);
-    igPushFont(
-        std::ptr::null_mut(),
-        (view.appearance.text_size as f32 * font_scale).max(reference_font(display.y)),
-    );
+    igPushFont(std::ptr::null_mut(), text_size);
     for (slot, value) in [
         (ImGuiCol_WindowBg, {
             let (r, g, b) = view.appearance.surface();
@@ -363,7 +357,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     } else if view.details_open {
         c"L+D-pad Scroll | L+R3 Back"
     } else if view.training_categories_active && view.training_category == MenuSelection::LOGS_CATEGORY && !view.training_tab_focus {
-        c"Hold L | Up/Down Older/Newer | Left Buttons | R3 Actions"
+        c"L+R3: Logs | L+Left: Navigation"
     } else if view.training_tab_focus {
         c"Hold L | Up/Down Category | R3 Open | - Close"
     } else if view.mode == 5 {
@@ -508,13 +502,14 @@ unsafe fn draw_timing_preview(view: &Snapshot, scale: f32) {
 }
 
 unsafe fn keep_focus_visible(start: f32) {
-    let top = igGetWindowPos().y + 4.0;
-    let bottom = igGetWindowPos().y + igGetWindowHeight() - 4.0;
-    let end = igGetCursorScreenPos().y;
-    if start < top {
-        igSetScrollY((igGetScrollY() + start - top).max(0.0));
-    } else if end > bottom {
-        igSetScrollY(igGetScrollY() + end - bottom);
+    let end = igGetCursorPosY();
+    let start = end - (igGetCursorScreenPos().y - start).max(0.0);
+    let top = igGetScrollY() + 4.0;
+    let viewport = (igGetWindowHeight() - 8.0).max(1.0);
+    if start < top || end - start > viewport {
+        igSetScrollY((start - 4.0).max(0.0));
+    } else if end > top + viewport {
+        igSetScrollY((end - viewport - 4.0).max(0.0));
     }
 }
 
@@ -554,65 +549,73 @@ unsafe fn draw_categories(view: &Snapshot, scale: f32) {
     igEndChild();
 }
 
-unsafe fn draw_logs(view: &Snapshot, scale: f32, display_height: f32) {
-    igPushFont(std::ptr::null_mut(),
-        (view.appearance.text_size as f32 * (display_height / 720.0).clamp(0.65, 3.0))
-            .max(reference_font(display_height)));
-    let row_height = igGetTextLineHeight() + 2.0 * scale;
-    let rows = ((igGetContentRegionAvail().y - row_height * 2.0).max(row_height)
-        / row_height).floor() as usize;
-    let page = crate::logging::runtime_log_page(view.logs_offset, rows);
-    let status = page.as_ref().map_or_else(|| "Logs temporarily unavailable".into(), |page| {
-        format!("{} | Events {}–{} of {}{}",
-            if page.history { "HISTORY" } else { "LIVE" },
-            page.first, page.last, page.total,
-            if page.newer == 0 { String::new() } else { format!(" | {} newer", page.newer) })
-    });
-    if let Ok(status) = std::ffi::CString::new(status) {
-        section(&status, if view.logs_offset == 0 { palette::success() } else { palette::warning() });
+fn menu_owner_label(owner: Option<kirby_assist_core::action_owner::Owner>) -> &'static std::ffi::CStr {
+    use kirby_assist_core::action_owner::Owner;
+    match owner {
+        None => c"None / physical input",
+        Some(Owner::Safety) => c"Tech / mash / SDI / DI",
+        Some(Owner::OptionRead) => c"Configured punish",
+        Some(Owner::Ledge) => c"Ledge",
+        Some(Owner::RollRead) => c"Roll / shield pressure",
+        Some(Owner::Trip) => c"Trip follow-up",
+        Some(Owner::Fair) => c"Fair follow-up",
+        Some(Owner::Trump) => c"Ledge trump",
+        Some(Owner::Defense) => c"Defense",
+        Some(Owner::Turbo) => c"Turbo",
+        Some(Owner::Posture) => c"Crouch / tilt facing",
+        Some(Owner::OutOfShield) => c"Out of shield",
+        Some(Owner::GrabDodge) => c"Grab dodge",
+        Some(Owner::Reflect) => c"Reflect / absorb",
+        Some(Owner::Counter) => c"Counter",
+        Some(Owner::Spacing) => c"Spacing",
     }
-    igPushStyleVar_Vec2(ImGuiStyleVar_ItemSpacing as _, ImVec2_c { x: 2.0 * scale, y: 2.0 * scale });
-    let shown = igBeginChild_Str(
-        c"##runtime_logs".as_ptr(),
-        ImVec2_c { x: 0.0, y: (igGetContentRegionAvail().y - 3.0 * scale).max(1.0) },
-        0 as _,
-        (ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground) as _,
-    );
+}
+
+unsafe fn draw_logs(view: &Snapshot, scale: f32, display_height: f32) {
+    igPushFont(std::ptr::null_mut(), view.appearance.font_size(display_height));
+    let shown = igBeginChild_Str(c"##menu_indicators".as_ptr(),
+        ImVec2_c { x: 0.0, y: (igGetContentRegionAvail().y - 2.0 * scale).max(1.0) }, 0 as _,
+        (ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground) as _);
     if shown {
-        if let Some(page) = page {
-            if page.events.is_empty() { card_text(c"No events recorded yet"); }
-            for event in page.events {
-                let bytes = event.to_bytes();
-                let contains = |word: &[u8]| bytes.windows(word.len()).any(|part| part.eq_ignore_ascii_case(word));
-                let tint = if contains(b"error") || contains(b"failed") { palette::error() }
-                    else if contains(b"warn") || contains(b"blocked") { palette::warning() }
-                    else if contains(b"saved") || contains(b"connected") { palette::success() }
-                    else { palette::text() };
-                let width = (igGetContentRegionAvail().x - 8.0 * scale).max(1.0);
-                let mut text = event.to_str().unwrap_or("").to_owned();
-                if igCalcTextSize(event.as_ptr(), std::ptr::null(), false, -1.0).x > width {
-                    while !text.is_empty() {
-                        text.pop();
-                        let shortened = std::ffi::CString::new(format!("{}…", text.trim_end())).unwrap();
-                        if igCalcTextSize(shortened.as_ptr(), std::ptr::null(), false, -1.0).x <= width {
-                            text = shortened.to_str().unwrap().to_owned();
-                            break;
-                        }
-                    }
+    icon_label(
+        if view.logging_paused { c"In-game logs: OFF | L + R3 to enable" }
+        else { c"In-game logs: ON | L + R3 to disable" },
+        MenuIcon::Logs,
+        scale,
+        if view.logging_paused { palette::muted() } else { palette::success() },
+    );
+    if let Some(page) = kirby_assist_core::menu_logs::page() {
+        if page.enabled {
+            let current = page.current;
+            section(if current.assistance_enabled { c"Assistance: enabled" } else { c"Assistance: off / no sample" }, palette::muted());
+            section(if current.available { c"Runtime: available" } else { c"Runtime: waiting for fighter" }, palette::muted());
+            section(c"Selected input owner", palette::muted());
+            section(menu_owner_label(current.selected), palette::text());
+            if current.recipe[0] != 0 {
+                if let Ok(label) = std::ffi::CStr::from_bytes_until_nul(&current.recipe) {
+                    section(c"Recipe (bounded label)", palette::muted());
+                    section(label, palette::text());
                 }
-                let text = std::ffi::CString::new(text).unwrap();
-                tile(igGetTextLineHeight(), scale, palette::text(), false);
-                igIndent(4.0 * scale);
-                section(&text, tint);
-                igUnindent(4.0 * scale);
+            }
+            section(if current.delivered { c"Mapped input: observed (not move/hit confirmation)" }
+                else { c"Mapped input: not confirmed" }, palette::muted());
+            for (mask, label) in [(1, c"Tech guard"), (2, c"Mash"), (4, c"SDI"), (8, c"DI")] {
+                if current.safety & mask != 0 { section(label, palette::success()); }
+            }
+            section(if current.proposed != 0 { c"Assist proposals: present (not enabled settings)" }
+                else { c"Assist proposals: none" }, palette::muted());
+            section(c"Last four transitions | newest first", palette::muted());
+            for event in page.transitions.into_iter().flatten().skip(view.logs_offset.min(3)) {
+                section(if event.available { menu_owner_label(event.selected) } else { c"Runtime unavailable" }, palette::text());
             }
         } else {
-            card_text(c"Logs temporarily unavailable");
+            section(c"No menu capture or retained events", palette::muted());
         }
-        igSetScrollY(0.0);
+    } else {
+        section(c"Indicators busy; retry next frame", palette::muted());
+    }
     }
     igEndChild();
-    igPopStyleVar(1);
     igPopFont();
 }
 
@@ -667,14 +670,14 @@ unsafe fn draw_detail(detail: &view::Detail) {
 }
 
 /// Never trade legibility for fitting static reference text.
-fn reference_font(display_height: f32) -> f32 {
+pub(super) fn reference_font(display_height: f32) -> f32 {
     (12.0 * (display_height / 720.0)).max(8.0)
 }
 
 /// Controller focus owns the adjacent scrolling list. This reference region has
 /// no independent input route; explicitly disclose overflow instead of shrinking.
 unsafe fn draw_inspector(view: &Snapshot, height: f32, scale: f32, display_height: f32) {
-    let size = reference_font(display_height);
+    let size = view.appearance.font_size(display_height);
     igPushFont(std::ptr::null_mut(), size);
     igPushStyleVar_Vec2(
         ImGuiStyleVar_ItemSpacing as _,
@@ -745,7 +748,7 @@ unsafe fn draw_inspector(view: &Snapshot, height: f32, scale: f32, display_heigh
 }
 
 /// Selects a footer tint based on the cached line's status prefix.
-fn footer_tint(line: &CStr) -> ImVec4_c {
+pub(super) fn footer_tint(line: &CStr) -> ImVec4_c {
     let bytes = line.to_bytes();
     if bytes.starts_with(b"Save failed")
         || bytes.starts_with(b"Appearance save failed")
@@ -810,7 +813,7 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
 
 /// Scroll follows controller focus, including the full height of wrapped widgets.
 unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
-    let size = (view.appearance.text_size as f32 * (display.y / 720.0).clamp(0.65, 3.0)).max(8.0);
+    let size = view.appearance.font_size(display.y);
     let notice = c"L+R3: Actions > Details";
     let notice_height = if view.focus.is_none() {
         igPushFont(std::ptr::null_mut(), size);

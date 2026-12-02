@@ -45,13 +45,13 @@ impl MenuSelection {
     fn recipe_panel_contents(&self, presets: &MenuPresets) -> RecipePanel {
         if self.logs_page() && !self.training_tab_focus {
             return RecipePanel {
-                header: vec!["Logs | Latest 128 events".into()],
+                header: vec!["Logs | Live indicators + four transitions".into()],
                 body: vec![if self.logging_paused {
-                    "Local recording paused — saved events remain available".into()
+                    "Menu indicators OFF — no capture or retained events".into()
                 } else {
-                    "Recording ON — continues while browsing history".into()
+                    "Menu indicators ON — desktop diagnostics are independent".into()
                 }],
-                footer: vec!["Hold L: Up/Down older/newer · Right live · A recording · B categories".into()],
+                footer: vec!["Hold L: R3 logs ON/OFF · Up/Down older/newer · Right live · Left navigation".into()],
                 ..RecipePanel::default()
             };
         }
@@ -189,7 +189,7 @@ impl MenuSelection {
             "Training only. Authorize editor reads independently of stream selection.",
             "Training only. Keep editor open; save/discard local drafts first.",
             "Initially OFF. Raw telemetry and Log stream can run independently or together.",
-            "Initially OFF. Does not enable local recording; retained RAM logs remain available.",
+            "Initially OFF. Rich diagnostics require an active desktop connection; independent of menu indicators.",
         ];
         RecipePanel {
             header: vec!["Connection".into()],
@@ -198,7 +198,7 @@ impl MenuSelection {
             }).collect(),
             footer: [
                 Some("L + Left/Right/A: toggle | Private LAN only".into()),
-                Some(if self.logging_paused { "Local logging OFF / recording paused" } else { "Local recording ON" }.into()),
+                Some(if self.logging_paused { "Menu indicators OFF" } else { "Menu indicators ON" }.into()),
                 self.appearance.show_help.then(|| hints[self.network_row.min(3)].into()),
                 self.appearance.show_help.then(|| "Editor permissions expire outside Training. Traffic is unencrypted.".into()),
                 (!self.lan_editing_allowed()).then(|| "Remote edits blocked / Training + clean drafts required".into()),

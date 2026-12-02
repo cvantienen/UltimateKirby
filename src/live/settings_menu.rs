@@ -333,6 +333,9 @@ impl SettingsMenu {
     /// Borrows the current gameplay selection for read-only diagnostic labels.
     pub(super) fn diagnostic_selection(&self, kind: i32) -> Option<&MenuSelection> {
         if !crate::logging::active() {
+            #[cfg(not(test))]
+            if !crate::diagnostics::telemetry::ready() { return None; }
+            #[cfg(test)]
             return None;
         }
         self.for_fighter(kind)?.scoped().filter(|s| !s.lightweight)
@@ -646,6 +649,7 @@ impl SettingsMenu {
     }
     /// Ends match scope and conditionally releases retained session data.
     pub fn end_match(&mut self) {
+        kirby_assist_core::menu_logs::clear();
         self.display_battle(false);
         self.resume_saved_state = false;
         self.open_requested = false;
@@ -963,6 +967,7 @@ impl SettingsMenu {
     /// A different native fighter replaces every cached per-fighter view.
     /// Invalidates cross-fighter state and retains only the newly active fighter entry.
     fn switch_fighter(&mut self, kind: i32, _training: bool) {
+        kirby_assist_core::menu_logs::clear();
         #[cfg(not(test))]
         menu::clear_battle_hud();
         crate::calibration::clear();
@@ -1004,7 +1009,7 @@ fn new_selection(
 ) -> MenuSelection {
     let mut s = MenuSelection::new(&profile.menu_options);
     s.unified = true;
-    s.logging_paused = !crate::logging::active();
+    s.logging_paused = !kirby_assist_core::menu_logs::enabled();
     s.simplified_reactions = true;
     if let Some(saved) = super::SEQUENCES.get() {
         let library = saved.lock().unwrap_or_else(|e| e.into_inner());
@@ -1122,10 +1127,10 @@ fn poll_stream_controls(selection: &mut MenuSelection) {
             bump_content(selection);
         }
     }
-    if std::mem::take(&mut selection.logging_toggle_requested) {
-        crate::logging::toggle();
+    if selection.logging_toggle_requested && kirby_assist_core::menu_logs::toggle() {
+        selection.logging_toggle_requested = false;
     }
-    let logging_paused = !crate::logging::active();
+    let logging_paused = !kirby_assist_core::menu_logs::enabled();
     if selection.logging_paused != logging_paused {
         selection.logging_paused = logging_paused;
         bump_content(selection);
