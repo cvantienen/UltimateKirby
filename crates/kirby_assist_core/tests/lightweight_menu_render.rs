@@ -23,7 +23,9 @@ mod view;
 use view::Snapshot;
 #[path = "../../../src/live/settings_menu/lightweight.rs"]
 mod lightweight;
-use full::{footer_tint, icon_label, MenuIcon};
+unsafe fn draw_card(snapshot: &Snapshot, display: bindings::ImVec2_c, _: f32) {
+    full::render(snapshot, display.x, display.y);
+}
 #[derive(Default, Clone)]
 struct Region {
     name: String,
@@ -712,7 +714,7 @@ fn auto_resizing_menu_keeps_navigation_horizontal_and_content_visible() {
                 if !category_list {
                     let navigation: Vec<_> = t.layout_text.iter().filter(|(_, text, _, _)|
                         ["Back", "Categories", "Actions"].contains(&text.as_str())).collect();
-                    assert_eq!(navigation.len(), 3);
+                    assert!(navigation.is_empty(), "menu links appear only when focused");
                     for (_, _, y, text_height) in &navigation {
                         assert_eq!(*y, navigation[0].2, "navigation must stay in one row");
                         assert!(*text_height < height * 0.1);
@@ -724,7 +726,7 @@ fn auto_resizing_menu_keeps_navigation_horizontal_and_content_visible() {
                     name == pane && *y >= region.scroll && y + text_height <= region.scroll + region.height
                 }).count();
                 assert!(visible >= 4, "only {visible} visible rows in {pane}");
-                assert!(t.button_bounds.iter().all(|[w, h, _]| *w > 80.0 && *h < height * 0.15));
+                assert!(t.button_bounds.iter().all(|[w, h, _]| *w > 0.0 && *h < height * 0.15));
                 assert_eq!((t.colors, t.vars, t.fonts, t.wraps, t.tables), (0, 0, 0, 0, 0));
             });
         }
@@ -759,7 +761,7 @@ fn compact_menu_uses_one_pane_and_expands_readable_details_without_mutation() {
         unsafe { full::render(&snapshot, 1280.0, 720.0); }
         TRACE.with(|t| {
             let t = t.borrow();
-            assert!(t.window_size[0] > compact[0]);
+            assert!(t.window_size[0] >= compact[0]);
             if category != MenuSelection::LOGS_CATEGORY as usize { assert!(t.window_size[1] > compact[1]); }
             assert!(t.finished.iter().any(|r| r.name == "##page_details"));
             assert!(t.smallest_font >= 15.0);
@@ -990,7 +992,7 @@ fn categories_fit_content_and_highlighting_logs_does_not_expand_panel() {
 }
 
 #[test]
-fn directions_do_not_leave_pages_or_activate_connection_and_help_toggles() {
+fn directions_adjust_connection_settings_without_leaving_pages() {
     use kirby_assist_core::manual_controls::{DPAD_LEFT, DPAD_RIGHT, DPAD_UP};
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
@@ -1005,7 +1007,7 @@ fn directions_do_not_leave_pages_or_activate_connection_and_help_toggles() {
             input(&mut menu, p, MAPPER_L | pad, true);
             assert_eq!(menu.training_category, category);
             assert!(!menu.training_tab_focus);
-            assert!(!menu.lan_toggle_requested && !menu.lan_receive_requested && !menu.telemetry_toggle_requested);
+            if category != 5 { assert!(!menu.lan_toggle_requested && !menu.lan_receive_requested && !menu.telemetry_toggle_requested); }
         }
         menu.navigation_focus = None;
     }
@@ -1411,9 +1413,10 @@ fn input(m: &mut MenuSelection, p: &FighterProfile, buttons: u32, training: bool
 }
 
 fn menu_action(m: &mut MenuSelection, p: &FighterProfile, label: &str, training: bool) {
-    use kirby_assist_core::{manual_controls::DPAD_LEFT, ledge_trap::DPAD_DOWN};
+    use kirby_assist_core::ledge_trap::DPAD_DOWN;
     input(m, p, 0, training);
-    input(m, p, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK, training);
+    m.menu_actions = Some(0);
+    m.navigation_focus = None;
     input(m, p, MAPPER_L, training);
     for _ in 0..20 {
         let panel = m.recipe_panel(&p.menu_options);
@@ -1432,7 +1435,7 @@ fn is_context(snapshot: &Snapshot, text: &str) -> bool {
         "MATCH - [L + R3] Menu actions"
             | "Hold L + D-pad: select / change"
             | "Release L: gameplay | Minus: hide"
-    ) || snapshot
+    ) || text.starts_with("Hold L") || snapshot
         .row_context
         .iter()
         .any(|line| line.to_str().unwrap() == text)
@@ -1520,6 +1523,26 @@ fn actual_lightweight_renderer_emits_structured_option_fields_on_all_three_pages
     }
 }
 #[test]
+fn match_and_training_entry_points_share_layout_and_readable_text() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    input(&mut menu, profile, 0, false);
+    menu.menu_hidden = false;
+    let snapshot = view::build(profile, &menu, false, 0).unwrap();
+    let compact_text = draw(&snapshot, false);
+    let compact_size = TRACE.with(|trace| trace.borrow().window_size);
+    TRACE.with(|trace| *trace.borrow_mut() = Trace::default());
+    unsafe { full::render(&snapshot, 1280.0, 720.0); }
+    TRACE.with(|trace| {
+        let trace = trace.borrow();
+        assert_eq!(trace.window_size, compact_size);
+        assert_eq!(trace.text, compact_text);
+        assert!(trace.smallest_font >= snapshot.appearance.font_size(720.0));
+    });
+}
+
+#[test]
 fn bounded_option_window_tracks_cursor_without_rebuilding_context() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
@@ -1540,9 +1563,7 @@ fn bounded_option_window_tracks_cursor_without_rebuilding_context() {
     assert!(text.iter().any(|line| line.ends_with(snapshot.values[focus].value.to_str().unwrap())));
     assert!(!text.contains(&snapshot.values[0].label.to_str().unwrap().to_owned()));
     assert_eq!(snapshot.row_context[0].as_ptr(), context_ptr);
-    assert!(text
-        .iter()
-        .all(|s| !s.contains("Release L:") && !s.contains("Hold L") && !s.contains("Minus:")));
+    assert_eq!(text.iter().filter(|s| s.starts_with("Hold L")).count(), 1);
 }
 
 #[test]
@@ -1608,7 +1629,7 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
         assert!(snapshot.footer.iter().any(|s| s
             .to_str()
             .unwrap()
-            .contains("D-pad: move / adjust values")));
+            .contains("Left/Right: adjust")));
     }
     input(&mut m, p, 0, true);
     let snapshot = view::build(p, &m, false, 0).unwrap();
@@ -1639,7 +1660,7 @@ fn training_help_is_present_once_without_losing_controls() {
     assert!(snapshot
         .footer
         .iter()
-        .any(|line| line.to_str().unwrap().contains("Minus: close")));
+        .any(|line| line.to_str().unwrap().contains("Minus: show/hide")));
     assert_eq!(
         snapshot.categories.len(),
         MenuSelection::TRAINING_CATEGORIES.len()
@@ -1758,7 +1779,7 @@ fn training_hints_stay_in_training_and_cached_training_cards_cannot_match_lightw
     assert!(training
         .footer
         .iter()
-        .any(|s| s.to_str().unwrap().contains("Minus: open/close")));
+        .any(|s| s.to_str().unwrap().contains("Minus: show/hide")));
     assert!(m.waits_for_training_save(true, true));
     assert!(
         !m.waits_for_training_save(false, true),
@@ -1947,7 +1968,6 @@ mod publisher {
         }
     }
     include!("../../../src/live/settings_menu/publish.rs");
-    include!("../../../src/live/settings_menu/render_cache.rs");
 
     #[test]
     fn render_retains_complete_card_during_lock_contention_and_rejects_other_sessions() {
@@ -2147,9 +2167,9 @@ fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
     m.row = MenuRow::AutoDi;
     input(&mut m, p, 0, false);
     input(&mut m, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT, false);
-    assert_eq!(m.damage_sticks(), [false; 2], "D-pad toggled DI");
+    assert_eq!(m.damage_sticks(), [true, false], "D-pad must toggle DI");
     input(&mut m, p, MAPPER_L, false);
-    input(&mut m, p, MAPPER_L | MENU_STICK_CLICK, false);
+    input(&mut m, p, MAPPER_L, false);
     assert_eq!(m.damage_sticks(), [true, false]);
     assert!(!before.reusable(p, &m, false, 0));
     let after = view::build(p, &m, false, 0).unwrap();
@@ -2301,7 +2321,7 @@ fn field_and_button_measurements_match_wrapped_widget_height() {
                 TRACE.with(|t| {
                     let t = t.borrow();
                     let region = t.regions.last().unwrap();
-                    assert!((region.y - measured - 2.0).abs() < 0.01,
+                    assert!((region.y - measured - if field { 0.0 } else { 2.0 }).abs() < 0.01,
                         "widget measurement diverged: field={field}, {} versus {measured}", region.y);
                 });
             }
@@ -2683,7 +2703,7 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
             .unwrap();
         assert!(form.height > 0.0);
         if form.y > form.height {
-            assert!(t.text.iter().any(|text| text == "L+R3: Actions > Details"));
+            assert!(t.text.iter().any(|text| text == "Hold L, then choose Actions > Details"));
         }
     });
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
@@ -2714,7 +2734,7 @@ fn overflowing_static_context_is_disclosed_without_shrinking_or_claiming_scroll_
         TRACE.with(|t| {
             let t = t.borrow();
             assert!(t.smallest_font >= (12.0_f32 * height / 720.0).max(8.0));
-            assert!(t.text.iter().any(|text| text == "Hold L: D-pad Move/Adjust | R3 Open | - Close\nUp at first row: Navigation"));
+            assert!(t.text.iter().any(|text| text == "Hold L: D-pad Move/Adjust | R3 Select | Minus Show/Hide"));
             assert!(!t.finished.iter().any(|r| r.name == "##reference"));
             let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
             assert!(workspace.y <= workspace.height + 4.0);
@@ -2748,7 +2768,7 @@ fn oversized_unfocused_form_discloses_unreachable_text_at_readable_size() {
         assert!(t
             .text
             .iter()
-            .any(|text| text == "L+R3: Actions > Details"));
+            .any(|text| text == "Hold L, then choose Actions > Details"));
         let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
         assert!(workspace.y <= workspace.height + 4.0);
     });

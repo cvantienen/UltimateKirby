@@ -28,10 +28,44 @@ import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import unquote, urlsplit, parse_qs
 
 GUI_IDLE_TIMEOUT_SECONDS = 90
 GUI_IDLE_CHECK_SECONDS = 5
+
+
+def smash_asset_catalog(asset_root, project_root):
+    fighters_root = asset_root / 'Characters' / 'Base (png)'
+    fighter_dirs = {}
+    for fighter_dir in sorted((path for path in fighters_root.iterdir() if path.is_dir()),
+                              key=lambda path: path.name.casefold()):
+        icons = sorted((fighter_dir / 'Icons').glob('*.png'))
+        if icons:
+            key = re.sub(r'[^a-z0-9]', '', fighter_dir.name.casefold())
+            fighter_dirs[key] = (fighter_dir.name, icons[0])
+    roster_path = project_root / 'crates' / 'kirby_assist_core' / 'src' / 'fighters' / 'fighter_kinds.rs'
+    roster_lines = []
+    with roster_path.open(encoding='utf-8') as roster_file:
+        for _, line in zip(range(200), roster_file):
+            roster_lines.append(line)
+    pattern = re.compile(
+        r'/// Native fighter-kind ID for (.+?)\.\n(?:///[^\n]*\n)*'
+        r'pub const ([A-Z0-9_]+): i32 = (0x[0-9a-fA-F]+);'
+    )
+    fighters = []
+    aliases = {'ICE_CLIMBERS_POPO': 'Ice Climbers', 'ICE_CLIMBERS_NANA': 'Ice Climbers'}
+    for name, constant, kind in pattern.findall(''.join(roster_lines)):
+        asset_name = aliases.get(constant, name.rstrip('.'))
+        normalized = re.sub(r'[^a-z0-9]', '', asset_name.casefold().replace('&', 'and'))
+        asset = fighter_dirs.get(normalized)
+        if asset:
+            fighters.append({'kind': int(kind, 16), 'name': asset[0],
+                             'path': asset[1].relative_to(asset_root).as_posix()})
+    backgrounds = sorted((asset_root / 'Backgrounds').glob('*.png'),
+                         key=lambda path: path.name.casefold())
+    stages = [{'name': path.stem, 'path': path.relative_to(asset_root).as_posix()}
+              for path in backgrounds]
+    return {'fighters': fighters, 'stages': stages}
 
 import fighter_editor
 import sequence_sources as sources
@@ -452,9 +486,9 @@ def launch(app):
             pass
 
         def respond(self, code, data, content_type='application/json'):
-            payload = data.encode() if isinstance(data, str) else json.dumps(data).encode()
+            payload = data if isinstance(data, bytes) else data.encode() if isinstance(data, str) else json.dumps(data).encode()
             self.send_response(code)
-            self.send_header('Content-Type', content_type + '; charset=utf-8')
+            self.send_header('Content-Type', content_type + ('; charset=utf-8' if not content_type.startswith('image/') else ''))
             self.send_header('Content-Length', str(len(payload)))
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
@@ -507,6 +541,24 @@ def launch(app):
                 except (ValueError, RuntimeError, OSError) as error:
                     self.respond(503, {'error': str(error)})
             elif route.path.startswith('/ui/'):
+                asset_root = (ui_root / 'workbench_ui' / 'smash-ultimate-assets').resolve()
+                if route.path == '/ui/smash-ultimate-assets/catalog.json':
+                    try:
+                        self.respond(200, smash_asset_catalog(asset_root, ui_root.parent))
+                    except OSError:
+                        self.respond(503, {'error': 'Local Smash visual assets are unavailable'})
+                    return
+                if route.path.startswith('/ui/smash-ultimate-assets/'):
+                    try:
+                        relative = unquote(route.path.removeprefix('/ui/smash-ultimate-assets/'))
+                        asset_path = (asset_root / relative).resolve(strict=True)
+                        if not asset_path.is_relative_to(asset_root) or asset_path.suffix.lower() != '.png' or not asset_path.is_file():
+                            self.respond(404, {'error': 'Unknown visual asset'})
+                        else:
+                            self.respond(200, asset_path.read_bytes(), 'image/png')
+                    except (OSError, RuntimeError, ValueError):
+                        self.respond(404, {'error': 'Unknown visual asset'})
+                    return
                 assets = {
                     '/ui/dashboard.css': ('dashboard.css', 'text/css'),
                     '/ui/dashboard.js': ('dashboard.js', 'text/javascript'),
@@ -529,11 +581,14 @@ def launch(app):
                 self.respond(200, live_logs.snapshot())
             elif route.path == '/api/raw':
                 try:
+                    broker_state = shared_broker().state()
                     self.respond(200, {'telemetry': tail(LOG_DIRECTORY / 'telemetry.txt'),
                                        'diagnostic': tail(LOG_DIRECTORY / 'diagnostic.txt'),
                                        'logs': live_logs.snapshot(), 'receiver': telemetry.snapshot(),
                                        'capture': shared_broker().capture.snapshot(),
-                                       'raw_delivery': shared_broker().state()['raw_delivery']})
+                                       'connection': {'connected': broker_state.get('connected'),
+                                                      'target': broker_state.get('target')},
+                                       'raw_delivery': broker_state['raw_delivery']})
                 except OSError:
                     self.respond(503, {'error': 'Capture files could not be read'})
             elif route.path == '/api/state':
@@ -571,11 +626,16 @@ def launch(app):
                     raise RuntimeError('Offline smoke mode blocks this action endpoint')
                 if self.headers.get('Transfer-Encoding') is not None or len(self.headers.get_all('Content-Length', [])) > 1:
                     raise ValueError('Unsupported request framing')
-                if route.path == '/api/telemetry/view/connect':
+                if route.path in {'/api/telemetry/view/connect', '/api/telemetry/view/capture'}:
                     if self.headers.get('Content-Length', '0') != '0':
-                        raise ValueError('Telemetry subscription takes no body')
-                    from workbench_telemetry import telemetry_connect_route
-                    subscription = telemetry_connect_route('/connect?' + route.query)
+                        raise ValueError('Telemetry view actions take no body')
+                    if route.path == '/api/telemetry/view/connect':
+                        from workbench_telemetry import telemetry_connect_route
+                        subscription = telemetry_connect_route('/connect?' + route.query)
+                    else:
+                        from workbench_telemetry import telemetry_capture_enabled
+                        enabled = telemetry_capture_enabled('/capture?' + route.query)
+                        subscription = f'/capture?enabled={str(enabled).lower()}'
                     code, content_type, body = telemetry.request(subscription, 'POST')
                     self.respond(code, body.decode('utf-8'), content_type.split(';')[0])
                     return
@@ -657,7 +717,7 @@ def launch(app):
             except (ValueError, RuntimeError, OSError, RecursionError) as error:
                 if app.offline_smoke:
                     known_paths = {'/api/run', '/api/lan', '/api/benchmark', '/api/telemetry',
-                                   '/api/telemetry/view/connect', '/api/close'}
+                                   '/api/telemetry/view/connect', '/api/telemetry/view/capture', '/api/close'}
                     path = urlsplit(self.path).path
                     with rejection_lock:
                         smoke_rejections.append({'method': 'POST',

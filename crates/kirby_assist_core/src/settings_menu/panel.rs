@@ -11,7 +11,9 @@ impl MenuSelection {
                 body: self.menu_action_labels().iter().enumerate().map(|(index, label)| {
                     format!("{} {label}", if cursor == index { ">" } else { " " })
                 }).collect(),
-                footer: vec!["Hold L + D-pad: navigate | L + R3: select".into()],
+                footer: vec![
+                    "Hold L: menu controls | Up/Down: move | Left/Right: adjust | R3: select | Minus: show/hide | Release L: gameplay".into(),
+                ],
                 focus: Some(cursor),
             };
         }
@@ -27,17 +29,32 @@ impl MenuSelection {
                 "Choice and assist-mode controls remain available; sequence editing, testing and file saves are only in Training.".into(),
             ];
         }
-        let controls = "Hold L | D-pad: move / adjust values | R3: activate | Up at first row: navigation buttons | Minus: open/close";
+        let controls = "Hold L: menu controls | Up/Down: move | Left/Right: adjust | R3: select | Minus: show/hide | Release L: gameplay";
         for line in panel.header.iter_mut().chain(&mut panel.body).chain(&mut panel.footer) {
-            if ["A:", "B:", "X:", "Y:", "ZL:", "ZR:", "R3/L3:", "R+Left/Right:", "Hold R:", "L3:", "Hold L + A:", "Hold L + B:", "Hold L + Y:"].iter().any(|key| {
+            if ["A:", "B:", "X:", "Y:", "ZL:", "ZR:", "R3:", "R3/L3:", "R+Left/Right:", "Hold R:", "L3:", "Hold L + ", "L + Left/Right:", "Up/Down:", "Left/Right:"].iter().any(|key| {
                 line.starts_with(key) || line.contains(&format!(" | {key}")) || line.contains(&format!("   {key}"))
             }) {
                 *line = controls.into();
-            } else {
-                *line = line.replace("Y: Save", "Menu Actions: Save").replace("X or a menu change cancels", "Menu Actions: Test / stop sequence");
             }
         }
-        panel.footer.retain(|line| !line.starts_with("Visible menu:") && line != controls);
+        panel.footer.retain(|line| {
+            !line.starts_with("Visible menu:")
+                && !line.starts_with("Hold L")
+                && !line.starts_with("Release L")
+                && !line.starts_with("Up/Down:")
+                && !line.starts_with("ZL/ZR:")
+                && !line.starts_with("R+")
+                && !line.starts_with("L +")
+                && !line.starts_with("R3:")
+                && !line.starts_with("Minus:")
+                && !line.starts_with("Left/Right:")
+                && !line.starts_with("D-pad ")
+                && !line.starts_with("A:")
+                && !line.starts_with("B:")
+                && !line.starts_with("X:")
+                && !line.starts_with("Y:")
+                && !line.starts_with("R3/L3:")
+        });
         panel.footer.push(controls.into());
         panel
     }
@@ -51,7 +68,7 @@ impl MenuSelection {
                 } else {
                     "Menu indicators ON — desktop diagnostics are independent".into()
                 }],
-                footer: vec!["Hold L: R3 logs ON/OFF · Up/Down older/newer · Right live · Left navigation".into()],
+                footer: vec!["Select Actions to view log controls".into()],
                 ..RecipePanel::default()
             };
         }
@@ -68,7 +85,7 @@ impl MenuSelection {
                     self.row.label(),
                     Self::TRAINING_CATEGORIES[(self.training_category as usize).min(Self::TRAINING_CATEGORIES.len() - 1)]
                 )],
-                body: vec!["Up/Down: choose category | L + R3: open category".into()],
+                body: vec!["Hold L: Up/Down chooses a category; R3 opens it".into()],
                 footer: vec![
                     "Hold L + D-pad: choose category | L + R3: open category | Minus: close".into(),
                 ],
@@ -97,7 +114,7 @@ impl MenuSelection {
                 MenuRow::AutoCounter => "Counter activation is assigned in Button recipes. Lucina only: hold the assigned button for detected-threat counter requests; release to stop.",
                 MenuRow::AutoDi => "ON enables experimental launch-direction stick assistance. OFF keeps your launch input. This changes controller direction only and cannot guarantee survival.",
                 MenuRow::AutoSdi => "ON enables experimental hitstop stick pulses. OFF keeps your input. Only eligible observed hitstop is used; this does not alter damage or knockback.",
-                MenuRow::FighterSettings => "Open this fighter's numeric settings. Left/Right adjusts, X resets, Y saves. Distances are world units; input timing is frames, not animation speed.",
+                MenuRow::FighterSettings => "Open this fighter's numeric settings. Distances are world units; input timing is frames, not animation speed.",
                 MenuRow::ButtonsPage => "Choose a physical button, then its normal action, built-in helper or input recipe. Custom assignments replace that button's normal action; saved bindings are preserved.",
                 MenuRow::ModesPage => "Choose which assist modes are enabled, or edit their event recipes. Enabling a mode still requires its observations and safety conditions.",
                 MenuRow::LedgePage => "Choose recipes for observed ledge options. Timing starts at recognition; these inputs cannot change the opponent's invulnerability or your hitboxes.",
@@ -135,12 +152,12 @@ impl MenuSelection {
                         _ => "Uses the existing input helper; no input recipe runs. The game still decides whether the action is available.",
                     }.into(),
                     if builtin == crate::button_bindings::Builtin::Normal {
-                        "Keeps the button's normal action. B: manage, then Add to create a custom sequence."
+                        "Keeps the button's normal action. Use menu actions to manage or add a custom sequence."
                     } else {
                         "This assignment replaces the button's normal action. Assign it to another button to move its control."
                     }.into(),
                 ],
-                footer: vec!["Y: save as startup default | R3: back | B: manage".into()],
+                footer: vec!["Use menu actions to save or manage this assignment.".into()],
                 focus: None,
             };
         }
@@ -197,7 +214,7 @@ impl MenuSelection {
                 format!("{} {}: {}", if i == self.network_row { ">" } else { " " }, label, if states[i] { "ON" } else { "OFF" })
             }).collect(),
             footer: [
-                Some("L + Left/Right/A: toggle | Private LAN only".into()),
+                Some("Select Actions to change connection settings | Private LAN only".into()),
                 Some(if self.logging_paused { "Menu indicators OFF" } else { "Menu indicators ON" }.into()),
                 self.appearance.show_help.then(|| hints[self.network_row.min(3)].into()),
                 self.appearance.show_help.then(|| "Editor permissions expire outside Training. Traffic is unencrypted.".into()),
@@ -277,7 +294,7 @@ impl MenuSelection {
         if matches!(&catalog.mode, catalog::Mode::Actions(_)) {
             panel
                 .footer
-                .push("Up/Down: select | A: choose | B: back".into());
+                .push("Use R3 to choose the focused item; select Actions for more options.".into());
         }
         if let Some(status) = &self.save_status {
             panel.footer.push(status.clone());
@@ -303,14 +320,14 @@ impl MenuSelection {
         };
         if !self.editor.as_ref().is_some_and(|e| e.command_active()) {
             panel.footer.push(if self.recipe_editing {
-                "B: Back | A / ZL+ZR: Step tools and recipe options".into()
+                "Use the Actions menu for step tools and recipe options.".into()
             } else {
-                "B: Manage list (add / rename / duplicate / delete)".into()
+                "Use the Actions menu to manage this list.".into()
             });
             if self.recipe_editing {
                 panel
                     .footer
-                    .push("Hold L + Up/Down: field | Hold L + Left/Right: adjust | Y: Save".into());
+                    .push("D-pad Up/Down selects fields; Left/Right adjusts values.".into());
                 if !self.lightweight {
                     panel.footer.push("Release L to resume its assigned gameplay mode; held D-pad inputs resume as gameplay inputs.".into());
                 }
@@ -322,7 +339,7 @@ impl MenuSelection {
                 .insert(0, format!("MODE RESPONSE: {}", row.label()));
             panel
                 .footer
-                .push("R+Left/Right: Other rules | R3/L3: Back to rule list".into());
+                .push("Use menu actions to change rules or return to the rule list.".into());
         }
         if let Some(status) = &self.save_status {
             panel.footer.push(status.clone());

@@ -11,13 +11,13 @@ use kirby_assist_core::{
     settings_menu::{MenuRow, MenuSelection, MENU_STICK_CLICK},
 };
 fn menu_action(m: &mut MenuSelection, p: &MenuPresets, label: &str) {
-    use kirby_assist_core::{manual_controls::DPAD_LEFT, ledge_trap::DPAD_DOWN};
-    m.input(0, p);
-    m.input(MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK, p);
+    use kirby_assist_core::native_input::MAPPER_DPAD_DOWN as DPAD_DOWN;
+    m.menu_actions = Some(0);
+    m.navigation_focus = None;
     m.input(MAPPER_L, p);
     for _ in 0..20 {
         let panel = m.recipe_panel(p);
-        if panel.body.get(panel.focus.unwrap()).is_some_and(|line| line == &format!("> {label}")) {
+        if panel.focus.and_then(|focus| panel.body.get(focus)).is_some_and(|line| line == &format!("> {label}")) {
             m.input(MAPPER_L | MENU_STICK_CLICK, p);
             return;
         }

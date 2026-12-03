@@ -325,13 +325,13 @@ impl Catalog {
                     String::from_utf8_lossy(&text[next_character(text, *cursor)..])
                 ),
                 match picker {
-                    NamePicker::Alphabet => "Left/Right: cursor | Up/Down: letter (hold)",
-                    NamePicker::Terms => "Up/Down: predefined term (hold)",
+                    NamePicker::Alphabet => "Hold L: Left/Right moves cursor; Up/Down chooses a letter",
+                    NamePicker::Terms => "Hold L: Up/Down chooses a predefined term",
                 }
                 .into(),
-                "ZL: switch alphabet / term picker".into(),
-                "X: insert after cursor | A: erase character".into(),
-                "Y: use name | B: cancel. Then Y: Save in editor.".into(),
+                "Actions: Alphabet / term picker".into(),
+                "Actions: Insert character / erase character".into(),
+                "Actions: Save name or Back; then Save sequence in editor".into(),
             ],
             Mode::Delete => vec![
                 "DELETE THIS OPTION FROM sequences.txt?".into(),

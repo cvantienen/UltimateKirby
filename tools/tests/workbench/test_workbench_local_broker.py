@@ -214,6 +214,27 @@ class BrokerTests(unittest.TestCase):
         self.broker.pending[1] = (123, self.now)
         self.assertTrue(self.broker.accept(switch_heartbeat(), PEER))
 
+    def test_log_freshness_uses_received_reports_not_heartbeat_or_retained_tail(self):
+        self.attach_without_worker()
+        self.broker.capture = Mock()
+        state = lambda: self.broker.request('/api/workbench/logs')['text_delivery']
+        self.assertTrue(state()['stale'])
+        self.assertIsNone(state()['age_ms'])
+        self.assertTrue(self.broker.accept(reliable_packet(b'current report'), PEER))
+        self.assertFalse(state()['stale'])
+        self.assertEqual(state()['age_ms'], 0)
+        self.now += 2.1
+        self.broker.last_heartbeat = self.now
+        self.assertTrue(state()['stale'])
+        self.assertEqual(len(self.broker.logs), 1)
+        self.assertTrue(self.broker.accept(reliable_packet(b'current report'), PEER))
+        self.assertTrue(state()['stale'], 'duplicate ACK retry is not a new report')
+        self.assertTrue(self.broker.accept(log_packet(sequence=2), PEER))
+        self.assertFalse(state()['stale'])
+        with self.broker.condition:
+            self.broker._close_locked()
+        self.assertIsNone(self.broker.last_log_received)
+
     def test_reliable_text_full_utf8_dedup_and_matching_ack(self):
         self.attach_without_worker()
         self.broker.capture = Mock()

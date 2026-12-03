@@ -23,15 +23,7 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
         _ => None,
     };
     if let Some(action) = action {
-        m.input(0, p);
-        m.input(MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK, p);
-        let index = m.menu_action_labels().iter().position(|label| *label == action).unwrap();
-        for _ in 0..index {
-            m.input(0, p);
-            m.input(MAPPER_L | DPAD_DOWN, p);
-        }
-        m.input(0, p);
-        m.input(MAPPER_L | MENU_STICK_CLICK, p);
+        super::super::select_menu_action(m, p, action, true);
     } else {
         let b = if b == MAPPER_ZR { MAPPER_R | DPAD_DOWN }
             else if b == MAPPER_ZL { MAPPER_R | DPAD_UP } else { b };

@@ -45,9 +45,8 @@ impl MenuSelection {
         buttons & !MAPPER_L
     }
 
-    /// Minus opens ledge home or closes. R3 edits; page rows navigate directly.
-    /// Visible D-pad navigation requires held L in every scene; otherwise
-    /// custom D-pad inputs remain gameplay controls.
+    /// Minus opens or closes the menu. While it is open, menu input requires L
+    /// and is limited to the D-pad and R3.
     pub fn input(&mut self, buttons: u32, presets: &MenuPresets) -> u32 {
         self.input_with_editing(buttons, presets, true)
     }
@@ -63,8 +62,7 @@ impl MenuSelection {
         if navigating || buttons & MAPPER_MINUS != 0 {
             self.pad_quarantine &= MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK;
             self.binding_ready &= !MENU_STICK_CLICK;
-            mask & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS
-                | if buttons & MAPPER_DPAD_BUTTONS != 0 { MAPPER_R } else { 0 })
+            mask & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS)
         } else {
             mask
         }
@@ -108,7 +106,7 @@ impl MenuSelection {
         let buttons = if !self.menu_hidden && buttons & MAPPER_L != 0
             || buttons & MAPPER_MINUS != 0
         {
-            buttons & (MAPPER_L | MAPPER_R | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS | MAPPER_PLUS)
+            buttons & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS | MAPPER_PLUS)
         } else if self.menu_hidden && buttons & MAPPER_MINUS == 0 {
             native
         } else {
@@ -133,7 +131,7 @@ impl MenuSelection {
         }
         if !s.navigation && !s.toggled {
             if self.quick_menu && self.preview_slot.is_some()
-                && s.pressed & (MAPPER_Y | MAPPER_A | MAPPER_B | MAPPER_PLUS) != 0
+                && s.pressed & (MAPPER_Y | MAPPER_A | MAPPER_B) != 0
                 && !self.binding_starts_blocked
             {
                 self.changed();
@@ -151,30 +149,16 @@ impl MenuSelection {
         if let Some(mask) = self.details_input(&s) {
             return mask;
         }
-        if let Some(mask) = self.lightweight_page_switch(&s) {
-            return mask;
-        }
         if let Some(mask) = self.training_category_input(&s) {
             return mask;
         }
         if s.editing && self.logs_page() {
             if s.navigation && !self.training_tab_focus {
-                if s.pressed & MAPPER_B != 0 {
-                    self.training_tab_focus = true;
-                    self.pad_quarantine |= MAPPER_B;
-                    self.view_changed();
-                } else if !s.toggled && s.pressed & MAPPER_A != 0 {
-                    self.logging_toggle_requested = true;
-                    self.pad_quarantine |= MAPPER_A;
-                    self.view_changed();
-                } else if s.pad_pressed() && s.pad == DPAD_UP {
+                if s.pad_pressed() && s.pad == DPAD_UP {
                     self.logs_offset = (self.logs_offset + 1).min(3);
                     self.view_changed();
                 } else if s.pad_pressed() && s.pad == DPAD_DOWN {
                     self.logs_offset = self.logs_offset.saturating_sub(1);
-                    self.view_changed();
-                } else if s.pad_pressed() && s.pad == DPAD_RIGHT {
-                    self.logs_offset = 0;
                     self.view_changed();
                 }
                 self.pad_quarantine |= s.pad;
@@ -185,9 +169,6 @@ impl MenuSelection {
             return s.consume(bound | s.quarantined | self.pad_quarantine);
         }
         if let Some(mask) = self.mode_shortcuts(presets, &s) {
-            return mask;
-        }
-        if let Some(mask) = self.page_shortcuts(&s) {
             return mask;
         }
         if s.editing && !self.lightweight && !self.recipe_editing && s.pad != 0 {
@@ -215,6 +196,21 @@ impl MenuSelection {
         }
         if let Some(mask) = self.tuning_input(&s) {
             return mask;
+        }
+        if s.editing
+            && s.navigation
+            && self.modes_menu
+            && !self.mode_rule_list
+            && self.row.slot().is_none()
+            && (s.pad == DPAD_LEFT || s.pad == DPAD_RIGHT)
+        {
+            self.hold.reset();
+            if !s.toggled && s.pad_pressed() {
+                self.adjust_mode(s.pad == DPAD_RIGHT);
+                self.changed();
+            }
+            self.pad_quarantine |= s.pad;
+            return s.consume(MAPPER_L);
         }
         self.arm_recipe_open(&s);
         let dpad_gameplay = !s.navigation && s.buttons & MAPPER_DPAD_BUTTONS != 0;
@@ -259,7 +255,7 @@ impl MenuSelection {
         } else if self.network_page() {
             actions.push("Toggle selected connection setting");
         } else if self.logs_page() {
-            actions.push("Record / pause logs");
+            actions.extend(["Record / pause logs", "Go live"]);
         } else if self.tuning_page && self.editing_allowed() {
             actions.extend(["Previous setting group", "Next setting group", "Restore selected setting", "Save fighter settings"]);
         } else if self.row.slot().is_some() && self.editing_allowed() {
@@ -292,13 +288,16 @@ impl MenuSelection {
             return None;
         }
         if let Some(cursor) = self.navigation_focus {
-            let repeated = self.hold.step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
-            if s.pad_pressed() || repeated {
-                if s.pad == DPAD_DOWN {
-                    self.navigation_focus = None;
-                } else if s.pad == DPAD_LEFT || s.pad == DPAD_RIGHT {
-                    self.navigation_focus = Some(cycle(cursor, 3, s.pad == DPAD_RIGHT));
-                }
+            let vertical = s.pad == DPAD_UP || s.pad == DPAD_DOWN;
+            let repeated = self.hold.step(if vertical { s.pad } else { 0 });
+            if vertical && (s.pad_pressed() || repeated) {
+                self.navigation_focus = match s.pad {
+                    DPAD_UP if cursor == 0 => None,
+                    DPAD_UP => Some(cursor - 1),
+                    DPAD_DOWN if cursor == 2 => None,
+                    DPAD_DOWN => Some(cursor + 1),
+                    _ => self.navigation_focus,
+                };
                 self.view_changed();
             } else if s.pressed & MENU_STICK_CLICK != 0 && s.pad == 0 {
                 self.navigation_focus = None;
@@ -314,14 +313,17 @@ impl MenuSelection {
         }
         let first = if self.training_tab_focus { self.training_category == 0 }
             else if self.menu_actions.is_some() { self.menu_actions == Some(0) }
-            else if self.details_open || self.logs_page() { true }
+            else if self.details_open || self.logs_page() { false }
             else if self.appearance_page() { self.appearance_row == 0 }
             else if self.network_page() { self.network_row == 0 }
             else if self.tuning_page { self.tuning_row == self.tuning_visible_index(0) }
             else if self.recipe_editing { self.editor.as_ref().is_some_and(|editor| editor.cursor == 0) }
             else { self.display_rows().iter().copied().find(|row| self.row_visible(*row)) == Some(self.row) };
-        if first && s.buttons & MAPPER_R == 0 && s.pressed & MENU_STICK_CLICK == 0 && s.pad_pressed() && (s.pad == DPAD_UP && !self.logs_page() && !self.details_open
-            || s.pad == DPAD_LEFT && (self.logs_page() || self.details_open)) {
+        if first
+            && s.pressed & MENU_STICK_CLICK == 0
+            && s.pad_pressed()
+            && s.pad == DPAD_UP
+        {
             self.navigation_focus = Some(0);
             self.hold.reset();
             self.view_changed();
@@ -334,7 +336,7 @@ impl MenuSelection {
         if !s.editing || !s.navigation || s.toggled {
             return None;
         }
-        let select = s.pressed & MENU_STICK_CLICK != 0 && (s.pad == 0 || s.pad == DPAD_LEFT);
+        let select = s.pressed & MENU_STICK_CLICK != 0 && s.pad == 0;
         if self.training_tab_focus {
             if select && s.pad == 0 {
                 self.training_tab_focus = false;
@@ -345,12 +347,6 @@ impl MenuSelection {
             return None;
         }
         if self.menu_actions.is_none() && select {
-            if s.pad == DPAD_LEFT {
-                self.menu_actions = Some(0);
-                self.content_changed();
-                self.pad_quarantine |= MENU_STICK_CLICK | s.pad;
-                return Some(s.consume(MAPPER_L));
-            }
             if self.training_tab_focus {
                 self.training_tab_focus = false;
                 self.view_changed();
@@ -366,6 +362,12 @@ impl MenuSelection {
                 self.editor_command_input(presets, &confirm);
             } else if self.mode_rule_list && !self.managing() {
                 self.mode_list_input(presets, MAPPER_A, MAPPER_A);
+                self.content_changed();
+            } else if self.modes_menu
+                && Self::mode_trigger(self.row).is_some()
+                && self.editing_allowed()
+            {
+                self.open_mode_list(presets, self.row);
                 self.content_changed();
             } else if self.recipe_editing && self.row.slot().is_some_and(|slot| {
                 self.editor.as_ref().is_some_and(|editor| !editor.repeatable((slot as usize, self.choices[slot as usize])))
@@ -383,7 +385,7 @@ impl MenuSelection {
                 self.adjust_mode(true);
                 self.changed();
             } else if self.logs_page() {
-                self.logging_toggle_requested = true;
+                self.menu_actions = Some(0);
                 self.content_changed();
             } else if self.network_page() {
                 let mut confirm = *s;
@@ -399,9 +401,10 @@ impl MenuSelection {
         }
         let cursor = self.menu_actions?;
         let actions = self.menu_action_labels();
-        let repeated = self.hold.step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
-        if s.pad.count_ones() == 1 && (s.pad_pressed() || repeated) {
-            self.menu_actions = Some(cycle(cursor, actions.len(), s.pad == DPAD_DOWN || s.pad == DPAD_RIGHT));
+        let vertical = s.pad == DPAD_UP || s.pad == DPAD_DOWN;
+        let repeated = self.hold.step(if vertical { s.pad } else { 0 });
+        if vertical && (s.pad_pressed() || repeated) {
+            self.menu_actions = Some(cycle(cursor, actions.len(), s.pad == DPAD_DOWN));
             self.view_changed();
         } else if select {
             let action = actions[cursor.min(actions.len() - 1)];
@@ -458,6 +461,10 @@ impl MenuSelection {
             "Back" if self.lightweight => { self.open_page(MenuRow::LedgePage); }
             "Back" => { self.training_tab_focus = true; }
             "Record / pause logs" => self.logging_toggle_requested = true,
+            "Go live" => {
+                self.logs_offset = 0;
+                self.view_changed();
+            }
             "Restore appearance defaults" => {
                 self.appearance = Appearance::default();
                 self.appearance_status = Some("Defaults restored - select Save appearance".into());
@@ -518,34 +525,17 @@ impl MenuSelection {
         if !s.editing || !s.navigation || s.toggled {
             return None;
         }
-        let chord = MAPPER_L | MAPPER_R | MAPPER_B;
-        if s.buttons == chord && s.pressed & MAPPER_B != 0 {
-            self.details_open = !self.details_open;
-            if self.details_open {
-                self.details_session = self.details_session.wrapping_add(1);
-                self.details_scroll = 0;
-            }
-            self.hold.reset();
-            self.pad_quarantine |= MAPPER_R | MAPPER_B;
-            self.content_changed();
-        } else if self.details_open {
-            if s.pressed & MAPPER_B != 0 {
-                self.details_open = false;
-                self.hold.reset();
-                self.content_changed();
-            } else {
-                let vertical = s.pad == DPAD_UP || s.pad == DPAD_DOWN;
-                let repeated = self.hold.step(if vertical { s.pad } else { 0 });
-                if vertical && (s.pad_pressed() || repeated) {
-                    self.details_scroll = self.details_scroll.wrapping_add(
-                        if s.pad == DPAD_DOWN { 1 } else { -1 });
-                    self.view_changed();
-                }
-            }
-            self.pad_quarantine |= s.buttons & (EDITOR_OWNED_BUTTONS | MENU_STICK_CLICK | MENU_L3);
-        } else {
+        if !self.details_open {
             return None;
         }
+        let vertical = s.pad == DPAD_UP || s.pad == DPAD_DOWN;
+        let repeated = self.hold.step(if vertical { s.pad } else { 0 });
+        if vertical && (s.pad_pressed() || repeated) {
+            self.details_scroll = self.details_scroll.wrapping_add(
+                if s.pad == DPAD_DOWN { 1 } else { -1 });
+            self.view_changed();
+        }
+        self.pad_quarantine |= s.pad | (s.buttons & MENU_STICK_CLICK);
         Some(s.consume(MAPPER_L | (self.pad_quarantine & !MAPPER_L)))
     }
 
@@ -696,71 +686,13 @@ impl MenuSelection {
         self.menu_actions = None;
         self.view_changed();
     }
-    /// Lightweight L+R3 cycles ledge, button bindings, and assist settings.
-    /// It never allocates an editor or opens list-management tools.
-    fn lightweight_page_switch(&mut self, s: &Sample) -> Option<u32> {
-        if !(self.lightweight
-            && s.editing
-            && !s.toggled
-            && s.navigation
-            && s.pressed & MENU_STICK_CLICK != 0
-            && s.pad == 0)
-        {
-            return None;
-        }
-        self.open_page(match (self.button_menu, self.modes_menu) {
-            (true, false) => MenuRow::ModesPage,
-            (false, true) => MenuRow::LedgePage,
-            (false, false) => MenuRow::ButtonsPage,
-            (true, true) => unreachable!("menu pages are mutually exclusive"),
-        });
-        self.pad_quarantine |= s.buttons & bindings::BUTTON_MASK;
-        Some(s.consume(MAPPER_L | (self.pad_quarantine & MAPPER_DPAD_BUTTONS)))
-    }
-    /// Assist rule lists and the R+Left/Right rule switch inside a rule editor.
+    /// Assist rule lists and their menu-action commands.
     fn mode_shortcuts(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
-        if !(s.editing && s.allow_editing && !s.toggled) {
+        if !(s.editing && s.navigation && s.allow_editing && !s.toggled) {
             return None;
         }
         if self.mode_list_input(presets, s.buttons, s.pressed) {
-            return Some(s.consume(s.buttons | MENU_L3 | s.quarantined | self.pad_quarantine));
-        }
-        if s.pressed & (MENU_STICK_CLICK | MENU_L3) != 0
-            && self.modes_menu
-            && !self.tuning_page
-            && Self::mode_trigger(self.row).is_some()
-        {
-            self.open_mode_list(presets, self.row);
-            self.content_changed();
-            return Some(s.consume(MAPPER_L));
-        }
-        None
-    }
-    /// A, R3 or a side press on a page link opens that page.
-    fn page_shortcuts(&mut self, s: &Sample) -> Option<u32> {
-        if !s.editing || s.toggled || self.tuning_page || self.network_page() {
-            return None;
-        }
-        if self.training_categories_active && Self::page_link(self.row) {
-            return None;
-        }
-        if Self::page_link(self.row) {
-            let confirm = !self.lightweight
-                && !self.recipe_editing
-                && s.pad == 0
-                && s.pressed & (MAPPER_A | MENU_STICK_CLICK) != 0;
-            if confirm {
-                self.open_page(self.row);
-                self.pad_quarantine |= s.pad | (s.buttons & (MAPPER_A | MENU_STICK_CLICK));
-                return Some(s.consume(MAPPER_X | MAPPER_L | MAPPER_A));
-            }
-        }
-        if s.allow_editing
-            && self.row == MenuRow::FighterSettings
-            && s.pressed & MENU_STICK_CLICK != 0
-        {
-            self.open_page(MenuRow::FighterSettings);
-            return Some(s.consume(MAPPER_L | MAPPER_X | MAPPER_Y));
+            return Some(s.consume(MAPPER_L | s.quarantined | self.pad_quarantine));
         }
         None
     }
@@ -777,7 +709,10 @@ impl MenuSelection {
         let repeat = self.hold.step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
         if s.pressed & (MAPPER_B | MENU_STICK_CLICK) != 0 {
             self.set_training_category(0);
-        } else if !s.toggled && (s.pressed & MAPPER_A != 0) {
+        } else if !s.toggled
+            && (s.pressed & MAPPER_A != 0
+                || s.pad & DPAD_SIDES != 0 && s.pad_pressed())
+        {
             match self.network_row {
                 0 if s.allow_editing => self.lan_toggle_requested = true,
                 1 if s.allow_editing => self.lan_receive_requested = true,
@@ -803,23 +738,6 @@ impl MenuSelection {
             self.change_tuning_group(true);
         }
         self.tuning_row = self.tuning_visible_index(self.tuning_row);
-        if s.buttons & (MAPPER_L | MAPPER_R) == (MAPPER_L | MAPPER_R) && s.pad & DPAD_SIDES != 0 {
-            if !s.toggled
-                && s.pad_pressed()
-                && s.buttons & ((EDITOR_OWNED_BUTTONS & !MAPPER_R) | MENU_STICK_CLICK | MENU_L3) == 0
-            {
-                self.change_tuning_group(s.pad == DPAD_RIGHT);
-            }
-            self.tuning_group_direction |= s.pad;
-            self.pad_quarantine |= s.pad | (s.buttons & EDITOR_OWNED_BUTTONS);
-            return Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS));
-        }
-        // Releasing L while still holding a group-switch direction must not edit a value.
-        if s.pad & self.tuning_group_direction != 0 {
-            self.hold.reset();
-            self.pad_quarantine |= s.buttons & EDITOR_OWNED_BUTTONS;
-            return Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS));
-        }
         let repeat = self
             .hold
             .step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
@@ -849,12 +767,12 @@ impl MenuSelection {
             }
         } else if s.pressed & MAPPER_X != 0 {
             self.tuning.0[self.tuning_row] = None;
-            self.recipes_edited("Default restored — Y: Save");
+            self.recipes_edited("Default restored — menu Actions: Save sequence");
             self.changed();
         } else if s.pressed & MAPPER_Y != 0 {
             self.tuning_save_requested = self.command_buttons(s.buttons) == MAPPER_Y;
             if !self.tuning_save_requested {
-                self.save_status = Some("Release other buttons, then press Y to save".into());
+                self.save_status = Some("Select Actions > Save sequence".into());
             }
             self.changed();
         }
@@ -879,7 +797,7 @@ impl MenuSelection {
         let (lo, hi, step) = crate::fighter_tuning::Tuning::bounds(i);
         let value = self.tuning.0[i].unwrap_or(self.tuning_values[i]);
         self.tuning.0[i] = Some((value + if increase { step } else { -step }).clamp(lo, hi));
-        self.recipes_edited("Unsaved fighter settings — Y: Save");
+        self.recipes_edited("Unsaved fighter settings — menu Actions: Save fighter settings");
     }
     /// R3 on a compact row opens its recipe editor instead of the compact page.
     fn arm_recipe_open(&mut self, s: &Sample) {
@@ -1063,7 +981,7 @@ impl MenuSelection {
         self.pad_quarantine |= s.buttons & (s.directions | EDITOR_OWNED_BUTTONS);
         self.hold.reset();
         if recipe_changed {
-            self.recipes_edited("Unsaved changes — Y: Save");
+            self.recipes_edited("Unsaved changes — menu Actions: Save sequence");
             self.changed();
         } else if ui_changed {
             self.content_changed();
@@ -1153,40 +1071,11 @@ impl MenuSelection {
         {
             return None;
         }
-        let shoulders = MAPPER_ZL | MAPPER_ZR;
-        if s.buttons & shoulders != 0
-            && (s.buttons & shoulders).count_ones() == 1
-            && s.pressed & shoulders != 0
-            && s.navigation
-            && s.buttons & !(shoulders | MAPPER_MINUS | MAPPER_L) == 0
-        {
-            let current = if self.training_categories_active {
-                self.training_category as usize
-            } else if self.tuning_page {
-                4
-            } else if self.button_menu {
-                1
-            } else if self.modes_menu {
-                2
-            } else {
-                0
-            };
-            let next = cycle(
-                current,
-                Self::TRAINING_CATEGORIES.len(),
-                s.buttons & MAPPER_ZR != 0,
-            );
-            let next = self.allowed_category(next as u8, s.buttons & MAPPER_ZR != 0, s.allow_editing);
-            let categories = self.training_tab_focus;
-            self.set_training_category(next);
-            self.training_tab_focus = categories;
-            self.pad_quarantine |= s.buttons & shoulders;
-            return Some(s.consume(MAPPER_L | shoulders));
-        }
         if self.training_tab_focus {
-            let repeated = self.hold.step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
-            if s.pad.count_ones() == 1 && (s.pad_pressed() || repeated) {
-                let forward = s.pad == DPAD_RIGHT || s.pad == DPAD_DOWN;
+            let vertical = s.pad == DPAD_UP || s.pad == DPAD_DOWN;
+            let repeated = self.hold.step(if vertical { s.pad } else { 0 });
+            if vertical && (s.pad_pressed() || repeated) {
+                let forward = s.pad == DPAD_DOWN;
                 let next = cycle(
                     self.training_category as usize,
                     Self::TRAINING_CATEGORIES.len(),
@@ -1202,12 +1091,12 @@ impl MenuSelection {
         None
     }
 
-    /// Full-page controls: R3 editor toggle, direction navigation, test and save.
+    /// Full-page controls: D-pad navigation and R3 menu actions.
     fn page_input(&mut self, presets: &MenuPresets, s: &Sample, bound: u32) -> u32 {
         if s.toggled || s.pressed & MENU_STICK_CLICK != 0 {
             self.hold.reset();
         }
-        let cancels_test = MAPPER_L | MAPPER_PLUS | if s.editing { MAPPER_Y } else { 0 };
+        let cancels_test = MAPPER_L | if s.editing { MAPPER_Y } else { 0 };
         if self.preview_slot.is_some()
             && s.pressed & cancels_test != 0
             && !((s.navigation || s.toggled) && s.pressed & (MAPPER_L | MAPPER_MINUS) != 0)
@@ -1300,7 +1189,7 @@ impl MenuSelection {
             }
         }
         if edited {
-            self.recipes_edited("Unsaved changes — Y: Save");
+            self.recipes_edited("Unsaved changes — menu Actions: Save sequence");
             self.trigger_ready &= !(MAPPER_L | MAPPER_Y);
             self.changed();
         } else {

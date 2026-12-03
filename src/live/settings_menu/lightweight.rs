@@ -3,7 +3,6 @@
 //! Plain English: This module draws the smaller menu shown during a match.
 use super::{color, Snapshot};
 use imgui_api::bindings::*;
-use kirby_assist_core::settings_menu::MenuSelection;
 use std::ffi::CStr;
 
 #[path = "design.rs"]
@@ -139,160 +138,11 @@ pub(super) unsafe fn draw_battle_hud(
     igPopFont();
 }
 
-/// Cached controller-driven widgets; no per-frame string formatting or allocation.
-pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, _scale: f32) {
-    if !view.lightweight {
-        return;
+/// Compatibility entry point; every menu uses the same bounded renderer.
+pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
+    if view.lightweight {
+        super::draw_card(view, display, scale);
     }
-    let scale = view.appearance.ui_scale(display.y);
-    let text_size = view.appearance.font_size(display.y);
-    let [width, panel_height] = view.appearance.panel_size(display.x, display.y);
-    let max_width = if view.details_open { width.min(display.x * 0.85) }
-        else { width.min(text_size * 20.0 + 12.0 * scale) };
-    let height = if view.details_open { (panel_height * 1.25).min(display.y * 0.90) }
-        else { panel_height };
-    let (mut position, pivot) = view.appearance.placement(display.x, display.y);
-    position[0] = position[0].clamp(max_width * pivot[0], display.x - max_width * (1.0 - pivot[0]));
-    position[1] = position[1].clamp(height * pivot[1], display.y - height * (1.0 - pivot[1]));
-    igSetNextWindowPos(
-        ImVec2_c { x: position[0], y: position[1] },
-        ImGuiCond_Always as _,
-        ImVec2_c { x: pivot[0], y: pivot[1] },
-    );
-    igSetNextWindowSize(
-        ImVec2_c {
-            x: max_width,
-            y: height,
-        },
-        ImGuiCond_Always as _,
-    );
-    igSetNextWindowSizeConstraints(
-        ImVec2_c { x: 0.0, y: 0.0 },
-        ImVec2_c {
-            x: max_width,
-            y: display.y - 16.0 * scale,
-        },
-        None,
-        std::ptr::null_mut(),
-    );
-    igPushStyleVar_Vec2(
-        ImGuiStyleVar_WindowPadding as _,
-        ImVec2_c {
-            x: 8.0 * scale,
-            y: 6.0 * scale,
-        },
-    );
-    igPushStyleVar_Float(ImGuiStyleVar_WindowRounding as _, 10.0 * scale);
-    igPushStyleVar_Float(ImGuiStyleVar_WindowBorderSize as _, 1.0 * scale);
-    igPushStyleVar_Vec2(
-        ImGuiStyleVar_ItemSpacing as _,
-        ImVec2_c { x: 4.0 * scale, y: 2.0 * scale },
-    );
-    igPushFont(
-        std::ptr::null_mut(),
-        text_size,
-    );
-    igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::text());
-    let (r, g, b) = view.appearance.surface();
-    igPushStyleColor_Vec4(
-        ImGuiCol_WindowBg as _,
-        color(r, g, b, view.appearance.opacity as f32 / 100.0),
-    );
-    igPushStyleColor_Vec4(ImGuiCol_Border as _, palette::border());
-    let flags = ImGuiWindowFlags_NoDecoration
-        | ImGuiWindowFlags_NoScrollbar
-        | ImGuiWindowFlags_AlwaysAutoResize
-        | ImGuiWindowFlags_NoSavedSettings
-        | ImGuiWindowFlags_NoInputs
-        | ImGuiWindowFlags_NoFocusOnAppearing
-        | ImGuiWindowFlags_NoBringToFrontOnFocus;
-    let (r, g, b) = view.appearance.accent();
-    design::push_theme(color(r, g, b, 1.0), scale);
-    if igBegin(
-        c"##match_selector".as_ptr(),
-        std::ptr::null_mut(),
-        flags as _,
-    ) {
-        igPushTextWrapPos(max_width - 16.0 * scale);
-        let (r, g, b) = view.appearance.accent();
-        igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
-        igTextUnformatted(c"MATCH - [L + R3] Menu actions".as_ptr(), std::ptr::null());
-        igPopStyleColor(1);
-        if let Some(label) = &view.lightweight_label {
-            let title = label.to_bytes();
-            let icon = if view.mode == 5 { super::MenuIcon::Edit }
-                else if title.windows(6).any(|part| part.eq_ignore_ascii_case(b"button")) { super::MenuIcon::Controller }
-                else if title.windows(6).any(|part| part.eq_ignore_ascii_case(b"assist")) { super::MenuIcon::Assist }
-                else { super::MenuIcon::Grid };
-            super::icon_label(label, icon, scale, color(r, g, b, 1.0));
-        }
-        if view.mode == 5 {
-            for (index, line) in view.body.iter().enumerate() {
-                let selected = view.focus == Some(index);
-                igPushID_Int(index as i32);
-                design::button(line, selected, scale, color(r, g, b, 1.0));
-                igPopID();
-                if selected { igSetScrollHereY(0.5); }
-            }
-        } else if view.details_open {
-            igTextUnformatted(c"DETAILS - Read only".as_ptr(), std::ptr::null());
-            let help = c"[L + Up · Down] Scroll   [L + R3] Back";
-            let footer = igCalcTextSize(
-                help.as_ptr(),
-                std::ptr::null(),
-                false,
-                igGetContentRegionAvail().x.max(1.0),
-            )
-            .y;
-            draw_details(
-                view,
-                (igGetContentRegionAvail().y - footer - 12.0 * scale).max(1.0),
-                display.y,
-            );
-            igTextUnformatted(help.as_ptr(), std::ptr::null());
-        } else {
-            if let Some(status) = &view.status {
-                super::icon_label(status, super::MenuIcon::Save, scale, super::footer_tint(status));
-            }
-            let (start, end, focus) = view.row_window();
-            if let Some(context) = view.row_context.get(focus) {
-                igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::muted());
-                igTextUnformatted(context.as_ptr(), std::ptr::null());
-                igPopStyleColor(1);
-            }
-            igSeparator();
-            let shown = igBeginChild_Str(
-                c"##compact_options".as_ptr(),
-                ImVec2_c { x: 0.0, y: 0.0 },
-                0 as _,
-                (ImGuiWindowFlags_NoInputs
-                    | ImGuiWindowFlags_NoScrollbar
-                    | ImGuiWindowFlags_NoBackground) as _,
-            );
-            if shown {
-                for value in &view.values[start..end] {
-                    let selected = value.row == view.row;
-                    igPushID_Int(value.row as i32);
-                    design::choice(
-                        &value.label, &value.value, value.enabled,
-                        MenuSelection::page_link(value.row), selected, scale,
-                        color(r, g, b, 1.0),
-                    );
-                    igPopID();
-                    if selected {
-                        igSetScrollHereY(0.5);
-                    }
-                }
-            }
-            igEndChild();
-        }
-        igPopTextWrapPos();
-    }
-    igEnd();
-    design::pop_theme();
-    igPopStyleColor(3);
-    igPopStyleVar(4);
-    igPopFont();
 }
 
 #[derive(Clone, Copy, Default)]

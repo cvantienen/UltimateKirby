@@ -2,19 +2,7 @@ use super::*;
 use crate::button_bindings::Builtin;
 
 fn menu_action(m: &mut MenuSelection, p: &MenuPresets, label: &str) -> u32 {
-    let tap = |m: &mut MenuSelection, buttons| {
-        m.input_with_editing(MAPPER_L, p, true);
-        m.input_with_editing(MAPPER_L | buttons, p, true)
-    };
-    if m.navigation_focus.is_some() {
-        tap(m, DPAD_DOWN);
-    }
-    tap(m, DPAD_LEFT | MENU_STICK_CLICK);
-    let cursor = m.menu_action_labels().iter().position(|value| *value == label).unwrap();
-    for _ in 0..cursor {
-        tap(m, DPAD_DOWN);
-    }
-    tap(m, MENU_STICK_CLICK)
+    super::select_menu_action(m, p, label, true)
 }
 
 fn spacing_selection() -> (MenuSelection, MenuPresets) {

@@ -523,6 +523,59 @@ pub fn mapped_literal_buttons(buttons: u32, requested: u32) -> u32 {
         | bits_if(requested & MAPPER_ZR != 0, MAPPED_GUARD)
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct MapperOutputAdjustments {
+    pub left_stick: Option<[f32; 2]>,
+    pub right_stick: Option<[f32; 2]>,
+    pub automatic_request: Option<u32>,
+    pub short_hop: bool,
+    pub attack_hold: bool,
+    pub literal_request: Option<u32>,
+    pub spacing_attack: Option<(bool, [f32; 2], [f32; 2])>,
+    pub release_guard: bool,
+    pub tech_output: Option<crate::tech_input::TechOutput>,
+}
+
+impl MapperOutputAdjustments {
+    /// Composes corrections to already-mapped controller input. Order matters:
+    /// literal ownership filters history before tech/spacing, and guard release is last.
+    pub fn apply(
+        &self,
+        mut buttons: u32,
+        mut left: [i8; 2],
+        mut right: [i8; 2],
+    ) -> (u32, [i8; 2], [i8; 2]) {
+        if let Some(stick) = self.left_stick {
+            left = stick.map(mapped_stick_axis);
+        }
+        if let Some(stick) = self.right_stick {
+            buttons = mapped_sequence_cstick(buttons, stick);
+            right = stick.map(mapped_stick_axis);
+        }
+        if let Some(requested) = self.automatic_request {
+            buttons = mapped_automatic_actions(buttons, requested);
+        }
+        buttons = mapped_short_hop(buttons, self.short_hop);
+        buttons = mapped_attack_hold(buttons, self.attack_hold);
+        if let Some(requested) = self.literal_request {
+            buttons = mapped_literal_buttons(buttons, requested);
+        }
+        if let Some(tech) = self.tech_output {
+            buttons = crate::tech_input::mapped_guard(buttons, tech);
+        }
+        if let Some((attack, selected_left, selected_right)) = self.spacing_attack {
+            let packet = mapped_spacing_input(buttons, attack, selected_left, selected_right);
+            buttons = packet.0;
+            left = packet.1.map(mapped_stick_axis);
+            right = packet.2.map(mapped_stick_axis);
+        }
+        if self.release_guard {
+            buttons = mapped_guard_release(buttons);
+        }
+        (buttons, left, right)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 // All four words describe one view of the same input. `pressed` is an edge
 // (off -> on), whereas `held` stays on for as long as a button remains pressed.

@@ -30,7 +30,7 @@ test('four-section navigation defaults to Home and groups all tools without dupl
   d.getElementById('workspace-advanced-button').click(); assert.equal(d.querySelector('.tab.active').id, 'breakdown');
   assert.equal(d.getElementById('workspace-advanced').open, true);
   w.tab('releases'); assert.equal(d.querySelector('.tab.active').id, 'ship');
-  assert.equal(d.getElementById('silentHost').closest('.tab').id, 'ship');
+  assert.equal(d.getElementById('target').closest('.tab').id, 'ship');
   d.getElementById('workspace-advanced-button').click(); assert.equal(d.querySelector('.tab.active').id, 'helpers');
   w.tab('history'); assert.equal(d.body.dataset.workspace, 'releases');
   w.tab('raw'); w.focusRaw('telemetry'); w.tab('editor'); w.tab('raw');
@@ -96,11 +96,11 @@ test('build/upload lock immediately and start a new visible log after explicit r
   w.refresh=async()=>{}; w.confirm=()=>true;
   w.api=async(path,data)=>{calls.push({path,data});return new Promise(resolve=>{release=resolve;});};
   await w.run('upload'); assert.equal(calls.length,0); assert.match(d.getElementById('error').textContent,/ready box/);
-  d.getElementById('ready').checked=true; d.getElementById('target').value='diagnostic';
+  d.getElementById('ready').checked=true; d.getElementById('target').value='switch1';
   w.setConsoleOutput('previous operation log');
   const first=w.run('ship'); await w.run('build');
   assert.equal(d.getElementById('output').textContent, '');
-  assert.equal(calls.length,1); assert.equal(calls[0].data.action,'ship'); assert.equal(calls[0].data.target,'diagnostic');
+  assert.equal(calls.length,1); assert.equal(calls[0].data.action,'ship'); assert.equal(calls[0].data.target,'switch1');
   assert.equal(d.getElementById('release').disabled,true); assert.equal(d.getElementById('editorSave').disabled,true);
   release({}); await first; w.close();
 });
@@ -126,7 +126,7 @@ test('LAN preview/save require a received file and cleared live logs never reapp
   await w.lanLoad(); await w.lanPreview(); assert.equal(d.getElementById('lanSave').disabled,false);
   d.getElementById('lanText').dispatchEvent(new w.Event('input')); assert.equal(d.getElementById('lanSave').disabled,true);
   await w.lanPoll(); w.lanClearLogs(); w.lanClearLogs(); await w.lanPoll(); assert.equal(d.getElementById('lanLogs').textContent,'');
-  d.getElementById('lanPause').checked=true; await w.lanPoll(); assert.match(d.getElementById('lanDropped').textContent,/loss: 2/);
+  d.getElementById('lanPause').checked=true; await w.lanPoll(); assert.match(d.getElementById('lanDropped').textContent,/sender unrecoverable: 2/);
   w.close();
 });
 test('live log polls do not overlap and raw follow preserves a scrolled-up view', async () => {
@@ -231,7 +231,8 @@ test('stream center identifies actual endpoints and never treats old archives as
   w.fetch = async () => ({ok:true,json:async()=>({
     telemetry:{text:JSON.stringify({source:'192.168.1.10:4244',received_unix_us:receipt,decoded:{object_id:'0x00000000',group:9,kind:22,sequence:'42'}})+'\n',bytes:400,truncated:false},
     diagnostic:{text:JSON.stringify({source:'192.168.1.10:4242',received_at:'2000-01-01',entries:[],dropped:2})+'\n',bytes:100,truncated:false},
-    receiver:{running:true,ready:true,status:'Ready'},logs:{connected:true,receiving:false}
+    receiver:{running:true,ready:true,status:'Ready'},logs:{connected:true,receiving:false},
+    raw_delivery:{stale:receipt === '1'}
   })});
   await w.pollRaw();
   assert.match(d.getElementById('stream-telemetry-name').textContent, /Shared ASDT diagnostics.*4244/);
@@ -255,7 +256,8 @@ test('stream center reads producer batches and does not date legacy monotonic re
   w.fetch = async () => ({ok:true,json:async()=>({
     telemetry:{text:JSON.stringify({records:[{family:'ASDT',source:'192.168.1.20:4244',received_at:12345,
       ...(receipt == null ? {} : {received_unix_us:receipt}),decoded:{object_id:'3',group:0,kind:6,sequence:'9'}}]})+'\n',bytes:400,truncated:false},
-    diagnostic:{text:'',bytes:0,truncated:false},receiver:{running:true,ready:true,status:'Ready'},logs:{connected:false,receiving:false}
+    diagnostic:{text:'',bytes:0,truncated:false},receiver:{running:true,ready:true,status:'Ready'},logs:{connected:false,receiving:false},
+    raw_delivery:{stale:receipt == null}
   })});
   await w.pollRaw();
   assert.match(d.getElementById('stream-telemetry-state').textContent, /Incoming/);
@@ -266,6 +268,29 @@ test('stream center reads producer batches and does not date legacy monotonic re
   assert.match(d.getElementById('stream-telemetry-detail').textContent, /receipt unknown/);
   w.close();
 });
+test('log stream status follows broker freshness and renders reliable report archives', () => {
+  const w = dashboard(), d = w.document;
+  const data = {
+    telemetry:{text:'',bytes:0}, receiver:{running:true,ready:true}, raw_delivery:{stale:true},
+    diagnostic:{text:JSON.stringify({family:'ASLG',session:'77',report:'4',source:'192.168.1.20:4244',
+      decoded:{id:4,text:'Counter <waiting>',status:'complete'}})+'\n',bytes:200},
+    logs:{connected:true,receiving:true,text_delivery:{stale:false}}
+  };
+  w.updateStreamCenter(data);
+  assert.match(d.getElementById('stream-diagnostic-state').textContent,/Incoming/);
+  assert.match(d.getElementById('raw-diagnostic-summary').textContent,/Counter <waiting>/);
+  assert.equal(d.getElementById('raw-diagnostic-summary').children.length,0);
+  w.eval('rawStreams.diagnostic.text = ' + JSON.stringify(data.diagnostic.text));
+  d.getElementById('raw-diagnostic-format').value='readable'; w.renderRaw('diagnostic');
+  assert.match(d.getElementById('raw-diagnostic').textContent,/\[4\] Counter <waiting>/);
+  data.logs.text_delivery.stale=true;
+  w.updateStreamCenter(data);
+  assert.match(d.getElementById('stream-diagnostic-state').textContent,/waiting \/ stale/);
+  data.logs.receiving=false; w.updateStreamCenter(data);
+  assert.match(d.getElementById('stream-diagnostic-state').textContent,/paused.*archive retained/);
+  w.close();
+});
+
 test('helper safety flags after argument termination never bypass confirmation', () => {
   const w = dashboard(), d = w.document, calls = [];
   w.run = (action, extra) => calls.push({ action, extra });

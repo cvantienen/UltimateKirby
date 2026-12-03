@@ -348,7 +348,6 @@ unsafe extern "C" fn draw() {
     draw_card(&view, display, menu_scale);
 }
 
-include!("render_cache.rs");
 include!("presentation.rs");
 
 /// Registers the ImGui setup and draw callbacks when the feature is enabled.

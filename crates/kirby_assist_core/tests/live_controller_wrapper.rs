@@ -58,7 +58,7 @@ fn native_training_entrypoints_remain_gated_with_separate_diagnostic_input_strea
     assert!(!capture.contains("game::is_training_mode()"));
     assert!(!capture.contains("crate::logging::active()"));
     let publish = mapper.split("pub(super) unsafe fn publish_telemetry_input").nth(1).unwrap()
-        .split("pub(super) unsafe fn prepare_telemetry_menu").next().unwrap();
+        .split("pub(super) unsafe fn prepare_standalone_menu").next().unwrap();
     assert_eq!(publish.matches("::publish(sample)").count(), 1);
     assert!(publish.contains("crate::diagnostics::telemetry::publish(sample)"));
     for source in [mapper, include_str!("../../../src/live/observation.rs"), include_str!("../../../src/live/state.rs")] {
@@ -101,6 +101,26 @@ fn native_training_entrypoints_remain_gated_with_separate_diagnostic_input_strea
     let entry = observe.split("pub(super) unsafe fn observe_fighter(").nth(1).unwrap();
     assert!(entry.find("FighterObservationGuard::acquire()").unwrap()
         < entry.find("admit_fighter_observation(").unwrap());
+}
+
+#[test]
+fn native_mapped_adapter_applies_owned_packet_without_changing_axis_layout() {
+    use kirby_assist_core::native_input::*;
+    let mut mapped = controller::MappedInputs {
+        buttons: MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL | MAPPED_GUARD_HOLD,
+        left_x: 127,
+        left_y: -127,
+        right_x: -99,
+        right_y: 88,
+    };
+    controller::apply_output_adjustments(&mut mapped, &MapperOutputAdjustments {
+        left_stick: Some([-0.5, 0.25]),
+        right_stick: Some([0.; 2]),
+        literal_request: Some(MAPPER_R),
+        ..Default::default()
+    });
+    assert_eq!(mapped.buttons, MAPPED_CATCH | MAPPED_GUARD | MAPPED_GUARD_HOLD);
+    assert_eq!([mapped.left_x, mapped.left_y, mapped.right_x, mapped.right_y], [-63, 31, 0, 0]);
 }
 
 #[test]

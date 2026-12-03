@@ -27,16 +27,7 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, button: u32) {
         _ => None,
     };
     if let Some(action) = action {
-        m.input(0, p);
-        m.input(MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK, p);
-        let index = m.menu_action_labels().iter().position(|label| *label == action)
-            .unwrap_or_else(|| panic!("missing {action}: {:?}", m.menu_action_labels()));
-        for _ in 0..index {
-            m.input(0, p);
-            m.input(MAPPER_L | DPAD_DOWN, p);
-        }
-        m.input(0, p);
-        m.input(MAPPER_L | MENU_STICK_CLICK, p);
+        super::select_menu_action(m, p, action, true);
     } else {
         m.input(0, p);
         m.input(MAPPER_L | button, p);
@@ -330,15 +321,7 @@ fn audit_manage(m: &mut MenuSelection, p: &MenuPresets) {
     if m.editor.as_ref().is_some_and(|editor| editor.command_active()) {
         tap(m, p, MAPPER_B);
     }
-    m.input(0, p);
-    m.input(MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK, p);
-    let index = m.menu_action_labels().iter().position(|label| *label == "Manage recipe").unwrap();
-    for _ in 0..index {
-        m.input(0, p);
-        m.input(MAPPER_L | DPAD_DOWN, p);
-    }
-    m.input(0, p);
-    m.input(MAPPER_L | MENU_STICK_CLICK, p);
+    super::select_menu_action(m, p, "Manage recipe", true);
     assert!(m.managing());
 }
 #[test]

@@ -10,16 +10,7 @@ fn rename(name: &str) -> Catalog {
     c
 }
 fn run_rename_picker_action(m: &mut MenuSelection, p: &MenuPresets) {
-    let tap = |m: &mut MenuSelection, buttons| {
-        m.input(0, p);
-        m.input(buttons, p);
-    };
-    tap(m, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK);
-    let index = m.menu_action_labels().iter().position(|label| *label == "Alphabet / term picker").unwrap();
-    for _ in 0..index {
-        tap(m, MAPPER_L | DPAD_DOWN);
-    }
-    tap(m, MAPPER_L | MENU_STICK_CLICK);
+    super::super::select_menu_action(m, p, "Alphabet / term picker", true);
 }
 
 #[test]

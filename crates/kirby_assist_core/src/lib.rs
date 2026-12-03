@@ -18,9 +18,9 @@
 // so `kirby_assist_core::native_input` and similar callers are unaffected.
 
 pub mod config;
+pub mod diagnostic_http;
 pub mod diagnostics;
 pub mod menu_logs;
-pub mod diagnostic_http;
 pub mod telemetry;
 /// Shared AutoSmash-compatible UDP packet encoding for the Kirby worker.
 pub mod unified_udp;
@@ -129,11 +129,10 @@ pub mod shared {
 }
 
 pub use config::{button_bindings, option_read, settings};
-pub use fighters::auto_counter;
 pub use fighters::game_and_watch as projectile_reflect;
 pub(crate) use fighters::ganondorf as flame_choke;
 pub use fighters::{
-    fighter_data, fighter_kinds, fighter_profiles, fighter_tuning, kirby, native_states,
+    auto_counter, fighter_data, fighter_kinds, fighter_profiles, fighter_tuning, kirby, native_states,
 };
 pub use policies::spot_dodge::roll_read;
 pub use policies::{

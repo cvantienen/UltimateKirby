@@ -1,13 +1,6 @@
 use super::*;
 fn open_rules(m: &mut MenuSelection, p: &MenuPresets) {
-    m.input(0, p);
-    m.input(MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK, p);
-    for _ in 0..4 {
-        m.input(0, p);
-        m.input(MAPPER_L | DPAD_DOWN, p);
-    }
-    m.input(0, p);
-    m.input(MAPPER_L | MENU_STICK_CLICK, p);
+    super::super::select_menu_action(m, p, "Open rule list", true);
 }
 /// Regression test for `all_auto_recipes_share_a_list_and_replace_duplicate_grab_tuning_rows`.
 #[test]

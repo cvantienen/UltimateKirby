@@ -35,6 +35,7 @@ macro_rules! log {
 mod attack_sources;
 /// Loads and validates startup configuration before hook installation.
 mod config;
+mod continuous;
 /// Defines the native controller layout and mapper restoration helpers.
 mod controller;
 mod counter;
@@ -75,6 +76,9 @@ pub(crate) mod settings_menu;
 mod state;
 /// Reads native passive-transition eligibility for frame-by-frame auto-tech.
 mod tech;
+mod telemetry;
+/// Coordinates Training Modpack input handoff and passthrough state.
+mod training;
 
 use config::load_config;
 use controller::{selected_controller, trace, write_trace, ControllerRestore, MappedInputs};
@@ -84,11 +88,6 @@ use observations::{combat_targets, fighter_ids, human_fighter, nearest_ledge_opp
 use runtime::observe_training_tools;
 use state::State;
 use tech::assess_tech;
-
-mod continuous;
-mod telemetry;
-/// Coordinates Training Modpack input handoff and passthrough state.
-mod training;
 
 use crate::game_ffi as game;
 use kirby_assist_core::combat_assist::{SdiContext, SdiState};

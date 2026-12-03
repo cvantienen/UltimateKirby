@@ -73,16 +73,7 @@ fn tap(menu: &mut MenuSelection, p: &crate::fighter_profiles::presets::MenuPrese
         _ => None,
     };
     if let Some(action) = action {
-        menu.input(0, p);
-        menu.input(crate::native_input::MAPPER_L | crate::native_input::MAPPER_DPAD_LEFT | MENU_STICK_CLICK, p);
-        let index = menu.menu_action_labels().iter().position(|label| *label == action)
-            .unwrap_or_else(|| panic!("missing {action}: {:?}", menu.menu_action_labels()));
-        for _ in 0..index {
-            menu.input(0, p);
-            menu.input(crate::native_input::MAPPER_L | DPAD_DOWN, p);
-        }
-        menu.input(0, p);
-        menu.input(crate::native_input::MAPPER_L | MENU_STICK_CLICK, p)
+        super::super::select_menu_action(menu, p, action, true)
     } else {
         menu.input(0, p);
         menu.input(crate::native_input::MAPPER_L | button, p)

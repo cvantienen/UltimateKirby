@@ -13,28 +13,14 @@ fn configured() -> MenuPresets {
 }
 
 fn action(m: &mut MenuSelection, p: &MenuPresets, label: &str, training: bool) -> u32 {
-    let tap = |m: &mut MenuSelection, buttons| {
-        m.input_with_editing(0, p, training);
-        m.input_with_editing(MAPPER_L | buttons, p, training)
-    };
-    if m.training_tab_focus { tap(m, MENU_STICK_CLICK); }
-    if m.navigation_focus.is_some() { tap(m, DPAD_DOWN); }
-    if m.menu_actions.is_some() {
-        while m.menu_actions != Some(0) { tap(m, DPAD_UP); }
-        tap(m, MENU_STICK_CLICK);
-    }
-    tap(m, DPAD_LEFT | MENU_STICK_CLICK);
-    let index = m.menu_action_labels().iter().position(|value| *value == label)
-        .unwrap_or_else(|| panic!("missing {label}: {:?}", m.menu_action_labels()));
-    for _ in 0..index { tap(m, DPAD_DOWN); }
-    tap(m, MENU_STICK_CLICK)
+    super::select_menu_action(m, p, label, training)
 }
 
 fn category(m: &mut MenuSelection, p: &MenuPresets, forward: bool, training: bool) -> u32 {
     if !m.training_categories_active { m.set_training_category(0); }
     action(m, p, "Categories", training);
     m.input_with_editing(MAPPER_L, p, training);
-    m.input_with_editing(MAPPER_L | if forward { DPAD_RIGHT } else { DPAD_LEFT }, p, training);
+    m.input_with_editing(MAPPER_L | if forward { DPAD_DOWN } else { DPAD_UP }, p, training);
     m.input_with_editing(MAPPER_L, p, training);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, p, training)
 }
@@ -160,13 +146,13 @@ fn long_list_choice_repeat_and_page_jump_preserve_single_press_toggles() {
     m.input(0, &p);
     m.input(MAPPER_MINUS, &p);
     m.input(0, &p);
-    m.input(MAPPER_L | MAPPER_R | DPAD_RIGHT, &p);
-    assert_eq!(m.choices[0], 8);
-    for _ in 0..24 {
-        m.input(MAPPER_L | MAPPER_R | DPAD_RIGHT, &p);
-    }
-    assert_eq!(m.choices[0], 16);
-    assert_eq!(m.input(0, &p) & MAPPER_R, 0, "released page-jump modifier is no longer owned");
+    let initial_choice = m.choices[0];
+    assert_eq!(m.input(MAPPER_L | MAPPER_R | DPAD_RIGHT, &p) & MAPPER_R, 0);
+    assert_eq!(
+        m.choices[0],
+        (initial_choice + 1) % p.list(PresetSlot::Neutral).options.len(),
+        "D-pad remains usable; R does not add a page jump"
+    );
     m.set_training_category(3);
     m.row = MenuRow::AutoTech;
     m.input(0, &p);
@@ -188,32 +174,20 @@ fn fighter_setting_navigation_repeats_and_jumps_only_visible_rows() {
     let visible = (0..crate::fighter_tuning::COUNT)
         .filter(|i| m.tuning_group_visible(*i))
         .collect::<Vec<_>>();
-    let expected = visible[8.min(visible.len() - 1)];
-    let first = m.tuning_row;
-    assert_ne!(m.input(MAPPER_L | MAPPER_R | DPAD_DOWN, &p) & MAPPER_R, 0);
-    assert_eq!(m.tuning_row, expected);
+    m.tuning_row = visible[0];
+    assert_eq!(m.input(MAPPER_L | MAPPER_R | DPAD_DOWN, &p) & MAPPER_R, 0);
+    let with_r = m.tuning_row;
     m.input(0, &p);
-    m.set_training_category(4);
+    m.tuning_row = visible[0];
     m.input(MAPPER_L | DPAD_DOWN, &p);
+    assert_eq!(m.tuning_row, with_r, "R does not change D-pad navigation");
     let once = m.tuning_row;
+    m.input(0, &p);
     for _ in 0..24 {
         m.input(MAPPER_L | DPAD_DOWN, &p);
     }
     assert_ne!(m.tuning_row, once);
-    assert_ne!(m.tuning_row, first);
     assert!(m.tuning_visible(m.tuning_row));
-    m.input(0, &p);
-    m.tuning_row = *visible.last().unwrap();
-    m.input(MAPPER_L | MAPPER_R | DPAD_DOWN, &p);
-    assert_eq!(
-        m.tuning_row,
-        visible[(visible.len() - 1 + 8.min(visible.len() - 1)) % visible.len()],
-        "page jumps wrap within the visible group"
-    );
-    m.input(0, &p);
-    m.tuning_row = visible[0];
-    m.input(MAPPER_L | MAPPER_R | DPAD_UP, &p);
-    assert_eq!(m.tuning_row, visible[(visible.len() - 8.min(visible.len() - 1)) % visible.len()], "page jumps wrap backward within the visible group");
 }
 
 #[test]
@@ -507,10 +481,10 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
     assert!(m.display_rows().is_empty());
     for category in [1, 2, 3, 4, 5, 6, 7, 0] {
         m.input(0, &p);
-        m.input(MAPPER_L | DPAD_RIGHT, &p);
+        m.input(MAPPER_L | DPAD_DOWN, &p);
         assert_eq!(m.training_category, category);
         assert!(m.training_tab_focus);
-        m.input(MAPPER_L | DPAD_RIGHT, &p);
+        m.input(MAPPER_L | DPAD_DOWN, &p);
         assert_eq!(m.training_category, category, "held input must not repeat");
         for button in [MAPPER_X, MAPPER_Y, MENU_L3] {
             m.input(0, &p);
@@ -523,16 +497,16 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
         }
     }
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_LEFT, &p);
+    m.input(MAPPER_L | DPAD_UP, &p);
     assert_eq!(m.training_category, 7);
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_LEFT, &p);
+    m.input(MAPPER_L | DPAD_UP, &p);
     assert_eq!(m.training_category, 6);
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_LEFT, &p);
+    m.input(MAPPER_L | DPAD_UP, &p);
     assert_eq!(m.training_category, 5);
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_LEFT, &p);
+    m.input(MAPPER_L | DPAD_UP, &p);
     assert_eq!(m.training_category, 4);
     m.input(0, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK, &p);
@@ -541,16 +515,16 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
     action(&mut m, &p, "Categories", true);
     assert!(m.training_tab_focus, "fighter settings can return to tabs");
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.training_category, 5);
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert!(m.appearance_page());
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert!(m.logs_page());
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     m.input(0, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK, &p);
     assert!(!m.training_tab_focus && m.row == MenuRow::Neutral);
@@ -923,18 +897,18 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
         m.input_with_editing(0, &p, false);
         let before = flags(&m);
         let content = m.content_revision;
-        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+        m.input_with_editing(MAPPER_L | DPAD_LEFT, &p, false);
         let mut expected = before;
         expected[index] = !expected[index];
         assert_eq!(flags(&m), expected);
         assert!(m.content_revision > content);
         for _ in 0..12 {
-            m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+            m.input_with_editing(MAPPER_L | DPAD_LEFT, &p, false);
             assert_eq!(flags(&m), expected);
             assert!(!m.cancel_pending);
         }
         m.input_with_editing(0, &p, false);
-        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+        m.input_with_editing(MAPPER_L | DPAD_LEFT, &p, false);
         assert_eq!(flags(&m), before);
     }
     m.row = MenuRow::AutoMash;

@@ -89,6 +89,8 @@ impl Spacing {
             let attack_owned = self.output.controller.owned & MAPPER_A != 0;
             let attack_ready = self.aim.is_some_and(|(id, situation, direction)|
                 situation == c.situation && ready(c, direction)
+                    && (!self.output.attack || c.situation == crate::native_states::situation::AIR
+                        || direction[0] == 0. || c.facing.signum() == direction[0])
                     && target.filter(valid_target).is_some_and(|enemy| enemy.id == id
                         && attack_offset(config, c, enemy, direction).is_some_and(|[x, y]|
                             config.engagement_range > 0. && x.abs() <= config.engagement_range

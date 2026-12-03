@@ -96,12 +96,7 @@ pub(crate) unsafe fn button_height(label: &CStr, width: f32, scale: f32) -> f32 
 }
 
 pub(crate) unsafe fn field_height(label: &CStr, value: &CStr, width: f32, scale: f32) -> f32 {
-    let label_height = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width.max(1.0)).y;
-    let width = layout::control_width(width, igGetTextLineHeight());
-    label_height
-        + igGetTextLineHeightWithSpacing() - igGetTextLineHeight()
-        + igCalcTextSize(value.as_ptr(), std::ptr::null(), false, (width - 8.0 * scale).max(1.0)).y
-        + 4.0 * scale
+    choice_height(label, value, width, scale)
 }
 
 pub(crate) unsafe fn button(label: &CStr, selected: bool, scale: f32, tint: ImVec4_c) {
@@ -126,21 +121,7 @@ pub(crate) unsafe fn button(label: &CStr, selected: bool, scale: f32, tint: ImVe
 }
 
 pub(crate) unsafe fn field(label: &CStr, value: &CStr, scale: f32) {
-    let end = igGetCursorPosY() + field_height(label, value, igGetContentRegionAvail().x, scale)
-        + igGetTextLineHeightWithSpacing() - igGetTextLineHeight();
-    text(label, palette::muted());
-    let width = control_width();
-    let height = igCalcTextSize(value.as_ptr(), std::ptr::null(), false, (width - 8.0 * scale).max(1.0)).y;
-    surface_width(height + 4.0 * scale, width, scale, palette::value(), false);
-    igSetCursorPosY(igGetCursorPosY() + 2.0 * scale);
-    igIndent(4.0 * scale);
-    igPushStyleColor_Vec4(ImGuiCol_Text as _, palette::value());
-    igPushTextWrapPos(igGetCursorPosX() + (width - 8.0 * scale).max(1.0));
-    igTextUnformatted(value.as_ptr(), std::ptr::null());
-    igPopTextWrapPos();
-    igPopStyleColor(1);
-    igUnindent(4.0 * scale);
-    finish_cursor(end);
+    choice(label, value, None, false, false, scale, palette::value());
 }
 
 pub(crate) unsafe fn meter(label: &CStr, value: &CStr, fraction: f32, tint: ImVec4_c) {

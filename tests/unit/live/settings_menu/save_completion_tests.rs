@@ -80,6 +80,23 @@ fn tap(selection: &mut MenuSelection, profiles: &FighterProfiles, buttons: u32) 
     );
 }
 
+fn select_action(selection: &mut MenuSelection, profiles: &FighterProfiles, label: &str) {
+    use kirby_assist_core::native_input::MAPPER_DPAD_DOWN;
+    selection.menu_actions = Some(0);
+    selection.navigation_focus = None;
+    let presets = &profiles.profile(15).unwrap().menu_options;
+    for _ in 0..32 {
+        let panel = selection.recipe_panel(presets);
+        if panel.focus.and_then(|focus| panel.body.get(focus))
+            .is_some_and(|line| line == &format!("> {label}")) {
+            tap(selection, profiles, MAPPER_L | MENU_STICK_CLICK);
+            return;
+        }
+        tap(selection, profiles, MAPPER_L | MAPPER_DPAD_DOWN);
+    }
+    panic!("menu action unavailable: {label}");
+}
+
 #[test]
 fn main_menu_save_requests_are_rejected_before_capturing_recipe_jobs() {
     let _guard = save_test_guard();
@@ -113,25 +130,15 @@ fn prepared() -> (FighterProfiles, SettingsMenu, save::ResultMessage, Sequence) 
     let mut selection = MenuSelection::new(presets);
     selection.show();
     selection.row = MenuRow::Roll;
-    use kirby_assist_core::native_input::MAPPER_L;
-    tap(&mut selection, &profiles, MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT | MENU_STICK_CLICK);
-    // R3 opens the action list; Edit sequence follows its four navigation actions.
-    for _ in 0..4 {
-        tap(&mut selection, &profiles, MAPPER_L | kirby_assist_core::native_input::MAPPER_DPAD_DOWN);
-    }
-    tap(&mut selection, &profiles, MAPPER_L | MENU_STICK_CLICK);
+    select_action(&mut selection, &profiles, "Edit sequence");
     assert!(selection.recipe_editing);
     tap(
         &mut selection,
         &profiles,
         kirby_assist_core::manual_controls::DPAD_RIGHT,
     );
-    tap(&mut selection, &profiles, MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT | MENU_STICK_CLICK);
-    for _ in 0..7 {
-        tap(&mut selection, &profiles, MAPPER_L | kirby_assist_core::native_input::MAPPER_DPAD_DOWN);
-    }
-    tap(&mut selection, &profiles, MAPPER_L | MENU_STICK_CLICK);
-    assert!(selection.save_requested);
+    select_action(&mut selection, &profiles, "Save sequence");
+    assert!(selection.save_requested, "save failed: {:?}; row={:?}; editing={}", selection.save_status, selection.row, selection.recipe_editing);
     let sequence = selection
         .recipe_snapshot(presets, PresetSlot::Roll, 0)
         .unwrap();
@@ -306,11 +313,7 @@ fn maintenance_acknowledgement_commits_the_first_edit_and_invalidates_runtime_ca
     selection.input_with_editing(0, presets, true);
     selection.show();
     selection.row = MenuRow::Roll;
-    tap(selection, &profiles, MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT | MENU_STICK_CLICK);
-    for _ in 0..4 {
-        tap(selection, &profiles, MAPPER_L | kirby_assist_core::native_input::MAPPER_DPAD_DOWN);
-    }
-    tap(selection, &profiles, MAPPER_L | MENU_STICK_CLICK);
+    select_action(selection, &profiles, "Edit sequence");
     assert!(selection.recipe_editing);
     assert_eq!(
         selection.recipe_snapshot(presets, PresetSlot::Roll, 0),
@@ -479,12 +482,14 @@ fn no_fighter_menu_browses_a_profile_without_claiming_gameplay_scope() {
     assert_ne!(menu.consumed & MAPPER_MINUS, 0);
     assert!(menu.scoped().is_none());
 
-    use kirby_assist_core::native_input::{MAPPER_L, MAPPER_DPAD_UP, MAPPER_DPAD_LEFT};
-    for buttons in [MAPPER_L | MAPPER_DPAD_LEFT, MAPPER_L | MENU_STICK_CLICK]
-    {
+    use kirby_assist_core::native_input::{MAPPER_L, MAPPER_DPAD_UP, MAPPER_DPAD_DOWN};
+    for _ in 0..MenuSelection::TRAINING_CATEGORIES.len() {
+        if menu.current().unwrap().training_category == MenuSelection::LOGS_CATEGORY { break; }
         menu.input(input(0));
-        menu.input(input(buttons));
+        menu.input(input(MAPPER_L | MAPPER_DPAD_DOWN));
     }
+    menu.input(input(0));
+    menu.input(input(MAPPER_L | MENU_STICK_CLICK));
     assert!(menu.current().unwrap().logs_page());
     menu.input(input(0));
     menu.input(input(MAPPER_L | MAPPER_DPAD_UP));
@@ -619,7 +624,7 @@ fn fighter_switch_keeps_drafts_but_revokes_old_action_scope() {
 }
 
 #[test]
-fn every_training_editor_dispatches_y_save_without_gameplay_input_permission() {
+fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission() {
     use kirby_assist_core::native_input::ControlLayout;
     static JOBS: std::sync::Mutex<Vec<(String, u16, bool)>> = std::sync::Mutex::new(Vec::new());
     fn record(job: &save::Job) -> Result<bool, String> {
@@ -717,13 +722,22 @@ fn every_training_editor_dispatches_y_save_without_gameplay_input_permission() {
     };
     let save_action = |menu: &mut SettingsMenu| {
         sample(menu, 0);
-        sample(menu, MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT | MENU_STICK_CLICK);
-        for _ in 0..7 {
-            sample(menu, 0);
+        let selection = menu.selections.get_mut(&15).unwrap();
+        selection.menu_actions = Some(0);
+        selection.navigation_focus = None;
+        for _ in 0..32 {
+            let selection = &menu.selections[&15];
+            let panel = selection.recipe_panel(presets);
+            if panel.focus.and_then(|focus| panel.body.get(focus))
+                .is_some_and(|line| line == "> Save sequence" || line == "> Save fighter settings") {
+                sample(menu, MAPPER_L | MENU_STICK_CLICK);
+                return;
+            }
             sample(menu, MAPPER_L | kirby_assist_core::native_input::MAPPER_DPAD_DOWN);
+            sample(menu, MAPPER_L);
         }
-        sample(menu, 0);
-        sample(menu, MAPPER_L | MENU_STICK_CLICK);
+        let selection = &menu.selections[&15];
+        panic!("Save sequence action unavailable: row={:?}, editing={}, hidden={}, category={}, panel={:?}", selection.row, selection.recipe_editing, selection.menu_hidden, selection.training_category, selection.recipe_panel(presets).body);
     };
     for (row, choice) in rows
         .into_iter()
@@ -745,14 +759,7 @@ fn every_training_editor_dispatches_y_save_without_gameplay_input_permission() {
             })
             .unwrap();
         selection.choices[slot as usize] = index;
-        for buttons in [MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT | MENU_STICK_CLICK]
-            .into_iter()
-            .chain(std::iter::repeat_n(MAPPER_L | kirby_assist_core::native_input::MAPPER_DPAD_DOWN, 4))
-            .chain([MAPPER_L | MENU_STICK_CLICK, 0])
-        {
-            selection.input_with_editing(0, presets, true);
-            selection.input_with_editing(buttons, presets, true);
-        }
+        select_action(&mut selection, profiles, "Edit sequence");
         assert!(selection.recipe_editing, "{row:?} / {choice}");
         let mut menu = SettingsMenu {
             kind: Some(15),

@@ -368,22 +368,16 @@ fn button_pages_expose_only_normal_and_input_sequence_editing() {
     assert!(!m.row_visible(MenuRow::Neutral));
     m.row = MenuRow::DpadDown;
     assert_eq!(m.choice_position(&p, PresetSlot::DpadDown).1, 5);
-    tap(&mut m, &p, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK);
-    for _ in 0..4 { tap(&mut m, &p, MAPPER_L | DPAD_DOWN); }
-    tap(&mut m, &p, MAPPER_L | MENU_STICK_CLICK);
+    super::select_menu_action(&mut m, &p, "Edit sequence", true);
     assert!(m.recipe_editing);
     assert!(m
         .recipe_panel(&p)
         .header
         .iter()
         .all(|s| !s.contains("Mode")));
-    tap(&mut m, &p, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK);
-    for _ in 0..7 { tap(&mut m, &p, MAPPER_L | DPAD_DOWN); }
-    tap(&mut m, &p, MAPPER_L | MENU_STICK_CLICK);
+    super::select_menu_action(&mut m, &p, "Save sequence", true);
     assert!(m.save_requested);
-    tap(&mut m, &p, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK);
-    tap(&mut m, &p, MAPPER_L | DPAD_DOWN);
-    tap(&mut m, &p, MAPPER_L | MENU_STICK_CLICK);
+    super::select_menu_action(&mut m, &p, "Back", true);
     assert!(m.button_menu && m.quick_menu);
     m.row = MenuRow::ModesPage;
     tap(&mut m, &p, MAPPER_L | MENU_STICK_CLICK);

@@ -353,16 +353,14 @@ impl State {
                 self.ledge = None;
             }
             self.ledge_output = ControllerOutput::default();
+            self.autopilot_guarding = false;
+            self.guard_hold = None;
         }
         if keep != Some(Owner::OutOfShield)
             && (self.oos_output.owned != 0 || self.oos.target().is_some())
         {
             self.oos.cancel_pending();
             self.oos_output = ControllerOutput::default();
-        }
-        if !matches!(keep, Some(Owner::Ledge | Owner::Defense)) {
-            self.autopilot_guarding = false;
-            self.guard_hold = None;
         }
         if keep != Some(Owner::OptionRead) {
             if let Some(spot) = self.spot_dodge.as_mut() {
@@ -550,7 +548,6 @@ impl State {
     /// Clears manual-control overlays and their pending ownership/outputs.
     pub(super) fn cancel_manual_tools(&mut self) {
         self.reflector.cancel();
-        self.counter.cancel();
         self.clear_tool_proposals();
         // Clear the current pulse; the next observation reapplies native state.
         if let Some(tech) = self.tech_input.as_mut() {

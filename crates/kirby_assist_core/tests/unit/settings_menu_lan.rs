@@ -1,11 +1,6 @@
 use super::*;
 fn action(m: &mut MenuSelection, p: &MenuPresets, label: &str) -> u32 {
-    m.input(0, p);
-    m.input(MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK, p);
-    let index = m.menu_action_labels().iter().position(|value| *value == label).unwrap();
-    for _ in 0..index { m.input(0, p); m.input(MAPPER_L | DPAD_DOWN, p); }
-    m.input(0, p);
-    m.input(MAPPER_L | MENU_STICK_CLICK, p)
+    super::select_menu_action(m, p, label, true)
 }
 
 #[test]
@@ -35,9 +30,12 @@ fn network_category_has_explicit_independent_session_controls() {
         m.input(0, &p);
         action(&mut m, &p, "Toggle selected connection setting");
         assert!(m.lan_toggle_requested || m.lan_receive_requested || m.telemetry_toggle_requested || m.log_stream_toggle_requested);
-        for _ in 0..120 {
+        for sample in 0..120 {
             m.input(MAPPER_L | DPAD_RIGHT, &p);
-            assert!(!m.lan_toggle_requested && !m.lan_receive_requested && !m.telemetry_toggle_requested && !m.log_stream_toggle_requested);
+            assert_eq!(m.lan_toggle_requested, sample == 0 && row == 0);
+            assert_eq!(m.lan_receive_requested, sample == 0 && row == 1);
+            assert_eq!(m.telemetry_toggle_requested, sample == 0 && row == 2);
+            assert_eq!(m.log_stream_toggle_requested, sample == 0 && row == 3);
         }
         for button in [MAPPER_X, MAPPER_Y] {
             m.input(0, &p);
@@ -64,7 +62,7 @@ fn network_category_has_explicit_independent_session_controls() {
     m.input(MAPPER_L | MENU_STICK_CLICK, &p);
     assert!(m.training_tab_focus);
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_LEFT, &p);
+    m.input(MAPPER_L | DPAD_UP, &p);
     assert_eq!(m.training_category, 4);
     m.input(0, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK, &p);

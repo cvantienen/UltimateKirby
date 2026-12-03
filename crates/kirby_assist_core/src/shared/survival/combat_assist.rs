@@ -6,32 +6,22 @@ pub use crate::kirby::{FairContext, FairFollowup, TripContext, TripFollowup, Tri
 
 use super::{is_new_hit, stick_engaged, LAUNCH_DI_FRAMES, MAX_DAMAGE_STOP_DI_FRAMES};
 
-/// Runtime Smash data carried by `SdiContext`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SdiContext {
-    /// Runtime object value used by SdiContext..
     pub object: u32,
-    /// Runtime damage stop value used by SdiContext..
     pub damage_stop: bool,
     /// Current victim damage percentage; automatic SDI stops above 60%.
     pub damage_percent: f32,
-    /// Runtime remaining value used by SdiContext..
     pub remaining: u64,
-    /// Runtime input delay value used by SdiContext..
     pub input_delay: f32,
     /// Away from the attributed attacker (or sole opponent); zero if unknown.
     pub outward: f32,
 }
-/// Runtime Smash data carried by `SdiState`.
 #[derive(Default)]
 pub struct SdiState {
-    /// Runtime last value used by SdiState..
     last: Option<(u32, u64)>,
-    /// Runtime last flick value used by SdiState..
     last_flick: Option<u64>,
-    /// controller input output.
     output: Option<[f32; 2]>,
-    /// Runtime manual control value used by SdiState..
     manual_control: bool,
 }
 impl SdiState {
@@ -66,7 +56,6 @@ impl SdiState {
         self.manual_control = false;
         self.sample(enabled, ctx, [0.; 2])
     }
-    /// Samples the exclusive with geometry.
     pub fn sample_exclusive_with_geometry(
         &mut self,
         enabled: bool,

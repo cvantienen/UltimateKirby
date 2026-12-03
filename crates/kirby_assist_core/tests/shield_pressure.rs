@@ -260,15 +260,8 @@ fn pressure_rules_save_separately_and_roundtrip_without_becoming_ledge_choices()
     menu.show_modes();
     menu.row = MenuRow::ShieldPressure;
     menu.input(0, &presets);
-    use kirby_assist_core::native_input::{MAPPER_L, MAPPER_DPAD_LEFT, MAPPER_DPAD_DOWN};
+    use kirby_assist_core::native_input::MAPPER_L;
     use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
-    menu.input(MAPPER_L | MAPPER_DPAD_LEFT | MENU_STICK_CLICK, &presets);
-    // Open rule list follows Return, Back, Details and Categories.
-    for _ in 0..4 {
-        menu.input(0, &presets);
-        menu.input(MAPPER_L | MAPPER_DPAD_DOWN, &presets);
-    }
-    menu.input(0, &presets);
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
     assert!(menu.assist_rule_page());
     assert!(menu

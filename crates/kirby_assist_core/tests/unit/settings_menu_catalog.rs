@@ -12,19 +12,7 @@ fn presets() -> MenuPresets {
     profiles.profile(5).unwrap().menu_options
 }
 fn run_action(menu: &mut MenuSelection, p: &MenuPresets, label: &str) {
-    let sample = |menu: &mut MenuSelection, buttons| {
-        menu.input(0, p);
-        menu.input(buttons, p);
-    };
-    if menu.navigation_focus.is_some() {
-        sample(menu, MAPPER_L | DPAD_DOWN);
-    }
-    sample(menu, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK);
-    let index = menu.menu_action_labels().iter().position(|name| *name == label).unwrap();
-    for _ in 0..index {
-        sample(menu, MAPPER_L | DPAD_DOWN);
-    }
-    sample(menu, MAPPER_L | MENU_STICK_CLICK);
+    super::super::select_menu_action(menu, p, label, true);
 }
 fn tap(menu: &mut MenuSelection, p: &MenuPresets, button: u32) {
     let action = match button {

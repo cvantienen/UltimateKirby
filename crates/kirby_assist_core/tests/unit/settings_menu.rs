@@ -22,13 +22,7 @@ fn tap_menu(menu: &mut MenuSelection, presets: &MenuPresets, buttons: u32) -> u3
 }
 
 fn run_menu_action(menu: &mut MenuSelection, presets: &MenuPresets, label: &str) {
-    tap_menu(menu, presets, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK);
-    let cursor = menu.menu_action_labels().iter().position(|action| *action == label)
-        .unwrap_or_else(|| panic!("missing menu action: {label}"));
-    for _ in 0..cursor {
-        tap_menu(menu, presets, MAPPER_L | DPAD_DOWN);
-    }
-    tap_menu(menu, presets, MAPPER_L | MENU_STICK_CLICK);
+    super::select_menu_action(menu, presets, label, true);
 }
 
 #[test]
@@ -44,16 +38,22 @@ fn navigation_buttons_ignore_up_and_diagonals_and_down_returns_to_page() {
         menu.input(0, &presets);
         menu.input(MAPPER_L | direction, &presets);
     };
-    for direction in [DPAD_UP, DPAD_UP | DPAD_RIGHT] {
+    tap(&mut menu, DPAD_UP);
+    assert_eq!(menu.navigation_focus, Some(0));
+    menu.navigation_focus = Some(1);
+    for direction in [DPAD_UP | DPAD_RIGHT, DPAD_LEFT] {
         tap(&mut menu, direction);
         assert_eq!(menu.navigation_focus, Some(1));
         assert_eq!(menu.row, row);
         assert_eq!(menu.choices, choices);
     }
-    tap(&mut menu, DPAD_RIGHT);
+    tap(&mut menu, DPAD_UP);
+    assert_eq!(menu.navigation_focus, Some(0));
+    tap(&mut menu, DPAD_UP);
+    assert_eq!(menu.navigation_focus, None);
+    menu.navigation_focus = Some(1);
+    tap(&mut menu, DPAD_DOWN);
     assert_eq!(menu.navigation_focus, Some(2));
-    tap(&mut menu, DPAD_LEFT);
-    assert_eq!(menu.navigation_focus, Some(1));
     tap(&mut menu, DPAD_DOWN);
     assert_eq!(menu.navigation_focus, None);
     assert_eq!(menu.row, row);
@@ -66,7 +66,7 @@ fn action_list_ignores_diagonal_input_without_running_a_command() {
     let mut menu = MenuSelection::new(&presets);
     menu.unified = true;
     menu.menu_hidden = false;
-    tap_menu(&mut menu, &presets, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK);
+    tap_menu(&mut menu, &presets, MAPPER_L | MENU_STICK_CLICK);
     assert_eq!(menu.menu_actions, Some(0));
     tap_menu(&mut menu, &presets, MAPPER_L | DPAD_DOWN | DPAD_RIGHT);
     assert_eq!(menu.menu_actions, Some(0));
@@ -77,10 +77,7 @@ fn action_list_ignores_diagonal_input_without_running_a_command() {
     assert_eq!(menu.menu_actions, Some(0));
     tap_menu(&mut menu, &presets, MAPPER_L | DPAD_UP);
     assert_eq!(menu.navigation_focus, Some(0));
-    tap_menu(&mut menu, &presets, MAPPER_L | DPAD_DOWN);
-    tap_menu(&mut menu, &presets, MAPPER_L | MENU_STICK_CLICK);
-    assert!(menu.menu_actions.is_none());
-    assert!(!menu.details_open && !menu.training_tab_focus);
+    assert_eq!(menu.menu_actions, Some(0));
 }
 
 #[test]
@@ -239,8 +236,11 @@ fn spot_punish_starts_on_and_is_reachable_and_toggleable() {
     assert_eq!(menu.row, MenuRow::SpotPunish);
     assert!(menu.spot_punish);
     menu.input(0, presets);
-    menu.input(MAPPER_L | MENU_STICK_CLICK, presets);
+    menu.input(MAPPER_L | DPAD_LEFT, presets);
     assert!(!menu.spot_punish);
+    menu.input(0, presets);
+    menu.input(MAPPER_L | MENU_STICK_CLICK, presets);
+    assert!(menu.mode_rule_list);
     menu.cancel_actions();
     assert!(!menu.spot_punish);
 }
@@ -348,8 +348,7 @@ fn logs_page_preserves_battle_buttons_and_requires_l_for_navigation() {
             menu.input_with_editing(MAPPER_L | DPAD_UP, presets, training);
         }
         assert_eq!(menu.logs_offset, 3);
-        menu.input_with_editing(0, presets, training);
-        menu.input_with_editing(MAPPER_L | DPAD_RIGHT, presets, training);
+        run_menu_action(&mut menu, presets, "Go live");
         assert_eq!(menu.logs_offset, 0);
     }
 }
@@ -669,16 +668,18 @@ fn fighter_settings_page_jumps_wrap_within_sparse_group_rows_without_opening_nav
     menu.input(0, &presets);
     let visible = (0..crate::fighter_tuning::COUNT)
         .filter(|row| menu.tuning_group_visible(*row)).collect::<Vec<_>>();
-    let steps = 8.min(visible.len() - 1);
+    let first = visible[0];
+    let last = *visible.last().unwrap();
+    menu.tuning_row = last;
     let consumed = menu.input(MAPPER_L | MAPPER_R | DPAD_DOWN, &presets);
-    assert_eq!(menu.tuning_row, visible[(visible.len() - 1 + steps) % visible.len()]);
-    assert_ne!(consumed & MAPPER_R, 0);
+    assert_eq!(menu.tuning_row, first);
+    assert_eq!(consumed & MAPPER_R, 0);
 
-    menu.tuning_row = visible[0];
+    menu.tuning_row = first;
     menu.input(0, &presets);
-    menu.input(MAPPER_L | MAPPER_R | DPAD_UP, &presets);
-    assert_eq!(menu.navigation_focus, None);
-    assert_eq!(menu.tuning_row, visible[(visible.len() - steps) % visible.len()]);
+    menu.input(MAPPER_L | DPAD_UP, &presets);
+    assert_eq!(menu.navigation_focus, Some(0));
+    assert_eq!(menu.tuning_row, first);
 }
 
 #[test]
@@ -743,6 +744,8 @@ fn fighter_group_switch_does_not_edit_on_hold_or_modifier_release_and_back_is_ow
     assert_eq!(m.navigation_focus, Some(0));
     assert_eq!(m.tuning_group, 1, "navigation must retain the settings group");
     tap_menu(&mut m, &presets, MAPPER_L | DPAD_DOWN);
+    tap_menu(&mut m, &presets, MAPPER_L | DPAD_DOWN);
+    tap_menu(&mut m, &presets, MAPPER_L | DPAD_DOWN);
     assert!(m.navigation_focus.is_none() && m.tuning_page);
     m.input(0, &presets);
     m.input(MAPPER_L | DPAD_RIGHT, &presets);
@@ -770,7 +773,7 @@ fn custom_roll_toggle_never_reactivates_a_retired_fixed_roll_helper() {
         menu.show_modes();
         menu.row = MenuRow::RollRules;
         menu.input(0, presets);
-        menu.input(MAPPER_L | MENU_STICK_CLICK, presets);
+        menu.input(MAPPER_L | DPAD_RIGHT, presets);
         assert!(!menu.roll_rules);
         menu.begin_match();
         assert!(!menu.row_visible(MenuRow::RollRead));

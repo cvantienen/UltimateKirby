@@ -8,6 +8,53 @@ use kirby_assist_core::{
     settings::AssistSettings,
 };
 #[test]
+fn composed_mapper_corrections_preserve_sequence_jump_grab_and_release_order() {
+    let stale = MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL | MAPPED_GUARD_HOLD | MAPPED_CATCH;
+    let grab = MapperOutputAdjustments {
+        left_stick: Some([0.25, -0.5]),
+        right_stick: Some([0.; 2]),
+        attack_hold: true,
+        literal_request: Some(MAPPER_R),
+        ..Default::default()
+    };
+    assert_eq!(grab.apply(stale, [127; 2], [127; 2]),
+        (MAPPED_CATCH | MAPPED_GUARD | MAPPED_GUARD_HOLD, [31, -63], [0; 2]));
+    let jump = MapperOutputAdjustments {
+        automatic_request: Some(MAPPER_X),
+        short_hop: true,
+        literal_request: Some(MAPPER_X),
+        ..Default::default()
+    };
+    let (buttons, left, right) = jump.apply(stale, [12, -34], [-56, 78]);
+    assert_eq!(buttons, MAPPED_JUMP | MAPPED_JUMP_MINI);
+    assert_eq!((left, right), ([12, -34], [-56, 78]));
+    let release = MapperOutputAdjustments {
+        literal_request: Some(0),
+        tech_output: Some(kirby_assist_core::tech_input::TechOutput { press: true, owns_guard: true }),
+        release_guard: true,
+        ..Default::default()
+    };
+    assert_eq!(release.apply(stale, [0; 2], [0; 2]).0, 0);
+}
+
+#[test]
+fn composed_spacing_correction_overrides_history_and_keeps_manual_jump() {
+    let spacing = MapperOutputAdjustments {
+        left_stick: Some([1.; 2]),
+        right_stick: Some([0., -1.]),
+        attack_hold: true,
+        literal_request: Some(MAPPER_A | MAPPER_B | MAPPER_ZR),
+        spacing_attack: Some((true, [-0.5, 0.], [1., 0.])),
+        ..Default::default()
+    };
+    let stale = MAPPED_SPECIAL | MAPPED_GUARD_HOLD | MAPPED_CATCH;
+    assert_eq!(spacing.apply(stale, [127; 2], [-127; 2]),
+        (MAPPED_ATTACK_HOLD_BITS | 0x80, [-63, 0], [127, 0]));
+    assert_eq!(spacing.apply(stale | MAPPED_JUMP, [127; 2], [-127; 2]),
+        (MAPPED_JUMP, [-63, 0], [0; 2]));
+}
+
+#[test]
 fn spacing_cstick_delivery_preserves_direction_jump_and_retry_edges() {
     use kirby_assist_core::{auto_spacing::{Spacing, Config},
         native_states::{situation, status}};

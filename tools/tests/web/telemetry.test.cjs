@@ -141,7 +141,7 @@ test('renders feature and observation cards with exact raw bits and unavailable 
   assert.equal(document.querySelectorAll('table,thead,tbody,tr,td,th').length, 0);
 });
 
-test('shows stale status while retaining the selected field reference and exact bits', async t => {
+test('shows stale status while retaining field metadata but clearing live values', async t => {
   const { dom, document } = await mount({ age: 300 });
   t.after(() => dom.window.close());
 
@@ -153,7 +153,8 @@ test('shows stale status while retaining the selected field reference and exact 
   const reference = document.querySelector('#field-reference');
   const referenceDetails = [...reference.querySelectorAll('dt')].map((dt, index) => [dt.textContent, dt.nextElementSibling.textContent]);
   assert.deepEqual(referenceDetails.find(([label]) => label === 'Wire index'), ['Wire index', '0']);
-  assert.match(document.querySelector('#field-reference').textContent, /0x000000000000002a/);
+  assert.match(document.querySelector('#field-reference').textContent, /ValueunavailableRaw u64 bits—/);
+  assert.doesNotMatch(document.querySelector('#field-reference').textContent, /0x000000000000002a/);
 });
 
 test('search narrows cards by field metadata and can restore the full schema list', async t => {

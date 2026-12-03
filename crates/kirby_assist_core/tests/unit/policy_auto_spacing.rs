@@ -51,6 +51,31 @@ fn ultimate_defense_regression_same_tick_missing_target_cancels_attack() {
 }
 
 #[test]
+fn same_tick_grounded_attack_rejects_changed_facing_without_spending_delivery() {
+    for side in [-1., 1.] {
+        let mut spacing = Spacing::default();
+        let c = GameplayContext { facing: side, ..context(false) };
+        let target = enemy(side * 18., 0.);
+        assert!(!spacing.sample(1, true, config(), c, target).attack);
+        spacing.mapped(1);
+        assert!(spacing.sample(2, true, config(), c, target).attack);
+        assert_eq!(spacing.sample(2, true, config(),
+            GameplayContext { facing: -side, ..c }, target), Output::default());
+        spacing.mapped(2);
+        assert!(!spacing.sample(3, true, config(), c, target).attack);
+        spacing.mapped(3);
+        assert!(spacing.sample(4, true, config(), c, target).attack);
+
+        let mut air_spacing = Spacing::default();
+        let air = GameplayContext { facing: side, ..context(true) };
+        let output = air_spacing.sample(1, true, config(), air, target);
+        assert!(output.attack);
+        assert_eq!(air_spacing.sample(1, true, config(),
+            GameplayContext { facing: -side, ..air }, target), output);
+    }
+}
+
+#[test]
 fn attack_rectangle_is_inclusive_but_native_readiness_is_required() {
     for airborne in [false, true] {
         let c = context(airborne);

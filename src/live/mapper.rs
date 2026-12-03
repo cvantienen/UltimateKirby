@@ -4,7 +4,7 @@
 //! restores the player's physical input data.
 use super::*;
 use kirby_assist_core::manual_controls::ManualFrame;
-use kirby_assist_core::native_input::ButtonTrace;
+use kirby_assist_core::native_input::{ButtonTrace, MapperOutputAdjustments};
 
 #[path = "tech_diagnostics.rs"]
 mod tech_diagnostics;
@@ -61,28 +61,6 @@ pub(super) struct MapperAdmission {
     /// Ticket identifying the accepted match-session generation.
     pub(super) session_ticket: SessionTicket,
 }
-/// Adjustments applied to the native mapper's result: stick input, automatic requests, and other control flags.
-/// Stores optional post-map stick/button changes before they are applied.
-#[derive(Clone, Copy, Default)]
-struct MapperOutputAdjustments {
-    /// Optional left-stick override applied after native mapping.
-    left_stick: Option<[f32; 2]>,
-    /// Optional right-stick override applied after native mapping.
-    right_stick: Option<[f32; 2]>,
-    /// Optional native automatic-request mask.
-    automatic_request: Option<u32>,
-    /// Whether native short-hop behavior is requested.
-    short_hop: bool,
-    /// Whether the selected attack hold must be preserved literally.
-    attack_hold: bool,
-    /// Optional literal native button request bypassing normal filtering.
-    literal_request: Option<u32>,
-    spacing_attack: Option<(bool, [f32; 2], [f32; 2])>,
-    release_guard: bool,
-    /// Optional tech-specific native output adjustment.
-    tech_output: Option<TechOutput>,
-}
-
 /// Feedback recorded after native mapping: which manual and automatic actions actually reached the final buttons.
 /// Captures delivered actions for state-machine acknowledgment after mapping.
 #[derive(Clone, Copy, Default)]
@@ -286,53 +264,7 @@ unsafe fn apply_mapper_output_adjustments(
     output: *mut c_void,
     adjustments: &MapperOutputAdjustments,
 ) {
-    let mapped = output.cast::<MappedInputs>();
-    // Preserve selected analog input after the native mapper's flick filtering.
-    if let Some(stick) = adjustments.left_stick {
-        (*mapped).left_x = kirby_assist_core::native_input::mapped_stick_axis(stick[0]);
-        (*mapped).left_y = kirby_assist_core::native_input::mapped_stick_axis(stick[1]);
-    }
-    if let Some(right) = adjustments.right_stick {
-        (*mapped).buttons =
-            kirby_assist_core::native_input::mapped_sequence_cstick((*mapped).buttons, right);
-        (*mapped).right_x = kirby_assist_core::native_input::mapped_stick_axis(right[0]);
-        (*mapped).right_y = kirby_assist_core::native_input::mapped_stick_axis(right[1]);
-    }
-    if let Some(requested) = adjustments.automatic_request {
-        (*mapped).buttons =
-            kirby_assist_core::native_input::mapped_automatic_actions((*mapped).buttons, requested);
-    }
-    (*mapped).buttons =
-        kirby_assist_core::native_input::mapped_short_hop((*mapped).buttons, adjustments.short_hop);
-    // Raw trigger history can lose A even while retaining the stick.
-    (*mapped).buttons = kirby_assist_core::native_input::mapped_attack_hold(
-        (*mapped).buttons,
-        adjustments.attack_hold,
-    );
-    if let Some(requested) = adjustments.literal_request {
-        (*mapped).buttons =
-            kirby_assist_core::native_input::mapped_literal_buttons((*mapped).buttons, requested);
-    }
-    if let Some(tech) = adjustments.tech_output {
-        (*mapped).buttons = kirby_assist_core::tech_input::mapped_guard((*mapped).buttons, tech);
-    }
-    if let Some((attack, left, right)) = adjustments.spacing_attack {
-        let (buttons, left, right) = kirby_assist_core::native_input::mapped_spacing_input(
-            (*mapped).buttons,
-            attack,
-            left,
-            right,
-        );
-        (*mapped).buttons = buttons;
-        (*mapped).left_x = kirby_assist_core::native_input::mapped_stick_axis(left[0]);
-        (*mapped).left_y = kirby_assist_core::native_input::mapped_stick_axis(left[1]);
-        (*mapped).right_x = kirby_assist_core::native_input::mapped_stick_axis(right[0]);
-        (*mapped).right_y = kirby_assist_core::native_input::mapped_stick_axis(right[1]);
-    }
-    if adjustments.release_guard {
-        (*mapped).buttons =
-            kirby_assist_core::native_input::mapped_guard_release((*mapped).buttons);
-    }
+    controller::apply_output_adjustments(&mut *output.cast::<MappedInputs>(), adjustments);
 }
 /// Records a manual jump input for the given state and mapped inputs, updating the manual jump fence if applicable.
 /// Samples the manual-jump fence only after a manual jump is present in mapped output.

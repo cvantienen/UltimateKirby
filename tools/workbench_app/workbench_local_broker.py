@@ -114,6 +114,7 @@ class LocalBroker:
         self.log_bytes = 0
         self.log_dropped = 0
         self.log_next = 0
+        self.last_log_received = None
         self.text_active = None
         self.text_completed = 0
         self.text_ack_cache = None
@@ -200,6 +201,7 @@ class LocalBroker:
             peer.close()
         self._expire_text(force=True)
         self.session = 0
+        self.last_log_received = None
         self.text_completed = 0
         self.text_ack_cache = None
         self.pending.clear()
@@ -358,6 +360,7 @@ class LocalBroker:
                     self.log_evicted += 1
                 self.log_next = packet['sequence']
                 self.log_dropped = packet['dropped']
+                self.last_log_received = now
             else:
                 key = (packet['object_id'], packet['group'])
                 current = self.objects.get(key)
@@ -380,6 +383,8 @@ class LocalBroker:
             self.log_bytes -= len(self.logs.popleft()['text'].encode('utf-8'))
             self.log_evicted += 1
         self.log_next = entry['id']
+        if status == 'complete':
+            self.last_log_received = self.clock()
         self.log_dropped = max(self.log_dropped, dropped)
         self.capture.submit({'family': 'ASLG', 'session': str(self.session),
                              'report': str(report), 'decoded': entry,
@@ -612,6 +617,10 @@ class LocalBroker:
                 return {'session': str(self.session) if self.session else None, 'next': self.log_next,
                         'dropped': self.log_dropped, 'entries': list(self.logs),
                         'text_delivery': dict(partial=self.text_partial, unrecoverable=self.text_unrecoverable,
+                            age_ms=None if self.last_log_received is None else (self.clock() - self.last_log_received) * 1000,
+                            stale=self.last_log_received is None or self.last_heartbeat is None
+                                or self.clock() - self.last_heartbeat >= 3
+                                or self.clock() - self.last_log_received >= 2,
                             error=self.text_error, tail_evicted=self.log_evicted, capture=self.capture.snapshot())}
         if route in ('/api/workbench/raw', '/raw') and method == 'GET':
             with self.condition:

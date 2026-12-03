@@ -1,3 +1,13 @@
+fn render_snapshot(
+    published: &Mutex<Option<Arc<Snapshot>>>,
+    retained: &mut Option<Arc<Snapshot>>,
+) -> Option<Arc<Snapshot>> {
+    if let Ok(current) = published.try_lock() {
+        *retained = current.clone();
+    }
+    retained.clone()
+}
+
 // Included in the native menu and host tests so both compile this exact publication path.
 // Technical: Publishes menu changes into the runtime settings and sequence state.
 // Plain English: This included source applies what the player selected in the settings menu.

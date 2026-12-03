@@ -665,7 +665,7 @@ fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePa
         header.extend(selection.save_status.clone());
         panel.header.extend(header);
         panel.footer = vec![
-            "Hold L + D-pad: navigate/adjust | L + R3: select/actions | Minus: open/close".into()
+            "Hold L: menu controls | Up/Down: move | Left/Right: adjust | R3: select | Minus: show/hide".into()
         ];
         panel
     } else {

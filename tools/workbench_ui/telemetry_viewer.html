@@ -12,7 +12,7 @@
 @media(max-width:600px){main{padding:6px}.filters,.chart-grid{grid-template-columns:1fr}.compact-summary{grid-template-columns:auto minmax(0,1fr)}.connect-bar .actions{flex-basis:100%}.connect-bar label{flex:1;flex-wrap:wrap}.connect-bar input{width:100%}.connect-bar input[type=number]{width:70px}.observation-card{grid-template-columns:minmax(0,1fr)}.observation-meta{grid-row:auto}.feature-grid{grid-template-columns:1fr}.feature-controls{flex-wrap:wrap}.feature-controls input[type=search]{flex-basis:100%}.card .number{font-size:17px}.cards{gap:4px}.card{padding:6px}.section-title .actions{gap:4px}}
 .brand>.icon{width:44px;height:44px;color:var(--pink);padding:9px;background:#30223b;border-radius:50%}header{padding:12px 4px}.panel{border-radius:3px;border-top-width:1px}.cards{display:flex;flex-wrap:wrap;border:1px solid var(--line);background:var(--surface);gap:0}.cards>.card{flex:1;min-width:170px;border:0;border-right:1px solid var(--line);border-radius:0;padding:12px}.feature-grid{display:block;border-top:1px solid var(--line);max-height:380px;overflow:auto}.feature-card{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:9px 6px}.feature-data{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.feature-data section{grid-template-columns:1fr}.feature-controls{margin:10px 0}.analysis-panel{background:linear-gradient(110deg,#201b28,var(--surface))}.observation-card{padding:8px 10px}.data-value{font-size:12px}.chart{height:180px}.connect-panel{position:relative}.connect-bar label{align-items:flex-start;flex-direction:column}.connect-bar input{width:170px}.connect-bar select{width:220px;margin:0}.notice{padding:10px}.compact-summary{padding:12px}.panel>h2{margin-bottom:9px}
 @media(max-width:700px){.feature-data{grid-template-columns:1fr}.cards>.card{min-width:140px}.connect-bar select{width:100%}}
-.battle-now{display:flex;align-items:center;gap:14px;padding:12px 0;flex-wrap:wrap}.fighter-placeholder{width:54px;height:54px;display:grid;place-items:center;border-radius:50%;background:#30223b;border:1px dashed var(--muted);font-size:28px;color:var(--muted)}.battle-now h3{margin:3px 0}.battle-now>div:nth-child(2){flex:1;min-width:180px}.battle-now strong{display:block}.battle-damage strong{font:700 30px var(--mono);color:var(--pink)}.battle-input{max-width:260px;overflow-wrap:anywhere}.feature-head{align-items:center;flex-wrap:wrap}.feature-head h3{flex:1;min-width:150px}.feature-head>.chip{max-width:none}.feature-card{padding:7px}.feature-details{border:0;padding:0;margin:3px 0}.feature-details summary{font-weight:400}.cards>.card{padding:7px;min-width:130px}.cards .number{font-size:16px}.notice{padding:6px 8px}.panel{padding:10px}.battle-now small{font-size:10px}
+.battle-now{display:flex;align-items:center;gap:14px;padding:12px 0;flex-wrap:wrap}.fighter-placeholder{width:54px;height:54px;display:grid;place-items:center;border-radius:50%;background:#30223b;border:1px dashed var(--muted);font-size:28px;color:var(--muted)}.fighter-portrait{width:54px;height:54px;border-radius:50%;object-fit:cover;border:1px solid var(--line);background:#30223b}.visual-assets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px;margin:6px 0}.stage-preview{max-height:180px;overflow:hidden;border-radius:4px;background:#0b0d10}.stage-preview img{display:block;width:100%;max-height:180px;object-fit:cover}.battle-now h3{margin:3px 0}.battle-now>div:nth-child(2){flex:1;min-width:180px}.battle-now strong{display:block}.battle-damage strong{font:700 30px var(--mono);color:var(--pink)}.battle-input{max-width:260px;overflow-wrap:anywhere}.feature-head{align-items:center;flex-wrap:wrap}.feature-head h3{flex:1;min-width:150px}.feature-head>.chip{max-width:none}.feature-card{padding:7px}.feature-details{border:0;padding:0;margin:3px 0}.feature-details summary{font-weight:400}.cards>.card{padding:7px;min-width:130px}.cards .number{font-size:16px}.notice{padding:6px 8px}.panel{padding:10px}.battle-now small{font-size:10px}
 @media(max-width:600px){.battle-input{flex-basis:100%;max-width:none}.feature-head h3{flex-basis:100%}.battle-now{gap:8px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto;transition:none!important}}
 </style>
@@ -34,8 +34,8 @@
 <main>
 <header><div class="brand"><svg class="icon" aria-hidden="true"><use href="#icon-activity"/></svg><div><div class="eyebrow">SMASH ULTIMATE / READ-ONLY OBSERVATORY</div><h1>Battle telemetry · live evidence</h1></div></div><div class="header-status"><span id="display-status" class="badge">Live display</span><span id="connection" class="badge" role="status">Waiting for receiver</span></div></header>
 <div class="notice"><strong>Read-only · Switch UDP 4244 · independent raw/log streams in either build · trusted private LAN only.</strong> Default packets are not authenticated or encrypted. This page has no game-control channel. Missing fields mean unavailable, never zero.</div>
-<section class="panel connect-panel" aria-labelledby="connect-title"><div class="connect-bar"><h2 id="connect-title"><svg class="icon" aria-hidden="true"><use href="#icon-plug"/></svg>Receiver connection</h2><form id="connect" class="actions"><label for="stream-mode">Which stream?<select id="stream-mode"><option value="4244">Unified Kirby stream · UDP 4244</option></select></label><label for="switch-host">Switch IPv4<input id="switch-host" placeholder="192.168.1.142" autocomplete="off" required></label><label for="switch-port">UDP<input id="switch-port" type="number" min="1" max="65535" value="4244" required></label><button id="connect-submit" type="submit"><svg class="icon" aria-hidden="true"><use href="#icon-plug"/></svg>Connect</button></form></div><p id="connect-status" class="muted" role="status">Standalone Workbench uses its bundled Python broker on computer UDP 4245 ↔ Switch UDP 4244. Connect explicitly selects one endpoint and resets observations; it never activates a Switch setting. Enable raw telemetry or log streaming explicitly on the Switch Connection page. Training is required for config edits, not reception.</p></section>
-<section class="panel" style="margin-top:7px"><h2>Telemetry-carried diagnostic events · selected ASDT stream</h2><p id="log-summary" class="muted">Copied existing Training logs; no extra native queries.</p><pre id="log-lines" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto"></pre></section>
+<section class="panel connect-panel" aria-labelledby="connect-title"><div class="connect-bar"><h2 id="connect-title"><svg class="icon" aria-hidden="true"><use href="#icon-plug"/></svg>Live receiver status</h2><form id="connect" class="actions"><label for="switch-host">Switch IPv4<input id="switch-host" placeholder="192.168.1.142" autocomplete="off" required></label><span class="fixed-port">Switch UDP port · 4244</span><button id="connect-submit" type="submit"><svg class="icon" aria-hidden="true"><use href="#icon-plug"/></svg>Select target</button></form></div><p id="connect-status" class="muted" role="status">Standalone Workbench uses its bundled Python broker on computer UDP 4245 ↔ Switch UDP 4244. Selecting a target does not confirm a heartbeat or incoming telemetry. Enable raw telemetry or log streaming explicitly on the Switch Connection page. Training is required for config edits, not reception.</p><p id="embedded-connection-note" class="notice" hidden>Connection setup is managed in Workbench Connection hub; this viewer does not change the selected target. <a href="/?page=connections" target="_top">Open Connection hub</a></p></section>
+<section id="game-log-link-panel" class="panel" style="margin-top:7px"><h2>Game event feed</h2><p id="log-summary" class="muted">Detailed events, filters and raw text are centralized in Workbench’s Game event feed.</p><a href="/?page=gameLogs" target="_top">Open Game event feed</a></section>
 <section class="cards" aria-label="Live receiver metrics">
 <div class="card"><div class="label">Accepted packets / s</div><div id="packet-rate" class="number">—</div><small>Receiver window · not game FPS</small></div>
 <div class="card"><div class="label">Payload KiB / s</div><div id="byte-rate" class="number">—</div><small>Accepted UDP payloads</small></div>
@@ -46,8 +46,8 @@
 <label>Object<select id="object"><option value="">No observed objects</option></select></label>
 <label>Publication group<select id="group"><option value="0">Object state · group 0</option><option value="9">Controller input · group 9</option><option value="10">Assist policy · group 10</option><option value="29">Extended fighter state · group 29</option><option value="1">Attack slot 0 · group 1</option><option value="2">Attack slot 1 · group 2</option><option value="3">Attack slot 2 · group 3</option><option value="4">Attack slot 3 · group 4</option><option value="5">Attack slot 4 · group 5</option><option value="6">Attack slot 5 · group 6</option><option value="7">Attack slot 6 · group 7</option><option value="8">Attack slot 7 · group 8</option></select></label>
 <label>Field filter<input id="search" type="search" placeholder="Name, wire type, or source" autocomplete="off"></label>
-</div><div class="checks"><label><input id="technical" type="checkbox">Wire metadata &amp; exact bits</label><label><input id="charts-visible" type="checkbox" checked>Charts</label><label><input id="card-view" type="checkbox">Observation cards</label></div><details><summary>Selection guidance</summary><p class="muted">Select an engine object, not a player slot. Fighter kind IDs remain raw when no verified roster name is available.</p></details></section>
-<section class="panel analysis-panel" aria-labelledby="analysis-title" style="margin-top:7px"><h2 id="analysis-title"><svg class="icon" aria-hidden="true"><use href="#icon-layers"/></svg>Fighter state &amp; assistance</h2><p class="muted analysis-help">Observed state, configured preferences and proposals are separate evidence. Selected does not mean executed; unknown does not mean disabled.</p><div class="battle-now" aria-label="Current observed object"><div class="fighter-placeholder" aria-label="Fighter portrait unavailable">?</div><div><small>SELECTED ENGINE OBJECT · NOT PLAYER SLOT</small><h3 id="battle-object">No object selected</h3><strong id="battle-action">Waiting for observation</strong></div><div class="battle-damage"><strong id="battle-damage">—</strong><small>Observed damage %</small></div><div class="battle-input"><small>Final mapper output · not game execution</small><strong id="battle-input">Unknown / stale</strong></div></div><details><summary>Technical fighter &amp; input evidence</summary><dl id="fighter-summary" class="metadata compact-summary"></dl></details><h3 class="active-flags-title">Fresh observed true flags · not tool activity</h3><div id="active-flags" class="flag-grid"></div><div class="feature-controls"><input id="feature-search" type="search" placeholder="Find assist tool…" aria-label="Find assist tool"><label><input id="feature-active" type="checkbox">Enabled / proposing only</label></div><div id="features" class="feature-grid"><div class="empty">Waiting for schema</div></div><details><summary>Sampling &amp; delivery limits</summary><p><small>Policy snapshots are independently sampled (group 10), not atomic with native state or controller input. Group 9 is a confirmed final mapper-output observation, not proof an action executed or attribution to a particular tool. Feature detail groups 11–28 copy resolved mode/recipe labels (96 UTF-8 bytes each) and only known constraints; missing evidence never invents a blocking reason. Short pulses can be missed.</small></p></details></section>
+</div><div class="checks"><label><input id="technical" type="checkbox">Wire metadata &amp; exact bits</label><label><input id="charts-visible" type="checkbox" checked>Charts</label><label><input id="card-view" type="checkbox">Observation cards</label></div><details><summary>Selection guidance</summary><p class="muted">Select an engine object, not a player slot. Verified fighter-kind IDs display a matching local portrait; unknown IDs remain raw.</p></details></section>
+<section class="panel analysis-panel" aria-labelledby="analysis-title" style="margin-top:7px"><h2 id="analysis-title"><svg class="icon" aria-hidden="true"><use href="#icon-layers"/></svg>Fighter state &amp; assistance</h2><p class="muted analysis-help">Observed state, configured preferences and proposals are separate evidence. Selected does not mean executed; unknown does not mean disabled.</p><div class="battle-now" aria-label="Current observed object"><img id="fighter-portrait" class="fighter-portrait" alt="" hidden loading="lazy" decoding="async"><div id="fighter-placeholder" class="fighter-placeholder" aria-label="Fighter portrait unavailable">?</div><div><small>SELECTED ENGINE OBJECT · NOT PLAYER SLOT</small><h3 id="battle-object">No object selected</h3><strong id="battle-action">Waiting for observation</strong></div><div class="battle-damage"><strong id="battle-damage">—</strong><small>Observed damage %</small></div><div class="battle-input"><small>Final mapper output · not game execution</small><strong id="battle-input">Unknown / stale</strong></div></div><details><summary>Visual references · local artwork</summary><p class="muted">A portrait appears only when the selected engine object has a verified fighter-kind ID with a matching icon. Stage art is selected manually; it is not inferred from telemetry.</p><div class="visual-assets"><label>Stage reference · manual<select id="stage-reference"><option value="">No stage image</option></select></label></div><div class="stage-preview"><img id="stage-art" alt="" hidden loading="lazy" decoding="async"></div><p id="asset-status" class="muted" role="status">Loading local visual references…</p></details><details><summary>Technical fighter &amp; input evidence</summary><dl id="fighter-summary" class="metadata compact-summary"></dl></details><h3 class="active-flags-title">Fresh observed true flags · not tool activity</h3><div id="active-flags" class="flag-grid"></div><div class="feature-controls"><input id="feature-search" type="search" placeholder="Find assist tool…" aria-label="Find assist tool"><label><input id="feature-active" type="checkbox">Enabled / proposing only</label></div><div id="features" class="feature-grid"><div class="empty">Waiting for schema</div></div><details><summary>Sampling &amp; delivery limits</summary><p><small>Policy snapshots are independently sampled (group 10), not atomic with native state or controller input. Group 9 is a confirmed final mapper-output observation, not proof an action executed or attribution to a particular tool. Feature detail groups 11–28 copy resolved mode/recipe labels (96 UTF-8 bytes each) and only known constraints; missing evidence never invents a blocking reason. Short pulses can be missed.</small></p></details></section>
 <div class="grid">
 <section class="panel" aria-labelledby="fields-title">
 <div class="section-title"><h2 id="fields-title"><svg class="icon" aria-hidden="true"><use href="#icon-code"/></svg>Detailed observations</h2><div class="actions"><button id="pause" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#icon-pause"/></svg><span>Freeze values</span></button><button id="export" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#icon-download"/></svg>Export CSV</button></div></div>
@@ -74,8 +74,8 @@
 </aside>
 </div>
 <div class="grid chart-grid">
-<section class="panel"><div class="section-title"><h2><svg class="icon" aria-hidden="true"><use href="#icon-chart"/></svg>Observation history</h2><button id="clear-history" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-reset"/></svg>Clear charts</button></div><label class="chart-controls">Field<select id="graph"></select></label><svg id="field-chart" class="chart" viewBox="0 0 720 200" role="img" aria-label="Numeric observation history"></svg><div id="field-chart-label" class="chart-label"></div><p><small>Browser-observed publications over the last 60 seconds (max 240 points). Approximate numeric values; exact bits remain above. No interpolation through unavailable or stale intervals. Selection changes clear this chart.</small></p></section>
-<section class="panel rate-panel"><h2><svg class="icon" aria-hidden="true"><use href="#icon-activity"/></svg>Receiver throughput</h2><label class="chart-controls">Metric<select id="rate-metric"><option value="packets">Accepted packets / second</option><option value="bytes">Accepted payload KiB / second</option></select></label><svg id="rate-chart" class="chart" viewBox="0 0 720 200" role="img" aria-label="Receiver throughput history"></svg><div id="rate-chart-label" class="chart-label"></div><p><small>Receiver averages update about every 500 ms. This page records them at most twice per second, up to 120 points / 60 seconds. Polling may miss publications; this is not a packet capture.</small></p></section>
+<section class="panel"><div class="section-title"><h2><svg class="icon" aria-hidden="true"><use href="#icon-chart"/></svg>Selected field history</h2><button id="clear-history" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-reset"/></svg>Clear charts</button></div><label class="chart-controls">Plot field<select id="graph"></select></label><svg id="field-chart" class="chart" viewBox="0 0 720 200" role="img" aria-label="Selected field observation history"></svg><div id="field-chart-label" class="chart-label"></div><p><small>Receiver-clock observations for the selected object and group: rolling 60 seconds, up to 240 points. Values are approximate display conversions, not game time. Missing or stale intervals are not interpolated.</small></p></section>
+<section class="panel rate-panel"><h2><svg class="icon" aria-hidden="true"><use href="#icon-activity"/></svg>Broker receive rate</h2><label class="chart-controls">Metric<select id="rate-metric"><option value="packets">Accepted packets / second</option><option value="bytes">Accepted payload KiB / second</option></select></label><svg id="rate-chart" class="chart" viewBox="0 0 720 200" role="img" aria-label="Broker receive rate history"></svg><div id="rate-chart-label" class="chart-label"></div><p><small>All accepted stream families, not a per-stream rate or game FPS. Receiver averages update about every 500 ms; this page samples at most twice per second for 60 seconds. Polling may miss publications; this is not a packet capture.</small></p></section>
 </div>
 <footer>Local, self-contained dashboard · no CDN, remote assets or external requests. CSV exports include only currently visible rows, not historical samples. Freeze is a display tool only; the read-only receiver continues collecting.</footer>
 </main>
@@ -84,13 +84,23 @@
 const API_BASE = '', API_HEADERS = {};
 const OFFLINE_SMOKE = false;
 const $ = id => document.getElementById(id);
+const embedded = window.parent !== window;
 const MAX_HISTORY = 240, WINDOW_MS = 60000;
 let schemas = null, state = null, lastFetch = 0, fetching = false, connected = false, setupGeneration = 0, offlineSmoke = OFFLINE_SMOKE;
+if (embedded) {
+  $('connect').hidden = true;
+  $('connect').style.display = 'none';
+  $('connect-status').hidden = true;
+  $('connect-status').style.display = 'none';
+  $('embedded-connection-note').hidden = true;
+  $('game-log-link-panel').hidden = true;
+}
 $('connect-submit').disabled = offlineSmoke;
 if (offlineSmoke) $('connect-status').textContent = 'OFFLINE SMOKE MODE · Server blocks Switch connections. This bundled dashboard is read-only.';
 let frozen = false, frozenState = null, frozenAt = 0, selectedField = null;
 let history = [], rateHistory = [], historyKey = '', historySequence = null, lastRate = -Infinity;
 let session = null, previous = new Map(), highlights = new Map(), visible = [], referenceKey = null;
+let parentSnapshotSignature = '', pendingParentSnapshot = null, parentSnapshotTimer = null, parentSnapshotLastSentAt = -500;
 const groupName = g => g === 0 ? 'Fighter / object state' : g === 9 ? 'Controller input' : g === 10 ? 'Assist policy' : g === 29 ? 'Extended fighter state' : g >= 11 ? 'Feature detail · ' + (schemas?.features?.[g - 11]?.label || g) : 'Hitbox slot ' + (g - 1);
 const schemaFor = g => !schemas ? [] : g === 0 ? schemas.object : g === 9 ? schemas.input : g === 10 ? schemas.policy || [] : g === (schemas.extended_object_group ?? 29) ? schemas.extended_object || [] : g >= 11 ? schemas.feature || [] : schemas.attack;
 const displayValue = value => value?.meaning ? value.meaning + ' (' + value.display + ')' : value?.display ?? 'Unknown / unavailable';
@@ -116,12 +126,13 @@ function view() {
 function observationAge(o, now, fetched) {
   return o && Number.isFinite(o.age_ms) ? o.age_ms + Math.max(0, now - fetched) : Infinity;
 }
+let fighterAssets = new Map();
 function syncObjects() {
   const old = $('object').value, records = (frozen ? frozenState : state)?.objects || [];
   const objects = new Map(); for (const o of records) objects.set(o.object_id, o);
   $('object').replaceChildren();
   if (!objects.size) { const option = text('option', 'No observed objects'); option.value = ''; $('object').append(option); }
-  for (const o of objects.values()) { const option = text('option', (o.category === 0 ? 'Fighter' : 'Engine object · category ' + o.category) + ' · kind ID ' + o.kind + ' · object ' + o.object_id); option.value = o.object_id; $('object').append(option); }
+  for (const o of objects.values()) { const fighter = o.category === 0 ? fighterAssets.get(Number(o.kind)) : null; const label = fighter ? `Fighter · ${fighter.name} · kind ID ${o.kind} · object ${o.object_id}` : (o.category === 0 ? 'Fighter' : 'Engine object · category ' + o.category) + ' · kind ID ' + o.kind + ' · object ' + o.object_id; const option = text('option', label); option.value = o.object_id; $('object').append(option); }
   if (objects.has(old)) $('object').value = old;
 }
 function syncGraph() {
@@ -195,6 +206,20 @@ function renderReference(v, list) {
   if (value) { const button = text('button', 'Copy exact raw bits'); button.type = 'button'; button.onclick = async () => { try { await navigator.clipboard.writeText(value.raw); button.textContent = 'Copied'; } catch (_) { button.textContent = 'Copy unavailable; select raw text above'; } }; target.append(button); }
 }
 function chip(label, tone = 'neutral') { return text('span', label, 'chip ' + tone); }
+function publishHomeSnapshot(snapshot, now) {
+  if (!embedded) return;
+  const signature = JSON.stringify(snapshot);
+  if (signature === parentSnapshotSignature && !snapshot.fresh) return;
+  parentSnapshotSignature = signature;
+  pendingParentSnapshot = snapshot;
+  if (parentSnapshotTimer) return;
+  const delay = Math.max(0, 500 - (now - parentSnapshotLastSentAt));
+  parentSnapshotTimer = setTimeout(() => {
+    parentSnapshotTimer = null;
+    window.parent.postMessage({ type: 'kirby-assist:match-snapshot', snapshot: pendingParentSnapshot }, location.origin);
+    parentSnapshotLastSentAt = performance.now();
+  }, delay);
+}
 function renderAnalysis(v) {
   const records = v.data?.objects || [], object = $('object').value;
   const record = group => records.find(o => o.object_id === object && o.group === group);
@@ -203,10 +228,26 @@ function renderAnalysis(v) {
   const native = record(0), policy = record(10), nativeFresh = fresh(native);
   const policyFresh = fresh(policy), valid = policyFresh && policy?.values?.[0]?.display === 'true';
   const field = i => nativeFresh ? displayValue(native?.values[i]) : 'Unknown / stale';
-  $('battle-object').textContent = object ? 'Object ' + object : 'No object selected';
+  const selectedFighter = (frozen ? frozenState : state)?.objects?.find(o => o.object_id === object && o.category === 0);
+  const fighterAsset = selectedFighter ? fighterAssets.get(Number(selectedFighter.kind)) : null;
+  const portrait = $('fighter-portrait'), placeholder = $('fighter-placeholder');
+  if (fighterAsset) { portrait.src = visualAssetUrl(fighterAsset.path); portrait.alt = `${fighterAsset.name} · verified fighter-kind ${selectedFighter.kind}`; portrait.hidden = false; placeholder.hidden = true; portrait.onerror = () => { portrait.hidden = true; placeholder.hidden = false; document.getElementById('asset-status').textContent = `Fighter portrait unavailable: ${fighterAsset.name}`; }; }
+  else { portrait.removeAttribute('src'); portrait.hidden = true; portrait.alt = ''; placeholder.hidden = false; }
+  $('battle-object').textContent = object ? (fighterAsset ? `${fighterAsset.name} · object ${object}` : 'Object ' + object) : 'No object selected';
   $('battle-action').textContent = 'Observed action: ' + field(0);
   $('battle-damage').textContent = nativeFresh ? displayValue(native?.values[19]) : '—';
   $('battle-input').textContent = fresh(record(9)) ? displayValue(record(9)?.values?.[11]) : 'Unknown / stale';
+  const stageOption = $('stage-reference')?.selectedOptions?.[0];
+  publishHomeSnapshot({
+    fresh: nativeFresh,
+    objectId: object || '',
+    fighterName: fighterAsset?.name || '',
+    fighterPath: fighterAsset?.path || '',
+    action: nativeFresh ? field(0) : '',
+    damage: nativeFresh ? displayValue(native?.values[19]) : '',
+    stageName: stageOption?.value ? stageOption.textContent : '',
+    stagePath: stageOption?.value || ''
+  }, v.now);
   metadata($('fighter-summary'), [['Selected object', object || 'None'], ['Observed action', field(0)],
     ['Previous action', field(1)], ['Damage (%)', field(19)], ['Animation frame', field(4)],
     ['Victim hitlag', field(17)], ['Hitlag remaining', field(18)], ['Shieldstun frames', field(37)],
@@ -290,20 +331,22 @@ function renderAnalysis(v) {
 }
 function render() {
   const v = view(), elapsed = v.now - lastFetch;
-  const brokerLive = state?.connected === true && state?.session != null && state?.timing?.stale === false;
-  const live = connected && elapsed < 250 && (state?.timing ? brokerLive : state?.status === 'streaming');
+  const receiverReachable = connected && elapsed < 250;
+  const heartbeatActive = receiverReachable && state?.connected === true && state?.session != null && state?.timing?.stale === false;
+  const live = state?.timing ? heartbeatActive : receiverReachable && state?.status === 'streaming';
   $('connection').classList.toggle('live', live);
-  $('connection').textContent = !connected || elapsed >= 250 ? 'Receiver unavailable / stale' : live ? 'Streaming' : 'Waiting / stream stale';
+  $('connection').textContent = !receiverReachable ? 'Workbench unavailable' : !state?.connected ? 'No Switch target selected' : !state?.session ? 'Waiting for Switch heartbeat' : state?.timing?.stale ? 'Switch heartbeat stale' : 'Switch heartbeat active';
   $('display-status').classList.toggle('frozen', frozen);
   $('display-status').classList.toggle('live', !frozen && !v.schema);
   $('display-status').textContent = v.schema ? (frozen ? 'Schema · frozen display' : 'Schema reference') : frozen ? 'Frozen · ages still advance' : 'Live display';
-  const logsLive = connected && elapsed < 250 && (!state?.timing || brokerLive);
-  const logs = logsLive ? (state?.logs || []).slice(-128) : [];
-  $('log-lines').textContent = logs.map(log => '[' + (log.id ?? log.sequence) + '] ' + log.text + (log.truncated ? ' [truncated]' : '')).join('\n');
-  $('log-summary').textContent = logsLive ? 'Retained ' + logs.length + ' / 128 records · sender drops (lower bound) ' + (state?.log_dropped || '0') + ' · truncated ' + (state?.log_truncated || '0') + ' · evicted ' + (state?.log_evicted || '0') : 'Disconnected / receiver stale · log pane cleared';
+  const logsLive = state?.timing ? heartbeatActive : live;
+  const logCount = logsLive ? (state?.logs || []).length : 0;
+  $('log-summary').textContent = logsLive
+    ? `${logCount} latest records in the broker buffer · full searchable view is in Workbench’s Game event feed.`
+    : 'No confirmed live receiver session. Check the heartbeat status above; detailed events are centralized in Workbench’s Game event feed.';
   if (!schemas) return;
   renderAnalysis(v);
-  const metricsFresh = connected && elapsed < 250 && (!state?.timing || brokerLive);
+  const metricsFresh = connected && elapsed < 250 && (!state?.timing || heartbeatActive);
   $('packet-rate').textContent = metricsFresh && Number.isFinite(state?.packets_per_second) ? state.packets_per_second.toFixed(1) : '—';
   $('byte-rate').textContent = metricsFresh && Number.isFinite(state?.bytes_per_second) ? (state.bytes_per_second / 1024).toFixed(2) : '—';
   const current = (state?.objects || []).filter(o => observationAge(o, v.now, lastFetch) < 1000);
@@ -366,7 +409,6 @@ async function poll() {
   } catch (_) { connected = false; if (rateHistory.length && rateHistory[rateHistory.length - 1].packets !== null) rateHistory.push({ t: performance.now(), packets: null, bytes: null }); render(); }
   finally { fetching = false; setTimeout(poll, 75); }
 }
-$('stream-mode').onchange = () => { $('switch-port').value = $('stream-mode').value; };
 $('object').onchange = () => { selectedField = null; render(); };
 $('group').onchange = () => { selectedField = null; syncGraph(); render(); };
 $('technical').addEventListener('change', () => document.body.classList.toggle('technical-hidden', !$('technical').checked));
@@ -392,24 +434,57 @@ $('connect').onsubmit = async event => {
   $('connect-status').textContent = 'Connecting to the selected Switch…';
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 2000);
   try {
-    const endpoint = encodeURIComponent($('switch-host').value.trim()) + ':' + encodeURIComponent($('switch-port').value);
+    const endpoint = encodeURIComponent($('switch-host').value.trim()) + ':4244';
     const response = await fetch(API_BASE + '/connect?endpoint=' + endpoint, {
       method: 'POST', headers: API_HEADERS, body: '',
       credentials: 'same-origin', cache: 'no-store', signal: controller.signal
     });
-    if (!response.ok) throw new Error('Endpoint rejected');
+    if (!response.ok) throw new Error(await response.text() || 'Endpoint rejected');
     setupGeneration++;
     frozen = false; frozenState = null; state = null; session = null; connected = false;
     history = []; rateHistory = []; historySequence = null; lastRate = -Infinity;
     previous.clear(); highlights.clear(); selectedField = null;
     syncPause();
-    $('connect-status').textContent = 'Connected endpoint ' + $('switch-host').value.trim() + ':' + $('switch-port').value + ' through the bundled Python broker · enable raw telemetry explicitly on the Switch Connection page · waiting for incoming packets, not proof of a live stream.';
+    $('connect-status').textContent = 'Target selected: ' + $('switch-host').value.trim() + ':4244 · waiting for a valid Switch heartbeat. Target selection alone does not confirm incoming telemetry.';
     syncObjects(); render();
-  } catch (_) {
-    $('connect-status').textContent = 'Connection setup failed. Check the numeric private IPv4, UDP port and standalone Workbench receiver. No external broker is required; retry Connect explicitly.';
+  } catch (error) {
+    $('connect-status').textContent = 'Target selection failed: ' + error.message + ' Check the Switch private IPv4 and local Workbench receiver.';
   } finally { clearTimeout(timer); button.disabled = offlineSmoke; }
 };
 setInterval(render, 100); poll();
+</script>
+<script>
+function visualAssetUrl(path) { return '/ui/smash-ultimate-assets/' + path.split('/').map(encodeURIComponent).join('/'); }
+function updateStageArt() {
+  const select = document.getElementById('stage-reference'), image = document.getElementById('stage-art');
+  if (!select.value) { image.removeAttribute('src'); image.hidden = true; image.alt = ''; return; }
+  const name = select.selectedOptions[0].textContent;
+  image.src = visualAssetUrl(select.value); image.alt = `Manual stage reference: ${name}; not detected from telemetry`; image.hidden = false;
+  image.onerror = () => { image.hidden = true; document.getElementById('asset-status').textContent = `Stage image unavailable: ${name}`; };
+}
+async function loadVisualAssets() {
+  const status = document.getElementById('asset-status');
+  try {
+    const response = await fetch('/ui/smash-ultimate-assets/catalog.json');
+    if (!response.ok) throw Error(`HTTP ${response.status}`);
+    const catalog = await response.json();
+    if (!Array.isArray(catalog.fighters) || !Array.isArray(catalog.stages)) throw Error('Invalid local asset catalog');
+    fighterAssets = new Map(catalog.fighters.map(fighter => [Number(fighter.kind), fighter]));
+    const select = document.getElementById('stage-reference');
+    for (const stage of catalog.stages) select.add(new Option(stage.name, stage.path));
+    let savedStage = '';
+    try { savedStage = localStorage.getItem('wb-stage-art') || ''; } catch (_) {}
+    if ([...select.options].some(option => option.value === savedStage)) select.value = savedStage;
+    select.addEventListener('change', () => {
+      try { localStorage.setItem('wb-stage-art', select.value); } catch (_) {}
+      updateStageArt();
+    });
+    updateStageArt(); syncObjects();
+    if (typeof renderAnalysis === 'function' && typeof view === 'function') renderAnalysis(view());
+    status.textContent = `${fighterAssets.size} verified fighter portraits and ${catalog.stages.length} stage images available. Portrait identity follows the selected object’s raw fighter-kind ID; stage image selection is manual.`;
+  } catch (error) { status.textContent = `Local visual assets unavailable: ${error.message}`; }
+}
+loadVisualAssets();
 </script>
 </body>
 </html>

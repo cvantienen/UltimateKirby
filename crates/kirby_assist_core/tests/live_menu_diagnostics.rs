@@ -69,12 +69,25 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
     assert!(!menu.ledge_held);
     assert!(menu.diagnostic_selection(6).is_none());
     use kirby_assist_core::native_input::MAPPER_L;
-    // Opening starts in Categories at Ledge; wrap left to Logs and enter its page.
-    use kirby_assist_core::native_input::MAPPER_DPAD_LEFT;
+    use kirby_assist_core::native_input::{MAPPER_DPAD_UP, MAPPER_DPAD_DOWN};
     use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
-    for buttons in [0, MAPPER_L | MAPPER_DPAD_LEFT,
+    // Categories wrap upward to Logs. R3 opens the page, then its action list.
+    for buttons in [0, MAPPER_L | MAPPER_DPAD_UP,
         0, MAPPER_L | MENU_STICK_CLICK,
         0, MAPPER_L | MENU_STICK_CLICK] {
+        input.buttons = buttons;
+        input.physical = buttons;
+        menu.input(input);
+    }
+    // Record / pause follows Return, Back, Details and Categories.
+    for _ in 0..4 {
+        for buttons in [0, MAPPER_L | MAPPER_DPAD_DOWN] {
+            input.buttons = buttons;
+            input.physical = buttons;
+            menu.input(input);
+        }
+    }
+    for buttons in [0, MAPPER_L | MENU_STICK_CLICK] {
         input.buttons = buttons;
         input.physical = buttons;
         menu.input(input);
@@ -82,6 +95,18 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
     assert!(kirby_assist_core::menu_logs::enabled(), "Logs toggle enables indicators outside battles");
     menu.input(input);
     assert!(kirby_assist_core::menu_logs::enabled(), "held R3 must not toggle again");
+    for buttons in [0, MAPPER_L | MENU_STICK_CLICK] {
+        input.buttons = buttons;
+        input.physical = buttons;
+        menu.input_retained_presentation(input);
+    }
+    for _ in 0..4 {
+        for buttons in [0, MAPPER_L | MAPPER_DPAD_DOWN] {
+            input.buttons = buttons;
+            input.physical = buttons;
+            menu.input_retained_presentation(input);
+        }
+    }
     for buttons in [0, MAPPER_L | MENU_STICK_CLICK] {
         input.buttons = buttons;
         input.physical = buttons;

@@ -29,6 +29,16 @@ def telemetry_connect_route(route):
     return f'/connect?endpoint={host}:{port}'
 
 
+def telemetry_capture_enabled(route):
+    parsed = urlsplit(route)
+    if parsed.path != '/capture' or parsed.fragment or parsed.scheme or parsed.netloc:
+        raise ValueError('Unknown telemetry route')
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    if set(query) != {'enabled'} or len(query['enabled']) != 1 or query['enabled'][0] not in {'true', 'false'}:
+        raise ValueError('Set capture enabled to true or false')
+    return query['enabled'][0] == 'true'
+
+
 class TelemetryViewer:
     """Attach a view to Workbench's shared in-process receiver."""
     def __init__(self, root: Path):
@@ -40,7 +50,6 @@ class TelemetryViewer:
 
     def start(self):
         self.broker.request('/api/workbench/state')
-        self.broker.request('/api/workbench/capture', 'POST', {'enabled': True})
         self.ready = True
         self.status = 'Shared broker ready · desktop 4245 → Switch 4244'
         return self.snapshot()
@@ -50,6 +59,11 @@ class TelemetryViewer:
         if not self.ready:
             raise RuntimeError('Attach to the shared broker first')
         if method == 'POST':
+            if urlsplit(route).path == '/capture':
+                enabled = telemetry_capture_enabled(route)
+                capture = self.broker.request('/api/workbench/capture', 'POST', {'enabled': enabled})
+                self.status = 'Raw archive capture ' + ('enabled' if enabled else 'paused')
+                return 200, 'application/json', json.dumps(capture).encode()
             route = telemetry_connect_route(route)
             host = route.split('endpoint=', 1)[1].rpartition(':')[0]
             self.broker.connect(host)
@@ -72,5 +86,5 @@ class TelemetryViewer:
 
     def stop(self):
         self.ready = False
-        self.status = 'View detached · shared broker and other clients remain running'
+        self.status = 'View detached · shared broker and raw archive capture remain unchanged'
         return self.snapshot()

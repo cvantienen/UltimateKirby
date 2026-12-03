@@ -32,6 +32,20 @@ impl Drop for CallbackGuard<'_> {
     }
 }
 
+pub(super) fn apply_output_adjustments(
+    mapped: &mut MappedInputs,
+    adjustments: &kirby_assist_core::native_input::MapperOutputAdjustments,
+) {
+    let (buttons, left, right) = adjustments.apply(
+        mapped.buttons,
+        [mapped.left_x, mapped.left_y],
+        [mapped.right_x, mapped.right_y],
+    );
+    mapped.buttons = buttons;
+    [mapped.left_x, mapped.left_y] = left;
+    [mapped.right_x, mapped.right_y] = right;
+}
+
 /// Byte offset of the controller pointer inside the mapper wrapper.
 const CONTROLLER_POINTER_OFFSET_BYTES: usize = 0x10;
 /// Size of the opaque native gyro/repeat prefix.

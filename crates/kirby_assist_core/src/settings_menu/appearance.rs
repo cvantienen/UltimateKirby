@@ -139,8 +139,8 @@ impl MenuSelection {
                 format!("Background opacity: {}%", v.opacity),
                 format!("Show help: {}", if v.show_help { "ON" } else { "OFF" }),
                 "Browse fighter: Left/Right to select a profile".into(),
-                "Restore defaults: L + A".into(),
-                "Save appearance: L + Y (or L + A here)".into(),
+                "Restore defaults: R3".into(),
+                "Save appearance: R3".into(),
             ],
             footer: vec![self.appearance_status.clone().unwrap_or_else(|| {
                 "Hold L + D-pad: adjust | L + Y: save | Release L: gameplay".into()

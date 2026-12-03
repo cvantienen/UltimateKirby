@@ -166,22 +166,18 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     let gap = 8.0 * scale;
     let [mut width, mut height] = view.appearance.panel_size(display.x, display.y);
     width = width.min(display.x * 0.90);
-    height = (height * 1.15).min(display.y * 0.90);
+    height = height.min(display.y * 0.85);
     let logs = view.training_categories_active && view.training_category == MenuSelection::LOGS_CATEGORY
         && !view.training_tab_focus && !view.details_open && view.mode != 5;
     let text_size = view.appearance.font_size(display.y);
     if logs {
-        width = (text_size * 44.0 + 12.0 * scale).min(display.x * 0.85);
+        width = (text_size * 38.0 + 24.0 * scale).min(display.x * 0.85);
     } else if !view.details_open {
-        width = width.min(text_size * 20.0 + 12.0 * scale);
-    }
-    if view.training_tab_focus && !view.details_open {
-        let text = text_size;
-        width = width.min((text * 18.0 + 24.0 * scale).min(display.x * 0.85));
+        width = width.min(text_size * 30.0 + 24.0 * scale);
     }
     if view.details_open {
-        width = (width * 1.35).min(display.x * 0.90);
-        height = (height * 1.25).min(display.y * 0.90);
+        width = (text_size * 38.0 + 24.0 * scale).min(display.x * 0.85);
+        height = (height * 1.15).min(display.y * 0.85);
     }
     igPushFont(std::ptr::null_mut(), text_size);
     for (slot, value) in [
@@ -242,7 +238,8 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
             }).sum::<f32>();
             rows + body + if view.row.slot().is_some() && !view.body.is_empty() { line * 3.0 } else { 0.0 }
         };
-        let chrome = line * 6.0 + 24.0 * scale;
+        let chrome = line * (6.0 + if view.navigation_focus.is_some() { 3.0 } else { 0.0 })
+            + 24.0 * scale;
         height = height.min(content + chrome).max((line * 8.0 + 20.0 * scale).min(display.y * 0.85));
     }
     let (mut position, pivot) = view.appearance.placement(display.x, display.y);
@@ -314,6 +311,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     icon_label(
         if view.training_tab_focus { c"CATEGORIES" }
             else if view.mode == 5 { c"MENU ACTIONS" }
+            else if view.lightweight { view.lightweight_label.as_deref().unwrap_or(c"KIRBY ASSIST") }
             else { current.map_or(c"KIRBY ASSIST", |label| label.as_c_str()) },
         if view.training_tab_focus { MenuIcon::Grid }
             else if view.mode == 5 { MenuIcon::Edit }
@@ -321,49 +319,39 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         scale,
         accent(view),
     );
-    if !view.training_tab_focus {
-    let nav_x = igGetCursorPosX();
-    let nav_y = igGetCursorPosY();
-    let nav_width = igGetContentRegionAvail().x.max(1.0) / 3.0;
-    let mut nav_end = nav_y;
-    for (index, label) in [c"Back", c"Categories", c"Actions"].iter().enumerate() {
-        igSetCursorPosX(nav_x + index as f32 * nav_width);
-        igSetCursorPosY(nav_y);
-        let selected = view.navigation_focus == Some(index);
-        let height = igCalcTextSize(label.as_ptr(), std::ptr::null(), false,
-            (nav_width - 8.0 * scale).max(1.0)).y;
-        if selected {
-            let p = igGetCursorScreenPos();
-            ImDrawList_AddRectFilled(igGetWindowDrawList(), p,
-                ImVec2_c { x: p.x + nav_width - 4.0 * scale, y: p.y + height },
-                igGetColorU32_Vec4(color(accent(view).x, accent(view).y, accent(view).z, 0.18)),
-                3.0 * scale, 0 as _);
+    if !view.training_tab_focus && view.navigation_focus.is_some() {
+        for (index, label) in [c"Back", c"Categories", c"Actions"].iter().enumerate() {
+            igPushID_Int(index as i32);
+            lightweight::design::button(
+                label,
+                view.navigation_focus == Some(index),
+                scale,
+                accent(view),
+            );
+            igPopID();
         }
-        igPushTextWrapPos(nav_x + (index + 1) as f32 * nav_width - 8.0 * scale);
-        igPushStyleColor_Vec4(ImGuiCol_Text as _, if selected { accent(view) } else { palette::muted() });
-        igTextUnformatted(label.as_ptr(), std::ptr::null());
-        igPopStyleColor(1);
-        igPopTextWrapPos();
-        nav_end = nav_end.max(igGetCursorPosY());
+        igSeparator();
     }
-    igSetCursorPosX(nav_x);
-    igSetCursorPosY(nav_end);
-    igDummy(ImVec2_c { x: 0.0, y: 0.0 });
+    if !view.training_tab_focus && view.mode == 0 {
+        let (_, _, focus) = view.row_window();
+        if let Some(context) = view.row_context.get(focus) {
+            section(context, palette::muted());
+        }
     }
     let line = igGetTextLineHeightWithSpacing();
     let available = igGetContentRegionAvail();
     let footer = if view.navigation_focus.is_some() {
-        c"Hold L | Left/Right Button | Down Return | R3 Activate"
+        c"Hold L | Up/Down Move | R3 Select | Up/Down at ends: Return"
     } else if view.details_open {
-        c"L+D-pad Scroll | L+R3 Back"
+        c"Hold L | Up/Down Scroll | R3 Back"
     } else if view.training_categories_active && view.training_category == MenuSelection::LOGS_CATEGORY && !view.training_tab_focus {
-        c"L+R3: Logs | L+Left: Navigation"
+        c"Hold L | Up/Down: Scroll | R3: Log actions"
     } else if view.training_tab_focus {
-        c"Hold L | Up/Down Category | R3 Open | - Close"
+        c"Hold L | Up/Down: Choose category | R3: Open | Minus: Hide"
     } else if view.mode == 5 {
-        c"Hold L | Up/Down Choose | R3 Run | - Close"
+        c"Hold L | Up/Down: Choose | R3: Select | Minus: Hide"
     } else {
-        c"Hold L: D-pad Move/Adjust | R3 Open | - Close\nUp at first row: Navigation"
+        c"Hold L: D-pad Move/Adjust | R3 Select | Minus Show/Hide"
     };
     let footer_height = igCalcTextSize(
         footer.as_ptr(),
@@ -387,7 +375,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     });
     let help = help.filter(|_| help_height < available.y * 0.25);
     let help_height = if help.is_some() { help_height } else { 0.0 };
-    let height = (available.y - footer_height - status_height - help_height - 8.0 * scale).max(line);
+    let height = (available.y - footer_height - status_height - help_height - line * 0.5 - 12.0 * scale).max(1.0);
     if view.details_open {
         lightweight::draw_details(view, height, display.y);
         if let Some(status) = status {
@@ -406,16 +394,6 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
             | ImGuiWindowFlags_NoSavedSettings) as _,
     );
     if shown {
-        let wide = view.appearance.show_help && !view.training_tab_focus && !logs
-            && igGetContentRegionAvail().x >= 640.0 * scale
-            && igGetContentRegionAvail().y >= line * 8.0;
-        let columns = wide && igBeginTable(c"##studio_layout".as_ptr(), 2,
-            (ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp) as _, ImVec2_c { x: 0.0, y: 0.0 }, 0.0);
-        if columns {
-            igTableSetupColumn(c"Content".as_ptr(), ImGuiTableColumnFlags_WidthStretch as _, 3.0, 0);
-            igTableSetupColumn(c"Context".as_ptr(), ImGuiTableColumnFlags_WidthStretch as _, 2.0, 0);
-            igTableNextColumn();
-        }
         if !view.diagnostics.is_empty() {
             icon_label(c"DIAGNOSTICS", MenuIcon::Info, scale, accent(view));
             for diagnostic in &view.diagnostics {
@@ -461,11 +439,6 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
             draw_recipe_body(view, display, scale);
         } else {
             draw_value_rows(view, scale);
-        }
-        if columns {
-            igTableNextColumn();
-            draw_inspector(view, height - 4.0 * scale, scale, display.y);
-            igEndTable();
         }
     }
     igEndChild();
@@ -676,77 +649,6 @@ pub(super) fn reference_font(display_height: f32) -> f32 {
 
 /// Controller focus owns the adjacent scrolling list. This reference region has
 /// no independent input route; explicitly disclose overflow instead of shrinking.
-unsafe fn draw_inspector(view: &Snapshot, height: f32, scale: f32, display_height: f32) {
-    let size = view.appearance.font_size(display_height);
-    igPushFont(std::ptr::null_mut(), size);
-    igPushStyleVar_Vec2(
-        ImGuiStyleVar_ItemSpacing as _,
-        ImVec2_c {
-            x: 2.0 * scale,
-            y: size * 0.12,
-        },
-    );
-    let notice = c"L+R3: Actions > Details";
-    let width = igGetContentRegionAvail().x.max(1.0);
-    let notice_height =
-        igCalcTextSize(notice.as_ptr(), std::ptr::null(), false, width).y + size * 0.24;
-    let content_height = (height - notice_height).max(size);
-    let shown = igBeginChild_Str(
-        c"##reference".as_ptr(),
-        ImVec2_c {
-            x: 0.0,
-            y: content_height,
-        },
-        0 as _,
-        (ImGuiWindowFlags_NoInputs
-            | ImGuiWindowFlags_NoScrollbar
-            | ImGuiWindowFlags_NoBackground
-            | ImGuiWindowFlags_NoSavedSettings) as _,
-    );
-    let mut overflow = false;
-    if shown {
-        section(
-            if view.mode == 1 {
-                c"RECIPE STUDIO"
-            } else if view.mode == 2 {
-                c"RECIPE LIBRARY"
-            } else {
-                c"CONTEXT"
-            },
-            accent(view),
-        );
-        if let Some(navigation) = &view.navigation {
-            card_text(navigation);
-        }
-        if view.browsing_without_fighter {
-            status_marker(c"Profile browsing · Playback disabled", palette::warning());
-        }
-        if !view.editing_allowed {
-            section(c"Recipe editing requires Training", palette::muted());
-        }
-        if super::save::busy() {
-            status_marker(c"Saving · Keep Smash open", palette::warning());
-        }
-        for detail in &view.details {
-            draw_detail(detail);
-        }
-        if !view.controls.is_empty() {
-            section(c"CONTROLS", accent(view));
-            for detail in &view.controls {
-                draw_detail(detail);
-            }
-        }
-        overflow = igGetCursorPosY() > content_height;
-        igSetScrollY(0.0);
-    }
-    igEndChild();
-    if overflow {
-        section(notice, palette::warning());
-    }
-    igPopStyleVar(1);
-    igPopFont();
-}
-
 /// Selects a footer tint based on the cached line's status prefix.
 pub(super) fn footer_tint(line: &CStr) -> ImVec4_c {
     let bytes = line.to_bytes();
@@ -814,8 +716,8 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
 /// Scroll follows controller focus, including the full height of wrapped widgets.
 unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let size = view.appearance.font_size(display.y);
-    let notice = c"L+R3: Actions > Details";
-    let notice_height = if view.focus.is_none() {
+    let notice = c"Hold L, then choose Actions > Details";
+    let notice_height = if view.focus.is_none() && igGetContentRegionAvail().y > size * 4.0 {
         igPushFont(std::ptr::null_mut(), size);
         let height = igCalcTextSize(
             notice.as_ptr(),
@@ -904,7 +806,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 }
                 _ => {},
             }
-            if !matches!(view.body_widgets.get(index), Some(view::PanelWidget::Choice { .. })) {
+            if !matches!(view.body_widgets.get(index), Some(view::PanelWidget::Choice { .. } | view::PanelWidget::Field { .. })) {
                 tile(row_height, scale, if action { palette::action() } else { accent(view) }, focused);
             }
             if action {
@@ -919,7 +821,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                     lightweight::design::button(label, focused, scale, palette::action());
                 }
                 Some(view::PanelWidget::Field { label, value }) => {
-                    lightweight::design::field(label, value, scale);
+                    lightweight::design::choice(label, value, None, false, focused, scale, accent(view));
                 }
                 Some(view::PanelWidget::Toggle { label, enabled }) => draw_toggle(label, *enabled),
                 Some(view::PanelWidget::Meter {
@@ -961,7 +863,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
         }
     }
     igEndChild();
-    if overflow {
+    if overflow && notice_height > 0.0 {
         igPushFont(std::ptr::null_mut(), size);
         section(notice, palette::warning());
         igPopFont();

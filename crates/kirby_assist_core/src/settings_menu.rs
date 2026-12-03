@@ -1301,6 +1301,32 @@ fn cycle(index: usize, count: usize, forward: bool) -> usize {
 }
 
 #[cfg(test)]
+fn select_menu_action(
+    menu: &mut MenuSelection,
+    presets: &MenuPresets,
+    label: &str,
+    allow_editing: bool,
+) -> u32 {
+    let tap = |menu: &mut MenuSelection, buttons| {
+        menu.input_with_editing(0, presets, allow_editing);
+        menu.input_with_editing(MAPPER_L | buttons, presets, allow_editing)
+    };
+    menu.training_tab_focus = false;
+    menu.details_open = false;
+    menu.navigation_focus = None;
+    let actions = menu.menu_action_labels();
+    let index = actions
+        .iter()
+        .position(|value| *value == label)
+        .unwrap_or_else(|| panic!("missing {label}: {actions:?}"));
+    menu.menu_actions = Some(0);
+    for _ in 0..index {
+        tap(menu, DPAD_DOWN);
+    }
+    tap(menu, MENU_STICK_CLICK)
+}
+
+#[cfg(test)]
 mod stream_controls_tests {
     use super::*;
 
@@ -1317,29 +1343,30 @@ mod stream_controls_tests {
             menu.input_with_editing(0, &MenuPresets::EMPTY, training);
             menu.input_with_editing(buttons, &MenuPresets::EMPTY, training)
         };
-        if menu.navigation_focus.is_some() { tap(menu, MAPPER_L | DPAD_DOWN); }
-        tap(menu, MAPPER_L | DPAD_LEFT | MENU_STICK_CLICK);
+        if menu.logs_page() {
+            tap(menu, MAPPER_L | MENU_STICK_CLICK);
+        } else {
+            for _ in 0..64 {
+                if menu.navigation_focus.is_some() { break; }
+                tap(menu, MAPPER_L | DPAD_UP);
+            }
+            if let Some(cursor) = menu.navigation_focus {
+                for _ in cursor..2 { tap(menu, MAPPER_L | DPAD_DOWN); }
+                tap(menu, MAPPER_L | MENU_STICK_CLICK);
+            }
+        }
         let index = menu.menu_action_labels().iter().position(|value| *value == label).unwrap();
         for _ in 0..index { tap(menu, MAPPER_L | DPAD_DOWN); }
         tap(menu, MAPPER_L | MENU_STICK_CLICK)
     }
+    fn category(menu: &mut MenuSelection, direction: u32, training: bool) {
+        action(menu, "Categories", training);
+        menu.input_with_editing(0, &MenuPresets::EMPTY, training);
+        menu.input_with_editing(MAPPER_L | direction, &MenuPresets::EMPTY, training);
+        menu.input_with_editing(0, &MenuPresets::EMPTY, training);
+        menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &MenuPresets::EMPTY, training);
+    }
     fn press(menu: &mut MenuSelection, buttons: u32, training: bool) -> u32 {
-        if buttons == MAPPER_L | MAPPER_ZR || buttons == MAPPER_L | MAPPER_ZL {
-            action(menu, "Categories", training);
-            menu.input_with_editing(0, &MenuPresets::EMPTY, training);
-            menu.input_with_editing(MAPPER_L | if buttons & MAPPER_ZR != 0 { DPAD_RIGHT } else { DPAD_LEFT }, &MenuPresets::EMPTY, training);
-            menu.input_with_editing(0, &MenuPresets::EMPTY, training);
-            return menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &MenuPresets::EMPTY, training);
-        }
-        if !menu.training_tab_focus && menu.navigation_focus.is_none() && menu.network_page() && buttons & MAPPER_L != 0 && buttons & (MAPPER_A | DPAD_SIDES) != 0 {
-            return action(menu, "Toggle selected connection setting", training);
-        }
-        if menu.logs_page() && buttons == MAPPER_L | MAPPER_A && !menu.training_tab_focus {
-            return action(menu, "Record / pause logs", training);
-        }
-        if menu.logs_page() && buttons == MAPPER_L | MAPPER_B {
-            return action(menu, "Categories", training);
-        }
         menu.input_with_editing(0, &MenuPresets::EMPTY, training);
         menu.input_with_editing(buttons, &MenuPresets::EMPTY, training)
     }
@@ -1348,22 +1375,48 @@ mod stream_controls_tests {
     fn scene_categories_include_connection_and_logs_but_skip_fighter_editor() {
         let mut menu = scene_menu();
         menu.set_training_category(3);
-        press(&mut menu, MAPPER_L | MAPPER_ZR, false);
+        category(&mut menu, DPAD_DOWN, false);
         assert!(menu.network_page());
-        press(&mut menu, MAPPER_L | MAPPER_ZR, false);
+        category(&mut menu, DPAD_DOWN, false);
         assert!(menu.appearance_page());
-        press(&mut menu, MAPPER_L | MAPPER_ZR, false);
+        category(&mut menu, DPAD_DOWN, false);
         assert!(menu.logs_page());
-        press(&mut menu, MAPPER_L | MAPPER_ZL, false);
-        press(&mut menu, MAPPER_L | MAPPER_ZL, false);
+        category(&mut menu, DPAD_UP, false);
+        category(&mut menu, DPAD_UP, false);
         assert!(menu.network_page());
         press(&mut menu, MAPPER_L | DPAD_UP, false);
         assert_eq!(menu.navigation_focus, Some(0));
-        press(&mut menu, MAPPER_L | DPAD_RIGHT, false);
+        press(&mut menu, MAPPER_L | DPAD_LEFT, false);
         press(&mut menu, MAPPER_L | MENU_STICK_CLICK, false);
         assert!(menu.training_tab_focus);
-        press(&mut menu, MAPPER_L | DPAD_LEFT, false);
+        press(&mut menu, MAPPER_L | DPAD_UP, false);
         assert_eq!(menu.training_category, 3);
+    }
+
+    #[test]
+    fn menu_rejects_non_menu_buttons_and_keeps_side_directions_off_navigation() {
+        let mut menu = scene_menu();
+        let row = menu.row;
+        for button in [
+            MAPPER_A,
+            MAPPER_B,
+            MAPPER_X,
+            MAPPER_Y,
+            MAPPER_R,
+            MAPPER_ZL,
+            MAPPER_ZR,
+        ] {
+            press(&mut menu, MAPPER_L | button, false);
+            assert_eq!(menu.row, row);
+            assert!(menu.menu_actions.is_none());
+        }
+
+        menu.navigation_focus = Some(1);
+        press(&mut menu, MAPPER_L | DPAD_LEFT, false);
+        press(&mut menu, MAPPER_L | DPAD_RIGHT, false);
+        assert_eq!(menu.navigation_focus, Some(1));
+        press(&mut menu, DPAD_UP | MENU_STICK_CLICK, false);
+        assert_eq!(menu.navigation_focus, Some(1));
     }
 
     #[test]
@@ -1373,7 +1426,7 @@ mod stream_controls_tests {
         assert!(!menu.telemetry_enabled && !menu.log_stream_enabled && !menu.logging_paused);
         for row in 0..4 {
             menu.network_row = row;
-            for button in [MAPPER_A, DPAD_LEFT, DPAD_RIGHT] {
+            for button in [MENU_STICK_CLICK, DPAD_LEFT, DPAD_RIGHT] {
                 press(&mut menu, MAPPER_L | button, false);
                 assert!(menu.network_page());
                 assert_eq!(menu.telemetry_toggle_requested, row == 2);
@@ -1396,7 +1449,7 @@ mod stream_controls_tests {
         }
         for row in 0..2 {
             menu.network_row = row;
-            press(&mut menu, MAPPER_L | MAPPER_A, true);
+            press(&mut menu, MAPPER_L | MENU_STICK_CLICK, true);
             assert_eq!(menu.lan_toggle_requested, row == 0);
             assert_eq!(menu.lan_receive_requested, row == 1);
         }
@@ -1422,7 +1475,7 @@ mod stream_controls_tests {
     }
 
     #[test]
-    fn logs_page_r3_toggles_recording_directly_once_per_press() {
+    fn logs_page_r3_actions_toggle_recording_once_per_selection() {
         let mut menu = scene_menu();
         menu.set_training_category(MenuSelection::LOGS_CATEGORY);
         menu.input_with_editing(0, &MenuPresets::EMPTY, false);
@@ -1430,13 +1483,12 @@ mod stream_controls_tests {
         assert!(!menu.logging_toggle_requested);
         for paused in [false, true] {
             menu.logging_paused = paused;
-            menu.input_with_editing(0, &MenuPresets::EMPTY, false);
-            let consumed = menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &MenuPresets::EMPTY, false);
+            let consumed = action(&mut menu, "Record / pause logs", false);
             assert!(menu.logging_toggle_requested);
             assert_ne!(consumed & MENU_STICK_CLICK, 0);
             assert!(menu.menu_actions.is_none());
             assert!(!menu.telemetry_toggle_requested && !menu.log_stream_toggle_requested);
-            menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &MenuPresets::EMPTY, false);
+            menu.input_with_editing(0, &MenuPresets::EMPTY, false);
             assert!(!menu.logging_toggle_requested);
         }
     }
@@ -1445,9 +1497,9 @@ mod stream_controls_tests {
     fn local_logging_toggle_preserves_paused_log_scrolling_and_requires_l() {
         let mut menu = scene_menu();
         menu.set_training_category(MenuSelection::LOGS_CATEGORY);
-        press(&mut menu, MAPPER_A, false);
+        press(&mut menu, MENU_STICK_CLICK, false);
         assert!(!menu.logging_toggle_requested);
-        assert_ne!(press(&mut menu, MAPPER_L | MAPPER_A, false) & MENU_STICK_CLICK, 0);
+        assert_ne!(action(&mut menu, "Record / pause logs", false) & MENU_STICK_CLICK, 0);
         assert!(menu.logging_toggle_requested);
         assert!(!menu.telemetry_toggle_requested && !menu.log_stream_toggle_requested);
         menu.input_with_editing(MAPPER_L | MAPPER_A, &MenuPresets::EMPTY, false);
@@ -1462,13 +1514,13 @@ mod stream_controls_tests {
             assert_eq!(menu.logs_offset, 3);
             press(&mut menu, MAPPER_L | DPAD_DOWN, false);
             assert_eq!(menu.logs_offset, 2);
-            press(&mut menu, MAPPER_L | DPAD_RIGHT, false);
+            action(&mut menu, "Go live", false);
             assert_eq!(menu.logs_offset, 0);
             assert!(!menu.training_tab_focus);
             let panel = menu.recipe_panel(&MenuPresets::EMPTY);
             assert_eq!(panel.body.iter().any(|s| s.contains("no capture")), paused);
         }
-        press(&mut menu, MAPPER_L | MAPPER_B, false);
+        action(&mut menu, "Categories", false);
         assert!(menu.training_tab_focus);
         press(&mut menu, MAPPER_L | MAPPER_A, false);
         assert!(!menu.logging_toggle_requested);
