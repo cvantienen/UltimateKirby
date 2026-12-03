@@ -254,6 +254,17 @@ class BrokerTests(unittest.TestCase):
         self.assertEqual(ack[:8], b'ASLA\x02\0\0\0')
         self.assertEqual(struct.unpack_from('<QQH', ack, 8), (77, 1, 2))
 
+    def test_reconstructed_text_archive_preserves_sender_drop_counter(self):
+        self.attach_without_worker()
+        self.broker.capture = Mock()
+        with self.broker.condition:
+            self.broker._append_text(42, 'mode explanation', dropped=7)
+        record = self.broker.capture.submit.call_args.args[0]
+        self.assertEqual(record['dropped'], 7)
+        self.assertEqual(record['session'], '77')
+        self.assertEqual(record['report'], '42')
+        self.assertEqual(record['decoded']['status'], 'complete')
+
     def test_reliable_text_partial_timeout_session_and_invalid_frames(self):
         self.attach_without_worker()
         self.broker.capture = Mock()
@@ -407,6 +418,8 @@ class BrokerTests(unittest.TestCase):
             with patch('workbench_local_broker._SHARED', self.broker):
                 viewer = TelemetryViewer(Path(directory))
                 viewer.start()
+                self.assertFalse(self.broker.capture.snapshot()['enabled'])
+                viewer.request('/capture?enabled=true', method='POST')
                 self.assertTrue(self.broker.capture.snapshot()['enabled'])
                 factory.assert_not_called()
                 self.assertFalse(self.broker.state()['connected'])

@@ -60,7 +60,10 @@ pub(super) fn mapper_candidate(index: i32) -> Option<u32> {
 /// Native objects referenced by a cached route must be valid for read-only validation.
 pub(super) unsafe fn admit_selected_route(index: i32) -> bool {
     let diagnostic_session = crate::logging::session();
-    if !mapper_candidate(index).is_some_and(|id| observations::valid_local_route(id, index)) {
+    let candidate = mapper_candidate(index);
+    if observations::battle_menu_ready_go() != Some(true)
+        || !candidate.is_some_and(|id| observations::valid_local_route(id, index))
+    {
         suspend_selected_route(index);
         return false;
     }

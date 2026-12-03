@@ -245,7 +245,7 @@ fn replay_startup(session: u64) {
     if let Ok(startup) = STARTUP.try_lock() {
         if let Some(message) = startup.as_deref() {
             if let Some(sender) = SENDER.get() {
-                enqueue_message(sender, Envelope { session: session as usize, transport: 0,
+                enqueue_message(sender, Envelope { session: session as usize, transport: super::continuous::log_ticket(),
                     message: Message::Text(message.to_owned()) });
             }
         }

@@ -62,6 +62,7 @@ class BatchedCapture:
         self.capacity, self.batch_size, self.interval = capacity, batch_size, interval
         self.condition = threading.Condition()
         self.queue = deque()
+        self.queue_sizes = deque()
         self.queued_bytes = 0
         self.byte_capacity = 2 * 1024 * 1024
         self.text_dropped = self.uncaptured_text = 0
@@ -113,6 +114,7 @@ class BatchedCapture:
                 self.error = 'Capture queue overflow; affected records unrecoverable'
                 return False
             self.queue.append(record)
+            self.queue_sizes.append(size)
             self.queued_bytes += size
             if is_text:
                 self.uncaptured_text = self.uncaptured_first_us = self.uncaptured_last_us = 0
@@ -140,7 +142,7 @@ class BatchedCapture:
                         break
                     self.condition.wait(remaining)
                 batch = [self.queue.popleft() for _ in range(min(self.batch_size, len(self.queue)))]
-                self.queued_bytes -= sum(len(json.dumps(record, ensure_ascii=True, separators=(',', ':')).encode()) for record in batch)
+                self.queued_bytes -= sum(self.queue_sizes.popleft() for _ in batch)
                 if not batch and self.stopping:
                     return
             groups = {}

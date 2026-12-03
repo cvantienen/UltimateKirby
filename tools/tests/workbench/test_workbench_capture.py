@@ -53,6 +53,21 @@ class CaptureTests(unittest.TestCase):
             self.assertTrue(all(record['received_unix_us'] > 1_000_000_000_000_000 for record in records))
             self.assertFalse(capture.thread.is_alive())
 
+    def test_capture_dequeue_does_not_reserialize_under_queue_lock(self):
+        calls = []
+        capture = BatchedCapture(writer=lambda path, record: calls.append(record), interval=10)
+        with capture.condition:
+            capture.enabled = True
+            capture.submit({'family': 'ASDT', 'decoded': {'text': 'Ω' * 100}})
+            self.assertGreater(capture.queued_bytes, 0)
+            capture.stopping = True
+        with patch('workbench_capture.json.dumps', side_effect=AssertionError('dequeue must reuse recorded sizes')):
+            capture._run()
+        self.assertEqual(capture.queued_bytes, 0)
+        self.assertEqual(len(capture.queue_sizes), 0)
+        self.assertEqual(capture.written, 1)
+        self.assertEqual(len(calls), 1)
+
     def test_raw_capture_queue_overload_and_write_failure_are_reported(self):
         entered = threading.Event()
         release = threading.Event()
@@ -159,6 +174,23 @@ class CaptureTests(unittest.TestCase):
                     client.perform('logs')
             self.assertFalse(client.connected)
             self.assertEqual(len(client.capture_path.read_text().splitlines()), 1)
+
+    def test_diagnostic_capture_preserves_transport_identity_and_loss_metadata(self):
+        client = LanClient()
+        client.connected = True
+        client.host, client.port = '192.168.1.10', 4244
+        entry = {'id': 1, 'text': 'TEXT LOSS: partial report', 'report': '42',
+                 'status': 'partial/unrecoverable', 'truncated': False}
+        batch = {'session': '77', 'entries': [entry], 'next': 1, 'dropped': 3}
+        with tempfile.TemporaryDirectory() as directory:
+            client.capture_path = Path(directory) / 'diagnostic.txt'
+            with patch('workbench_broker.BrokerClient.request', return_value=batch):
+                result = client.perform('logs')
+            saved = json.loads(client.capture_path.read_text())
+        self.assertEqual(result['entries'], [entry])
+        self.assertEqual(saved['entries'], [entry])
+        self.assertEqual(saved['session'], '77')
+        self.assertEqual(saved['dropped'], 3)
 
     def test_receive_is_explicit_and_pausing_preserves_editor_connection(self):
         client = LanClient()

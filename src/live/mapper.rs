@@ -2988,16 +2988,18 @@ pub(super) unsafe fn finish_mapper_overlay(
     });
     if !current {
         if let Some(saved) = preparation.restore {
+            let (left, right) = kirby_assist_core::native_input::stale_overlay_sticks(
+                saved.stick,
+                saved.right_stick,
+            );
             saved.restore();
-            // Native mapping already saw the stale overlay. Fence its result
-            // too; remapping would process native history twice in one poll.
+            // Reject stale action buttons, but preserve physical walking/drift.
+            // Remapping would process native history twice in one poll.
             if !output.is_null() {
                 let mapped = output.cast::<MappedInputs>();
                 (*mapped).buttons = 0;
-                (*mapped).left_x = 0;
-                (*mapped).left_y = 0;
-                (*mapped).right_x = 0;
-                (*mapped).right_y = 0;
+                [(*mapped).left_x, (*mapped).left_y] = left;
+                [(*mapped).right_x, (*mapped).right_y] = right;
             }
         }
         return;

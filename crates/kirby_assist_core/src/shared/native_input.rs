@@ -275,6 +275,12 @@ pub fn mapped_stick_axis(axis: f32) -> i8 {
     }
 }
 
+/// Reject stale automation without erasing the player's physical movement.
+/// Action buttons remain suppressed because the native mapper saw stale input.
+pub fn stale_overlay_sticks(left: [f32; 2], right: [f32; 2]) -> ([i8; 2], [i8; 2]) {
+    (left.map(mapped_stick_axis), right.map(mapped_stick_axis))
+}
+
 /// Select the largest signed-byte stick value strictly below native dash entry.
 /// Unknown thresholds must not be replaced by an assumed walking strength.
 pub fn fastest_walk_stick(walk_threshold: f32, dash_threshold: f32) -> Option<f32> {

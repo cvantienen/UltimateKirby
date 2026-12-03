@@ -568,7 +568,11 @@ unsafe fn game_entry_id(id: u32) -> i32 {
 mod local_fighter;
 mod observations {
     pub(super) use super::local_fighter::valid_local_route;
+    pub(super) unsafe fn battle_menu_ready_go() -> Option<bool> {
+        Some(super::READY_GO.load(super::Ordering::Relaxed))
+    }
 }
+static READY_GO: AtomicBool = AtomicBool::new(true);
 
 #[test]
 fn route_checks_reject_missing_inactive_recycled_cpu_and_other_controller_fighters() {
@@ -605,6 +609,15 @@ fn route_checks_reject_missing_inactive_recycled_cpu_and_other_controller_fighte
             let mut state = STATE.lock().unwrap();
             assert_eq!(state.mapping_index, Some(0));
             state.session.update(true);
+            state.associated_object = Some(7);
+            state.human_routes[0] = Some((7, Instant::now()));
+        }
+        READY_GO.store(false, Ordering::Relaxed);
+        assert!(!runtime::admit_selected_route(0), "a retained fighter route before GO must not authorize assistance");
+        assert!(!runtime::feature_activity_allowed());
+        READY_GO.store(true, Ordering::Relaxed);
+        {
+            let mut state = STATE.lock().unwrap();
             state.associated_object = Some(7);
             state.human_routes[0] = Some((7, Instant::now()));
         }

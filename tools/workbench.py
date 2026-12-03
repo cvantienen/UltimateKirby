@@ -274,7 +274,7 @@ class LanClient:
                 cursor = int(batch['next'])
                 session_changed = self.log_session is not None and batch.get('session') != self.log_session
                 after = 0 if session_changed or cursor < self.next else self.next
-                entries = [{'id': int(entry['id']), 'text': entry['text']} for entry in batch['entries'] if int(entry['id']) > after][:64]
+                entries = [{**entry, 'id': int(entry['id'])} for entry in batch['entries'] if int(entry['id']) > after][:64]
                 payload = json.dumps({'entries': entries, 'next': entries[-1]['id'] if entries else cursor,
                                       'dropped': int(batch['dropped'])}).encode()
                 result = json.loads(payload)
@@ -299,6 +299,7 @@ class LanClient:
                             append_record(self.capture_path, {
                                 'received_at': datetime.now(timezone.utc).isoformat(),
                                 'source': f'{self.host}:{self.port}', 'generation': generation,
+                                'session': batch.get('session'),
                                 **result, 'restarted': restarted})
                         except OSError as error:
                             raise RuntimeError('Diagnostic capture could not be synced to disk; disconnected without advancing the cursor') from error

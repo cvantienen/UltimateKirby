@@ -2,6 +2,13 @@
 use super::*;
 
 #[test]
+fn stale_overlay_preserves_physical_walking_and_airborne_drift() {
+    assert_eq!(stale_overlay_sticks([-1.0, 0.0], [0.0, 0.0]), ([-127, 0], [0, 0]));
+    assert_eq!(stale_overlay_sticks([0.5, -0.5], [0.0, 1.0]), ([63, -63], [0, 127]));
+    assert_eq!(stale_overlay_sticks([0.0, 0.0], [0.0, 0.0]), ([0, 0], [0, 0]));
+}
+
+#[test]
 fn scene_menu_hid_conversion_preserves_navigation_without_changing_assist_conversion() {
     let hid = crate::live_input::HID_L | crate::live_input::HID_MINUS
         | (1 << 5) | (1 << 12) | (1 << 15);

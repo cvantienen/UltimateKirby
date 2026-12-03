@@ -239,6 +239,7 @@ fn worker_delivers_across_scenes_but_respects_recording_toggle() {
     observe(true);
     assert!(!active(), "Training entry must not override the recording toggle");
     assert_eq!(live_logs(0), paused);
+    super::super::continuous::STARTUP_TICKET.store(0, Ordering::Release);
     set_enabled(true);
     write_for_session(first_session, "old static transition");
     write_owned_for_session(first_session, "old deferred preparation".into());
@@ -246,6 +247,7 @@ fn worker_delivers_across_scenes_but_respects_recording_toggle() {
     wait_for("second training message");
     let second = live_logs(0);
     assert!(second.contains("startup latest status"));
+    assert_eq!(super::super::continuous::STARTUP_TICKET.load(Ordering::Acquire), super::super::continuous::log_ticket());
     assert!(!second.contains("old static transition"));
     *STARTUP.lock().unwrap() = None;
     assert!(!second.contains("first training message"));

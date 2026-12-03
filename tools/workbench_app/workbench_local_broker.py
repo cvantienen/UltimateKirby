@@ -387,7 +387,7 @@ class LocalBroker:
             self.last_log_received = self.clock()
         self.log_dropped = max(self.log_dropped, dropped)
         self.capture.submit({'family': 'ASLG', 'session': str(self.session),
-                             'report': str(report), 'decoded': entry,
+                             'report': str(report), 'dropped': dropped, 'decoded': entry,
                              'source': f'{self.target}:{SWITCH_PORT}'})
 
     def _expire_text(self, force=False):
