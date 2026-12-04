@@ -445,6 +445,18 @@ fn imported_input_is_descriptive_and_can_be_reselected_after_cycling() {
     assert_eq!(editor.compiled(key).unwrap().actions(), &[action]);
 }
 #[test]
+fn zero_frame_waits_survive_editor_opening() {
+    for actions in ["wait:0", "wait:0,a:1", "a:1,wait:0", "wait:2,wait:0,wait:3,a:1,wait:0"] {
+        let sequence = crate::sequence_config::Catalog::parse(&format!(
+            "[kirby.neutral.zero]\nstart_delay=0\nactions={actions}"
+        )).unwrap().entries()[0].sequence;
+        let mut editor = RecipeEditor::default();
+        editor.ensure((0, 0), sequence);
+        assert_eq!(editor.compiled((0, 0)), Some(sequence), "{actions}");
+    }
+}
+
+#[test]
 fn wait_inside_facing_branch_remains_in_that_branch() {
     let sequence = crate::sequence_config::Catalog::parse(
         "[kirby.x.branch]\nstart_delay=0\nactions=if_facing_opponent,wait:3,a:1,else_facing,b:1,end_facing",

@@ -23,7 +23,7 @@ impl MenuSelection {
         } else if self.unified {
             panel.footer.insert(0, "Visible menu: hold L for menu controls | Release L for gameplay | Release used buttons before gameplay resumes".into());
         }
-        if self.unified && !self.menu_editing_allowed && !self.network_page() && !self.logs_page() {
+        if self.unified && !self.menu_editing_allowed {
             panel.footer = vec![
                 "Visible menu: hold L + D-pad for menu controls | Release L for gameplay | Minus: close".into(),
                 "Choice and assist-mode controls remain available; sequence editing, testing and file saves are only in Training.".into(),
@@ -60,18 +60,6 @@ impl MenuSelection {
     }
 
     fn recipe_panel_contents(&self, presets: &MenuPresets) -> RecipePanel {
-        if self.logs_page() && !self.training_tab_focus {
-            return RecipePanel {
-                header: vec!["Logs | Live indicators + four transitions".into()],
-                body: vec![if self.logging_paused {
-                    "Menu indicators OFF — no capture or retained events".into()
-                } else {
-                    "Menu indicators ON — desktop diagnostics are independent".into()
-                }],
-                footer: vec!["Select Actions to view log controls".into()],
-                ..RecipePanel::default()
-            };
-        }
         if self.appearance_page() && !self.training_tab_focus {
             return self.appearance_panel();
         }
@@ -91,9 +79,6 @@ impl MenuSelection {
                 ],
                 focus: None,
             };
-        }
-        if self.network_page() {
-            return self.network_panel();
         }
         if self.tuning_page {
             return self.tuning_panel();
@@ -194,38 +179,6 @@ impl MenuSelection {
             focus: Some((0..row).filter(|i| self.tuning_group_visible(*i)).count()),
         }
     }
-    fn network_panel(&self) -> RecipePanel {
-        let states = [self.lan_enabled, self.lan_receiving, self.telemetry_enabled, self.log_stream_enabled];
-        let labels = [
-            "Training only: allow Workbench editor reads (UDP 4244)",
-            "Training only: allow computer to save config edits",
-            "Raw telemetry stream (desktop UDP 4245)",
-            "Log stream (desktop UDP 4245)",
-        ];
-        let hints = [
-            "Training only. Authorize editor reads independently of stream selection.",
-            "Training only. Keep editor open; save/discard local drafts first.",
-            "Initially OFF. Raw telemetry and Log stream can run independently or together.",
-            "Initially OFF. Rich diagnostics require an active desktop connection; independent of menu indicators.",
-        ];
-        RecipePanel {
-            header: vec!["Connection".into()],
-            body: labels.iter().enumerate().map(|(i, label)| {
-                format!("{} {}: {}", if i == self.network_row { ">" } else { " " }, label, if states[i] { "ON" } else { "OFF" })
-            }).collect(),
-            footer: [
-                Some("Select Actions to change connection settings | Private LAN only".into()),
-                Some(if self.logging_paused { "Menu indicators OFF" } else { "Menu indicators ON" }.into()),
-                self.appearance.show_help.then(|| hints[self.network_row.min(3)].into()),
-                self.appearance.show_help.then(|| "Editor permissions expire outside Training. Traffic is unencrypted.".into()),
-                (!self.lan_editing_allowed()).then(|| "Remote edits blocked / Training + clean drafts required".into()),
-                self.lan_status.clone(),
-                self.telemetry_status.clone(),
-            ].into_iter().flatten().collect(),
-            focus: Some(self.network_row.min(3)),
-        }
-    }
-
     /// One fighter-setting row: value plus where that value comes from.
     fn tuning_line(&self, i: usize, selected: bool) -> String {
         let custom = self.tuning.0[i];

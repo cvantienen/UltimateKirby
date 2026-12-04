@@ -5,7 +5,6 @@
 //! Plain English: This module keeps the in-game settings menu and current choices
 //! up to date.
 use super::PROFILES;
-use kirby_assist_core::button_bindings::Mode;
 use kirby_assist_core::fighter_profiles::{
     presets::{MenuPresets, PresetSlot},
     FighterProfile, FighterProfiles,
@@ -55,29 +54,7 @@ pub(super) fn recover_saved_file() -> Result<(), String> {
     save::recover()
 }
 
-#[cfg(not(test))]
-pub(crate) fn lan_read() -> Result<(Vec<u8>, String), String> {
-    save::lan_read()
-}
-
-#[cfg(not(test))]
-pub(crate) fn lan_write(
-    body: &[u8],
-    revision: &str,
-    allowed: impl Fn() -> bool,
-) -> Result<(), String> {
-    save::lan_write(body, revision, allowed)
-}
-
-/// Updates menu presence from an existing local-fighter callback timestamp.
-pub(super) fn observe_local_fighter(now: std::time::Instant) {
-    #[cfg(not(test))]
-    menu::observe_local_fighter(now);
-    #[cfg(test)]
-    let _ = now;
-}
-
-/// Requests a transient display of the runtime enabled state.
+/// Refreshes local controller presence for menu rendering.
 pub(super) fn observe_menu_controller(now: std::time::Instant) {
     #[cfg(not(test))]
     menu::observe_menu_controller(now);
@@ -117,21 +94,12 @@ pub(super) fn poll_maintenance() {
     #[cfg(not(test))]
     menu::finish_deferred_clear();
     let cleanup = cleanup_pending() && !super::MASTER_IN_MATCH.load(Ordering::Acquire);
-    #[cfg(not(test))]
-    let reload_check = crate::diagnostics::lan::reload_pending();
-    #[cfg(test)]
-    let reload_check = false;
-    if !cleanup && !save::has_result() && !reload_check {
+    if !cleanup && !save::has_result() {
         return;
     }
     let Ok(mut state) = super::STATE.try_lock() else {
         return;
     };
-    #[cfg(not(test))]
-    if crate::diagnostics::lan::take_reload() {
-        state.cancel();
-        state.settings_menu = None;
-    }
     let cleanup =
         cleanup && !state.menu_battle_active && !super::MASTER_IN_MATCH.load(Ordering::Acquire);
     if let Some(menu) = state.settings_menu.as_mut() {
@@ -252,15 +220,6 @@ fn end_preview(selection: &mut MenuSelection) {
 }
 
 #[derive(Default)]
-/// Caches diagnostic configuration revisions.
-struct DiagnosticState {
-    /// Last resolved diagnostic configuration.
-    config: Option<kirby_assist_core::diagnostics::modes::Configuration>,
-    /// Current configuration cache key, including enablement.
-    stamp: Option<(i32, u64, bool)>,
-}
-
-#[derive(Default)]
 /// Per-fighter menu selections and derived runtime caches.
 pub(super) struct SettingsMenu {
     appearance: kirby_assist_core::settings_menu::Appearance,
@@ -296,8 +255,6 @@ pub(super) struct SettingsMenu {
     appearance_browse_row: Option<usize>,
     /// Defers restoration of saved training state until gameplay resumes.
     resume_saved_state: bool,
-    /// Deduplicates diagnostic configuration snapshots.
-    diagnostics: DiagnosticState,
 }
 impl SettingsMenu {
     #[cfg(test)]
@@ -330,26 +287,9 @@ impl SettingsMenu {
     pub fn for_fighter(&self, kind: i32) -> Option<&Self> {
         (self.kind == Some(kind)).then_some(self)
     }
-    /// Borrows the current gameplay selection for read-only diagnostic labels.
-    pub(super) fn diagnostic_selection(&self, kind: i32) -> Option<&MenuSelection> {
-        if !crate::logging::active() {
-            #[cfg(not(test))]
-            if !crate::diagnostics::telemetry::ready() { return None; }
-            #[cfg(test)]
-            return None;
-        }
-        self.for_fighter(kind)?.scoped().filter(|s| !s.lightweight)
-    }
+
     /// Finds a cached display label for a saved menu choice.
-    pub fn selected_choice_labels(&self, kind: i32, slot: PresetSlot) -> Option<(&str, &str)> {
-        let selection = self.for_fighter(kind)?.current()?;
-        let profile = PROFILES.get()?.profile(kind)?;
-        selection.choice_labels(
-            &profile.menu_options,
-            slot,
-            selection.choices[slot as usize],
-        )
-    }
+
     /// Returns the active preview slot from the current selection.
     pub fn preview_slot(&self) -> Option<PresetSlot> {
         self.current().and_then(|s| s.preview_slot)
@@ -489,9 +429,7 @@ impl SettingsMenu {
     }
     /// Returns the effective Auto Tech mode with startup fallback.
     pub fn auto_tech(&self, startup_default: bool) -> bool {
-        self.current().map_or(startup_default, |s| {
-            s.effective_mode(Mode::AutoTech, s.auto_tech)
-        })
+        self.current().map_or(startup_default, |s| s.auto_tech)
     }
     /// Reads grab-dodge enablement from the scoped selection.
     pub fn grab_dodge_enabled(&self) -> bool {
@@ -511,9 +449,8 @@ impl SettingsMenu {
             return (false, false);
         };
         (
-            kind == kirby_assist_core::fighter_kinds::KIRBY
-                && s.effective_mode(Mode::IdleCrouch, s.idle_crouch),
-            s.effective_mode(Mode::TiltTurn, s.tilt_turn) && s.tuning.tilt_turn(kind).any(),
+            kind == kirby_assist_core::fighter_kinds::KIRBY && s.idle_crouch,
+            s.tilt_turn && s.tuning.tilt_turn(kind).any(),
         )
     }
     /// Schedules the quick menu to open on the next input update.
@@ -611,9 +548,7 @@ impl SettingsMenu {
     }
     /// Returns retained auto-mash state or the startup default.
     pub fn auto_mash(&self, startup_default: bool) -> bool {
-        let base = self.auto_mash.unwrap_or(startup_default);
-        self.current()
-            .map_or(base, |s| s.effective_mode(Mode::AutoMash, base))
+        self.auto_mash.unwrap_or(startup_default)
     }
     /// Drops current scope, pending actions, and derived caches without deleting profiles.
     pub fn invalidate(&mut self) {
@@ -649,7 +584,6 @@ impl SettingsMenu {
     }
     /// Ends match scope and conditionally releases retained session data.
     pub fn end_match(&mut self) {
-        kirby_assist_core::menu_logs::clear();
         self.display_battle(false);
         self.resume_saved_state = false;
         self.open_requested = false;
@@ -662,7 +596,6 @@ impl SettingsMenu {
         self.rules.clear();
         CLEANUP_PENDING.store(false, std::sync::atomic::Ordering::Release);
         self.passthrough_buttons = None;
-        self.diagnostics = DiagnosticState::default();
         self.resolved = ResolvedSettings::default();
         self.view_revision = None;
         #[cfg(not(test))]
@@ -670,14 +603,7 @@ impl SettingsMenu {
     }
     /// Updates ImGui battle visibility without affecting menu state.
     pub fn display_battle(&self, active: bool) {
-        if !active {
-            crate::logging::observe(false);
-        }
         #[cfg(not(test))]
-        if !active {
-            crate::diagnostics::lan::revoke();
-            crate::diagnostics::telemetry::revoke();
-        }
         #[cfg(not(test))]
         menu::set_battle_active(active);
         #[cfg(test)]
@@ -731,7 +657,6 @@ impl SettingsMenu {
             },
         );
         update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
-        poll_stream_controls(selection);
         if selection.revision != previous_revision {
             self.view_revision = None;
         }
@@ -784,31 +709,7 @@ impl SettingsMenu {
         let profile = kind.and_then(|kind| PROFILES.get()?.profile(kind));
         let available = available && profile.is_some();
         let gameplay = gameplay && fighter_present;
-        if !available || !training {
-            crate::logging::observe(false);
-        }
-        if !available || !crate::logging::active() {
-            self.diagnostics = DiagnosticState::default();
-        }
-        #[cfg(not(test))]
-        let other_drafts_clean = self
-            .selections
-            .iter()
-            .all(|(saved_kind, s)| Some(*saved_kind) == kind || !s.lan_has_unsaved_edits());
-        #[cfg(not(test))]
-        crate::diagnostics::lan::observe(
-            available && training,
-            available
-                && training
-                && other_drafts_clean
-                && kind == self.kind
-                && self
-                    .selections
-                    .get(&kind.unwrap_or(-1))
-                    .is_some_and(|s| s.lan_editing_allowed()),
-        );
-        #[cfg(not(test))]
-        crate::diagnostics::telemetry::observe(available && training);
+
         let (Some(kind), Some(profile)) = (kind, profile.filter(|_| available)) else {
             #[cfg(not(test))]
             menu::clear_battle_hud();
@@ -833,7 +734,11 @@ impl SettingsMenu {
         }
         selection.appearance = self.appearance;
         selection.appearance_status = self.appearance_status.clone();
-        if let Some(row) = self.appearance_browse_row.take().filter(|_| !fighter_present) {
+        if let Some(row) = self
+            .appearance_browse_row
+            .take()
+            .filter(|_| !fighter_present)
+        {
             selection.menu_hidden = false;
             selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
             selection.training_tab_focus = false;
@@ -906,40 +811,7 @@ impl SettingsMenu {
                 || selection.autopilot_held(buttons));
         self.resolved.refresh(selection, profile, base);
         request_saves(selection, kind, options, available && training);
-        #[cfg(not(test))]
-        {
-            crate::diagnostics::lan::observe(
-                training,
-                training && other_drafts_clean && selection.lan_editing_allowed(),
-            );
-            if std::mem::take(&mut selection.lan_toggle_requested) {
-                selection.lan_status = crate::diagnostics::lan::toggle().err();
-                bump_content(selection);
-            }
-            if std::mem::take(&mut selection.lan_receive_requested) {
-                if let Err(error) = crate::diagnostics::lan::toggle_receiving() {
-                    selection.lan_status = Some(error);
-                }
-                bump_content(selection);
-            }
-            let enabled = crate::diagnostics::lan::enabled();
-            let receiving = crate::diagnostics::lan::receiving();
-            let status = crate::diagnostics::lan::status().or_else(|| selection.lan_status.clone());
-            if selection.lan_enabled != enabled
-                || selection.lan_receiving != receiving
-                || selection.lan_status != status
-            {
-                selection.lan_enabled = enabled;
-                selection.lan_receiving = receiving;
-                selection.lan_status = status;
-                bump_content(selection);
-            }
-        }
-        poll_stream_controls(selection);
-        if crate::logging::active() {
-            self.diagnostics
-                .log_configuration(kind, profile, selection, *auto_mash);
-        }
+
         #[cfg(not(test))]
         if self.view_revision != Some(selection.revision)
             && menu::publish(profile, selection, *auto_mash)
@@ -967,10 +839,8 @@ impl SettingsMenu {
     /// A different native fighter replaces every cached per-fighter view.
     /// Invalidates cross-fighter state and retains only the newly active fighter entry.
     fn switch_fighter(&mut self, kind: i32, _training: bool) {
-        kirby_assist_core::menu_logs::clear();
         #[cfg(not(test))]
         menu::clear_battle_hud();
-        crate::calibration::clear();
         self.invalidate();
         // Keep drafts and saved choices when the selected fighter changes.
         self.kind = Some(kind);
@@ -1009,7 +879,7 @@ fn new_selection(
 ) -> MenuSelection {
     let mut s = MenuSelection::new(&profile.menu_options);
     s.unified = true;
-    s.logging_paused = !kirby_assist_core::menu_logs::enabled();
+
     s.simplified_reactions = true;
     if let Some(saved) = super::SEQUENCES.get() {
         let library = saved.lock().unwrap_or_else(|e| e.into_inner());
@@ -1065,11 +935,8 @@ fn route_input(selection: &mut MenuSelection, options: &MenuPresets, input: Rout
     } else {
         selection.input_with_editing(buttons, options, training)
     };
-    if !training {
-        selection.lan_toggle_requested = false;
-        selection.lan_receive_requested = false;
-    }
-    if !training && !bindings_blocked
+    if !training
+        && !bindings_blocked
         && selection.preview_slot.is_some_and(|slot| !slot.is_button())
     {
         selection.preview_slot = None;
@@ -1098,41 +965,6 @@ fn update_appearance(
         let message = preferences::request(*appearance);
         *status = Some(message.clone());
         selection.appearance_status = Some(message);
-        bump_content(selection);
-    }
-}
-
-fn poll_stream_controls(selection: &mut MenuSelection) {
-    #[cfg(not(test))]
-    {
-        if std::mem::take(&mut selection.telemetry_toggle_requested) {
-            selection.telemetry_status = crate::diagnostics::continuous::toggle_raw().err();
-            bump_content(selection);
-        }
-        if std::mem::take(&mut selection.log_stream_toggle_requested) {
-            selection.telemetry_status = crate::diagnostics::continuous::toggle_logs().err();
-            bump_content(selection);
-        }
-        let raw = crate::diagnostics::continuous::raw_enabled();
-        let logs = crate::diagnostics::continuous::logs_enabled();
-        let status = crate::diagnostics::continuous::status()
-            .or_else(|| selection.telemetry_status.clone());
-        if selection.telemetry_enabled != raw
-            || selection.log_stream_enabled != logs
-            || selection.telemetry_status != status
-        {
-            selection.telemetry_enabled = raw;
-            selection.log_stream_enabled = logs;
-            selection.telemetry_status = status;
-            bump_content(selection);
-        }
-    }
-    if selection.logging_toggle_requested && kirby_assist_core::menu_logs::toggle() {
-        selection.logging_toggle_requested = false;
-    }
-    let logging_paused = !kirby_assist_core::menu_logs::enabled();
-    if selection.logging_paused != logging_paused {
-        selection.logging_paused = logging_paused;
         bump_content(selection);
     }
 }
@@ -1220,109 +1052,7 @@ fn recipe_job(
     })
 }
 
-/// Row positions in core's diagnostic `Configuration` table. Row 10 is a
 /// removed slot kept only so later rows stay aligned.
-/// Stable indices that align local menu selections with diagnostic configuration rows.
-mod config_rows {
-    use super::PresetSlot;
-    /// Number of rows in the core diagnostic configuration table.
-    pub const COUNT: usize = 25;
-    /// Diagnostic row index for the Y binding.
-    pub const Y_BINDING: usize = 6;
-    /// Diagnostic row index for Auto Mash.
-    pub const AUTO_MASH: usize = 7;
-    /// Diagnostic row index for Idle Crouch.
-    pub const IDLE_CROUCH: usize = 8;
-    /// Diagnostic row index for Tilt Turn.
-    pub const TILT_TURN: usize = 9;
-    /// Diagnostic row index for Spot Punish.
-    pub const SPOT_PUNISH: usize = 11;
-    /// Diagnostic row index for Grab Dodge.
-    pub const GRAB_DODGE: usize = 12;
-    /// Diagnostic row index for Auto Tech.
-    pub const AUTO_TECH: usize = 13;
-    /// Diagnostic row index for Ledge Mode.
-    pub const LEDGE_MODE: usize = 22;
-    /// Diagnostic row index for Out of Shield.
-    pub const OUT_OF_SHIELD: usize = 23;
-    /// Diagnostic row index for Shield Pressure.
-    pub const SHIELD_PRESSURE: usize = 24;
-    /// Rows that show a slot's selected choice, with the text used when it has none.
-    pub const CHOICES: [(usize, PresetSlot, &str); 11] = [
-        (0, PresetSlot::Neutral, "unknown selection"),
-        (1, PresetSlot::Jump, "unknown selection"),
-        (2, PresetSlot::Roll, "unknown selection"),
-        (3, PresetSlot::Attack, "unknown selection"),
-        (4, PresetSlot::Drop, "unknown selection"),
-        (16, PresetSlot::X, "Normal button / custom draft"),
-        (17, PresetSlot::Y, "Normal button / custom draft"),
-        (18, PresetSlot::DpadUp, "Normal / custom / mode"),
-        (19, PresetSlot::DpadDown, "Normal / custom / mode"),
-        (20, PresetSlot::DpadLeft, "Normal / custom / mode"),
-        (21, PresetSlot::DpadRight, "Normal / custom / mode"),
-    ];
-}
-
-/// Produces the stable row-aligned diagnostic representation for a selection.
-fn configuration(
-    kind: i32,
-    profile: &FighterProfile,
-    selection: &MenuSelection,
-    auto_mash: bool,
-) -> kirby_assist_core::diagnostics::modes::Configuration {
-    use config_rows as row;
-    use kirby_assist_core::fighter_kinds::{KIRBY, YOSHI};
-    let on_off = |on| if on { "ON" } else { "OFF" };
-    let mut rows = ["unavailable for this fighter"; row::COUNT];
-    for (index, slot, fallback) in row::CHOICES {
-        rows[index] = selection
-            .choice_labels(
-                &profile.menu_options,
-                slot,
-                selection.choices[slot as usize],
-            )
-            .map_or(fallback, |(_, name)| name);
-    }
-    if matches!(kind, YOSHI | KIRBY) {
-        rows[row::Y_BINDING] = "Removed (use Y sequence)";
-    }
-    if kind == KIRBY {
-        rows[row::IDLE_CROUCH] = on_off(selection.idle_crouch);
-    }
-    rows[row::AUTO_MASH] = on_off(auto_mash);
-    rows[row::TILT_TURN] = on_off(selection.tilt_turn);
-    rows[row::SPOT_PUNISH] = on_off(selection.spot_punish);
-    rows[row::GRAB_DODGE] = on_off(selection.grab_dodge);
-    rows[row::AUTO_TECH] = on_off(selection.auto_tech);
-    rows[row::LEDGE_MODE] = on_off(selection.ledge_mode());
-    rows[row::OUT_OF_SHIELD] =
-        on_off(selection.effective_mode(Mode::OutOfShield, selection.out_of_shield));
-    rows[row::SHIELD_PRESSURE] = on_off(selection.shield_pressure);
-    kirby_assist_core::diagnostics::modes::Configuration::new(profile.name, rows)
-        .with_reflect(selection.auto_reflect)
-}
-
-impl DiagnosticState {
-    /// Log the visible configuration once per change, never per frame.
-    fn log_configuration(
-        &mut self,
-        kind: i32,
-        profile: &FighterProfile,
-        selection: &MenuSelection,
-        auto_mash: bool,
-    ) {
-        let stamp = (kind, selection.revision, auto_mash);
-        if self.stamp == Some(stamp) && self.config.is_some() {
-            return;
-        }
-        let report = configuration(kind, profile, selection, auto_mash);
-        if self.config != Some(report) {
-            self.config = Some(report);
-            crate::logging::write_configuration(report);
-        }
-        self.stamp = Some(stamp);
-    }
-}
 
 /// Installs the renderer callbacks in the Standard plugin.
 pub(super) fn install() {

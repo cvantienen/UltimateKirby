@@ -18,12 +18,6 @@
 // so `kirby_assist_core::native_input` and similar callers are unaffected.
 
 pub mod config;
-pub mod diagnostic_http;
-pub mod diagnostics;
-pub mod menu_logs;
-pub mod telemetry;
-/// Shared AutoSmash-compatible UDP packet encoding for the Kirby worker.
-pub mod unified_udp;
 /// Fighter reference facts, profiles, native state tables and fighter-specific policies.
 pub mod fighters {
     pub mod auto_counter;
@@ -94,7 +88,6 @@ pub mod fighters {
         facing.is_finite() && facing.abs() >= 0.5
     }
 }
-pub mod lan_editor;
 pub mod live_input;
 pub mod manual_controls;
 /// Independent assistance policies and their decision helpers.
@@ -113,7 +106,6 @@ pub mod policies {
     pub mod reaction_rules;
     pub mod shield_pressure;
     pub mod spot_dodge;
-    pub mod spot_punish;
     pub mod tools;
 }
 pub mod runtime;
@@ -128,17 +120,18 @@ pub mod shared {
     pub mod timing;
 }
 
-pub use config::{button_bindings, option_read, settings};
+pub use config::{button_bindings, settings};
 pub use fighters::game_and_watch as projectile_reflect;
 pub(crate) use fighters::ganondorf as flame_choke;
 pub use fighters::{
-    auto_counter, fighter_data, fighter_kinds, fighter_profiles, fighter_tuning, kirby, native_states,
+    auto_counter, fighter_data, fighter_kinds, fighter_profiles, fighter_tuning, kirby,
+    native_states,
 };
 pub use policies::spot_dodge::roll_read;
 pub use policies::{
-    assist, auto_spacing, autopilot_guard, defense_response, grab_handoff, ledge_position, ledge_trap,
-    ledge_trump, move_input, out_of_shield, posture, reaction_rules, shield_pressure, spot_dodge,
-    spot_punish, tools,
+    assist, auto_spacing, autopilot_guard, defense_response, grab_handoff, ledge_position,
+    ledge_trap, ledge_trump, move_input, out_of_shield, posture, reaction_rules, shield_pressure,
+    spot_dodge, tools,
 };
 pub use runtime::{runtime_toggle, session, training_test};
 pub use sequence_config::sequence;
@@ -159,12 +152,8 @@ pub use input::{
     arbitrate, ArbitrationResult, ButtonSet, ControllerFrame, InputPermissions, InputRecipe,
     LeftStickIntent, StickPosition,
 };
-pub use runtime::AssistRuntime;
 pub use sequence::{
     ConfirmedSequence, ConfirmedStep, InputSequence, InputStep, SequenceObservation, SequenceState,
 };
-pub use state::{
-    FighterKind, FighterObservation, GameAdapter, GameObservationSource, InputBridge, RunContext,
-    Scenario, ScenarioSample,
-};
+pub use state::{FighterKind, FighterObservation, RunContext, Scenario, ScenarioSample};
 pub use tools::{AutoMash, AutoTech};

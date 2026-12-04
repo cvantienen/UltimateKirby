@@ -68,7 +68,10 @@ fn load_on_worker() -> Result<LoadedConfig, String> {
         }
     };
     if let Ok(mut state) = super::STATE.lock() {
-        state.settings_menu.get_or_insert_with(Default::default).load_appearance();
+        state
+            .settings_menu
+            .get_or_insert_with(Default::default)
+            .load_appearance();
     }
     prepare_runtime(config, sequences)
 }
@@ -104,11 +107,7 @@ fn read_bounded_text(reader: impl Read) -> io::Result<String> {
 fn prepare_runtime(config: LiveConfig, mut sequences: Catalog) -> Result<LoadedConfig, String> {
     // Conflicts preserve the entire catalog; migration must not disable loading.
     // The reusable migration API reports the named choices for explicit resolution.
-    if let Err(error) = sequences.migrate_mode_swap() {
-        crate::logging::retain_startup(&format!(
-            "configuration warning: legacy mode-swap migration skipped; original catalog preserved: {error}"
-        ));
-    }
+    let _ = sequences.migrate_mode_swap();
     let mut profiles = FighterProfiles::default();
     profiles.validate()?;
     sequences.validate(&profiles)?;

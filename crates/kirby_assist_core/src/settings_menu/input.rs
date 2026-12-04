@@ -78,9 +78,6 @@ impl MenuSelection {
         self.menu_editing_allowed = allow_editing;
         self.appearance_save_requested = false;
         self.browse_fighter_requested = None;
-        self.lan_toggle_requested = false;
-        self.lan_receive_requested = false;
-        self.telemetry_toggle_requested = false;
         if self.rule_binding_stamp != Some(self.recipe_revision) {
             self.refresh_rule_bindings(presets, buttons);
             self.rule_binding_stamp = Some(self.recipe_revision);
@@ -152,22 +149,6 @@ impl MenuSelection {
         if let Some(mask) = self.training_category_input(&s) {
             return mask;
         }
-        if s.editing && self.logs_page() {
-            if s.navigation && !self.training_tab_focus {
-                if s.pad_pressed() && s.pad == DPAD_UP {
-                    self.logs_offset = (self.logs_offset + 1).min(3);
-                    self.view_changed();
-                } else if s.pad_pressed() && s.pad == DPAD_DOWN {
-                    self.logs_offset = self.logs_offset.saturating_sub(1);
-                    self.view_changed();
-                }
-                self.pad_quarantine |= s.pad;
-            }
-            let bound = self.process_bindings(
-                presets, s.buttons, s.pressed, !s.navigation && !s.toggled, s.quarantined,
-            );
-            return s.consume(bound | s.quarantined | self.pad_quarantine);
-        }
         if let Some(mask) = self.mode_shortcuts(presets, &s) {
             return mask;
         }
@@ -189,9 +170,6 @@ impl MenuSelection {
             return s.consume(bound | s.quarantined | self.pad_quarantine);
         }
         if let Some(mask) = self.appearance_input(s.buttons, s.pressed, s.pad) {
-            return mask;
-        }
-        if let Some(mask) = self.network_input(presets, &s) {
             return mask;
         }
         if let Some(mask) = self.tuning_input(&s) {
@@ -252,10 +230,6 @@ impl MenuSelection {
             actions.extend(["Ledge page", "Button bindings", "Assist settings"]);
         } else if self.appearance_page() {
             actions.extend(["Restore appearance defaults", "Save appearance"]);
-        } else if self.network_page() {
-            actions.push("Toggle selected connection setting");
-        } else if self.logs_page() {
-            actions.extend(["Record / pause logs", "Go live"]);
         } else if self.tuning_page && self.editing_allowed() {
             actions.extend(["Previous setting group", "Next setting group", "Restore selected setting", "Save fighter settings"]);
         } else if self.row.slot().is_some() && self.editing_allowed() {
@@ -313,9 +287,8 @@ impl MenuSelection {
         }
         let first = if self.training_tab_focus { self.training_category == 0 }
             else if self.menu_actions.is_some() { self.menu_actions == Some(0) }
-            else if self.details_open || self.logs_page() { false }
+            else if self.details_open { false }
             else if self.appearance_page() { self.appearance_row == 0 }
-            else if self.network_page() { self.network_row == 0 }
             else if self.tuning_page { self.tuning_row == self.tuning_visible_index(0) }
             else if self.recipe_editing { self.editor.as_ref().is_some_and(|editor| editor.cursor == 0) }
             else { self.display_rows().iter().copied().find(|row| self.row_visible(*row)) == Some(self.row) };
@@ -378,20 +351,11 @@ impl MenuSelection {
             } else if self.tuning_page && crate::fighter_tuning::Tuning::is_bool(self.tuning_row) {
                 self.adjust_tuning(true);
                 self.changed();
-            } else if !self.recipe_editing && !self.appearance_page() && !self.network_page() && !self.tuning_page
+            } else if !self.recipe_editing && !self.appearance_page() && !self.tuning_page
                 && !Self::page_link(self.row) && self.row.slot().is_none()
-                && !self.logs_page()
             {
                 self.adjust_mode(true);
                 self.changed();
-            } else if self.logs_page() {
-                self.menu_actions = Some(0);
-                self.content_changed();
-            } else if self.network_page() {
-                let mut confirm = *s;
-                confirm.buttons = MAPPER_L | MAPPER_A;
-                confirm.pressed = MAPPER_A;
-                self.network_input(presets, &confirm);
             } else {
                 self.menu_actions = Some(0);
                 self.content_changed();
@@ -460,17 +424,11 @@ impl MenuSelection {
             "Back" if self.recipe_editing => { self.show_quick(); }
             "Back" if self.lightweight => { self.open_page(MenuRow::LedgePage); }
             "Back" => { self.training_tab_focus = true; }
-            "Record / pause logs" => self.logging_toggle_requested = true,
-            "Go live" => {
-                self.logs_offset = 0;
-                self.view_changed();
-            }
             "Restore appearance defaults" => {
                 self.appearance = Appearance::default();
                 self.appearance_status = Some("Defaults restored - select Save appearance".into());
             }
             "Save appearance" => self.appearance_save_requested = true,
-            "Toggle selected connection setting" => { self.network_input(presets, &command); }
             "Previous setting group" | "Next setting group" => self.change_tuning_group(action == "Next setting group"),
             "Restore selected setting" | "Save fighter settings" => { self.tuning_input(&command); }
             "Edit sequence" => {
@@ -544,11 +502,6 @@ impl MenuSelection {
     /// Training cancels tools that were still open.
     fn sync_scene(&mut self, presets: &MenuPresets, allow_editing: bool) -> bool {
         if self.unified {
-            if !allow_editing {
-                self.lan_enabled = false;
-                self.lan_receiving = false;
-                self.lan_status = None;
-            }
             let starting_match = std::mem::take(&mut self.match_visibility_pending);
             // Button recipes are battle actions, not Training-only previews.
             let cancel = !allow_editing
@@ -589,7 +542,6 @@ impl MenuSelection {
             || self.held_binding.is_some()
             || self.recipe_editing
             || self.tuning_page
-            || self.network_page()
             || self.mode_editor_origin.is_some()
             || self.managing()
             || self.editor.as_ref().is_some_and(|e| e.command_active())
@@ -598,13 +550,6 @@ impl MenuSelection {
     fn change_layout(&mut self, presets: &MenuPresets, allow_editing: bool) {
         self.lightweight = !allow_editing;
         if self.lightweight {
-            self.lan_enabled = false;
-            self.lan_receiving = false;
-            self.lan_status = None;
-            if !self.unified {
-                self.telemetry_enabled = false;
-                self.telemetry_status = None;
-            }
             if !self.lightweight_initialized {
                 self.menu_hidden = false;
                 self.lightweight_initialized = true;
@@ -696,39 +641,6 @@ impl MenuSelection {
         }
         None
     }
-    fn network_input(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
-        if !(s.editing && self.network_page()) {
-            return None;
-        }
-        if self.unified && !s.navigation {
-            let bound = self.process_bindings(
-                presets, s.buttons, s.pressed, !s.toggled, s.quarantined,
-            );
-            return Some(s.consume(bound | s.quarantined | self.pad_quarantine));
-        }
-        let repeat = self.hold.step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
-        if s.pressed & (MAPPER_B | MENU_STICK_CLICK) != 0 {
-            self.set_training_category(0);
-        } else if !s.toggled
-            && (s.pressed & MAPPER_A != 0
-                || s.pad & DPAD_SIDES != 0 && s.pad_pressed())
-        {
-            match self.network_row {
-                0 if s.allow_editing => self.lan_toggle_requested = true,
-                1 if s.allow_editing => self.lan_receive_requested = true,
-                2 if !self.unified || s.navigation => self.telemetry_toggle_requested = true,
-                3 if !self.unified || s.navigation => self.log_stream_toggle_requested = true,
-                _ => {},
-            }
-            self.changed();
-        } else if !s.toggled && (s.pad_pressed() || repeat) && s.pad & (DPAD_UP | DPAD_DOWN) != 0 {
-            self.network_row = cycle(self.network_row, 4, s.pad == DPAD_DOWN);
-            self.view_changed();
-        }
-        self.pad_quarantine |= s.buttons & EDITOR_OWNED_BUTTONS;
-        Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS))
-    }
-
     /// Returns an optional `tuning_input` value.
     fn tuning_input(&mut self, s: &Sample) -> Option<u32> {
         if !(s.editing && s.allow_editing && self.tuning_page) {

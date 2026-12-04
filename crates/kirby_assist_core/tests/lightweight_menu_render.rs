@@ -626,27 +626,6 @@ pub mod bindings {
         });
     }
 }
-mod logging {
-    pub struct Page {
-        pub events: Vec<std::ffi::CString>,
-        pub first: usize,
-        pub last: usize,
-        pub total: usize,
-        pub newer: u64,
-        pub history: bool,
-    }
-    pub fn runtime_log_page(offset: usize, rows: usize) -> Option<Page> {
-        let count = rows.min(128 - offset.min(127));
-        Some(Page {
-            events: (0..count).map(|_| std::ffi::CString::new("Host diagnostic entry").unwrap()).collect(),
-            first: 128 - offset.min(127) - count + 1,
-            last: 128 - offset.min(127),
-            total: 128,
-            newer: offset as u64,
-            history: offset != 0,
-        })
-    }
-}
 mod full {
     use super::*;
     use bindings::*;
@@ -750,10 +729,10 @@ fn compact_menu_uses_one_pane_and_expands_readable_details_without_mutation() {
             let t = t.borrow();
             assert!(t.window_size[0] <= 1280.0 * 0.85);
             assert!(t.window_size[1] <= 720.0 * 0.85);
-            assert!(t.window_size[0] <= if category == MenuSelection::LOGS_CATEGORY as usize { 760.0 } else { 520.0 });
-            assert!(t.window_size[1] <= 720.0 * if category == MenuSelection::LOGS_CATEGORY as usize { 0.82 } else { 0.72 });
+            assert!(t.window_size[0] <= 520.0);
+            assert!(t.window_size[1] <= 720.0 * 0.72);
             assert!(!t.finished.iter().any(|r| r.name == "##reference"));
-            assert!(t.smallest_font >= if category == MenuSelection::LOGS_CATEGORY as usize { 8.0 } else { 15.0 });
+            assert!(t.smallest_font >= 15.0);
             t.window_size
         });
         snapshot.details_open = true;
@@ -762,7 +741,7 @@ fn compact_menu_uses_one_pane_and_expands_readable_details_without_mutation() {
         TRACE.with(|t| {
             let t = t.borrow();
             assert!(t.window_size[0] >= compact[0]);
-            if category != MenuSelection::LOGS_CATEGORY as usize { assert!(t.window_size[1] > compact[1]); }
+            assert!(t.window_size[1] > compact[1]);
             assert!(t.finished.iter().any(|r| r.name == "##page_details"));
             assert!(t.smallest_font >= 15.0);
         });
@@ -841,68 +820,6 @@ fn compact_controls_keep_labels_and_values_without_stretched_sliders() {
 }
 
 #[test]
-fn compact_menu_logs_render_fixed_indicators_and_clear_on_disable() {
-    let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
-    let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
-    menu.menu_hidden = false;
-    menu.set_training_category(MenuSelection::LOGS_CATEGORY);
-    if kirby_assist_core::menu_logs::enabled() { kirby_assist_core::menu_logs::toggle(); }
-    for enabled in [false, true, false] {
-        if kirby_assist_core::menu_logs::enabled() != enabled { kirby_assist_core::menu_logs::toggle(); }
-        menu.logging_paused = !enabled;
-        if enabled {
-            kirby_assist_core::menu_logs::publish(kirby_assist_core::menu_logs::session(),
-                kirby_assist_core::menu_logs::Indicators {
-                    available: true, selected: Some(kirby_assist_core::action_owner::Owner::Counter),
-                    delivered: true, ..Default::default()
-                });
-        }
-        let snapshot = view::build(p, &menu, false, 0).unwrap();
-        TRACE.with(|t| *t.borrow_mut() = Trace::default());
-        unsafe { full::render(&snapshot, 1280.0, 720.0); }
-        TRACE.with(|t| {
-            let t = t.borrow();
-            assert!(t.text.iter().any(|text| text.starts_with(if enabled { "In-game logs: ON" } else { "In-game logs: OFF" })));
-            assert_eq!(t.text.iter().any(|text| text == "Selected input owner"), enabled);
-            assert!(!t.text.iter().any(|text| text.starts_with("LIVE | Events")));
-            assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
-        });
-    }
-}
-
-#[test]
-fn dense_pages_fit_options_and_height_aware_log_rows() {
-    let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
-    let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
-    for category in [3, MenuSelection::LOGS_CATEGORY] {
-        menu.set_training_category(category);
-        let snapshot = view::build(p, &menu, false, 0).unwrap();
-        TRACE.with(|t| *t.borrow_mut() = Trace::default());
-        unsafe { full::render(&snapshot, 1280.0, 720.0); }
-        TRACE.with(|t| {
-            let t = t.borrow();
-            let name = if category == MenuSelection::LOGS_CATEGORY { "##menu_indicators" } else { "##menu_values" };
-            let region = t.finished.iter().find(|r| r.name == name).unwrap();
-            let visible = t.layout_text.iter().filter(|(pane, _, y, height)| {
-                pane == name && *y >= region.scroll && y + height <= region.scroll + region.height
-            }).count();
-            assert!(visible >= if category == MenuSelection::LOGS_CATEGORY { 2 } else { 4 }, "only {visible} visible rows in {name}");
-            if category == MenuSelection::LOGS_CATEGORY {
-                let drawn = t.layout_text.iter().filter(|(pane, _, _, _)| pane == name).count();
-                assert_eq!(visible, drawn, "log rows must not overflow the viewport");
-                assert!(t.text.iter().any(|text| text.starts_with("In-game logs:")));
-                assert!(!t.text.iter().any(|text| text.starts_with("LIVE | Events")));
-            }
-            assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
-        });
-    }
-}
-
-#[test]
 fn category_directions_choose_without_entering_and_r3_opens_every_page() {
     use kirby_assist_core::{ledge_trap::DPAD_DOWN, manual_controls::DPAD_UP};
     let profiles = profiles();
@@ -954,14 +871,14 @@ fn page_link_select_opens_directly_but_details_select_returns_to_page() {
 }
 
 #[test]
-fn categories_fit_content_and_highlighting_logs_does_not_expand_panel() {
+fn categories_fit_content_and_highlighting_settings_does_not_expand_panel() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.unified = true;
     input(&mut menu, p, 0, true);
     let mut sizes = Vec::new();
-    for category in [0, MenuSelection::LOGS_CATEGORY] {
+    for category in [0, MenuSelection::APPEARANCE_CATEGORY] {
         menu.set_training_category(category);
         menu.training_tab_focus = true;
         let snapshot = view::build(p, &menu, false, 0).unwrap();
@@ -986,13 +903,13 @@ fn categories_fit_content_and_highlighting_logs_does_not_expand_panel() {
     TRACE.with(|t| {
         let t = t.borrow();
         assert!(t.window_size[0] <= 1280.0 * 0.90);
-        assert!(t.window_size[1] <= 720.0 * 0.58);
+        assert!(t.window_size[1] <= 720.0 * 0.85);
         assert!(t.smallest_font >= 15.0);
     });
 }
 
 #[test]
-fn directions_adjust_connection_settings_without_leaving_pages() {
+fn directions_adjust_appearance_settings_without_leaving_pages() {
     use kirby_assist_core::manual_controls::{DPAD_LEFT, DPAD_RIGHT, DPAD_UP};
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
@@ -1007,11 +924,10 @@ fn directions_adjust_connection_settings_without_leaving_pages() {
             input(&mut menu, p, MAPPER_L | pad, true);
             assert_eq!(menu.training_category, category);
             assert!(!menu.training_tab_focus);
-            if category != 5 { assert!(!menu.lan_toggle_requested && !menu.lan_receive_requested && !menu.telemetry_toggle_requested); }
         }
         menu.navigation_focus = None;
     }
-    menu.set_training_category(6);
+    menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     menu.appearance_row = 7;
     let help = menu.appearance.show_help;
     input(&mut menu, p, MAPPER_L, true);
@@ -1037,7 +953,7 @@ fn refreshed_action_cards_keep_labels_and_one_context_hint() {
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.unified = true;
     input(&mut menu, p, 0, true);
-    menu.set_training_category(6);
+    menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     menu.appearance_row = 10;
     let snapshot = view::build(p, &menu, false, 0).unwrap();
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
@@ -1092,7 +1008,7 @@ fn menu_rejects_other_buttons_and_requires_l_for_r3_on_every_category() {
                 assert_eq!(mask & button, 0, "menu consumed {button:#x} in category {category}");
                 assert_eq!(before, (menu.row, menu.choices, menu.training_category, menu.appearance, menu.recipe_editing));
                 assert!(menu.menu_actions.is_none() && !menu.details_open);
-                assert!(!menu.appearance_save_requested && !menu.save_requested && !menu.logging_toggle_requested);
+                assert!(!menu.appearance_save_requested && !menu.save_requested);
             }
         }
     }
@@ -1200,10 +1116,9 @@ fn cached_punctuation_has_font_safe_fallback_without_losing_user_text() {
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.unified = true;
-    let connection = MenuSelection::TRAINING_CATEGORIES.iter().position(|label| *label == "Connection").unwrap();
-    menu.set_training_category(connection as u8);
+    menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
-    assert!(snapshot.navigation.as_ref().unwrap().to_str().unwrap().contains("Connection -"));
+    assert!(snapshot.navigation.as_ref().unwrap().to_str().unwrap().contains("Settings -"));
     assert!(!snapshot.details_reader.iter().any(|line| line.to_string_lossy().contains('·')));
 }
 
@@ -1244,14 +1159,12 @@ fn full_renderer_preserves_category_content_and_balances_all_clipping_paths() {
                     assert_eq!(t.begins, t.ends);
                     assert_ne!(t.flags & bindings::ImGuiWindowFlags_NoInputs, 0);
                     if !collapse && !clip_children && !clip_tables {
-                        if category != MenuSelection::LOGS_CATEGORY as usize {
-                            assert!(t.rectangles > 0);
-                        }
+                        assert!(t.rectangles > 0);
                         assert!(t
                             .text
                             .iter()
                             .any(|s| s == MenuSelection::TRAINING_CATEGORIES[category]));
-                        if category != MenuSelection::LOGS_CATEGORY as usize || tab_focus {
+                        {
                             assert!(!t.finished.iter().any(|r| r.name == "##reference"));
                             assert!(!snapshot.details_document.is_empty());
                             if tab_focus || snapshot.focus.is_none() && !snapshot.values.is_empty()
@@ -1613,7 +1526,7 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
     input(&mut m, p, 0, false);
     assert!(m.menu_hidden);
     input(&mut m, p, MAPPER_MINUS, false);
-    for category in [0, 1, 2, 3, 6] {
+    for category in [0, 1, 2, 3, MenuSelection::APPEARANCE_CATEGORY] {
         m.set_training_category(category);
         let snapshot = view::build(p, &m, false, 0).unwrap();
         assert!(!snapshot.lightweight && !snapshot.editing_allowed);
@@ -1694,14 +1607,6 @@ fn training_categories_publish_only_their_options_and_restore_after_tab_focus() 
         if category >= 4 {
             assert!(snapshot.values.is_empty());
             assert!(!snapshot.body.is_empty());
-            if category == 5 {
-                assert_eq!(snapshot.body.len(), 4);
-                assert!(matches!(
-                    snapshot.body_widgets[1],
-                    view::PanelWidget::Toggle { enabled: false, .. }
-                ));
-                assert_eq!(snapshot.focus, Some(0));
-            }
         } else {
             assert!(!snapshot.values.is_empty());
             assert!(snapshot.values.iter().any(|value| value.row == m.row));
@@ -1924,7 +1829,7 @@ fn every_configured_fighter_renders_all_three_lightweight_pages_without_headers_
     assert_eq!(count, 90);
 }
 
-// Compile the native publisher itself, including the logging-only branches.
+// Compile the native publisher itself.
 mod save {
     use std::sync::{
         atomic::{AtomicBool, Ordering},
@@ -2010,7 +1915,8 @@ mod publisher {
         m.input(0, &p.menu_options);
         let lock = VIEW.lock().unwrap();
         publish_hud(&m, 2);
-        let (_, first, _) = BATTLE_HUD.current().unwrap();
+        assert!(BATTLE_HUD.current_when(false).is_none());
+        let (_, first, _) = BATTLE_HUD.current_when(true).unwrap();
         assert_eq!(first.to_str().unwrap(), "Ledge");
         m.input(kirby_assist_core::manual_controls::DPAD_UP, &p.menu_options);
         assert!(m.l_spacing_selected());
@@ -2207,7 +2113,7 @@ fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
 #[test]
 fn custom_widgets_register_terminal_cursor_before_ending_native_containers() {
     use bindings::*;
-    for kind in ["button", "field", "options"] {
+    for kind in ["button", "choice"] {
         TRACE.with(|t| *t.borrow_mut() = Trace::default());
         unsafe {
             igPushStyleVar_Vec2(ImGuiStyleVar_ItemSpacing, ImVec2_c { x: 4.0, y: 8.0 });
@@ -2216,8 +2122,7 @@ fn custom_widgets_register_terminal_cursor_before_ending_native_containers() {
             igTableNextColumn();
             match kind {
                 "button" => lightweight::design::button(c"Open", true, 1.0, lightweight::palette::focus()),
-                "field" => lightweight::design::field(c"Name", c"Recipe / name", 1.0),
-                _ => lightweight::design::options(&[c"First".to_owned(), c"Last".to_owned()], 1, 1.0),
+                _ => lightweight::design::choice(c"Name", c"Recipe / name", None, false, false, 1.0, lightweight::palette::value()),
             }
             igEndTable();
             igEnd();
@@ -2238,7 +2143,7 @@ fn native_controls_follow_controller_state_without_a_second_input_owner() {
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.unified = true;
     menu.menu_hidden = false;
-    for category in [4, 5, 6] {
+    for category in [4, MenuSelection::APPEARANCE_CATEGORY] {
         menu.set_training_category(category);
         let snapshot = view::build(p, &menu, false, 0).unwrap();
         let before = (menu.revision, menu.choices, menu.appearance, menu.tuning.0);
@@ -2248,13 +2153,6 @@ fn native_controls_follow_controller_state_without_a_second_input_owner() {
             let t = t.borrow();
             match category {
                 4 => assert!(t.widgets.contains(&"slider")),
-                5 => {
-                    for label in ["Editor reads (Training)", "Editor writes (Training)", "Raw telemetry", "Log stream"] {
-                        assert!(t.text.iter().any(|text| text == label));
-                    }
-                    assert!(t.text.iter().any(|text| text == "OFF"));
-                    assert!(!t.widgets.contains(&"checkbox"));
-                }
                 _ => assert!(t.text.iter().any(|text| text.contains("Theme"))),
             }
             assert_ne!(t.flags & bindings::ImGuiWindowFlags_NoInputs, 0);
@@ -2264,32 +2162,15 @@ fn native_controls_follow_controller_state_without_a_second_input_owner() {
 }
 
 #[test]
-fn focused_option_list_bounds_draw_work_and_keeps_selected_source_visible() {
-    let options: Vec<_> = (0..100).map(|index| std::ffi::CString::new(format!("Recipe / {index}")).unwrap()).collect();
-    for selected in [0, 50, 99] {
-        TRACE.with(|t| *t.borrow_mut() = Trace::default());
-        unsafe { lightweight::design::options(&options, selected, 1.0); }
-        TRACE.with(|t| {
-            let t = t.borrow();
-            assert!(t.widgets.contains(&"listbox"));
-            assert_eq!(t.widgets.iter().filter(|widget| **widget == "selectable").count(), 7);
-            assert!(t.text.iter().any(|text| text == options[selected].to_str().unwrap()));
-            assert_eq!((t.children, t.ids, t.colors, t.wraps), (0, 0, 0, 0));
-        });
-    }
-}
-
-#[test]
-fn numeric_rails_never_submit_nonfinite_geometry() {
+fn numeric_meters_never_submit_nonfinite_geometry() {
     for fraction in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0, 2.0] {
         TRACE.with(|t| *t.borrow_mut() = Trace::default());
         unsafe {
-            lightweight::design::rail(fraction, 1.0, lightweight::palette::success());
             lightweight::design::meter(c"Timing", c"Inherited", fraction, lightweight::palette::success());
         }
         TRACE.with(|t| {
             let t = t.borrow();
-            assert_eq!(t.rectangles, 2);
+            assert_eq!(t.rectangles, 0);
             assert!(t.widgets.contains(&"slider"));
             assert_eq!(t.colors, 0);
         });
@@ -2310,7 +2191,7 @@ fn field_and_button_measurements_match_wrapped_widget_height() {
                 let measured = unsafe {
                     if field {
                         let height = lightweight::design::field_height(label, c"Input schedule and timing", width, scale);
-                        lightweight::design::field(label, c"Input schedule and timing", scale);
+                        lightweight::design::choice(label, c"Input schedule and timing", None, false, false, scale, lightweight::palette::value());
                         height
                     } else {
                         let height = lightweight::design::button_height(label, width, scale);
@@ -2455,55 +2336,6 @@ fn fighter_numeric_settings_use_cached_typed_rails_without_mutating_defaults() {
     }
     assert!(numeric > 0 && toggles > 0);
     assert_eq!(original, (menu.tuning.0, menu.tuning_values.0, menu.revision, menu.tuning_row));
-}
-
-#[test]
-fn selected_options_keep_value_state_distinct_from_focus_and_balance_styles() {
-    let rgba = |c: bindings::ImVec4_c| [c.x, c.y, c.z, c.w];
-    for (line, enabled, action, expected) in [
-        (
-            c"Auto mash: ON",
-            Some(true),
-            false,
-            lightweight::palette::success(),
-        ),
-        (
-            c"Auto mash: OFF",
-            Some(false),
-            false,
-            lightweight::palette::muted(),
-        ),
-        (c"Delay: 12", None, false, lightweight::palette::value()),
-        (
-            c"Recipes: Manage",
-            None,
-            true,
-            lightweight::palette::action(),
-        ),
-    ] {
-        TRACE.with(|t| *t.borrow_mut() = Trace::default());
-        unsafe {
-            lightweight::draw_option_line(line, true, enabled, action);
-        }
-        TRACE.with(|t| {
-            let t = t.borrow();
-            assert_eq!(t.text, [line.to_str().unwrap()]);
-            assert_eq!(t.colored_text[0].1, rgba(lightweight::palette::focus()));
-            assert_eq!(t.colored_text[1].1, rgba(expected));
-            assert_ne!(t.colored_text[0].1, t.colored_text[1].1);
-            assert_eq!(t.colors, 0);
-            assert!(t.color_stack.is_empty());
-        });
-    }
-    TRACE.with(|t| *t.borrow_mut() = Trace::default());
-    unsafe {
-        lightweight::draw_option_line(c"No value", false, None, false);
-    }
-    TRACE.with(|t| {
-        let t = t.borrow();
-        assert_eq!(t.text, ["No value"]);
-        assert_eq!(t.colors, 0);
-    });
 }
 
 #[test]

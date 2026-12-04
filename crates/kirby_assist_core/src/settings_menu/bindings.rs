@@ -1,6 +1,6 @@
 //! Fighter-specific sequences and explicitly assigned reaction toggle groups.
 use super::*;
-use crate::button_bindings::{Builtin, Mode};
+use crate::button_bindings::Builtin;
 use crate::manual_controls::TURBO_TRIGGER;
 use crate::native_input::{ControlLayout, MAPPER_STICK_CLICKS, SEQUENCE_JUMP_BUTTONS};
 use crate::sequence_config::{Action, Sequence};
@@ -25,10 +25,6 @@ fn is_single_jump_tape(s: &Sequence) -> bool {
 }
 
 impl MenuSelection {
-    /// Determines whether the `effective_mode` condition holds.
-    pub fn effective_mode(&self, _mode: Mode, base: bool) -> bool {
-        base
-    }
     /// Determines whether the `ledge_mode` condition holds.
     pub fn ledge_mode(&self) -> bool {
         self.auto_ledge
@@ -57,9 +53,7 @@ impl MenuSelection {
         self.defensive_owner() == Some(crate::action_owner::Owner::Counter)
     }
     fn toggle_active(&self, sources: u32, toggled: bool) -> bool {
-        sources != 0
-            && toggled
-            && !self.cancel_pending
+        sources != 0 && toggled && !self.cancel_pending
     }
     fn native_hold_active(&self, sources: u32) -> bool {
         !self.cancel_pending
@@ -309,8 +303,7 @@ impl MenuSelection {
                 0
             };
             self.button_latch |= layout.binding_ownership(
-                physical & BUTTON_MASK & !continuing_hop
-                    & !self.counter_sources,
+                physical & BUTTON_MASK & !continuing_hop & !self.counter_sources,
             );
         }
         if self.binding_safety_jump {

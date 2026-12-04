@@ -6,10 +6,6 @@ use super::*;
 use kirby_assist_core::manual_controls::ManualFrame;
 use kirby_assist_core::native_input::{ButtonTrace, MapperOutputAdjustments};
 
-#[path = "tech_diagnostics.rs"]
-mod tech_diagnostics;
-use tech_diagnostics::{record_mapped_tech, tech_lifecycle_text};
-
 /// Left-stick side flick bits of the native button word.
 /// Mask for the left-stick side-flick bits in the raw button word.
 const LEFT_STICK_SIDE_FLICKS: u32 = (1 << 21) | (1 << 23);
@@ -44,8 +40,6 @@ struct Arbitration {
     tech_takeover: bool,
     /// Whether mash currently takes over another button owner.
     mash_takeover: bool,
-    /// Per-owner arbitration intent snapshot.
-    intents: [Intent; 15],
 }
 /// Result of admitting a mapper callback: the immutable startup config, the
 /// selected physical controller, and the match session this callback belongs to.
@@ -86,8 +80,6 @@ struct MapperDeliveryFeedback {
     auto_up_special: Option<(i64, u32, Owner)>,
     /// Whether the native mapper applied a tech action.
     tech_applied: bool,
-    /// Proposed and delivered grab masks plus gating reason for diagnostics.
-    grab_delivery: Option<(u32, u32, u32, &'static str)>,
 }
 /// Admits the mapper callback for the specified controller, returning the admission state if successful.
 /// Validates enabled configuration, controller identity, live session, and route.
@@ -131,46 +123,6 @@ pub(super) unsafe fn admit_mapper_callback(
         master_ready_go,
         session_ticket,
     })
-}
-pub(super) unsafe fn capture_telemetry_input(
-    wrapper: *mut c_void,
-    index: i32,
-) -> Option<kirby_assist_core::telemetry::Sample> {
-    if !RUNTIME_ENABLED.load(Ordering::Acquire)
-        || !crate::diagnostics::telemetry::ready()
-    {
-        return None;
-    }
-    let config = CONFIG.get().map(Box::as_ref)?;
-    let controller = selected_controller(wrapper, index, config.player_index)?;
-    if (*controller).connected == 0 {
-        return None;
-    }
-    let id = super::fighter_ids()?.into_iter().flatten().find(|id| {
-        let object = game::module_accessor(*id);
-        !object.is_null()
-            && game::battle_object_id(object) == *id
-            && controller_index(object.cast()) == Some(index)
-            && human_fighter(object)
-    })?;
-    Some(super::controller::telemetry_input(
-        controller,
-        id,
-        game::fighter_kind(id),
-    ))
-}
-pub(super) unsafe fn publish_telemetry_input(
-    sample: Option<kirby_assist_core::telemetry::Sample>,
-    output: *mut c_void,
-) {
-    let Some(mut sample) = sample else {
-        return;
-    };
-    if !RUNTIME_ENABLED.load(Ordering::Acquire) || output.is_null() || !game::is_active(sample.object_id) {
-        return;
-    }
-    super::controller::telemetry_mapped(&mut sample, &*output.cast::<MappedInputs>());
-    crate::diagnostics::telemetry::publish(sample);
 }
 
 /// Controller-only menu path: no fighter pointer lookup or assist evaluation.
@@ -241,7 +193,7 @@ pub(super) unsafe fn prepare_standalone_menu(
             .control_layout
             .physical_buttons(menu_consumed & !menu.builtin_consumed)
     };
-    super::controller::consume_diagnostic_menu(controller, consumed)
+    super::controller::consume_menu_input(controller, consumed)
 }
 
 /// Enters the training passthrough mode for the admitted controller, returning `true` when the callback should stay a passthrough.
@@ -406,40 +358,12 @@ fn record_mapped_up_special(
     }
 }
 
-/// Records whether a proposed grab reached mapped buttons and calibration traces.
-fn record_mapped_grab_diagnostics(
-    state: &mut State,
-    mapped: &MappedInputs,
-    grab_delivery: Option<(u32, u32, u32, &'static str)>,
-) {
-    if !crate::logging::active() {
-        return;
-    }
-    if let Some((proposed, applied, pressed, gate)) = grab_delivery {
-        state.grab_trace.mapped(
-            proposed,
-            applied,
-            pressed,
-            mapped.buttons,
-            [mapped.left_x, mapped.left_y],
-            gate,
-            Instant::now(),
-        );
-        state
-            .calibration
-            .mapped(proposed, applied, mapped.buttons, gate);
-    }
-}
-
-/// Records mapped grab diagnostics for the given state and mapped inputs, handling grab delivery events.
 unsafe fn record_mapped_delivery(
     output: *mut c_void,
     index: i32,
     session_ticket: SessionTicket,
     publication: Option<(u64, i64, u32)>,
     feedback: MapperDeliveryFeedback,
-    diagnostic_session: u64,
-    messages: &mut Vec<String>,
 ) {
     let mapped = &*output.cast::<MappedInputs>();
     let guard = mapped.buttons
@@ -510,20 +434,17 @@ unsafe fn record_mapped_delivery(
         feedback.auto_dodge,
     );
     record_mapped_up_special(&mut state, mapped, feedback.auto_up_special);
-    let diagnostics_current =
-        diagnostic_session != 0 && diagnostic_session == crate::logging::session();
-    record_mapped_tech(
-        &mut state,
-        guard,
-        feedback.tech_applied,
-        diagnostic_session,
-        messages,
-    );
+    if guard && !state.last_mapped_guard {
+        if let Some(tech) = state.tech_input.as_mut() {
+            if feedback.tech_applied {
+                tech.mapped_press();
+            } else {
+                tech.mapped_human_guard();
+            }
+        }
+    }
     state.last_mapped_guard = guard;
     state.last_mapped_stick = Some([mapped.left_x as f32 / 127., mapped.left_y as f32 / 127.]);
-    if diagnostics_current {
-        record_mapped_grab_diagnostics(&mut state, mapped, feedback.grab_delivery);
-    }
 }
 /// The selected controller's physical input, read before any assist is applied,
 /// plus the static settings every overlay stage consults.
@@ -592,33 +513,18 @@ fn track_menu_battle(state: &mut State, index: i32, connected: bool, menu_ready_
 }
 
 /// Binds mapper state to this slot, discarding anything learned from a previously selected slot.
-unsafe fn bind_mapper_index(state: &mut State, frame: &OverlayFrame, messages: &mut Vec<String>) {
+unsafe fn bind_mapper_index(state: &mut State, frame: &OverlayFrame) {
     if state.mapping_index != Some(frame.index) {
         state.cancel();
         state.associated_object = None;
         state.mapping_index = Some(frame.index);
-        if crate::logging::active() {
-            state.mapper_confirmed = false;
-            messages.push(format!(
-                "selected local controller {} bound to mapper {} (npad={}, style={})",
-                frame.config.player_index,
-                frame.index,
-                (*frame.controller).npad,
-                (*frame.controller).style
-            ));
-        }
-    }
-    if crate::logging::active() {
-        state.mapper_confirmed = true;
     }
 }
 
-/// Updates the mapper menu and input state for the selected controller, handling menu readiness, battle activity, and diagnostic logging.
 unsafe fn update_mapper_menu_and_input(
     frame: &OverlayFrame,
     menu_ready_go: Option<bool>,
     menu_training_mode: bool,
-    diagnostics: &mut MapperDiagnostics,
 ) {
     let Ok(mut state) = STATE.lock() else {
         return;
@@ -633,7 +539,7 @@ unsafe fn update_mapper_menu_and_input(
         state.mapping_index = None;
         return;
     }
-    bind_mapper_index(&mut state, frame, &mut diagnostics.messages);
+    bind_mapper_index(&mut state, frame);
     let policy_buttons = observe_raw_input(&mut state, frame);
     let kind = state.menu_fighter_kind;
     run_settings_menu(&mut state, frame, policy_buttons, menu_training_mode, kind);
@@ -642,9 +548,6 @@ unsafe fn update_mapper_menu_and_input(
         && local_route_current(&state, frame.index)
     {
         apply_menu_modes(&mut state, frame, kind);
-    }
-    if crate::logging::active() {
-        diagnostics.trump_pressed = trump_input_pressed(&state, frame.physical);
     }
 }
 
@@ -842,10 +745,7 @@ fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Option<i32>) 
         if !ledge_held {
             state.action_owner.release(Owner::Ledge);
         }
-        if crate::logging::active() {
-            state.grab_trace.reset("autopilot_released_or_mode_changed");
-            state.calibration.reset("autopilot released/mode changed");
-        }
+
         state.ledge_active = ledge_held;
         state.ledge_walk_motion = None;
         state.autopilot_guarding = false;
@@ -864,18 +764,6 @@ fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Option<i32>) 
     }
 }
 
-/// Diagnostic only: a D-pad/X/Y press while the trump hold is configured.
-fn trump_input_pressed(state: &State, physical: ButtonTrace) -> bool {
-    physical.pressed
-        & (kirby_assist_core::native_input::MAPPER_DPAD_BUTTONS
-            | kirby_assist_core::native_input::MAPPER_X
-            | MAPPER_Y)
-        != 0
-        && state
-            .settings_menu
-            .as_ref()
-            .is_some_and(|m| m.ledge_trump_held())
-}
 /// Refreshes the selected fighter for the specified controller index, observing the fighter if valid or clearing the state if not.
 unsafe fn refresh_selected_fighter(index: i32) {
     let candidate = STATE.lock().ok().and_then(|state| {
@@ -910,39 +798,6 @@ unsafe fn refresh_selected_fighter(index: i32) {
     }
 }
 
-/// Tuple of manual/automatic grab comparison state copied for logging.
-type GrabMappingComparison = (
-    bool,
-    Option<Owner>,
-    u32,
-    kirby_assist_core::native_input::ButtonTrace,
-    kirby_assist_core::native_input::ButtonTrace,
-    [f32; 2],
-    [f32; 2],
-    [f32; 2],
-    [f32; 2],
-);
-/// Training reports collected while preparing the overlay and written after mapping.
-#[derive(Default)]
-struct MapperDiagnostics {
-    session: u64,
-    menu_sample: Option<(u64, kirby_assist_core::menu_logs::Indicators, u32, Option<[f32; 2]>)>,
-    /// Whether the current poll pressed the configured trump input.
-    trump_pressed: bool,
-    /// Ledge edge timestamp captured for diagnostic reporting.
-    ledge_edge: Option<u32>,
-    /// Physical and mapped grab samples for comparison.
-    grab_mapping_comparison: Option<GrabMappingComparison>,
-    /// Deferred human-readable diagnostic messages.
-    messages: Vec<String>,
-    /// Deferred movement-mode diagnostic report.
-    mode_report: Option<kirby_assist_core::diagnostics::modes::Report>,
-    feature_report: Option<(u32, i32, u32, [kirby_assist_core::telemetry::FeatureDetail; kirby_assist_core::telemetry::POLICY_FEATURE_COUNT])>,
-}
-
-/// Overlay result handed from the pre-map stage to the post-map stage: the
-/// saved physical controller, the final-button adjustments and feedback, and
-/// the D-pad bits whose taunts must be filtered from the mapped output.
 #[derive(Default)]
 pub(super) struct MapperPreparation {
     /// Observation identity captured when this packet was composed.
@@ -955,8 +810,6 @@ pub(super) struct MapperPreparation {
     feedback: MapperDeliveryFeedback,
     /// D-pad bits reserved by helper logic and filtered from mapped output.
     reserved_dpad: u32,
-    /// Diagnostic data deferred until mapping completes.
-    diagnostics: MapperDiagnostics,
 }
 
 /// Represents the input flags for the mapper, indicating the current conditions of the controller and game state.
@@ -1363,7 +1216,6 @@ fn sample_damage_sticks(
     fresh: bool,
     mash_stick: Option<[f32; 2]>,
     physical_stick: [f32; 2],
-    messages: &mut Vec<String>,
 ) -> DamageStickSample {
     let defaults = [config.auto_di.enabled, config.auto_sdi];
     let [di_enabled, sdi_enabled] = state
@@ -1396,17 +1248,7 @@ fn sample_damage_sticks(
     if !damage_enabled || !di_enabled || di_context.is_none() || !manual_scope || !fresh {
         state.di = None;
     }
-    if crate::logging::active() {
-        let decision = di_stick.and_then(|_| state.di.as_ref().and_then(|di| di.decision()));
-        if state.last_di_diagnostic != decision {
-            if let Some(d) = decision {
-                messages.push(format!("AUTO DI: {}; stick=({:.2},{:.2}); reserved launch={:?}. Final victim-hitstop input only; a heuristic, not guaranteed survival or combo escape.", d.reason.label(), d.stick[0], d.stick[1], di_context.map(|c| c.launch)));
-            } else if state.last_di_diagnostic.is_some() {
-                messages.push("AUTO DI released: hitstop ended or DI became unavailable.".into());
-            }
-            state.last_di_diagnostic = decision;
-        }
-    }
+
     // A tech deadline can precede DI; ordinary tech/release
     // yields to launch DI. Losing modes cannot emit inputs
     // or consume a flick as though it had been delivered.
@@ -1460,20 +1302,6 @@ fn pass_monitor_chord(config: &Config, physical: ButtonTrace) -> bool {
     true
 }
 
-/// Diagnostic only: records the first poll of every mapper index.
-unsafe fn note_observed_mapper(
-    index: i32,
-    controller: *mut controller::Controller,
-    config: &Config,
-    messages: &mut Vec<String>,
-) {
-    if crate::logging::active()
-        && SEEN_MAPPERS.fetch_or(1 << index, Ordering::Relaxed) & (1 << index) == 0
-    {
-        messages.push(format!("mapper observed index {index}: npad={}, style={}, connected={}; configured local controller={}", (*controller).npad, (*controller).style, (*controller).connected, config.player_index));
-    }
-}
-
 /// Pre-map stage: saves the physical controller, advances menu/route
 /// bookkeeping, lets the winning tool overlay the controller, and returns what
 /// the post-map stage must apply, record and restore. `None` leaves the call a
@@ -1494,11 +1322,9 @@ pub(super) unsafe fn prepare_mapper_overlay(
         session_ticket,
     } = admission;
     let mut prep = MapperPreparation::default();
-    prep.diagnostics.session = crate::logging::session();
     if output.is_null() {
         return Some(prep);
     }
-    note_observed_mapper(index, controller, config, &mut prep.diagnostics.messages);
     // Read physical input before applying any assist. Reusing last
     // output as "human input" would keep automated buttons latched.
     let physical = trace(controller);
@@ -1523,12 +1349,7 @@ pub(super) unsafe fn prepare_mapper_overlay(
     // Without Training Modpack, query only the selected controller;
     // with it, reuse the earlier shortcut-policy scene read.
     let menu_training_mode = training_mode.unwrap_or_else(|| game::is_training_mode());
-    update_mapper_menu_and_input(
-        &frame,
-        master_ready_go,
-        menu_training_mode,
-        &mut prep.diagnostics,
-    );
+    update_mapper_menu_and_input(&frame, master_ready_go, menu_training_mode);
     // Restore 1.0.4's immediate pre-map refresh without its roster
     // scan: only resolve a recently observed human fighter ID.
     // Revalidate identity on every refresh; never retain a pointer.
@@ -1558,31 +1379,10 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     let gate = poll_gate(state, frame);
     let mut samples = sample_tools(state, frame, &gate, prep);
     let arbitration = arbitrate_owner(state, &gate, &samples, prep);
-    let menu_session = kirby_assist_core::menu_logs::session();
-    if menu_session != 0 {
-        use kirby_assist_core::{diagnostics::modes, menu_logs::Indicators};
-        let indicators = Indicators {
-            available: gate.fresh && gate.manual_scope,
-            assistance_enabled: super::RUNTIME_ENABLED.load(Ordering::Acquire),
-            selected: arbitration.winner,
-            proposed: arbitration.intents.iter().filter(|intent| intent.present)
-                .fold(0, |mask, intent| mask | modes::bit(intent.owner)),
-            safety: (if state.tech_output.press || state.tech_output.owns_guard { modes::SAFETY_TECH_GUARD } else { 0 })
-                | (if gate.mash_stick.is_some() { modes::SAFETY_MASH } else { 0 })
-                | (if samples.damage.di_stick.is_some() { modes::SAFETY_DI }
-                    else if samples.damage.sdi_stick.is_some() { modes::SAFETY_SDI } else { 0 }),
-            delivered: false,
-            recipe: state.settings_menu.as_ref().zip(state.fighter_kind)
-                .and_then(|(menu, kind)| state.ledge.as_ref().and_then(LedgeTrap::calibration_slot)
-                    .or(menu.preview_slot()).and_then(|slot| menu.selected_choice_labels(kind, slot)))
-                .map_or([0; 32], |(_, name)| kirby_assist_core::menu_logs::recipe_label(name)),
-        };
-        prep.diagnostics.menu_sample = Some((menu_session, indicators, arbitration.selected.requested,
-            winner_left_stick(&arbitration, &samples)));
-    }
+
     samples.turbo_output.stick = winner_left_stick(&arbitration, &samples);
     state.cancel_non_owner(arbitration.winner);
-    report_mode_snapshot(state, frame, &gate, &samples, &arbitration, prep);
+
     let request = compose_native_request(state, &gate, &samples, &arbitration, prep);
     let manual = apply_manual_overlay(state, frame, &samples, &arbitration, &request);
     plan_stick_overlay(
@@ -1595,7 +1395,7 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
         prep,
     );
     let modified = plan_delivery_feedback(state, frame, &arbitration, &samples, &manual, prep);
-    report_overlay_diagnostics(state, frame, &gate, &arbitration, &manual, modified, prep);
+
     commit_overlay(
         state,
         frame,
@@ -1623,8 +1423,6 @@ struct PollGate {
     native_grab: bool,
     /// Fresh auto-mash stick proposal, if active.
     mash_stick: Option<[f32; 2]>,
-    /// Poll timestamp reused by diagnostics to avoid another clock read.
-    now: Instant,
 }
 
 /// Computes canonical button state, request freshness, route scope, and grab gates.
@@ -1681,7 +1479,6 @@ fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
         manual_scope,
         native_grab,
         mash_stick,
-        now,
     }
 }
 
@@ -1816,7 +1613,7 @@ fn sample_tools(
         0
     };
     prep.reserved_dpad |= menu_consumed & kirby_assist_core::native_input::MAPPER_DPAD_BUTTONS;
-    report_trump_input(state, gate, prep);
+
     let damage = sample_damage_sticks(
         state,
         config,
@@ -1824,7 +1621,6 @@ fn sample_tools(
         fresh,
         mash_stick,
         physical_stick,
-        &mut prep.diagnostics.messages,
     );
     ToolSamples {
         turbo_output,
@@ -1835,23 +1631,6 @@ fn sample_tools(
         posture,
         menu_consumed,
         damage,
-    }
-}
-
-/// Diagnostic only: describes the trump input of a poll that pressed its binding.
-fn report_trump_input(state: &State, gate: &PollGate, prep: &mut MapperPreparation) {
-    if crate::logging::active() && prep.diagnostics.trump_pressed {
-        prep.diagnostics.messages.push(format!(
-            "trump input: scope={}, fresh={}, action={}, stick={:?}, reserved={:#x}",
-            gate.manual_scope,
-            gate.fresh,
-            state
-                .trump
-                .as_ref()
-                .map_or("unobserved", LedgeTrump::action_name),
-            state.trump_output.stick,
-            prep.reserved_dpad,
-        ));
     }
 }
 
@@ -1975,7 +1754,6 @@ fn arbitrate_owner(
         tech_press,
         tech_takeover,
         mash_takeover,
-        intents,
     }
 }
 
@@ -2004,331 +1782,7 @@ fn winner_left_stick(arbitration: &Arbitration, samples: &ToolSamples) -> Option
     }
 }
 
-/// Diagnostic only: reports a movement override and feeds the mode recorder.
-fn report_mode_snapshot(
-    state: &mut State,
-    frame: &OverlayFrame,
-    gate: &PollGate,
-    samples: &ToolSamples,
-    arbitration: &Arbitration,
-    prep: &mut MapperPreparation,
-) {
-    if !crate::logging::active() && !crate::diagnostics::telemetry::ready() {
-        return;
-    }
-    let OverlayFrame { physical_stick, .. } = *frame;
-    let PollGate {
-        now,
-        fresh,
-        manual_scope,
-        mash_stick,
-        ..
-    } = *gate;
-    let ToolSamples {
-        manual_context,
-        damage:
-            DamageStickSample {
-                di_stick,
-                sdi_stick,
-                ..
-            },
-        ..
-    } = *samples;
-    let Arbitration {
-        winner,
-        selected: ledge,
-        ref intents,
-        ..
-    } = *arbitration;
-    let messages = &mut prep.diagnostics.messages;
-    use kirby_assist_core::diagnostics::modes::{bit, Snapshot};
-    let status = manual_context.map_or(-1, |c| c.status);
-    // Log only a change into a real assist override, not
-    // every poll or native animation stop. No game reads.
-    let proposed_stick = winner_left_stick(arbitration, samples);
-    let blocker = if manual_scope
-        && fresh
-        && physical_stick[0].abs() >= 0.8
-        && physical_stick[1].abs() < 0.3
-        && proposed_stick
-            .is_some_and(|s| s[0].abs() <= 0.2 || s[0] * physical_stick[0] < 0.0)
-    {
-        winner
-    } else {
-        None
-    };
-    if blocker != state.last_movement_blocker {
-        state.last_movement_blocker = blocker;
-        if let Some(owner) = blocker.filter(|_| crate::logging::active()) {
-            messages.push(format!("MOVEMENT OVERRIDE: owner={}, native_status={status:#x}, physical_stick={physical_stick:?}, proposed_stick={:?}, requested={:#x}, ledge_active={}",
-                                        kirby_assist_core::diagnostics::modes::name(owner),proposed_stick,ledge.requested,state.ledge_active));
-        }
-    }
-    let snapshot = Snapshot {
-        winner,
-        present: intents
-            .iter()
-            .filter(|i| i.present)
-            .fold(0, |mask, i| mask | bit(i.owner)),
-        committed: intents
-            .iter()
-            .any(|i| Some(i.owner) == winner && i.committed),
-        requested: ledge.requested,
-        stick: winner_left_stick(arbitration, samples).map(|stick| {
-            stick.map(|v| {
-                if v > 0.08 {
-                    1
-                } else if v < -0.08 {
-                    -1
-                } else {
-                    0
-                }
-            })
-        }),
-        status,
-        motion: manual_context.map_or(0, |c| c.motion),
-        native_frame: manual_context.map_or(0, |c| c.frame.clamp(0.0, 65535.0) as u16),
-        stopped: manual_context.is_some_and(|c| c.stopped),
-        can_act: state.turbo_ready,
-        hit: state.mode_hit,
-        valid: fresh && manual_scope && manual_context.is_some(),
-        safety: (if state.tech_output.press || state.tech_output.owns_guard {
-            kirby_assist_core::diagnostics::modes::SAFETY_TECH_GUARD
-        } else {
-            0
-        }) | (if mash_stick.is_some() {
-            kirby_assist_core::diagnostics::modes::SAFETY_MASH
-        } else {
-            0
-        }) | (if sdi_stick.is_some() && di_stick.is_none() {
-            kirby_assist_core::diagnostics::modes::SAFETY_SDI
-        } else {
-            0
-        }) | (if di_stick.is_some() {
-            kirby_assist_core::diagnostics::modes::SAFETY_DI
-        } else {
-            0
-        }),
-    };
-    let origin = *state.mode_log_origin.get_or_insert(now);
-    let ms = now.saturating_duration_since(origin).as_millis().min(u128::from(u64::MAX)) as u64;
-    let log_session = crate::logging::session();
-    let log_due = state.feature_log.due(log_session, ms);
-    let stream_due = state.associated_object.is_some_and(super::telemetry::feature_details_due);
-    let stream_active = crate::diagnostics::telemetry::ready() || crate::diagnostics::continuous::ready();
-    if let Some((object_id, kind)) = state.associated_object.zip(state.fighter_kind).filter(|_| log_due || stream_active) {
-        let config = frame.config;
-        let menu = state.settings_menu.as_ref();
-        let [di, sdi] = menu.map_or([config.auto_di.enabled, config.auto_sdi], |m| {
-            m.damage_sticks(kind, [config.auto_di.enabled, config.auto_sdi])
-        });
-        let mut configured = [None; 18];
-        configured[0] = Some(menu.map_or(config.controls.auto_tech, |m| {
-            m.auto_tech(config.controls.auto_tech)
-        }));
-        configured[1] = Some(menu.map_or(config.controls.auto_mash, |m| {
-            m.auto_mash(config.controls.auto_mash)
-        }));
-        configured[2] = Some(sdi);
-        configured[3] = Some(di);
-        configured[7] =
-            Some(kind == kirby_assist_core::fighter_kinds::KIRBY && config.down_tilt_trip_smash);
-        configured[8] =
-            Some(kind == kirby_assist_core::fighter_kinds::KIRBY && config.kirby_fair1_smash);
-        configured[10] = Some(config.autopilot_shield);
-        if let Some(menu) = menu.and_then(|m| m.for_fighter(kind)) {
-            configured[4] = Some(menu.grab_dodge_enabled() && menu.grab_dodge_sequence().is_some());
-            configured[5] = Some(menu.sequence_enabled(config.assist.enabled));
-            configured[6] = Some(menu.rule_config().is_some());
-            let (idle, tilt) = menu.posture_modes();
-            configured[12] =
-                Some(idle || tilt || config.auto_turn_tilts_active && config.auto_turn_tilts.any());
-            configured[13] = Some(menu.out_of_shield_enabled());
-            configured[14] = Some(menu.grab_dodge_enabled());
-            if let Some(selection) = menu.diagnostic_selection(kind) {
-                configured[15] = Some(selection.auto_reflect);
-                configured[16] = Some(selection.auto_counter);
-                configured[17] = Some(selection.l_spacing_selected());
-            }
-        }
-        if let Some((selection, profile)) = menu
-            .and_then(|m| m.diagnostic_selection(kind))
-            .zip(PROFILES.get().and_then(|profiles| profiles.profile(kind)))
-        {
-            use kirby_assist_core::button_bindings::Builtin;
-            let mut trump = false;
-            let mut turbo = false;
-            let mut counter = configured[16].unwrap_or(false);
-            for slot in kirby_assist_core::fighter_profiles::presets::PresetSlot::BUTTONS {
-                match selection.choice_builtin(
-                    &profile.menu_options,
-                    slot,
-                    selection.choices[slot as usize],
-                ) {
-                    Some(Builtin::LedgeTrump) => trump = true,
-                    Some(Builtin::TurboTeabag) => turbo = true,
-                    Some(Builtin::Counter | Builtin::CounterToggle) => counter = true,
-                    _ => {}
-                }
-            }
-            configured[9] = Some(trump);
-            configured[11] = Some(turbo);
-            configured[16] = Some(counter);
-        }
-        if log_due || stream_due {
-            let details = feature_details(state, frame, gate, snapshot, kind, configured);
-            if log_due {
-                let changed = state.feature_log.sample(log_session, ms, object_id, kind, details);
-                if changed != 0 {
-                    prep.diagnostics.feature_report = Some((object_id, kind, changed, details));
-                }
-            }
-            if stream_due {
-                super::telemetry::publish_feature_details(object_id, kind, details);
-            }
-        }
-        super::telemetry::publish_policy(object_id, kind, snapshot, configured);
-    }
-    if crate::logging::active() {
-        prep.diagnostics.mode_report = state.mode_diagnostics.sample(snapshot, ms);
-    }
-}
-
 /// Publishes copied configuration labels without deriving preferences from proposals.
-fn feature_details(
-    state: &State,
-    frame: &OverlayFrame,
-    gate: &PollGate,
-    snapshot: kirby_assist_core::diagnostics::modes::Snapshot,
-    kind: i32,
-    configured: [Option<bool>; 18],
-) -> [kirby_assist_core::telemetry::FeatureDetail; kirby_assist_core::telemetry::POLICY_FEATURE_COUNT] {
-    use kirby_assist_core::{fighter_profiles::presets::PresetSlot, telemetry::FeatureDetail};
-    let modes = [
-        "Collision-timed Guard",
-        "Mash pulse",
-        "Hitstop stick displacement",
-        "Final-hitstop launch influence",
-        "Own grab-dodge follow-up",
-        "Held/toggled ledge recipes",
-        "Automatic event recipes",
-        "Kirby down-tilt trip follow-up",
-        "Kirby Fair1 hit follow-up",
-        "Bound ledge trump",
-        "Ledge defensive shield",
-        "Bound Turbo movement",
-        "Idle crouch / tilt facing",
-        "Shield-hit recipes",
-        "Incoming grab avoidance",
-        "Projectile reflect/absorb",
-        "Bound melee counter",
-        "Held L spacing",
-    ];
-    let mut details =
-        std::array::from_fn(|i| FeatureDetail::new(configured[i], modes[i], "Built-in policy"));
-    let menu = state
-        .settings_menu
-        .as_ref()
-        .and_then(|m| m.for_fighter(kind));
-    if let Some(menu) = menu {
-        let slot = state
-            .ledge
-            .as_ref()
-            .and_then(LedgeTrap::calibration_slot)
-            .or(menu.preview_slot());
-        details[5] = FeatureDetail::new(
-            configured[5],
-            modes[5],
-            slot.and_then(|slot| menu.selected_choice_labels(kind, slot))
-                .map_or("No active recipe", |(_, name)| name),
-        );
-        details[5].held = Some(state.ledge_active);
-        details[9].held = Some(menu.ledge_trump_held());
-        details[10].held = Some(state.ledge_active);
-        details[11].held = Some(gate.policy_buttons & TURBO_TRIGGER != 0);
-        details[16].held = Some(menu.counter_held());
-        details[17].held = Some(menu.auto_spacing_held());
-        if let Some((selection, profile)) = menu
-            .diagnostic_selection(kind)
-            .zip(PROFILES.get().and_then(|profiles| profiles.profile(kind)))
-        {
-            use kirby_assist_core::button_bindings::Builtin;
-            for slot in PresetSlot::BUTTONS {
-                let index = selection.choices[slot as usize];
-                let feature = match selection.choice_builtin(&profile.menu_options, slot, index) {
-                    Some(Builtin::LedgeTrump) => Some(9),
-                    Some(Builtin::TurboTeabag) => Some(11),
-                    Some(Builtin::Counter | Builtin::CounterToggle) => Some(16),
-                    _ => None,
-                };
-                if let Some((i, (_, name))) =
-                    feature.zip(selection.choice_labels(&profile.menu_options, slot, index))
-                {
-                    let held = details[i].held;
-                    details[i] = FeatureDetail::new(configured[i], modes[i], name);
-                    details[i].held = held;
-                }
-            }
-            let (idle, tilt) = menu.posture_modes();
-            let tilt =
-                tilt || frame.config.auto_turn_tilts_active && frame.config.auto_turn_tilts.any();
-            details[12] = FeatureDetail::new(
-                configured[12],
-                match (idle, tilt) {
-                    (true, true) => "Idle crouch + tilt facing",
-                    (true, false) => "Idle crouch",
-                    (false, true) => "Tilt facing",
-                    _ => "Posture helpers disabled",
-                },
-                "Built-in policy",
-            );
-            if let Some(rules) = menu.automatic_rules() {
-                use kirby_assist_core::reaction_rules::Trigger;
-                for i in [4, 6, 13] {
-                    let candidate = rules.rules.iter().flatten().find(|candidate| match i {
-                        4 => candidate.sequence.reaction.trigger == Trigger::AutoGrabDodged,
-                        13 => matches!(
-                            candidate.sequence.reaction.trigger,
-                            Trigger::AutoShieldGrab | Trigger::AutoShieldBackup
-                        ),
-                        _ => matches!(
-                            candidate.sequence.reaction.trigger,
-                            Trigger::AutoRoll | Trigger::AutoSpot | Trigger::AutoAir
-                        ),
-                    });
-                    let label = candidate
-                        .and_then(|candidate| {
-                            selection.choice_labels(
-                                &profile.menu_options,
-                                *PresetSlot::ALL.get(candidate.slot)?,
-                                candidate.index,
-                            )
-                        })
-                        .map_or("None selected", |(_, name)| name);
-                    details[i] = FeatureDetail::new(
-                        configured[i],
-                        "Automatic; first configured recipe",
-                        label,
-                    );
-                }
-            }
-        }
-    }
-    for (i, detail) in details.iter_mut().enumerate() {
-        detail.observe_policy(snapshot, i);
-    }
-    details[5].target = state.ledge.as_ref().and_then(LedgeTrap::target);
-    details[5].committed = state.ledge.as_ref().map(LedgeTrap::committed_input_pending);
-    details[6].target = state.rule_engine.as_ref().and_then(|engine| engine.target());
-    details[6].committed = state.rule_engine.as_ref().map(|engine| engine.committed());
-    details[4].target = state.spot_dodge.as_ref().and_then(|dodge| dodge.follow_target());
-    details[4].committed = state.spot_dodge.as_ref().map(|dodge| dodge.punish_pending());
-    details[14].target = state.spot_dodge.as_ref().and_then(|dodge| dodge.target());
-    details[13].target = state.oos.target();
-    details[13].committed = Some(state.oos.configured_committed());
-    details
-
-}
 
 /// The button masks and stick packets the winning owner asks the native mapper to treat as its input.
 #[derive(Clone, Copy)]
@@ -2780,121 +2234,6 @@ fn plan_delivery_feedback(
     modified
 }
 
-/// Diagnostic only: grab-delivery traces, ledge edge, queued logs and the grab mapping comparison.
-fn report_overlay_diagnostics(
-    state: &mut State,
-    frame: &OverlayFrame,
-    gate: &PollGate,
-    arbitration: &Arbitration,
-    manual: &ManualFrame,
-    modified: ButtonTrace,
-    prep: &mut MapperPreparation,
-) {
-    let OverlayFrame {
-        config,
-        physical,
-        physical_stick,
-        physical_triggers,
-        ..
-    } = *frame;
-    let PollGate {
-        fresh,
-        manual_scope,
-        ..
-    } = *gate;
-    let Arbitration {
-        winner,
-        selected,
-        mash_takeover,
-        ..
-    } = *arbitration;
-    if !crate::logging::active() {
-        return;
-    }
-    let diagnostics = &mut prep.diagnostics;
-    let messages = &mut diagnostics.messages;
-    if state.grab_trace.active() || state.calibration.active() {
-        prep.feedback.grab_delivery = Some((
-            state.ledge_output.requested,
-            modified.held,
-            modified.pressed,
-            if !fresh {
-                "expired_observation"
-            } else if !manual_scope {
-                "outside_manual_scope"
-            } else if mash_takeover {
-                "mash_priority"
-            } else if state.tech_output.owns_guard {
-                "tech_priority"
-            } else if winner == Some(Owner::Trip) {
-                "trip_priority"
-            } else if winner == Some(Owner::Fair) {
-                "fair_priority"
-            } else if state.trump_output.owned != 0 {
-                "trump_priority"
-            } else {
-                "ledge"
-            },
-        ));
-    }
-    if selected.requested & modified.pressed != 0 {
-        diagnostics.ledge_edge = Some(selected.requested);
-    }
-    let grab_button = config
-        .control_layout
-        .physical_buttons(kirby_assist_core::native_input::MAPPER_R);
-    let automatic = winner == Some(Owner::OutOfShield)
-        && selected.requested & kirby_assist_core::native_input::MAPPER_R != 0
-        && modified.held & grab_button != 0;
-    let manual_grab = physical.held & grab_button != 0
-        && selected.requested & kirby_assist_core::native_input::MAPPER_R == 0;
-    if automatic || manual_grab {
-        let (counter, pressed) = if automatic {
-            (&AUTOMATIC_GRAB_COMPARISON_POLLS, modified.pressed)
-        } else {
-            (&MANUAL_GRAB_COMPARISON_POLLS, physical.pressed)
-        };
-        if pressed & grab_button != 0 {
-            counter.store(0, Ordering::Relaxed);
-        }
-        if counter
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
-                (count < 8).then_some(count + 1)
-            })
-            .is_ok()
-        {
-            diagnostics.grab_mapping_comparison = Some((
-                automatic,
-                winner,
-                selected.requested,
-                physical,
-                modified,
-                physical_stick,
-                manual.stick,
-                physical_triggers,
-                kirby_assist_core::native_input::owned_trigger_axes(
-                    physical_triggers,
-                    manual.clear_autorepeat,
-                ),
-            ));
-        }
-    }
-    messages.extend(state.pending_combat_log.take());
-    messages.extend(state.pending_tech_log.take());
-    if let Some(event) = state
-        .pending_tech_lifecycle
-        .take()
-        .filter(|(session, object, _)| {
-            *session == diagnostics.session
-                && *session != 0
-                && state.observed_object == Some(*object)
-        })
-    {
-        messages.push(tech_lifecycle_text(event));
-    }
-    messages.extend(state.pending_ledge_log.take());
-}
-
 /// Publishes the final buttons and sticks into the native controller and records what to restore.
 unsafe fn commit_overlay(
     state: &mut State,
@@ -2930,9 +2269,7 @@ unsafe fn commit_overlay(
     } = *arbitration;
     let cancel_stick = request.cancel_stick;
     state.last_output_buttons = modified.held;
-    if crate::logging::active() {
-        state.buttons_modified |= modified != physical;
-    }
+
     // Mutation is confined to the verified controller
     // fields, after policy evaluation. This is software
     // input before user button mapping, not a physical HID
@@ -3010,30 +2347,7 @@ pub(super) unsafe fn finish_mapper_overlay(
         adjustments,
         feedback,
         reserved_dpad,
-        diagnostics,
     } = preparation;
-    let grab_delivery = feedback.grab_delivery;
-    let MapperDiagnostics {
-        session: diagnostic_session,
-        trump_pressed,
-        ledge_edge,
-        grab_mapping_comparison,
-        mut messages,
-        mode_report,
-        feature_report,
-        menu_sample,
-    } = diagnostics;
-    let diagnostics_current =
-        diagnostic_session != 0 && diagnostic_session == crate::logging::session();
-    let native_grab_mapping = if diagnostics_current
-        && grab_mapping_comparison.is_some()
-        && restore.is_some()
-        && !output.is_null()
-    {
-        Some((*output.cast::<MappedInputs>()).buttons)
-    } else {
-        None
-    };
     if restore.is_some() && !output.is_null() {
         apply_mapper_output_adjustments(output, &adjustments);
     }
@@ -3041,90 +2355,11 @@ pub(super) unsafe fn finish_mapper_overlay(
         let mapped = output.cast::<MappedInputs>();
         (*mapped).buttons = suppress_reserved_taunts((*mapped).buttons, reserved_dpad);
     }
-    if let Some((ticket, mut indicators, requested, stick)) = menu_sample {
-        if restore.is_some() && !output.is_null() {
-            let mapped = &*output.cast::<MappedInputs>();
-            indicators.delivered = indicators.available && indicators.selected.is_some()
-                && kirby_assist_core::menu_logs::mapped_delivery(requested, stick,
-                    mapped.buttons, [mapped.left_x, mapped.left_y]);
-        }
-        kirby_assist_core::menu_logs::publish(ticket, indicators);
-    }
     drop(state_guard);
     if restore.is_some() && !output.is_null() {
-        record_mapped_delivery(
-            output,
-            index,
-            session_ticket,
-            publication,
-            feedback,
-            diagnostic_session,
-            &mut messages,
-        );
+        record_mapped_delivery(output, index, session_ticket, publication, feedback);
     }
-    if diagnostics_current && !output.is_null() {
-        if let (
-            Some((
-                automatic,
-                owner,
-                requested,
-                physical,
-                applied,
-                physical_stick,
-                applied_stick,
-                physical_triggers,
-                applied_triggers,
-            )),
-            Some(native),
-        ) = (grab_mapping_comparison, native_grab_mapping)
-        {
-            let mapped = &*output.cast::<MappedInputs>();
-            messages.push(format!(
-                "grab mapping comparison: source={}, owner={owner:?}, requested={requested:#x}, physical={physical:?}, applied={applied:?}, physical_stick={physical_stick:?}, applied_stick={applied_stick:?}, physical_triggers={physical_triggers:?}, applied_triggers={applied_triggers:?}, native_buttons={native:#x}, final_buttons={:#x}, final_left=({},{})",
-                if automatic { "automatic" } else { "manual" },
-                mapped.buttons,
-                mapped.left_x,
-                mapped.left_y,
-            ));
-        }
-        if trump_pressed {
-            let mapped = &*output.cast::<MappedInputs>();
-            messages.push(format!(
-                "trump mapped: buttons={:#x}, left=({},{})",
-                mapped.buttons, mapped.left_x, mapped.left_y
-            ));
-        }
-        if let Some(requested) = ledge_edge.filter(|_| grab_delivery.is_none()) {
-            let mapped = &*output.cast::<MappedInputs>();
-            messages.push(format!(
-                "ledge mapper: raw_request={requested:#x}, mapped_buttons={:#x}, left=({},{})",
-                mapped.buttons, mapped.left_x, mapped.left_y
-            ));
-            if requested & (MAPPER_X | MAPPER_A) == (MAPPER_X | MAPPER_A) {
-                messages.push(format!(
-                    "short-hop mapped pair: jump={}, jump_mini={}, attack={}, neutral_stick={}; native ATTACK_AIR/attack_air_n still confirms acceptance",
-                    mapped.buttons & kirby_assist_core::native_input::MAPPED_JUMP != 0,
-                    mapped.buttons & kirby_assist_core::native_input::MAPPED_JUMP_MINI != 0,
-                    mapped.buttons & kirby_assist_core::native_input::MAPPED_ATTACK != 0,
-                    mapped.left_x == 0 && mapped.left_y == 0,
-                ));
-            }
-        }
-    }
-    // Restore every field we changed, including C-stick and repeat flags.
-    // A new field added to the overlay must also be captured and restored here.
-    // Clearing reserved taunts affects `output`, so restoring raw input does not
-    // undo that filter or any other action the original mapper already produced.
     if let Some(saved) = restore {
         saved.restore();
-    }
-    if let Some(report) = feature_report {
-        crate::logging::write_features_for_session(diagnostic_session, report);
-    }
-    if let Some(report) = mode_report {
-        crate::logging::write_modes_for_session(diagnostic_session, report);
-    }
-    for message in messages {
-        crate::logging::write_owned_for_session(diagnostic_session, message);
     }
 }

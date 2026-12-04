@@ -4,29 +4,6 @@
 //! Plain English: This module safely starts or pauses Kirby Assist for the local player.
 use super::*;
 
-static OBSERVED_TRAINING: AtomicBool = AtomicBool::new(false);
-static CLEAR_PENDING: AtomicBool = AtomicBool::new(false);
-
-/// Refreshes Training authorization under the master gate, independently of local-player routing.
-pub(super) fn observe_training_tools(training: bool) {
-    let training = training && RUNTIME_ENABLED.load(Ordering::Acquire);
-    if OBSERVED_TRAINING.swap(training, Ordering::AcqRel) != training {
-        CLEAR_PENDING.store(true, Ordering::Release);
-    }
-    if CLEAR_PENDING.load(Ordering::Acquire) {
-        if let Ok(mut state) = STATE.try_lock() {
-            if CLEAR_PENDING.swap(false, Ordering::AcqRel) {
-                state.clear_diagnostics();
-            }
-        }
-    }
-    crate::logging::observe(training && !CLEAR_PENDING.load(Ordering::Acquire));
-    if !training {
-        crate::diagnostics::lan::revoke();
-        crate::diagnostics::telemetry::revoke();
-    }
-}
-
 /// Check if feature activity is allowed based on the runtime and local participant status.
 /// Requires both the master runtime flag and local participant flag to be set.
 pub(crate) fn feature_activity_allowed() -> bool {
@@ -59,7 +36,6 @@ pub(super) fn mapper_candidate(index: i32) -> Option<u32> {
 /// # Safety
 /// Native objects referenced by a cached route must be valid for read-only validation.
 pub(super) unsafe fn admit_selected_route(index: i32) -> bool {
-    let diagnostic_session = crate::logging::session();
     let candidate = mapper_candidate(index);
     if observations::battle_menu_ready_go() != Some(true)
         || !candidate.is_some_and(|id| observations::valid_local_route(id, index))
@@ -67,19 +43,13 @@ pub(super) unsafe fn admit_selected_route(index: i32) -> bool {
         suspend_selected_route(index);
         return false;
     }
-    if !LOCAL_PARTICIPANT.swap(true, Ordering::AcqRel) {
-        crate::logging::write_for_session(
-            diagnostic_session,
-            "runtime route acquired: selected controller validated; assistance admitted",
-        );
-    }
+    LOCAL_PARTICIPANT.store(true, Ordering::Release);
     true
 }
 
 /// Reset runtime policy while retaining session identity, observation sequence,
 /// and the settings menu's presentation/selection state.
 pub(super) fn reset_state(state: &mut State, retain_battle_presentation: bool) {
-    kirby_assist_core::menu_logs::clear();
     let mut session = state.session;
     session.update(false);
     let sequence = state.observation_sequence.wrapping_add(1);
@@ -136,28 +106,13 @@ pub(super) fn suspend_selected_route(index: i32) {
 }
 
 fn suspend_route(selected_index: Option<i32>, retain_battle_presentation: bool) {
-    let diagnostic_session = crate::logging::session();
     let was_active = LOCAL_PARTICIPANT.swap(false, Ordering::AcqRel);
-    if was_active {
-        crate::logging::write_for_session(
-            diagnostic_session,
-            if selected_index.is_some() {
-                "runtime route revoked: stale or unavailable fighter ownership; waiting for fresh discovery"
-            } else {
-                "runtime participation suspended: pending assistance revoked"
-            },
-        );
-    }
     if let Ok(mut state) = STATE.lock() {
         if was_active || state.associated_object.is_some() || state.menu_battle_active {
             attack_sources::clear();
             reset_state(&mut state, retain_battle_presentation);
             TRAINING_PASSTHROUGH.store(false, Ordering::Relaxed);
             TRAINING_MODAL_HANDOFF.store(false, Ordering::Relaxed);
-            {
-                crate::calibration::clear();
-                crate::logging::clear_snapshot();
-            }
         }
         state.mapping_index = selected_index;
     }
@@ -177,40 +132,21 @@ pub(super) fn set_runtime_enabled(enabled: bool) -> bool {
     let Some(_command) = controller::CallbackGuard::acquire(&COMMAND_CALLBACK) else {
         return false;
     };
-    let diagnostic_session = crate::logging::session();
-    let was_enabled = RUNTIME_ENABLED.swap(false, Ordering::AcqRel);
-    observe_training_tools(false);
-    crate::diagnostics::continuous::revoke();
+    RUNTIME_ENABLED.store(false, Ordering::Release);
+
     LOCAL_PARTICIPANT.store(false, Ordering::Release);
     attack_sources::clear();
     if let Ok(mut state) = STATE.lock() {
         reset_state(&mut state, false);
     } else {
-        crate::logging::write_for_session(
-            diagnostic_session,
-            "runtime toggle failed: state lock poisoned; assistance remains disabled",
-        );
         settings_menu::clear_master_presentation();
         settings_menu::show_master_status(false);
         return true;
     }
     TRAINING_PASSTHROUGH.store(false, Ordering::Relaxed);
     TRAINING_MODAL_HANDOFF.store(false, Ordering::Relaxed);
-    {
-        crate::calibration::clear();
-        crate::logging::clear_snapshot();
-    }
     RUNTIME_ENABLED.store(enabled, Ordering::Release);
-    if was_enabled != enabled {
-        crate::logging::write_for_session(
-            diagnostic_session,
-            if enabled {
-                "runtime enabled: waiting for validated local participation"
-            } else {
-                "runtime disabled: routes and pending inputs cleared"
-            },
-        );
-    }
+
     settings_menu::clear_master_presentation();
     settings_menu::show_master_status(enabled);
     true

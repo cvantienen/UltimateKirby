@@ -42,6 +42,7 @@ struct Actor {
     guard_enabled: bool,
     special_enabled: bool,
     floor_enabled: bool,
+    narrow_platform: bool,
     active: bool,
     motion: u64,
     frame: f32,
@@ -75,6 +76,7 @@ impl Actor {
             guard_enabled: false,
             special_enabled: false,
             floor_enabled: true,
+            narrow_platform: false,
             active: true,
             motion: kirby_assist_core::timing::motion_hash("attack_lw3"),
             frame: 1.,
@@ -234,11 +236,17 @@ mod game_ffi {
         }
     }
     pub unsafe fn ray_check(
-        _: *mut Object,
+        object: *mut Object,
         from: *const Vector2,
         delta: *const Vector2,
-        _: bool,
+        passable: bool,
     ) -> u64 {
+        if actor(object).narrow_platform {
+            if !passable || (*delta).y >= 0. { return 0; }
+            let t = (6. - (*from).y) / (*delta).y;
+            let x = (*from).x + (*delta).x * t;
+            return u64::from((0.0..=1.0).contains(&t) && (11.0..=12.0).contains(&x));
+        }
         u64::from((*delta).y < 0. && (*from).y >= 0. && (*from).y + (*delta).y <= 0.)
     }
     pub unsafe fn is_link(_: *mut Object, slot: i32) -> bool {
@@ -828,6 +836,24 @@ fn native_tech_feedback_retains_delivery_and_advances_frozen_pose_lockout() {
     own.air_escape = false;
     own.passive_disabled = true;
     assert!(!sample(&mut input, &mut own).press);
+}
+
+#[test]
+fn native_tech_forecast_sweeps_narrow_platforms_and_rejects_disabled_floor() {
+    use kirby_assist_core::{native_states::{situation, status}, tech_prediction::Body};
+    let mut own = Actor::new(1);
+    own.status = status::DAMAGE_FLY;
+    own.situation = situation::AIR;
+    own.position = [0., 10., 0.];
+    own.velocity = [5., -2.];
+    own.narrow_platform = true;
+    assert!(assess_native_tech(&mut own, Body::default()).contact_in.is_some());
+    own.floor_enabled = false;
+    assert_eq!(assess_native_tech(&mut own, Body::default()).contact_in, None);
+    own.narrow_platform = false;
+    own.position = [0., 2., 0.];
+    own.velocity = [0., -2.];
+    assert_eq!(assess_native_tech(&mut own, Body::default()).contact_in, None);
 }
 
 #[test]

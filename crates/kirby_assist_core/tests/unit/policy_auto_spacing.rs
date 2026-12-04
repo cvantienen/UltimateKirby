@@ -157,6 +157,27 @@ fn same_tick_retreat_revalidates_target_direction_and_floor_support() {
 }
 
 #[test]
+fn same_tick_retreat_uses_current_cap_without_rearming_an_attack() {
+    for airborne in [false, true] {
+        let mut spacing = Spacing::default();
+        let c = context(airborne);
+        let target = enemy(25., 0.);
+        let initial = Config { minimum_distance: 30., ..config() };
+        assert_eq!(spacing.sample(1, true, initial, c, target).controller.stick, Some([-1., 0.]));
+        for strength in [0.25, 0., 0.5] {
+            let changed = Config {
+                ground_retreat_stick: strength,
+                air_retreat_stick: strength,
+                ..initial
+            };
+            let output = spacing.sample(1, true, changed, c, target);
+            assert_eq!(output.controller.stick, Some([-strength, 0.]));
+            assert!(!output.attack);
+        }
+    }
+}
+
+#[test]
 fn retreat_is_immediate_direct_percentage_and_has_no_hysteresis_or_threat_gate() {
     for airborne in [false, true] {
         for strength in [0., 0.25, 0.5, 1.] {

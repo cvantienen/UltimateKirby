@@ -814,7 +814,6 @@ fn unshielded_grabs_require_enemy_shield_but_shielded_grabs_accept_other_vulnera
                         None,
                         shielding,
                         22.,
-                        35.,
                         Some(12.),
                     );
                     assert_eq!(out.owned!=0,vulnerable && side > 0. && shielding && matches!(status, 0 | 3 | 0x1b | 0x1c | 0x1d | 0x1e | 0x1f | 0x20 | 0x21 | 0x22 | 0x23 | 0x2c | 0x37 | 0x47),"enemy={status:#x} self-shield={shielding} vulnerable={vulnerable} side={side}");
@@ -852,7 +851,6 @@ fn unshielded_grabs_require_enemy_shield_but_shielded_grabs_accept_other_vulnera
             None,
             false,
             22.,
-            35.,
             Some(12.),
         );
         assert_eq!(out.owned, 0, "nongrabbable state {status:#x}");
@@ -878,7 +876,6 @@ fn legacy_far_grab_range_never_emits_approach_or_grab_packets() {
                             None,
                             shielded,
                             22.,
-                            35.,
                             Some(8.),
                         );
                         assert_eq!(out, kirby_assist_core::gameplay::ControllerOutput::NONE);
@@ -910,7 +907,6 @@ fn legacy_approach_admission_stays_inert_across_native_and_support_changes() {
                             None,
                             shielded,
                             22.,
-                            35.,
                             Some(8.),
                         );
                         assert_eq!(out, kirby_assist_core::gameplay::ControllerOutput::NONE);
@@ -968,7 +964,6 @@ fn usable_up_b_wins_over_an_uncommitted_grab_proposal_without_mixed_input() {
                 None,
                 shielded,
                 22.,
-                35.,
                 Some(8.),
             );
             assert_ne!(started.owned, 0);
@@ -1008,7 +1003,6 @@ fn usable_up_b_wins_over_an_uncommitted_grab_proposal_without_mixed_input() {
                     None,
                     shielded,
                     22.,
-                    35.,
                     Some(8.)
                 )
                 .owned,
@@ -1064,7 +1058,6 @@ fn ready_up_b_replaces_only_an_undelivered_committed_shield_grab() {
                 None,
                 true,
                 22.,
-                35.,
                 Some(8.),
             );
             assert_ne!(out.requested & MAPPER_R, 0);
@@ -1221,7 +1214,6 @@ fn legacy_approach_never_leaves_a_target_or_delivery_receipt() {
                             None,
                             shielded,
                             22.,
-                            35.,
                             Some(8.),
                         );
                         assert_eq!(out, kirby_assist_core::gameplay::ControllerOutput::NONE);

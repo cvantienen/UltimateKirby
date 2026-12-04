@@ -43,6 +43,52 @@ fn job() -> Job {
 }
 
 #[test]
+fn first_recipe_and_tuning_save_create_a_missing_catalog() {
+    for tuning_only in [false, true] {
+        let directory = Directory::new();
+        let path = directory.0.join("sequences.txt");
+        let temp = directory.0.join("temp");
+        let backup = directory.0.join("backup");
+        let mut j = job();
+        j.allow_new = true;
+        let mut tuning = kirby_assist_core::fighter_tuning::Tuning::default();
+        tuning.set("walk_strength", "0.28").unwrap();
+        let (catalog, changed) = if tuning_only {
+            write_tuning_paths(j.kind, tuning, &path, &temp, &backup)
+        } else {
+            write_recipe_paths(&j, &path, &temp, &backup)
+        }.unwrap();
+        assert!(changed);
+        if tuning_only {
+            assert_eq!(catalog.tuning.get(&j.kind), Some(&tuning));
+        } else {
+            assert_eq!(catalog.find(j.kind, j.slot, &j.choice), Some(j.sequence));
+        }
+        assert!(path.is_file());
+        assert!(!temp.exists());
+        assert!(!backup.exists());
+        assert!(!recovery_path(&path).exists());
+    }
+}
+
+#[test]
+fn first_save_rejects_a_catalog_created_after_the_initial_read() {
+    let directory = Directory::new();
+    let path = directory.0.join("sequences.txt");
+    let temp = directory.0.join("temp");
+    let backup = directory.0.join("backup");
+    let (original, updated) = read_updated(&path, &temp, |_| Ok(SOURCE.into())).unwrap();
+    assert!(original.is_none());
+    fs::write(&path, "").unwrap();
+    let error = commit_source_paths(&path, &temp, &backup, original.as_deref(), &updated)
+        .unwrap_err();
+    assert!(error.contains("changed during save"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "");
+    assert!(!temp.exists());
+    assert!(!backup.exists());
+}
+
+#[test]
 fn replacement_error_names_the_actual_file_and_preserves_it() {
     let directory = Directory::new();
     let path = directory.0.join("menu.json");
@@ -588,39 +634,6 @@ fn unchanged_settings_save_reloads_disk_catalog_instead_of_stale_runtime_data() 
     assert_eq!(entries, Catalog::parse(SOURCE).unwrap().entries());
     assert_eq!(fs::read_to_string(&backup).unwrap(), "previous backup");
     assert!(!temp.exists());
-}
-
-#[test]
-fn lan_save_checks_revision_permission_and_preserves_universal_settings() {
-    let directory = Directory::new();
-    let path = directory.0.join("sequences.txt");
-    let temp = directory.0.join("temp");
-    let backup = directory.0.join("backup");
-    fs::write(&path, SOURCE).unwrap();
-    let revision = kirby_assist_core::diagnostic_http::revision(SOURCE.as_bytes());
-    let updated = SOURCE.replace("Tongue grab", "LAN saved grab");
-    assert!(lan_commit_paths(updated.as_bytes(), "stale", &path, &temp, &backup, || true).is_err());
-    assert!(
-        lan_commit_paths(updated.as_bytes(), &revision, &path, &temp, &backup, || {
-            false
-        })
-        .is_err()
-    );
-    assert_eq!(fs::read_to_string(&path).unwrap(), SOURCE);
-    let global = format!("{SOURCE}\n[universal.settings]\nauto_sdi=false\n");
-    assert!(
-        lan_commit_paths(global.as_bytes(), &revision, &path, &temp, &backup, || true).is_err()
-    );
-    let saved = lan_commit_paths(updated.as_bytes(), &revision, &path, &temp, &backup, || {
-        true
-    })
-    .unwrap();
-    assert_eq!(fs::read_to_string(&path).unwrap(), updated);
-    assert_eq!(fs::read_to_string(&backup).unwrap(), SOURCE);
-    assert_eq!(saved.entries(), Catalog::parse(&updated).unwrap().entries());
-    assert!(
-        lan_commit_paths(SOURCE.as_bytes(), &revision, &path, &temp, &backup, || true).is_err()
-    );
 }
 
 #[test]

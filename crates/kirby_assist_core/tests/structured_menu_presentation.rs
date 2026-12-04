@@ -9,21 +9,6 @@ use kirby_assist_core::{
 #[path = "../../../src/live/settings_menu/view.rs"]
 mod view;
 use view::PanelWidget;
-#[path = "../../../src/live/settings_menu/layout.rs"]
-mod layout;
-
-#[test]
-fn controls_fit_narrow_panels_and_stop_stretching_on_wide_displays() {
-    for (available, font) in [(180.0, 16.0), (640.0, 16.0), (1280.0, 32.0)] {
-        let width = layout::control_width(available, font);
-        assert!(width > 0.0 && width <= available);
-        assert!(width <= font * 10.0);
-    }
-    assert_eq!(layout::control_width(120.0, 16.0), 120.0);
-    assert_eq!(layout::control_width(640.0, 16.0), layout::control_width(1280.0, 16.0));
-    assert_eq!(layout::control_width(1280.0, 32.0), layout::control_width(640.0, 16.0) * 2.0);
-    assert_eq!(layout::control_width(-10.0, 16.0), 1.0);
-}
 #[path = "../../../src/live/settings_menu/presentation_cache.rs"]
 mod presentation;
 

@@ -414,7 +414,6 @@ fn mapped_grab_cannot_be_replaced_by_up_b_before_native_acceptance() {
         None,
         true,
         22.,
-        35.,
         Some(12.),
     );
     assert_eq!(out.requested, MAPPER_R | MAPPER_ZR);
@@ -454,7 +453,6 @@ fn mapped_grab_cannot_be_replaced_by_up_b_before_native_acceptance() {
             None,
             true,
             22.,
-            35.,
             Some(12.),
         );
         assert_eq!(out.owned, 0);
@@ -472,7 +470,6 @@ fn mapped_grab_cannot_be_replaced_by_up_b_before_native_acceptance() {
         None,
         true,
         22.,
-        35.,
         Some(12.),
     );
     assert_eq!(
@@ -494,7 +491,6 @@ fn zero_input_receipt_reservation_blocks_competing_punishes_with_exclusive_neutr
         None,
         true,
         22.,
-        35.,
         Some(12.),
     );
     let mut owner = ActionOwnership::new();
@@ -515,7 +511,6 @@ fn zero_input_receipt_reservation_blocks_competing_punishes_with_exclusive_neutr
         None,
         true,
         22.,
-        35.,
         Some(12.),
     );
     assert_eq!(out, ControllerOutput::default());
@@ -560,7 +555,6 @@ fn zero_input_receipt_reservation_blocks_competing_punishes_with_exclusive_neutr
             None,
             true,
             22.,
-            35.,
             Some(12.),
         );
         delivered.mapped_grab(0, 2);
@@ -573,7 +567,6 @@ fn zero_input_receipt_reservation_blocks_competing_punishes_with_exclusive_neutr
             None,
             true,
             22.,
-            35.,
             Some(12.),
         );
         assert_eq!(out, ControllerOutput::default());

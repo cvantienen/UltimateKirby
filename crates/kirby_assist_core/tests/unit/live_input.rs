@@ -143,13 +143,21 @@ fn legacy_dpad_shortcut_flags_are_accepted_but_never_configure_a_shortcut() {
 }
 
 #[test]
+fn retired_tech_debug_preserves_boolean_sd_config_validation() {
+    for value in ["true", "false"] {
+        let config = LiveConfig::parse(&format!("tech_debug={value}\nauto_tech=true")).unwrap();
+        assert!(config.controls.auto_tech);
+    }
+    assert!(LiveConfig::parse("tech_debug=invalid").is_err());
+}
+
+#[test]
 fn analog_mash_to_tech_keeps_the_existing_zr_release_and_cooldown() {
     let settings = LiveSettings {
         takeover: true,
         ..active_settings()
     };
     let mut controls = RawAutoControls::default();
-    let mut overlay = HidButtonOverlay::default();
     for tick in 0..8 {
         assert_eq!(controls.update(settings, tick, 1, true, false), 0);
         assert!(controls.mash_stick().is_some());
@@ -159,14 +167,8 @@ fn analog_mash_to_tech_keeps_the_existing_zr_release_and_cooldown() {
         0
     );
     assert_eq!(controls.mash_stick(), None);
-    assert_eq!(overlay.apply_owned(9, HID_ZR, 0, HID_ZR, true), 0);
     assert_eq!(controls.update(settings, 9, 1, false, true), HID_ZR);
-    assert_eq!(
-        overlay.apply_owned(10, HID_ZR, HID_ZR, HID_ZR, true),
-        HID_ZR
-    );
     assert_eq!(controls.update(settings, 10, 1, false, true), 0);
-    assert_eq!(overlay.apply_owned(11, HID_ZR, 0, HID_ZR, true), 0);
 }
 
 #[test]
@@ -401,32 +403,6 @@ fn per_tool_settings_and_tech_priority_cancel_mash_stick() {
     let mut controls = RawAutoControls::default();
     assert_eq!(controls.update(active_settings(), 0, 1, true, true), HID_ZR);
     assert_eq!(controls.mash_stick(), None);
-}
-
-#[test]
-fn raw_overlay_matches_button_trace_and_never_removes_human_input() {
-    let mut overlay = HidButtonOverlay::default();
-    let human = (1 << 1) | (1 << 7) | (1 << 63);
-    // Equivalent button values to physically holding B+R while pressing A.
-    assert_eq!(overlay.apply(1, human, HID_A, true), human | HID_A);
-    // A policy change waits for a new hardware sample.
-    assert_eq!(overlay.apply(1, human, HID_ZR, true), human | HID_A);
-    assert_eq!(overlay.apply(2, human, HID_ZR, true), human | HID_ZR);
-    // A release request also waits for the next native sample. Two reads
-    // of the same sampling number must not fabricate a button transition.
-    assert_eq!(overlay.apply(2, human, 0, true), human | HID_ZR);
-    assert_eq!(overlay.apply(3, human, 0, true), human);
-    // User-held A remains held during an assist-release gap.
-    assert_eq!(overlay.apply(4, human | HID_A, 0, true), human | HID_A);
-    assert_eq!(
-        overlay.apply(5, human, u64::MAX, true),
-        human | ASSIST_BUTTONS
-    );
-    assert_eq!(
-        overlay.apply(6, human | HID_PLUS, HID_A, true),
-        human | HID_PLUS
-    );
-    assert_eq!(overlay.apply(7, human, HID_A, false), human);
 }
 
 #[test]

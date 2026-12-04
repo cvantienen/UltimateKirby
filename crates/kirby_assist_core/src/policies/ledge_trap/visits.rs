@@ -165,7 +165,6 @@ impl LedgeTrap {
                         && (visit.new_visit || self.complete && visit.allowed))
                 {
                     *self = Self {
-                        diagnostics_enabled: self.diagnostics_enabled,
                         ..Self::default()
                     };
                 }

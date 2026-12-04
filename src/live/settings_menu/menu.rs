@@ -8,12 +8,10 @@
 //! data compact.
 use imgui_api::bindings::*;
 use kirby_assist_core::{
-    fighter_profiles::FighterProfile,
-    session::MenuPresence,
-    settings_menu::{MenuRow, MenuSelection},
+    fighter_profiles::FighterProfile, session::MenuPresence, settings_menu::MenuSelection,
 };
 use std::{
-    ffi::{CStr, CString},
+    ffi::CStr,
     sync::{
         atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU64, Ordering},
         Arc, Mutex,
@@ -24,7 +22,6 @@ use std::{
 #[path = "view.rs"]
 /// Builds owned menu-text snapshots for the renderer.
 mod view;
-use view::SavedChoice;
 use view::Snapshot;
 #[path = "lightweight.rs"]
 /// Publishes and draws the compact option-only selector.
@@ -41,21 +38,7 @@ static DEFERRED_CLEAR: AtomicBool = AtomicBool::new(false);
 /// Invalidates requests and snapshots across menu lifecycle transitions.
 static VIEW_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// Identity of the row/action focus last sent to ImGui.
-#[derive(Clone, Copy, Eq, PartialEq)]
-struct FocusKey {
-    fighter: i32,
-    row: MenuRow,
-    choice: usize,
-    mode: u8,
-    action: Option<usize>,
-    revision: u64,
-}
-
-/// Last rendered focus identity and generation for avoiding redundant focus work.
-static LAST_FOCUS: Mutex<Option<FocusKey>> = Mutex::new(None);
 /// Tracks current menu presence using session-level lifecycle rules.
-static PRESENCE: Mutex<MenuPresence> = Mutex::new(MenuPresence::new());
 static MENU_CONTROLLER: Mutex<MenuPresence> = Mutex::new(MenuPresence::new());
 static LAST_MAPPER_INPUT: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -63,7 +46,9 @@ pub(super) fn observe_menu_controller(now: Instant) {
     if let Ok(mut last) = LAST_MAPPER_INPUT.try_lock() {
         *last = Some(now);
     }
-    if let Ok(mut presence) = MENU_CONTROLLER.try_lock() { presence.observe(now); }
+    if let Ok(mut presence) = MENU_CONTROLLER.try_lock() {
+        presence.observe(now);
+    }
 }
 
 // Scene menus and pause screens need not call the battle mapper. Sample HID
@@ -76,17 +61,23 @@ unsafe fn poll_scene_menu() {
         return;
     }
     let now = Instant::now();
-    let Ok(last) = LAST_MAPPER_INPUT.try_lock() else { return; };
+    let Ok(last) = LAST_MAPPER_INPUT.try_lock() else {
+        return;
+    };
     if last.is_some_and(|seen| now.duration_since(seen) < Duration::from_millis(100)) {
         return;
     }
-    let Some(config) = super::super::CONFIG.get() else { return; };
+    let Some(config) = super::super::CONFIG.get() else {
+        return;
+    };
     if super::super::TRAINING_MODAL_HANDOFF.load(Ordering::Acquire)
         || super::super::TRAINING_PASSTHROUGH.load(Ordering::Acquire)
     {
         return;
     }
-    let Some(hid) = selected_hid_buttons() else { return; };
+    let Some(hid) = selected_hid_buttons() else {
+        return;
+    };
     let physical = kirby_assist_core::native_input::menu_mapper_buttons(hid);
     let training = super::super::game::is_training_mode();
     let ready = if super::super::MASTER_IN_MATCH.load(Ordering::Acquire) {
@@ -95,13 +86,17 @@ unsafe fn poll_scene_menu() {
         None
     };
     super::poll_maintenance();
-    let Ok(mut state) = super::super::STATE.try_lock() else { return; };
+    let Ok(mut state) = super::super::STATE.try_lock() else {
+        return;
+    };
     if !super::super::RUNTIME_ENABLED.load(Ordering::Acquire) {
         return;
     }
     // A background presentation poll must never clear fighter routes or input owners.
     let battle = state.menu_battle_active && ready == Some(true);
-    let menu = state.settings_menu.get_or_insert_with(super::SettingsMenu::default);
+    let menu = state
+        .settings_menu
+        .get_or_insert_with(super::SettingsMenu::default);
     let input = super::MenuInput {
         available: true,
         gameplay: false,
@@ -123,7 +118,9 @@ unsafe fn poll_scene_menu() {
     } else {
         menu.input(input);
     }
-    if let Ok(mut presence) = MENU_CONTROLLER.try_lock() { presence.observe(now); }
+    if let Ok(mut presence) = MENU_CONTROLLER.try_lock() {
+        presence.observe(now);
+    }
 }
 /// Pending master-switch notification; its lifetime starts on first display.
 static MASTER_TOAST: Mutex<kirby_assist_core::runtime_toggle::StatusNotice> =
@@ -135,7 +132,6 @@ static MASTER_TOAST_PENDING: AtomicBool = AtomicBool::new(false);
 const MASTER_TOAST_LIFETIME: Duration = Duration::from_millis(1800);
 /// Publishes confirmation from the input monitor without dropping a busy-frame update.
 pub(super) fn show_master_status(enabled: bool) {
-    crate::logging::runtime_event(if enabled { "Assistance enabled" } else { "Assistance disabled" });
     if let Ok(mut toast) = MASTER_TOAST.lock() {
         toast.publish(enabled);
         MASTER_TOAST_PENDING.store(true, Ordering::Release);
@@ -145,11 +141,7 @@ pub(super) fn show_master_status(enabled: bool) {
 use super::super::master_switch::selected_hid_buttons;
 
 /// Updates session-presence state from the supplied local-fighter timestamp.
-pub(super) fn observe_local_fighter(now: Instant) {
-    if let Ok(mut presence) = PRESENCE.try_lock() {
-        presence.observe(now);
-    }
-}
+
 // Display lifetime follows the battle, independently of expiring attack
 // requests, hitstop, death and respawn. Master-switch probes above are separate
 // read-only manager checks; menu rendering does not query fighter state.
@@ -183,20 +175,10 @@ static REQUESTED_REVISION: AtomicU64 = AtomicU64::new(0);
 // optional getter would stop Skyline from loading the entire plugin.
 /// Host-owned ImGui context pointer initialized by the setup callback.
 static CONTEXT: AtomicPtr<u64> = AtomicPtr::new(std::ptr::null_mut());
-/// Publishes battle visibility and clears session diagnostics on exit.
 pub(super) fn set_battle_active(active: bool) {
-    let was_active = BATTLE_ACTIVE.swap(active, Ordering::AcqRel);
+    BATTLE_ACTIVE.store(active, Ordering::Release);
     if !active {
         clear_battle_hud();
-    }
-    if was_active && !active {
-        crate::calibration::clear();
-        crate::logging::clear_snapshot();
-    }
-    if !active {
-        crate::logging::observe(false);
-        crate::diagnostics::lan::revoke();
-        crate::diagnostics::telemetry::revoke();
     }
 }
 /// Invalidates menu requests and defers owned snapshot destruction.
@@ -205,9 +187,6 @@ pub(super) fn clear() {
     MENU_VISIBLE.store(false, Ordering::Release);
     REQUESTED_FIGHTER.store(-1, Ordering::Release);
     set_battle_active(false);
-    if let Ok(mut presence) = PRESENCE.try_lock() {
-        presence.clear();
-    }
     DEFERRED_CLEAR.store(true, Ordering::Release);
     finish_deferred_clear();
 }
@@ -268,9 +247,7 @@ fn current_master_status(now: Instant) -> Option<bool> {
     })
 }
 /// `None` while the presence lock is contended: callers keep their current state.
-fn presence_fresh(now: Instant) -> Option<bool> {
-    PRESENCE.try_lock().ok().map(|presence| presence.fresh(now))
-}
+
 /// Display size once the host context is usable; `None` skips this frame.
 unsafe fn display_size() -> Option<ImVec2_c> {
     let context = CONTEXT.load(Ordering::Acquire);
@@ -297,11 +274,7 @@ unsafe extern "C" fn draw() {
     if !active {
         clear_battle_hud();
     }
-    let local_fighter_present = presence_fresh(now) == Some(true);
-    let training = enabled && BATTLE_ACTIVE.load(Ordering::Acquire)
-        && local_fighter_present
-        && super::super::game::is_training_mode();
-    super::super::observe_training_tools(training);
+
     // Profile/editor cleanup and save completion run on the existing mapper
     // callback. Rendering never applies edits or destroys the fighter roster.
     let Some(display) = display_size() else {
@@ -312,12 +285,18 @@ unsafe extern "C" fn draw() {
     // callback. Show confirmation only after the chord instead of leaving a
     // label across unrelated menus and single-player screens.
     let status = toast;
-    let menu_requested = enabled && MENU_VISIBLE.load(Ordering::Acquire)
+    let hud_active = active
+        && BATTLE_ACTIVE.load(Ordering::Acquire)
+        && !super::super::TRAINING_PASSTHROUGH.load(Ordering::Acquire)
+        && !super::super::TRAINING_MODAL_HANDOFF.load(Ordering::Acquire);
+    let hud = BATTLE_HUD.current_when(hud_active);
+    let menu_requested = enabled
+        && MENU_VISIBLE.load(Ordering::Acquire)
         && MENU_CONTROLLER.try_lock().is_ok_and(|p| p.fresh(now))
         && !super::super::TRAINING_MODAL_HANDOFF.load(Ordering::Acquire);
     if !menu_requested {
         RENDER_VIEW.with(|retained| retained.borrow_mut().take());
-        if status.is_none() {
+        if status.is_none() && hud.is_none() {
             return;
         }
     }
@@ -325,10 +304,15 @@ unsafe extern "C" fn draw() {
     if let Some(enabled) = status {
         draw_master_toast(scale, enabled, display);
     }
+    if let Some((player, label, rgb)) = hud {
+        lightweight::draw_battle_hud(player, label, rgb, display, scale);
+    }
     if !menu_requested || !super::super::RUNTIME_ENABLED.load(Ordering::Acquire) {
         return;
     }
-    let Some(view) = RENDER_VIEW.with(|retained| render_snapshot(&VIEW, &mut retained.borrow_mut())) else {
+    let Some(view) =
+        RENDER_VIEW.with(|retained| render_snapshot(&VIEW, &mut retained.borrow_mut()))
+    else {
         return;
     };
     // A pending update may reuse the last complete card, but never another session.
@@ -359,6 +343,8 @@ pub(super) fn install() {
         .stack_size(2 * 1024 * 1024)
         .spawn(|| loop {
             std::thread::sleep(Duration::from_millis(16));
-            unsafe { poll_scene_menu(); }
+            unsafe {
+                poll_scene_menu();
+            }
         });
 }

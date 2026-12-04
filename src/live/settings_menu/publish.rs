@@ -26,9 +26,7 @@ pub(super) fn publish(
     REQUESTED_FIGHTER.store(profile.fighter_kind, Ordering::Release);
     let was_visible = MENU_VISIBLE.swap(!selection.menu_hidden, Ordering::AcqRel);
     #[cfg(not(test))]
-    if was_visible != !selection.menu_hidden {
-        crate::logging::runtime_event(if selection.menu_hidden { "Settings menu closed" } else { "Settings menu opened" });
-    }
+    if was_visible != !selection.menu_hidden {}
     if selection.menu_hidden {
         // Hidden binding/preview changes do not need snapshot/save locks once
         // the last visible view has been released. Keep deferred cleanup when
@@ -39,17 +37,14 @@ pub(super) fn publish(
         finish_deferred_clear();
         return !DEFERRED_CLEAR.load(Ordering::Acquire);
     }
-    let auto_mash = selection.effective_mode(
-        kirby_assist_core::button_bindings::Mode::AutoMash,
-        auto_mash,
-    );
     let generation = VIEW_GENERATION.load(Ordering::Acquire);
     // Cursor refreshes do not allocate or retire text, so they remain safe
     // while a save worker blocks replacement of the cached strings.
     if selection.lightweight {
         if let Ok(mut cached) = VIEW.try_lock() {
             if cached.as_ref().is_some_and(|v| {
-                v.revision == selection.revision && v.reusable(profile, selection, auto_mash, generation)
+                v.revision == selection.revision
+                    && v.reusable(profile, selection, auto_mash, generation)
             }) {
                 REQUESTED_REVISION.store(selection.revision, Ordering::Release);
                 DEFERRED_CLEAR.store(false, Ordering::Release);

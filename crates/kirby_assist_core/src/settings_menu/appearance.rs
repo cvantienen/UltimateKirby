@@ -108,7 +108,7 @@ impl Appearance {
 }
 
 impl MenuSelection {
-    pub const APPEARANCE_CATEGORY: u8 = 6;
+    pub const APPEARANCE_CATEGORY: u8 = 5;
     pub const APPEARANCE_ROWS: usize = 11;
 
     pub fn appearance_page(&self) -> bool {

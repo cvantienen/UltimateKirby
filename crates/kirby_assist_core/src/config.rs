@@ -559,8 +559,6 @@ pub mod button_bindings {
         }
     }
 }
-#[path = "policies/option_read.rs"]
-pub mod option_read;
 pub mod settings {
     //! Settings shared by ledge and defense-response policies.
     use crate::fighter_profiles::{FighterGrabData, LedgeResponses};

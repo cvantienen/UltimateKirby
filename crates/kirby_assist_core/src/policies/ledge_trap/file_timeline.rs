@@ -72,9 +72,6 @@ pub struct Timeline {
     automatic_ground_steps: u32,
     /// Runtime facing jumps value used by Timeline..
     facing_jumps: [u8; MAX_ACTIONS],
-    /// Runtime end reason value used by Timeline..
-    pub(super) end_reason: Option<&'static str>,
-    pub(super) diagnostics_enabled: bool,
 }
 
 /// One observation shared by every step handler of a sample.
@@ -199,8 +196,6 @@ impl Timeline {
             grounded_automatic_actions: false,
             automatic_ground_steps: 0,
             facing_jumps: facing_jumps(actions),
-            end_reason: None,
-            diagnostics_enabled: false,
             spatial_steps: step_mask(actions, is_spatial),
             ground_steps: step_mask(actions, moves_on_ground),
             entered: false,
@@ -268,9 +263,6 @@ impl Timeline {
     }
     /// Completes the active operation and records its final state.
     fn finish(&mut self, _reason: &'static str) -> ControllerOutput {
-        if self.diagnostics_enabled {
-            self.end_reason.get_or_insert(_reason);
-        }
         self.done = true;
         self.right_stick = [0.0; 2];
         self.output = neutral();
@@ -330,7 +322,11 @@ impl Timeline {
         // literal controls must not retain an injected guard after a status
         // change/takeoff on a duplicate clock sample. No retry or extra frame.
         if ctx.situation == situation::GROUND {
-            crate::out_of_shield::direct_shield_input(shield_input_status(ctx), out, self.right_stick)
+            crate::out_of_shield::direct_shield_input(
+                shield_input_status(ctx),
+                out,
+                self.right_stick,
+            )
         } else {
             out
         }
@@ -559,12 +555,11 @@ impl Timeline {
             if let Some(reason) = self.invalid_step(action, &f) {
                 return self.finish(reason);
             }
-            let handoff = shield_handoff_needed(action, shield_input_status(f.ctx), f.ctx.situation);
+            let handoff =
+                shield_handoff_needed(action, shield_input_status(f.ctx), f.ctx.situation);
             if self.shield_handoff && self.entered {
                 if handoff {
-                    if f.ctx.status == GUARD_OFF
-                        && buffers_after_shield_release(action)
-                    {
+                    if f.ctx.status == GUARD_OFF && buffers_after_shield_release(action) {
                         return self.output;
                     }
                     self.right_stick = [0.; 2];
@@ -584,9 +579,8 @@ impl Timeline {
                 }
                 // Release shield neutrally first, then buffer attacks during
                 // guard-off without spending their authored action duration.
-                let buffer = handoff
-                    && f.ctx.status == GUARD_OFF
-                    && buffers_after_shield_release(action);
+                let buffer =
+                    handoff && f.ctx.status == GUARD_OFF && buffers_after_shield_release(action);
                 if handoff {
                     self.shield_handoff = true;
                     if !buffer {
@@ -739,7 +733,9 @@ impl Timeline {
                     Step::Output(neutral())
                 }
             }
-            Action::ShieldUntilManual if !f.grounded() => Step::Release("shield_requires_ground"),
+            Action::ShieldUntilManual | Action::ShieldUntilBlock(_) if !f.grounded() => {
+                Step::Release("shield_requires_ground")
+            }
             Action::ShieldUntilManual => Step::Output(guard_hold()),
             Action::ShieldUntilBlock(frames) => {
                 self.blocked |= f.ctx.status == GUARD_DAMAGE;
@@ -867,8 +863,8 @@ impl Timeline {
         Step::Output(if phase < u16::from(hold) {
             stick[0] *= self.direction;
             let mut output = shield_grab_input(f.ctx.status, controls(stick, buttons), [0.; 2]);
-            output.native_short_hop = buttons & SEQUENCE_JUMP_BUTTONS != 0
-                && (hold == 1 || buttons & MAPPER_A != 0);
+            output.native_short_hop =
+                buttons & SEQUENCE_JUMP_BUTTONS != 0 && (hold == 1 || buttons & MAPPER_A != 0);
             output
         } else {
             neutral()
@@ -894,8 +890,8 @@ impl Timeline {
             controls(stick, buttons | cstick_buttons(cstick)),
             cstick,
         );
-        output.native_short_hop = buttons & SEQUENCE_JUMP_BUTTONS != 0
-            && (frames == 1 || buttons & MAPPER_A != 0);
+        output.native_short_hop =
+            buttons & SEQUENCE_JUMP_BUTTONS != 0 && (frames == 1 || buttons & MAPPER_A != 0);
         Step::Output(output)
     }
     /// Returns the `step_run` result.

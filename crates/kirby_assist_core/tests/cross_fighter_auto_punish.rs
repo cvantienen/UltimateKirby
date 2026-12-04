@@ -362,7 +362,6 @@ fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() 
                 None,
                 true,
                 10.,
-                20.,
                 None,
                 AssistSettings {
                     fighter_kind: kind,
@@ -409,7 +408,6 @@ fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() 
                 None,
                 true,
                 10.,
-                20.,
                 None,
                 AssistSettings {
                     fighter_kind: kind,

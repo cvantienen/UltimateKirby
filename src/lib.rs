@@ -7,8 +7,8 @@
 //! settings, `ledge_trap.rs` for response dispatch, and `native_input.rs` for
 //! raw button conversion. docs/CODE_MAP.md connects those pieces step by step.
 // Beginner map: this package connects to Smash; crates/kirby_assist_core holds
-// ordinary Rust calculations. Start with that crate's examples/walkthrough.rs
-// if pointers/hooks are new to you, then return here to follow the real path.
+// ordinary Rust calculations. Follow live.rs for callbacks and the core policies
+// for the controller decisions they consume.
 // `mod name;` includes name.rs in this crate; it does not start a thread or tool.
 //! Technical: Declares the plugin modules and exposes Skyline's load entry point.
 //! Plain English: This file wires the plugin together and starts it when Smash loads it.
@@ -16,21 +16,6 @@
 mod game_ffi;
 /// Declares the Switch runtime integration and hook orchestration.
 mod live;
-/// Training-only, memory-backed analysis and explicitly activated live tools.
-mod diagnostics {
-    /// Provides calibration capture and analysis routines.
-    pub(crate) mod calibration;
-    /// Owns the only UDP socket in every build.
-    pub(crate) mod continuous;
-    /// Provides grab-related diagnostic collection and reporting.
-    pub(crate) mod grab_diagnostics;
-    pub(crate) mod lan;
-    /// Provides the diagnostic logging backend.
-    pub(crate) mod logging;
-    /// Compatibility wrappers delegate to the one always-on worker.
-    pub(crate) mod telemetry;
-}
-use diagnostics::{calibration, grab_diagnostics, logging};
 
 // This attribute generates the native entry point/module metadata Skyline needs.
 // Adding a tool does not require another main function; extend the core policy

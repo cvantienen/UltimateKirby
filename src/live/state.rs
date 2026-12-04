@@ -3,7 +3,7 @@
 //! implements their cancellation and reset semantics.
 //! Plain English: This is the runtime's shared memory for the current player
 //! session and active helpers.
-use super::observation::LedgeDiagnostic;
+
 use super::*;
 use kirby_assist_core::kirby::{FairFollowup, TripFollowup};
 
@@ -90,8 +90,6 @@ pub(super) struct State {
     pub(super) turbo_ready: bool,
     /// Tracks exclusive action ownership and priority arbitration.
     pub(super) action_owner: ActionOwnership,
-    /// Last diagnostic owner that blocked movement.
-    pub(super) last_movement_blocker: Option<Owner>,
     /// Kirby forward-air follow-up policy state.
     pub(super) fair_followup: Option<FairFollowup>,
     /// Current forward-air follow-up controller proposal.
@@ -181,80 +179,13 @@ pub(super) struct State {
     // Native observation order is separate from mapper polling frequency.
     /// Monotonic wrapping fence for accepted observation publication.
     pub(super) observation_sequence: u64,
-    /// Last scenario log state used to suppress duplicate reports.
-    pub(super) last_logged_scenario: (bool, bool),
-    /// Diagnostic confirmation that the mapper route was observed.
-    pub(super) mapper_confirmed: bool,
-    /// Diagnostic flag indicating an input field was altered.
-    pub(super) buttons_modified: bool,
-    /// Suppresses repeated button-modification diagnostic events.
-    pub(super) button_mod_logged: bool,
     // Last game-visible buttons, distinct from the restored physical memory.
     // This tells the tech pulser whether it must release ZR before re-pressing.
     /// Last mapped button bitfield observed by the game.
     pub(super) last_output_buttons: u32,
-    /// Last tech diagnostic key and reason tuple.
-    pub(super) last_tech_diagnostic: Option<(i32, i32, &'static str)>,
-    /// Deferred tech diagnostic text awaiting logger output.
-    pub(super) pending_tech_log: Option<String>,
-    /// Copied tech lifecycle key: session/object fences, never per-frame clocks.
-    pub(super) last_tech_lifecycle:
-        Option<(u64, u32, kirby_assist_core::tech_input::TechDiagnostic)>,
-    /// One bounded latest observation awaiting the mapper's session-fenced writer.
-    pub(super) pending_tech_lifecycle:
-        Option<(u64, u32, kirby_assist_core::tech_input::TechDiagnostic)>,
-    /// Deferred combat diagnostic text awaiting logger output.
-    pub(super) pending_combat_log: Option<String>,
-    /// Last combat diagnostic transition and target tuple.
-    pub(super) last_combat_diagnostic: (bool, bool, u32),
-    /// Rate gate for ledge diagnostic snapshots.
-    pub(super) ledge_diagnostics: DiagnosticGate<LedgeDiagnostic>,
-    /// Recorder for diagnostic scenario/mode events.
-    pub(super) mode_diagnostics: kirby_assist_core::diagnostics::modes::Recorder,
-    pub(super) feature_log: kirby_assist_core::telemetry::FeatureLog,
-    /// Wall-clock origin for mode diagnostics.
-    pub(super) mode_log_origin: Option<Instant>,
-    /// Optional hit-confirmation fact associated with the mode trace.
-    pub(super) mode_hit: Option<bool>,
-    /// Last automatic-DI decision emitted for diagnostics.
-    pub(super) last_di_diagnostic: Option<kirby_assist_core::auto_di::Decision>,
-    /// Wall-clock origin for ledge diagnostic timing.
-    pub(super) ledge_log_origin: Option<Instant>,
-    /// Deferred ledge diagnostic text awaiting logger output.
-    pub(super) pending_ledge_log: Option<String>,
-    /// Fixed-storage trace of grab request and mapper evidence.
-    pub(super) grab_trace: crate::grab_diagnostics::GrabTrace,
-    /// Recorder for diagnostic calibration samples.
-    pub(super) calibration: crate::calibration::Recorder,
 }
 impl State {
     /// Discards old Training captures without submitting unfinished reports.
-    pub(super) fn clear_diagnostics(&mut self) {
-        self.last_logged_scenario = (false, false);
-        self.mapper_confirmed = false;
-        self.buttons_modified = false;
-        self.button_mod_logged = false;
-        self.last_tech_diagnostic = None;
-        self.pending_tech_log = None;
-        self.last_tech_lifecycle = None;
-        self.pending_tech_lifecycle = None;
-        self.pending_combat_log = None;
-        self.last_combat_diagnostic = (false, false, 0);
-        self.ledge_diagnostics = DiagnosticGate::new();
-        self.mode_diagnostics = kirby_assist_core::diagnostics::modes::Recorder::new();
-        self.feature_log = Default::default();
-        self.mode_log_origin = None;
-        self.mode_hit = None;
-        self.last_di_diagnostic = None;
-        self.ledge_log_origin = None;
-        self.pending_ledge_log = None;
-        self.last_movement_blocker = None;
-        if let Some(ledge) = self.ledge.as_mut() {
-            ledge.diagnostics(false);
-        }
-        self.grab_trace = crate::grab_diagnostics::GrabTrace::new();
-        self.calibration = crate::calibration::Recorder::new();
-    }
 
     /// Keep edge histories while discarding automatic plans under ledge priority.
     pub(super) fn suspend_automatic_punishes(&mut self) {
@@ -345,11 +276,6 @@ impl State {
                     .as_ref()
                     .is_some_and(LedgeTrap::needs_response_observation)
             {
-                if crate::logging::active() {
-                    self.grab_trace.reset("action_owner_preempted");
-                    self.calibration
-                        .reset("action owner preempted ledge response");
-                }
                 self.ledge = None;
             }
             self.ledge_output = ControllerOutput::default();
@@ -432,7 +358,6 @@ impl State {
             manual_overlay: None,
             turbo_ready: false,
             action_owner: ActionOwnership::new(),
-            last_movement_blocker: None,
             fair_followup: None,
             fair_output: ControllerOutput::NONE,
             trip_followup: None,
@@ -476,27 +401,7 @@ impl State {
             evaluated_tick: None,
             observation_setup: kirby_assist_core::observation::ObservationSetup::new(),
             observation_sequence: 0,
-            last_logged_scenario: (false, false),
-            mapper_confirmed: false,
-            buttons_modified: false,
-            button_mod_logged: false,
             last_output_buttons: 0,
-            last_tech_diagnostic: None,
-            pending_tech_log: None,
-            last_tech_lifecycle: None,
-            pending_tech_lifecycle: None,
-            pending_combat_log: None,
-            last_combat_diagnostic: (false, false, 0),
-            ledge_diagnostics: DiagnosticGate::new(),
-            mode_diagnostics: kirby_assist_core::diagnostics::modes::Recorder::new(),
-            feature_log: kirby_assist_core::telemetry::FeatureLog::new(),
-            mode_log_origin: None,
-            mode_hit: None,
-            last_di_diagnostic: None,
-            ledge_log_origin: None,
-            pending_ledge_log: None,
-            grab_trace: crate::grab_diagnostics::GrabTrace::new(),
-            calibration: crate::calibration::Recorder::new(),
         }
     }
     /// Drop every queued tool proposal and its output. Callers add the resets
@@ -520,7 +425,7 @@ impl State {
         self.posture_side_aliases = Default::default();
         self.posture_floor_safe = false;
         self.action_owner = ActionOwnership::new();
-        self.last_movement_blocker = None;
+
         self.guard_hold = None;
         self.spot_dodge = None;
         self.spot_output = ControllerOutput::default();
@@ -553,34 +458,11 @@ impl State {
         if let Some(tech) = self.tech_input.as_mut() {
             tech.cancel_request();
         }
-        if crate::logging::active() {
-            self.grab_trace.reset("menu_choice_or_manual_tool_changed");
-            self.calibration.reset("menu choice/manual tool changed");
-        }
     }
     /// Advances match-session state and yields its current publication ticket.
     pub(super) fn update_match(&mut self, ready: bool) -> Option<SessionTicket> {
         let changed = self.session.update(ready);
         if changed || !ready {
-            if changed {
-                if crate::logging::active() {
-                    crate::logging::write(if ready {
-                        "match session started: fresh observation and input fences established"
-                    } else {
-                        "match session ended: pending assistance and observations invalidated"
-                    });
-                    self.grab_trace.reset(if ready {
-                        "match_session_started"
-                    } else {
-                        "match_session_ended"
-                    });
-                    self.calibration.reset(if ready {
-                        "match session started"
-                    } else {
-                        "match session ended"
-                    });
-                }
-            }
             let session = self.session;
             let mut settings_menu = self.settings_menu.take();
             if let Some(settings_menu) = settings_menu.as_mut() {
@@ -606,14 +488,10 @@ impl State {
     // session; its next native observation decides whether pulsing continues.
     /// Cancels all pending tool proposals and resets transient assistance state.
     pub(super) fn cancel(&mut self) {
-        kirby_assist_core::menu_logs::clear();
         self.reflector = kirby_assist_core::projectile_reflect::Reflector::new();
         self.counter = kirby_assist_core::auto_counter::Counter::new();
         self.clear_tool_proposals();
-        if crate::logging::active() {
-            self.grab_trace.reset("session_or_controller_cancelled");
-            self.calibration.reset("session/controller cancelled");
-        }
+
         if let Some(menu) = self.settings_menu.as_mut() {
             menu.invalidate();
         }
@@ -643,21 +521,6 @@ impl State {
         self.ledge_walk_motion = None;
         self.ledge_active = false;
         self.last_output_buttons = 0;
-        {
-            self.last_tech_diagnostic = None;
-            self.pending_tech_log = None;
-            self.last_tech_lifecycle = None;
-            self.pending_tech_lifecycle = None;
-            self.pending_combat_log = None;
-            self.last_combat_diagnostic = (false, false, 0);
-            self.ledge_diagnostics = DiagnosticGate::new();
-            self.mode_diagnostics = kirby_assist_core::diagnostics::modes::Recorder::new();
-            self.mode_log_origin = None;
-            self.mode_hit = None;
-            self.last_di_diagnostic = None;
-            self.ledge_log_origin = None;
-            self.pending_ledge_log = None;
-        }
     }
 }
 

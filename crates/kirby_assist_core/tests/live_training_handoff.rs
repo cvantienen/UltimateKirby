@@ -11,17 +11,9 @@ use std::{
     time::Instant,
 };
 
-macro_rules! log {
-    ($message:expr $(,)?) => {};
-}
-
 static TRAINING_MODAL_HANDOFF: AtomicBool = AtomicBool::new(false);
 static TRAINING_PASSTHROUGH: AtomicBool = AtomicBool::new(false);
 static SERIAL: Mutex<()> = Mutex::new(());
-
-mod logging {
-    pub fn runtime_event(_: &str) {}
-}
 
 mod settings_menu {
     use super::*;

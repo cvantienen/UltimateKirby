@@ -503,7 +503,6 @@ fn ledge_suspension_cancels_native_grab_inputs_but_keeps_receipt_until_catch_or_
             None,
             true,
             22.,
-            35.,
             Some(12.),
         );
         assert_eq!(out.requested, MAPPER_R | MAPPER_ZR);
@@ -525,7 +524,6 @@ fn ledge_suspension_cancels_native_grab_inputs_but_keeps_receipt_until_catch_or_
                 None,
                 true,
                 22.,
-                35.,
                 Some(12.),
             );
             assert_eq!(out.owned, 0);

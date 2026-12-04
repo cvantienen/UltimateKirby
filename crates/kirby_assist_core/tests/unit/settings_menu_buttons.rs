@@ -55,9 +55,6 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
     assert_eq!(m.auto_tech, !enabled);
     m.input_with_editing(0, &p, false);
     category(&mut m, &p, true, false);
-    assert!(m.network_page());
-    m.input_with_editing(0, &p, false);
-    category(&mut m, &p, true, false);
     assert_eq!(m.training_category, MenuSelection::APPEARANCE_CATEGORY);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_Y, &p, false);
@@ -479,7 +476,7 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
     action(&mut m, &p, "Categories", true);
     assert!(m.training_categories_active && m.training_tab_focus);
     assert!(m.display_rows().is_empty());
-    for category in [1, 2, 3, 4, 5, 6, 7, 0] {
+    for category in [1, 2, 3, 4, 5, 0] {
         m.input(0, &p);
         m.input(MAPPER_L | DPAD_DOWN, &p);
         assert_eq!(m.training_category, category);
@@ -498,12 +495,6 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
     }
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_UP, &p);
-    assert_eq!(m.training_category, 7);
-    m.input(0, &p);
-    m.input(MAPPER_L | DPAD_UP, &p);
-    assert_eq!(m.training_category, 6);
-    m.input(0, &p);
-    m.input(MAPPER_L | DPAD_UP, &p);
     assert_eq!(m.training_category, 5);
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_UP, &p);
@@ -516,13 +507,7 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
     assert!(m.training_tab_focus, "fighter settings can return to tabs");
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_DOWN, &p);
-    assert_eq!(m.training_category, 5);
-    m.input(0, &p);
-    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert!(m.appearance_page());
-    m.input(0, &p);
-    m.input(MAPPER_L | DPAD_DOWN, &p);
-    assert!(m.logs_page());
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_DOWN, &p);
     m.input(0, &p);

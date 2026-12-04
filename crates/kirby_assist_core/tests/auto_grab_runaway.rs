@@ -64,7 +64,6 @@ fn sample(
         None,
         false,
         22.,
-        35.,
         Some(8.),
     )
 }

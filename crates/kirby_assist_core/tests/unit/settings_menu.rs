@@ -125,7 +125,7 @@ fn category_list_ignores_diagonals_and_never_focuses_navigation_buttons() {
     tap(&mut menu, DPAD_UP);
     assert_eq!(menu.training_category, 0);
     tap(&mut menu, DPAD_UP);
-    assert_eq!(menu.training_category, MenuSelection::LOGS_CATEGORY);
+    assert_eq!(menu.training_category, MenuSelection::APPEARANCE_CATEGORY);
     assert_eq!(menu.navigation_focus, None);
     tap(&mut menu, DPAD_DOWN);
     assert_eq!(menu.training_category, 0);
@@ -307,49 +307,6 @@ fn minus_alone_toggles_once_and_l3_alone_does_not() {
         menu.input(0, presets);
         menu.input(MAPPER_MINUS, presets);
         assert!(menu.menu_hidden);
-    }
-}
-
-#[test]
-fn logs_page_preserves_battle_buttons_and_requires_l_for_navigation() {
-    let profiles = file_profiles();
-    let presets = &profiles.profile(5).unwrap().menu_options;
-    let mut menu = MenuSelection::new(presets);
-    menu.unified = true;
-    menu.menu_hidden = false;
-    menu.set_training_category(MenuSelection::LOGS_CATEGORY);
-    for training in [false, true] {
-        menu.input_with_editing(0, presets, training);
-        let buttons = MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y | MAPPER_ZL | MAPPER_ZR;
-        let mut gameplay = MenuSelection::new(presets);
-        gameplay.unified = true;
-        gameplay.input_with_editing(0, presets, training);
-        let expected = gameplay.input_with_editing(buttons, presets, training);
-        let consumed = menu.input_with_editing(buttons, presets, training);
-        assert_eq!(consumed & buttons, expected & buttons);
-        assert!(menu.logs_page());
-        menu.input_with_editing(0, presets, training);
-        menu.input_with_editing(MAPPER_ZL, presets, training);
-        assert!(menu.logs_page(), "shield/jump cannot change categories");
-        menu.input_with_editing(0, presets, training);
-        menu.input_with_editing(MAPPER_L | DPAD_UP, presets, training);
-        assert_eq!(menu.logs_offset, 1);
-        menu.input_with_editing(0, presets, training);
-        menu.input_with_editing(MAPPER_L | DPAD_DOWN, presets, training);
-        assert_eq!(menu.logs_offset, 0);
-        menu.input_with_editing(0, presets, training);
-        menu.input_with_editing(MAPPER_L | MAPPER_ZL, presets, training);
-        assert!(menu.logs_page(), "shoulder inputs cannot change categories");
-        menu.input_with_editing(0, presets, training);
-        menu.input_with_editing(MAPPER_L | MAPPER_ZR, presets, training);
-        assert!(menu.logs_page());
-        for _ in 0..5 {
-            menu.input_with_editing(0, presets, training);
-            menu.input_with_editing(MAPPER_L | DPAD_UP, presets, training);
-        }
-        assert_eq!(menu.logs_offset, 3);
-        run_menu_action(&mut menu, presets, "Go live");
-        assert_eq!(menu.logs_offset, 0);
     }
 }
 

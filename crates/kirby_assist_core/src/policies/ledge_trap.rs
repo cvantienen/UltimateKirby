@@ -168,258 +168,6 @@ mod attempt {
     include!("../../tests/unit/policy_ledge_trap_attempt.rs");
 }
 pub(crate) use attempt::NativeAttempt;
-mod diagnostics {
-    //! Read-only file-timeline telemetry. No inferred fighter scheduling constants.
-    use super::{AssistSettings, ControllerOutput, GameplayContext, LedgeTrap, Opponent};
-    use crate::fighter_profiles::presets::PresetSlot;
-    /// Available `CalibrationKind` choices for the Smash assistance menu.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum CalibrationKind {
-        /// `Attack` option in the `CalibrationKind` Smash policy state.
-        Attack,
-        /// `Special` option in the `CalibrationKind` Smash policy state.
-        Special,
-        /// `Grab` option in the `CalibrationKind` Smash policy state.
-        Grab,
-        /// `Zair` option in the `CalibrationKind` Smash policy state.
-        Zair,
-        /// `Shield` option in the `CalibrationKind` Smash policy state.
-        Shield,
-        /// `Unknown` option in the `CalibrationKind` Smash policy state.
-        Unknown,
-    }
-
-    /// Available `NativeRule` choices for the Smash assistance menu.
-    #[derive(Clone, Copy, Debug)]
-    pub enum NativeRule {
-        /// `Unknown` option in the `NativeRule` Smash policy state.
-        Unknown,
-        /// `Ground` option in the `NativeRule` Smash policy state.
-        Ground {
-            /// Runtime startup value used by NativeRule..
-            startup: i32,
-            /// Runtime attack value used by NativeRule..
-            attack: i32,
-        },
-        /// `Aerial` option in the `NativeRule` Smash policy state.
-        Aerial {
-            /// native animation/motion ID.
-            motion: u64,
-            /// Runtime custom status value used by NativeRule..
-            custom_status: Option<i32>,
-        },
-        /// `Statuses` option in the `NativeRule` Smash policy state.
-        Statuses(
-            /// Carries the native status IDs that activate the rule in `NativeRule`.
-            &'static [i32],
-        ),
-        /// `Inhale` option in the `NativeRule` Smash policy state.
-        Inhale,
-    }
-    impl NativeRule {
-        /// Determines whether the `matches` condition holds.
-        pub fn matches(self, c: GameplayContext) -> bool {
-            match self {
-                Self::Unknown => false,
-                Self::Ground { startup, attack } => (startup..=attack).contains(&c.status),
-                Self::Aerial {
-                    motion,
-                    custom_status,
-                } => {
-                    (c.status == crate::native_states::status::ATTACK_AIR
-                        || custom_status == Some(c.status))
-                        && c.motion_kind == motion
-                }
-                Self::Statuses(statuses) => statuses.contains(&c.status),
-                Self::Inhale => {
-                    c.status == crate::native_states::status::SPECIAL_N
-                        || (crate::native_states::fighter_status::KIRBY_SPECIAL_N_LOOP
-                            ..=crate::native_states::fighter_status::KIRBY_SPECIAL_N_SPIT)
-                            .contains(&c.status)
-                }
-            }
-        }
-    }
-
-    /// Runtime Smash data carried by `CalibrationMove`.
-    #[derive(Clone, Copy, Debug)]
-    pub struct CalibrationMove {
-        /// native fighter-kind ID.
-        pub kind: CalibrationKind,
-        /// Runtime native value used by CalibrationMove..
-        pub native: NativeRule,
-        /// Runtime first value used by CalibrationMove..
-        pub first: Option<u8>,
-        /// Runtime last value used by CalibrationMove..
-        pub last: Option<u8>,
-        /// Runtime full hop value used by CalibrationMove..
-        pub full_hop: Option<bool>,
-        /// Runtime drift value used by CalibrationMove..
-        pub drift: Option<f32>,
-        /// Runtime drift until value used by CalibrationMove..
-        pub drift_until: Option<u8>,
-        /// Runtime fast fall from value used by CalibrationMove..
-        pub fast_fall_from: Option<u8>,
-    }
-    impl CalibrationMove {
-        /// Returns the `unknown` result.
-        pub const fn unknown() -> Self {
-            Self {
-                kind: CalibrationKind::Unknown,
-                native: NativeRule::Unknown,
-                first: None,
-                last: None,
-                full_hop: None,
-                drift: None,
-                drift_until: None,
-                fast_fall_from: None,
-            }
-        }
-    }
-
-    /// Runtime Smash data carried by `CalibrationFrame`.
-    #[derive(Clone, Copy, Debug)]
-    pub struct CalibrationFrame {
-        /// selected opponent/projectile target.
-        pub target: u32,
-        /// Runtime slot value used by CalibrationFrame..
-        pub slot: PresetSlot,
-        /// Runtime expected value used by CalibrationFrame..
-        pub expected: CalibrationMove,
-        /// Diagnostic-only native activity evidence; never a gameplay gate.
-        pub native_attack_active: Option<bool>,
-        /// Runtime timeline end value used by CalibrationFrame..
-        pub timeline_end: Option<&'static str>,
-        /// Runtime context value used by CalibrationFrame..
-        pub context: GameplayContext,
-        /// Runtime enemy value used by CalibrationFrame..
-        pub enemy: Option<Opponent>,
-        /// controller input output.
-        pub output: ControllerOutput,
-        /// Runtime phase value used by CalibrationFrame..
-        pub phase: &'static str,
-        /// Runtime complete value used by CalibrationFrame..
-        pub complete: bool,
-        /// Runtime captured value used by CalibrationFrame..
-        pub captured: bool,
-        /// Runtime blocked value used by CalibrationFrame..
-        pub blocked: bool,
-        /// Runtime endpoint value used by CalibrationFrame..
-        pub endpoint: Option<[f32; 3]>,
-        /// Runtime configured range value used by CalibrationFrame..
-        pub configured_range: Option<f32>,
-        /// Runtime lead value used by CalibrationFrame..
-        pub lead: Option<f32>,
-        /// Runtime distance agnostic value used by CalibrationFrame..
-        pub distance_agnostic: bool,
-        /// Runtime grab button value used by CalibrationFrame..
-        pub grab_button: u32,
-    }
-
-    /// Runtime Smash data carried by `RollGrabSnapshot`.
-    #[derive(Clone, Copy, Debug, Default, PartialEq)]
-    pub struct RollGrabSnapshot {
-        /// selected opponent/projectile target.
-        pub target: Option<u32>,
-        /// Runtime phase value used by RollGrabSnapshot..
-        pub phase: &'static str,
-        /// native fighter status.
-        pub status: i32,
-        /// Runtime motion frame value used by RollGrabSnapshot..
-        pub motion_frame: f32,
-        /// world-space position.
-        pub position: [f32; 2],
-        /// Runtime velocity x value used by RollGrabSnapshot..
-        pub velocity_x: f32,
-        /// left/right facing sign.
-        pub facing: f32,
-        /// Runtime endpoint value used by RollGrabSnapshot..
-        pub endpoint: Option<f32>,
-        /// Runtime stand x value used by RollGrabSnapshot..
-        pub stand_x: Option<f32>,
-        /// Runtime usable reach value used by RollGrabSnapshot..
-        pub usable_reach: f32,
-        /// Runtime grab range value used by RollGrabSnapshot..
-        pub grab_range: f32,
-        /// Runtime can control value used by RollGrabSnapshot..
-        pub can_control: bool,
-        /// Runtime can act value used by RollGrabSnapshot..
-        pub can_act: bool,
-        /// Runtime can grab value used by RollGrabSnapshot..
-        pub can_grab: bool,
-        /// Runtime stopped value used by RollGrabSnapshot..
-        pub stopped: bool,
-        /// Runtime safe ground value used by RollGrabSnapshot..
-        pub safe_ground: [bool; 2],
-        /// Runtime enemy status value used by RollGrabSnapshot..
-        pub enemy_status: Option<i32>,
-        /// Runtime enemy frame value used by RollGrabSnapshot..
-        pub enemy_frame: Option<f32>,
-        /// Runtime enemy position value used by RollGrabSnapshot..
-        pub enemy_position: Option<[f32; 2]>,
-        /// Runtime vulnerable value used by RollGrabSnapshot..
-        pub vulnerable: Option<bool>,
-        /// Runtime vulnerable in value used by RollGrabSnapshot..
-        pub vulnerable_in: Option<f32>,
-        /// Runtime adjusted opens in value used by RollGrabSnapshot..
-        pub adjusted_opens_in: Option<f32>,
-        /// Runtime actionable in value used by RollGrabSnapshot..
-        pub actionable_in: Option<f32>,
-        /// active-frame or active-state data.
-        pub active: [u8; 2],
-        /// Runtime requested value used by RollGrabSnapshot..
-        pub requested: u32,
-        /// Runtime grab button value used by RollGrabSnapshot..
-        pub grab_button: u32,
-        /// Runtime attempts value used by RollGrabSnapshot..
-        pub attempts: u8,
-        /// Runtime animations value used by RollGrabSnapshot..
-        pub animations: u8,
-        /// Runtime native grabbing value used by RollGrabSnapshot..
-        pub native_grabbing: bool,
-        /// Runtime captured value used by RollGrabSnapshot..
-        pub captured: bool,
-    }
-
-    impl LedgeTrap {
-        /// Returns an optional `calibration_slot` value.
-        pub fn calibration_slot(&self) -> Option<PresetSlot> {
-            self.slot
-        }
-        /// Returns an optional `calibration_frame` value.
-        pub fn calibration_frame(
-            &self,
-            settings: AssistSettings,
-            context: GameplayContext,
-            enemy: Option<Opponent>,
-            _: &str,
-        ) -> Option<CalibrationFrame> {
-            Some(CalibrationFrame {
-                target: self.target?,
-                slot: self.slot?,
-                expected: CalibrationMove::unknown(),
-                native_attack_active: None,
-                timeline_end: self.last_timeline_end,
-                context,
-                enemy,
-                output: self.last_output,
-                phase: self.action_name(),
-                complete: self.complete,
-                captured: self.captured,
-                blocked: context.status == crate::native_states::GUARD_DAMAGE,
-                endpoint: None,
-                configured_range: None,
-                lead: None,
-                distance_agnostic: settings.distance_agnostic,
-                grab_button: settings.grab_button,
-            })
-        }
-        /// Returns an optional `roll_grab_diagnostic` value.
-        pub fn roll_grab_diagnostic(&self) -> Option<RollGrabSnapshot> {
-            None
-        }
-    }
-}
 mod file_timeline;
 pub use file_timeline::Timeline as InputTimeline;
 mod identity {
@@ -710,9 +458,6 @@ mod identity {
 mod visits;
 use crate::gameplay::{ControllerOutput, GameplayContext, Opponent};
 use crate::settings::AssistSettings;
-pub use diagnostics::{
-    CalibrationFrame, CalibrationKind, CalibrationMove, NativeRule, RollGrabSnapshot,
-};
 pub use identity::ResponseImplementation;
 pub use visits::LedgeVisits;
 
@@ -859,9 +604,6 @@ pub struct LedgeTrap {
     observed_velocity: [f32; 2],
     /// Runtime file timeline value used by LedgeTrap..
     file_timeline: Option<file_timeline::Timeline>,
-    /// Runtime last timeline end value used by LedgeTrap..
-    last_timeline_end: Option<&'static str>,
-    diagnostics_enabled: bool,
     /// Runtime complete value used by LedgeTrap..
     complete: bool,
     /// Runtime visit consumed value used by LedgeTrap..
@@ -874,25 +616,10 @@ pub struct LedgeTrap {
     last_tick: Option<i64>,
 }
 impl LedgeTrap {
-    /// Enables copied diagnostic evidence without changing policy decisions.
-    pub fn diagnostics(&mut self, enabled: bool) {
-        self.diagnostics_enabled = enabled;
-        if !enabled {
-            self.last_timeline_end = None;
-        }
-        if let Some(timeline) = self.file_timeline.as_mut() {
-            timeline.diagnostics_enabled = enabled;
-            if !enabled {
-                timeline.end_reason = None;
-            }
-        }
-    }
-
     /// Arm a one-shot input preview; never synthesize opponent status or game state.
     pub fn request_preview(&mut self, slot: PresetSlot) {
         *self = Self {
             preview: Some(slot),
-            diagnostics_enabled: self.diagnostics_enabled,
             ..Self::default()
         };
     }
@@ -1008,8 +735,7 @@ impl LedgeTrap {
             || self.last_tick.is_some_and(|last| tick < last)
         {
             *self = Self {
-                diagnostics_enabled: self.diagnostics_enabled,
-                ..Self::default()
+                    ..Self::default()
             };
             return ControllerOutput::default();
         }
@@ -1089,8 +815,7 @@ impl LedgeTrap {
         let Some(sequence) = settings.sequence_overrides[slot as usize] else {
             return self.end_visit();
         };
-        let mut timeline = file_timeline::Timeline::new(sequence, enemy);
-        timeline.diagnostics_enabled = self.diagnostics_enabled;
+        let timeline = file_timeline::Timeline::new(sequence, enemy);
         self.file_timeline = Some(timeline);
         self.continue_timeline(settings, ctx, Some(enemy))
     }
@@ -1111,9 +836,6 @@ impl LedgeTrap {
         let timeline = self.file_timeline.as_mut().expect("active timeline");
         let out = timeline.sample(settings, ctx, enemy, self.anchor, self.inward);
         if timeline.finished() {
-            if self.diagnostics_enabled {
-                self.last_timeline_end = timeline.end_reason;
-            }
             self.file_timeline = None;
             self.complete = true;
             self.captured = matches!(

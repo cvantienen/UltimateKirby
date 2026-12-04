@@ -54,10 +54,7 @@ pub(super) fn enter_passthrough(physical: ButtonTrace, index: i32, layout: Contr
         state.request_seen = state.raw_seen;
         state.raw_connected = true;
     }
-    if entering_passthrough {
-        crate::logging::runtime_event("Training Modpack input handoff started");
-        log!("Training shortcut handoff: save/load resumes on release; menus/recording require Minus after closing");
-    }
+    if entering_passthrough {}
     true
 }
 
@@ -68,7 +65,6 @@ pub(super) fn enter_passthrough(physical: ButtonTrace, index: i32, layout: Contr
 /// settings menu according to the handoff mode.
 pub(super) fn finish_passthrough(training_test_mode: bool) {
     if TRAINING_PASSTHROUGH.swap(false, Ordering::Relaxed) {
-        crate::logging::runtime_event("Training Modpack input handoff ended");
         let was_modal = TRAINING_MODAL_HANDOFF.swap(false, Ordering::Relaxed);
         if training_test_mode && !was_modal {
             if let Ok(mut state) = STATE.lock() {
@@ -86,6 +82,5 @@ pub(super) fn finish_passthrough(training_test_mode: bool) {
                     .request_open();
             }
         }
-        log!("Training passthrough ended; selected input policy resumed");
     }
 }

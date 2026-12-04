@@ -368,8 +368,8 @@ impl Recipe {
     /// Constructs a new value with the type’s initial state.
     fn new(mut sequence: Sequence) -> Self {
         // Folding waits across a branch marker can move a branch-local pause
-        // into the other branch. Keep explicit waits if the recipe branches or
-        // if expanding its delays would exceed the fixed action capacity.
+        // into the other branch. Zero-frame waits cannot be represented as delays.
+        // Keep explicit waits for either case or if expansion exceeds capacity.
         let original = sequence;
         let mut pending = 0usize;
         let mut expanded = 0usize;
@@ -384,7 +384,7 @@ impl Recipe {
         }
         expanded += pending.div_ceil(255);
         if expanded > MAX_ACTIONS || original.actions().iter().any(|a| matches!(a,
-            Action::IfFacingLedge { .. } | Action::IfFacingOpponent { .. }
+            Action::Wait(0) | Action::IfFacingLedge { .. } | Action::IfFacingOpponent { .. }
                 | Action::ElseFacing | Action::EndFacing
         )) {
             sequence.len = sequence.len.max(6);
@@ -1120,9 +1120,6 @@ impl RecipeEditor {
     /// Determines whether the `edited` condition holds.
     pub fn edited(&self, key: (usize, usize)) -> bool {
         self.recipes.get(&key).is_some_and(|r| r.modified)
-    }
-    pub fn has_unsaved_edits(&self) -> bool {
-        self.recipes.values().any(|r| r.modified)
     }
     /// Marks the saved.
     pub fn mark_saved(&mut self, key: (usize, usize)) {

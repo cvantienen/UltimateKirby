@@ -482,21 +482,6 @@ fn no_fighter_menu_browses_a_profile_without_claiming_gameplay_scope() {
     assert_ne!(menu.consumed & MAPPER_MINUS, 0);
     assert!(menu.scoped().is_none());
 
-    use kirby_assist_core::native_input::{MAPPER_L, MAPPER_DPAD_UP, MAPPER_DPAD_DOWN};
-    for _ in 0..MenuSelection::TRAINING_CATEGORIES.len() {
-        if menu.current().unwrap().training_category == MenuSelection::LOGS_CATEGORY { break; }
-        menu.input(input(0));
-        menu.input(input(MAPPER_L | MAPPER_DPAD_DOWN));
-    }
-    menu.input(input(0));
-    menu.input(input(MAPPER_L | MENU_STICK_CLICK));
-    assert!(menu.current().unwrap().logs_page());
-    menu.input(input(0));
-    menu.input(input(MAPPER_L | MAPPER_DPAD_UP));
-    assert_eq!(menu.current().unwrap().logs_offset, 1);
-    assert!(!menu.scope && !menu.ledge_held);
-    assert!(menu.current().unwrap().preview_slot.is_none());
-
     menu.begin_match();
     let mut battle = input(0);
     battle.fighter_kind = Some(kirby_assist_core::fighter_kinds::YOSHI);
@@ -607,7 +592,6 @@ fn browsing_recipe_editor_outside_training_cannot_start_playback() {
     );
     assert!(!selection.recipe_editing && selection.preview_slot.is_none());
     assert!(!selection.lightweight);
-    assert!(!selection.lan_toggle_requested && !selection.telemetry_toggle_requested);
 }
 
 #[test]

@@ -6,7 +6,7 @@
 
 use crate::game_ffi as game;
 use kirby_assist_core::tech_prediction::{
-    first_contact_with_body, grounded_ganon_contact_in, grounded_ganon_release,
+    first_contact_swept, grounded_ganon_contact_in, grounded_ganon_release,
     late_damage_stop_prediction, prediction_velocity, tech_gate_with_floor, Body, TechGate,
 };
 
@@ -26,6 +26,7 @@ pub(super) struct TechAssessment {
     /// Remaining native damage-stop frames.
     pub(super) remaining_stop: u64,
     /// Stable diagnostic label for the native gate that matched.
+    #[cfg(test)]
     pub(super) reason: &'static str,
 }
 
@@ -67,6 +68,7 @@ pub(super) unsafe fn assess_tech(
             situation,
             contact_in: None,
             remaining_stop: 0,
+            #[cfg(test)]
             reason: "auto_tech_disabled",
         };
     }
@@ -81,6 +83,7 @@ pub(super) unsafe fn assess_tech(
             situation,
             contact_in: None,
             remaining_stop: 0,
+            #[cfg(test)]
             reason: "air_escape_enabled",
         };
     }
@@ -109,6 +112,7 @@ pub(super) unsafe fn assess_tech(
             situation,
             contact_in: None,
             remaining_stop,
+            #[cfg(test)]
             reason: "tech_status_observed",
         };
     }
@@ -120,9 +124,7 @@ pub(super) unsafe fn assess_tech(
             u32::try_from(game::link_node_object_id(object, 0))
                 .ok()
                 .filter(|id| {
-                    *id >> 28 == 0
-                        && *id != game::battle_object_id(object)
-                        && game::is_active(*id)
+                    *id >> 28 == 0 && *id != game::battle_object_id(object) && game::is_active(*id)
                 })
                 .and_then(|id| {
                     let captor = game::module_accessor(id);
@@ -150,6 +152,7 @@ pub(super) unsafe fn assess_tech(
             situation,
             contact_in,
             remaining_stop,
+            #[cfg(test)]
             reason: if contact_in.is_some() {
                 "grounded_ganon_capture"
             } else {
@@ -170,22 +173,25 @@ pub(super) unsafe fn assess_tech(
             situation,
             contact_in,
             remaining_stop,
+            #[cfg(test)]
             reason: "grounded_ganon_release",
         };
     }
+    let wall_enabled = game::transition_enabled(
+        object,
+        kirby_assist_core::native_states::transition_terms::PASSIVE_WALL,
+    );
+    let ceiling_enabled = game::transition_enabled(
+        object,
+        kirby_assist_core::native_states::transition_terms::PASSIVE_CEIL,
+    );
     let native_contact = kirby_assist_core::tech_input::native_contact_due(
         status,
         situation,
         passive_disabled,
         floor_enabled,
-        game::transition_enabled(
-            object,
-            kirby_assist_core::native_states::transition_terms::PASSIVE_WALL,
-        ),
-        game::transition_enabled(
-            object,
-            kirby_assist_core::native_states::transition_terms::PASSIVE_CEIL,
-        ),
+        wall_enabled,
+        ceiling_enabled,
     );
     if native_contact {
         return TechAssessment {
@@ -193,6 +199,7 @@ pub(super) unsafe fn assess_tech(
             situation,
             contact_in: Some(0.0),
             remaining_stop,
+            #[cfg(test)]
             reason: "native_tech_contact",
         };
     }
@@ -205,6 +212,7 @@ pub(super) unsafe fn assess_tech(
             situation,
             contact_in: None,
             remaining_stop,
+            #[cfg(test)]
             reason: gate.label(),
         };
     }
@@ -218,20 +226,31 @@ pub(super) unsafe fn assess_tech(
     let [vx, vy] = prediction_velocity(current_velocity, reserved_velocity);
     let horizon = horizon.clamp(1.0, 20.0);
     let contact_in = if [x, y, vx, vy].iter().all(|v| v.is_finite()) {
-        first_contact_with_body(x, y, vx, vy, horizon, 0.0, body, |probe| {
-            let origin = game::Vector2 {
-                x: probe.origin[0],
-                y: probe.origin[1],
-            };
-            let delta = game::Vector2 {
-                x: probe.delta[0],
-                y: probe.delta[1],
-            };
-            game::ray_check(object, &origin, &delta, probe.passable) != 0
-        })
+        first_contact_swept(
+            x,
+            y,
+            vx,
+            vy,
+            horizon,
+            0.0,
+            body,
+            [floor_enabled, wall_enabled, ceiling_enabled],
+            |probe| {
+                let origin = game::Vector2 {
+                    x: probe.origin[0],
+                    y: probe.origin[1],
+                };
+                let delta = game::Vector2 {
+                    x: probe.delta[0],
+                    y: probe.delta[1],
+                };
+                game::ray_check(object, &origin, &delta, probe.passable) != 0
+            },
+        )
     } else {
         None
     };
+    #[cfg(test)]
     let reason = if contact_in.is_some() {
         "collision_predicted"
     } else {
@@ -242,6 +261,7 @@ pub(super) unsafe fn assess_tech(
         situation,
         contact_in: contact_in.map(|frames| frames + remaining_stop as f32),
         remaining_stop,
+        #[cfg(test)]
         reason,
     }
 }

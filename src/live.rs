@@ -18,15 +18,6 @@
 //! Plain English: This is the bridge between Smash's callbacks and the helper
 //! modules that decide what buttons to send.
 
-// Do not even format diagnostic messages without fresh Training authorization.
-macro_rules! log {
-    ($message:expr $(,)?) => {
-        if crate::logging::active() {
-            crate::logging::write($message)
-        }
-    };
-}
-
 // Keep hook/session orchestration here; native layouts and read-only queries
 // live in children. `pub(super)` exposes a helper only to this module's family.
 // Keep these child declarations together so the integration's file layout is
@@ -35,7 +26,6 @@ macro_rules! log {
 mod attack_sources;
 /// Loads and validates startup configuration before hook installation.
 mod config;
-mod continuous;
 /// Defines the native controller layout and mapper restoration helpers.
 mod controller;
 mod counter;
@@ -76,7 +66,6 @@ pub(crate) mod settings_menu;
 mod state;
 /// Reads native passive-transition eligibility for frame-by-frame auto-tech.
 mod tech;
-mod telemetry;
 /// Coordinates Training Modpack input handoff and passthrough state.
 mod training;
 
@@ -85,13 +74,13 @@ use controller::{selected_controller, trace, write_trace, ControllerRestore, Map
 use kirby_assist_core::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::training_test;
 use observations::{combat_targets, fighter_ids, human_fighter, nearest_ledge_opponent};
-use runtime::observe_training_tools;
+
 use state::State;
 use tech::assess_tech;
 
 use crate::game_ffi as game;
 use kirby_assist_core::combat_assist::{SdiContext, SdiState};
-use kirby_assist_core::diagnostics::DiagnosticGate;
+
 use kirby_assist_core::fighter_profiles::FighterProfiles;
 use kirby_assist_core::gameplay::{ControllerOutput, GameplayContext};
 use kirby_assist_core::ledge_position::{nearest_ground_ledge, LedgePosition};
@@ -105,7 +94,6 @@ use kirby_assist_core::manual_controls::{
     ManualContext, ManualOverlay, TurboOutput, TurboState, TURBO_TRIGGER,
 };
 use kirby_assist_core::native_input::{controller_index, MAPPER_L, MAPPER_PLUS, MAPPER_ZR};
-use kirby_assist_core::native_input::{MAPPER_A, MAPPER_X, MAPPER_Y};
 use kirby_assist_core::session::{MatchSession, SessionTicket};
 use kirby_assist_core::settings::AssistSettings;
 use kirby_assist_core::tech_input::{TechContext, TechInput, TechOutput};
@@ -158,24 +146,12 @@ fn refresh_master_match_lock(ready_go: Option<bool>) {
     let match_is_active = ready_go == Some(true) || presence_is_recent;
     MASTER_IN_MATCH.store(match_is_active, Ordering::Release);
 }
-// Atomics hold small installation/diagnostic values independently of STATE.
 // OnceLock publishes one immutable startup config. The Mutex protects mutable
 // controller/policy history shared by callbacks; never call game APIs while
 // holding it, since a native call can re-enter another hooked function.
 /// Resolved executable offset for the supported native mapper hook.
 static MAPPING_OFFSET: AtomicUsize = AtomicUsize::new(0);
-/// Number of attack slots sampled by diagnostic comparison paths.
-const ATTACK_SLOT_COUNT: i32 = 8;
-/// Diagnostic count of mapper callbacks observed.
-static SEEN_MAPPERS: AtomicUsize = AtomicUsize::new(0);
-/// Diagnostic count of controller-route mismatches.
-static ROUTE_MISMATCHES: AtomicUsize = AtomicUsize::new(0);
 /// Prevents repeated logs for an unavailable route.
-static ROUTE_UNAVAILABLE_LOGGED: AtomicBool = AtomicBool::new(false);
-/// Remaining diagnostic polls for manual-grab comparison.
-static MANUAL_GRAB_COMPARISON_POLLS: AtomicUsize = AtomicUsize::new(8);
-/// Remaining diagnostic polls for automatic-grab comparison.
-static AUTOMATIC_GRAB_COMPARISON_POLLS: AtomicUsize = AtomicUsize::new(8);
 /// Resolved native fighter-manager slot/address value.
 static MANAGER_SLOT: AtomicUsize = AtomicUsize::new(0);
 /// Immutable boxed startup configuration published once.
@@ -195,7 +171,6 @@ static SEQUENCES_UPDATED: AtomicBool = AtomicBool::new(false);
 /// Protects mutable callback-shared session and policy state.
 static STATE: Mutex<State> = Mutex::new(State::new());
 // Only a freshly revalidated selected-controller route may authorize gameplay,
-// UI telemetry or projectile tracking. Native ownership discovery stays read-only.
 /// Indicates that a fresh selected-controller route authorizes local work.
 static LOCAL_PARTICIPANT: AtomicBool = AtomicBool::new(false);
 pub(crate) use runtime::feature_activity_allowed;
@@ -255,32 +230,18 @@ unsafe fn map_controls(
         original!()(mappings, index, output, wrapper, arg);
         return;
     };
-    if COMMAND_CALLBACK.load(Ordering::Acquire) {
+    if COMMAND_CALLBACK.load(Ordering::Acquire) || !RUNTIME_ENABLED.load(Ordering::Acquire) {
         original!()(mappings, index, output, wrapper, arg);
         return;
     }
-    if !RUNTIME_ENABLED.load(Ordering::Acquire) {
-        original!()(mappings, index, output, wrapper, arg);
-        return;
-    }
-    observe_training_tools(game::is_training_mode());
-    let telemetry_input = mapper::capture_telemetry_input(wrapper, index);
-    if CONFIG.get().is_some_and(|c| !c.controls.enabled) {
-        let restore = mapper::prepare_standalone_menu(wrapper, index);
-        original!()(mappings, index, output, wrapper, arg);
-        if let Some(saved) = restore {
-            saved.restore();
-        }
-        mapper::publish_telemetry_input(telemetry_input, output);
-        return;
-    }
+
     let Some(admission) = mapper::admit_mapper_callback(wrapper, index) else {
         let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);
         if let Some(saved) = restore {
             saved.restore();
         }
-        mapper::publish_telemetry_input(telemetry_input, output);
+
         return;
     };
     let session_ticket = admission.session_ticket;
@@ -295,7 +256,7 @@ unsafe fn map_controls(
         training_test::active(training_mode.is_some(), training_mode.unwrap_or(false));
     if training_test_mode && mapper::enter_training_passthrough(&admission, index) {
         original!()(mappings, index, output, wrapper, arg);
-        mapper::publish_telemetry_input(telemetry_input, output);
+
         return;
     }
     training::finish_passthrough(training_test_mode);
@@ -314,7 +275,7 @@ unsafe fn map_controls(
         if let Some(saved) = restore {
             saved.restore();
         }
-        mapper::publish_telemetry_input(telemetry_input, output);
+
         return;
     };
     // original!() is Skyline's trampoline to the function we replaced. Calling
@@ -324,12 +285,11 @@ unsafe fn map_controls(
             saved.restore();
         }
         original!()(mappings, index, output, wrapper, arg);
-        mapper::publish_telemetry_input(telemetry_input, output);
+
         return;
     }
     original!()(mappings, index, output, wrapper, arg);
     mapper::finish_mapper_overlay(output, index, session_ticket, preparation);
-    mapper::publish_telemetry_input(telemetry_input, output);
 }
 
 // Exported ControlModule symbol, ABI checked against pinned skyline-smash.
@@ -356,28 +316,20 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     {
         return flags;
     }
-    // Defer thread/socket startup until a validated fighter callback proves the game loop is active.
-    // Beginner explanation: plugin loading and early title-screen startup stay free of UDP worker creation.
     observe_master_presence(object);
     if !RUNTIME_ENABLED.load(Ordering::Acquire) {
-        observe_training_tools(false);
         return flags;
     }
-    continuous::start_after_validated_callback(object);
-    continuous::observe(object);
+
     let training = game::is_training_mode();
-    observe_training_tools(training);
-    if training {
-        install_mapper_if_ready();
-        telemetry::observe(object);
-    }
-    // Plugin entrypoints have finished before battle fighter callbacks. Leaving
-    // FIM untouched until here lets Training Modpack finish its signature scan.
-    // Skyline's trampoline retains its existing hook; do not bypass it.
     let assistance_enabled = RUNTIME_ENABLED.load(Ordering::Acquire)
         && CONFIG.get().is_some_and(|config| config.controls.enabled);
-    if assistance_enabled {
+    // Wait for fighter callbacks so Training Modpack can finish its startup
+    // signature scan before the mapper hook joins the existing Skyline chain.
+    if training || assistance_enabled {
         install_mapper_if_ready();
+    }
+    if assistance_enabled {
         observation::observe_fighter(object, true);
     }
     flags
@@ -408,7 +360,6 @@ unsafe fn install_mapper_if_ready() {
         // or native attacks are edited. Tracking runs only for enabled ledge
         // shield or a configured selected-fighter reflector/counter.
         attack_sources::install();
-        log!("deferred mapper hook installed; existing Skyline mapper chain preserved");
     }
 }
 // Declares the external C function for retrieving game command flags for a given object and category.
@@ -425,51 +376,34 @@ fn publish_startup_config(config: Box<Config>) {
     let _ = CONFIG.set(config);
 }
 
-// Startup is deliberately sequential: prepare diagnostics, parse config, locate
 // exactly one supported mapper, resolve the manager, THEN install hooks. A failed
 // prerequisite exits without installing a partially configured set of hooks.
 /// Loads catalogs, validates executable bindings, resolves managers,
 /// then installs required hooks in dependency order.
 pub fn install() {
-    // Diagnostics start lazily after Training authorization, never at plugin load.
-    if let Err(error) = kirby_assist_core::fighter_data::initialize() {
-        crate::logging::retain_startup(&format!(
-            "startup failed: fighter catalog initialization: {error}"
-        ));
+    if kirby_assist_core::fighter_data::initialize().is_err() {
         return;
     }
     let (config, profiles, sequences) = match load_config() {
         Ok(settings) => settings,
-        Err(error) => {
-            crate::logging::retain_startup(&format!(
-                "startup failed: configuration loading: {error}"
-            ));
+        Err(_) => {
             return;
         }
     };
-    let override_count = sequences.len();
     publish_startup_config(config);
-    let Some(config) = CONFIG.get() else {
-        crate::logging::retain_startup("startup failed: configuration publication unavailable");
+    let Some(_) = CONFIG.get() else {
         return;
     };
     let _ = PROFILES.set(profiles);
     let _ = SEQUENCES.set(Mutex::new(sequences));
-    // Keep Training editor/telemetry available even with assistance disabled.
     // Parse static grab reference facts before any gameplay hooks can run.
-    if let Err(error) = kirby_assist_core::fighter_data::prepare_grab_references() {
-        crate::logging::retain_startup(&format!(
-            "startup failed: grab reference preparation: {error}"
-        ));
+    if kirby_assist_core::fighter_data::prepare_grab_references().is_err() {
         return;
     }
     unsafe {
         let start = getRegionAddress(Region::Text) as usize;
         let end = getRegionAddress(Region::Rodata) as usize;
         if start == 0 || end <= start {
-            crate::logging::retain_startup(
-                "startup failed: invalid executable region; hooks not installed",
-            );
             return;
         }
         // Build a borrowed view of executable bytes for the signature scan.
@@ -477,7 +411,6 @@ pub fn install() {
         // only after the unique match and manager lookup both succeed below.
         let text = std::slice::from_raw_parts(start as *const u8, end - start);
         let Some(offset) = mapper_offset(text) else {
-            crate::logging::retain_startup("startup failed: input mapper signature missing or ambiguous; unsupported game/mod build, hooks not installed");
             return;
         };
         let mut slot = 0usize;
@@ -488,9 +421,6 @@ pub fn install() {
                 .cast(),
         );
         if slot == 0 {
-            crate::logging::retain_startup(
-                "startup failed: FighterManager singleton unavailable; hooks not installed",
-            );
             return;
         }
         MAPPING_OFFSET.store(offset, Ordering::Relaxed);
@@ -502,11 +432,5 @@ pub fn install() {
         skyline::install_hook!(observe_commands);
         settings_menu::install();
         master_switch::install();
-        crate::diagnostics::continuous::start();
-        crate::logging::retain_startup(&format!(
-            "startup ready: observer installed, mapper hook deferred; assistance={}, player={}, overrides={override_count}, training_modpack={}; Training diagnostics gated, continuous telemetry independently configured",
-            config.controls.enabled, config.player_index,
-            TRAINING_MODPACK_PRESENT.load(Ordering::Relaxed),
-        ));
     }
 }

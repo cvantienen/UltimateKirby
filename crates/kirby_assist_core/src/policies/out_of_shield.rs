@@ -375,7 +375,6 @@ impl OutOfShield {
         follow: Option<crate::gameplay::Opponent>,
         shielded: bool,
         close: f32,
-        _legacy_approach: f32,
         startup: Option<f32>,
     ) -> ControllerOutput {
         self.sample_automatic_configured(
@@ -386,7 +385,6 @@ impl OutOfShield {
             follow,
             shielded,
             close,
-            _legacy_approach,
             startup,
             crate::settings::AssistSettings {
                 fighter_kind: c.kind,

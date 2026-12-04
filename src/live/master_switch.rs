@@ -11,7 +11,14 @@ const NPAD_STYLE_GAMECUBE: u32 = 0x20;
 
 pub(super) unsafe fn selected_hid_buttons() -> Option<u64> {
     let player = CONFIG.get()?.player_index;
-    let ids = [player, if player == 0 { HANDHELD_NPAD_ID } else { u32::MAX }];
+    let ids = [
+        player,
+        if player == 0 {
+            HANDHELD_NPAD_ID
+        } else {
+            u32::MAX
+        },
+    ];
     for id in ids {
         if id == u32::MAX {
             continue;
@@ -58,8 +65,10 @@ pub(super) fn install() {
                     let probe = (elapsed.as_millis() / 250) as u64;
                     let buttons = selected_hid_buttons();
                     if probe != last_probe
-                        || buttons.is_some_and(|b| b & kirby_assist_core::runtime_toggle::CHORD
-                            == kirby_assist_core::runtime_toggle::CHORD)
+                        || buttons.is_some_and(|b| {
+                            b & kirby_assist_core::runtime_toggle::CHORD
+                                == kirby_assist_core::runtime_toggle::CHORD
+                        })
                     {
                         refresh_master_match_lock(observations::battle_menu_ready_go());
                         last_probe = probe;
@@ -86,7 +95,6 @@ pub(super) fn install() {
             }
         });
     if result.is_err() {
-        crate::logging::retain_startup("startup failed: master input monitor unavailable");
         runtime::set_runtime_enabled(false);
     }
 }

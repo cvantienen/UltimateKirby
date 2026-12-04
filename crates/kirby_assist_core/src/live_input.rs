@@ -274,52 +274,6 @@ impl RawAutoControls {
     }
 }
 
-/// Legacy HID-sample utility retained for host tests/alternate adapters.
-/// The CURRENT Switch plugin uses MapperButtonOverlay from native_input.rs;
-/// changing this helper alone will not change the installed plugin's output.
-/// Keeps repeated reads of one native sample consistent. Only changes button
-/// bits; the live hook's separate overlay handles sticks and leaves connection
-/// flags and the sample ID intact.
-#[derive(Default)]
-pub struct HidButtonOverlay {
-    /// Runtime last sample value used by HidButtonOverlay..
-    last_sample: Option<i64>,
-    /// Runtime latched value used by HidButtonOverlay..
-    latched: u64,
-    /// Runtime owned value used by HidButtonOverlay..
-    owned: u64,
-}
-
-impl HidButtonOverlay {
-    /// Applies the supplied configuration or action.
-    pub fn apply(&mut self, sample: i64, human: u64, requested: u64, connected: bool) -> u64 {
-        self.apply_owned(sample, human, requested, 0, connected)
-    }
-
-    /// Applies the owned.
-    pub fn apply_owned(
-        &mut self,
-        sample: i64,
-        human: u64,
-        requested: u64,
-        owned: u64,
-        connected: bool,
-    ) -> u64 {
-        if !connected || human & (HID_PLUS | HID_MINUS) != 0 {
-            self.last_sample = None;
-            self.latched = 0;
-            self.owned = 0;
-            return human;
-        }
-        if self.last_sample != Some(sample) {
-            self.last_sample = Some(sample);
-            self.latched = requested & ASSIST_BUTTONS;
-            self.owned = owned & ASSIST_BUTTONS;
-        }
-        (human & !self.owned) | self.latched
-    }
-}
-
 /// Returns the unique aligned instruction-pattern match, or no supported hook.
 /// This deliberately rejects ambiguous matches instead of choosing an address.
 // Scan in 4-byte steps because AArch64 instructions are 4-byte aligned. Returning
@@ -488,8 +442,6 @@ pub struct LiveSettings {
     /// Enables eligible collision-prediction tech scheduling, not forced techs.
     /// False by Rust fallback; the supplied master file enables it explicitly.
     pub auto_tech: bool,
-    /// Enables extra diagnostic messages, not all logging in the plugin.
-    pub tech_debug: bool,
     /// Permit temporary releases of the active tool's owned physical buttons.
     pub takeover: bool,
     /// Limits repeated ZR requests; does not change the game's own lockout.
@@ -497,7 +449,7 @@ pub struct LiveSettings {
 }
 
 // Defaults are used when the SD config is absent. The supplied deployment file
-// intentionally enables takeover and extra diagnostic details.
+// intentionally enables takeover.
 impl Default for LiveSettings {
     /// Returns the default value for this type.
     fn default() -> Self {
@@ -505,7 +457,6 @@ impl Default for LiveSettings {
             enabled: true,
             auto_mash: false,
             auto_tech: false,
-            tech_debug: false,
             takeover: false,
             tech_cooldown: DEFAULT_TECH_COOLDOWN_FRAMES,
         }
@@ -776,7 +727,7 @@ impl LiveConfig {
             }
             "auto_mash" => setting.set(&mut self.controls.auto_mash)?,
             "auto_tech" => setting.set(&mut self.controls.auto_tech)?,
-            "tech_debug" => setting.set(&mut self.controls.tech_debug)?,
+            "tech_debug" => setting.accept::<bool>()?,
             "tech_cooldown_frames" => setting.set(&mut self.controls.tech_cooldown)?,
             // Removed button-mash settings are ignored so an older SD
             // config still loads. Analog mashing advances every update.

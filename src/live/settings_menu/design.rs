@@ -2,15 +2,53 @@ use super::{color, palette, value_tint};
 use imgui_api::bindings::*;
 use std::ffi::CStr;
 
-#[path = "layout.rs"]
-mod layout;
+mod layout {
+    pub(super) fn control_width(available: f32, font_height: f32) -> f32 {
+        available.max(1.0).min((font_height * 8.0).max(1.0))
+    }
+
+    pub(super) fn button_width(available: f32, label_width: f32, padding: f32) -> f32 {
+        available.max(1.0).min((label_width + padding * 2.0).max(1.0))
+    }
+
+    pub(super) fn row_columns(available: f32, font_height: f32, gap: f32) -> Option<(f32, f32)> {
+        let content = (available - gap).max(1.0);
+        (content >= font_height * 14.0).then_some((content * 0.48, content * 0.52))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn buttons_fit_labels_without_filling_the_panel() {
+            assert_eq!(button_width(400.0, 80.0, 2.0), 84.0);
+            assert_eq!(button_width(60.0, 80.0, 2.0), 60.0);
+            assert_eq!(button_width(0.0, 80.0, 2.0), 1.0);
+        }
+
+        #[test]
+        fn compact_rows_reserve_separate_label_and_value_columns() {
+            let (label, value) = row_columns(300.0, 15.0, 8.0).unwrap();
+            assert!((label + value + 8.0 - 300.0).abs() < 0.001);
+            assert!(value > label);
+            assert!(row_columns(180.0, 15.0, 8.0).is_none());
+            assert!(row_columns(0.0, 15.0, 8.0).is_none());
+            assert!(row_columns(300.0, 24.0, 8.0).is_none());
+        }
+
+        #[test]
+        fn sliders_remain_bounded_in_narrow_panels() {
+            assert_eq!(control_width(400.0, 20.0), 160.0);
+            assert_eq!(control_width(60.0, 20.0), 60.0);
+            assert_eq!(control_width(0.0, 20.0), 1.0);
+        }
+    }
+}
+
 
 unsafe fn control_width() -> f32 {
     layout::control_width(igGetContentRegionAvail().x, igGetTextLineHeight())
-}
-
-pub(crate) unsafe fn compact_button(label: &CStr, selected: bool, scale: f32, tint: ImVec4_c) {
-    button(label, selected, scale, tint);
 }
 
 pub(super) unsafe fn text(label: &CStr, tint: ImVec4_c) {
@@ -120,10 +158,6 @@ pub(crate) unsafe fn button(label: &CStr, selected: bool, scale: f32, tint: ImVe
     igPopStyleColor(1);
 }
 
-pub(crate) unsafe fn field(label: &CStr, value: &CStr, scale: f32) {
-    choice(label, value, None, false, false, scale, palette::value());
-}
-
 pub(crate) unsafe fn meter(label: &CStr, value: &CStr, fraction: f32, tint: ImVec4_c) {
     text(label, palette::text());
     let width = igGetContentRegionAvail().x;
@@ -170,33 +204,6 @@ pub(crate) unsafe fn push_theme(accent: ImVec4_c, scale: f32) {
 pub(crate) unsafe fn pop_theme() {
     igPopStyleVar(3);
     igPopStyleColor(7);
-}
-
-pub(crate) unsafe fn options(options: &[std::ffi::CString], selected: usize, scale: f32) {
-    if options.len() < 2 { return; }
-    let line = igGetTextLineHeightWithSpacing();
-    let height = line * (options.len().min(4) as f32) + 8.0 * scale;
-    if igGetContentRegionAvail().y < height + line { return; }
-    igPushStyleColor_Vec4(ImGuiCol_Header as _, color(0.25, 0.30, 0.38, 0.25));
-    if igBeginListBox(c"##options".as_ptr(), ImVec2_c { x: -1.0, y: height }) {
-        let start = selected.saturating_sub(3).min(options.len().saturating_sub(7));
-        for (index, option) in options.iter().enumerate().skip(start).take(7) {
-            igPushID_Int(index as i32);
-            let width = igGetContentRegionAvail().x.max(1.0);
-            let row_height = igCalcTextSize(option.as_ptr(), std::ptr::null(), false, width).y;
-            let start = igGetCursorPosY();
-            igSelectable_Bool(c"##option".as_ptr(), index == selected, 0 as _, ImVec2_c { x: 0.0, y: row_height });
-            let end = igGetCursorPosY();
-            igSetCursorPosY(start);
-            text(option, if index == selected { palette::value() } else { palette::muted() });
-            // Scroll to the text item before the zero-height boundary marker.
-            if index == selected { igSetScrollHereY(0.5); }
-            finish_cursor(end);
-            igPopID();
-        }
-        igEndListBox();
-    }
-    igPopStyleColor(1);
 }
 
 pub(crate) unsafe fn choice_height(label: &CStr, value: &CStr, width: f32, scale: f32) -> f32 {
@@ -258,38 +265,4 @@ pub(crate) unsafe fn choice(
     }
     igUnindent(4.0 * scale);
     finish_cursor((start + height).max(igGetCursorPosY()));
-}
-
-pub(crate) unsafe fn rail(fraction: f32, scale: f32, tint: ImVec4_c) {
-    let p = igGetCursorScreenPos();
-    let width = igGetContentRegionAvail().x.max(1.0);
-    let thickness = (igGetTextLineHeightWithSpacing() * 0.18).max(2.0 * scale);
-    let draw = igGetWindowDrawList();
-    ImDrawList_AddRectFilled(
-        draw,
-        ImVec2_c {
-            x: p.x,
-            y: p.y - thickness,
-        },
-        ImVec2_c {
-            x: p.x + width,
-            y: p.y,
-        },
-        igGetColorU32_Vec4(palette::border()),
-        thickness * 0.5,
-        0 as _,
-    );
-    let fraction = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
-    let end = p.x + width * fraction;
-    ImDrawList_AddRectFilled(
-        draw,
-        ImVec2_c {
-            x: p.x,
-            y: p.y - thickness,
-        },
-        ImVec2_c { x: end, y: p.y },
-        igGetColorU32_Vec4(tint),
-        thickness * 0.5,
-        0 as _,
-    );
 }

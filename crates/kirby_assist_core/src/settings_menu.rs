@@ -324,7 +324,6 @@ impl RecipePanel {
 pub struct MenuSelection {
     pub appearance: Appearance,
     pub appearance_row: usize,
-    pub logs_offset: usize,
     pub appearance_status: Option<String>,
     pub appearance_save_requested: bool,
     pub browse_fighter_requested: Option<bool>,
@@ -473,19 +472,6 @@ pub struct MenuSelection {
     pub tuning_row: usize,
     /// Runtime tuning save requested value used by MenuSelection..
     pub tuning_save_requested: bool,
-    pub lan_toggle_requested: bool,
-    pub lan_enabled: bool,
-    pub lan_status: Option<String>,
-    pub network_row: usize,
-    pub lan_receive_requested: bool,
-    pub lan_receiving: bool,
-    pub telemetry_toggle_requested: bool,
-    pub telemetry_enabled: bool,
-    pub telemetry_status: Option<String>,
-    pub log_stream_toggle_requested: bool,
-    pub log_stream_enabled: bool,
-    pub logging_toggle_requested: bool,
-    pub logging_paused: bool,
     pub saved_tuning: crate::fighter_tuning::Tuning,
     /// Training category tabs have focus instead of the selected page.
     pub training_tab_focus: bool,
@@ -604,18 +590,8 @@ impl MenuSelection {
         MenuRow::RollRead,
     ];
     /// Category names shown by the Training menu's tab strip.
-    pub const TRAINING_CATEGORIES: [&'static str; 8] =
-        ["Ledge", "Buttons", "Reactions", "Assists", "Fighter", "Connection", "Settings", "Logs"];
-    pub const LOGS_CATEGORY: u8 = 7;
-
-    pub fn logs_page(&self) -> bool {
-        !self.lightweight && self.training_categories_active
-            && self.training_category == Self::LOGS_CATEGORY
-    }
-
-    pub fn network_page(&self) -> bool {
-        !self.lightweight && self.training_categories_active && self.training_category == 5
-    }
+    pub const TRAINING_CATEGORIES: [&'static str; 6] =
+        ["Ledge", "Buttons", "Reactions", "Assists", "Fighter", "Settings"];
     /// Numeric settings available on the final Training category.
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];
     /// `ASSIST_ROWS` is a configuration value used by the Smash runtime.
@@ -672,7 +648,7 @@ impl MenuSelection {
                 &Self::LEDGE_ROWS
             }
         } else if self.training_categories_active && self.training_tab_focus
-            || self.network_page() || self.appearance_page() || self.logs_page() {
+            || self.appearance_page() {
             &[]
         } else if self.training_categories_active && self.training_category == 4 && self.tuning_page
         {
@@ -711,7 +687,6 @@ impl MenuSelection {
         self.quick_menu = false;
         self.recipe_editing = false;
         self.tuning_page = self.training_category == 4;
-        self.network_row = 0;
         self.training_tab_focus = false;
         self.hold.reset();
         self.row = match self.training_category {
@@ -1012,23 +987,6 @@ impl MenuSelection {
             .is_some_and(|e| e.edited((slot as usize, index)))
             || self.draft(slot, index).is_some_and(|d| d.dirty)
     }
-    pub fn lan_has_unsaved_edits(&self) -> bool {
-        self.tuning != self.saved_tuning
-            || self.catalog.as_ref()
-                .is_some_and(|c| c.drafts.values().any(|d| d.dirty))
-            || self.editor.as_ref().is_some_and(|e| e.has_unsaved_edits())
-    }
-    pub fn lan_editing_allowed(&self) -> bool {
-        !self.menu_hidden
-            && self.editing_allowed()
-            && !self.lightweight
-            && !self.lan_has_unsaved_edits()
-            && !self.managing()
-            && !self.save_requested
-            && !self.tuning_save_requested
-            && !self.delete_requested
-            && !self.default_requested
-    }
     /// Checks whether ledge assistance is currently held.
     pub fn ledge_held(&self, buttons: u32) -> bool {
         let buttons = self.native_buttons(buttons)
@@ -1122,11 +1080,6 @@ impl MenuSelection {
         self.delete_requested = false;
         self.default_requested = false;
         self.tuning_save_requested = false;
-        self.lan_toggle_requested = false;
-        self.lan_receive_requested = false;
-        self.telemetry_toggle_requested = false;
-        self.log_stream_toggle_requested = false;
-        self.logging_toggle_requested = false;
     }
 
     /// Resets the inputs.
@@ -1327,222 +1280,6 @@ fn select_menu_action(
 }
 
 #[cfg(test)]
-mod stream_controls_tests {
-    use super::*;
-
-    fn scene_menu() -> MenuSelection {
-        let mut menu = MenuSelection::new(&MenuPresets::EMPTY);
-        menu.unified = true;
-        menu.menu_hidden = false;
-        menu.input_with_editing(0, &MenuPresets::EMPTY, false);
-        menu
-    }
-
-    fn action(menu: &mut MenuSelection, label: &str, training: bool) -> u32 {
-        let tap = |menu: &mut MenuSelection, buttons| {
-            menu.input_with_editing(0, &MenuPresets::EMPTY, training);
-            menu.input_with_editing(buttons, &MenuPresets::EMPTY, training)
-        };
-        if menu.logs_page() {
-            tap(menu, MAPPER_L | MENU_STICK_CLICK);
-        } else {
-            for _ in 0..64 {
-                if menu.navigation_focus.is_some() { break; }
-                tap(menu, MAPPER_L | DPAD_UP);
-            }
-            if let Some(cursor) = menu.navigation_focus {
-                for _ in cursor..2 { tap(menu, MAPPER_L | DPAD_DOWN); }
-                tap(menu, MAPPER_L | MENU_STICK_CLICK);
-            }
-        }
-        let index = menu.menu_action_labels().iter().position(|value| *value == label).unwrap();
-        for _ in 0..index { tap(menu, MAPPER_L | DPAD_DOWN); }
-        tap(menu, MAPPER_L | MENU_STICK_CLICK)
-    }
-    fn category(menu: &mut MenuSelection, direction: u32, training: bool) {
-        action(menu, "Categories", training);
-        menu.input_with_editing(0, &MenuPresets::EMPTY, training);
-        menu.input_with_editing(MAPPER_L | direction, &MenuPresets::EMPTY, training);
-        menu.input_with_editing(0, &MenuPresets::EMPTY, training);
-        menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &MenuPresets::EMPTY, training);
-    }
-    fn press(menu: &mut MenuSelection, buttons: u32, training: bool) -> u32 {
-        menu.input_with_editing(0, &MenuPresets::EMPTY, training);
-        menu.input_with_editing(buttons, &MenuPresets::EMPTY, training)
-    }
-
-    #[test]
-    fn scene_categories_include_connection_and_logs_but_skip_fighter_editor() {
-        let mut menu = scene_menu();
-        menu.set_training_category(3);
-        category(&mut menu, DPAD_DOWN, false);
-        assert!(menu.network_page());
-        category(&mut menu, DPAD_DOWN, false);
-        assert!(menu.appearance_page());
-        category(&mut menu, DPAD_DOWN, false);
-        assert!(menu.logs_page());
-        category(&mut menu, DPAD_UP, false);
-        category(&mut menu, DPAD_UP, false);
-        assert!(menu.network_page());
-        press(&mut menu, MAPPER_L | DPAD_UP, false);
-        assert_eq!(menu.navigation_focus, Some(0));
-        press(&mut menu, MAPPER_L | DPAD_LEFT, false);
-        press(&mut menu, MAPPER_L | MENU_STICK_CLICK, false);
-        assert!(menu.training_tab_focus);
-        press(&mut menu, MAPPER_L | DPAD_UP, false);
-        assert_eq!(menu.training_category, 3);
-    }
-
-    #[test]
-    fn menu_rejects_non_menu_buttons_and_keeps_side_directions_off_navigation() {
-        let mut menu = scene_menu();
-        let row = menu.row;
-        for button in [
-            MAPPER_A,
-            MAPPER_B,
-            MAPPER_X,
-            MAPPER_Y,
-            MAPPER_R,
-            MAPPER_ZL,
-            MAPPER_ZR,
-        ] {
-            press(&mut menu, MAPPER_L | button, false);
-            assert_eq!(menu.row, row);
-            assert!(menu.menu_actions.is_none());
-        }
-
-        menu.navigation_focus = Some(1);
-        press(&mut menu, MAPPER_L | DPAD_LEFT, false);
-        press(&mut menu, MAPPER_L | DPAD_RIGHT, false);
-        assert_eq!(menu.navigation_focus, Some(1));
-        press(&mut menu, DPAD_UP | MENU_STICK_CLICK, false);
-        assert_eq!(menu.navigation_focus, Some(1));
-    }
-
-    #[test]
-    fn scene_stream_toggles_are_independent_and_editor_permissions_stay_blocked() {
-        let mut menu = scene_menu();
-        menu.set_training_category(5);
-        assert!(!menu.telemetry_enabled && !menu.log_stream_enabled && !menu.logging_paused);
-        for row in 0..4 {
-            menu.network_row = row;
-            for button in [MENU_STICK_CLICK, DPAD_LEFT, DPAD_RIGHT] {
-                press(&mut menu, MAPPER_L | button, false);
-                assert!(menu.network_page());
-                assert_eq!(menu.telemetry_toggle_requested, row == 2);
-                assert_eq!(menu.log_stream_toggle_requested, row == 3);
-                assert!(!menu.lan_toggle_requested && !menu.lan_receive_requested);
-                assert!(!menu.logging_toggle_requested && !menu.lan_editing_allowed());
-                menu.input_with_editing(MAPPER_L | button, &MenuPresets::EMPTY, false);
-                assert!(!menu.telemetry_toggle_requested && !menu.log_stream_toggle_requested);
-            }
-        }
-        menu.network_row = 3;
-        press(&mut menu, MAPPER_L | DPAD_DOWN, false);
-        assert_eq!(menu.network_row, 0);
-        menu.telemetry_enabled = true;
-        menu.log_stream_enabled = true;
-        for training in [true, false] {
-            press(&mut menu, MAPPER_L, training);
-            assert!(menu.network_page());
-            assert!(menu.telemetry_enabled && menu.log_stream_enabled);
-        }
-        for row in 0..2 {
-            menu.network_row = row;
-            press(&mut menu, MAPPER_L | MENU_STICK_CLICK, true);
-            assert_eq!(menu.lan_toggle_requested, row == 0);
-            assert_eq!(menu.lan_receive_requested, row == 1);
-        }
-        menu.lan_enabled = true;
-        menu.lan_receiving = true;
-        press(&mut menu, MAPPER_L, false);
-        assert!(!menu.lan_enabled && !menu.lan_receiving && !menu.lan_editing_allowed());
-        assert!(menu.recipe_panel(&MenuPresets::EMPTY).footer.iter().any(|s| s.contains("Remote edits blocked")));
-    }
-
-    #[test]
-    fn connection_reports_logs_only_without_claiming_raw_or_editor_permissions() {
-        let mut menu = scene_menu();
-        menu.set_training_category(5);
-        menu.log_stream_enabled = true;
-        menu.logging_paused = true;
-        let panel = menu.recipe_panel(&MenuPresets::EMPTY);
-        assert!(panel.body[0].ends_with("OFF"));
-        assert!(panel.body[1].ends_with("OFF"));
-        assert!(panel.body[2].ends_with("OFF"));
-        assert!(panel.body[3].ends_with("ON"));
-        assert!(panel.footer.iter().any(|s| s.contains("Menu indicators OFF")));
-    }
-
-    #[test]
-    fn logs_page_r3_actions_toggle_recording_once_per_selection() {
-        let mut menu = scene_menu();
-        menu.set_training_category(MenuSelection::LOGS_CATEGORY);
-        menu.input_with_editing(0, &MenuPresets::EMPTY, false);
-        menu.input_with_editing(MENU_STICK_CLICK, &MenuPresets::EMPTY, false);
-        assert!(!menu.logging_toggle_requested);
-        for paused in [false, true] {
-            menu.logging_paused = paused;
-            let consumed = action(&mut menu, "Record / pause logs", false);
-            assert!(menu.logging_toggle_requested);
-            assert_ne!(consumed & MENU_STICK_CLICK, 0);
-            assert!(menu.menu_actions.is_none());
-            assert!(!menu.telemetry_toggle_requested && !menu.log_stream_toggle_requested);
-            menu.input_with_editing(0, &MenuPresets::EMPTY, false);
-            assert!(!menu.logging_toggle_requested);
-        }
-    }
-
-    #[test]
-    fn local_logging_toggle_preserves_paused_log_scrolling_and_requires_l() {
-        let mut menu = scene_menu();
-        menu.set_training_category(MenuSelection::LOGS_CATEGORY);
-        press(&mut menu, MENU_STICK_CLICK, false);
-        assert!(!menu.logging_toggle_requested);
-        assert_ne!(action(&mut menu, "Record / pause logs", false) & MENU_STICK_CLICK, 0);
-        assert!(menu.logging_toggle_requested);
-        assert!(!menu.telemetry_toggle_requested && !menu.log_stream_toggle_requested);
-        menu.input_with_editing(MAPPER_L | MAPPER_A, &MenuPresets::EMPTY, false);
-        assert!(!menu.logging_toggle_requested);
-        for paused in [false, true] {
-            menu.logging_paused = paused;
-            press(&mut menu, MAPPER_L | DPAD_UP, false);
-            assert_eq!(menu.logs_offset, 1);
-            for _ in 0..140 {
-                press(&mut menu, MAPPER_L | DPAD_UP, false);
-            }
-            assert_eq!(menu.logs_offset, 3);
-            press(&mut menu, MAPPER_L | DPAD_DOWN, false);
-            assert_eq!(menu.logs_offset, 2);
-            action(&mut menu, "Go live", false);
-            assert_eq!(menu.logs_offset, 0);
-            assert!(!menu.training_tab_focus);
-            let panel = menu.recipe_panel(&MenuPresets::EMPTY);
-            assert_eq!(panel.body.iter().any(|s| s.contains("no capture")), paused);
-        }
-        action(&mut menu, "Categories", false);
-        assert!(menu.training_tab_focus);
-        press(&mut menu, MAPPER_L | MAPPER_A, false);
-        assert!(!menu.logging_toggle_requested);
-    }
-
-    #[test]
-    fn connection_requires_l_without_consuming_gameplay_buttons() {
-        let mut menu = scene_menu();
-        menu.set_training_category(5);
-        menu.network_row = 2;
-        let buttons = MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y;
-        let mut gameplay = MenuSelection::new(&MenuPresets::EMPTY);
-        gameplay.unified = true;
-        let expected = press(&mut gameplay, buttons, false);
-        let consumed = press(&mut menu, buttons, false);
-        assert_eq!(consumed & buttons, expected & buttons);
-        assert!(menu.network_page());
-        assert!(!menu.telemetry_toggle_requested && !menu.log_stream_toggle_requested);
-    }
-}
-
-#[cfg(test)]
 #[path = "../tests/unit/settings_menu_auto_spacing.rs"]
 mod auto_spacing_tests;
 
@@ -1550,9 +1287,6 @@ mod auto_spacing_tests;
 #[path = "../tests/unit/settings_menu.rs"]
 mod tests;
 
-#[cfg(test)]
-#[path = "../tests/unit/settings_menu_lan.rs"]
-mod lan_tests;
 
 #[cfg(test)]
 #[path = "../tests/unit/settings_menu_maintenance.rs"]

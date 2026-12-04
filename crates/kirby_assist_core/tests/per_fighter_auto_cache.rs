@@ -20,17 +20,6 @@ static STATE: Mutex<HostState> = Mutex::new(HostState {
 fn settings_for_fighter(_: Option<i32>, base: AssistSettings) -> AssistSettings {
     base
 }
-mod logging {
-    pub fn active() -> bool {
-        false
-    }
-    pub fn toggle() {}
-    pub fn observe(_: bool) {}
-    pub fn write_configuration(_: kirby_assist_core::diagnostics::modes::Configuration) {}
-}
-mod calibration {
-    pub fn clear() {}
-}
 #[path = "../../../src/live/settings_menu.rs"]
 mod live_menu;
 

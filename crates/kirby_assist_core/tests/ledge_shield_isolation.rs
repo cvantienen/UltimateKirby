@@ -104,7 +104,6 @@ fn sample(
         None,
         shielded,
         22.,
-        35.,
         Some(8.),
         settings(),
         AutomaticConfig {

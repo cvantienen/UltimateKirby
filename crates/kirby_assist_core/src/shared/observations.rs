@@ -783,7 +783,6 @@ pub mod state {
     //!
     //! Traits at the bottom define a contract for the generic runtime/examples.
     //! They do not automatically read game memory or install native callbacks.
-    use crate::input::ControllerFrame;
 
     /// simple label that tells the generic assist engine what it knows about the fighter
     /// It allows the engine to differentiate between known fighters, unknown fighters, and Kirby specifically.
@@ -930,34 +929,6 @@ pub mod state {
         pub is_locally_human_controlled: bool,
         /// Runtime fighter value used by RunContext..
         pub fighter: FighterKind,
-    }
-
-    /// Boundary to implement only after a current, documented state-reading route
-    /// has been verified. No game hook or memory layout is assumed here.
-    // A trait describes methods a type must supply. It is not a concrete adapter;
-    // examples/walkthrough.rs implements these methods using pretend data. &self
-    // permits reads; &mut self on write_merged_input permits changing adapter state.
-    ///
-    pub trait GameObservationSource {
-        /// Observes the fighter.
-        fn observe_fighter(&self) -> Option<FighterObservation>;
-    }
-
-    /// Boundary to implement only after a current, documented input route has been
-    /// verified. The core requires a read-then-write flow so human input can be
-    /// preserved during arbitration.
-    pub trait InputBridge {
-        /// Reads the human input.
-        fn read_human_input(&self) -> Option<ControllerFrame>;
-        /// Writes the merged input.
-        fn write_merged_input(&mut self, frame: ControllerFrame);
-    }
-
-    /// Combined adapter used by the frame runner. Return `None` when no valid
-    /// fighter/controller is available (for example during loading or in menus).
-    pub trait GameAdapter: GameObservationSource + InputBridge {
-        /// Reads the context.
-        fn read_context(&self) -> Option<RunContext>;
     }
 
     // Compiled only by cargo test on the host; these assertions are not live

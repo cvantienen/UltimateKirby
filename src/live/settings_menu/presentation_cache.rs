@@ -8,8 +8,13 @@ pub(crate) struct Detail {
 }
 
 fn owned(value: &str) -> CString {
-    CString::new(value.replace(['·', '•', '–', '—'], "-").replace(['→', '›'], ">").replace(['←', '‹'], "<"))
-        .unwrap_or_default()
+    CString::new(
+        value
+            .replace(['·', '•', '–', '—'], "-")
+            .replace(['→', '›'], ">")
+            .replace(['←', '‹'], "<"),
+    )
+    .unwrap_or_default()
 }
 
 fn chrome(value: &str) -> String {
@@ -129,7 +134,10 @@ pub(super) fn field_source(value: &str) -> &str {
     match value.strip_prefix('>') {
         Some(value) => {
             let value = value.trim_start();
-            value.strip_prefix('[').and_then(|v| v.strip_suffix(']')).unwrap_or(value)
+            value
+                .strip_prefix('[')
+                .and_then(|v| v.strip_suffix(']'))
+                .unwrap_or(value)
         }
         None => value,
     }
@@ -152,8 +160,15 @@ pub(super) fn form_widget(
     if selection.managing() || selection.training_tab_focus {
         return PanelWidget::Text;
     }
-    if panel.header.iter().any(|h| h.ends_with(" | BUTTON COMBINATION")) {
-        if let Some(label) = text.strip_prefix("[x] ").or_else(|| text.strip_prefix("[ ] ")) {
+    if panel
+        .header
+        .iter()
+        .any(|h| h.ends_with(" | BUTTON COMBINATION"))
+    {
+        if let Some(label) = text
+            .strip_prefix("[x] ")
+            .or_else(|| text.strip_prefix("[ ] "))
+        {
             return PanelWidget::Toggle {
                 label: CString::new(label).unwrap_or_default(),
                 enabled: text.starts_with("[x] "),
@@ -164,11 +179,18 @@ pub(super) fn form_widget(
     if has_header("STEP TOOLS") {
         return action(text);
     }
-    if panel.focus.is_some() && (has_header("COPY RECIPE / GENERIC TEMPLATE")
-        || panel.header.iter().any(|h| h.starts_with("CHOOSE ACTION | STEP ")))
+    if panel.focus.is_some()
+        && (has_header("COPY RECIPE / GENERIC TEMPLATE")
+            || panel
+                .header
+                .iter()
+                .any(|h| h.starts_with("CHOOSE ACTION | STEP ")))
     {
         // Only remove the numbered_row prefix; source names can contain any delimiters.
-        let text = source.trim_start().strip_prefix("> ").unwrap_or(source.trim_start());
+        let text = source
+            .trim_start()
+            .strip_prefix("> ")
+            .unwrap_or(source.trim_start());
         if let Some((number, label)) = text.split_once("  ") {
             if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) {
                 return action(label);
@@ -195,8 +217,14 @@ pub(super) fn form_widget(
         let fields: Option<Vec<_>> = text.split(" | ").map(editor_field).collect();
         return fields.map_or(PanelWidget::Text, |fields| PanelWidget::Field {
             label: c"Step fields".to_owned(),
-            value: CString::new(fields.into_iter().map(|(label, value)| format!("{label}: {value}"))
-                .collect::<Vec<_>>().join("\n")).unwrap_or_default(),
+            value: CString::new(
+                fields
+                    .into_iter()
+                    .map(|(label, value)| format!("{label}: {value}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+            .unwrap_or_default(),
         });
     }
     let Some((label, value)) = text.split_once(": ") else {
@@ -209,9 +237,16 @@ pub(super) fn form_widget(
         };
     }
     // These labels come from editor field_text, not arbitrary slash-separated text.
-    if matches!(label, "Button activation" | "Left stick X reference" | "Right stick X reference"
-        | "Tap input" | "Direction" | "My state" | "Enemy side")
-        || label == "Hold input" && matches!(value, "For frames" | "Until manual takeover")
+    if matches!(
+        label,
+        "Button activation"
+            | "Left stick X reference"
+            | "Right stick X reference"
+            | "Tap input"
+            | "Direction"
+            | "My state"
+            | "Enemy side"
+    ) || label == "Hold input" && matches!(value, "For frames" | "Until manual takeover")
     {
         return PanelWidget::Choice {
             label: CString::new(label).unwrap_or_default(),
@@ -229,46 +264,98 @@ pub(super) fn form_widget(
 
 fn editor_field(text: &str) -> Option<(&str, &str)> {
     let (label, value) = text.split_once(": ")?;
-    matches!(label,
-        "Start delay" | "Sequence start delay" | "Action slots" | "Delay before" | "Delay"
-        | "Right stick X" | "Right stick Y" | "Right X" | "Right Y" | "Left X" | "Left Y"
-        | "Stick X" | "Stick Y" | "Delay between taps" | "Repeat for" | "pause length" | "Pause"
-        | "Hold input for" | "Hold input" | "maximum wait" | "Max wait"
-        | "Check wait limit (0 = require now)" | "movement duration" | "Duration"
-        | "Arrival tolerance" | "Braking distance" | "Movement timeout" | "Stick strength" | "Stick"
-        | "Inward distance from ledge" | "Distance / range" | "Range" | "Distance"
-        | "Skip chase within" | "Stop gap" | "Min X distance" | "Max X distance"
-        | "Max height difference" | "Priority" | "Auto reaction" | "Mode control"
-        | "Buttons" | "Direction" | "Left stick X reference" | "Right stick X reference"
-        | "Tap input" | "My state" | "Enemy side" | "Stop if airborne" | "Button activation"
-    ).then_some((label, value))
+    matches!(
+        label,
+        "Start delay"
+            | "Sequence start delay"
+            | "Action slots"
+            | "Delay before"
+            | "Delay"
+            | "Right stick X"
+            | "Right stick Y"
+            | "Right X"
+            | "Right Y"
+            | "Left X"
+            | "Left Y"
+            | "Stick X"
+            | "Stick Y"
+            | "Delay between taps"
+            | "Repeat for"
+            | "pause length"
+            | "Pause"
+            | "Hold input for"
+            | "Hold input"
+            | "maximum wait"
+            | "Max wait"
+            | "Check wait limit (0 = require now)"
+            | "movement duration"
+            | "Duration"
+            | "Arrival tolerance"
+            | "Braking distance"
+            | "Movement timeout"
+            | "Stick strength"
+            | "Stick"
+            | "Inward distance from ledge"
+            | "Distance / range"
+            | "Range"
+            | "Distance"
+            | "Skip chase within"
+            | "Stop gap"
+            | "Min X distance"
+            | "Max X distance"
+            | "Max height difference"
+            | "Priority"
+            | "Auto reaction"
+            | "Mode control"
+            | "Buttons"
+            | "Direction"
+            | "Left stick X reference"
+            | "Right stick X reference"
+            | "Tap input"
+            | "My state"
+            | "Enemy side"
+            | "Stop if airborne"
+            | "Button activation"
+    )
+    .then_some((label, value))
 }
 
-pub(super) fn contextual_help(selection: &super::MenuSelection, panel: &super::RecipePanel) -> Option<CString> {
-    if !selection.appearance.show_help || selection.training_tab_focus
-        || selection.menu_actions.is_some() || selection.managing()
+pub(super) fn contextual_help(
+    selection: &super::MenuSelection,
+    panel: &super::RecipePanel,
+) -> Option<CString> {
+    if !selection.appearance.show_help
+        || selection.training_tab_focus
+        || selection.menu_actions.is_some()
+        || selection.managing()
     {
         return None;
     }
-    let source = if selection.network_page() {
-        // The first two footer entries are controls and local recording status.
-        panel.footer.iter().find(|line| line.starts_with("Training only.") || line.starts_with("Initially OFF."))
-    } else if selection.tuning_page {
+    let source = if selection.tuning_page {
         panel.header.get(1)
     } else if selection.recipe_editing {
         panel.header.windows(2).find_map(|pair| {
-            ["Input schedule:", "Timed parts:", "Conditional timing:"].iter()
-                .any(|prefix| pair[0].starts_with(prefix)).then_some(&pair[1])
+            ["Input schedule:", "Timed parts:", "Conditional timing:"]
+                .iter()
+                .any(|prefix| pair[0].starts_with(prefix))
+                .then_some(&pair[1])
         })
-    } else if !selection.appearance_page() && !selection.logs_page()
-        && !selection.assist_rule_page() && panel.focus.is_none()
-        && (selection.row.slot().is_none() || !panel.header.iter().any(|h| h.contains("action slots | Full sequence")))
+    } else if !selection.appearance_page()
+        && !selection.assist_rule_page()
+        && panel.focus.is_none()
+        && (selection.row.slot().is_none()
+            || !panel
+                .header
+                .iter()
+                .any(|h| h.contains("action slots | Full sequence")))
     {
         panel.body.first()
     } else {
         None
     }?;
-    (!source.is_empty()).then(|| CString::new(source.as_str()).ok()).flatten()
+    (!source.is_empty())
+        .then(|| CString::new(source.as_str()).ok())
+        .flatten()
 }
 
 pub(super) fn is_control_line(value: &str) -> bool {

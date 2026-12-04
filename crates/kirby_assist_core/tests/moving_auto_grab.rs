@@ -200,13 +200,13 @@ fn tech_in_place_is_not_a_dodge_event_and_far_targets_do_not_own_grab_input() {
     );
     let mut o = OutOfShield::new();
     assert_eq!(
-        o.sample_automatic(true, c(4), lc(4), tech, None, false, 22., 35., Some(8.))
+        o.sample_automatic(true, c(4), lc(4), tech, None, false, 22., Some(8.))
             .owned,
         0
     );
     tech[0].as_mut().unwrap().position[0] = 30.;
     assert_eq!(
-        o.sample_automatic(true, c(4), lc(4), tech, None, false, 22., 35., Some(8.))
+        o.sample_automatic(true, c(4), lc(4), tech, None, false, 22., Some(8.))
             .requested,
         0,
         "unshielded local status cannot authorize automatic grabs"
@@ -243,7 +243,6 @@ fn movement_landing_and_fresh_physical_shield_cannot_authorize_automatic_grabs()
                     None,
                     shielded,
                     22.,
-                    35.,
                     Some(8.),
                 );
                 assert_eq!(
@@ -297,7 +296,6 @@ fn shield_grab_neutralizes_both_layouts_and_releases_on_catch_or_air_takeover() 
             None,
             true,
             22.,
-            35.,
             Some(8.),
         );
         assert_eq!(out.requested, MAPPER_R | MAPPER_ZR);
@@ -329,7 +327,6 @@ fn shield_grab_neutralizes_both_layouts_and_releases_on_catch_or_air_takeover() 
                 None,
                 true,
                 22.,
-                35.,
                 Some(8.)
             ),
             Default::default()
@@ -347,7 +344,6 @@ fn shield_grab_neutralizes_both_layouts_and_releases_on_catch_or_air_takeover() 
             None,
             true,
             22.,
-            35.,
             Some(8.)
         )
         .owned,
@@ -368,7 +364,6 @@ fn shield_grab_neutralizes_both_layouts_and_releases_on_catch_or_air_takeover() 
             None,
             true,
             22.,
-            35.,
             Some(8.)
         ),
         Default::default()

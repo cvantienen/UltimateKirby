@@ -1,20 +1,18 @@
 use super::*;
 
 #[test]
-fn compact_status_is_cached_without_help_and_diagnostics_stay_on_their_page() {
+fn compact_status_is_cached_without_help() {
     let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
     let profile = profiles.profile(0).unwrap();
     let mut selection = MenuSelection::new(&profile.menu_options);
     selection.appearance.show_help = false;
     selection.save_status = Some("Save failed: disk unavailable".into());
-    selection.set_training_category(5);
-    selection.lan_status = Some("Connection unavailable".into());
+    selection.set_training_category(0);
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert_eq!(snapshot.status.unwrap().to_bytes(), b"Save failed: disk unavailable");
-    assert!(!snapshot.diagnostics.is_empty());
     selection.training_tab_focus = true;
     let snapshot = build(profile, &selection, false, 0).unwrap();
-    assert!(snapshot.diagnostics.is_empty() && snapshot.timing.is_empty());
+    assert!(snapshot.timing.is_empty());
     selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     selection.appearance_status = Some("Appearance saved".into());
     let snapshot = build(profile, &selection, false, 0).unwrap();
@@ -102,18 +100,6 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
     ));
     assert_eq!(snapshot.body_widgets.len(), snapshot.body.len());
     assert_eq!(selection.revision, revision);
-    selection.set_training_category(5);
-    selection.telemetry_enabled = false;
-    selection.log_stream_enabled = true;
-    let snapshot = build(profile, &selection, false, 0).unwrap();
-    assert!(matches!(
-        snapshot.body_widgets[2],
-        PanelWidget::Toggle { enabled: false, .. }
-    ));
-    assert!(matches!(
-        snapshot.body_widgets[3],
-        PanelWidget::Toggle { enabled: true, .. }
-    ));
     selection.training_tab_focus = true;
     selection.appearance.show_help = false;
     let snapshot = build(profile, &selection, false, 0).unwrap();

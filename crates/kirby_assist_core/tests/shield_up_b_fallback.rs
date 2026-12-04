@@ -102,7 +102,6 @@ fn sample(
         locked_follow,
         true,
         22.,
-        35.,
         Some(12.),
         AssistSettings {
             fighter_kind: c.kind,
@@ -568,7 +567,6 @@ fn shielded_up_b_fallback_does_not_create_implicit_follow_through() {
         None,
         true,
         22.,
-        35.,
         Some(8.),
         AssistSettings {
             fighter_kind: kirby_assist_core::fighter_kinds::BOWSER,

@@ -14,81 +14,14 @@ struct Wrapper {
 }
 
 #[test]
-fn diagnostic_menu_consumes_only_reserved_input_and_telemetry_is_read_only() {
-    let mut c: controller::Controller = unsafe { std::mem::zeroed() };
-    c.current_buttons = 0b1111;
-    c.previous_buttons = 0b1011;
-    c.just_down = 0b1100;
-    c.just_release = 0b0011;
-    c.autorepeat = [0b1111, 42, 43];
-    c.left_stick_x = 0.5;
-    c.right_stick_y = f32::NAN;
-    c.left_trigger = 0.25;
-    let before = unsafe { controller::trace(&c) };
-    let mut sample = unsafe { controller::telemetry_input(&c, 7, 2) };
-    assert_eq!(unsafe { controller::trace(&c) }, before);
-    assert_eq!(sample.values[0], Some(15));
-    assert_eq!(sample.values[4], Some(u64::from(0.5f32.to_bits())));
-    assert_eq!(sample.values[7], None);
-    let saved = unsafe { controller::consume_diagnostic_menu(&mut c, 0b0101) }.unwrap();
-    assert_eq!(c.current_buttons, 0b1010);
-    assert_eq!(c.just_down, 0b1000);
-    assert_eq!(c.autorepeat, [0b1010, 42, 43]);
-    assert_eq!(c.left_stick_x, 0.5);
-    assert_eq!(c.left_trigger, 0.25);
-    controller::telemetry_mapped(&mut sample, &controller::MappedInputs {
-        buttons: 0x1234, left_x: -127, left_y: 42, right_x: 0, right_y: 127,
-    });
-    assert_eq!(sample.values[11], Some(0x1234));
-    assert_eq!(sample.values[12], Some(-127i64 as u64));
-    assert_eq!(sample.values[0], Some(15));
-    unsafe { saved.restore(); }
-    assert_eq!(unsafe { controller::trace(&c) }, before);
-    assert_eq!(c.autorepeat, [15, 42, 43]);
-    assert!(c.right_stick_y.is_nan());
-}
-
-#[test]
-fn native_training_entrypoints_remain_gated_with_separate_diagnostic_input_stream() {
-    let mapper = include_str!("../../../src/live/mapper.rs");
-    let capture = mapper.split("pub(super) unsafe fn capture_telemetry_input").nth(1).unwrap()
-        .split("pub(super) unsafe fn publish_telemetry_input").next().unwrap();
-    assert!(capture.find("!crate::diagnostics::telemetry::ready()").unwrap() < capture.find("selected_controller(").unwrap());
-    assert!(capture.contains("!RUNTIME_ENABLED.load(Ordering::Acquire)"));
-    assert!(!capture.contains("game::is_training_mode()"));
-    assert!(!capture.contains("crate::logging::active()"));
-    let publish = mapper.split("pub(super) unsafe fn publish_telemetry_input").nth(1).unwrap()
-        .split("pub(super) unsafe fn prepare_standalone_menu").next().unwrap();
-    assert_eq!(publish.matches("::publish(sample)").count(), 1);
-    assert!(publish.contains("crate::diagnostics::telemetry::publish(sample)"));
-    for source in [mapper, include_str!("../../../src/live/observation.rs"), include_str!("../../../src/live/state.rs")] {
-        assert!(!source.contains("#[cfg(feature = \"diagnostic-logging\")]"));
-    }
-    let state = include_str!("../../../src/live/state.rs");
-    let clear = state.split("pub(super) fn clear_diagnostics").nth(1).unwrap()
-        .split("/// Keep edge histories").next().unwrap();
-    assert!(clear.contains("self.pending_tech_log = None"));
-    assert!(clear.contains("self.grab_trace = crate::grab_diagnostics::GrabTrace::new()"));
-    assert!(clear.contains("self.calibration = crate::calibration::Recorder::new()"));
-    assert!(!clear.contains(".reset("));
-    assert!(mapper.contains("prep.diagnostics.session = crate::logging::session()"));
-    assert!(mapper.contains("write_modes_for_session(diagnostic_session, report)"));
-    assert!(mapper.contains("write_owned_for_session(diagnostic_session, message)"));
-    assert!(mapper.contains("state.associated_object.is_some_and(super::telemetry::feature_details_due)"));
-    assert!(mapper.contains("selection.choice_builtin("));
-    assert!(mapper.contains("valid: fresh && manual_scope && manual_context.is_some()"));
-    let standalone = mapper.split("pub(super) unsafe fn prepare_standalone_menu").nth(1).unwrap()
-        .split("pub(super) unsafe fn enter_training_passthrough").next().unwrap();
-    assert!(standalone.find("let training = game::is_training_mode()").unwrap()
-        < standalone.find("STATE.try_lock()").unwrap());
-    assert!(mapper.contains("if diagnostics_current && !output.is_null()"));
+fn native_entrypoints_preserve_callback_exclusion() {
     let live = include_str!("../../../src/live.rs");
     let map = live.split("unsafe fn map_controls(").nth(1).unwrap()
         .split("unsafe fn observe_commands(").next().unwrap();
     assert!(map.find("CallbackGuard::acquire(&MAPPING_CALLBACK)").unwrap()
-        < map.find("observe_training_tools(").unwrap());
-    assert!(map.find("COMMAND_CALLBACK.load(Ordering::Acquire)").unwrap()
-        < map.find("observe_training_tools(").unwrap());
+        < map.find("original!()").unwrap());
+    assert!(map.find("CallbackGuard::acquire(&MAPPING_CALLBACK)").unwrap()
+        < map.find("COMMAND_CALLBACK.load(Ordering::Acquire)").unwrap());
     let commands = live.split("unsafe fn observe_commands(").nth(1).unwrap()
         .split("unsafe fn observe_master_presence(").next().unwrap();
     assert!(commands.find("CallbackGuard::acquire(&COMMAND_CALLBACK)").unwrap()

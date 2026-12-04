@@ -108,7 +108,6 @@ fn sample(
         None,
         shielded,
         10.,
-        35.,
         Some(12.),
         AssistSettings {
             fighter_kind: kirby_assist_core::fighter_kinds::BOWSER,
@@ -405,7 +404,6 @@ fn committed_shield_backup_receipt_cannot_switch_to_a_front_grab() {
             Some(follow(0., -5.)),
             true,
             10.,
-            35.,
             Some(12.),
             settings,
             config,
@@ -423,7 +421,6 @@ fn committed_shield_backup_receipt_cannot_switch_to_a_front_grab() {
         Some(follow(1., 5.)),
         true,
         10.,
-        35.,
         Some(12.),
         settings,
         config,
@@ -493,7 +490,6 @@ fn an_edited_shield_backup_uses_its_own_recipe_without_preliminary_grab_or_speci
             None,
             true,
             10.,
-            35.,
             Some(12.),
             AssistSettings {
                 fighter_kind: kirby_assist_core::fighter_kinds::BOWSER,

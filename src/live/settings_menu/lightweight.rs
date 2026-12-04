@@ -3,7 +3,6 @@
 //! Plain English: This module draws the smaller menu shown during a match.
 use super::{color, Snapshot};
 use imgui_api::bindings::*;
-use std::ffi::CStr;
 
 #[path = "design.rs"]
 pub(super) mod design;
@@ -23,11 +22,9 @@ pub(super) mod palette {
     pub(crate) fn muted() -> ImVec4_c {
         color(0.66, 0.72, 0.82, 1.0)
     }
+    #[cfg(test)]
     pub(crate) fn focus() -> ImVec4_c {
         color(1.0, 0.86, 0.92, 1.0)
-    }
-    pub(crate) fn highlight() -> ImVec4_c {
-        color(0.33, 0.28, 0.15, 0.65)
     }
     pub(crate) fn value() -> ImVec4_c {
         color(0.98, 0.79, 0.51, 1.0)
@@ -53,32 +50,6 @@ pub(crate) fn value_tint(enabled: Option<bool>, action: bool) -> ImVec4_c {
         None if action => palette::action(),
         None => palette::value(),
     }
-}
-
-/// Draw label and cached value separately so focus never hides ON/OFF state.
-pub(super) unsafe fn draw_option_line(
-    line: &CStr,
-    selected: bool,
-    enabled: Option<bool>,
-    action: bool,
-) {
-    let label_tint = if selected {
-        palette::focus()
-    } else {
-        palette::text()
-    };
-    igPushStyleColor_Vec4(ImGuiCol_Text as _, label_tint);
-    if let Some(split) = line.to_bytes().iter().position(|byte| *byte == b':') {
-        let value = line.as_ptr().add(split + 1);
-        igTextUnformatted(line.as_ptr(), value);
-        igPopStyleColor(1);
-        igSameLine(0.0, 0.0);
-        igPushStyleColor_Vec4(ImGuiCol_Text as _, value_tint(enabled, action));
-        igTextUnformatted(value, std::ptr::null());
-    } else {
-        igTextUnformatted(line.as_ptr(), std::ptr::null());
-    }
-    igPopStyleColor(1);
 }
 
 /// Best-effort normalized placement by configured controller slot, not a native HUD anchor.

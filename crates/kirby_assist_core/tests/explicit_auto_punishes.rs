@@ -126,7 +126,7 @@ fn unconfigured_fighters_never_get_up_b_from_generic_grab_backup_even_with_empty
         let Some(p) = profiles.profile(kind) else {
             continue;
         };
-        let (close, far) = kirby_assist_core::fighter_tuning::Tuning::default()
+        let (close, _far) = kirby_assist_core::fighter_tuning::Tuning::default()
             .auto_grab_ranges(kind, p.grab.grab.standing_range);
         for enemy in [
             0,
@@ -145,7 +145,6 @@ fn unconfigured_fighters_never_get_up_b_from_generic_grab_backup_even_with_empty
                     None,
                     true,
                     close,
-                    far,
                     Some(8.),
                 );
                 assert_eq!(
@@ -167,7 +166,6 @@ fn unconfigured_fighters_never_get_up_b_from_generic_grab_backup_even_with_empty
                 None,
                 true,
                 close,
-                far,
                 Some(8.),
             )
             .requested
@@ -188,7 +186,6 @@ fn unconfigured_fighters_never_get_up_b_from_generic_grab_backup_even_with_empty
                 None,
                 false,
                 close,
-                far,
                 Some(8.),
             )
             .requested
@@ -234,7 +231,7 @@ fn yoshi_and_lucina_keep_saved_grab_limits_and_only_their_explicit_backup_metada
                     == kirby_assist_core::reaction_rules::Trigger::AutoShieldBackup
         });
         assert_eq!(config.backup.copied(), authored.map(|e| e.sequence));
-        let (close, far) = kirby_assist_core::fighter_tuning::Tuning::default()
+        let (close, _far) = kirby_assist_core::fighter_tuning::Tuning::default()
             .auto_grab_ranges(kind, p.grab.grab.standing_range);
         let range = config.limits(close).close;
         for (distance, want_grab) in [(range * 0.5, range > 0.), (range + 0.1, false)] {
@@ -247,7 +244,6 @@ fn yoshi_and_lucina_keep_saved_grab_limits_and_only_their_explicit_backup_metada
                 None,
                 true,
                 close,
-                far,
                 Some(8.),
                 settings(kind),
                 config,
@@ -276,7 +272,6 @@ fn deleting_a_configured_backup_stops_its_active_spin_without_another_attack_or_
             None,
             true,
             25.,
-            35.,
             Some(8.),
             settings(15),
             AutomaticConfig {
@@ -301,7 +296,6 @@ fn deleting_a_configured_backup_stops_its_active_spin_without_another_attack_or_
         None,
         false,
         25.,
-        35.,
         Some(8.),
         settings(15),
         AutomaticConfig::default(),

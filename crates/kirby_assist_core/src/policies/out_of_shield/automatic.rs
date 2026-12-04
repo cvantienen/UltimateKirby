@@ -11,8 +11,7 @@ use crate::{
 ///
 /// `Option<&Sequence>` borrows a sequence without copying its action list;
 /// `None` means that configured response is absent. A missing backup never
-/// borrows another fighter's attack. The live automatic path is shield-only;
-/// the legacy approach argument does not restore unshielded dash grabs.
+/// borrows another fighter's attack. The live automatic path is shield-only.
 #[derive(Clone, Copy, Default)]
 pub struct AutomaticConfig<'a> {
     /// Runtime shield grab value used by AutomaticConfig..
@@ -146,7 +145,6 @@ impl OutOfShield {
         follow: Option<Opponent>,
         shielded: bool,
         close: f32,
-        _legacy_approach: f32,
         startup: Option<f32>,
         settings: AssistSettings,
         config: AutomaticConfig<'_>,

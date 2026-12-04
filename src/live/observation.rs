@@ -26,40 +26,6 @@ impl Drop for FighterObservationGuard {
         OBSERVING_FIGHTER.store(false, Ordering::Release);
     }
 }
-// Diagnostic snapshots are collected only during an active Training session.
-#[derive(Clone, Copy, PartialEq, Eq)]
-/// Represents a diagnostic snapshot of the ledge state for the fighter.
-/// Copies the state facts needed to explain a ledge decision.
-pub(super) struct LedgeDiagnostic {
-    /// Target object identifier, if a target was selected.
-    target: Option<u32>,
-    /// Target's native status kind.
-    enemy_status: i32,
-    /// Whether the target was vulnerable to the proposed action.
-    vulnerable: bool,
-    /// Kirby's native status kind.
-    kirby_status: i32,
-    /// Whether the fighter could act at observation time.
-    can_act: bool,
-    /// Whether a grab was permitted by current native state.
-    can_grab: bool,
-    /// Whether dash attack was permitted by current native state.
-    can_dash_attack: bool,
-    /// Whether a jump was permitted by current native state.
-    can_jump: bool,
-    /// Whether an aerial attack was permitted by current native state.
-    can_air_attack: bool,
-    /// Whether an attack hit confirmation was observed.
-    hit_confirmed: bool,
-    /// Native motion kind used for this decision.
-    own_motion: u64,
-    /// Button mask requested by the selected action.
-    requested: u32,
-    /// Stable action label used in the diagnostic record.
-    action: &'static str,
-}
-/// Represents the observation needs for the current state and configuration.
-/// Precomputed set of native scans needed by the current policy.
 #[derive(Clone, Copy)]
 struct ObservationNeeds {
     /// Whether to inspect a new ledge-trump edge.
@@ -88,8 +54,12 @@ struct ObservationNeeds {
 struct ObservationPolicySnapshot {
     /// Whether automatic policy actions are currently suspended.
     automatic_suspended: bool,
+    /// Counter settings captured once for this observation.
+    counter_config: Option<kirby_assist_core::auto_counter::Config>,
     /// Whether this fighter has an enabled melee counter.
     counter_enabled: bool,
+    /// Physical spacing hold captured before native queries.
+    spacing_held: bool,
     /// Whether a trip follow-up is queued.
     trip_queued: bool,
     /// Whether grab dodge is enabled.
@@ -267,6 +237,8 @@ fn snapshot_observation_policy(
                 .settings_menu
                 .as_ref()
                 .and_then(|menu| menu.for_fighter(fighter_kind));
+            let counter_config = menu.and_then(|menu| menu.counter_config(fighter_kind));
+            let spacing_held = menu.is_some_and(|menu| menu.auto_spacing_held());
             let automatic_suspended = state.fighter_kind != Some(fighter_kind)
                 || state.ledge_active
                 || menu.is_some_and(|menu| menu.reserves_automatic_modes());
@@ -368,8 +340,9 @@ fn snapshot_observation_policy(
                 roster_missing: state
                     .ledge_roster
                     .is_none_or(|(_, observed_tick)| observed_tick != state.raw_tick),
-                counter_enabled: menu
-                    .is_some_and(|menu| menu.counter_config(fighter_kind).is_some()),
+                counter_config,
+                counter_enabled: counter_config.is_some(),
+                spacing_held,
                 oos_enabled: grabs_enabled,
                 oos_target: if automatic_suspended {
                     None
@@ -554,12 +527,6 @@ unsafe fn admit_fighter_observation(
     // ControlModule +0x118 -> +0x58 -> +8 -> index at +8.
     // A direct ControlModule+8 read does not resolve the controller index.
     let Some(index) = controller_index(object.cast()) else {
-        if crate::logging::active()
-            && feature_activity_allowed()
-            && !ROUTE_UNAVAILABLE_LOGGED.swap(true, Ordering::Relaxed)
-        {
-            log!("Controller not ready; waiting for player input.");
-        }
         return None;
     };
     // Nonselected/remote callbacks may share human metadata. They cannot
@@ -585,9 +552,6 @@ unsafe fn admit_fighter_observation(
         }
         let now = Instant::now();
         state.human_routes[index as usize] = Some((object_id, now));
-        if state.mapping_index == Some(index) {
-            settings_menu::observe_local_fighter(now);
-        }
         let tick = state.raw_tick;
         // Keep controller discovery fresh, but skip setup already rejected by
         // the publication guard below. A callback must still refresh the roster
@@ -604,13 +568,6 @@ unsafe fn admit_fighter_observation(
         (tick, state.mapping_index)
     };
     if target != Some(index) {
-        if crate::logging::active()
-            && ROUTE_MISMATCHES.fetch_or(1 << index, Ordering::Relaxed) & (1 << index) == 0
-        {
-            log!(&format!(
-                "Player input routed to controller {target:?} (player {index})."
-            ));
-        }
         return None;
     }
     // Menus/recording may still issue fighter callbacks. Do not regenerate
@@ -780,8 +737,6 @@ fn cancel_state() {
 struct AutoGrabLimits {
     /// Legacy close-grab distance threshold.
     legacy_close: f32,
-    /// Legacy approach-grab distance threshold.
-    legacy_approach: f32,
     /// Primary grab target distance.
     range: f32,
     /// Maximum vertical difference for shield-based grabs.
@@ -914,17 +869,14 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         tech_obs,
     };
     let collected = collect_observations(&pass);
-    let _notes = STATE.lock().ok().and_then(|mut state| {
+    if let Ok(mut state) = STATE.lock() {
         publish_observation(
             &mut state,
             &pass,
             &collected,
             &publication,
             observation_sequence,
-        )
-    });
-    if let Some(notes) = _notes {
-        notes.log(&pass, index);
+        );
     }
 }
 
@@ -996,16 +948,15 @@ unsafe fn derive_automatic_flags(
         config.down_tilt_trip_smash,
         fighter_kind,
     );
-    let (legacy_grab_close, legacy_grab_approach) = if oos_enabled && automatic_limits[1].is_none()
-    {
+    let legacy_grab_close = if oos_enabled && automatic_limits[1].is_none() {
         let standing = if config.assist.fighter_kind == fighter_kind {
             config.assist.fighter.grab.standing_range
         } else {
             0.
         };
-        analysis_settings.auto_grab_ranges(fighter_kind, standing)
+        analysis_settings.auto_grab_ranges(fighter_kind, standing).0
     } else {
-        (0., 0.)
+        0.
     };
     let auto_grab_range = automatic_limits[1].map_or(legacy_grab_close, |v| v.0);
     let auto_shield_height = automatic_limits[1].map_or(24., |v| v.1);
@@ -1019,7 +970,6 @@ unsafe fn derive_automatic_flags(
         trip_watch,
         limits: AutoGrabLimits {
             legacy_close: legacy_grab_close,
-            legacy_approach: legacy_grab_approach,
             range: auto_grab_range,
             shield_height: auto_shield_height,
             backup_range: auto_backup_range,
@@ -1069,8 +1019,6 @@ struct Collected {
         Option<kirby_assist_core::gameplay::Opponent>,
     )>,
     counter_aim_direction: Option<f32>,
-    /// Optional native activity flag used only by diagnostic reporting.
-    neutral_native_activity: Option<bool>,
 }
 /// Own context, nearby roll-read targets and the followed actor of the rule pass.
 /// Tuple containing current gameplay facts and bounded rule candidates.
@@ -1178,7 +1126,6 @@ unsafe fn collect_observations(p: &Pass) -> Collected {
     let damage = collect_damage(p, combat.outward);
     let oos_follow = rule_observation.and_then(|(_, _, follow)| follow);
     let oos_context = collect_oos_context(p, oos_readiness, ledge.guard_threat);
-    let neutral_native_activity = collect_neutral_native_activity(p, ledge.opponent);
     let reflect_observation = collect_reflect(p);
     let counter_observation = collect_counter(p);
     Collected {
@@ -1203,7 +1150,6 @@ unsafe fn collect_observations(p: &Pass) -> Collected {
         },
         spacing_observation: collect_spacing(p),
         counter_aim_direction: collect_counter_aim(p),
-        neutral_native_activity,
     }
 }
 
@@ -1213,13 +1159,7 @@ unsafe fn collect_spacing(
     GameplayContext,
     Option<kirby_assist_core::gameplay::Opponent>,
 )> {
-    let held = STATE
-        .lock()
-        .ok()?
-        .settings_menu
-        .as_ref()
-        .is_some_and(|menu| menu.auto_spacing_held());
-    if !held {
+    if !p.policy.spacing_held {
         return None;
     }
     let target = observations::spacing_opponent(p.reads, p.object, p.object_id);
@@ -1305,11 +1245,7 @@ fn sample_spacing(state: &mut State, p: &Pass, c: &Collected, tick: i64) {
         .is_some_and(|m| m.auto_spacing_held())
         && state.action_owner.allows(Owner::Spacing);
     if let Some((context, target)) = c.spacing_observation.filter(|_| held) {
-        let config = state
-            .settings_menu
-            .as_ref()
-            .map_or(Default::default(), |m| m.fighter_tuning(p.fighter_kind))
-            .auto_spacing(p.fighter_kind);
+        let config = p.policy.analysis_settings.auto_spacing(p.fighter_kind);
         state.spacing_output = state
             .spacing
             .get_or_insert_with(Default::default)
@@ -2165,36 +2101,6 @@ unsafe fn collect_oos_context(
 /// Reads native action activity used to distinguish neutral from committed states.
 /// # Safety
 /// The supplied pass must contain a live validated fighter accessor.
-unsafe fn collect_neutral_native_activity(
-    p: &Pass,
-    ledge_opponent: Option<kirby_assist_core::gameplay::Opponent>,
-) -> Option<bool> {
-    let Pass {
-        object,
-        needs: ObservationNeeds { observe_ledge, .. },
-        tech_obs: TechObservation { assessment, .. },
-        ..
-    } = *p;
-    if crate::logging::active()
-        && observe_ledge
-        && (ledge_opponent.is_some_and(|e| e.status == kirby_assist_core::ledge_trap::CLIFF_CLIMB)
-            || STATE.lock().ok().is_some_and(|s| {
-                s.calibration.active()
-                    && s.ledge.as_ref().and_then(LedgeTrap::calibration_slot)
-                        == Some(kirby_assist_core::fighter_profiles::presets::PresetSlot::Neutral)
-            }))
-    {
-        Some(
-            matches!(
-                assessment.status,
-                kirby_assist_core::native_states::status::ATTACK
-                    ..=kirby_assist_core::native_states::status::ATTACK_AIR
-            ) && (0..ATTACK_SLOT_COUNT).any(|slot| game::attack_active(object, slot, false)),
-        )
-    } else {
-        None
-    }
-}
 
 /// Reflector observation: the configured mode, the tracked projectile and its threat.
 unsafe fn collect_reflect(p: &Pass) -> Option<ReflectObservation> {
@@ -2232,20 +2138,25 @@ unsafe fn collect_reflect(p: &Pass) -> Option<ReflectObservation> {
 }
 
 unsafe fn collect_counter_aim(p: &Pass) -> Option<f32> {
-    let state = STATE.lock().ok()?;
-    let menu = state.settings_menu.as_ref()?;
-    if !menu.counter_held()
-        || p.own.stopped
+    if p.own.stopped
         || p.own.status != kirby_assist_core::native_states::status::SPECIAL_LW
         || p.fighter_kind != kirby_assist_core::fighter_kinds::LUCINA
-        || menu
-            .fighter_tuning(p.fighter_kind)
-            .get(kirby_assist_core::fighter_tuning::COUNTER_AIM_AFTER_ACTIVATION)
-            != 1.
     {
         return None;
     }
-    let mut id = state.counter.aim_target()?;
+    let mut id = {
+        let state = STATE.lock().ok()?;
+        let menu = state.settings_menu.as_ref()?;
+        if !menu.counter_held()
+            || menu
+                .fighter_tuning(p.fighter_kind)
+                .get(kirby_assist_core::fighter_tuning::COUNTER_AIM_AFTER_ACTIVATION)
+                != 1.
+        {
+            return None;
+        }
+        state.counter.aim_target()?
+    };
     if !game::is_active(id) {
         return None;
     }
@@ -2274,10 +2185,7 @@ unsafe fn collect_counter_aim(p: &Pass) -> Option<f32> {
 unsafe fn collect_counter(p: &Pass) -> Option<CounterObservation> {
     let (configured, allowed) = STATE.lock().ok().map_or((None, false), |s| {
         (
-            s.settings_menu
-                .as_ref()
-                // Counter input is immediate, not a delayed sequence action.
-                .and_then(|menu| menu.counter_config(p.fighter_kind)),
+            p.policy.counter_config,
             s.settings_menu.as_ref().is_some_and(|m| m.counter_held())
                 && !p.tech_obs.clatter
                 && s.action_owner.allows(Owner::Counter),
@@ -2293,41 +2201,6 @@ unsafe fn collect_counter(p: &Pass) -> Option<CounterObservation> {
     )
 }
 
-/// Facts copied only while the Training diagnostic session is active.
-/// Diagnostic-only state changes collected before publication.
-#[derive(Default)]
-struct PublicationNotes {
-    /// Whether the first controller-button write was observed.
-    first_button_write: bool,
-    /// Whether automatic policy admission succeeded.
-    acquired: bool,
-    /// Whether the active scenario key changed.
-    scenario_changed: bool,
-}
-impl PublicationNotes {
-    /// Formats diagnostic facts only during an active Training session.
-    fn log(&self, p: &Pass, index: i32) {
-        if !crate::logging::active() {
-            return;
-        }
-        let Pass {
-            tech_obs: TechObservation { clatter, tech, .. },
-            ..
-        } = *p;
-        if self.first_button_write {
-            log!("Controller input mapping active.");
-        }
-        if self.acquired {
-            log!(&format!("Tracking player {index} input."));
-        }
-        if self.scenario_changed {
-            log!(&format!(
-                "Tech situation: mashable={clatter}, collision={tech}."
-            ));
-        }
-    }
-}
-
 // Policy/publication stage: the native reads above are finished. Check the
 // session again before updating history, because those reads can re-enter
 // hooks. No file loading or JSON parsing belongs in this per-update path.
@@ -2339,7 +2212,7 @@ fn publish_observation(
     c: &Collected,
     publication: &ObservationPublication,
     observation_sequence: u64,
-) -> Option<PublicationNotes> {
+) {
     let Pass { object_id, .. } = *p;
     let tick = publication.tick;
     // Queries belong to the controller sample captured before observation.
@@ -2349,10 +2222,10 @@ fn publish_observation(
     if !publication.accepts_at(state, observation_sequence)
         || state.associated_object != Some(object_id)
     {
-        return None;
+        return;
     }
     if state.evaluated_tick == Some(tick) && state.observed_object == Some(object_id) {
-        return None;
+        return;
     }
     observe_grab_handoff_clock(state, p, c);
     observe_known_statuses(state, p);
@@ -2364,11 +2237,30 @@ fn publish_observation(
         || state.raw_buttons & MAPPER_PLUS != 0
     {
         state.cancel();
-        return None;
+        return;
     }
-    // The preceding mapper delivered the final release. Drop completed
-    // locks before proposal generation, not after this frame's candidates
-    // have already been rejected by allows(). This adds no release frame.
+    release_completed_owners(state, p);
+    let admission = admit_automatic(state, p, c);
+    sample_reactions(state, p, c, &admission);
+    sample_trip(state, p, c);
+    publish_damage_contexts(state, p, c, tick);
+    let policy_tick = sample_tech_and_mash(state, p, tick);
+    publish_manual_context(state, p, c);
+    sample_ledge(state, p, c, tick);
+    sample_spacing(state, p, c, tick);
+    sample_reflect(state, p, c);
+    sample_counter(state, p, c);
+    state.mash_stick = if policy_tick.is_none() {
+        None
+    } else {
+        state.policy.as_ref().and_then(RawAutoControls::mash_stick)
+    };
+    state.request_seen = Some(now);
+}
+
+// Release completed reservations before sampling new candidates, so a finished
+// tape cannot reject the next legal action or add an unnecessary release frame.
+fn release_completed_owners(state: &mut State, p: &Pass) {
     if !state.rule_engine.as_ref().is_some_and(|e| e.committed()) {
         state.action_owner.release(Owner::RollRead);
     }
@@ -2382,46 +2274,6 @@ fn publish_observation(
         state.counter_output = ControllerOutput::default();
         state.action_owner.release(Owner::Counter);
     }
-    let admission = admit_automatic(state, p, c);
-    let diagnostics = crate::logging::active();
-    let first_button_write = diagnostics && state.buttons_modified && !state.button_mod_logged;
-    if diagnostics {
-        state.button_mod_logged |= first_button_write;
-    }
-    let acquired = diagnostics && state.observed_object != Some(object_id);
-    sample_reactions(state, p, c, &admission);
-    sample_trip(state, p, c);
-    publish_damage_contexts(state, p, c, tick);
-    let policy_tick = sample_tech_and_mash(state, p, tick);
-    if let Some(event) =
-        state.collect_tech_lifecycle(crate::logging::session(), p.config.controls.tech_debug)
-    {
-        state.pending_tech_lifecycle = Some(event);
-    }
-    publish_manual_context(state, p, c);
-    sample_ledge(state, p, c, tick, policy_tick, now);
-    sample_spacing(state, p, c, tick);
-    sample_reflect(state, p, c);
-    sample_counter(state, p, c);
-    state.mash_stick = if policy_tick.is_none() {
-        None
-    } else {
-        state.policy.as_ref().and_then(RawAutoControls::mash_stick)
-    };
-    state.request_seen = Some(now);
-    let scenario_changed = diagnostics && {
-        let scenario = (p.tech_obs.clatter, p.tech_obs.tech);
-        let changed = state.last_logged_scenario != scenario;
-        if changed {
-            state.last_logged_scenario = scenario;
-        }
-        changed
-    };
-    Some(PublicationNotes {
-        first_button_write,
-        acquired,
-        scenario_changed,
-    })
 }
 
 /// A pending grab hand-off tracks the opponent's native clock for as long as it lasts.
@@ -2651,15 +2503,10 @@ fn sample_spot_dodge(state: &mut State, p: &Pass, c: &Collected, a: &Admission) 
             (_previous_target, output, target)
         };
         if output.requested != 0 && _previous_target.is_none() {
-            log!(&format!(
-                "Spot dodge: avoiding grab from {_current_target:?}."
-            ));
         } else if _previous_target.is_some()
             && context.status == kirby_assist_core::spot_dodge::ESCAPE
         {
-            log!("Spot dodge started; input released.");
         } else if _previous_target.is_some() && output.owned == 0 {
-            log!("Spot dodge cancelled before startup.");
         }
         output
     } else {
@@ -2820,7 +2667,6 @@ fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
                 limits:
                     AutoGrabLimits {
                         legacy_close: legacy_grab_close,
-                        legacy_approach: legacy_grab_approach,
                         ..
                     },
                 ..
@@ -2878,7 +2724,6 @@ fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
             oos_follow,
             self_shielded,
             legacy_grab_close,
-            legacy_grab_approach,
             Some(f32::from(if self_shielded {
                 config.assist.fighter.grab.shield_startup
             } else {
@@ -2972,7 +2817,6 @@ fn sample_trip(state: &mut State, p: &Pass, c: &Collected) {
     } = *p;
     let Collected {
         combat: CombatFacts { trip_context, .. },
-        damage: DamageFacts { sdi_context, .. },
         ..
     } = *c;
     let trip_allowed = state.action_owner.allows(Owner::Trip);
@@ -2982,20 +2826,6 @@ fn sample_trip(state: &mut State, p: &Pass, c: &Collected) {
         !clatter && trip_allowed,
         trip_context,
     );
-    if crate::logging::active() {
-        let key = (
-            kirby_followups::watching(&state.trip_followup),
-            sdi_context.damage_stop && sdi_context.remaining <= 120,
-            state.trip_output.requested,
-        );
-        if key != state.last_combat_diagnostic {
-            state.last_combat_diagnostic = key;
-            state.pending_combat_log = Some(format!(
-                "Combat assist: trip follow-up={}, SDI during hitstop={}, trip input={:#x}.",
-                key.0, key.1, key.2
-            ));
-        }
-    }
 }
 
 /// Publishes the hitstop SDI/DI contexts and marks this input update as evaluated.
@@ -3061,27 +2891,7 @@ fn sample_tech_and_mash(state: &mut State, p: &Pass, _tick: i64) -> Option<i64> 
         } else {
             0
         };
-    if crate::logging::active() && config.controls.tech_debug {
-        let relevant = (kirby_assist_core::native_states::status::DAMAGE
-            ..=kirby_assist_core::native_states::status::DOWN_REFLECT_LR)
-            .contains(&assessment.status)
-            || (kirby_assist_core::native_states::status::PASSIVE
-                ..=kirby_assist_core::native_states::status::PASSIVE_CEIL)
-                .contains(&assessment.status)
-            || (kirby_assist_core::native_states::status::CATCHED_GANON
-                ..=kirby_assist_core::native_states::status::CATCHED_AIR_END_GANON)
-                .contains(&assessment.status);
-        let key = (assessment.status, assessment.situation, assessment.reason);
-        if relevant && state.last_tech_diagnostic != Some(key) {
-            state.last_tech_diagnostic = Some(key);
-            state.pending_tech_log = Some(format!(
-                "Tech check: status={:#x}, situation={}, result={}",
-                assessment.status, assessment.situation, assessment.reason
-            ));
-        } else if !relevant {
-            state.last_tech_diagnostic = None;
-        }
-    }
+
     // During hitstop, publish neutral mash input. Tech retains native delivery
     // receipts and advances cooldown only from native reaction/motion progress.
     let policy_tick = state
@@ -3109,7 +2919,7 @@ fn sample_tech_and_mash(state: &mut State, p: &Pass, _tick: i64) -> Option<i64> 
         .map_or(config.controls.auto_mash, |menu| {
             menu.auto_mash(config.controls.auto_mash)
         });
-    let mash_requested = if let Some(policy_tick) = policy_tick {
+    if let Some(policy_tick) = policy_tick {
         state
             .policy
             .get_or_insert_with(RawAutoControls::default)
@@ -3159,12 +2969,7 @@ fn sample_tech_and_mash(state: &mut State, p: &Pass, _tick: i64) -> Option<i64> 
             kirby_assist_core::tech_input::DEFAULT_GANON_PASSIVE_TRIGGER_FRAME,
             native_guard,
         );
-    let _requested = mash_requested | if state.tech_output.press { HID_ZR } else { 0 };
-    if crate::logging::active() && config.controls.tech_debug {
-        if let Some(message) = state.pending_tech_log.as_mut() {
-            message.push_str(&format!(", requested={_requested:#x}"));
-        }
-    }
+
     policy_tick
 }
 
@@ -3195,13 +3000,7 @@ fn publish_manual_context(state: &mut State, p: &Pass, c: &Collected) {
     state.ledge_walk_ready = !clatter
         && assessment.situation == kirby_assist_core::native_states::situation::GROUND
         && (0..=kirby_assist_core::native_states::THROW).contains(&assessment.status);
-    if crate::logging::active() {
-        state.mode_hit = c
-            .ledge
-            .observation
-            .as_ref()
-            .map(|(context, _, _, _)| context.hit_confirmed);
-    }
+
     state.manual_context = Some(manual_context);
     state.posture_target = posture_target;
     state.posture_floor_safe = posture_floor_safe;
@@ -3211,14 +3010,7 @@ fn publish_manual_context(state: &mut State, p: &Pass, c: &Collected) {
 
 /// Ledge, trump and defensive-guard sampling for the observation's own context.
 ///
-fn sample_ledge(
-    state: &mut State,
-    p: &Pass,
-    c: &Collected,
-    tick: i64,
-    policy_tick: Option<i64>,
-    now: Instant,
-) {
+fn sample_ledge(state: &mut State, p: &Pass, c: &Collected, tick: i64) {
     let Some((mut context, opponent, edge, spot)) = c.ledge.observation else {
         reset_ledge_outputs(state);
         return;
@@ -3233,29 +3025,12 @@ fn sample_ledge(
     context.can_act = state.turbo_ready;
     sample_trump(state, p, context, edge, tick);
     let held = sample_ledge_response(state, p, &mut context, opponent, spot, previewing, tick);
-    let positioning_action =
-        sample_ledge_positioning(state, p, &context, opponent, held, previewing, tick);
+    sample_ledge_positioning(state, p, &context, opponent, held, previewing, tick);
     sample_defensive_guard(state, p, c, &context, held);
-    publish_ledge_diagnostics(
-        state,
-        p,
-        c,
-        &context,
-        opponent,
-        held,
-        positioning_action,
-        tick,
-        policy_tick,
-        now,
-    );
 }
 
 /// Without a ledge observation the ledge/trump/guard policies release their history.
 fn reset_ledge_outputs(state: &mut State) {
-    if crate::logging::active() {
-        state.grab_trace.reset("ledge_observation_unavailable");
-        state.calibration.reset("ledge observation unavailable");
-    }
     state.autopilot_guarding = false;
     state.guard_hold = None;
     state.ledge_output = ControllerOutput::default();
@@ -3374,10 +3149,6 @@ fn sample_ledge_response(
     state.ledge_output = {
         let state = &mut *state;
         let before = state.ledge_visits.visit_epoch();
-        state
-            .ledge
-            .get_or_insert_with(LedgeTrap::default)
-            .diagnostics(crate::logging::active());
         let output = state
             .ledge
             .get_or_insert_with(LedgeTrap::default)
@@ -3423,7 +3194,6 @@ fn sample_ledge_response(
 // Keep observing options during approach. An actionable opponent
 // response takes priority immediately; hanging/no-target uses the
 // locked, damped preparation controller instead of root chasing.
-// Returns the positioning action name for the diagnostic log.
 /// Samples automatic positioning against the observed ledge and opponent.
 fn sample_ledge_positioning(
     state: &mut State,
@@ -3433,13 +3203,12 @@ fn sample_ledge_positioning(
     held: bool,
     previewing: bool,
     tick: i64,
-) -> Option<&'static str> {
+) {
     let Pass {
         config,
         tech_obs: TechObservation { clatter, .. },
         ..
     } = *p;
-    let mut positioning_action = None;
     if held
         && !previewing
         && !state
@@ -3472,18 +3241,12 @@ fn sample_ledge_positioning(
                 .ledge_position
                 .get_or_insert_with(LedgePosition::default)
                 .sample(tick, *context, config.assist);
-            if crate::logging::active() {
-                positioning_action = state
-                    .ledge_position
-                    .as_ref()
-                    .map(LedgePosition::action_name);
-            }
+
             if movement.owned != 0 {
                 state.ledge_output = movement;
             }
         }
     }
-    positioning_action
 }
 
 /// Advances defensive guard state using admitted threat and action facts.
@@ -3566,177 +3329,7 @@ fn sample_defensive_guard(
     }
 }
 
-/// Calibration, grab-trace and throttled ledge-observation diagnostics.
 ///
-fn publish_ledge_diagnostics(
-    state: &mut State,
-    p: &Pass,
-    c: &Collected,
-    context: &GameplayContext,
-    opponent: Option<kirby_assist_core::gameplay::Opponent>,
-    held: bool,
-    positioning_action: Option<&'static str>,
-    tick: i64,
-    policy_tick: Option<i64>,
-    now: Instant,
-) {
-    let Pass {
-        fighter_kind,
-        config,
-        own:
-            NativeObservationBasics {
-                motion_frame: ledge_motion_frame,
-                motion_kind: own_motion_kind,
-                ..
-            },
-        tech_obs: TechObservation { assessment, .. },
-        ..
-    } = *p;
-    if !crate::logging::active() {
-        return;
-    }
-    let neutral_native_activity = c.neutral_native_activity;
-    {
-        let state = &mut *state;
-        let metadata = state.ledge.as_ref().and_then(|trap| {
-            let slot = trap.calibration_slot()?;
-            let profile = PROFILES.get()?.profile(state.fighter_kind?)?;
-            let (id, name) = state
-                .settings_menu
-                .as_ref()?
-                .selected_choice_labels(fighter_kind, slot)?;
-            let mut frame = trap.calibration_frame(config.assist, *context, opponent, id)?;
-            frame.output = state.ledge_output;
-            frame.native_attack_active = neutral_native_activity;
-            Some((
-                frame,
-                profile.name,
-                kirby_assist_core::diagnostics::modes::Label::new(name),
-            ))
-        });
-        if held {
-            if let Some((frame, fighter, choice)) = metadata {
-                state.calibration.observe(
-                    Some(frame),
-                    (fighter, fighter_kind),
-                    choice.as_str(),
-                    now,
-                );
-            } else {
-                state.calibration.observe(None, ("", fighter_kind), "", now);
-            }
-        } else {
-            state.calibration.reset("autopilot released/other mode");
-        }
-    }
-    let grab_snapshot = if held {
-        state
-            .ledge
-            .as_ref()
-            .and_then(LedgeTrap::roll_grab_diagnostic)
-    } else {
-        None
-    };
-    {
-        let fighter = state.fighter_kind;
-        if !held {
-            state.grab_trace.reset("autopilot_released");
-        } else {
-            state.grab_trace.observe(grab_snapshot, fighter, now);
-        }
-    }
-    if held && grab_snapshot.is_none() {
-        let key = LedgeDiagnostic {
-            target: opponent.map(|enemy| enemy.id),
-            enemy_status: opponent.map_or(-1, |enemy| enemy.status),
-            vulnerable: opponent.is_some_and(|enemy| enemy.vulnerable),
-            kirby_status: assessment.status,
-            can_act: context.can_act,
-            can_grab: context.can_grab,
-            can_dash_attack: context.can_dash_attack,
-            can_jump: context.can_jump,
-            can_air_attack: context.can_air_attack,
-            hit_confirmed: context.hit_confirmed,
-            own_motion: own_motion_kind,
-            requested: state.ledge_output.requested,
-            action: if state.autopilot_guarding {
-                "autopilot_defensive_shield"
-            } else {
-                positioning_action
-                    .unwrap_or_else(|| state.ledge.as_ref().map_or("none", LedgeTrap::action_name))
-            },
-        };
-        let origin = *state.ledge_log_origin.get_or_insert(now);
-        let elapsed_ms = now
-            .saturating_duration_since(origin)
-            .as_millis()
-            .min(u128::from(u64::MAX)) as u64;
-        if let Some(emission) = state.ledge_diagnostics.sample_throttled(
-            key,
-            elapsed_ms,
-            config.controls.tech_debug,
-            125,
-        ) {
-            state.pending_ledge_log = Some(format!(
-                concat!(
-                    "ledge observation: input_update={tick}, policy_tick={policy_tick:?}, ",
-                    "periodic={}, coalesced_updates={}, ",
-                    "target={:?}, enemy_status={:#x}, vulnerable={}, ",
-                    "kirby_status={:#x}, own_motion={:#x}, motion_frame={:.2}, ",
-                    "can_act={}, requested={:#x}, action={}, situation={}, ",
-                    "previous_status={:#x}, can_grab={}, can_dash_attack={}, hit_confirmed={}, ",
-                    "can_jump={}, can_air_attack={}, air_physics={:?}, short_hop_speed={:?}, ",
-                    "shield_stun={:?}, safe_ground={:?}, position={:?}, ",
-                    "target_position={:?}, target_vulnerable_in={:?}, ",
-                    "target_previous_status={:?}, target_motion={:?}, target_actionable_in={:?}, ",
-                    "target_observed_velocity={:?}, file_options={:?}, ",
-                    "locked_ledge={:?}, stance_distance={}"
-                ),
-                emission.periodic,
-                emission.coalesced_updates,
-                key.target,
-                key.enemy_status,
-                key.vulnerable,
-                key.kirby_status,
-                own_motion_kind,
-                ledge_motion_frame,
-                key.can_act,
-                key.requested,
-                key.action,
-                assessment.situation,
-                context.previous_status,
-                context.can_grab,
-                context.can_dash_attack,
-                context.hit_confirmed,
-                context.can_jump,
-                context.can_air_attack,
-                context.air_physics,
-                context.short_hop_speed,
-                context.shield_stun_frames,
-                context.safe_ground,
-                context.position,
-                opponent.map(|enemy| enemy.position),
-                opponent.and_then(|enemy| enemy.vulnerable_in),
-                opponent.map(|enemy| enemy.previous_status),
-                opponent.and_then(|enemy| enemy.motion),
-                opponent.and_then(|enemy| enemy.actionable_in),
-                state
-                    .ledge
-                    .as_ref()
-                    .map(LedgeTrap::observed_target_velocity),
-                config.assist.sequence_overrides.iter().any(Option::is_some),
-                state.ledge_position.as_ref().and_then(LedgePosition::spot),
-                config.assist.stand_distance,
-                tick = tick,
-                policy_tick = policy_tick,
-            ));
-        }
-    } else {
-        state.ledge_diagnostics = DiagnosticGate::new();
-        state.ledge_log_origin = None;
-        state.pending_ledge_log = None;
-    }
-}
 
 fn sample_counter(state: &mut State, p: &Pass, c: &Collected) {
     for pose in c.counter_attacker_poses.into_iter().flatten() {

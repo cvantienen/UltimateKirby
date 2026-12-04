@@ -23,12 +23,6 @@ static CLEANUPS: AtomicUsize = AtomicUsize::new(0);
 static MENU_ENDS: AtomicUsize = AtomicUsize::new(0);
 static MENU_PRESENTATIONS: AtomicUsize = AtomicUsize::new(0);
 static TOAST: AtomicBool = AtomicBool::new(false);
-static DIAGNOSTIC_RESETS: AtomicUsize = AtomicUsize::new(0);
-static DIAGNOSTIC_ACTIVE: AtomicBool = AtomicBool::new(false);
-static LAN_ACTIVE: AtomicBool = AtomicBool::new(false);
-static TELEMETRY_ACTIVE: AtomicBool = AtomicBool::new(false);
-static CONTINUOUS_ACTIVE: AtomicBool = AtomicBool::new(false);
-static LOG_MESSAGES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 struct Menu {
     selection_state: usize,
 }
@@ -60,9 +54,6 @@ struct State {
     pending_track: Option<u32>,
 }
 impl State {
-    fn clear_diagnostics(&mut self) {
-        DIAGNOSTIC_RESETS.fetch_add(1, Ordering::Relaxed);
-    }
     fn cancel(&mut self) {
         self.requested = 0;
         self.owned = 0;
@@ -101,76 +92,8 @@ mod settings_menu {
         super::TOAST.store(on, super::Ordering::Relaxed);
     }
 }
-mod calibration {
-    pub fn clear() {}
-}
-mod logging {
-    pub fn session() -> u64 {
-        u64::from(super::DIAGNOSTIC_ACTIVE.load(super::Ordering::Acquire))
-    }
-    pub fn write_for_session(session: u64, message: &str) {
-        if session != 0 && session == self::session() {
-            super::LOG_MESSAGES.lock().unwrap().push(message.into());
-        }
-    }
-    pub fn clear_snapshot() {}
-    pub fn observe(training: bool) {
-        super::DIAGNOSTIC_ACTIVE.store(training, super::Ordering::Release);
-    }
-}
-mod diagnostics {
-    pub mod continuous {
-        pub fn revoke() {
-            crate::CONTINUOUS_ACTIVE.store(false, crate::Ordering::Release);
-        }
-    }
-    pub mod lan {
-        pub fn revoke() {
-            crate::LAN_ACTIVE.store(false, crate::Ordering::Release);
-        }
-    }
-    pub mod telemetry {
-        pub fn revoke() {
-            crate::TELEMETRY_ACTIVE.store(false, crate::Ordering::Release);
-        }
-    }
-}
 #[path = "../../../src/live/runtime.rs"]
 mod runtime;
-
-#[test]
-fn training_tools_clear_before_collection_and_revoke_even_when_state_is_busy() {
-    let _serial = SERIAL.lock().unwrap();
-    RUNTIME_ENABLED.store(true, Ordering::Release);
-    runtime::observe_training_tools(false);
-    DIAGNOSTIC_RESETS.store(0, Ordering::Relaxed);
-    let state = STATE.lock().unwrap();
-    runtime::observe_training_tools(true);
-    assert!(!DIAGNOSTIC_ACTIVE.load(Ordering::Acquire));
-    assert_eq!(DIAGNOSTIC_RESETS.load(Ordering::Relaxed), 0);
-    drop(state);
-    runtime::observe_training_tools(true);
-    assert!(DIAGNOSTIC_ACTIVE.load(Ordering::Acquire));
-    assert_eq!(DIAGNOSTIC_RESETS.load(Ordering::Relaxed), 1);
-    runtime::observe_training_tools(true);
-    assert_eq!(DIAGNOSTIC_RESETS.load(Ordering::Relaxed), 1);
-
-    LAN_ACTIVE.store(true, Ordering::Release);
-    TELEMETRY_ACTIVE.store(true, Ordering::Release);
-    let state = STATE.lock().unwrap();
-    runtime::observe_training_tools(false);
-    assert!(!DIAGNOSTIC_ACTIVE.load(Ordering::Acquire));
-    assert!(!LAN_ACTIVE.load(Ordering::Acquire));
-    assert!(!TELEMETRY_ACTIVE.load(Ordering::Acquire));
-    drop(state);
-    runtime::observe_training_tools(false);
-    assert_eq!(DIAGNOSTIC_RESETS.load(Ordering::Relaxed), 2);
-    runtime::observe_training_tools(true);
-    assert_eq!(DIAGNOSTIC_RESETS.load(Ordering::Relaxed), 3);
-    assert!(!LAN_ACTIVE.load(Ordering::Acquire));
-    assert!(!TELEMETRY_ACTIVE.load(Ordering::Acquire));
-    runtime::observe_training_tools(false);
-}
 
 fn seed() -> kirby_assist_core::session::SessionTicket {
     RUNTIME_ENABLED.store(true, Ordering::Release);
@@ -221,37 +144,10 @@ fn assert_clean(old: kirby_assist_core::session::SessionTicket) {
 }
 
 #[test]
-fn lifecycle_logs_record_transitions_without_repeating_idle_polls() {
-    let _guard = SERIAL.lock().unwrap();
-    seed();
-    DIAGNOSTIC_ACTIVE.store(true, Ordering::Release);
-    LOG_MESSAGES.lock().unwrap().clear();
-    runtime::suspend_participation();
-    for _ in 0..600 {
-        runtime::suspend_participation();
-    }
-    // Master teardown revokes Training logging before emitting toggle events.
-    runtime::set_runtime_enabled(false);
-    runtime::set_runtime_enabled(false);
-    runtime::set_runtime_enabled(true);
-    assert!(!DIAGNOSTIC_ACTIVE.load(Ordering::Acquire));
-    assert_eq!(
-        *LOG_MESSAGES.lock().unwrap(),
-        ["runtime participation suspended: pending assistance revoked"]
-    );
-    DIAGNOSTIC_ACTIVE.store(false, Ordering::Release);
-    LOG_MESSAGES.lock().unwrap().clear();
-    runtime::set_runtime_enabled(false);
-    assert!(LOG_MESSAGES.lock().unwrap().is_empty());
-}
-
-#[test]
 fn master_off_discards_routes_pending_inputs_tracking_and_old_observation_tickets() {
     let _guard = SERIAL.lock().unwrap();
     let old = seed();
-    CONTINUOUS_ACTIVE.store(true, Ordering::Release);
     runtime::set_runtime_enabled(false);
-    assert!(!CONTINUOUS_ACTIVE.load(Ordering::Acquire));
     assert!(!RUNTIME_ENABLED.load(Ordering::Acquire));
     assert!(!runtime::feature_activity_allowed());
     assert!(!TOAST.load(Ordering::Relaxed));
@@ -443,7 +339,8 @@ fn post_map_wiring_checks_before_mutations_and_restores_rejected_packets() {
     assert!(delivery.find("STATE.lock()").unwrap() < recheck);
     assert!(recheck < delivery.find("spacing.mapped(tick)").unwrap());
     assert!(delivery.contains("publication: Option<(u64, i64, u32)>"));
-    assert!(finish.contains("            publication,\n            feedback,"));
+    assert!(finish.contains("record_mapped_delivery("));
+    assert!(finish.contains("publication") && finish.contains("feedback"));
 }
 
 #[test]

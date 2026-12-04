@@ -155,8 +155,12 @@ static APPEARANCE_BUSY: AtomicBool = AtomicBool::new(false);
 static SAVE_CLAIM: Mutex<()> = Mutex::new(());
 
 pub(super) fn claim_appearance() -> Result<(), &'static str> {
-    let _claim = SAVE_CLAIM.try_lock().map_err(|_| "Save busy; retry Save appearance")?;
-    let _gate = UI_SAVE_GATE.try_lock().map_err(|_| "Menu update busy; retry Save appearance")?;
+    let _claim = SAVE_CLAIM
+        .try_lock()
+        .map_err(|_| "Save busy; retry Save appearance")?;
+    let _gate = UI_SAVE_GATE
+        .try_lock()
+        .map_err(|_| "Menu update busy; retry Save appearance")?;
     if busy() {
         return Err("Save in progress; retry when it finishes");
     }
@@ -383,12 +387,16 @@ fn read_updated(
     path: &Path,
     temp: &Path,
     update: impl FnOnce(&str) -> Result<String, String>,
-) -> Result<(String, String), String> {
+) -> Result<(Option<String>, String), String> {
     recover_paths(path, temp)?;
-    let original = String::from_utf8(read_bounded(path)?).map_err(|e| e.to_string())?;
+    let original = if exists(path)? {
+        Some(String::from_utf8(read_bounded(path)?).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
+    let source = original.as_deref().unwrap_or("");
     // A migration conflict must not prevent editing existing assignments.
-    // Recovery and the update still validate the original source independently.
-    let migrated = persist::migrate_mode_swap(&original).unwrap_or_else(|_| original.clone());
+    let migrated = persist::migrate_mode_swap(source).unwrap_or_else(|_| source.to_owned());
     let updated = update(&migrated)?;
     Ok((original, updated))
 }
@@ -403,7 +411,7 @@ fn write_tuning_paths(
     let (original, updated) = read_updated(path, temp, |original| {
         persist::update_tuning(original, kind, tuning)
     })?;
-    let changed = commit_paths(path, temp, backup, &original, &updated)?;
+    let changed = commit_source_paths(path, temp, backup, original.as_deref(), &updated)?;
     Ok((reload_saved_catalog(path, &updated)?, changed))
 }
 
@@ -419,88 +427,6 @@ fn reload_saved_catalog(
     let source = String::from_utf8(bytes).map_err(|error| error.to_string())?;
     persist::validate_output(&source)?;
     kirby_assist_core::sequence_config::Catalog::parse(&source)
-}
-pub(super) fn lan_read() -> Result<(Vec<u8>, String), String> {
-    let _gate = try_ui_edit().ok_or("Save or menu edit busy")?;
-    recover()?;
-    let bytes = read_bounded(Path::new(PATH))?;
-    let revision = kirby_assist_core::diagnostic_http::revision(&bytes);
-    Ok((bytes, revision))
-}
-
-pub(super) fn lan_write(
-    bytes: &[u8],
-    revision: &str,
-    allowed: impl Fn() -> bool,
-) -> Result<(), String> {
-    struct Release;
-    impl Drop for Release {
-        fn drop(&mut self) {
-            BUSY.store(false, Ordering::Release);
-        }
-    }
-    if !allowed() {
-        return Err("Training editor permission expired".into());
-    }
-    claim_worker(true)?;
-    let _release = Release;
-    let _ui_gate = UI_SAVE_GATE.lock().unwrap_or_else(|e| e.into_inner());
-    let catalog = lan_commit_paths(
-        bytes,
-        revision,
-        Path::new(PATH),
-        Path::new(TEMP),
-        Path::new(BACKUP),
-        allowed,
-    )?;
-    if let Some(saved) = super::super::SEQUENCES.get() {
-        let old = publish_catalog(saved, catalog);
-        RETIRED_LIBRARIES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(old);
-        super::super::SEQUENCES_UPDATED.store(true, Ordering::Release);
-    }
-    #[cfg(not(test))]
-    crate::diagnostics::lan::request_reload();
-    Ok(())
-}
-
-fn lan_commit_paths(
-    bytes: &[u8],
-    revision: &str,
-    path: &Path,
-    temp: &Path,
-    backup: &Path,
-    allowed: impl Fn() -> bool,
-) -> Result<kirby_assist_core::sequence_config::Catalog, String> {
-    if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err("File exceeds 512 KiB".into());
-    }
-    let updated = std::str::from_utf8(bytes).map_err(|_| "Sequence file must be UTF-8")?;
-    persist::validate_output(updated)?;
-    if !allowed() {
-        return Err("Training editor permission expired".into());
-    }
-    recover_paths(path, temp)?;
-    let original_bytes = read_bounded(path)?;
-    if kirby_assist_core::diagnostic_http::revision(&original_bytes) != revision {
-        return Err("Stale file revision; reload before editing".into());
-    }
-    let original = std::str::from_utf8(&original_bytes).map_err(|_| "Saved file must be UTF-8")?;
-    let before = kirby_assist_core::sequence_config::Catalog::parse(original)?;
-    let after = kirby_assist_core::sequence_config::Catalog::parse(updated)?;
-    if before.universal != after.universal || before.templates != after.templates {
-        return Err("Live edits support fighter settings/recipes only; universal settings and templates require restart".into());
-    }
-    drop((before, after));
-    if !allowed() {
-        return Err("Training editor permission expired".into());
-    }
-    // Once admitted, finish the recoverable filesystem transaction even if the
-    // player exits Training; never interrupt between rollback/publish renames.
-    commit_paths(path, temp, backup, original, updated)?;
-    reload_saved_catalog(path, updated)
 }
 
 /// Reads at most the file limit plus one detection byte.
@@ -554,7 +480,7 @@ fn write_recipe_paths(
             Ok(updated)
         }
     })?;
-    let changed = commit_paths(path, temp, backup_path, &original, &updated)?;
+    let changed = commit_source_paths(path, temp, backup_path, original.as_deref(), &updated)?;
     Ok((reload_saved_catalog(path, &updated)?, changed))
 }
 /// Rejects a commit when the live file changed since its initial read.
@@ -586,6 +512,7 @@ fn write_verified(
 /// Replace the live file with `updated`, keeping a verified backup of `original`.
 /// Returns false, touching no file, when the update changes nothing.
 /// Coordinates backup, temporary-file verification, and rollback-safe replacement.
+#[cfg(test)]
 fn commit_paths(
     path: &Path,
     temp: &Path,
@@ -593,8 +520,26 @@ fn commit_paths(
     original: &str,
     updated: &str,
 ) -> Result<bool, String> {
-    if updated == original {
-        ensure_unchanged(path, original)?;
+    commit_source_paths(path, temp, backup_path, Some(original), updated)
+}
+
+fn ensure_source_unchanged(path: &Path, original: Option<&str>) -> Result<(), String> {
+    match original {
+        Some(source) => ensure_unchanged(path, source),
+        None if !exists(path)? => Ok(()),
+        None => Err("sequences.txt changed during save; retry".into()),
+    }
+}
+
+fn commit_source_paths(
+    path: &Path,
+    temp: &Path,
+    backup_path: &Path,
+    original: Option<&str>,
+    updated: &str,
+) -> Result<bool, String> {
+    if original == Some(updated) {
+        ensure_source_unchanged(path, original)?;
         return Ok(false);
     }
     // Refuse to reuse an unclaimed temporary file. Replacement preserves the
@@ -614,7 +559,11 @@ fn commit_paths(
             updated.as_bytes(),
             "Temporary file verification failed",
         )?;
-        ensure_unchanged(path, original)?;
+        ensure_source_unchanged(path, original)?;
+        let Some(original) = original else {
+            return fs::rename(temp, path)
+                .map_err(|e| format!("Cannot publish first save: {e}"));
+        };
         let backup = OpenOptions::new()
             .write(true)
             .create(true)
@@ -696,7 +645,12 @@ fn recover_paths(path: &Path, temp: &Path) -> Result<(), String> {
     Ok(())
 }
 /// Replaces the live file, falling back to a recoverable rollback rename when needed.
-pub(super) fn replace_file<F>(path: &Path, temp: &Path, original: &str, mut rename: F) -> Result<(), String>
+pub(super) fn replace_file<F>(
+    path: &Path,
+    temp: &Path,
+    original: &str,
+    mut rename: F,
+) -> Result<(), String>
 where
     F: FnMut(&Path, &Path) -> io::Result<()>,
 {
@@ -707,7 +661,8 @@ where
                 || e.raw_os_error() == Some(RAW_OS_ERROR_ALREADY_EXISTS) => {}
         Err(e) => {
             return Err(format!(
-                "Could not replace {}; original retained: {e}", path.display()
+                "Could not replace {}; original retained: {e}",
+                path.display()
             ))
         }
     }
