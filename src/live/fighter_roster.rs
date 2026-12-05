@@ -5,8 +5,10 @@
 //! Plain English: This module identifies the fighters in the match and confirms
 //! which one belongs to a human-controlled player.
 use super::{active_fighter_manager, fighter_manager_instance, game, game_entry_id};
-use kirby_assist_core::battle_objects::BITSHIFT_CATEGORY;
-use kirby_assist_core::battle_objects::{append_fighter, FightersInGame, FIGHTER_CAPACITY};
+use kirby_assist_core::shared::observations::battle_objects::BITSHIFT_CATEGORY;
+use kirby_assist_core::shared::observations::battle_objects::append_fighter;
+use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
+use kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY;
 
 /// Copies the active fighter IDs from the manager and adds valid
 /// Ice Climbers partners to the fixed-capacity roster.
@@ -27,7 +29,7 @@ pub(crate) unsafe fn fighter_ids() -> Option<FightersInGame> {
             continue;
         }
         let id = game::current_fighter_id(entry) as u32;
-        if id >> BITSHIFT_CATEGORY != kirby_assist_core::battle_objects::OBJECT_CATEGORY_FIGHTER
+        if id >> BITSHIFT_CATEGORY != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
             || !game::is_active(id)
         {
             continue;
@@ -57,17 +59,17 @@ unsafe fn append_partner(
     let kind = game::fighter_kind(id);
     if !matches!(
         kind,
-        kirby_assist_core::fighter_kinds::ICE_CLIMBERS_POPO
-            | kirby_assist_core::fighter_kinds::ICE_CLIMBERS_NANA
+        kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_POPO
+            | kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_NANA
     ) {
         return;
     }
     let partner = game::work_int(
             object,
-            kirby_assist_core::native_states::work_ids::FIGHTER_POPO_INSTANCE_WORK_ID_INT_PARTNER_OBJECT_ID,
+            kirby_assist_core::fighters::native_states::work_ids::FIGHTER_POPO_INSTANCE_WORK_ID_INT_PARTNER_OBJECT_ID,
         ) as u32;
     if partner == id
-        || partner >> 28 != kirby_assist_core::battle_objects::OBJECT_CATEGORY_FIGHTER
+        || partner >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
         || !game::is_active(partner)
     {
         return;
@@ -77,10 +79,10 @@ unsafe fn append_partner(
         || game::battle_object_id(other) != partner
         || game_entry_id(partner) != entry_id
         || game::fighter_kind(partner)
-            != if kind == kirby_assist_core::fighter_kinds::ICE_CLIMBERS_POPO {
-                kirby_assist_core::fighter_kinds::ICE_CLIMBERS_NANA
+            != if kind == kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_POPO {
+                kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_NANA
             } else {
-                kirby_assist_core::fighter_kinds::ICE_CLIMBERS_POPO
+                kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_POPO
             }
     {
         return;
@@ -100,7 +102,7 @@ pub(crate) unsafe fn human_fighter(object: *mut game::Object) -> bool {
         return false;
     };
     let id = game::battle_object_id(object);
-    if id >> BITSHIFT_CATEGORY != kirby_assist_core::battle_objects::OBJECT_CATEGORY_FIGHTER
+    if id >> BITSHIFT_CATEGORY != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
         || !game::is_active(id)
     {
         return false;
@@ -125,7 +127,7 @@ pub(crate) unsafe fn human_fighter(object: *mut game::Object) -> bool {
 /// Native game state referenced by the ID must remain valid during this call.
 pub(crate) unsafe fn valid_local_route(id: u32, index: i32) -> bool {
     if !(0..8).contains(&index)
-        || id >> BITSHIFT_CATEGORY != kirby_assist_core::battle_objects::OBJECT_CATEGORY_FIGHTER
+        || id >> BITSHIFT_CATEGORY != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
         || !game::is_active(id)
     {
         return false;
@@ -133,6 +135,6 @@ pub(crate) unsafe fn valid_local_route(id: u32, index: i32) -> bool {
     let object = game::module_accessor(id);
     !object.is_null()
         && game::battle_object_id(object) == id
-        && kirby_assist_core::native_input::controller_index(object.cast()) == Some(index)
+        && kirby_assist_core::shared::native_input::controller_index(object.cast()) == Some(index)
         && human_fighter(object)
 }

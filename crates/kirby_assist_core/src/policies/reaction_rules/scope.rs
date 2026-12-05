@@ -5,18 +5,18 @@
 pub fn automatic_start_status(status: i32) -> bool {
     matches!(
         status,
-        crate::native_states::status::WAIT..=crate::native_states::status::TURN_RUN_BRAKE
-            | crate::native_states::status::SQUAT..=crate::native_states::status::LANDING_LIGHT
-            | crate::native_states::GUARD_ON
-            | crate::native_states::GUARD
-            | crate::native_states::status::OTTOTTO
-            | crate::native_states::status::OTTOTTO_WAIT
+        crate::fighters::native_states::status::WAIT..=crate::fighters::native_states::status::TURN_RUN_BRAKE
+            | crate::fighters::native_states::status::SQUAT..=crate::fighters::native_states::status::LANDING_LIGHT
+            | crate::fighters::native_states::GUARD_ON
+            | crate::fighters::native_states::GUARD
+            | crate::fighters::native_states::status::OTTOTTO
+            | crate::fighters::native_states::status::OTTOTTO_WAIT
     )
 }
 /// Determines whether the `automatic_start_allowed` condition holds.
 /// Checks whether automatic start allowed.
 pub fn automatic_start_allowed(status: i32, situation: i32, stopped: bool, linked: bool) -> bool {
-    situation == crate::native_states::situation::GROUND
+    situation == crate::fighters::native_states::situation::GROUND
         && !stopped
         && !linked
         && automatic_start_status(status)
@@ -24,37 +24,37 @@ pub fn automatic_start_allowed(status: i32, situation: i32, stopped: bool, linke
 /// Grab attempts may be defended/punished. Pull/hold/pummel/throw and victims
 /// already in capture are not ordinary automatic-punish targets.
 pub fn automatic_target_available(status: i32) -> bool {
-    status >= crate::native_states::status::WAIT
-        && !crate::native_states::captured_or_scripted(status)
-        && !matches!(status,crate::native_states::status::CATCH_PULL|crate::native_states::status::CATCH_DASH_PULL|crate::native_states::status::CATCH_WAIT..=crate::native_states::status::THROW|crate::native_states::status::CLIFF_CATCH_MOVE..=crate::native_states::status::CLIFF_JUMP3|crate::native_states::status::DEAD|crate::native_states::status::REBIRTH)
+    status >= crate::fighters::native_states::status::WAIT
+        && !crate::fighters::native_states::captured_or_scripted(status)
+        && !matches!(status,crate::fighters::native_states::status::CATCH_PULL|crate::fighters::native_states::status::CATCH_DASH_PULL|crate::fighters::native_states::status::CATCH_WAIT..=crate::fighters::native_states::status::THROW|crate::fighters::native_states::status::CLIFF_CATCH_MOVE..=crate::fighters::native_states::status::CLIFF_JUMP3|crate::fighters::native_states::status::DEAD|crate::fighters::native_states::status::REBIRTH)
 }
 /// An existing authored sequence may keep reading its locked target through
 /// ledge invulnerability; it cannot acquire or retarget an attack there.
 pub fn automatic_follow_target_available(status: i32) -> bool {
     automatic_target_available(status)
-        || (crate::native_states::status::CLIFF_CATCH_MOVE
-            ..=crate::native_states::status::CLIFF_JUMP3)
+        || (crate::fighters::native_states::status::CLIFF_CATCH_MOVE
+            ..=crate::fighters::native_states::status::CLIFF_JUMP3)
             .contains(&status)
 }
 /// Determines whether the `automatic_up_b_status` condition holds.
 /// Checks whether automatic up b status.
 pub fn automatic_up_b_status(kind: i32, status: i32, _previous: i32) -> bool {
-    crate::native_states::up_special_status(kind, status)
+    crate::fighters::native_states::up_special_status(kind, status)
 }
 
 /// Passive receipt observation is grounded and cannot admit an attack. A dodge
 /// cancel receipt belongs only to the already assisted own spot dodge.
 pub fn automatic_up_b_receipt_status(status: i32, situation: i32, assisted_dodge: bool) -> bool {
-    situation == crate::native_states::situation::GROUND
+    situation == crate::fighters::native_states::situation::GROUND
         && (automatic_start_status(status)
             || matches!(
                 status,
                 // Guard states: off means the character is not actively guarding. 
                 // Guard damage indicates the character has been hit while guarding.
-                crate::native_states::GUARD_OFF | crate::native_states::GUARD_DAMAGE
+                crate::fighters::native_states::GUARD_OFF | crate::fighters::native_states::GUARD_DAMAGE
             )
             // Check for assisted dodge condition. 
-            || assisted_dodge && status == crate::native_states::ESCAPE)
+            || assisted_dodge && status == crate::fighters::native_states::ESCAPE)
 }
 
 /// Runtime Smash data carried by `AutomaticObservationScope`.
@@ -82,17 +82,17 @@ impl AutomaticObservationScope {
         Self {
             acquire: automatic_start_allowed(status, situation, stopped, false),
             follow: assisted_dodge
-                && situation == crate::native_states::situation::GROUND
-                && status == crate::native_states::ESCAPE
+                && situation == crate::fighters::native_states::situation::GROUND
+                && status == crate::fighters::native_states::ESCAPE
                 || committed_sequence
                     && automatic_target_available(status)
-                    && !crate::action_owner::native_grab_active(status)
-                    && !crate::ledge_trap::sequence_interrupted(status)
+                    && !crate::shared::controller::action_owner::native_grab_active(status)
+                    && !crate::policies::ledge_trap::sequence_interrupted(status)
                     && !matches!(
                         status,
-                        crate::native_states::ESCAPE..=crate::native_states::ESCAPE_AIR_SLIDE
-                            | crate::native_states::status::PASSIVE..=crate::native_states::status::PASSIVE_CEIL
-                            | crate::native_states::status::DOWN_STAND..=crate::native_states::status::DOWN_STAND_ATTACK
+                        crate::fighters::native_states::ESCAPE..=crate::fighters::native_states::ESCAPE_AIR_SLIDE
+                            | crate::fighters::native_states::status::PASSIVE..=crate::fighters::native_states::status::PASSIVE_CEIL
+                            | crate::fighters::native_states::status::DOWN_STAND..=crate::fighters::native_states::status::DOWN_STAND_ATTACK
                     ),
         }
     }
@@ -121,7 +121,7 @@ impl AutomaticObservationScope {
 /// Determines whether the `automatic_fighter_target_available` condition holds.
 /// Checks whether automatic fighter target available.
 pub fn automatic_fighter_target_available(kind: i32, status: i32) -> bool {
-    automatic_target_available(status) && !crate::native_states::fighter_noncombat(kind, status)
+    automatic_target_available(status) && !crate::fighters::native_states::fighter_noncombat(kind, status)
 }
 
 #[cfg(test)]

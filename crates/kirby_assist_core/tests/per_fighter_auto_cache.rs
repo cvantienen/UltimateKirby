@@ -1,8 +1,8 @@
 //! Exercise the production menu cache across real fighter changes on the host.
 #![allow(dead_code, unexpected_cfgs)]
-use kirby_assist_core::{
-    fighter_profiles::FighterProfiles, native_input::ControlLayout, settings::AssistSettings,
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::shared::native_input::ControlLayout;
+use kirby_assist_core::config::settings::AssistSettings;
 use std::sync::{Mutex, OnceLock};
 static PROFILES: OnceLock<FighterProfiles> = OnceLock::new();
 static SEQUENCES: OnceLock<Mutex<kirby_assist_core::sequence_config::SequenceLibrary>> =
@@ -80,26 +80,27 @@ fn prepare_compact_library() {
 #[test]
 fn fighter_change_never_inherits_bowser_actions_and_grab_dodge_cannot_borrow_another_event() {
     let _save_guard = live_menu::save_test_guard();
-    use kirby_assist_core::native_input::{MAPPER_A, MAPPER_B};
+    use kirby_assist_core::shared::native_input::MAPPER_A;
+    use kirby_assist_core::shared::native_input::MAPPER_B;
     prepare_compact_library();
     let mut menu = live_menu::SettingsMenu::default();
-    let registered = (0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT)
+    let registered = (0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT)
         .filter(|kind| PROFILES.get().unwrap().profile(*kind).is_some());
     for kind in [
-        kirby_assist_core::fighter_kinds::BOWSER,
-        kirby_assist_core::fighter_kinds::WARIO,
-        kirby_assist_core::fighter_kinds::YOSHI,
-        kirby_assist_core::fighter_kinds::WARIO,
-        kirby_assist_core::fighter_kinds::BOWSER,
-        kirby_assist_core::fighter_kinds::YOSHI,
-        kirby_assist_core::fighter_kinds::WARIO,
+        kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        kirby_assist_core::fighters::fighter_kinds::WARIO,
+        kirby_assist_core::fighters::fighter_kinds::YOSHI,
+        kirby_assist_core::fighters::fighter_kinds::WARIO,
+        kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        kirby_assist_core::fighters::fighter_kinds::YOSHI,
+        kirby_assist_core::fighters::fighter_kinds::WARIO,
     ]
     .into_iter()
     .chain(registered)
     .chain([
-        kirby_assist_core::fighter_kinds::BOWSER,
-        kirby_assist_core::fighter_kinds::YOSHI,
-        kirby_assist_core::fighter_kinds::WARIO,
+        kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        kirby_assist_core::fighters::fighter_kinds::YOSHI,
+        kirby_assist_core::fighters::fighter_kinds::WARIO,
     ]) {
         for other in [15, 22, 5] {
             if menu.for_fighter(other).is_some() {
@@ -176,22 +177,21 @@ fn fighter_change_never_inherits_bowser_actions_and_grab_dodge_cannot_borrow_ano
 
 #[test]
 fn pyra_mythra_swaps_reload_only_the_active_forms_menu_and_saved_inputs() {
-    use kirby_assist_core::{
-        fighter_profiles::presets::PresetSlot,
-        native_input::{MAPPER_A, MAPPER_B},
-        sequence_config::Action,
-    };
+    use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+    use kirby_assist_core::shared::native_input::MAPPER_A;
+    use kirby_assist_core::shared::native_input::MAPPER_B;
+    use kirby_assist_core::sequence_config::Action;
     let _save_guard = live_menu::save_test_guard();
     prepare_compact_library();
     let mut menu = live_menu::SettingsMenu::default();
     for kind in [
-        kirby_assist_core::fighter_kinds::PYRA,
-        kirby_assist_core::fighter_kinds::MYTHRA,
-        kirby_assist_core::fighter_kinds::PYRA,
-        kirby_assist_core::fighter_kinds::BOWSER,
-        kirby_assist_core::fighter_kinds::MYTHRA,
-        kirby_assist_core::fighter_kinds::PYRA,
-        kirby_assist_core::fighter_kinds::MYTHRA,
+        kirby_assist_core::fighters::fighter_kinds::PYRA,
+        kirby_assist_core::fighters::fighter_kinds::MYTHRA,
+        kirby_assist_core::fighters::fighter_kinds::PYRA,
+        kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        kirby_assist_core::fighters::fighter_kinds::MYTHRA,
+        kirby_assist_core::fighters::fighter_kinds::PYRA,
+        kirby_assist_core::fighters::fighter_kinds::MYTHRA,
     ] {
         let base = PROFILES
             .get()
@@ -217,9 +217,9 @@ fn pyra_mythra_swaps_reload_only_the_active_forms_menu_and_saved_inputs() {
         });
         assert!(menu.for_fighter(kind).is_some());
         for old in [
-            kirby_assist_core::fighter_kinds::PYRA,
-            kirby_assist_core::fighter_kinds::MYTHRA,
-            kirby_assist_core::fighter_kinds::BOWSER,
+            kirby_assist_core::fighters::fighter_kinds::PYRA,
+            kirby_assist_core::fighters::fighter_kinds::MYTHRA,
+            kirby_assist_core::fighters::fighter_kinds::BOWSER,
         ]
         .into_iter()
         .filter(|old| *old != kind)
@@ -228,7 +228,7 @@ fn pyra_mythra_swaps_reload_only_the_active_forms_menu_and_saved_inputs() {
         }
         if matches!(
             kind,
-            kirby_assist_core::fighter_kinds::PYRA | kirby_assist_core::fighter_kinds::MYTHRA
+            kirby_assist_core::fighters::fighter_kinds::PYRA | kirby_assist_core::fighters::fighter_kinds::MYTHRA
         ) {
             let current = menu.settings(Some(kind), &base);
             for slot in PresetSlot::ALL.into_iter().take(5) {
@@ -238,7 +238,7 @@ fn pyra_mythra_swaps_reload_only_the_active_forms_menu_and_saved_inputs() {
             }
             let saved = current.sequence_overrides[PresetSlot::X as usize].unwrap();
             assert!(
-                matches!(saved.actions()[0],Action::Input{buttons,..}if buttons==if kind==kirby_assist_core::fighter_kinds::PYRA{MAPPER_A}else{MAPPER_B})
+                matches!(saved.actions()[0],Action::Input{buttons,..}if buttons==if kind==kirby_assist_core::fighters::fighter_kinds::PYRA{MAPPER_A}else{MAPPER_B})
             );
             assert!(menu.automatic_rules().is_none());
             assert!(menu.reflect_config(kind).is_none());
@@ -279,11 +279,11 @@ fn production_reflector_configuration_tracks_only_the_current_fighter_and_live_s
         });
         assert_eq!(
             menu.reflect_config(kind).is_some(),
-            kind == kirby_assist_core::fighter_kinds::MR_GAME_AND_WATCH && gameplay
+            kind == kirby_assist_core::fighters::fighter_kinds::MR_GAME_AND_WATCH && gameplay
         );
-        if kind != kirby_assist_core::fighter_kinds::MR_GAME_AND_WATCH {
+        if kind != kirby_assist_core::fighters::fighter_kinds::MR_GAME_AND_WATCH {
             assert!(menu
-                .reflect_config(kirby_assist_core::fighter_kinds::MR_GAME_AND_WATCH)
+                .reflect_config(kirby_assist_core::fighters::fighter_kinds::MR_GAME_AND_WATCH)
                 .is_none());
         }
     }
@@ -354,7 +354,9 @@ fn compact_runtime_idle_has_no_allocations_and_fighter_switches_do_not_retain_ol
 
 #[test]
 fn damage_preferences_use_saved_fighter_overrides_and_independent_startup_defaults() {
-    use kirby_assist_core::fighter_tuning::{Tuning, AUTO_DI_DEFAULT, AUTO_SDI_DEFAULT};
+    use kirby_assist_core::fighters::fighter_tuning::Tuning;
+    use kirby_assist_core::fighters::fighter_tuning::AUTO_DI_DEFAULT;
+    use kirby_assist_core::fighters::fighter_tuning::AUTO_SDI_DEFAULT;
     let _save_guard = live_menu::save_test_guard();
     prepare_compact_library();
     let mut tuning = Tuning::default();

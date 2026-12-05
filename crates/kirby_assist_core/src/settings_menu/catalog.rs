@@ -145,7 +145,10 @@ impl Catalog {
     }
     /// Processes input for the catalog, returning an event based on the current mode and input state.
     pub fn input(&mut self, buttons: u32, pressed: u32, name: &str) -> Event {
-        use crate::native_input::{MAPPER_A as A, MAPPER_B as B, MAPPER_X as X, MAPPER_Y as Y};
+        use crate::shared::native_input::MAPPER_A as A;
+        use crate::shared::native_input::MAPPER_B as B;
+        use crate::shared::native_input::MAPPER_X as X;
+        use crate::shared::native_input::MAPPER_Y as Y;
         let pad = buttons & (DPAD_SIDES | DPAD_UP | DPAD_DOWN);
         let mut repeat = false;
         if matches!(self.mode, Mode::Name { .. }) && pad.count_ones() == 1 {
@@ -167,7 +170,7 @@ impl Catalog {
         if pressed & (A | B | X | Y | DPAD_SIDES | DPAD_UP | DPAD_DOWN) != 0
             || repeat
             || matches!(self.mode, Mode::Name { .. })
-                && pressed & crate::native_input::MAPPER_ZL != 0
+                && pressed & crate::shared::native_input::MAPPER_ZL != 0
         {
             self.revision = self.revision.wrapping_add(1);
         }
@@ -240,7 +243,7 @@ impl Catalog {
                             *cursor = previous_character(text, *cursor);
                         }
                     }
-                } else if pressed & crate::native_input::MAPPER_ZL != 0 {
+                } else if pressed & crate::shared::native_input::MAPPER_ZL != 0 {
                     *picker = match picker {
                         NamePicker::Alphabet => NamePicker::Terms,
                         NamePicker::Terms => NamePicker::Alphabet,

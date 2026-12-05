@@ -1,13 +1,14 @@
 //! File scheduling replaces native Kirby/Yoshi move timing and hop policies.
-use kirby_assist_core::{
-    fighter_profiles::FighterProfiles,
-    gameplay::{GameplayContext, Opponent},
-    ledge_trap::{LedgeTrap, CLIFF_CLIMB},
-    native_input::{MAPPER_A, MAPPER_X},
-    sequence_config::Catalog,
-    settings::AssistSettings,
-    settings_menu::MenuSelection,
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::LedgeTrap;
+use kirby_assist_core::policies::ledge_trap::CLIFF_CLIMB;
+use kirby_assist_core::shared::native_input::MAPPER_A;
+use kirby_assist_core::shared::native_input::MAPPER_X;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::settings_menu::MenuSelection;
 fn ctx(frame: f32) -> GameplayContext {
     GameplayContext {
         held: true,

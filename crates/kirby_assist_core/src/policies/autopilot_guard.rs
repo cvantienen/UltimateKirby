@@ -140,7 +140,7 @@ pub fn recovery_warning(
     if enemy[1] < own[1] - warning.warning_y && enemy_velocity[1] >= velocity[1] {
         warning.warning_y = warning.warning_y.max(warning.scan_y);
     }
-    crate::reaction_rules::automatic_up_b_status(kind, status, previous)
+    crate::policies::reaction_rules::automatic_up_b_status(kind, status, previous)
         && approaching_active_attack_with(own, velocity, enemy, enemy_velocity, warning)
 }
 
@@ -169,7 +169,7 @@ pub fn referenced_imminent_attack_with(
     {
         return false;
     }
-    crate::fighter_data::fighter(kind)
+    crate::fighters::fighter_data::fighter(kind)
         .and_then(|p| p.move_for_motion(motion))
         .is_some_and(|m| {
             m.has_damage_data() && {
@@ -210,7 +210,7 @@ pub fn active_hitbox_threat_with(
     {
         return false;
     }
-    crate::projectile_geometry::swept_capsule_aabb(
+    crate::shared::observations::projectile_geometry::swept_capsule_aabb(
         h,
         [
             position[0] - e.half_width,
@@ -325,12 +325,12 @@ impl GuardHold {
         }
         // A gap between multihit hitboxes must not release an existing shield
         // during native shieldstun. Never generate an attack on shield release.
-        let threat = threat || c.status == crate::native_states::GUARD_DAMAGE;
+        let threat = threat || c.status == crate::fighters::native_states::GUARD_DAMAGE;
         let stationary_guard = source_aware
             && c.rate == 0.
             && matches!(
                 c.status,
-                crate::native_states::GUARD_ON | crate::native_states::GUARD
+                crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
             );
         // Normalize only the copied clock; the opponent supplies elapsed time
         // while the native guard pose has zero playback rate.
@@ -339,7 +339,7 @@ impl GuardHold {
         } else {
             c
         };
-        let valid = c.motion != crate::timing::NO_MOTION_KIND
+        let valid = c.motion != crate::shared::timing::NO_MOTION_KIND
             && c.frame.is_finite()
             && c.frame >= 0.0
             && c.rate.is_finite()
@@ -362,18 +362,18 @@ impl GuardHold {
             0.0
         } else {
             self.previous.map_or(0.0, |p| {
-                crate::timing::motion_progress(
-                    Some(crate::timing::MotionStamp::new(
+                crate::shared::timing::motion_progress(
+                    Some(crate::shared::timing::MotionStamp::new(
                         p.status, p.motion, p.frame, p.rate,
                     )),
-                    crate::timing::MotionStamp::new(c.status, c.motion, c.frame, c.rate),
+                    crate::shared::timing::MotionStamp::new(c.status, c.motion, c.frame, c.rate),
                 )
                 .elapsed(0.0, 1.0)
                 .unwrap_or(hold)
             })
         };
         let enemy = enemy.filter(|(_, e)| {
-            e.motion != crate::timing::NO_MOTION_KIND
+            e.motion != crate::shared::timing::NO_MOTION_KIND
                 && e.frame.is_finite()
                 && e.frame >= 0.
                 && e.rate.is_finite()
@@ -381,21 +381,21 @@ impl GuardHold {
                 && !e.stopped
                 && !matches!(
                     e.status,
-                    crate::native_states::GUARD_ON
-                        | crate::native_states::GUARD
-                        | crate::native_states::status::CLIFF_WAIT
-                        | crate::native_states::status::OTTOTTO
-                        | crate::native_states::status::OTTOTTO_WAIT
+                    crate::fighters::native_states::GUARD_ON
+                        | crate::fighters::native_states::GUARD
+                        | crate::fighters::native_states::status::CLIFF_WAIT
+                        | crate::fighters::native_states::status::OTTOTTO
+                        | crate::fighters::native_states::status::OTTOTTO_WAIT
                 )
         });
         let enemy_elapsed = enemy.and_then(|(id, e)| {
             let previous = self
                 .previous_enemy
                 .filter(|(old, _)| *old == id)
-                .map(|(_, p)| crate::timing::MotionStamp::new(p.status, p.motion, p.frame, p.rate));
-            crate::timing::motion_progress(
+                .map(|(_, p)| crate::shared::timing::MotionStamp::new(p.status, p.motion, p.frame, p.rate));
+            crate::shared::timing::motion_progress(
                 previous,
-                crate::timing::MotionStamp::new(e.status, e.motion, e.frame, e.rate),
+                crate::shared::timing::MotionStamp::new(e.status, e.motion, e.frame, e.rate),
             )
             .elapsed(0., 1.)
             .filter(|n| n.is_finite() && (0.0..=8.0).contains(n))
@@ -406,7 +406,7 @@ impl GuardHold {
             && elapsed == 0.
             && matches!(
                 c.status,
-                crate::native_states::GUARD_ON | crate::native_states::GUARD
+                crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
             )
         {
             if let Some(delta) = enemy_elapsed {

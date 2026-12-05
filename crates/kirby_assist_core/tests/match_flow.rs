@@ -1,21 +1,28 @@
 //! In-match handoff regressions: final release delivery and incapacitation.
-use kirby_assist_core::{
-    action_owner::{ActionOwnership, Intent, Owner},
-    gameplay::{GameplayContext, MotionTiming, Opponent},
-    ledge_trap::{InputTimeline, SEQUENCE_BUTTONS},
-    native_input::{MAPPER_B, MAPPER_R, MAPPER_ZR},
-    reaction_rules::{Candidate, Engine, Resolved},
-    roll_read::Target,
-    sequence_config::Catalog,
-    settings::AssistSettings,
-};
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_R;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
 fn context(frame: f32, status: i32) -> GameplayContext {
     GameplayContext {
         held: true,
         gameplay: true,
         can_act: true,
         status,
-        situation: kirby_assist_core::native_states::situation::GROUND,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         motion_kind: 1,
         motion_frame: frame,
         motion_rate: 1.,
@@ -27,7 +34,7 @@ fn context(frame: f32, status: i32) -> GameplayContext {
 fn enemy(frame: f32) -> Opponent {
     Opponent {
         id: 2,
-        status: kirby_assist_core::native_states::ESCAPE_F,
+        status: kirby_assist_core::fighters::native_states::ESCAPE_F,
         position: [20., 0.],
         motion: Some(MotionTiming {
             kind: 2,
@@ -86,7 +93,7 @@ fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_
                 if frame == 0. {
                     0
                 } else {
-                    kirby_assist_core::native_states::status::SPECIAL_HI
+                    kirby_assist_core::fighters::native_states::status::SPECIAL_HI
                 },
             ),
             targets,
@@ -180,20 +187,20 @@ fn only_native_safety_can_preempt_a_committed_final_release() {
 #[test]
 fn knockdown_and_rebound_cancel_existing_inputs_but_getups_and_specials_do_not() {
     for status in [
-        kirby_assist_core::native_states::status::CAPTURE_PULLED,
-        kirby_assist_core::native_states::status::THROWN,
-        kirby_assist_core::native_states::status::DAMAGE,
-        kirby_assist_core::native_states::status::DAMAGE_FALL,
-        kirby_assist_core::native_states::status::DOWN,
-        kirby_assist_core::native_states::status::DOWN_SPOT,
-        kirby_assist_core::native_states::status::DOWN_CONTINUE,
-        kirby_assist_core::native_states::status::DOWN_WAIT,
-        kirby_assist_core::native_states::status::DOWN_WAIT_CONTINUE,
-        kirby_assist_core::native_states::status::DOWN_DAMAGE,
-        kirby_assist_core::native_states::status::DOWN_REFLECT_LR,
-        kirby_assist_core::native_states::status::DAMAGE_FLY_REFLECT_JUMP_BOARD,
-        kirby_assist_core::native_states::status::DEAD,
-        kirby_assist_core::native_states::status::REBIRTH,
+        kirby_assist_core::fighters::native_states::status::CAPTURE_PULLED,
+        kirby_assist_core::fighters::native_states::status::THROWN,
+        kirby_assist_core::fighters::native_states::status::DAMAGE,
+        kirby_assist_core::fighters::native_states::status::DAMAGE_FALL,
+        kirby_assist_core::fighters::native_states::status::DOWN,
+        kirby_assist_core::fighters::native_states::status::DOWN_SPOT,
+        kirby_assist_core::fighters::native_states::status::DOWN_CONTINUE,
+        kirby_assist_core::fighters::native_states::status::DOWN_WAIT,
+        kirby_assist_core::fighters::native_states::status::DOWN_WAIT_CONTINUE,
+        kirby_assist_core::fighters::native_states::status::DOWN_DAMAGE,
+        kirby_assist_core::fighters::native_states::status::DOWN_REFLECT_LR,
+        kirby_assist_core::fighters::native_states::status::DAMAGE_FLY_REFLECT_JUMP_BOARD,
+        kirby_assist_core::fighters::native_states::status::DEAD,
+        kirby_assist_core::fighters::native_states::status::REBIRTH,
     ] {
         for actions in ["up_b:4,drift:opponent:1:65", "hold_until_manual:b:0:0"] {
             let mut tape = InputTimeline::new(sequence(actions), enemy(0.));
@@ -225,16 +232,16 @@ fn knockdown_and_rebound_cancel_existing_inputs_but_getups_and_specials_do_not()
         }
     }
     for status in [
-        kirby_assist_core::native_states::status::WAIT,
-        kirby_assist_core::native_states::status::DASH,
-        kirby_assist_core::native_states::GUARD,
-        kirby_assist_core::native_states::ESCAPE_F,
-        kirby_assist_core::native_states::status::DOWN_STAND,
-        kirby_assist_core::native_states::status::DOWN_STAND_FB,
-        kirby_assist_core::native_states::status::DOWN_STAND_ATTACK,
-        kirby_assist_core::native_states::status::OTTOTTO,
-        kirby_assist_core::native_states::status::OTTOTTO_WAIT,
-        kirby_assist_core::native_states::status::SPECIAL_HI,
+        kirby_assist_core::fighters::native_states::status::WAIT,
+        kirby_assist_core::fighters::native_states::status::DASH,
+        kirby_assist_core::fighters::native_states::GUARD,
+        kirby_assist_core::fighters::native_states::ESCAPE_F,
+        kirby_assist_core::fighters::native_states::status::DOWN_STAND,
+        kirby_assist_core::fighters::native_states::status::DOWN_STAND_FB,
+        kirby_assist_core::fighters::native_states::status::DOWN_STAND_ATTACK,
+        kirby_assist_core::fighters::native_states::status::OTTOTTO,
+        kirby_assist_core::fighters::native_states::status::OTTOTTO_WAIT,
+        kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
     ] {
         let mut tape = InputTimeline::new(sequence("up_b:4"), enemy(0.));
         tape.sample(
@@ -255,7 +262,7 @@ fn knockdown_and_rebound_cancel_existing_inputs_but_getups_and_specials_do_not()
         assert_eq!(
             out.requested,
             MAPPER_B
-                | if status == kirby_assist_core::native_states::GUARD {
+                | if status == kirby_assist_core::fighters::native_states::GUARD {
                     MAPPER_ZR
                 } else {
                     0
@@ -265,18 +272,19 @@ fn knockdown_and_rebound_cancel_existing_inputs_but_getups_and_specials_do_not()
 }
 #[test]
 fn grounded_damage_interrupts_a_fixed_automatic_grab() {
-    use kirby_assist_core::out_of_shield::{Context, OutOfShield};
+    use kirby_assist_core::policies::out_of_shield::Context;
+    use kirby_assist_core::policies::out_of_shield::OutOfShield;
     for status in [
-        kirby_assist_core::native_states::status::DAMAGE,
-        kirby_assist_core::native_states::status::DOWN,
-        kirby_assist_core::native_states::status::DOWN_DAMAGE,
-        kirby_assist_core::native_states::status::DAMAGE_FLY_REFLECT_JUMP_BOARD,
+        kirby_assist_core::fighters::native_states::status::DAMAGE,
+        kirby_assist_core::fighters::native_states::status::DOWN,
+        kirby_assist_core::fighters::native_states::status::DOWN_DAMAGE,
+        kirby_assist_core::fighters::native_states::status::DAMAGE_FLY_REFLECT_JUMP_BOARD,
     ] {
         let mut assist = OutOfShield::new();
         let mut native = Context {
             object: 1,
-            kind: kirby_assist_core::fighter_kinds::BOWSER,
-            status: kirby_assist_core::native_states::status::GUARD,
+            kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+            status: kirby_assist_core::fighters::native_states::status::GUARD,
             motion: 1,
             frame: 0.,
             rate: 1.,
@@ -293,7 +301,7 @@ fn grounded_damage_interrupts_a_fixed_automatic_grab() {
         let mut targets = [None; 8];
         targets[0] = Some(Target {
             id: 2,
-            status: kirby_assist_core::native_states::GUARD,
+            status: kirby_assist_core::fighters::native_states::GUARD,
             motion: 2,
             frame: 0.,
             rate: 1.,

@@ -4,8 +4,7 @@
 //! Switch controller structs. The implemented Switch adapter in `src/live.rs`
 //! converts requests using `native_input`; examples use a pretend adapter.
 //!
-//! `pub mod` exposes a module; `pub use` re-exports selected names so callers can
-//! write `kirby_assist_core::AutoMash` instead of the full module path.
+//! Canonical module paths expose responsibility directly; no legacy root aliases.
 //!
 //! Generic scenario tools use Scenario/ScenarioRule; the live ledge and
 //! combat tools have dedicated state machines. Both need live detection and
@@ -14,11 +13,9 @@
 
 // See docs/DEVELOPER_GUIDE.md for the architecture, execution flow, and module map.
 //
-// Every module keeps its original crate-root path through the re-exports below,
-// so `kirby_assist_core::native_input` and similar callers are unaffected.
+// Follow canonical config, fighters, policies, runtime and shared module paths.
 
 pub mod config;
-mod retired_config;
 /// Fighter reference facts, profiles, native state tables and fighter-specific policies.
 pub mod fighters {
     pub mod auto_counter;
@@ -32,7 +29,7 @@ pub mod fighters {
 
     /// Read-only grounded Flame Choke release and contact timing.
     pub mod ganondorf {
-        use crate::native_states::status;
+        use crate::fighters::native_states::status;
 
         /// Victim status while held by grounded Flame Choke.
         pub const CATCHED_GANON: i32 = status::CATCHED_GANON;
@@ -70,8 +67,9 @@ pub mod fighters {
             rate: f32,
         ) -> Option<f32> {
             if victim_status != CATCHED_GANON
-                || captor_kind != crate::fighter_kinds::GANONDORF
-                || captor_status != crate::native_states::fighter_status::GANON_SPECIAL_S_CATCH
+                || captor_kind != crate::fighters::fighter_kinds::GANONDORF
+                || captor_status
+                    != crate::fighters::native_states::fighter_status::GANON_SPECIAL_S_CATCH
                 || !frame.is_finite()
                 || !(0.0..=31.0).contains(&frame)
                 || !rate.is_finite()
@@ -105,7 +103,6 @@ pub mod policies {
     pub mod out_of_shield;
     pub mod posture;
     pub mod reaction_rules;
-    pub mod shield_pressure;
     pub mod spot_dodge;
     pub mod tools;
 }
@@ -120,41 +117,3 @@ pub mod shared {
     pub mod survival;
     pub mod timing;
 }
-
-pub use config::{button_bindings, settings};
-pub use fighters::game_and_watch as projectile_reflect;
-pub(crate) use fighters::ganondorf as flame_choke;
-pub use fighters::{
-    auto_counter, fighter_data, fighter_kinds, fighter_profiles, fighter_tuning, kirby,
-    native_states,
-};
-pub use policies::spot_dodge::roll_read;
-pub use policies::{
-    assist, auto_spacing, autopilot_guard, defense_response, grab_handoff, ledge_position,
-    ledge_trap, ledge_trump, move_input, out_of_shield, posture, reaction_rules, shield_pressure,
-    spot_dodge, tools,
-};
-pub use runtime::{runtime_toggle, session, training_test};
-pub use sequence_config::sequence;
-pub(crate) use shared::controller::up_b_receipt;
-pub use shared::controller::{action_owner, input};
-pub(crate) use shared::observations::projectile_geometry;
-pub use shared::observations::{battle_objects, gameplay, observation, state};
-pub use shared::survival::{auto_di, combat_assist, tech_input, tech_prediction};
-pub use shared::{native_input, timing};
-
-// Convenient root-level re-exports; module-qualified paths remain supported.
-pub use assist::{AssistEngine, DecisionStatus, FrameDecision};
-pub use config::{
-    AssistConfig, AssistScope, RecordingSlot, RuleTiming, ScenarioAction, ScenarioRule,
-    MAX_SCENARIO_RULES,
-};
-pub use input::{
-    arbitrate, ArbitrationResult, ButtonSet, ControllerFrame, InputPermissions, InputRecipe,
-    LeftStickIntent, StickPosition,
-};
-pub use sequence::{
-    ConfirmedSequence, ConfirmedStep, InputSequence, InputStep, SequenceObservation, SequenceState,
-};
-pub use state::{FighterKind, FighterObservation, RunContext, Scenario, ScenarioSample};
-pub use tools::{AutoMash, AutoTech};

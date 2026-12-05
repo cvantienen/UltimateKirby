@@ -42,7 +42,7 @@ fn brother_layout_translates_actions_without_turning_grab_or_special_into_trigge
     assert_eq!(layout.physical_buttons(MAPPER_L), MAPPER_L);
     assert_eq!(layout.physical_buttons(MAPPER_A), MAPPER_A);
     assert_eq!(
-        layout.physical_buttons(crate::move_input::SHORT_HOP_ATTACK),
+        layout.physical_buttons(crate::policies::move_input::SHORT_HOP_ATTACK),
         MAPPER_R | MAPPER_A,
         "Brother short-hop Nair must remain Jump+neutral Attack"
     );

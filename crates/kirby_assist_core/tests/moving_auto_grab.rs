@@ -1,18 +1,24 @@
-use kirby_assist_core::{
-    gameplay::{GameplayContext, MotionTiming, Opponent},
-    ledge_trap::SEQUENCE_BUTTONS,
-    manual_controls::{ManualOverlay, ManualTakeover, TurboOutput},
-    native_input::*,
-    out_of_shield::{automatic_grab_ready, Context, OutOfShield},
-    reaction_rules::{Candidate, Engine, Resolved},
-    roll_read::Target,
-    sequence_config::Catalog,
-    settings::AssistSettings,
-};
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+use kirby_assist_core::manual_controls::ManualOverlay;
+use kirby_assist_core::manual_controls::ManualTakeover;
+use kirby_assist_core::manual_controls::TurboOutput;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::policies::out_of_shield::automatic_grab_ready;
+use kirby_assist_core::policies::out_of_shield::Context;
+use kirby_assist_core::policies::out_of_shield::OutOfShield;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
 fn c(status: i32) -> Context {
     Context {
         object: 1,
-        kind: kirby_assist_core::fighter_kinds::BOWSER,
+        kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         status,
         motion: 1,
         frame: 0.,
@@ -45,7 +51,7 @@ fn targets(x: f32) -> [Option<Target>; 8] {
     [
         Some(Target {
             id: 2,
-            status: kirby_assist_core::native_states::GUARD,
+            status: kirby_assist_core::fighters::native_states::GUARD,
             motion: 2,
             frame: 0.,
             rate: 1.,
@@ -69,11 +75,11 @@ fn horizontal_intent_allows_ground_offense_but_shield_rolls_and_manual_attacks_a
     let mut input = ManualTakeover::new();
     assert!(!input.grounded_grab_assist(0));
     for status in [
-        kirby_assist_core::native_states::status::WAIT,
-        kirby_assist_core::native_states::status::WALK,
-        kirby_assist_core::native_states::status::DASH,
-        kirby_assist_core::native_states::status::RUN,
-        kirby_assist_core::native_states::status::LANDING,
+        kirby_assist_core::fighters::native_states::status::WAIT,
+        kirby_assist_core::fighters::native_states::status::WALK,
+        kirby_assist_core::fighters::native_states::status::DASH,
+        kirby_assist_core::fighters::native_states::status::RUN,
+        kirby_assist_core::fighters::native_states::status::LANDING,
     ] {
         for x in [-1., -0.5, 0.5, 1.] {
             input.sample(0, [x, 0., 0., 0.]);
@@ -81,9 +87,9 @@ fn horizontal_intent_allows_ground_offense_but_shield_rolls_and_manual_attacks_a
         }
     }
     for status in [
-        kirby_assist_core::native_states::status::WAIT,
-        kirby_assist_core::native_states::GUARD_ON,
-        kirby_assist_core::native_states::GUARD,
+        kirby_assist_core::fighters::native_states::status::WAIT,
+        kirby_assist_core::fighters::native_states::GUARD_ON,
+        kirby_assist_core::fighters::native_states::GUARD,
     ] {
         for x in [-1., 1.] {
             input.sample(MAPPER_ZR, [x, 0., 0., 0.]);
@@ -117,19 +123,19 @@ fn ground_up_b_admission_keeps_tracking_after_native_takeoff_without_starting_ne
     for start in [0, 1, 3, 4, 0x16, 0x1c] {
         let mut e = Engine::default();
         let mut ts = targets(20.);
-        ts[0].as_mut().unwrap().status = kirby_assist_core::native_states::ESCAPE_F;
+        ts[0].as_mut().unwrap().status = kirby_assist_core::fighters::native_states::ESCAPE_F;
         let out = e.sample_simple(true, &rules, AssistSettings::default(), lc(start), ts, None);
         assert_ne!(out.requested & MAPPER_B, 0, "grounded status {start:#x}");
         for frame in 1..=5 {
             let own = GameplayContext {
-                status: kirby_assist_core::native_states::status::SPECIAL_HI,
-                situation: kirby_assist_core::native_states::situation::AIR,
+                status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
+                situation: kirby_assist_core::fighters::native_states::situation::AIR,
                 motion_frame: frame as f32,
                 ..lc(start)
             };
             let follow = Opponent {
                 id: 2,
-                status: kirby_assist_core::native_states::ESCAPE_F,
+                status: kirby_assist_core::fighters::native_states::ESCAPE_F,
                 position: [if frame == 5 { -20. } else { 20. }, 0.],
                 motion: Some(MotionTiming {
                     kind: 2,
@@ -163,7 +169,7 @@ fn ground_up_b_admission_keeps_tracking_after_native_takeoff_without_starting_ne
                     &rules,
                     AssistSettings::default(),
                     GameplayContext {
-                        situation: kirby_assist_core::native_states::situation::AIR,
+                        situation: kirby_assist_core::fighters::native_states::situation::AIR,
                         ..lc(start)
                     },
                     ts,
@@ -190,7 +196,7 @@ fn tech_in_place_is_not_a_dodge_event_and_far_targets_do_not_own_grab_input() {
         })
         .unwrap();
     let mut tech = targets(80.);
-    tech[0].as_mut().unwrap().status = kirby_assist_core::native_states::status::PASSIVE;
+    tech[0].as_mut().unwrap().status = kirby_assist_core::fighters::native_states::status::PASSIVE;
     let mut engine = Engine::default();
     assert_eq!(
         engine
@@ -214,7 +220,7 @@ fn tech_in_place_is_not_a_dodge_event_and_far_targets_do_not_own_grab_input() {
 }
 #[test]
 fn movement_landing_and_fresh_physical_shield_cannot_authorize_automatic_grabs() {
-    use kirby_assist_core::native_states::status;
+    use kirby_assist_core::fighters::native_states::status;
     for native in [
         status::WAIT,
         status::WALK,
@@ -257,7 +263,8 @@ fn movement_landing_and_fresh_physical_shield_cannot_authorize_automatic_grabs()
 }
 #[test]
 fn only_native_shield_states_use_standing_catch_readiness() {
-    use kirby_assist_core::native_states::{status, transition_terms};
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::fighters::native_states::transition_terms;
     assert!(!automatic_grab_ready(status::GUARD, |_| false));
     let mut guard_terms = Vec::new();
     assert!(automatic_grab_ready(status::GUARD, |term| {
@@ -276,7 +283,7 @@ fn only_native_shield_states_use_standing_catch_readiness() {
     assert!(!automatic_grab_ready(status::GUARD_ON, |term| term
         == transition_terms::CONT_CATCH_DASH));
     assert!(
-        !kirby_assist_core::out_of_shield::automatic_grab_ready_with_shield(
+        !kirby_assist_core::policies::out_of_shield::automatic_grab_ready_with_shield(
             status::GUARD,
             false,
             |_| true
@@ -287,7 +294,7 @@ fn only_native_shield_states_use_standing_catch_readiness() {
 fn shield_grab_neutralizes_both_layouts_and_releases_on_catch_or_air_takeover() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let mut tool = OutOfShield::new();
-        let guard = kirby_assist_core::native_states::GUARD;
+        let guard = kirby_assist_core::fighters::native_states::GUARD;
         let out = tool.sample_automatic(
             true,
             c(guard),
@@ -317,7 +324,7 @@ fn shield_grab_neutralizes_both_layouts_and_releases_on_catch_or_air_takeover() 
             layout.physical_buttons(out.requested)
         );
         tool.mapped_grab(0, 2);
-        let caught = kirby_assist_core::native_states::CATCH;
+        let caught = kirby_assist_core::fighters::native_states::CATCH;
         assert_eq!(
             tool.sample_automatic(
                 true,
@@ -334,7 +341,7 @@ fn shield_grab_neutralizes_both_layouts_and_releases_on_catch_or_air_takeover() 
         assert!(tool.target().is_none());
     }
     let mut tool = OutOfShield::new();
-    let guard = kirby_assist_core::native_states::GUARD;
+    let guard = kirby_assist_core::fighters::native_states::GUARD;
     assert_ne!(
         tool.sample_automatic(
             true,
@@ -357,7 +364,7 @@ fn shield_grab_neutralizes_both_layouts_and_releases_on_catch_or_air_takeover() 
                 ..c(guard)
             },
             GameplayContext {
-                situation: kirby_assist_core::native_states::situation::AIR,
+                situation: kirby_assist_core::fighters::native_states::situation::AIR,
                 ..lc(guard)
             },
             targets(15.),

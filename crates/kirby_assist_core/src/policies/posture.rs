@@ -1,12 +1,14 @@
 //! Optional grounded stick helpers. Attack buttons always remain physical.
-use crate::{
-    gameplay::ControllerOutput,
-    manual_controls::{ManualContext, LEFT_STICK_DIRECTIONS, RIGHT_STICK_DIRECTIONS},
-    native_input::{
-        ButtonTrace, MAPPER_A, MAPPER_L, MAPPER_RIGHT_STICK_DOWN, MAPPER_RIGHT_STICK_LEFT,
-        MAPPER_RIGHT_STICK_RIGHT,
-    },
-};
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::manual_controls::ManualContext;
+use crate::manual_controls::LEFT_STICK_DIRECTIONS;
+use crate::manual_controls::RIGHT_STICK_DIRECTIONS;
+use crate::shared::native_input::ButtonTrace;
+use crate::shared::native_input::MAPPER_A;
+use crate::shared::native_input::MAPPER_L;
+use crate::shared::native_input::MAPPER_RIGHT_STICK_DOWN;
+use crate::shared::native_input::MAPPER_RIGHT_STICK_LEFT;
+use crate::shared::native_input::MAPPER_RIGHT_STICK_RIGHT;
 /// Physical A or down on a C-stick configured as Tilt Attack. The latter
 /// remains a physical input; this helper never creates a C-stick attack.
 pub const DTILT_INPUTS: u32 = MAPPER_A | MAPPER_RIGHT_STICK_DOWN;
@@ -128,19 +130,19 @@ impl Posture {
     /// Facing preparation cannot affect aerials, other attacks or frozen
     /// locomotion. Down tilt is the exception: its hitstop can buffer a reversal.
     pub fn needs_target(status: i32, situation: i32, stopped: bool) -> bool {
-        situation == crate::native_states::situation::GROUND
-            && (matches!(status, crate::native_states::status::WAIT..=crate::native_states::status::TURN_RUN_BRAKE | crate::native_states::status::SQUAT..=crate::native_states::status::SQUAT_RV)
+        situation == crate::fighters::native_states::situation::GROUND
+            && (matches!(status, crate::fighters::native_states::status::WAIT..=crate::fighters::native_states::status::TURN_RUN_BRAKE | crate::fighters::native_states::status::SQUAT..=crate::fighters::native_states::status::SQUAT_RV)
                 && !stopped
-                || status == crate::native_states::status::ATTACK_LW3)
+                || status == crate::fighters::native_states::status::ATTACK_LW3)
     }
     /// Determines whether configured target.
     pub fn needs_configured_target(status: i32, situation: i32, stopped: bool) -> bool {
         Self::needs_target(status, situation, stopped)
-            || situation == crate::native_states::situation::GROUND
+            || situation == crate::fighters::native_states::situation::GROUND
                 && matches!(
                     status,
-                    crate::native_states::status::ATTACK_S3
-                        | crate::native_states::status::ATTACK_HI3
+                    crate::fighters::native_states::status::ATTACK_S3
+                        | crate::fighters::native_states::status::ATTACK_HI3
                 )
     }
     /// Determines whether the `any_tilt_intent` condition holds.
@@ -254,9 +256,9 @@ impl Posture {
         target: Option<f32>,
         c: ManualContext,
     ) -> ControllerOutput {
-        let locomotion = matches!(c.status, crate::native_states::status::WAIT..=crate::native_states::status::TURN_RUN_BRAKE | crate::native_states::status::SQUAT..=crate::native_states::status::SQUAT_RV);
-        if !enabled || c.situation != crate::native_states::situation::GROUND
-            || !(locomotion || c.status == crate::native_states::status::ATTACK_LW3) // Current down tilt may buffer the next.
+        let locomotion = matches!(c.status, crate::fighters::native_states::status::WAIT..=crate::fighters::native_states::status::TURN_RUN_BRAKE | crate::fighters::native_states::status::SQUAT..=crate::fighters::native_states::status::SQUAT_RV);
+        if !enabled || c.situation != crate::fighters::native_states::situation::GROUND
+            || !(locomotion || c.status == crate::fighters::native_states::status::ATTACK_LW3) // Current down tilt may buffer the next.
             || !stick.iter().all(|v| v.is_finite())
             || !c.facing.is_finite() || c.facing.abs() < 0.5
         {

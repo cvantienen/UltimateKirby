@@ -31,14 +31,23 @@ mod input;
 mod mode_editor;
 #[path = "settings_menu/panel.rs"]
 mod panel;
-use crate::fighter_profiles::presets::{MenuPresets, PresetSlot};
-use crate::ledge_trap::DPAD_DOWN;
+use crate::fighters::fighter_profiles::presets::MenuPresets;
+use crate::fighters::fighter_profiles::presets::PresetSlot;
+use crate::policies::ledge_trap::DPAD_DOWN;
 use crate::manual_controls::{DPAD_LEFT, DPAD_RIGHT, DPAD_SIDES, DPAD_UP};
-use crate::native_input::{
-    ControlLayout, MAPPER_A, MAPPER_B, MAPPER_DPAD_BUTTONS, MAPPER_L, MAPPER_MINUS, MAPPER_PLUS,
-    MAPPER_R, MAPPER_X, MAPPER_Y, MAPPER_ZL, MAPPER_ZR,
-};
-use crate::settings::AssistSettings;
+use crate::shared::native_input::ControlLayout;
+use crate::shared::native_input::MAPPER_A;
+use crate::shared::native_input::MAPPER_B;
+use crate::shared::native_input::MAPPER_DPAD_BUTTONS;
+use crate::shared::native_input::MAPPER_L;
+use crate::shared::native_input::MAPPER_MINUS;
+use crate::shared::native_input::MAPPER_PLUS;
+use crate::shared::native_input::MAPPER_R;
+use crate::shared::native_input::MAPPER_X;
+use crate::shared::native_input::MAPPER_Y;
+use crate::shared::native_input::MAPPER_ZL;
+use crate::shared::native_input::MAPPER_ZR;
+use crate::config::settings::AssistSettings;
 pub use appearance::Appearance;
 pub use choices::Choice;
 
@@ -387,7 +396,7 @@ pub struct MenuSelection {
     /// Runtime rule binding stamp value used by MenuSelection..
     rule_binding_stamp: Option<u64>,
     /// Runtime rule feedback value used by MenuSelection..
-    pub rule_feedback: crate::reaction_rules::Feedback,
+    pub rule_feedback: crate::policies::reaction_rules::Feedback,
     /// Runtime rule last priority value used by MenuSelection..
     pub rule_last_priority: Option<u8>,
     /// Runtime y fighter kind value used by MenuSelection..
@@ -457,9 +466,9 @@ pub struct MenuSelection {
     /// Runtime auto ledge value used by MenuSelection..
     pub auto_ledge: bool,
     /// Runtime tuning value used by MenuSelection..
-    pub tuning: crate::fighter_tuning::Tuning,
+    pub tuning: crate::fighters::fighter_tuning::Tuning,
     /// Runtime tuning values value used by MenuSelection..
-    pub tuning_values: crate::fighter_tuning::Values,
+    pub tuning_values: crate::fighters::fighter_tuning::Values,
     /// Runtime tuning page value used by MenuSelection..
     pub tuning_page: bool,
     /// Selected group of fighter settings; independent of the main category tabs.
@@ -469,7 +478,7 @@ pub struct MenuSelection {
     pub tuning_row: usize,
     /// Runtime tuning save requested value used by MenuSelection..
     pub tuning_save_requested: bool,
-    pub saved_tuning: crate::fighter_tuning::Tuning,
+    pub saved_tuning: crate::fighters::fighter_tuning::Tuning,
     /// Training category tabs have focus instead of the selected page.
     pub training_tab_focus: bool,
 
@@ -787,12 +796,12 @@ impl MenuSelection {
         match row {
             MenuRow::RollRead | MenuRow::AutoCounter => false,
             MenuRow::ShieldPressure | MenuRow::SpotPunish => !self.simplified_reactions,
-            MenuRow::IdleCrouch => self.y_fighter_kind == crate::fighter_kinds::KIRBY,
+            MenuRow::IdleCrouch => self.y_fighter_kind == crate::fighters::fighter_kinds::KIRBY,
             MenuRow::TiltTurn => {
-                crate::button_bindings::Mode::TiltTurn.supports(self.y_fighter_kind)
+                crate::config::button_bindings::Mode::TiltTurn.supports(self.y_fighter_kind)
             }
             MenuRow::AutoReflect => {
-                crate::projectile_reflect::Config::for_fighter(self.y_fighter_kind, self.tuning)
+                crate::fighters::game_and_watch::Config::for_fighter(self.y_fighter_kind, self.tuning)
                     .is_some()
             }
             _ => true,
@@ -811,7 +820,7 @@ impl MenuSelection {
             }),
             roll_rules: true,
             shield_pressure: true,
-            y_fighter_kind: crate::fighter_kinds::KIRBY,
+            y_fighter_kind: crate::fighters::fighter_kinds::KIRBY,
             idle_crouch: true,
             tilt_turn: true,
             spot_punish: true,
@@ -848,8 +857,8 @@ impl MenuSelection {
     /// Uses the same persisted preference for both menu rendering and live input.
     pub fn damage_sticks(&self) -> [bool; 2] {
         [
-            crate::fighter_tuning::AUTO_DI_DEFAULT,
-            crate::fighter_tuning::AUTO_SDI_DEFAULT,
+            crate::fighters::fighter_tuning::AUTO_DI_DEFAULT,
+            crate::fighters::fighter_tuning::AUTO_SDI_DEFAULT,
         ]
         .map(|i| self.tuning.0[i].unwrap_or(self.tuning_values[i]) == 1.0)
     }
@@ -858,9 +867,9 @@ impl MenuSelection {
         match self.row {
             MenuRow::AutoDi | MenuRow::AutoSdi => {
                 let i = if self.row == MenuRow::AutoDi {
-                    crate::fighter_tuning::AUTO_DI_DEFAULT
+                    crate::fighters::fighter_tuning::AUTO_DI_DEFAULT
                 } else {
-                    crate::fighter_tuning::AUTO_SDI_DEFAULT
+                    crate::fighters::fighter_tuning::AUTO_SDI_DEFAULT
                 };
                 let enabled = self.tuning.0[i].unwrap_or(self.tuning_values[i]) == 1.0;
                 self.tuning.0[i] = Some(f32::from(!enabled));
@@ -911,12 +920,12 @@ impl MenuSelection {
     }
     /// Checks whether the tuning section is visible.
     fn tuning_visible(&self, i: usize) -> bool {
-        if i >= crate::fighter_tuning::COUNT {
+        if i >= crate::fighters::fighter_tuning::COUNT {
             return false;
         }
-        crate::fighter_tuning::Tuning::visible(self.y_fighter_kind, i)
-            && i != crate::fighter_tuning::AUTO_GRAB_FAR
-            && !(i == crate::fighter_tuning::AUTO_GRAB_CLOSE && self.auto_grab_configured != 0)
+        crate::fighters::fighter_tuning::Tuning::visible(self.y_fighter_kind, i)
+            && i != crate::fighters::fighter_tuning::AUTO_GRAB_FAR
+            && !(i == crate::fighters::fighter_tuning::AUTO_GRAB_CLOSE && self.auto_grab_configured != 0)
     }
     pub const TUNING_GROUPS: [&'static str; 11] = [
         "Movement & facing",
@@ -956,7 +965,7 @@ impl MenuSelection {
     fn change_tuning_group(&mut self, forward: bool) {
         for _ in 0..Self::TUNING_GROUPS.len() {
             self.tuning_group = cycle(self.tuning_group, Self::TUNING_GROUPS.len(), forward);
-            if (0..crate::fighter_tuning::COUNT).any(|i| self.tuning_group_visible(i)) {
+            if (0..crate::fighters::fighter_tuning::COUNT).any(|i| self.tuning_group_visible(i)) {
                 break;
             }
         }
@@ -967,9 +976,9 @@ impl MenuSelection {
 
     /// The first visible fighter-setting row at or after `row`, wrapping to the first one.
     fn tuning_visible_index(&self, row: usize) -> usize {
-        (row..crate::fighter_tuning::COUNT)
+        (row..crate::fighters::fighter_tuning::COUNT)
             .find(|i| self.tuning_group_visible(*i))
-            .or_else(|| (0..crate::fighter_tuning::COUNT).find(|i| self.tuning_group_visible(*i)))
+            .or_else(|| (0..crate::fighters::fighter_tuning::COUNT).find(|i| self.tuning_group_visible(*i)))
             .unwrap_or(0)
     }
     /// Returns the current recipe-input validation error, if any.
@@ -990,7 +999,7 @@ impl MenuSelection {
         if sequence.len == 0 {
             return Some("Add an action before testing or saving".into());
         }
-        crate::reaction_rules::validate_response(sequence).err()
+        crate::policies::reaction_rules::validate_response(sequence).err()
     }
     /// Checks whether the recipe differs from its saved value.
     pub fn recipe_modified(&self, slot: PresetSlot) -> bool {
@@ -1043,7 +1052,7 @@ impl MenuSelection {
     /// Telemetry is not selector content; updating it must not rebuild menu text.
     pub fn record_rule_feedback(
         &mut self,
-        feedback: crate::reaction_rules::Feedback,
+        feedback: crate::policies::reaction_rules::Feedback,
         last: Option<u8>,
     ) {
         self.rule_feedback = feedback;

@@ -1,15 +1,16 @@
 //! Physical binding routing and persistence, independent of native game calls.
-use kirby_assist_core::{
-    button_bindings::Builtin,
-    fighter_profiles::{
-        presets::{MenuPresets, PresetSlot},
-        FighterProfiles,
-    },
-    manual_controls::TURBO_TRIGGER,
-    native_input::*,
-    sequence_config::{persist, Catalog, Sequence},
-    settings_menu::{MenuRow, MenuSelection, MENU_STICK_CLICK},
-};
+use kirby_assist_core::config::button_bindings::Builtin;
+use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::manual_controls::TURBO_TRIGGER;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::Sequence;
+use kirby_assist_core::settings_menu::MenuRow;
+use kirby_assist_core::settings_menu::MenuSelection;
+use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
 fn menu_action(m: &mut MenuSelection, p: &MenuPresets, label: &str) {
     let button = match label {
         "Edit sequence" => MENU_STICK_CLICK,
@@ -92,7 +93,7 @@ fn battle_button_sequences_survive_committed_polls_in_both_layouts() {
                     m.input_with_editing(layout.policy_buttons(raw), &p, false);
                     assert_eq!(m.preview_slot, Some(slot), "{layout:?} {slot:?} held={held}");
                     assert!(!m.cancel_pending);
-                    assert!(m.settings(&p, kirby_assist_core::settings::AssistSettings {
+                    assert!(m.settings(&p, kirby_assist_core::config::settings::AssistSettings {
                         enabled: false,
                         ..Default::default()
                     }).enabled);
@@ -371,13 +372,15 @@ fn builtin_in_compact_selector_is_not_started_as_an_empty_test_tape() {
 
 #[test]
 fn every_button_slot_executes_its_saved_tape_on_ground_and_in_air() {
-    use kirby_assist_core::gameplay::{GameplayContext, MotionTiming, Opponent};
-    use kirby_assist_core::ledge_trap::LedgeTrap;
-    use kirby_assist_core::settings::AssistSettings;
+    use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+    use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+    use kirby_assist_core::shared::observations::gameplay::Opponent;
+    use kirby_assist_core::policies::ledge_trap::LedgeTrap;
+    use kirby_assist_core::config::settings::AssistSettings;
     for slot in PresetSlot::BUTTONS {
         for situation in [
-            kirby_assist_core::native_states::situation::GROUND,
-            kirby_assist_core::native_states::situation::AIR,
+            kirby_assist_core::fighters::native_states::situation::GROUND,
+            kirby_assist_core::fighters::native_states::situation::AIR,
         ] {
             let p = presets(&format!(
                 "[bowser.{}.saved]\nstart_delay=0\ndefault=true\nactions=b:4\n",
@@ -584,7 +587,7 @@ fn visible_lightweight_dpad_remaps_work_without_the_menu_modifier() {
 }
 #[test]
 fn assigned_l_remains_active_while_browsing_the_compact_selector() {
-    assert_eq!(Catalog::parse("[bowser.l.ledge]\nbuiltin=ledge_assist\ndefault=true\n").unwrap_err(), "line 1: retired configuration [bowser.l.ledge]; remove it or migrate to a supported fighter-specific recipe");
+    assert_eq!(Catalog::parse("[bowser.l.ledge]\nbuiltin=ledge_assist\ndefault=true\n").unwrap_err(), "line 1: unknown situation l");
     let p = presets("");
     let layout = ControlLayout::Default;
     let mut m = MenuSelection::new(&p);
@@ -608,11 +611,10 @@ fn assigned_l_remains_active_while_browsing_the_compact_selector() {
 }
 #[test]
 fn simulated_sequences_use_default_button_meanings_without_running_custom_bindings() {
-    use kirby_assist_core::{
-        ledge_trap::SEQUENCE_BUTTONS,
-        manual_controls::{ManualOverlay, TurboOutput},
-    };
-    assert_eq!(Catalog::parse("[bowser.l.jump]\nbuiltin=normal\ndefault=true\n").unwrap_err(), "line 1: retired configuration [bowser.l.jump]; remove it or migrate to a supported fighter-specific recipe");
+    use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+    use kirby_assist_core::manual_controls::ManualOverlay;
+    use kirby_assist_core::manual_controls::TurboOutput;
+    assert_eq!(Catalog::parse("[bowser.l.jump]\nbuiltin=normal\ndefault=true\n").unwrap_err(), "line 1: unknown situation l");
     let p=presets("[bowser.x.ledge]\nbuiltin=ledge_assist\ndefault=true\n[bowser.dpad_down.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let mut m = MenuSelection::new(&p);
@@ -636,10 +638,9 @@ fn simulated_sequences_use_default_button_meanings_without_running_custom_bindin
 
 #[test]
 fn explicit_sequence_dpad_is_not_suppressed_as_a_custom_physical_binding() {
-    use kirby_assist_core::{
-        ledge_trap::SEQUENCE_BUTTONS,
-        manual_controls::{sequence_taunt_reservation, suppress_reserved_taunts},
-    };
+    use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+    use kirby_assist_core::manual_controls::sequence_taunt_reservation;
+    use kirby_assist_core::manual_controls::suppress_reserved_taunts;
     for (dpad, mapped) in [(1, 0x400), (4, 0x1000), (2, 0x6000), (8, 0x6000)] {
         assert_eq!(suppress_reserved_taunts(mapped, 0xf), 0);
         let reserved = sequence_taunt_reservation(0xf, dpad, SEQUENCE_BUTTONS);
@@ -682,10 +683,10 @@ fn compact_menu_preserves_fixed_l_and_defaults_x_to_normal() {
 
 #[test]
 fn turbo_binding_alternates_each_local_input_update_without_delayed_pose_confirmation() {
-    use kirby_assist_core::{
-        manual_controls::{TurboSettings, TurboState},
-        timing::{AnimationClock, AnimationSample},
-    };
+    use kirby_assist_core::manual_controls::TurboSettings;
+    use kirby_assist_core::manual_controls::TurboState;
+    use kirby_assist_core::shared::timing::AnimationClock;
+    use kirby_assist_core::shared::timing::AnimationSample;
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         for slot in PresetSlot::BUTTONS {
             let p = presets(&format!(
@@ -699,7 +700,7 @@ fn turbo_binding_alternates_each_local_input_update_without_delayed_pose_confirm
             let mut animation = AnimationClock::default();
             let frozen = AnimationSample {
                 object: 1,
-                status: kirby_assist_core::native_states::status::SQUAT_WAIT,
+                status: kirby_assist_core::fighters::native_states::status::SQUAT_WAIT,
                 kind: 1,
                 frame: 10.,
                 auxiliary: 0.,
@@ -761,7 +762,9 @@ fn every_held_ledge_binding_and_toggle_suspend_autopunish_before_acquisition() {
                 m.reserves_automatic_modes(),
                 "ON stays reserved during manual pauses"
             );
-            use kirby_assist_core::action_owner::{ActionOwnership, Intent, Owner};
+            use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+            use kirby_assist_core::shared::controller::action_owner::Intent;
+            use kirby_assist_core::shared::controller::action_owner::Owner;
             for read in [
                 Owner::RollRead,
                 Owner::OutOfShield,
@@ -872,7 +875,7 @@ fn retired_trigger_bindings_cannot_consume_jump_guard_or_grab_in_either_layout()
         ("zr", "builtin=ledge_assist"),
     ] {
         let source = format!("[bowser.{slot}.saved]\n{body}\n");
-        assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 1: retired configuration [bowser.{slot}.saved]; remove it or migrate to a supported fighter-specific recipe"));
+        assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 1: unknown situation {slot}"));
     }
     let source="[bowser.y.grab]\nstart_delay=0\nactions=grab:4\ndefault=true\n";
     let cat = Catalog::parse(source).unwrap();
@@ -928,7 +931,7 @@ fn native_triggers_are_identical_with_selector_hidden_open_and_closed_again() {
     use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
     for (slot, id, builtin) in [("zl", "jump", "normal"), ("r", "bad", "short_hop"), ("zr", "bad", "turbo_teabag")] {
         let source = format!("[bowser.{slot}.{id}]\nbuiltin={builtin}\ndefault=true\n");
-        assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 1: retired configuration [bowser.{slot}.{id}]; remove it or migrate to a supported fighter-specific recipe"));
+        assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 1: unknown situation {slot}"));
     }
     let p=presets("");
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
@@ -1015,7 +1018,7 @@ fn lightweight_navigation_dpad_starts_custom_action_when_modifier_is_released() 
         let p=presets("[bowser.dpad_down.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n[bowser.l3.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
         let mut m = MenuSelection::new(&p);
         let modifier = layout.physical_buttons(MAPPER_L);
-        let down = kirby_assist_core::ledge_trap::DPAD_DOWN;
+        let down = kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
         light_input(&mut m, &p, 0, layout);
         assert!(!m.menu_hidden);
         light_input(&mut m, &p, modifier, layout);

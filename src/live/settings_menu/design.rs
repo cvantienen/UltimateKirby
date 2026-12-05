@@ -196,9 +196,9 @@ pub(crate) unsafe fn push_theme(accent: ImVec4_c, scale: f32) {
     ] {
         igPushStyleColor_Vec4(slot as _, tint);
     }
-    igPushStyleVar_Float(ImGuiStyleVar_FrameRounding as _, 7.0 * scale);
-    igPushStyleVar_Float(ImGuiStyleVar_GrabRounding as _, 7.0 * scale);
-    igPushStyleVar_Vec2(ImGuiStyleVar_FramePadding as _, ImVec2_c { x: 12.0 * scale, y: 7.0 * scale });
+    igPushStyleVar_Float(ImGuiStyleVar_FrameRounding as _, 3.0 * scale);
+    igPushStyleVar_Float(ImGuiStyleVar_GrabRounding as _, 3.0 * scale);
+    igPushStyleVar_Vec2(ImGuiStyleVar_FramePadding as _, ImVec2_c { x: 4.0 * scale, y: 2.0 * scale });
 }
 
 pub(crate) unsafe fn pop_theme() {

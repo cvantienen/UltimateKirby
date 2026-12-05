@@ -1,0 +1,212 @@
+//! Shared gameplay observations and controller-input requests.
+//!
+//! These values are copied between automation policies and the live adapter.
+//! They contain no game pointers and do not write native fighter state.
+
+/// Maximum number of animation forecast frames considered for timing calculations.
+const MAX_ANIMATION_FORECAST_FRAMES: f32 = 120.0;
+
+/// Read-only animation timing; remaining values are measured in game frames.
+/// This struct captures the timing information for a single animation,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MotionTiming {
+    /// Animation Hash40 identifier, not a status ID or frame count.
+    pub kind: u64,
+    /// Animation frame, which can be fractional.
+    pub frame: f32,
+    /// Converts animation progress into game-frame time.
+    pub rate: f32,
+    /// None means unknown; Some(0.0) means the animation already ended.
+    pub remaining: Option<f32>,
+}
+
+/// Convert an animation-frame deadline into game-frame time.
+/// Invalid or past deadlines remain unknown instead of being treated as ready.
+pub fn frames_until(frame: f32, deadline: f32, rate: f32) -> Option<f32> {
+    if !frame.is_finite()
+        || frame < 0.0
+        || !deadline.is_finite()
+        || !rate.is_finite()
+        || rate <= 0.0
+    {
+        return None;
+    }
+    let remaining = (deadline - frame) / rate;
+    (deadline > 0.0 && (0.0..=MAX_ANIMATION_FORECAST_FRAMES).contains(&remaining))
+        .then_some(remaining)
+}
+
+/// Validated native air kinetics for short movement forecasts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AirPhysics {
+    /// Runtime gravity value used by AirPhysics..
+    pub gravity: f32,
+    /// Runtime terminal speed value used by AirPhysics..
+    pub terminal_speed: f32,
+}
+impl AirPhysics {
+    /// Constructs a new value with the type’s initial state.
+    pub fn new(gravity: f32, terminal_speed: f32) -> Option<Self> {
+        (gravity.is_finite()
+            && (0.001..=2.0).contains(&gravity)
+            && terminal_speed.is_finite()
+            && (0.1..=10.0).contains(&terminal_speed))
+        .then_some(Self {
+            gravity,
+            terminal_speed,
+        })
+    }
+}
+
+/// Return time to the earlier animation end or native cancel deadline.
+pub fn recovery_frames(frame: f32, end: f32, cancel: f32, rate: f32) -> Option<f32> {
+    if !frame.is_finite() || frame < 0.0 || !rate.is_finite() || rate <= 0.0 {
+        return None;
+    }
+    let remaining = |deadline: f32| {
+        if !deadline.is_finite() || deadline <= 0.0 {
+            None
+        } else if deadline <= frame {
+            Some(0.0)
+        } else {
+            frames_until(frame, deadline, rate)
+        }
+    };
+    match (remaining(end), remaining(cancel)) {
+        (Some(end), Some(cancel)) => Some(end.min(cancel)),
+        (end, cancel) => end.or(cancel),
+    }
+}
+
+/// Read-only opponent facts copied by the platform adapter.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Opponent {
+    /// battle-object ID.
+    pub id: u32,
+    /// native fighter status.
+    pub status: i32,
+    /// Runtime previous status value used by Opponent..
+    pub previous_status: i32,
+    /// Runtime situation value used by Opponent..
+    pub situation: i32,
+    /// world-space position.
+    pub position: [f32; 2],
+    /// Aggregate native hit status, not an individual hurtbox model.
+    pub vulnerable: bool,
+    /// world-space velocity.
+    pub velocity: [f32; 2],
+    /// Only ledge policies use this fallback anchor when the fighter hangs.
+    pub cliff_position: Option<[f32; 2]>,
+    /// Sanitized native motion metadata; None means prediction is unavailable.
+    pub vulnerable_in: Option<f32>,
+    /// native animation/motion ID.
+    pub motion: Option<MotionTiming>,
+    /// Present for get-up attacks; None preserves conservative block-only behavior.
+    pub attack_active: Option<bool>,
+    /// Runtime air physics value used by Opponent..
+    pub air_physics: Option<AirPhysics>,
+    /// Native cancel deadline, separate from intermediate jump animation ends.
+    pub actionable_in: Option<f32>,
+}
+
+/// Controlled fighter's native state, copied by the platform adapter.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GameplayContext {
+    /// Whether the controlled fighter is currently holding an input.
+    pub held: bool,
+    /// Whether the controlled fighter is currently in active gameplay.
+    pub gameplay: bool,
+    /// Changes only on fresh physical gameplay input, never simulated output.
+    pub manual_input_epoch: u64,
+    /// Native readiness for this consumer's intended grounded action.
+    pub can_act: bool,
+    /// The assist may own inputs, including during its guard/grab/tilt animation.
+    pub can_control: bool,
+    /// Native hitstop: preserve an existing shield, but start no new actions.
+    pub stopped: bool,
+    /// The controlled fighter's current status kind.
+    pub status: i32,
+    /// The controlled fighter's current situation kind.
+    pub situation: i32,
+    /// Current animation frame. Together with the motion kind it distinguishes
+    /// progress when a target holds one pose, and is part of duplicate-observation reuse.
+    pub motion_frame: f32,
+    /// Current motion (Hash40) identifier.
+    pub motion_kind: u64,
+    /// Current animation rate.
+    pub motion_rate: f32,
+    /// Current position in world coordinates.
+    pub position: [f32; 2],
+    /// Current velocity in world coordinates.
+    pub velocity: [f32; 2],
+    /// Native ground deceleration; None avoids assuming a stopping distance.
+    pub ground_brake: Option<f32>,
+    /// Largest mapped horizontal input below the observed native dash threshold.
+    pub walk_stick: Option<f32>,
+    /// Facing uses its sign (+right/-left); position/velocity remain absolute
+    /// world axes. Multiplying dx by facing asks if the target is in front.
+    pub facing: f32,
+    /// The controlled fighter's previous status kind.
+    pub previous_status: i32,
+    /// Whether the controlled fighter can currently perform a grab.
+    pub can_grab: bool,
+    /// Whether the controlled fighter can currently perform a tilt.
+    pub can_tilt: bool,
+    /// Whether the controlled fighter can currently perform a down tilt.
+    pub can_down_tilt: bool,
+    /// Whether the controlled fighter can currently perform a down special.
+    pub can_down_special: bool,
+    /// Whether the controlled fighter can currently perform a dash attack.
+    pub can_dash_attack: bool,
+    /// Whether the controlled fighter can currently perform a down smash.
+    pub can_down_smash: bool,
+    /// Explicit additional delay in game frames; live observations supply zero.
+    pub input_delay: f32,
+    /// Opt-in file-sequence queue compensation; captured once at acquisition.
+    pub sequence_input_delay: f32,
+    /// Whether the controlled fighter can currently perform a jump.
+    pub can_jump: bool,
+    /// Whether the controlled fighter can currently perform an air attack.
+    pub can_air_attack: bool,
+    /// The controlled fighter's current air physics, if applicable.
+    pub air_physics: Option<AirPhysics>,
+    /// The controlled fighter's short hop speed, if applicable.
+    pub short_hop_speed: Option<f32>,
+    /// The controlled fighter's full hop speed, if applicable.
+    pub full_hop_speed: Option<f32>,
+    /// The number of frames the controlled fighter is in shield stun, if applicable.
+    pub shield_stun_frames: Option<i32>,
+    /// A currently observed incoming attack still requires shield protection.
+    pub shield_threat: bool,
+    /// The ID of the attacker causing the shield stun, if applicable.
+    pub shield_attacker: Option<u32>,
+    /// Native hit infliction during Kirby's current assisted attack.
+    pub hit_confirmed: bool,
+    /// Ground support along a short swept lookahead, left then right.
+    pub safe_ground: [bool; 2],
+}
+
+/// Proposed controller inputs; the live adapter arbitrates and maps the request.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ControllerOutput {
+    /// Whether to consume the trigger for this update.
+    pub consume_trigger: bool,
+    /// The desired stick position for this update, if any.
+    pub stick: Option<[f32; 2]>,
+    /// Buttons to hold for this update (a mask of native controller bits).
+    pub requested: u32,
+    /// Buttons to replace, including buttons that should currently be released.
+    pub owned: u32,
+    /// Preserve a committed short-hop decision with this cached output until mapped.
+    pub native_short_hop: bool,
+}
+impl ControllerOutput {
+    /// No proposal; usable in `const` contexts where `Default` is not.
+    pub const NONE: Self = Self {
+        consume_trigger: false,
+        stick: None,
+        requested: 0,
+        owned: 0,
+        native_short_hop: false,
+    };
+}

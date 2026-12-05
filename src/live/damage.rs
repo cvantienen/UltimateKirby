@@ -5,7 +5,8 @@
 //! Plain English: This module estimates where a launched fighter may travel without
 //! storing game-owned pointers.
 use crate::game_ffi as game;
-use kirby_assist_core::auto_di::{BlastZone, Trajectory};
+use kirby_assist_core::shared::survival::auto_di::BlastZone;
+use kirby_assist_core::shared::survival::auto_di::Trajectory;
 /// Cache key containing the object id, damage-stop countdown, and copied blast-zone geometry.
 pub(super) type GeometryCache = (u32, u64, Option<BlastZone>);
 /// Observes the damage environment for a given object, caching geometry and computing trajectory if applicable.
@@ -51,7 +52,7 @@ pub(super) unsafe fn observe(
         // Native damage-fly-top uses its own gravity/fall-speed parameters.
         // The original upward launch sector selects this mode, before DI.
         let top = launch.iter().all(|v| v.is_finite()) && (70.0..=110.0).contains(&angle);
-        let physics = kirby_assist_core::gameplay::AirPhysics::new(
+        let physics = kirby_assist_core::shared::observations::gameplay::AirPhysics::new(
             game::param_float(
                 object,
                 if top {
@@ -76,7 +77,7 @@ pub(super) unsafe fn observe(
             blast,
             hitstun: game::work_float(
                 object,
-                kirby_assist_core::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME,
+                kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME,
             ),
             gravity: physics.gravity,
             fall_speed: physics.terminal_speed,

@@ -1,14 +1,20 @@
-use kirby_assist_core::{
-    gameplay::ControllerOutput,
-    manual_controls::{ManualOverlay, TurboOutput},
-    native_input::{ButtonTrace, MAPPER_A, MAPPER_B, MAPPER_ZR},
-    spot_dodge::{contact, Context, SpotDodge, Target, ESCAPE},
-};
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+use kirby_assist_core::manual_controls::ManualOverlay;
+use kirby_assist_core::manual_controls::TurboOutput;
+use kirby_assist_core::shared::native_input::ButtonTrace;
+use kirby_assist_core::shared::native_input::MAPPER_A;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::policies::spot_dodge::contact;
+use kirby_assist_core::policies::spot_dodge::Context;
+use kirby_assist_core::policies::spot_dodge::SpotDodge;
+use kirby_assist_core::policies::spot_dodge::Target;
+use kirby_assist_core::policies::spot_dodge::ESCAPE;
 fn context(frame: f32) -> Context {
     Context {
         object: 1,
-        status: kirby_assist_core::native_states::status::WAIT,
-        situation: kirby_assist_core::native_states::situation::GROUND,
+        status: kirby_assist_core::fighters::native_states::status::WAIT,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         motion: 1,
         frame,
         rate: 1.0,
@@ -21,7 +27,7 @@ fn context(frame: f32) -> Context {
 fn target() -> Target {
     Target {
         id: 2,
-        status: kirby_assist_core::native_states::CATCH,
+        status: kirby_assist_core::fighters::native_states::CATCH,
         motion: 2,
         frame: 2.0,
         rate: 1.0,
@@ -40,8 +46,15 @@ fn roster(t: Target) -> [Option<Target>; 8] {
 }
 #[test]
 fn spacing_yields_to_delivered_grab_dodge_then_resumes_retreat_without_punish() {
-    use kirby_assist_core::{action_owner::{ActionOwnership, Intent, Owner}, auto_spacing::{Config, Spacing},
-        gameplay::{GameplayContext, Opponent}, native_states::{situation, status}};
+    use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::shared::controller::action_owner::Owner;
+    use kirby_assist_core::policies::auto_spacing::Config;
+    use kirby_assist_core::policies::auto_spacing::Spacing;
+    use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+    use kirby_assist_core::shared::observations::gameplay::Opponent;
+    use kirby_assist_core::fighters::native_states::situation;
+    use kirby_assist_core::fighters::native_states::status;
     let mut ownership = ActionOwnership::new();
     ownership.set_l_mode_hold(Some(Owner::Spacing));
     ownership.set_automatic_suspended(true);
@@ -77,7 +90,9 @@ fn spacing_yields_to_delivered_grab_dodge_then_resumes_retreat_without_punish() 
 
 #[test]
 fn held_counter_grab_defense_requires_native_readiness_and_returns_to_counter() {
-    use kirby_assist_core::action_owner::{ActionOwnership, Intent, Owner};
+    use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::shared::controller::action_owner::Owner;
     let mut ownership = ActionOwnership::new();
     let intent = |owner| Intent { owner, present: true, committed: true };
     ownership.set_counter_hold(true);
@@ -85,7 +100,7 @@ fn held_counter_grab_defense_requires_native_readiness_and_returns_to_counter() 
     ownership.select(true, &[intent(Owner::Counter)]);
     let mut dodge = SpotDodge::default();
     assert_eq!(dodge.sample(ownership.allows(Owner::GrabDodge), Context {
-        status: kirby_assist_core::native_states::status::SPECIAL_LW,
+        status: kirby_assist_core::fighters::native_states::status::SPECIAL_LW,
         can_spot_dodge: false, ..context(1.) }, roster(target())), ControllerOutput::default());
     let output = dodge.sample(ownership.allows(Owner::GrabDodge), context(2.), roster(target()));
     assert_eq!(output.requested, MAPPER_ZR);
@@ -107,7 +122,7 @@ fn grounded_jumpsquat_requires_native_spot_dodge_readiness() {
     for ready in [false, true] {
         let mut tool = SpotDodge::default();
         let out = tool.sample(true, Context {
-            status: kirby_assist_core::native_states::status::JUMP_SQUAT,
+            status: kirby_assist_core::fighters::native_states::status::JUMP_SQUAT,
             can_spot_dodge: ready,
             ..context(0.0)
         }, roster(Target { frame: 5.0, ..target() }));
@@ -147,9 +162,9 @@ fn target_first_readiness_preserves_acquisition_hitstop_and_target_loss() {
 #[test]
 fn standing_dash_and_pivot_grabs_trigger_at_the_forecast_boundary() {
     for (status, first) in [
-        (kirby_assist_core::native_states::CATCH, 6),
-        (kirby_assist_core::native_states::CATCH_DASH, 9),
-        (kirby_assist_core::native_states::CATCH_TURN, 10),
+        (kirby_assist_core::fighters::native_states::CATCH, 6),
+        (kirby_assist_core::fighters::native_states::CATCH_DASH, 9),
+        (kirby_assist_core::fighters::native_states::CATCH_TURN, 10),
     ] {
         let mut tool = SpotDodge::default();
         let t = Target {
@@ -195,11 +210,11 @@ fn distant_behind_high_expired_unknown_and_malformed_grabs_do_not_trigger() {
             ..target()
         },
         Target {
-            status: kirby_assist_core::native_states::status::FINAL,
+            status: kirby_assist_core::fighters::native_states::status::FINAL,
             ..target()
         },
         Target {
-            motion: kirby_assist_core::timing::NO_MOTION_KIND,
+            motion: kirby_assist_core::shared::timing::NO_MOTION_KIND,
             ..target()
         },
         Target {
@@ -244,21 +259,21 @@ fn movement_is_projected_to_the_same_time_as_grab_activity() {
 fn no_air_dodges_damage_recovery_cancels_or_forced_dodge_terms() {
     for c in [
         Context {
-            situation: kirby_assist_core::native_states::situation::AIR,
+            situation: kirby_assist_core::fighters::native_states::situation::AIR,
             ..context(0.0)
         },
         Context {
-            status: kirby_assist_core::native_states::status::DAMAGE,
+            status: kirby_assist_core::fighters::native_states::status::DAMAGE,
             can_spot_dodge: false,
             ..context(0.0)
         },
         Context {
-            status: kirby_assist_core::native_states::status::ATTACK,
+            status: kirby_assist_core::fighters::native_states::status::ATTACK,
             can_spot_dodge: false,
             ..context(0.0)
         },
         Context {
-            status: kirby_assist_core::native_states::GUARD_DAMAGE,
+            status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
             can_spot_dodge: false,
             ..context(0.0)
         },
@@ -283,7 +298,7 @@ fn native_cancel_term_does_not_bypass_stationary_only_grab_defense() {
     let out = SpotDodge::default().sample(
         true,
         Context {
-            status: kirby_assist_core::native_states::status::ATTACK_LW3,
+            status: kirby_assist_core::fighters::native_states::status::ATTACK_LW3,
             can_spot_dodge: true,
             ..context(0.0)
         },
@@ -517,8 +532,8 @@ fn fast_dash_grab_that_reaches_only_in_the_last_two_forecast_frames_is_seen() {
 #[test]
 fn stationary_shield_can_request_grab_dodge_without_releasing_shield_first() {
     for status in [
-        kirby_assist_core::native_states::GUARD_ON,
-        kirby_assist_core::native_states::GUARD,
+        kirby_assist_core::fighters::native_states::GUARD_ON,
+        kirby_assist_core::fighters::native_states::GUARD,
     ] {
         let c = Context {
             status,
@@ -553,14 +568,14 @@ fn stationary_shield_can_request_grab_dodge_without_releasing_shield_first() {
 #[test]
 fn stationary_shield_exception_does_not_allow_air_shieldstun_or_disabled_escape() {
     let shield = Context {
-        status: kirby_assist_core::native_states::GUARD,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         frame: 0.0,
         rate: 0.0,
         ..context(0.0)
     };
     for c in [
         Context {
-            situation: kirby_assist_core::native_states::situation::AIR,
+            situation: kirby_assist_core::fighters::native_states::situation::AIR,
             ..shield
         },
         Context {
@@ -568,11 +583,11 @@ fn stationary_shield_exception_does_not_allow_air_shieldstun_or_disabled_escape(
             ..shield
         },
         Context {
-            status: kirby_assist_core::native_states::GUARD_DAMAGE,
+            status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
             ..shield
         },
         Context {
-            status: kirby_assist_core::native_states::status::WAIT,
+            status: kirby_assist_core::fighters::native_states::status::WAIT,
             ..shield
         },
         Context {
@@ -598,7 +613,7 @@ fn stationary_shield_exception_does_not_allow_air_shieldstun_or_disabled_escape(
 #[test]
 fn pending_shield_dodge_holds_through_hitstop_but_releases_on_air() {
     let c = Context {
-        status: kirby_assist_core::native_states::GUARD,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         frame: 0.0,
         rate: 0.0,
         ..context(0.0)
@@ -615,7 +630,7 @@ fn pending_shield_dodge_holds_through_hitstop_but_releases_on_air() {
         dodge.sample(
             true,
             Context {
-                situation: kirby_assist_core::native_states::situation::AIR,
+                situation: kirby_assist_core::fighters::native_states::situation::AIR,
                 ..c
             },
             roster(target())
@@ -661,7 +676,7 @@ fn temporary_uncancelable_state_does_not_consume_an_unaccepted_dodge() {
         tool.sample(
             true,
             Context {
-                status: kirby_assist_core::native_states::GUARD_DAMAGE,
+                status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
                 can_spot_dodge: false,
                 ..context(1.0)
             },
@@ -723,11 +738,11 @@ fn predicted_range_change_does_not_consume_an_unaccepted_dodge() {
 
 #[test]
 fn dk_grabs_use_dk_windows_and_keep_guard_held_for_bowsers_retry() {
-    use kirby_assist_core::fighter_data;
+    use kirby_assist_core::fighters::fighter_data;
     for (status, first, last) in [
-        (kirby_assist_core::native_states::CATCH, 8, 10),
-        (kirby_assist_core::native_states::CATCH_DASH, 11, 13),
-        (kirby_assist_core::native_states::CATCH_TURN, 12, 14),
+        (kirby_assist_core::fighters::native_states::CATCH, 8, 10),
+        (kirby_assist_core::fighters::native_states::CATCH_DASH, 11, 13),
+        (kirby_assist_core::fighters::native_states::CATCH_TURN, 12, 14),
     ] {
         let facts = fighter_data::ordinary_grab(1, status).unwrap();
         assert_eq!(
@@ -739,8 +754,8 @@ fn dk_grabs_use_dk_windows_and_keep_guard_held_for_bowsers_retry() {
             .expect("Donkey Kong grab reach should be present");
         for own_status in [
             0,
-            kirby_assist_core::native_states::GUARD_ON,
-            kirby_assist_core::native_states::GUARD,
+            kirby_assist_core::fighters::native_states::GUARD_ON,
+            kirby_assist_core::fighters::native_states::GUARD,
         ] {
             let mut dodge = SpotDodge::default();
             let mut c = Context {
@@ -823,10 +838,9 @@ fn final_active_grab_frame_remains_live_at_fractional_motion_times() {
 #[test]
 fn one_delivered_dodge_releases_down_guard_and_waits_for_native_success_without_an_unconfigured_punish(
 ) {
-    use kirby_assist_core::{
-        gameplay::{GameplayContext, Opponent},
-        settings::AssistSettings,
-    };
+    use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+    use kirby_assist_core::shared::observations::gameplay::Opponent;
+    use kirby_assist_core::config::settings::AssistSettings;
     let mut tool = SpotDodge::default();
     let t = Target {
         last: 40,
@@ -924,18 +938,18 @@ fn delivered_dodge_keeps_neutral_receipt_after_threat_or_readiness_disappears() 
         let followup = tool.punish_automatic(
             true,
             Some(&sequence),
-            kirby_assist_core::settings::AssistSettings::default(),
-            kirby_assist_core::gameplay::GameplayContext {
+            kirby_assist_core::config::settings::AssistSettings::default(),
+            kirby_assist_core::shared::observations::gameplay::GameplayContext {
                 gameplay: true,
                 can_act: true,
-                status: kirby_assist_core::native_states::status::WAIT,
-                situation: kirby_assist_core::native_states::situation::GROUND,
+                status: kirby_assist_core::fighters::native_states::status::WAIT,
+                situation: kirby_assist_core::fighters::native_states::situation::GROUND,
                 motion_kind: 1,
                 motion_frame: 5.,
                 motion_rate: 1.,
                 ..Default::default()
             },
-            Some(kirby_assist_core::gameplay::Opponent {
+            Some(kirby_assist_core::shared::observations::gameplay::Opponent {
                 id: t.id,
                 status: t.status,
                 position: t.position,
@@ -953,14 +967,14 @@ fn delivered_dodge_receipt_still_cancels_on_disabled_or_unsafe_scope() {
         (
             true,
             Context {
-                situation: kirby_assist_core::native_states::situation::AIR,
+                situation: kirby_assist_core::fighters::native_states::situation::AIR,
                 ..context(1.)
             },
         ),
         (
             true,
             Context {
-                status: kirby_assist_core::native_states::status::DAMAGE,
+                status: kirby_assist_core::fighters::native_states::status::DAMAGE,
                 ..context(1.)
             },
         ),
@@ -1015,11 +1029,10 @@ fn delivered_dodge_wait_has_a_mapper_budget_even_with_frozen_poses_and_never_rep
 
 #[test]
 fn rejected_guard_packets_are_bounded_without_falsely_confirming_a_dodge_or_a_punish() {
-    use kirby_assist_core::{
-        gameplay::{GameplayContext, Opponent},
-        sequence_config::Catalog,
-        settings::AssistSettings,
-    };
+    use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+    use kirby_assist_core::shared::observations::gameplay::Opponent;
+    use kirby_assist_core::sequence_config::Catalog;
+    use kirby_assist_core::config::settings::AssistSettings;
     let mut tool = SpotDodge::default();
     let t = Target {
         last: 40,

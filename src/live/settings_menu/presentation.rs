@@ -221,11 +221,11 @@ unsafe fn section(label: &CStr, tint: ImVec4_c) {
 
 /// Draws the cached panel frame, heading, content, and status within display bounds.
 unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
-    // Preserve the selected font size; bound the workspace and scroll its content.
-    let scale = (display.y / 720.0).clamp(0.65, 3.0);
-    let gap = 12.0 * scale;
-    let [width, height] = view.appearance.panel_size(display.x, display.y);
+    // Keep padding and controls proportional to the selected font, not just the display.
     let text_size = view.appearance.font_size(display.y);
+    let scale = text_size / 15.0;
+    let gap = 6.0 * scale;
+    let [width, height] = view.appearance.panel_size(display.x, display.y);
     igPushFont(std::ptr::null_mut(), text_size);
     for (slot, value) in [
         (ImGuiCol_WindowBg, {
@@ -236,7 +236,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
         (ImGuiCol_Separator, color(0.18, 0.19, 0.23, 0.65)),
         (ImGuiCol_Text, color(0.91, 0.94, 0.98, 1.0)),
         (ImGuiCol_FrameBg, color(0.09, 0.10, 0.12, 1.0)),
-        (ImGuiCol_ChildBg, color(0.045, 0.048, 0.060, 1.0)),
+        (ImGuiCol_ChildBg, color(0.0, 0.0, 0.0, 0.0)),
         (ImGuiCol_PlotHistogram, accent(view)),
         (ImGuiCol_TableRowBgAlt, color(0.5, 0.5, 0.55, 0.06)),
     ] {
@@ -247,15 +247,15 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     igPushStyleVar_Vec2(
         ImGuiStyleVar_WindowPadding as _,
         ImVec2_c {
-            x: 12.0 * scale,
-            y: 10.0 * scale,
+            x: 6.0 * scale,
+            y: 5.0 * scale,
         },
     );
     igPushStyleVar_Vec2(
         ImGuiStyleVar_ItemSpacing as _,
         ImVec2_c {
             x: gap,
-            y: 10.0 * scale,
+            y: 3.0 * scale,
         },
     );
     igPushStyleVar_Vec2(
@@ -332,9 +332,6 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         1.0,
         0 as _,
     );
-    if !view.lightweight {
-        icon_label(c"KIRBY ASSIST  /  ASSIST STUDIO", MenuIcon::Grid, scale, accent(view));
-    }
     icon_label(
         if view.training_tab_focus {
             c"CATEGORIES"
@@ -394,7 +391,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let help = help.filter(|_| help_height < available.y * 0.25);
     let help_height = if help.is_some() { help_height } else { 0.0 };
     let height =
-        (available.y - footer_height - status_height - help_height - line * 0.5 - 42.0 * scale)
+        (available.y - footer_height - status_height - help_height - line * 0.5 - 12.0 * scale)
             .max(1.0);
     let shown = igBeginChild_Str(
         c"##workspace".as_ptr(),
@@ -402,6 +399,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         0 as _,
         (ImGuiWindowFlags_NoInputs
             | ImGuiWindowFlags_NoScrollbar
+            | ImGuiWindowFlags_NoBackground
             | ImGuiWindowFlags_NoSavedSettings) as _,
     );
     if shown {

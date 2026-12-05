@@ -1,5 +1,5 @@
 use super::*;
-use crate::ButtonSet;
+use crate::shared::controller::input::ButtonSet;
 
 /// Regression test for `sequence_has_release_gaps_and_ends_without_stuck_inputs`.
 #[test]

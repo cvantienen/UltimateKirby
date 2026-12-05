@@ -10,16 +10,16 @@ fn individual_profile_modules_preserve_public_identities() {
         (
             captain::profile(),
             "captain_falcon",
-            crate::fighter_kinds::CAPTAIN_FALCON,
+            crate::fighters::fighter_kinds::CAPTAIN_FALCON,
         ),
         (
             ice_climbers_nana::profile(),
             "ice_climbers_nana",
-            crate::fighter_kinds::ICE_CLIMBERS_NANA,
+            crate::fighters::fighter_kinds::ICE_CLIMBERS_NANA,
         ),
         (pyra::profile(), "pyra", pyra::FIGHTER_KIND),
         (mythra::profile(), "mythra", mythra::FIGHTER_KIND),
-        (sora::profile(), "sora", crate::fighter_kinds::SORA),
+        (sora::profile(), "sora", crate::fighters::fighter_kinds::SORA),
     ] {
         assert_eq!(profile.name, name);
         assert_eq!(profile.fighter_kind, kind);
@@ -64,11 +64,11 @@ fn startup_builds_every_fighter_and_five_menus_from_the_file_only() {
 fn non_ledge_numeric_settings_cannot_override_selected_file_scheduling() {
     for (key, value) in [("ledge_nair_hit_lead_frames", "19"), ("ledge_stone_startup_frames", "13"), ("ledge_stone_hit_lead_frames", "1")] {
         let source = format!("ledge_trap=true\n{key}={value}");
-        assert_eq!(LiveConfig::parse(&source).unwrap_err(), format!("line 2: retired configuration {key}; remove it or migrate to a supported fighter-specific recipe"));
+        assert_eq!(LiveConfig::parse(&source).unwrap_err(), format!("invalid config line 2: {key}={value}"));
     }
     let config = LiveConfig::parse("ledge_trap=true").unwrap();
     let profiles = FighterProfiles::from_test_file();
-    let profile = profiles.profile(crate::fighter_kinds::KIRBY).unwrap();
+    let profile = profiles.profile(crate::fighters::fighter_kinds::KIRBY).unwrap();
     let menu = MenuSelection::new(&profile.menu_options);
     let a = menu.settings(&profile.menu_options, profile.apply(config.assist));
     let b = menu.settings(
@@ -87,12 +87,12 @@ fn file_menu_rebuild_replaces_removed_sections_instead_of_retaining_choices() {
         crate::sequence_config::Catalog::parse("[kirby.neutral.only]\nstart_delay=2\nactions=jab")
             .unwrap();
     profiles.add_sequence_choices(&file).unwrap();
-    let kirby = profiles.profile(crate::fighter_kinds::KIRBY).unwrap();
+    let kirby = profiles.profile(crate::fighters::fighter_kinds::KIRBY).unwrap();
     assert_eq!(kirby.menu_options.lists[0].options.len(), 1);
     assert_eq!(kirby.menu_options.lists[0].options[0].id, "only");
     assert!(kirby.menu_options.lists[1].options.is_empty());
     assert!(profiles
-        .profile(crate::fighter_kinds::YOSHI)
+        .profile(crate::fighters::fighter_kinds::YOSHI)
         .unwrap()
         .menu_options
         .lists
@@ -100,7 +100,7 @@ fn file_menu_rebuild_replaces_removed_sections_instead_of_retaining_choices() {
         .all(|list| list.options.is_empty()));
 }
 #[test]
-fn retired_ledge_timing_keys_require_migration_in_older_config_files() {
+fn retired_ledge_timing_keys_are_rejected_in_older_config_files() {
     for key in [
         "ledge_nair_hit_lead_frames",
         "ledge_stone_hit_lead_frames",
@@ -110,7 +110,7 @@ fn retired_ledge_timing_keys_require_migration_in_older_config_files() {
         "ledge_grab_buffer_frames",
         "ledge_getup_attack",
     ] {
-        assert_eq!(LiveConfig::parse(&format!("# saved setting\n{key}=retired")).unwrap_err(), format!("line 2: retired configuration {key}; remove it or migrate to a supported fighter-specific recipe"));
+        assert_eq!(LiveConfig::parse(&format!("# saved setting\n{key}=retired")).unwrap_err(), format!("invalid config line 2: {key}=retired"));
     }
 }
 
@@ -119,7 +119,7 @@ fn invalid_fighter_grab_data_fails_before_hooks_install() {
     let mut catalog = FighterProfiles::default();
     catalog
         .profiles
-        .get_mut(&crate::fighter_kinds::KIRBY)
+        .get_mut(&crate::fighters::fighter_kinds::KIRBY)
         .unwrap()
         .grab
         .grab
@@ -135,7 +135,7 @@ fn profile_grab_facts_follow_the_matching_reference_row() {
         let grab_data = profile.grab.grab;
 
         if let Some(reference) =
-            crate::fighter_data::ordinary_grab(profile.fighter_kind, crate::native_states::CATCH)
+            crate::fighters::fighter_data::ordinary_grab(profile.fighter_kind, crate::fighters::native_states::CATCH)
         {
             assert_eq!(
                 grab_data.standing_startup, reference.first,
@@ -158,18 +158,18 @@ fn profile_grab_facts_follow_the_matching_reference_row() {
 
         for (status, reference_frame, profile_frame) in [
             (
-                crate::native_states::CATCH_DASH,
-                crate::fighter_data::ordinary_grab(
+                crate::fighters::native_states::CATCH_DASH,
+                crate::fighters::fighter_data::ordinary_grab(
                     profile.fighter_kind,
-                    crate::native_states::CATCH_DASH,
+                    crate::fighters::native_states::CATCH_DASH,
                 ),
                 grab_data.dash_startup,
             ),
             (
-                crate::native_states::CATCH_TURN,
-                crate::fighter_data::ordinary_grab(
+                crate::fighters::native_states::CATCH_TURN,
+                crate::fighters::fighter_data::ordinary_grab(
                     profile.fighter_kind,
-                    crate::native_states::CATCH_TURN,
+                    crate::fighters::native_states::CATCH_TURN,
                 ),
                 grab_data.pivot_startup,
             ),
@@ -199,6 +199,6 @@ fn profile_grab_facts_follow_the_matching_reference_row() {
 
     assert!(profiles.profile(-1).is_none());
     assert!(profiles
-        .profile(crate::fighter_kinds::PLAYABLE_KIND_COUNT)
+        .profile(crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT)
         .is_none());
 }

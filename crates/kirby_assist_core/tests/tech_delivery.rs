@@ -1,12 +1,16 @@
-use kirby_assist_core::{
-    action_owner::{exclusive_output, safety_output_with_deadline, Owner},
-    native_input::{MAPPED_GUARD, MAPPER_ZR},
-    tech_input::{mapped_guard, TechContext, TechInput, TechOutput},
-};
+use kirby_assist_core::shared::controller::action_owner::exclusive_output;
+use kirby_assist_core::shared::controller::action_owner::safety_output_with_deadline;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::native_input::MAPPED_GUARD;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::shared::survival::tech_input::mapped_guard;
+use kirby_assist_core::shared::survival::tech_input::TechContext;
+use kirby_assist_core::shared::survival::tech_input::TechInput;
+use kirby_assist_core::shared::survival::tech_input::TechOutput;
 fn context() -> TechContext {
     TechContext {
         object: 1,
-        status: kirby_assist_core::native_states::status::DAMAGE_FLY,
+        status: kirby_assist_core::fighters::native_states::status::DAMAGE_FLY,
         motion: 1,
         frame: 0.,
         rate: 1.,
@@ -174,7 +178,7 @@ fn no_contact_recovery_disable_and_cancel_invalidate_the_delivery_receipt() {
             ..c
         },
         TechContext {
-            status: kirby_assist_core::native_states::status::FALL,
+            status: kirby_assist_core::fighters::native_states::status::FALL,
             ..c
         },
         TechContext {
@@ -215,7 +219,7 @@ fn confirmed_native_guard_prevents_replayed_edges_across_frozen_poses_and_hitlag
     let c = TechContext {
         stopped: true,
         remaining_stop: 0,
-        motion: kirby_assist_core::timing::NO_MOTION_KIND,
+        motion: kirby_assist_core::shared::timing::NO_MOTION_KIND,
         frame: f32::NAN,
         rate: 0.,
         ..context()

@@ -1,5 +1,6 @@
 use super::*;
-use crate::native_states::{situation, status};
+use crate::fighters::native_states::situation;
+use crate::fighters::native_states::status;
 
 fn grounded(facing: f32) -> ManualContext {
     ManualContext {

@@ -1,6 +1,7 @@
 mod tests {
     use super::*;
-    use crate::native_states::{situation, status};
+    use crate::fighters::native_states::situation;
+    use crate::fighters::native_states::status;
 
     /// Regression test for `receipt_preserves_startup_wait_and_cancellation_gates`.
     #[test]

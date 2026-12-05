@@ -2,10 +2,10 @@
 //! Technical: Handles explicit save/load file operations, recovery, and serialized
 //! settings data away from input and render callbacks.
 //! Plain English: This module reads or saves settings only when the player asks.
-use kirby_assist_core::{
-    fighter_profiles::presets::PresetSlot,
-    sequence_config::{persist, Sequence, MAX_FILE_BYTES},
-};
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::Sequence;
+use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
 use std::{
     fs::{self, OpenOptions},
     io::{self, Read, Write},
@@ -49,7 +49,7 @@ pub(super) struct Job {
     /// Value snapshot of the recipe to persist.
     pub sequence: Sequence,
     /// Optional fighter-tuning payload; present for tuning-only jobs.
-    pub tuning: Option<kirby_assist_core::fighter_tuning::Tuning>,
+    pub tuning: Option<kirby_assist_core::fighters::fighter_tuning::Tuning>,
 }
 /// What a result must report when its worker cannot deliver one itself.
 #[derive(Clone, Copy)]
@@ -65,7 +65,7 @@ struct Identity {
     /// Whether the request represented deletion.
     delete: bool,
     /// Optional tuning payload identity.
-    tuning: Option<kirby_assist_core::fighter_tuning::Tuning>,
+    tuning: Option<kirby_assist_core::fighters::fighter_tuning::Tuning>,
 }
 impl Job {
     /// Copies the fields needed to correlate an eventual completion.
@@ -101,7 +101,7 @@ pub(super) struct ResultMessage {
     /// Successful recipe snapshot used to reconcile current edits.
     pub snapshot: Option<(Sequence, Option<String>)>,
     /// Optional tuning payload associated with the operation.
-    pub tuning: Option<kirby_assist_core::fighter_tuning::Tuning>,
+    pub tuning: Option<kirby_assist_core::fighters::fighter_tuning::Tuning>,
 }
 impl ResultMessage {
     /// Constructs a failure completion preserving request correlation fields.
@@ -399,15 +399,13 @@ fn read_updated(
         None
     };
     let source = original.as_deref().unwrap_or("");
-    // A migration conflict must not prevent editing existing assignments.
-    let migrated = persist::migrate_mode_swap(source).unwrap_or_else(|_| source.to_owned());
-    let updated = update(&migrated)?;
+    let updated = update(source)?;
     Ok((original, updated))
 }
 /// Applies tuning persistence and commits only after validating the full file.
 fn write_tuning_paths(
     kind: i32,
-    tuning: kirby_assist_core::fighter_tuning::Tuning,
+    tuning: kirby_assist_core::fighters::fighter_tuning::Tuning,
     path: &Path,
     temp: &Path,
     backup: &Path,

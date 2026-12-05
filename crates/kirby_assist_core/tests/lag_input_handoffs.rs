@@ -1,29 +1,33 @@
 //! Released manual jumps and queued grabs under delayed native feedback.
-use kirby_assist_core::{
-    action_owner::{Intent, Owner},
-    defense_response::Response,
-    fighter_profiles::{
-        presets::{MenuPresets, PresetSlot},
-        FighterProfiles,
-    },
-    gameplay::{ControllerOutput, GameplayContext, MotionTiming, Opponent},
-    grab_handoff::GrabHandoff,
-    ledge_trap::InputTimeline,
-    manual_controls::ManualJumpFence,
-    native_input::*,
-    reaction_rules::{Candidate, Engine, Resolved},
-    roll_read::Target,
-    sequence_config::{Catalog, Sequence},
-    settings::AssistSettings,
-    settings_menu::MenuSelection,
-};
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::policies::defense_response::Response;
+use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::grab_handoff::GrabHandoff;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::manual_controls::ManualJumpFence;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::Sequence;
+use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::settings_menu::MenuSelection;
 fn c(frame: f32) -> GameplayContext {
     GameplayContext {
         gameplay: true,
         held: true,
         can_act: true,
-        status: kirby_assist_core::native_states::status::WAIT,
-        situation: kirby_assist_core::native_states::situation::GROUND,
+        status: kirby_assist_core::fighters::native_states::status::WAIT,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         motion_kind: 1,
         motion_frame: frame,
         motion_rate: 1.,
@@ -35,7 +39,7 @@ fn c(frame: f32) -> GameplayContext {
 fn enemy(frame: f32) -> Opponent {
     Opponent {
         id: 2,
-        status: kirby_assist_core::native_states::ESCAPE_F,
+        status: kirby_assist_core::fighters::native_states::ESCAPE_F,
         position: [10., 0.],
         vulnerable: true,
         motion: Some(MotionTiming {
@@ -57,7 +61,7 @@ fn sequence(actions: &str) -> Sequence {
 }
 fn settings() -> AssistSettings {
     AssistSettings {
-        fighter_kind: kirby_assist_core::fighter_kinds::BOWSER,
+        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         ..Default::default()
     }
 }
@@ -108,7 +112,7 @@ fn released_jump_remains_protected_during_lag_then_clears_on_native_jump() {
         15,
         false,
         GameplayContext {
-            status: kirby_assist_core::native_states::status::JUMP_SQUAT,
+            status: kirby_assist_core::fighters::native_states::status::JUMP_SQUAT,
             ..c(1.)
         }
     ));
@@ -118,7 +122,7 @@ fn released_jump_remains_protected_during_lag_then_clears_on_native_jump() {
         15,
         false,
         GameplayContext {
-            situation: kirby_assist_core::native_states::situation::AIR,
+            situation: kirby_assist_core::fighters::native_states::situation::AIR,
             ..c(2.)
         }
     ));
@@ -167,12 +171,12 @@ fn delayed_automatic_grab_and_up_b_cancel_in_jump_startup_or_air() {
         for airborne in [false, true] {
             let next = if airborne {
                 GameplayContext {
-                    situation: kirby_assist_core::native_states::situation::AIR,
+                    situation: kirby_assist_core::fighters::native_states::situation::AIR,
                     ..c(1.)
                 }
             } else {
                 GameplayContext {
-                    status: kirby_assist_core::native_states::status::JUMP_SQUAT,
+                    status: kirby_assist_core::fighters::native_states::status::JUMP_SQUAT,
                     ..c(1.)
                 }
             };
@@ -200,7 +204,7 @@ fn delayed_automatic_grab_and_up_b_cancel_in_jump_startup_or_air() {
                 let mut t = [None; 8];
                 t[0] = Some(Target {
                     id: 2,
-                    status: kirby_assist_core::native_states::ESCAPE_F,
+                    status: kirby_assist_core::fighters::native_states::ESCAPE_F,
                     motion: 2,
                     frame,
                     rate: 1.,
@@ -239,7 +243,7 @@ fn literal_manual_tapes_retain_their_explicit_airborne_specials() {
     let out = tape.sample(
         settings(),
         GameplayContext {
-            situation: kirby_assist_core::native_states::situation::AIR,
+            situation: kirby_assist_core::fighters::native_states::situation::AIR,
             ..c(1.)
         },
         Some(enemy(1.)),
@@ -267,7 +271,7 @@ fn up_b_tracking_protection_requires_a_delivered_packet_or_native_confirmation()
         true,
         settings(),
         GameplayContext {
-            status: kirby_assist_core::native_states::status::SPECIAL_HI,
+            status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
             ..c(1.)
         },
         Some(enemy(1.)),
@@ -284,7 +288,7 @@ fn up_b_tracking_protection_requires_a_delivered_packet_or_native_confirmation()
     let mut targets = [None; 8];
     targets[0] = Some(Target {
         id: 2,
-        status: kirby_assist_core::native_states::ESCAPE_F,
+        status: kirby_assist_core::fighters::native_states::ESCAPE_F,
         motion: 2,
         frame: 0.,
         rate: 1.,
@@ -334,7 +338,7 @@ fn frozen_native_feedback_cannot_rearm_grab_or_leak_a_competing_special() {
     h.observe_native(
         true,
         Some(GameplayContext {
-            status: kirby_assist_core::native_states::CATCH,
+            status: kirby_assist_core::fighters::native_states::CATCH,
             ..c(1.)
         }),
     );
@@ -380,7 +384,7 @@ fn duplicate_receipts_cannot_spend_the_four_packet_grab_budget() {
 
 #[test]
 fn committed_automatic_binding_locks_block_configured_short_hop_starts() {
-    use kirby_assist_core::action_owner::ActionOwnership;
+    use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
     for owner in [
         Owner::RollRead,
         Owner::OutOfShield,

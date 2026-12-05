@@ -8,8 +8,8 @@ fn context() -> GameplayContext {
         can_act: true,
         can_control: true,
         stopped: false,
-        status: crate::native_states::status::WAIT,
-        situation: crate::native_states::situation::GROUND,
+        status: crate::fighters::native_states::status::WAIT,
+        situation: crate::fighters::native_states::situation::GROUND,
         motion_frame: 0.0,
         motion_kind: 1,
         motion_rate: 1.0,
@@ -18,7 +18,7 @@ fn context() -> GameplayContext {
         ground_brake: Some(0.1),
         walk_stick: None,
         facing: 1.0,
-        previous_status: crate::native_states::status::WAIT,
+        previous_status: crate::fighters::native_states::status::WAIT,
         can_grab: true,
         can_tilt: true,
         can_down_tilt: true,
@@ -95,8 +95,8 @@ fn selects_current_floor_edge_on_both_sides_and_checks_stance_support() {
 fn air_has_no_inputs_and_ground_approach_starts_on_landing() {
     let mut nav = LedgePosition::default();
     let air = GameplayContext {
-        status: crate::native_states::status::FALL,
-        situation: crate::native_states::situation::AIR,
+        status: crate::fighters::native_states::status::FALL,
+        situation: crate::fighters::native_states::situation::AIR,
         ..context()
     };
     assert_eq!(nav.sample(0, air, settings()), ControllerOutput::default());

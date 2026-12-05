@@ -1,5 +1,6 @@
 use super::*;
-use crate::{fighter_profiles::FighterProfiles, sequence_config::Catalog};
+use crate::fighters::fighter_profiles::FighterProfiles;
+use crate::sequence_config::Catalog;
 fn configured() -> MenuPresets {
     let catalog=Catalog::parse("[bowser.roll.manual]\ndefault=true\nstart_delay=0\nactions=grab\n[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_b:4\n").unwrap();
     let mut profiles = FighterProfiles::default();
@@ -120,7 +121,7 @@ fn choice_cycling_keeps_selection_when_all_recipes_are_reaction_only() {
     let slot = PresetSlot::Neutral;
     let key = (slot as usize, m.choices[slot as usize]);
     let mut source = editor::RecipeEditor::custom();
-    source.reaction = crate::reaction_rules::Rule::parse("auto_roll:30:12").unwrap();
+    source.reaction = crate::policies::reaction_rules::Rule::parse("auto_roll:30:12").unwrap();
     m.editor
         .get_or_insert_with(Default::default)
         .ensure(key, source);
@@ -223,7 +224,7 @@ fn training_assist_sequence_lists_back_returns_to_the_same_modes_row() {
         m.row = row;
         tap(&mut m, &p, MENU_STICK_CLICK);
         assert!(m.mode_rule_list && !m.tuning_page);
-        tap(&mut m, &p, crate::native_input::MAPPER_B);
+        tap(&mut m, &p, crate::shared::native_input::MAPPER_B);
         assert!(!m.tuning_page && !m.recipe_editing && !m.mode_rule_list);
         assert!(m.modes_menu);
         assert_eq!(m.row, row);
@@ -234,7 +235,7 @@ fn training_assist_sequence_lists_back_returns_to_the_same_modes_row() {
 fn lightweight_production_pages_navigate_all_registered_fighters_without_editor_or_retired_rows() {
     let profiles = FighterProfiles::default();
     let mut checked = 0;
-    for kind in 0..crate::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         let Some(profile) = profiles.profile(kind) else {
             continue;
         };
@@ -422,10 +423,9 @@ fn add_blank_from_b_reverse_does_not_duplicate_the_template() {
 
 #[test]
 fn incomplete_editor_rule_cannot_save_or_test_and_only_suspends_its_own_reaction() {
-    use crate::{
-        reaction_rules::Trigger,
-        sequence_config::{Action, Sequence},
-    };
+    use crate::policies::reaction_rules::Trigger;
+    use crate::sequence_config::Action;
+    use crate::sequence_config::Sequence;
     let c=Catalog::parse("[bowser.roll.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_b:4\n[bowser.attack.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_b:4\n").unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&c).unwrap();
@@ -520,10 +520,9 @@ fn training_page_links_open_with_confirm_without_changing_recipes() {
 
 #[test]
 fn invalid_draft_does_not_reserve_a_gameplay_toggle_from_its_saved_rule() {
-    use crate::{
-        reaction_rules::{Control, Trigger},
-        sequence_config::Action,
-    };
+    use crate::policies::reaction_rules::Control;
+    use crate::policies::reaction_rules::Trigger;
+    use crate::sequence_config::Action;
     let p = configured();
     let mut m = MenuSelection::new(&p);
     let key = (PresetSlot::Roll as usize, 1);

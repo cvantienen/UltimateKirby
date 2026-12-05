@@ -3,15 +3,15 @@ use super::*;
 fn context(status: i32, frame: f32) -> Context {
     Context {
         kind: GAMEWATCH,
-        situation: crate::native_states::situation::GROUND,
+        situation: crate::fighters::native_states::situation::GROUND,
         facing: 1.0,
-        can_special: status == crate::native_states::status::WAIT,
+        can_special: status == crate::fighters::native_states::status::WAIT,
         gauge: 0.0,
         stopped: false,
         animation: AnimationSample {
             object: 1,
             status,
-            kind: if status == crate::native_states::status::WAIT {
+            kind: if status == crate::fighters::native_states::status::WAIT {
                 1
             } else {
                 2
@@ -45,7 +45,7 @@ fn projectile_requests_down_special_and_keeps_receipt_when_it_disappears() {
     let initial = reflector.sample(
         true,
         Some(config()),
-        context(crate::native_states::status::WAIT, 1.0),
+        context(crate::fighters::native_states::status::WAIT, 1.0),
         Some(threat),
     );
     assert_eq!(initial.requested & MAPPER_B, MAPPER_B);
@@ -55,7 +55,7 @@ fn projectile_requests_down_special_and_keeps_receipt_when_it_disappears() {
     let pending = reflector.sample(
         true,
         Some(config()),
-        context(crate::native_states::status::WAIT, 2.0),
+        context(crate::fighters::native_states::status::WAIT, 2.0),
         None,
     );
     assert_eq!(pending.requested, 0);
@@ -63,7 +63,7 @@ fn projectile_requests_down_special_and_keeps_receipt_when_it_disappears() {
     reflector.sample(
         true,
         Some(config()),
-        context(crate::native_states::status::SPECIAL_LW, 1.0),
+        context(crate::fighters::native_states::status::SPECIAL_LW, 1.0),
         None,
     );
     assert!(!reflector.active());
@@ -78,16 +78,16 @@ fn movement_requests_oil_panic_when_transition_term_lags() {
         direction: 1.0,
     };
     for status in [
-        crate::native_states::status::WALK,
-        crate::native_states::status::RUN,
-        crate::native_states::status::TURN_RUN_BRAKE,
-        crate::native_states::status::JUMP_SQUAT,
-        crate::native_states::status::SQUAT_WAIT,
+        crate::fighters::native_states::status::WALK,
+        crate::fighters::native_states::status::RUN,
+        crate::fighters::native_states::status::TURN_RUN_BRAKE,
+        crate::fighters::native_states::status::JUMP_SQUAT,
+        crate::fighters::native_states::status::SQUAT_WAIT,
     ] {
         let mut reflector = Reflector::new();
         let mut moving = context(status, 2.0);
         moving.can_special =
-            crate::native_states::moving_down_special_input(status, moving.situation);
+            crate::fighters::native_states::moving_down_special_input(status, moving.situation);
         let output = reflector.sample(true, Some(config()), moving, Some(threat));
         assert_eq!(output.requested & MAPPER_B, MAPPER_B, "status {status}");
         assert_eq!(output.stick, Some([0.0, -1.0]));
@@ -96,7 +96,7 @@ fn movement_requests_oil_panic_when_transition_term_lags() {
         reflector.sample(
             true,
             Some(config()),
-            context(crate::native_states::status::SPECIAL_LW, 1.0),
+            context(crate::fighters::native_states::status::SPECIAL_LW, 1.0),
             None,
         );
         assert!(!reflector.active());
@@ -112,30 +112,31 @@ fn air_jump_and_fall_request_oil_panic_but_guard_does_not() {
         direction: 1.0,
     };
     for status in [
-        crate::native_states::status::JUMP,
-        crate::native_states::status::JUMP_AERIAL,
-        crate::native_states::status::FALL,
-        crate::native_states::status::FALL_AERIAL,
+        crate::fighters::native_states::status::JUMP,
+        crate::fighters::native_states::status::JUMP_AERIAL,
+        crate::fighters::native_states::status::FALL,
+        crate::fighters::native_states::status::FALL_AERIAL,
     ] {
         let mut airborne = context(status, 2.0);
-        airborne.situation = crate::native_states::situation::AIR;
+        airborne.situation = crate::fighters::native_states::situation::AIR;
         airborne.can_special = true;
         let output = Reflector::new().sample(true, Some(config()), airborne, Some(threat));
         assert_eq!(output.requested & MAPPER_B, MAPPER_B, "status {status}");
     }
     assert!(movable(
-        crate::native_states::status::GUARD_OFF,
-        crate::native_states::situation::GROUND
+        crate::fighters::native_states::status::GUARD_OFF,
+        crate::fighters::native_states::situation::GROUND
     ));
     assert!(!movable(
-        crate::native_states::status::GUARD,
-        crate::native_states::situation::GROUND
+        crate::fighters::native_states::status::GUARD,
+        crate::fighters::native_states::situation::GROUND
     ));
 }
 
 #[test]
 fn final_hitstun_recovery_requests_only_fresh_facing_oil_panic() {
-    use crate::native_states::{situation::AIR, status};
+    use crate::fighters::native_states::situation::AIR;
+    use crate::fighters::native_states::status;
     let shot = Threat {
         id: 7,
         generation: 1,
@@ -146,7 +147,7 @@ fn final_hitstun_recovery_requests_only_fresh_facing_oil_panic() {
     recovery.situation = AIR;
     for (remaining, expected) in [(10.0, false), (9.0, true), (0.0, true), (f32::NAN, false)] {
         recovery.can_special =
-            crate::native_states::airborne_damage_input(status::DAMAGE_FLY, AIR, Some(remaining));
+            crate::fighters::native_states::airborne_damage_input(status::DAMAGE_FLY, AIR, Some(remaining));
         let output = Reflector::new().sample(true, Some(config()), recovery, Some(shot));
         assert_eq!(output.requested == MAPPER_B, expected);
     }
@@ -238,7 +239,7 @@ fn approaching_projectile_geometry_requests_oil_panic() {
     let output = Reflector::new().sample(
         true,
         Some(config()),
-        context(crate::native_states::status::WAIT, 1.0),
+        context(crate::fighters::native_states::status::WAIT, 1.0),
         Some(threat),
     );
     assert_eq!(output.requested & MAPPER_B, MAPPER_B);
@@ -258,14 +259,14 @@ fn full_bucket_blocks_input_but_late_projectile_requests_immediately() {
             .sample(
                 true,
                 Some(config()),
-                context(crate::native_states::status::WAIT, 1.0),
+                context(crate::fighters::native_states::status::WAIT, 1.0),
                 Some(threat)
             )
             .requested
             & MAPPER_B,
         MAPPER_B
     );
-    let mut full = context(crate::native_states::status::WAIT, 1.0);
+    let mut full = context(crate::fighters::native_states::status::WAIT, 1.0);
     full.gauge = 3.0;
     assert_eq!(
         reflector

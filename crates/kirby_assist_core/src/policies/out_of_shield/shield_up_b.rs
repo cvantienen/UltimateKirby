@@ -1,10 +1,12 @@
 //! Immediate shield-grab fallback. Fixed-size facts, no search beyond eight fighters.
-use crate::{
-    gameplay::{ControllerOutput, GameplayContext, Opponent},
-    ledge_trap::{NativeAttempt, SEQUENCE_BUTTONS},
-    native_input::{MAPPER_B, MAPPER_ZR},
-    roll_read::Target,
-};
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::observations::gameplay::GameplayContext;
+use crate::shared::observations::gameplay::Opponent;
+use crate::policies::ledge_trap::NativeAttempt;
+use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
+use crate::shared::native_input::MAPPER_B;
+use crate::shared::native_input::MAPPER_ZR;
+use crate::policies::spot_dodge::roll_read::Target;
 
 /// Runtime Smash data carried by `Timing`.
 #[derive(Clone, Copy)]
@@ -35,7 +37,7 @@ pub(super) struct ShieldUpB {
     /// Runtime last mapped value used by ShieldUpB..
     last_mapped: Option<i64>,
     /// Runtime receipt value used by ShieldUpB..
-    receipt: crate::move_input::UpBReceipt,
+    receipt: crate::policies::move_input::UpBReceipt,
     /// Runtime waiting value used by ShieldUpB..
     waiting: bool,
 }
@@ -47,7 +49,7 @@ impl ShieldUpB {
             clock: NativeAttempt::new(),
             mapped: 0,
             last_mapped: None,
-            receipt: crate::move_input::UpBReceipt::new(),
+            receipt: crate::policies::move_input::UpBReceipt::new(),
             waiting: false,
         }
     }
@@ -112,7 +114,7 @@ impl ShieldUpB {
             && !lc.stopped
             && matches!(
                 c.status,
-                crate::native_states::GUARD_ON | crate::native_states::GUARD
+                crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
             )
             && c.shield_ready
             && c.can_up_special;
@@ -121,7 +123,7 @@ impl ShieldUpB {
             return ControllerOutput::default();
         }
         if self.receipt_pending()
-            && (!crate::reaction_rules::automatic_up_b_receipt_status(
+            && (!crate::policies::reaction_rules::automatic_up_b_receipt_status(
                 c.status,
                 lc.situation,
                 false,

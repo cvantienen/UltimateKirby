@@ -1,15 +1,18 @@
-use kirby_assist_core::{
-    observation::{Fact, Field, GroundSupportSnapshot, ObservationSnapshot},
-    timing::{
-        motion_elapsed, motion_progress, AnimationClock, AnimationSample, MotionProgress,
-        MotionStamp,
-    },
-};
+use kirby_assist_core::shared::observations::observation::Fact;
+use kirby_assist_core::shared::observations::observation::Field;
+use kirby_assist_core::shared::observations::observation::GroundSupportSnapshot;
+use kirby_assist_core::shared::observations::observation::ObservationSnapshot;
+use kirby_assist_core::shared::timing::motion_elapsed;
+use kirby_assist_core::shared::timing::motion_progress;
+use kirby_assist_core::shared::timing::AnimationClock;
+use kirby_assist_core::shared::timing::AnimationSample;
+use kirby_assist_core::shared::timing::MotionProgress;
+use kirby_assist_core::shared::timing::MotionStamp;
 use std::cell::Cell;
 
 #[test]
 fn observation_setup_rejects_settings_or_controller_changes_before_publication() {
-    use kirby_assist_core::observation::observation_inputs_current;
+    use kirby_assist_core::shared::observations::observation::observation_inputs_current;
 
     let (sequence, tick) = (7, 42);
     assert!(observation_inputs_current(sequence, 7, tick, 42));
@@ -20,7 +23,7 @@ fn observation_setup_rejects_settings_or_controller_changes_before_publication()
 
 #[test]
 fn repeated_command_callbacks_without_a_roster_upgrade_setup_only_once() {
-    use kirby_assist_core::observation::ObservationSetup;
+    use kirby_assist_core::shared::observations::observation::ObservationSetup;
     let mut setup = ObservationSetup::new();
     let mut evaluations = 0;
     let mut upgrades = 0;
@@ -173,7 +176,7 @@ fn shared_event_clock_preserves_mash_slide_turbo_ticks_and_auxiliary_progress() 
     let mut clock = AnimationClock::default();
     let sample = AnimationSample {
         object: 1,
-        status: kirby_assist_core::native_states::status::WAIT,
+        status: kirby_assist_core::fighters::native_states::status::WAIT,
         kind: 1,
         frame: 8.0,
         auxiliary: 0.0,
@@ -223,7 +226,7 @@ fn shared_event_clock_preserves_mash_slide_turbo_ticks_and_auxiliary_progress() 
 
 #[test]
 fn simulation_frames_are_separate_from_animation_and_mapper_polls() {
-    use kirby_assist_core::timing::simulation_elapsed;
+    use kirby_assist_core::shared::timing::simulation_elapsed;
     assert_eq!(simulation_elapsed(None, 100), Some(0));
     assert_eq!(simulation_elapsed(Some(100), 100), Some(0));
     assert_eq!(simulation_elapsed(Some(100), 103), Some(3));
@@ -269,7 +272,7 @@ fn identity_cursor_and_kind_cache_remain_correct_when_interleaved_reentrant_and_
 
 #[test]
 fn roster_reads_once_per_observation_including_unavailable_and_refreshes_next_time() {
-    use kirby_assist_core::observation::RosterSnapshot;
+    use kirby_assist_core::shared::observations::observation::RosterSnapshot;
     let calls = Cell::new(0);
     for roster in [
         None,

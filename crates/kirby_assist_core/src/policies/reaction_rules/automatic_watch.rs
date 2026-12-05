@@ -1,6 +1,7 @@
 //! Small revision-built observation metadata; no per-poll tape copies/scans.
 use super::*;
-use crate::move_input::{finite_positions, UpBVerdict};
+use crate::policies::move_input::finite_positions;
+use crate::policies::move_input::UpBVerdict;
 
 /// Runtime Smash data carried by `SimpleStart`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,7 +104,7 @@ pub fn simple_readiness(
             c.can_act || airborne_ready(c)
         } else if matches!(
             c.status,
-            crate::native_states::GUARD_ON | crate::native_states::GUARD
+            crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
         ) && !c.can_act
         {
             *shield.get_or_insert_with(&mut shield_ready)
@@ -142,12 +143,12 @@ pub fn sample_optional_simple(
 /// decisions. These helpers share the simple-response readiness metadata above.
 fn event(status: i32) -> Option<usize> {
     match status {
-        crate::native_states::ESCAPE_F
-        | crate::native_states::ESCAPE_B
-        | crate::native_states::status::PASSIVE_FB
-        | crate::native_states::status::DOWN_STAND_FB => Some(0),
-        crate::native_states::ESCAPE => Some(1),
-        crate::native_states::ESCAPE_AIR | crate::native_states::ESCAPE_AIR_SLIDE => Some(2),
+        crate::fighters::native_states::ESCAPE_F
+        | crate::fighters::native_states::ESCAPE_B
+        | crate::fighters::native_states::status::PASSIVE_FB
+        | crate::fighters::native_states::status::DOWN_STAND_FB => Some(0),
+        crate::fighters::native_states::ESCAPE => Some(1),
+        crate::fighters::native_states::ESCAPE_AIR | crate::fighters::native_states::ESCAPE_AIR_SLIDE => Some(2),
         _ => None,
     }
 }
@@ -159,7 +160,7 @@ pub fn airborne_sequence(sequence: &Sequence) -> bool {
             Action::Input { buttons, .. }
             | Action::OpponentInput { buttons, .. }
             | Action::Controller { buttons, .. }
-            | Action::Tap { buttons, .. } => buttons & crate::native_input::MAPPER_R == 0,
+            | Action::Tap { buttons, .. } => buttons & crate::shared::native_input::MAPPER_R == 0,
             Action::Wait(_) | Action::CStick { .. } | Action::Empty => true,
             _ => false,
         })
@@ -168,9 +169,9 @@ pub fn airborne_sequence(sequence: &Sequence) -> bool {
 fn airborne_ready(c: GameplayContext) -> bool {
     c.can_air_attack
         && !c.stopped
-        && c.situation == crate::native_states::situation::AIR
-        && (crate::native_states::jump_or_fall(c.status)
-            || crate::native_states::airborne_damage_input(c.status, c.situation, Some(0.)))
+        && c.situation == crate::fighters::native_states::situation::AIR
+        && (crate::fighters::native_states::jump_or_fall(c.status)
+            || crate::fighters::native_states::airborne_damage_input(c.status, c.situation, Some(0.)))
 }
 
 /// Whether a sequence begins with an immediate upward special input.
@@ -179,7 +180,7 @@ pub(super) fn starts_up_b(sequence: &Sequence) -> bool {
         Some(crate::sequence_config::Action::Input{buttons,stick,..}
             |crate::sequence_config::Action::OpponentInput{buttons,stick,..}
             |crate::sequence_config::Action::Controller{buttons,stick,..})
-            if *buttons==crate::native_input::MAPPER_B && stick[1]>0.5)
+            if *buttons==crate::shared::native_input::MAPPER_B && stick[1]>0.5)
 }
 
 impl Engine {
@@ -224,7 +225,7 @@ impl Engine {
             else {
                 continue;
             };
-            if c.situation == crate::native_states::situation::AIR && !airborne_sequence(sequence) {
+            if c.situation == crate::fighters::native_states::situation::AIR && !airborne_sequence(sequence) {
                 continue;
             }
             let d = (t.position[0] - c.position[0]).abs();
@@ -253,8 +254,8 @@ impl Engine {
             && !follow.is_some_and(|e| {
                 matches!(
                     e.status,
-                    crate::native_states::status::CLIFF_CATCH_MOVE
-                        ..=crate::native_states::status::CLIFF_WAIT
+                    crate::fighters::native_states::status::CLIFF_CATCH_MOVE
+                        ..=crate::fighters::native_states::status::CLIFF_WAIT
                 )
             })
             && self
@@ -271,10 +272,10 @@ impl Engine {
         c: GameplayContext,
         targets: &[Option<Target>; 8],
         follow: Option<Opponent>,
-        grab: &mut crate::out_of_shield::OutOfShield,
-        ownership: &mut crate::action_owner::ActionOwnership,
+        grab: &mut crate::policies::out_of_shield::OutOfShield,
+        ownership: &mut crate::shared::controller::action_owner::ActionOwnership,
     ) -> bool {
-        use crate::action_owner::Owner;
+        use crate::shared::controller::action_owner::Owner;
         let admitted = ownership.allows(Owner::RollRead);
         if !allowed
             || !grab.automatic_grab_pending()
@@ -329,7 +330,7 @@ impl Engine {
         }
         if !c.gameplay {
             self.cancel();
-            self.tracks = [None; crate::battle_objects::FIGHTER_CAPACITY];
+            self.tracks = [None; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
             return ControllerOutput::default();
         }
         // A live event can become usable after shieldstun or recovery.
@@ -360,7 +361,7 @@ impl Engine {
         // or neutralize controls waiting for our own dodge/shield recovery.
         let sampled = plan.sample(settings, c, enemy, None, 0.);
         let output =
-            crate::out_of_shield::direct_shield_input(c.status, sampled, plan.right_stick());
+            crate::policies::out_of_shield::direct_shield_input(c.status, sampled, plan.right_stick());
         match self.up_b.after_sample(false, output.requested) {
             UpBVerdict::Wait => return ControllerOutput::default(),
             UpBVerdict::Cancel => {
@@ -400,7 +401,7 @@ impl Engine {
         sequence.while_held = false;
         // Grounded is an admission condition, not a reason to release
         // ownership halfway through a special move.
-        if starts_up_b(&sequence) && c.situation == crate::native_states::situation::GROUND {
+        if starts_up_b(&sequence) && c.situation == crate::fighters::native_states::situation::GROUND {
             sequence.ground_only = false;
             self.up_b.arm(c, false);
         } else {
@@ -411,11 +412,11 @@ impl Engine {
         // read-only follow sample.
         let situation = if matches!(
             t.status,
-            crate::native_states::ESCAPE_AIR | crate::native_states::ESCAPE_AIR_SLIDE
+            crate::fighters::native_states::ESCAPE_AIR | crate::fighters::native_states::ESCAPE_AIR_SLIDE
         ) {
-            crate::native_states::situation::AIR
+            crate::fighters::native_states::situation::AIR
         } else {
-            crate::native_states::situation::GROUND
+            crate::fighters::native_states::situation::GROUND
         };
         let enemy = t.opponent(situation, None);
         self.target = Some(t.id);

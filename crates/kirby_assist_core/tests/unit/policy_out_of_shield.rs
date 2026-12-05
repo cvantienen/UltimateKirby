@@ -1,34 +1,34 @@
 use super::{copied_target, target_within_range, AutomaticConfig, Context, OutOfShield};
-use crate::{
-    gameplay::{GameplayContext, MotionTiming, Opponent},
-    native_input::MAPPER_ZR,
-    roll_read::Target as ObservedTarget,
-    settings::AssistSettings,
-};
+use crate::shared::observations::gameplay::GameplayContext;
+use crate::shared::observations::gameplay::MotionTiming;
+use crate::shared::observations::gameplay::Opponent;
+use crate::shared::native_input::MAPPER_ZR;
+use crate::policies::spot_dodge::roll_read::Target as ObservedTarget;
+use crate::config::settings::AssistSettings;
 
 #[test]
 fn ultimate_defense_regression_shield_grab_requires_native_catch_readiness() {
-    for status in [crate::native_states::GUARD_ON, crate::native_states::GUARD] {
+    for status in [crate::fighters::native_states::GUARD_ON, crate::fighters::native_states::GUARD] {
         assert!(!super::automatic_grab_ready(status, |_| false));
         assert!(super::automatic_grab_ready(status, |term|
-            term == crate::native_states::transition_terms::CONT_CATCH));
+            term == crate::fighters::native_states::transition_terms::CONT_CATCH));
         assert!(!super::automatic_grab_ready_with_shield(status, false, |_| true));
-        let c = Context { object: 1, kind: crate::fighter_kinds::LUCINA,
+        let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
             grounded: true, status, shield_ready: true, can_grab: false,
             can_jump: false, can_up_special: false, threatened: false,
             motion: 1, frame: 0., rate: 1., stopped: false,
             position: [0.; 2], facing: 1. };
         let lc = GameplayContext { gameplay: true,
-            situation: crate::native_states::situation::GROUND, ..Default::default() };
+            situation: crate::fighters::native_states::situation::GROUND, ..Default::default() };
         let target = Opponent { id: 2, vulnerable: true, position: [5., 0.],
-            status: crate::native_states::status::WAIT, ..Default::default() };
+            status: crate::fighters::native_states::status::WAIT, ..Default::default() };
         let mut grab = super::simple::Grab::new();
         let reach = super::simple::Reach { range: 10., height: 10., startup: None,
             shielded: true };
         assert_eq!(grab.sample(true, c, lc, [None; 8], Some(target), reach),
-            crate::gameplay::ControllerOutput::default());
+            crate::shared::observations::gameplay::ControllerOutput::default());
     }
-    for status in [crate::native_states::GUARD_DAMAGE, crate::native_states::GUARD_OFF] {
+    for status in [crate::fighters::native_states::GUARD_DAMAGE, crate::fighters::native_states::GUARD_OFF] {
         assert!(!super::automatic_grab_ready(status, |_| true));
     }
 }
@@ -38,8 +38,8 @@ fn scoped_regression_shield_tail_requires_native_progress() {
     let mut oos = OutOfShield::new();
     let mut c = Context {
         object: 1,
-        kind: crate::fighter_kinds::LUCINA,
-        status: crate::native_states::GUARD,
+        kind: crate::fighters::fighter_kinds::LUCINA,
+        status: crate::fighters::native_states::GUARD,
         motion: 1,
         frame: 0.,
         rate: 0.,
@@ -55,13 +55,13 @@ fn scoped_regression_shield_tail_requires_native_progress() {
     };
     let mut lc = GameplayContext {
         gameplay: true,
-        situation: crate::native_states::situation::GROUND,
+        situation: crate::fighters::native_states::situation::GROUND,
         ..Default::default()
     };
     let enemy = |frame| {
         Some(Opponent {
             id: 2,
-            status: crate::native_states::status::ATTACK,
+            status: crate::fighters::native_states::status::ATTACK,
             motion: Some(MotionTiming {
                 kind: 2,
                 frame,
@@ -115,8 +115,8 @@ fn stationary_shield_releases_when_threat_and_opponent_clock_disappear() {
         let mut oos = OutOfShield::new();
         let mut c = Context {
             object: 1,
-            kind: crate::fighter_kinds::LUCINA,
-            status: crate::native_states::GUARD,
+            kind: crate::fighters::fighter_kinds::LUCINA,
+            status: crate::fighters::native_states::GUARD,
             motion: 1,
             frame: 0.,
             rate,
@@ -132,7 +132,7 @@ fn stationary_shield_releases_when_threat_and_opponent_clock_disappear() {
         };
         let mut lc = GameplayContext {
             gameplay: true,
-            situation: crate::native_states::situation::GROUND,
+            situation: crate::fighters::native_states::situation::GROUND,
             ..Default::default()
         };
         let sample = |oos: &mut OutOfShield, c, lc| {
@@ -159,9 +159,9 @@ fn stationary_shield_releases_when_threat_and_opponent_clock_disappear() {
         for _ in 0..8 {
             assert_eq!(sample(&mut oos, c, lc).owned, 0);
         }
-        c.status = crate::native_states::GUARD_DAMAGE;
+        c.status = crate::fighters::native_states::GUARD_DAMAGE;
         assert_eq!(sample(&mut oos, c, lc).requested, MAPPER_ZR);
-        c.status = crate::native_states::GUARD;
+        c.status = crate::fighters::native_states::GUARD;
         let _ = sample(&mut oos, c, lc);
         assert_eq!(sample(&mut oos, c, lc).owned, 0);
     }
@@ -172,8 +172,8 @@ fn threatened_shield_stays_held_without_a_punish_target() {
     let mut oos = OutOfShield::new();
     let context = Context {
         object: 1,
-        kind: crate::fighter_kinds::LUCINA,
-        status: crate::native_states::GUARD,
+        kind: crate::fighters::fighter_kinds::LUCINA,
+        status: crate::fighters::native_states::GUARD,
         motion: 1,
         frame: 1.,
         rate: 1.,
@@ -203,7 +203,7 @@ fn threatened_shield_stays_held_without_a_punish_target() {
         AutomaticConfig::default(),
     );
     assert_eq!(output.requested & MAPPER_ZR, MAPPER_ZR);
-    assert_eq!(output.owned, crate::ledge_trap::SEQUENCE_BUTTONS);
+    assert_eq!(output.owned, crate::policies::ledge_trap::SEQUENCE_BUTTONS);
     assert_eq!(output.stick, Some([0.; 2]));
     let mut safe = context;
     safe.threatened = false;
@@ -244,7 +244,7 @@ fn threatened_shield_stays_held_without_a_punish_target() {
     );
     assert_eq!(output.owned, 0);
     let mut stunned = context;
-    stunned.status = crate::native_states::GUARD_DAMAGE;
+    stunned.status = crate::fighters::native_states::GUARD_DAMAGE;
     stunned.threatened = false;
     let output = oos.sample_automatic_configured(
         true,

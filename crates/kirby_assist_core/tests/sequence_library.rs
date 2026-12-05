@@ -1,8 +1,8 @@
 //! Dormant fighter definitions are compact; only a requested identity expands.
-use kirby_assist_core::{
-    fighter_profiles::FighterProfiles,
-    sequence_config::{Catalog, SequenceLibrary, MAX_ACTIONS},
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::SequenceLibrary;
+use kirby_assist_core::sequence_config::MAX_ACTIONS;
 
 #[test]
 fn whole_roster_round_trips_one_fighter_at_a_time_without_static_menu_publication() {
@@ -17,7 +17,7 @@ fn whole_roster_round_trips_one_fighter_at_a_time_without_static_menu_publicatio
         "dormant definitions must not retain full tapes"
     );
     let mut fighters = 0;
-    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         let Some(profile) = profiles.profile(kind) else {
             continue;
         };
@@ -55,7 +55,8 @@ fn whole_roster_round_trips_one_fighter_at_a_time_without_static_menu_publicatio
 
 #[test]
 fn test_prefixed_ids_and_test_names_remain_available_in_library_and_menus() {
-    use kirby_assist_core::{fighter_kinds::KIRBY, fighter_profiles::presets::PresetSlot};
+    use kirby_assist_core::fighters::fighter_kinds::KIRBY;
+    use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
     let source = "[kirby.x.test_custom]\nname=Custom\nstart_delay=0\ndefault=true\nactions=jab\n[kirby.x.named]\nname=Recipe [TeSt]\nstart_delay=0\nactions=shield:4\n[kirby.x.ordinary]\nname=Ordinary\nstart_delay=0\nactions=grab\n";
     let catalog = Catalog::parse(source).unwrap();
     assert_eq!(catalog.len(), 3);
@@ -80,8 +81,8 @@ fn compact_storage_preserves_all_timing_binding_and_reaction_fields() {
     let catalog = Catalog::parse(source).unwrap();
     let library = SequenceLibrary::from_catalog(catalog.clone());
     for kind in [
-        kirby_assist_core::fighter_kinds::KIRBY,
-        kirby_assist_core::fighter_kinds::BOWSER,
+        kirby_assist_core::fighters::fighter_kinds::KIRBY,
+        kirby_assist_core::fighters::fighter_kinds::BOWSER,
     ] {
         let active = library.for_fighter(kind);
         assert_eq!(
@@ -101,7 +102,7 @@ fn compact_storage_preserves_all_timing_binding_and_reaction_fields() {
 #[test]
 fn every_registered_fighter_reference_belongs_to_the_same_native_identity() {
     let profiles = FighterProfiles::default();
-    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         let Some(profile) = profiles.profile(kind) else {
             continue;
         };

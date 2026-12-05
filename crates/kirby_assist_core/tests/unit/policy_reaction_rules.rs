@@ -1,9 +1,9 @@
 use super::*;
-use crate::{
-    fighter_profiles::{presets::PresetSlot, FighterProfiles},
-    native_input::*,
-    sequence_config::{persist, Catalog},
-};
+use crate::fighters::fighter_profiles::presets::PresetSlot;
+use crate::fighters::fighter_profiles::FighterProfiles;
+use crate::shared::native_input::*;
+use crate::sequence_config::persist;
+use crate::sequence_config::Catalog;
 /// Returns the `sequence` result.
 fn sequence(trigger: &str, actions: &str) -> Sequence {
     Catalog::parse(&format!(
@@ -18,8 +18,8 @@ fn context(frame: f32) -> GameplayContext {
     GameplayContext {
         held: true,
         gameplay: true,
-        status: crate::native_states::status::WAIT,
-        situation: crate::native_states::situation::GROUND,
+        status: crate::fighters::native_states::status::WAIT,
+        situation: crate::fighters::native_states::situation::GROUND,
         motion_kind: 1,
         motion_frame: frame,
         motion_rate: 1.,
@@ -140,7 +140,7 @@ fn roll_sequence_in_static_shield_uses_the_real_opponent_clock_from_its_first_sa
         let rules = resolved(sequence("roll:shielding:0:20:12:any:1", "wait:2,up_b:1"));
         let mut engine = Engine::default();
         let c = GameplayContext {
-            status: crate::native_states::GUARD,
+            status: crate::fighters::native_states::GUARD,
             motion_frame: 0.0,
             motion_rate: 1.0,
             ..context(0.0)
@@ -152,7 +152,7 @@ fn roll_sequence_in_static_shield_uses_the_real_opponent_clock_from_its_first_sa
                 id: t.id,
                 status: t.status,
                 position: t.position,
-                motion: Some(crate::gameplay::MotionTiming {
+                motion: Some(crate::shared::observations::gameplay::MotionTiming {
                     kind: t.motion,
                     frame: t.frame,
                     rate: t.rate,
@@ -234,7 +234,7 @@ fn different_native_roll_motion_does_not_inherit_the_previous_rolls_used_flag() 
 }
 #[test]
 fn recovery_rolls_preserve_crossing_and_vulnerability_checks() {
-    use crate::native_states::status;
+    use crate::fighters::native_states::status;
     for status in [
         ESCAPE_F,
         ESCAPE_B,
@@ -307,7 +307,8 @@ fn recovery_rolls_preserve_crossing_and_vulnerability_checks() {
 
 #[test]
 fn airborne_reactions_buffer_only_compatible_fresh_tapes_and_cancel_on_new_hit() {
-    use crate::native_states::{situation, status};
+    use crate::fighters::native_states::situation;
+    use crate::fighters::native_states::status;
     for (actions, ground_only, accepted) in [
         ("nair:3", false, true),
         ("up_b:3", false, true),
@@ -373,7 +374,7 @@ fn airborne_reactions_buffer_only_compatible_fresh_tapes_and_cancel_on_new_hit()
 
 #[test]
 fn automatic_recovery_rolls_rearm_without_confusing_getup_attacks() {
-    use crate::native_states::status;
+    use crate::fighters::native_states::status;
     let rules = resolved(sequence("auto_roll:20:12", "jab:1"));
     let mut engine = Engine::default();
     for (frame, status, expected) in [
@@ -515,7 +516,7 @@ fn filters_wait_for_native_vulnerability_and_cancel_never_replays() {
     let mut c = context(1.);
     assert_eq!(sample(&mut e, &r, c, target(1., 5.)).requested, 0);
     assert_eq!(e.feedback, Feedback::State);
-    c.status = crate::native_states::status::WALK;
+    c.status = crate::fighters::native_states::status::WALK;
     c.motion_frame = 2.;
     let mut t = target(2., 5.);
     t.vulnerable_in = Some(2.);

@@ -3,7 +3,7 @@ use super::*;
 fn ctx(frame: f32) -> TechContext {
     TechContext {
         object: 1,
-        status: crate::native_states::status::DAMAGE_FLY,
+        status: crate::fighters::native_states::status::DAMAGE_FLY,
         motion: 1,
         frame,
         rate: 1.0,
@@ -66,7 +66,7 @@ fn diagnostics_distinguish_rejections_mapper_receipt_and_native_success() {
     input.sample(true, true, 40, ctx(1.0));
     assert_eq!(input.diagnostic().reason, TechReason::Cooldown);
     input.sample(true, true, 40, TechContext {
-        status: crate::native_states::status::PASSIVE_WALL,
+        status: crate::fighters::native_states::status::PASSIVE_WALL,
         ..ctx(1.0)
     });
     assert_eq!(input.diagnostic().reason, TechReason::NativeSuccess);
@@ -133,7 +133,7 @@ fn success_clears_synthetic_cooldown_and_changed_prediction_cancels_unmapped_pre
                 true,
                 40,
                 TechContext {
-                    status: crate::native_states::status::PASSIVE_WALL,
+                    status: crate::fighters::native_states::status::PASSIVE_WALL,
                     motion: 2,
                     frame: 1.0,
                     ..ctx(1.0)
@@ -221,7 +221,7 @@ fn native_hitstop_allows_a_buffered_request_and_additive_mode_preserves_held_gua
     let mut input = TechInput::default();
     let stop = TechContext {
         stopped: true,
-        motion: crate::timing::NO_MOTION_KIND,
+        motion: crate::shared::timing::NO_MOTION_KIND,
         rate: 0.0,
         remaining_stop: 2,
         ..ctx(1.0)
@@ -246,7 +246,11 @@ fn native_hitstop_allows_a_buffered_request_and_additive_mode_preserves_held_gua
 #[test]
 fn shared_overlay_releases_both_triggers_before_a_fresh_tech_edge() {
     use crate::manual_controls::{ManualOverlay, TurboOutput};
-    use crate::native_input::{ButtonTrace, MAPPER_L, MAPPER_R, MAPPER_ZL, MAPPER_ZR};
+    use crate::shared::native_input::ButtonTrace;
+    use crate::shared::native_input::MAPPER_L;
+    use crate::shared::native_input::MAPPER_R;
+    use crate::shared::native_input::MAPPER_ZL;
+    use crate::shared::native_input::MAPPER_ZR;
     let shoulders = MAPPER_ZL | MAPPER_ZR | MAPPER_L | MAPPER_R;
     let human = ButtonTrace {
         held: MAPPER_ZL | MAPPER_ZR,
@@ -292,7 +296,7 @@ fn unavailable_animation_data_and_human_guard_do_not_erase_lockout_tracking() {
                 true,
                 40,
                 TechContext {
-                    motion: crate::timing::NO_MOTION_KIND,
+                    motion: crate::shared::timing::NO_MOTION_KIND,
                     rate: 0.0,
                     ..ctx(1.0)
                 }
@@ -309,10 +313,10 @@ fn unavailable_animation_data_and_human_guard_do_not_erase_lockout_tracking() {
 #[test]
 fn pending_tech_cannot_replay_into_ordinary_fall_or_air_dodge() {
     for status in [
-        crate::native_states::status::FALL,
-        crate::native_states::status::FALL_AERIAL,
-        crate::native_states::ESCAPE_AIR,
-        crate::native_states::ESCAPE_AIR_SLIDE,
+        crate::fighters::native_states::status::FALL,
+        crate::fighters::native_states::status::FALL_AERIAL,
+        crate::fighters::native_states::ESCAPE_AIR,
+        crate::fighters::native_states::ESCAPE_AIR_SLIDE,
     ] {
         let mut input = TechInput::default();
         assert!(input.sample(true, true, 40, ctx(1.0)).press);
@@ -405,10 +409,10 @@ fn prediction_gap_releases_ownership_without_rearming_lockout_and_recovery_hands
         TechOutput::default()
     );
     for status in [
-        crate::native_states::status::FALL,
-        crate::native_states::status::FALL_AERIAL,
-        crate::native_states::ESCAPE_AIR,
-        crate::native_states::status::PASSIVE,
+        crate::fighters::native_states::status::FALL,
+        crate::fighters::native_states::status::FALL_AERIAL,
+        crate::fighters::native_states::ESCAPE_AIR,
+        crate::fighters::native_states::status::PASSIVE,
     ] {
         let mut input = TechInput::default();
         assert_eq!(
@@ -431,7 +435,7 @@ fn prediction_gap_releases_ownership_without_rearming_lockout_and_recovery_hands
 fn first_unknown_clock_still_records_the_configured_human_guard_cooldown() {
     let mut input = TechInput::default();
     let unknown = TechContext {
-        motion: crate::timing::NO_MOTION_KIND,
+        motion: crate::shared::timing::NO_MOTION_KIND,
         frame: f32::NAN,
         contact_in: None,
         ..ctx(0.)
@@ -444,7 +448,7 @@ fn first_unknown_clock_still_records_the_configured_human_guard_cooldown() {
 
 #[test]
 fn observed_tech_clears_lockout_even_before_its_animation_clock_is_available() {
-    for status in crate::native_states::status::PASSIVE..=crate::native_states::status::PASSIVE_CEIL
+    for status in crate::fighters::native_states::status::PASSIVE..=crate::fighters::native_states::status::PASSIVE_CEIL
     {
         let mut input = TechInput::default();
         input.sample(true, true, 40, ctx(1.0));
@@ -452,7 +456,7 @@ fn observed_tech_clears_lockout_even_before_its_animation_clock_is_available() {
         assert_eq!(input.cooldown_remaining(), 40.0);
         let accepted = TechContext {
             status,
-            motion: crate::timing::NO_MOTION_KIND,
+            motion: crate::shared::timing::NO_MOTION_KIND,
             frame: f32::NAN,
             rate: 0.0,
             contact_in: None,
@@ -509,7 +513,7 @@ fn native_safe_contact_can_deliver_during_a_frozen_or_unavailable_animation_cloc
             );
         }
         let unsafe_c = TechContext {
-            status: crate::native_states::status::FALL,
+            status: crate::fighters::native_states::status::FALL,
             ..c
         };
         assert_eq!(
@@ -521,11 +525,12 @@ fn native_safe_contact_can_deliver_during_a_frozen_or_unavailable_animation_cloc
 
 #[test]
 fn tech_preparation_and_delivery_mask_guard_aliases_without_erasing_jump_attack_or_di() {
-    use crate::{
-        action_owner::{ActionOwnership, Intent, Owner},
-        manual_controls::{ManualOverlay, TurboOutput},
-        native_input::*,
-    };
+    use crate::shared::controller::action_owner::ActionOwnership;
+    use crate::shared::controller::action_owner::Intent;
+    use crate::shared::controller::action_owner::Owner;
+    use crate::manual_controls::ManualOverlay;
+    use crate::manual_controls::TurboOutput;
+    use crate::shared::native_input::*;
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let mut t = TechInput::default();
         let mut overlay = ManualOverlay::default();
@@ -685,16 +690,16 @@ fn no_or_distant_collision_forecast_does_not_reserve_controls() {
     assert!(preparation.owns_guard && !preparation.press);
     assert_eq!(
         preparation.owned_buttons(),
-        crate::native_input::SEQUENCE_GUARD_INPUTS
+        crate::shared::native_input::SEQUENCE_GUARD_INPUTS
     );
 }
 
 #[test]
 fn guard_handback_after_tech_never_manufactures_a_held_shield_or_grab_edge() {
-    use crate::{
-        manual_controls::{AssistGuardHandoff, ManualOverlay, TurboOutput},
-        native_input::*,
-    };
+    use crate::manual_controls::AssistGuardHandoff;
+    use crate::manual_controls::ManualOverlay;
+    use crate::manual_controls::TurboOutput;
+    use crate::shared::native_input::*;
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let mut handback = AssistGuardHandoff::new();
         let mut overlay = ManualOverlay::default();

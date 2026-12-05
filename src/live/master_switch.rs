@@ -1,6 +1,7 @@
 //! The master gesture stays available independently of assistance and rendering.
 use super::*;
-use kirby_assist_core::{native_input::HANDHELD_NPAD_ID, runtime_toggle::RuntimeToggle};
+use kirby_assist_core::shared::native_input::HANDHELD_NPAD_ID;
+use kirby_assist_core::runtime::runtime_toggle::RuntimeToggle;
 
 const NPAD_STYLE_FULL_KEY: u32 = 0x1;
 const NPAD_STYLE_HANDHELD: u32 = 0x2;
@@ -66,8 +67,8 @@ pub(super) fn install() {
                     let buttons = selected_hid_buttons();
                     if probe != last_probe
                         || buttons.is_some_and(|b| {
-                            b & kirby_assist_core::runtime_toggle::CHORD
-                                == kirby_assist_core::runtime_toggle::CHORD
+                            b & kirby_assist_core::runtime::runtime_toggle::CHORD
+                                == kirby_assist_core::runtime::runtime_toggle::CHORD
                         })
                     {
                         refresh_master_match_lock(observations::battle_menu_ready_go());
@@ -75,7 +76,7 @@ pub(super) fn install() {
                     }
                     if let Some(buttons) = buttons {
                         let enabled = RUNTIME_ENABLED.load(Ordering::Acquire);
-                        let blocked = kirby_assist_core::runtime_toggle::toggle_blocked(
+                        let blocked = kirby_assist_core::runtime::runtime_toggle::toggle_blocked(
                             enabled,
                             MASTER_IN_MATCH.load(Ordering::Acquire),
                         );

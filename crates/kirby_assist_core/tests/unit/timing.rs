@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn recovery_uses_known_cancel_or_end_without_treating_invalid_clocks_as_ready() {
-    use crate::gameplay::recovery_frames;
+    use crate::shared::observations::gameplay::recovery_frames;
     assert_eq!(recovery_frames(12., 10., 0., 1.), Some(0.));
     assert_eq!(recovery_frames(12., f32::NAN, 10., 1.), Some(0.));
     assert_eq!(recovery_frames(4., f32::NAN, 10., 2.), Some(3.));
@@ -78,7 +78,7 @@ fn clock_reuses_polls_freezes_in_stop_and_accepts_loops_and_identity_changes() {
     let mut clock = AnimationClock::default();
     let sample = AnimationSample {
         object: 1,
-        status: crate::native_states::status::WAIT,
+        status: crate::fighters::native_states::status::WAIT,
         kind: 1,
         frame: 5.0,
         auxiliary: 0.0,
@@ -127,7 +127,7 @@ fn native_timer_advances_mash_in_a_frozen_pose_without_counting_mapper_polls() {
     let mut clock = AnimationClock::default();
     let sample = AnimationSample {
         object: 1,
-        status: crate::native_states::status::WALK,
+        status: crate::fighters::native_states::status::WALK,
         kind: 1,
         frame: 0.0,
         auxiliary: 30.0,

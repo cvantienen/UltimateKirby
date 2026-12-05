@@ -40,9 +40,8 @@ the match loop does not repeatedly read the sequence file.
 The local master recipe file is
 `deployment/ultimate/kirby_assist/sequences.txt` (installed on the SD card at
 `/ultimate/kirby_assist/sequences.txt`). It contains universal settings, fighter
-settings, ledge/button recipes, and separate assist-rule sections. `config.txt`
-is a compatibility fallback for older sequence files that do not contain
-`[universal.settings]`. External file edits take effect after restarting Smash.
+settings, ledge/button recipes, and separate assist-rule sections. Shared settings
+use `[universal.settings]` or Rust defaults; `config.txt` is no longer read. External file edits take effect after restarting Smash.
 Training saves are a separate in-session path and update the live configuration
 through the serialized save worker. A completed file write and consumption of its
 live result are separate stages; neither promises an atomic transaction across
@@ -53,8 +52,7 @@ all files, runtime state, or an external editor. The exact editor controls and f
 Rust fallback values are not necessarily the shipped universal settings.
 For example, fallback auto-tech/DI/SDI/takeover are OFF, while the currently
 verified supplied universal source turns them ON. Universal settings take
-precedence over legacy `config.txt` as a section, and fighter overrides remain
-separate. See [the complete settings reference](SETTINGS_REFERENCE.md).
+come only from the sequence catalog, and fighter overrides remain separate. See [the complete settings reference](SETTINGS_REFERENCE.md).
 
 ## One frame: observation to controller input
 
@@ -168,17 +166,16 @@ When more than one applies, scenario priority is:
 4. Hitstun
 5. Parry
 6. Footstool
-7. Ledge trump
-8. Landing
-9. Ledge
-10. Grounded
-11. Airborne
+7. Landing
+8. Ledge
+9. Grounded
+10. Airborne
 
 `AssistEngine::evaluate()` checks whether the engine and scope are enabled,
 selects the highest-priority applicable scenario, checks its rule and timing,
 then arbitrates its controller recipe against current human input. A missing
 prerequisite leaves human input intact. Rule storage is fixed-size
-(`MAX_SCENARIO_RULES = 11`); a defined scenario or future playback slot is not
+(`MAX_SCENARIO_RULES = 10`); a defined scenario or future playback slot is not
 by itself a wired gameplay feature. See `crates/kirby_assist_core/src/shared/observations.rs`,
 `policies/assist.rs`, and `config.rs`. The generic runner reads human input first.
 If human input is unavailable it returns `None` without writing; if context or
@@ -240,7 +237,7 @@ the live callback.
 | Reaction assists | Evaluate situational rules separately from manually selected recipes | [Reaction rules](REACTION_RULES.md), [Roll read](ROLL_READ.md), [Spot punish](SPOT_PUNISH.md), [Out of shield](OUT_OF_SHIELD.md), [Grab dodge](GRAB_DODGE.md) |
 | Ledge and recovery | Track ledge context and run configured/manual controller responses | [Ledge autopilot](LEDGE_TRAP.md), [ledge trump](LEDGE_TRUMP.md), [vulnerable ledge](TWO_FRAME.md) |
 | Defense and hitstun | Active ledge guard/OOS defense, tech, mash, and directional influence | [automatic tech](AUTO_TECH.md), [analog mash](ANALOG_MASH.md), [DI/SDI](DI_SDI.md), [trip follow-up](TRIP_AND_SDI.md) |
-| Dormant policy reference | Rich shield-pressure/reaction rules and universal held-defense state machine are not wired into production | [Shield pressure](SHIELD_PRESSURE.md), [Auto defense status](AUTO_DEFENSE.md) |
+| Removed policies | Disconnected shield-pressure and universal held-defense state machines were removed; active ledge guard/OOS helpers remain | [Mode rules](MODE_RULES.md) |
 | Combat and training | Run input recipes and training observations without changing native moves | [Input recipes](INPUT_RECIPES.md), [training monitor](TRAINING_MONITOR.md) |
 | Roster behavior | Choose fighter profiles and inspect generated references and authored notes | [Fighter overview](FIGHTERS.md) |
 

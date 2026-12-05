@@ -18,12 +18,10 @@ move speed, invincibility, damage, or whether Smash accepts the request.
 | Saved recipes and assist rules | `[fighter.situation.choice_id]` and `[template.id]` | Literal input tapes, per-button choices, ledge responses and event-triggered actions | Text edit: restart. Training editor: preview/edit in memory, then save explicitly |
 | Match-session choices | Menu ON/OFF rows and selected choices | Current match's active tools and selected responses | Immediate when admitted by the current controller/menu state; ordinary transient choices reset with session cleanup |
 
-**The shared section is not merged with `config.txt`.** The loader first parses
-`sequences.txt`. If it contains `[universal.settings]`, that section is the shared
-configuration and `config.txt` is not read. If it does not, the loader tries
-`SD:/ultimate/kirby_assist/config.txt`. If that file is also missing, Rust fallback
-defaults are used. Missing `sequences.txt` means no saved recipe catalog; there is
-no compiled ledge-response tape that silently replaces it.
+**Shared settings come only from `sequences.txt`.** `[universal.settings]`
+is the shared source. If absent, Rust defaults are used; the legacy
+`config.txt` fallback has been removed. Missing `sequences.txt` leaves an empty
+recipe catalog, never compiled fighter-response tapes.
 
 The file supplied with this checkout and Rust's fallback defaults are different.
 For example, the supplied shared section enables Auto-tech, DI and SDI, while the
@@ -62,8 +60,7 @@ auto_di = false
 auto_sdi = false
 ```
 
-This is a **complete shared settings source**, not a patch merged into
-`config.txt`. Omitted keys use Rust defaults. It does not define ledge or button
+This is a **complete shared settings source**. Omitted keys use Rust defaults. It does not define ledge or button
 recipes. Add them separately using [Sequence files](SEQUENCE_FILES.md).
 
 ## 3. Units and vocabulary
@@ -83,8 +80,8 @@ recipes. Add them separately using [Sequence files](SEQUENCE_FILES.md).
 - **Ownership:** a selected input request can reserve specific controls or a
   release frame. Other tools do not simply add all their buttons together.
 - **Dormant:** retained source/model logic without a production caller.
-- **Retired saved name:** rejected with an actionable migration error. Source
-  re-exports and retained metadata are not blanket saved-file compatibility.
+- **Unsupported saved name:** rejected by ordinary unknown-key, header, or built-in
+  validation. Retired-name special cases and automatic migrations are removed.
 
 ## 4. Shared settings reference
 
@@ -98,7 +95,7 @@ promise about a user's installed SD card.
 | Key | Rust fallback | Supplied | Accepted value / meaning |
 | --- | --- | --- | --- |
 | `enabled` | `true` | `true` | Boolean. `false` prevents startup hook installation; changing it requires restart. The outside-battle runtime gesture is a separate temporary switch |
-| `player_index` | `0` | `0` | Integer `0..7`: physical local controller identity, not fighter-manager position or Arena participant number. `npad_id` is an alias |
+| `player_index` | `0` | `0` | Integer `0..7`: physical local controller identity, not fighter-manager position or Arena participant number. The old `npad_id` alias is rejected |
 | `control_layout` | `default` | `default` | `default` or `brother`, case-insensitive values. Selects translation of canonical assisted inputs; does not alter Smash's saved control profile |
 | `takeover` | `false` | `true` | Boolean. Allows the active raw mash/tech helper to release relevant physical controls. It does not make every feature own every input |
 | `sequence_input_delay_frames` | `0` | omitted → `0` | Integer `0..120`. Explicit sequence queue compensation; no automatic network-delay measurement or guaranteed online synchronization |
@@ -166,61 +163,14 @@ Acquisition means finding an opponent; following means retaining that opponent.
 Neither changes the range in an explicit `range:...` recipe step. See
 [Ledge trap](LEDGE_TRAP.md) and [Turbo controls](TURBO_CONTROLS.md).
 
-### Retired saved names require migration
+### Removed compatibility
 
-Known retired saved names are **rejected with a line/name migration error**,
-not accepted/ignored or silently rewritten. Remove obsolete tuning; re-author
-needed actions as supported fighter-specific recipes. Unknown keys also fail.
-A single invalid section prevents loading the catalog, so migrate before restart.
-
-Rejected shared names include:
-
-- `tech_debug`, `auto_turn_tilit_active` (use `auto_turn_tilts_active`),
-  `kirby_auto_duck`, `combo_enabled`, `combo_starter`,
-  `combo_max_start_percent`, `combo_grab_range`, `combo_fair_range`.
-- `mash_interval_frames`, `alternate_mash`, `mash_buttons_per_frame`;
-  `dpad_b_reverse`, `dpad_slide`, `r3_turbo`, `l3_turbo`, `dpad_turbo`,
-  `turbo_phase_frames`.
-- Retired compiled ledge timing/range/throw selectors:
-  `ledge_nair_hit_lead_frames`, `ledge_stone_hit_lead_frames`,
-  `ledge_stone_startup_frames`, `ledge_drop_request_timeout_frames`,
-  `ledge_roll_hit_window_frames`, `ledge_grab_buffer_frames`,
-  `ledge_getup_attack`, `ledge_tilt_range`, `ledge_grab_range`,
-  `ledge_roll_dash_range`, `ledge_roll_smash_range`, `ledge_roll_distance`,
-  `ledge_throw_outward`, `ledge_jump_response`, `ledge_fair_range`,
-  `ledge_fair_vertical_range`, `ledge_fair_delay_frames`,
-  `ledge_fair_lead_frames`, `ledge_fair_jump_squat_buffer`,
-  `ledge_fair_buffer_frame`, `ledge_anti_air_range`, `ledge_anti_air_height`.
-
-Rejected fighter tuning names include `auto_defense_lead_frames`;
-`auto_spacing_ground_move`, `auto_spacing_ground_startup`,
-`auto_spacing_ground_active_frames`, `auto_spacing_ground_reach`,
-`auto_spacing_ground_height`, `auto_spacing_ground_commitment`;
-`auto_spacing_aerial_move`, `auto_spacing_aerial_startup`,
-`auto_spacing_aerial_active_frames`, `auto_spacing_aerial_reach`,
-`auto_spacing_aerial_height`, `auto_spacing_aerial_commitment`;
-`auto_spacing_ground_speed`, `auto_spacing_maximum_drift`,
-`auto_spacing_minimum_drift`, `auto_spacing_ground_braking`,
-`auto_spacing_air_braking`, `auto_spacing_braking_distance`.
-Constants remain reserved schema positions; these names no longer roundtrip.
-Current spacing uses engagement X/Y and ground/air retreat-stick limits;
-manual walking behavior is unchanged. `Builtin::AutoSpacing` and
-`Builtin::AutoSpacingToggle` variants were removed, not merely hidden or rejected;
-active L-mode spacing remains. Saved-name rejection is not blanket API removal:
-implementation tags and direct `throw_outward` fields can still exist in source
-while saved `ledge_throw_outward` is rejected.
-
-Rejected helper names: `short_hop`, `auto_defense_hold`,
-`auto_defense_toggle`, `auto_spacing`, `auto_spacing_toggle` when used as
-built-in bindings. Literal `short_hop:1` recipe input remains supported.
-Current picker roles are Default, Ledge trump, L mode swap and Counter.
-
-Retired L/R/ZL/ZR (including lz/rz) custom binding headers and universal X/Y
-binding headers are rejected. Use fighter-specific X/Y/D-pad/L3/R3 rows.
-Legacy `mode`/`activation` binding sections must be migrated, not relied on
-for silent compatibility. Source APIs/re-exports and dormant rich reaction
-metadata are separate from saved-file acceptance. The `config.txt` fallback
-when universal settings are absent remains; it does not bypass rejection.
+The loader no longer reads `config.txt`. Old saved-name aliases and automatic
+L-mode assignment migration are not supported. Unsupported shared keys, fighter
+keys, headers, and built-ins fail normal validation; they are not ignored.
+Use current fighter-specific recipe rows and the current built-in picker.
+Literal `short_hop` remains a recipe action, not a built-in binding.
+Old files must be edited explicitly before restarting.
 
 ## 5. Which guide covers each mode?
 
@@ -306,7 +256,7 @@ internals merely to make a test or UI field convenient.
 ## 8. Diagnose a setting that seems to do nothing
 
 - Verify the **active SD file**, section and exact spelling, not just a local
-  source copy. Shared `[universal.settings]` may shadow `config.txt`.
+  source copy. Shared settings must be in `[universal.settings]`; `config.txt` is not read.
 - Distinguish a stored startup default from a current match switch.
 - Confirm the controlled fighter supports that helper and the assigned button
   is not currently consumed by visible-menu navigation.

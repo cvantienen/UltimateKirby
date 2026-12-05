@@ -1,6 +1,64 @@
 mod takeover_tests {
     use super::*;
-    use crate::{gameplay::ControllerOutput, native_input::GAMEPLAY_BUTTONS};
+    use crate::shared::observations::gameplay::ControllerOutput;
+    use crate::shared::native_input::GAMEPLAY_BUTTONS;
+
+    #[test]
+    fn rule_snapshot_distinguishes_admission_from_commitment_and_safety() {
+        let mut ownership = ActionOwnership::new();
+        let intent = Intent { owner: Owner::OptionRead, present: true, committed: true };
+        assert_eq!(ownership.select(true, &[intent]), Some(Owner::OptionRead));
+        ownership.set_automatic_suspended(true);
+        ownership.set_ledge_priority(true);
+        let rules = ownership.rules();
+        assert!(!rules.admits(Owner::OptionRead));
+        assert!(ownership.allows(Owner::OptionRead));
+        assert!(rules.safety_interrupts());
+        assert!(ownership.allows(Owner::Safety));
+        assert!(!ownership.allows_after_release(Owner::OptionRead, Owner::OptionRead));
+        ownership.set_counter_hold(true);
+        let rules = ownership.rules();
+        assert!(!rules.safety_interrupts());
+        assert!(!rules.admits(Owner::Safety));
+        assert!(rules.admits(Owner::Counter));
+        assert!(rules.admits(Owner::GrabDodge));
+    }
+
+    #[test]
+    fn ledge_reservation_blocks_spacing_exception_but_counter_hold_overrides_it() {
+        let mut ownership = ActionOwnership::new();
+        ownership.set_l_mode_hold(Some(Owner::Spacing));
+        ownership.set_automatic_suspended(true);
+        ownership.set_ledge_priority(true);
+        assert!(!ownership.allows(Owner::GrabDodge));
+        assert!(!ownership.allows(Owner::Spacing));
+        assert!(ownership.allows(Owner::Safety));
+        ownership.set_counter_hold(true);
+        assert!(ownership.allows(Owner::GrabDodge));
+        assert!(ownership.allows(Owner::Counter));
+        assert!(!ownership.allows(Owner::Safety));
+        ownership.set_counter_hold(false);
+        assert!(!ownership.allows(Owner::GrabDodge));
+        ownership.set_l_mode_hold(Some(Owner::Ledge));
+        assert!(ownership.allows(Owner::Ledge));
+        assert!(!ownership.allows(Owner::OptionRead));
+    }
+
+    #[test]
+    fn feature_rules_only_admit_verified_specialized_fighter_adapters() {
+        use crate::shared::controller::mode_rules::feature;
+        use crate::fighters::fighter_kinds::KIRBY;
+        use crate::fighters::fighter_kinds::LUCINA;
+        use crate::fighters::fighter_kinds::MARTH;
+        use crate::fighters::fighter_kinds::MR_GAME_AND_WATCH;
+        for (owner, supported) in [(Owner::Counter, LUCINA), (Owner::Reflect, MR_GAME_AND_WATCH),
+            (Owner::Fair, KIRBY), (Owner::Trip, KIRBY)] {
+            assert!(feature(owner).supports_fighter(supported));
+            assert!(!feature(owner).supports_fighter(MARTH));
+            assert!(!feature(owner).supports_fighter(-1));
+        }
+        assert!(feature(Owner::GrabDodge).supports_fighter(MARTH));
+    }
 
     #[test]
     fn spacing_allows_grab_dodge_preemption_and_resumes_without_other_automatic_modes() {
@@ -83,8 +141,8 @@ mod takeover_tests {
         assert_eq!(neutral.owned & GAMEPLAY_BUTTONS, GAMEPLAY_BUTTONS);
         assert_eq!(neutral.stick, Some([0.; 2]));
         let shield = ControllerOutput {
-            requested: crate::native_input::MAPPER_ZR,
-            owned: crate::ledge_trap::SEQUENCE_BUTTONS,
+            requested: crate::shared::native_input::MAPPER_ZR,
+            owned: crate::policies::ledge_trap::SEQUENCE_BUTTONS,
             stick: Some([0.; 2]),
             ..ControllerOutput::NONE
         };

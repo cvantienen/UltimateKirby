@@ -16,8 +16,8 @@ fn context() -> GameplayContext {
         can_act: true,
         can_control: true,
         stopped: false,
-        status: crate::native_states::status::WAIT,
-        situation: crate::native_states::situation::GROUND,
+        status: crate::fighters::native_states::status::WAIT,
+        situation: crate::fighters::native_states::situation::GROUND,
         motion_frame: 0.0,
         motion_kind: 1,
         motion_rate: 1.0,
@@ -26,7 +26,7 @@ fn context() -> GameplayContext {
         ground_brake: Some(0.1),
         walk_stick: None,
         facing: -1.0,
-        previous_status: crate::native_states::status::WAIT,
+        previous_status: crate::fighters::native_states::status::WAIT,
         can_grab: true,
         can_tilt: true,
         can_down_tilt: true,
@@ -74,7 +74,7 @@ fn changed_geometry_on_duplicate_native_frames_cannot_spend_trump_timeout() {
         150,
         false,
         GameplayContext {
-            situation: crate::native_states::situation::AIR,
+            situation: crate::fighters::native_states::situation::AIR,
             status: FALL,
             can_act: false,
             position: [-1.0, -0.1],
@@ -97,8 +97,8 @@ fn tap_runs_both_ledges_and_releases_at_catch_without_a_followup() {
         assert_eq!(start.stick, Some([-side * 0.55, 0.0]));
         assert_eq!(start.requested, 0);
         let falling = GameplayContext {
-            situation: crate::native_states::situation::AIR,
-            status: crate::native_states::status::FALL,
+            situation: crate::fighters::native_states::situation::AIR,
+            status: crate::fighters::native_states::status::FALL,
             can_act: false,
             position: [-side, -0.1],
             ..ground
@@ -195,14 +195,14 @@ fn damage_and_excessive_drop_cancel_control() {
     for interrupted in [
         GameplayContext {
             can_act: false,
-            status: crate::native_states::status::DAMAGE_FLY_METEOR,
-            situation: crate::native_states::situation::AIR,
+            status: crate::fighters::native_states::status::DAMAGE_FLY_METEOR,
+            situation: crate::fighters::native_states::situation::AIR,
             ..context()
         },
         GameplayContext {
             can_act: false,
-            status: crate::native_states::status::FALL,
-            situation: crate::native_states::situation::AIR,
+            status: crate::fighters::native_states::status::FALL,
+            situation: crate::fighters::native_states::situation::AIR,
             position: [0.0, -17.0],
             ..context()
         },
@@ -307,7 +307,7 @@ fn hitstop_preserves_a_run_but_same_tick_damage_cancels_cached_movement() {
     assert_eq!(state.sample(true, 1, false, stopped, None).owned, 0);
     assert_ne!(state.sample(true, 2, false, ctx, None).owned, 0);
     let damage = GameplayContext {
-        status: crate::native_states::status::DAMAGE_FLY,
+        status: crate::fighters::native_states::status::DAMAGE_FLY,
         can_act: false,
         ..ctx
     };

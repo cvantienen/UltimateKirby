@@ -1,4 +1,5 @@
-use kirby_assist_core::{autopilot_guard::approaching_active_attack, live_input::LiveConfig};
+use kirby_assist_core::policies::autopilot_guard::approaching_active_attack;
+use kirby_assist_core::live_input::LiveConfig;
 
 #[test]
 fn old_configs_enable_defense_and_explicit_disable_remains_available() {
@@ -52,7 +53,9 @@ fn relative_motion_predicts_approach_from_either_side_but_not_distant_attacks() 
 
 #[test]
 fn active_capsules_reject_empty_diagonal_corners_and_invalid_envelopes() {
-    use kirby_assist_core::autopilot_guard::{active_hitbox_threat_with, Envelope, Hitbox};
+    use kirby_assist_core::policies::autopilot_guard::active_hitbox_threat_with;
+    use kirby_assist_core::policies::autopilot_guard::Envelope;
+    use kirby_assist_core::policies::autopilot_guard::Hitbox;
     let hit = Hitbox {
         start: [-20., 10., 0.], end: [10., 40., 0.], radius: 1., velocity: [0.; 2],
     };
@@ -72,10 +75,9 @@ fn active_capsules_reject_empty_diagonal_corners_and_invalid_envelopes() {
 
 #[test]
 fn imminent_moves_use_real_startup_and_rate_without_predicting_unknown_aerials() {
-    use kirby_assist_core::{
-        autopilot_guard::referenced_imminent_attack_with, fighter_data::named_move,
-        timing::motion_hash,
-    };
+    use kirby_assist_core::policies::autopilot_guard::referenced_imminent_attack_with;
+    use kirby_assist_core::fighters::fighter_data::named_move;
+    use kirby_assist_core::shared::timing::motion_hash;
     let down_tilt = named_move(6, "Down Tilt").unwrap();
     let motion = motion_hash("attack_lw3");
     assert!(down_tilt.motions.contains(&motion));
@@ -120,9 +122,10 @@ fn imminent_moves_use_real_startup_and_rate_without_predicting_unknown_aerials()
 
 #[test]
 fn guard_tail_bridges_gaps_in_native_frames_and_release_cancels_immediately() {
-    use kirby_assist_core::autopilot_guard::{GuardClock, GuardHold};
+    use kirby_assist_core::policies::autopilot_guard::GuardClock;
+    use kirby_assist_core::policies::autopilot_guard::GuardHold;
     let clock = |frame| GuardClock {
-        status: kirby_assist_core::native_states::GUARD,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         motion: 123,
         frame,
         rate: 1.,
@@ -154,9 +157,10 @@ fn guard_tail_bridges_gaps_in_native_frames_and_release_cancels_immediately() {
 
 #[test]
 fn stationary_guard_and_enemy_cannot_renew_an_ended_threat() {
-    use kirby_assist_core::autopilot_guard::{GuardClock, GuardHold};
+    use kirby_assist_core::policies::autopilot_guard::GuardClock;
+    use kirby_assist_core::policies::autopilot_guard::GuardHold;
     let own = GuardClock {
-        status: kirby_assist_core::native_states::GUARD,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         motion: 123,
         frame: 10.,
         rate: 0.,
@@ -165,7 +169,7 @@ fn stationary_guard_and_enemy_cannot_renew_an_ended_threat() {
     let enemy = Some((
         7,
         GuardClock {
-            status: kirby_assist_core::native_states::status::WAIT,
+            status: kirby_assist_core::fighters::native_states::status::WAIT,
             motion: 456,
             rate: 1.,
             ..own
@@ -198,7 +202,7 @@ fn stationary_guard_and_enemy_cannot_renew_an_ended_threat() {
     });
     assert!(!hold.sample_with_progress(true, false, own, 4., expired));
     let stun = GuardClock {
-        status: kirby_assist_core::native_states::GUARD_DAMAGE,
+        status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
         ..own
     };
     assert!(hold.sample_with_progress(true, false, stun, 4., enemy));
@@ -208,9 +212,10 @@ fn stationary_guard_and_enemy_cannot_renew_an_ended_threat() {
 
 #[test]
 fn unknown_or_rewound_clocks_do_not_leave_a_shield_latched() {
-    use kirby_assist_core::autopilot_guard::{GuardClock, GuardHold};
+    use kirby_assist_core::policies::autopilot_guard::GuardClock;
+    use kirby_assist_core::policies::autopilot_guard::GuardHold;
     let c = GuardClock {
-        status: kirby_assist_core::native_states::GUARD,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         motion: 123,
         frame: 10.,
         rate: 1.,
@@ -224,7 +229,7 @@ fn unknown_or_rewound_clocks_do_not_leave_a_shield_latched() {
         true,
         false,
         GuardClock {
-            motion: kirby_assist_core::timing::NO_MOTION_KIND,
+            motion: kirby_assist_core::shared::timing::NO_MOTION_KIND,
             ..c
         }
     ));

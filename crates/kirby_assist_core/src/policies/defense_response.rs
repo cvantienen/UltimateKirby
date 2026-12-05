@@ -1,37 +1,22 @@
-//! Held universal defense and event-triggered defensive responses. No native calls or scans.
-use crate::{
-    gameplay::{ControllerOutput, GameplayContext, Opponent},
-    ledge_trap::InputTimeline,
-    move_input::{finite_positions, UpBFlow, UpBVerdict},
-    reaction_rules::{automatic_plan, Resolved, Trigger},
-    sequence_config::Sequence,
-    settings::AssistSettings,
-};
-
-/// Native eligibility is read afresh; this policy never changes fighter state.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Context {
-    pub object: u32,
-    pub situation: i32,
-    pub allowed: bool,
-    pub stopped: bool,
-    pub guard_ready: bool,
-    pub air_dodge_ready: bool,
-    pub air_dodging: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Contact {
-    pub source: u32,
-    pub in_frames: f32,
-    pub projectile: bool,
-}
+//! Shared defensive eligibility, geometry helpers and event-triggered responses. No native calls or scans.
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::observations::gameplay::GameplayContext;
+use crate::shared::observations::gameplay::Opponent;
+use crate::policies::ledge_trap::InputTimeline;
+use crate::policies::move_input::finite_positions;
+use crate::policies::move_input::UpBFlow;
+use crate::policies::move_input::UpBVerdict;
+use crate::policies::reaction_rules::automatic_plan;
+use crate::policies::reaction_rules::Resolved;
+use crate::policies::reaction_rules::Trigger;
+use crate::sequence_config::Sequence;
+use crate::config::settings::AssistSettings;
 
 pub fn native_allowed(kind: i32, status: i32, situation: i32, captured: bool, allowed: bool) -> bool {
     allowed && !captured
-        && matches!(situation, crate::native_states::situation::GROUND | crate::native_states::situation::AIR)
-        && !crate::action_owner::native_grab_active(status)
-        && !crate::native_states::fighter_sequence_interrupted(kind, status)
+        && matches!(situation, crate::fighters::native_states::situation::GROUND | crate::fighters::native_states::situation::AIR)
+        && !crate::shared::controller::action_owner::native_grab_active(status)
+        && !crate::fighters::native_states::fighter_sequence_interrupted(kind, status)
 }
 
 /// Only the verified countdown may relax ordinary damage interruption for a
@@ -48,7 +33,7 @@ pub fn native_allowed_input(
         || allowed
             && !captured
             && recovery_input
-            && crate::native_states::airborne_damage_input(status, situation, Some(0.0))
+            && crate::fighters::native_states::airborne_damage_input(status, situation, Some(0.0))
 }
 
 /// Shared bounded lookahead for the native scan and held policy.
@@ -61,9 +46,9 @@ pub fn defense_horizon(lead_frames: f32, input_delay: f32) -> Option<f32> {
 
 /// Scale a root-relative body estimate without treating size changes as immunity.
 pub fn scaled_body(
-    mut body: crate::auto_counter::Config,
+    mut body: crate::fighters::auto_counter::Config,
     scale: f32,
-) -> Option<crate::auto_counter::Config> {
+) -> Option<crate::fighters::auto_counter::Config> {
     if !(0.01..=10.0).contains(&scale) {
         return None;
     }
@@ -76,134 +61,9 @@ pub fn scaled_body(
         .then_some(body)
 }
 
-#[derive(Default)]
-pub struct Defense {
-    object: Option<u32>,
-    last_tick: Option<i64>,
-    pending_since: Option<i64>,
-    delivered: bool,
-    air_used: bool,
-    unavailable_seen: bool,
-}
-impl Defense {
-    pub const fn new() -> Self {
-        Self { object: None, last_tick: None, pending_since: None, delivered: false,
-            air_used: false, unavailable_seen: false }
-    }
-
-    pub fn reset(&mut self) {
-        *self = Self::new();
-    }
-
-    pub fn air_pending(&self) -> bool {
-        self.pending_since.is_some()
-    }
-
-    /// Call only after the selected air-Guard packet actually reaches the mapper.
-    /// The mapper must clear its cached requested bits after acknowledging it.
-    pub fn mapped_air_dodge(&mut self) {
-        if self.pending_since.is_some() {
-            self.delivered = true;
-        }
-    }
-
-    pub fn sample(
-        &mut self,
-        tick: i64,
-        held: bool,
-        c: Context,
-        contact: Option<Contact>,
-        lead_frames: f32,
-        input_delay: f32,
-    ) -> ControllerOutput {
-        use crate::native_states::situation::{AIR, GROUND};
-        if !held || !c.allowed || !matches!(c.situation, GROUND | AIR) {
-            self.reset();
-            return ControllerOutput::NONE;
-        }
-        if self.object != Some(c.object) || self.last_tick.is_some_and(|last| tick < last) {
-            self.reset();
-            self.object = Some(c.object);
-        }
-        self.last_tick = Some(tick);
-        let mut output = ControllerOutput {
-            owned: crate::native_input::SEQUENCE_GUARD_INPUTS,
-            ..ControllerOutput::NONE
-        };
-        let horizon = defense_horizon(lead_frames, input_delay);
-        let imminent = contact.zip(horizon).is_some_and(|(hit, horizon)| {
-            hit.in_frames.is_finite() && (0.0..=horizon).contains(&hit.in_frames)
-        });
-        if c.situation == GROUND {
-            self.pending_since = None;
-            self.delivered = false;
-            self.air_used = false;
-            self.unavailable_seen = false;
-            if imminent && c.guard_ready {
-                output.requested = crate::native_input::MAPPER_ZR;
-                output.owned = crate::ledge_trap::SEQUENCE_BUTTONS;
-                output.stick = Some([0.; 2]);
-            }
-            return output;
-        }
-        if c.air_dodging {
-            self.pending_since = None;
-            self.delivered = false;
-            self.air_used = true;
-            self.unavailable_seen = true;
-            return output;
-        }
-        if !c.air_dodge_ready {
-            self.pending_since = None;
-            if self.delivered {
-                self.air_used = true;
-            }
-            self.delivered = false;
-            if self.air_used {
-                self.unavailable_seen = true;
-            }
-            return output;
-        }
-        if self.unavailable_seen {
-            self.air_used = false;
-            self.unavailable_seen = false;
-        }
-        if !imminent {
-            self.pending_since = None;
-            self.delivered = false;
-            return output;
-        }
-        if c.stopped || self.air_used {
-            return output;
-        }
-        if self.delivered {
-            let start = self.pending_since.unwrap_or(tick);
-            let wait = 2 + input_delay.ceil() as i64;
-            if tick >= start && tick.saturating_sub(start) < wait {
-                return output;
-            }
-            // Delivery is not native acceptance. Release between attempts, then
-            // retry a still-incoming hit without latching the air dodge as used.
-            self.pending_since = None;
-            self.delivered = false;
-            return output;
-        }
-        let start = *self.pending_since.get_or_insert(tick);
-        let budget = 8 + input_delay.ceil() as i64;
-        if tick < start || tick.saturating_sub(start) > budget {
-            self.pending_since = None;
-            return output;
-        }
-        output.requested = crate::native_input::MAPPER_ZR;
-        output.owned = crate::ledge_trap::SEQUENCE_BUTTONS;
-        output.stick = Some([0.; 2]);
-        output
-    }
-}
-
 #[cfg(test)]
 #[path = "../../tests/unit/policy_defense_response.rs"]
-mod held_defense_tests;
+mod defense_helper_tests;
 
 /// Runtime Smash data carried by `Response`.
 #[derive(Default)]
@@ -221,7 +81,7 @@ pub struct Response {
     /// Runtime grab settling value used by Response..
     grab_settling: bool,
     /// Runtime grab delivery value used by Response..
-    grab_delivery: crate::move_input::DeliveryBudget,
+    grab_delivery: crate::policies::move_input::DeliveryBudget,
 }
 impl Response {
     /// Constructs a new value with the type’s initial state.
@@ -233,7 +93,7 @@ impl Response {
             configured: false,
             grab_sent: false,
             grab_settling: false,
-            grab_delivery: crate::move_input::DeliveryBudget::new(),
+            grab_delivery: crate::policies::move_input::DeliveryBudget::new(),
         }
     }
     /// Returns the selected target observation.
@@ -326,13 +186,13 @@ impl Response {
     /// control now, an available target and no grab already in progress.
     fn can_begin(c: GameplayContext, enemy: Opponent) -> bool {
         c.gameplay
-            && c.situation == crate::native_states::situation::GROUND
+            && c.situation == crate::fighters::native_states::situation::GROUND
             && !c.stopped
             && c.can_act
-            && (crate::reaction_rules::automatic_start_status(c.status)
-                || c.status == crate::native_states::ESCAPE)
-            && crate::reaction_rules::automatic_target_available(enemy.status)
-            && !crate::action_owner::native_grab_active(c.status)
+            && (crate::policies::reaction_rules::automatic_start_status(c.status)
+                || c.status == crate::fighters::native_states::ESCAPE)
+            && crate::policies::reaction_rules::automatic_target_available(enemy.status)
+            && !crate::shared::controller::action_owner::native_grab_active(c.status)
     }
     /// Starts the up b.
     pub fn start_up_b(
@@ -343,7 +203,7 @@ impl Response {
     ) -> bool {
         if !Self::can_begin(c, enemy)
             || sequence.start_delay != 0
-            || !crate::reaction_rules::starts_direct_up_b(&sequence)
+            || !crate::policies::reaction_rules::starts_direct_up_b(&sequence)
         {
             return false;
         }
@@ -364,10 +224,10 @@ impl Response {
         c: GameplayContext,
         enemy: Opponent,
     ) -> bool {
-        if crate::reaction_rules::starts_direct_up_b(&sequence) && sequence.start_delay == 0 {
+        if crate::policies::reaction_rules::starts_direct_up_b(&sequence) && sequence.start_delay == 0 {
             return self.start_up_b(sequence, c, enemy);
         }
-        if !Self::can_begin(c, enemy) || crate::ledge_trap::sequence_interrupted(c.status) {
+        if !Self::can_begin(c, enemy) || crate::policies::ledge_trap::sequence_interrupted(c.status) {
             return false;
         }
         self.cancel();
@@ -400,9 +260,9 @@ impl Response {
     fn follows(&self, e: Opponent, c: GameplayContext) -> bool {
         Some(e.id) == self.target
             && finite_positions(e.position, c.position)
-            && (crate::reaction_rules::automatic_target_available(e.status)
+            && (crate::policies::reaction_rules::automatic_target_available(e.status)
                 || self.plan.is_some()
-                    && crate::reaction_rules::automatic_follow_target_available(e.status))
+                    && crate::policies::reaction_rules::automatic_follow_target_available(e.status))
     }
     /// Updates the toggle state from the current button sample and match state.
     pub fn sample(
@@ -414,9 +274,9 @@ impl Response {
     ) -> ControllerOutput {
         if self.grab_sent {
             if !c.gameplay
-                || c.situation != crate::native_states::situation::GROUND
-                || crate::action_owner::native_grab_active(c.status)
-                || crate::ledge_trap::sequence_interrupted(c.status)
+                || c.situation != crate::fighters::native_states::situation::GROUND
+                || crate::shared::controller::action_owner::native_grab_active(c.status)
+                || crate::policies::ledge_trap::sequence_interrupted(c.status)
                 || self.grab_delivery.exhausted()
             {
                 self.cancel();
@@ -463,7 +323,7 @@ impl Response {
         c.held = true;
         let output = plan.sample(settings, c, enemy, None, 0.0);
         let output = if self.up_b.armed() || self.configured {
-            crate::out_of_shield::direct_shield_input(c.status, output, plan.right_stick())
+            crate::policies::out_of_shield::direct_shield_input(c.status, output, plan.right_stick())
         } else {
             output
         };
@@ -475,7 +335,7 @@ impl Response {
             }
             UpBVerdict::Continue | UpBVerdict::Confirm => {}
         }
-        if self.grab_sent && output.requested & crate::native_input::MAPPER_R == 0 {
+        if self.grab_sent && output.requested & crate::shared::native_input::MAPPER_R == 0 {
             self.plan = None;
             self.grab_settling = true;
             return ControllerOutput::default();

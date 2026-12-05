@@ -23,10 +23,10 @@ fn copying_inputs_keeps_destination_reaction_conditions() {
     let mut source = RecipeEditor::custom();
     source.len = 1;
     source.actions[0] = PRESETS[3].1;
-    source.reaction = crate::reaction_rules::Rule::parse("roll:any:0:20:12:any:1").unwrap();
+    source.reaction = crate::policies::reaction_rules::Rule::parse("roll:any:0:20:12:any:1").unwrap();
     let mut target = source;
     target.actions[0] = PRESETS[16].1;
-    target.reaction = crate::reaction_rules::Rule::default();
+    target.reaction = crate::policies::reaction_rules::Rule::default();
     for (destination, from) in [(target, source), (source, target)] {
         let mut e = RecipeEditor::default();
         e.ensure((0, 0), destination);

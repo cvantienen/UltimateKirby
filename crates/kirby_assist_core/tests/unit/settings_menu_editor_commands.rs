@@ -256,7 +256,7 @@ fn button_to_ledge_copy_cannot_enable_looping_and_releases_source_list() {
     let destination = (1, 0);
     e.ensure(destination, RecipeEditor::custom());
     e.copy_sources.push(CopySource {
-        slot: crate::fighter_profiles::presets::PresetSlot::X,
+        slot: crate::fighters::fighter_profiles::presets::PresetSlot::X,
         index: 0,
         name: "Source".into(),
     });
@@ -275,7 +275,7 @@ fn cancelling_copy_drops_temporary_names_without_changing_recipes() {
     let before = e.compiled(KEY).unwrap();
     e.modal = Some(Modal::Copy { group: 5, item: 0 });
     e.copy_sources.push(CopySource {
-        slot: crate::fighter_profiles::presets::PresetSlot::X,
+        slot: crate::fighters::fighter_profiles::presets::PresetSlot::X,
         index: 1,
         name: "Saved source".into(),
     });

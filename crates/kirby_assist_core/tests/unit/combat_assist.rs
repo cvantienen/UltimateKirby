@@ -93,7 +93,8 @@ fn sdi_flicks_follow_native_hitstop_and_hands_back_on_new_manual_input() {
 #[test]
 fn sdi_uses_shared_stick_overlay_without_changing_buttons_and_restores_physical_input() {
     use crate::manual_controls::{ManualOverlay, TurboOutput};
-    use crate::native_input::{ButtonTrace, MAPPER_ZR};
+    use crate::shared::native_input::ButtonTrace;
+    use crate::shared::native_input::MAPPER_ZR;
     let mut overlay = ManualOverlay::default();
     let mut sdi = SdiState::default();
     let human = ButtonTrace {

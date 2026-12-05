@@ -1,15 +1,24 @@
-use kirby_assist_core::{
-    action_owner::{ActionOwnership, Intent, Owner},
-    fighter_tuning::{Tuning, TILT_TURN_DOWN, TILT_TURN_FORWARD, TILT_TURN_UP},
-    manual_controls::ManualContext,
-    native_input::{
-        ButtonTrace, MAPPER_A, MAPPER_B, MAPPER_RIGHT_STICK_LEFT, MAPPER_RIGHT_STICK_RIGHT,
-    },
-    native_states::{situation, status},
-    posture::{Posture, TiltSettings, TiltSideAliases},
-    sequence_config::{persist, Catalog},
-    settings::AssistSettings,
-};
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::fighters::fighter_tuning::Tuning;
+use kirby_assist_core::fighters::fighter_tuning::TILT_TURN_DOWN;
+use kirby_assist_core::fighters::fighter_tuning::TILT_TURN_FORWARD;
+use kirby_assist_core::fighters::fighter_tuning::TILT_TURN_UP;
+use kirby_assist_core::manual_controls::ManualContext;
+use kirby_assist_core::shared::native_input::ButtonTrace;
+use kirby_assist_core::shared::native_input::MAPPER_A;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_LEFT;
+use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_RIGHT;
+use kirby_assist_core::fighters::native_states::situation;
+use kirby_assist_core::fighters::native_states::status;
+use kirby_assist_core::policies::posture::Posture;
+use kirby_assist_core::policies::posture::TiltSettings;
+use kirby_assist_core::policies::posture::TiltSideAliases;
+use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
 
 fn context() -> ManualContext {
     ManualContext {
@@ -25,7 +34,9 @@ fn context() -> ManualContext {
 
 #[test]
 fn vertical_c_stick_tilts_stay_vertical_and_clear_side_aliases() {
-    use kirby_assist_core::native_input::{MAPPER_RIGHT_STICK_UP, MAPPER_RIGHT_STICK_DOWN, mapped_stick_axis};
+    use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_UP;
+    use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_DOWN;
+    use kirby_assist_core::shared::native_input::mapped_stick_axis;
     let settings = TiltSettings { down: true, up: true, forward: true };
     for facing in [-1.0, 1.0] {
         for toward in [-1.0, 1.0] {
@@ -61,8 +72,10 @@ fn vertical_c_stick_tilts_stay_vertical_and_clear_side_aliases() {
 
 #[test]
 fn stick_plus_a_keeps_native_tilts_and_smash_flicks() {
-    use kirby_assist_core::{manual_controls::{ManualOverlay, TurboOutput},
-        native_input::{MAPPER_LEFT_STICK_DIRECTIONS, MAPPER_RIGHT_STICK_DOWN}};
+    use kirby_assist_core::manual_controls::ManualOverlay;
+    use kirby_assist_core::manual_controls::TurboOutput;
+    use kirby_assist_core::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS;
+    use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_DOWN;
     let settings = TiltSettings { down: true, up: true, forward: true };
     for stick in [[0.0, -1.0], [0.0, 1.0], [-1.0, 0.0], [1.0, 0.0], [0.6, -0.8]] {
         let buttons = MAPPER_A | MAPPER_LEFT_STICK_DIRECTIONS;
@@ -93,15 +106,15 @@ fn forward_c_stick_correction_keeps_requested_tilt_height() {
 
 #[test]
 fn defaults_and_settings_round_trip_for_each_fighter() {
-    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         let defaults = Tuning::default().tilt_turn(kind);
         assert_eq!(
             defaults.down,
             matches!(
                 kind,
-                kirby_assist_core::fighter_kinds::KIRBY
-                    | kirby_assist_core::fighter_kinds::YOSHI
-                    | kirby_assist_core::fighter_kinds::LUCINA
+                kirby_assist_core::fighters::fighter_kinds::KIRBY
+                    | kirby_assist_core::fighters::fighter_kinds::YOSHI
+                    | kirby_assist_core::fighters::fighter_kinds::LUCINA
             )
         );
         assert!(!defaults.up && !defaults.forward);
@@ -115,16 +128,16 @@ fn defaults_and_settings_round_trip_for_each_fighter() {
                 Tuning::visible(kind, i),
                 matches!(
                     kind,
-                    kirby_assist_core::fighter_kinds::KIRBY
-                        | kirby_assist_core::fighter_kinds::YOSHI
-                        | kirby_assist_core::fighter_kinds::LUCINA
+                    kirby_assist_core::fighters::fighter_kinds::KIRBY
+                        | kirby_assist_core::fighters::fighter_kinds::YOSHI
+                        | kirby_assist_core::fighters::fighter_kinds::LUCINA
                 )
             );
             assert!(Tuning::is_bool(i));
         }
     }
     let source = "[bowser.settings]\ntilt_turn_down = true\ntilt_turn_forward = true\ntilt_turn_up = false\n";
-    let bowser = kirby_assist_core::fighter_kinds::BOWSER;
+    let bowser = kirby_assist_core::fighters::fighter_kinds::BOWSER;
     let tuning = Catalog::parse(source).unwrap().tuning[&bowser];
     assert_eq!(
         tuning.tilt_turn(bowser),
@@ -147,7 +160,7 @@ fn fighter_tilt_settings_are_independent_of_ledge_recipes() {
          [kirby.neutral.nair]\nstart_delay=0\nactions=short_hop_nair:4\ndefault=true\n",
     )
     .unwrap();
-    let kind = kirby_assist_core::fighter_kinds::KIRBY;
+    let kind = kirby_assist_core::fighters::fighter_kinds::KIRBY;
     let expected = TiltSettings {
         down: true,
         forward: true,

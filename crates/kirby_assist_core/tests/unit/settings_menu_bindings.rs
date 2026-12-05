@@ -1,9 +1,9 @@
 use super::*;
-use crate::{
-    button_bindings::{Activation, Mode},
-    fighter_profiles::FighterProfiles,
-    sequence_config::{persist, Catalog},
-};
+use crate::config::button_bindings::Activation;
+use crate::config::button_bindings::Mode;
+use crate::fighters::fighter_profiles::FighterProfiles;
+use crate::sequence_config::persist;
+use crate::sequence_config::Catalog;
 fn setup(text: &str, kind: i32) -> (MenuPresets, MenuSelection) {
     let mut profiles = FighterProfiles::default();
     profiles
@@ -20,8 +20,8 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
 }
 #[test]
 fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
-    use crate::button_bindings::Builtin;
-    assert_eq!(Catalog::parse("[kirby.y.spacing]\nbuiltin=auto_spacing_toggle\ndefault=true\n").unwrap_err(), "line 2: retired configuration auto_spacing_toggle; remove it or migrate to a supported fighter-specific recipe");
+    use crate::config::button_bindings::Builtin;
+    assert_eq!(Catalog::parse("[kirby.y.spacing]\nbuiltin=auto_spacing_toggle\ndefault=true\n").unwrap_err(), "line 2: unknown built-in button action");
     let (p, mut m) = setup(
         "[kirby.x.counter]\nbuiltin=counter_toggle\ndefault=true\n",
         6,
@@ -59,8 +59,8 @@ fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
 
 #[test]
 fn counter_hold_preempts_spacing_and_spacing_resumes_on_release() {
-    let (p, mut m) = setup("", crate::fighter_kinds::LUCINA);
-    m.load_saved_recipes(&p, &Catalog::parse("").unwrap(), crate::fighter_kinds::LUCINA);
+    let (p, mut m) = setup("", crate::fighters::fighter_kinds::LUCINA);
+    m.load_saved_recipes(&p, &Catalog::parse("").unwrap(), crate::fighters::fighter_kinds::LUCINA);
     m.menu_hidden = true;
     m.l_spacing_selected = true;
     m.input(0, &p);
@@ -76,7 +76,7 @@ fn counter_hold_preempts_spacing_and_spacing_resumes_on_release() {
 
 #[test]
 fn l3_and_up_default_to_normal_and_r3_swaps_l_without_starting_a_recipe() {
-    use crate::button_bindings::Builtin;
+    use crate::config::button_bindings::Builtin;
     let (p, mut m) = setup("", 6);
     let index = m.choices[PresetSlot::L3 as usize];
     assert_eq!(
@@ -109,7 +109,8 @@ fn l3_and_up_default_to_normal_and_r3_swaps_l_without_starting_a_recipe() {
 
 #[test]
 fn saved_turbo_binding_survives_reload_without_changing_identity() {
-    use crate::{button_bindings::Builtin, sequence_config::Sequence};
+    use crate::config::button_bindings::Builtin;
+    use crate::sequence_config::Sequence;
     let saved = persist::update(
         "",
         6,
@@ -141,7 +142,7 @@ fn saved_turbo_binding_survives_reload_without_changing_identity() {
 
 #[test]
 fn supported_button_templates_resolve_uniquely_and_trump_runs_its_native_helper() {
-    use crate::button_bindings::Builtin;
+    use crate::config::button_bindings::Builtin;
     for text in ["", "[kirby.x.saved]\nstart_delay=0\nactions=b:4\n"] {
         let (p, mut m) = setup(text, 6);
         for slot in PresetSlot::BUTTONS {
@@ -192,7 +193,7 @@ fn idle_gameplay_reuses_button_roles_and_configuration_changes_refresh_them() {
             0 => m.choices[PresetSlot::X as usize] += 1,
             1 => m.recipe_revision += 1,
             2 => m.rule_button_mask = MAPPER_Y,
-            3 => m.binding_layout = crate::native_input::ControlLayout::Brother,
+            3 => m.binding_layout = crate::shared::native_input::ControlLayout::Brother,
             _ => m.binding_safety_jump = true,
         }
         m.refresh_native_bindings(&p);
@@ -210,11 +211,11 @@ fn dtilt_facing_is_available_for_yoshi_and_kirby_without_yoshi_idle_crouch() {
         assert!(Mode::TiltTurn.supports(kind));
         assert_eq!(
             m.row_visible(MenuRow::IdleCrouch),
-            kind == crate::fighter_kinds::KIRBY
+            kind == crate::fighters::fighter_kinds::KIRBY
         );
         assert_eq!(
             Mode::IdleCrouch.supports(kind),
-            kind == crate::fighter_kinds::KIRBY
+            kind == crate::fighters::fighter_kinds::KIRBY
         );
     }
 }
@@ -251,7 +252,7 @@ fn all_legacy_mode_bindings_load_as_normal_buttons_without_changing_modes() {
             for slot in PresetSlot::BUTTONS {
                 let text = format!(
                     "[{}.{name}.old]\ndefault=true\nmode={}\nactivation={activation}\n",
-                    if kind == crate::fighter_kinds::KIRBY {
+                    if kind == crate::fighters::fighter_kinds::KIRBY {
                         "kirby"
                     } else {
                         "yoshi"
@@ -272,14 +273,14 @@ fn all_legacy_mode_bindings_load_as_normal_buttons_without_changing_modes() {
                 assert!(p.list(slot).options.is_empty());
                 assert_eq!(
                     m.choice(&p, slot, m.choices[slot as usize]).unwrap().id,
-                    crate::button_bindings::Builtin::default_for(slot).choice_id()
+                    crate::config::button_bindings::Builtin::default_for(slot).choice_id()
                 );
                 m.input(0, &p);
                 let consumed = m.input(slot.button(), &p);
                 assert_eq!(
                     consumed & slot.button() != 0,
-                    crate::button_bindings::Builtin::default_for(slot)
-                        != crate::button_bindings::Builtin::Normal
+                    crate::config::button_bindings::Builtin::default_for(slot)
+                        != crate::config::button_bindings::Builtin::Normal
                 );
                 assert!(m.preview_slot.is_none());
                 assert!(!m.ledge_trump_held());
@@ -312,7 +313,7 @@ fn mode_and_sequence_save_round_trip_and_nondefault_restart_are_valid() {
     let source = "[kirby.neutral.a]\nstart_delay=0\nactions=jab\n";
     for slot in PresetSlot::BUTTONS {
         let sequence = crate::sequence_config::Sequence {
-            mode: Some(crate::button_bindings::ModeBinding {
+            mode: Some(crate::config::button_bindings::ModeBinding {
                 mode: Mode::AutoTech,
                 activation: Activation::Toggle,
             }),
@@ -446,7 +447,7 @@ fn yoshi_oos_is_only_an_on_off_mode() {
 
 #[test]
 fn reaction_buttons_toggle_once_and_never_start_their_manual_recipe() {
-    use crate::reaction_rules::Control;
+    use crate::policies::reaction_rules::Control;
     for control in Control::ALL.into_iter().skip(1) {
         let text = format!(
             "[yoshi.roll.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:{}\nactions=jab:4\n",
@@ -472,7 +473,7 @@ fn reaction_buttons_toggle_once_and_never_start_their_manual_recipe() {
 
 #[test]
 fn reaction_toggle_requires_release_and_menu_navigation_cannot_activate_it() {
-    use crate::reaction_rules::Control;
+    use crate::policies::reaction_rules::Control;
     let (p,mut m)=setup("[yoshi.roll.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:toggle_up\nactions=jab:4\n",5);
     m.input(DPAD_UP, &p);
     m.input(DPAD_UP, &p);
@@ -492,8 +493,8 @@ fn reaction_toggle_requires_release_and_menu_navigation_cannot_activate_it() {
 
 #[test]
 fn shared_toggle_groups_do_not_double_toggle_and_other_buttons_still_run_sequences() {
-    use crate::native_input::*;
-    use crate::reaction_rules::Control;
+    use crate::shared::native_input::*;
+    use crate::policies::reaction_rules::Control;
     let (p,mut m)=setup("[yoshi.roll.a]\nstart_delay=0\nreaction=roll:any:0:10:12:any:1:toggle_x\nactions=jab:4\n[yoshi.roll.b]\nstart_delay=0\nreaction=roll:any:10:20:12:any:2:toggle_x\nactions=down_smash:4\n[yoshi.y.manual]\nstart_delay=0\ndefault=true\nactions=nair:4\n",5);
     tap(&mut m, &p, MAPPER_X);
     assert_eq!(m.rule_toggles, Control::ToggleX.bit());
@@ -507,7 +508,8 @@ fn shared_toggle_groups_do_not_double_toggle_and_other_buttons_still_run_sequenc
 
 #[test]
 fn removing_a_reaction_binding_clears_its_toggle_and_restores_normal_x_passthrough() {
-    use crate::{native_input::MAPPER_X, reaction_rules::Control};
+    use crate::shared::native_input::MAPPER_X;
+    use crate::policies::reaction_rules::Control;
     let (p,mut m)=setup("[yoshi.roll.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:toggle_x\nactions=jab:4\n",5);
     tap(&mut m, &p, MAPPER_X);
     assert_eq!(m.rule_toggles, Control::ToggleX.bit());
@@ -522,22 +524,22 @@ fn removing_a_reaction_binding_clears_its_toggle_and_restores_normal_x_passthrou
 }
 
 #[test]
-fn obsolete_defense_builtins_require_migration_before_reload() {
+fn obsolete_defense_builtins_are_rejected_before_reload() {
     for token in ["auto_defense_hold", "auto_defense_toggle", "auto_spacing", "auto_spacing_toggle"] {
         let text = format!("[kirby.y.retired]\nbuiltin={token}\ndefault=true\n");
-        assert_eq!(Catalog::parse(&text).unwrap_err(), format!("line 2: retired configuration {token}; remove it or migrate to a supported fighter-specific recipe"));
+        assert_eq!(Catalog::parse(&text).unwrap_err(), format!("line 2: unknown built-in button action"));
     }
 }
 
 #[test]
 fn held_y_counter_consumes_normal_y_in_both_control_layouts_and_releases() {
-    use crate::native_input::ControlLayout;
+    use crate::shared::native_input::ControlLayout;
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        let (p, mut m) = setup("", crate::fighter_kinds::LUCINA);
+        let (p, mut m) = setup("", crate::fighters::fighter_kinds::LUCINA);
         m.load_saved_recipes(
             &p,
             &Catalog::parse("").unwrap(),
-            crate::fighter_kinds::LUCINA,
+            crate::fighters::fighter_kinds::LUCINA,
         );
         m.binding_input = Some((0, layout));
         m.input(0, &p);

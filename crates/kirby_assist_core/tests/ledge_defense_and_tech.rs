@@ -1,16 +1,22 @@
 //! Ledge watch, defensive-only shield and acknowledged tech clocks share one owner.
-use kirby_assist_core::{
-    action_owner::{ActionOwnership, Intent, Owner},
-    autopilot_guard::{recovery_warning, Envelope, GuardClock, GuardHold},
-    fighter_profiles::FighterProfiles,
-    native_input::*,
-    settings_menu::MenuSelection,
-    tech_input::{mapped_guard, TechContext, TechInput},
-    tech_prediction::{tech_gate_with_floor, TechGate},
-};
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::policies::autopilot_guard::recovery_warning;
+use kirby_assist_core::policies::autopilot_guard::Envelope;
+use kirby_assist_core::policies::autopilot_guard::GuardClock;
+use kirby_assist_core::policies::autopilot_guard::GuardHold;
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::settings_menu::MenuSelection;
+use kirby_assist_core::shared::survival::tech_input::mapped_guard;
+use kirby_assist_core::shared::survival::tech_input::TechContext;
+use kirby_assist_core::shared::survival::tech_input::TechInput;
+use kirby_assist_core::shared::survival::tech_prediction::tech_gate_with_floor;
+use kirby_assist_core::shared::survival::tech_prediction::TechGate;
 fn clock(frame: f32) -> GuardClock {
     GuardClock {
-        status: kirby_assist_core::native_states::GUARD,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         motion: 1,
         frame,
         rate: 1.,
@@ -20,7 +26,7 @@ fn clock(frame: f32) -> GuardClock {
 fn tc(frame: f32) -> TechContext {
     TechContext {
         object: 1,
-        status: kirby_assist_core::native_states::status::DAMAGE_FLY,
+        status: kirby_assist_core::fighters::native_states::status::DAMAGE_FLY,
         motion: 1,
         frame,
         rate: 1.,
@@ -103,19 +109,19 @@ fn ledge_toggle_reserves_auto_modes_through_manual_pauses_but_safety_and_shield_
 fn rising_up_b_warning_covers_startup_and_first_character_continuation_without_reacting_to_idle() {
     for (kind, status, previous) in [
         (
-            kirby_assist_core::fighter_kinds::BOWSER,
-            kirby_assist_core::native_states::status::SPECIAL_HI,
+            kirby_assist_core::fighters::fighter_kinds::BOWSER,
+            kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
             0,
         ),
         (
-            kirby_assist_core::fighter_kinds::BOWSER,
-            kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+            kirby_assist_core::fighters::fighter_kinds::BOWSER,
+            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
             0,
         ),
         (
-            kirby_assist_core::fighter_kinds::KIRBY,
-            kirby_assist_core::native_states::fighter_status::KIRBY_SPECIAL_HI2,
-            kirby_assist_core::native_states::status::SPECIAL_HI,
+            kirby_assist_core::fighters::fighter_kinds::KIRBY,
+            kirby_assist_core::fighters::native_states::fighter_status::KIRBY_SPECIAL_HI2,
+            kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
         ),
     ] {
         assert!(recovery_warning(
@@ -156,7 +162,7 @@ fn rising_up_b_warning_covers_startup_and_first_character_continuation_without_r
         !recovery_warning(
             6,
             0x1e6,
-            kirby_assist_core::native_states::status::SPECIAL_HI,
+            kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
             [0.; 2],
             [0.; 2],
             [0., -40.],
@@ -177,7 +183,7 @@ fn rising_up_b_warning_covers_startup_and_first_character_continuation_without_r
     ));
     assert!(!recovery_warning(
         6,
-        kirby_assist_core::native_states::status::SPECIAL_HI,
+        kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
         0,
         [0.; 2],
         [0.; 2],
@@ -188,7 +194,8 @@ fn rising_up_b_warning_covers_startup_and_first_character_continuation_without_r
 }
 #[test]
 fn rising_below_stage_and_crossing_weapon_geometry_requests_defense() {
-    use kirby_assist_core::autopilot_guard::{active_hitbox_threat, Hitbox};
+    use kirby_assist_core::policies::autopilot_guard::active_hitbox_threat;
+    use kirby_assist_core::policies::autopilot_guard::Hitbox;
     assert!(active_hitbox_threat(
         [0.; 3],
         [0.; 2],
@@ -215,8 +222,8 @@ fn shield_stun_multihit_gaps_and_invalid_hitstop_clock_keep_guard_then_release_w
     let mut shield = GuardHold::default();
     assert!(shield.sample(true, true, clock(10.)));
     let frozen = GuardClock {
-        status: kirby_assist_core::native_states::GUARD_DAMAGE,
-        motion: kirby_assist_core::timing::NO_MOTION_KIND,
+        status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
+        motion: kirby_assist_core::shared::timing::NO_MOTION_KIND,
         frame: f32::NAN,
         rate: 0.,
         stopped: true,
@@ -228,7 +235,7 @@ fn shield_stun_multihit_gaps_and_invalid_hitstop_clock_keep_guard_then_release_w
         true,
         false,
         GuardClock {
-            status: kirby_assist_core::native_states::GUARD_DAMAGE,
+            status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
             ..clock(0.)
         }
     ));
@@ -259,18 +266,18 @@ fn floor_tech_requires_native_transition_and_never_accepts_normal_ground_states_
         TechGate::PassiveDisabled
     );
     for status in [
-        kirby_assist_core::native_states::status::WAIT,
-        kirby_assist_core::native_states::GUARD,
-        kirby_assist_core::native_states::ESCAPE,
-        kirby_assist_core::native_states::status::DAMAGE,
-        kirby_assist_core::native_states::status::DOWN,
-        kirby_assist_core::native_states::status::DOWN_WAIT,
-        kirby_assist_core::native_states::status::DOWN_DAMAGE,
+        kirby_assist_core::fighters::native_states::status::WAIT,
+        kirby_assist_core::fighters::native_states::GUARD,
+        kirby_assist_core::fighters::native_states::ESCAPE,
+        kirby_assist_core::fighters::native_states::status::DAMAGE,
+        kirby_assist_core::fighters::native_states::status::DOWN,
+        kirby_assist_core::fighters::native_states::status::DOWN_WAIT,
+        kirby_assist_core::fighters::native_states::status::DOWN_DAMAGE,
     ] {
         assert_eq!(
             tech_gate_with_floor(
                 status,
-                kirby_assist_core::native_states::status::WAIT,
+                kirby_assist_core::fighters::native_states::status::WAIT,
                 false,
                 false,
                 true

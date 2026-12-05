@@ -1,5 +1,6 @@
 use super::*;
-use crate::{fighter_profiles::presets::PresetSlot, settings_menu::MenuSelection};
+use crate::fighters::fighter_profiles::presets::PresetSlot;
+use crate::settings_menu::MenuSelection;
 /// Regression test for `assist_editor_tunes_roll_conditions_without_moving_rule_to_manual_choices`.
 #[test]
 fn assist_editor_tunes_roll_conditions_without_moving_rule_to_manual_choices() {
@@ -19,7 +20,7 @@ fn assist_editor_tunes_roll_conditions_without_moving_rule_to_manual_choices() {
     assert!(e.adjust(key, true));
     assert_eq!(
         e.compiled(key).unwrap().reaction.trigger,
-        crate::reaction_rules::Trigger::Crossed
+        crate::policies::reaction_rules::Trigger::Crossed
     );
     e.cursor = fields(e.recipes.get(&key).unwrap())
         .iter()
@@ -29,7 +30,7 @@ fn assist_editor_tunes_roll_conditions_without_moving_rule_to_manual_choices() {
     let compiled = e.compiled(key).unwrap();
     assert_eq!(
         compiled.reaction.state,
-        crate::reaction_rules::SelfState::Grounded
+        crate::policies::reaction_rules::SelfState::Grounded
     );
     assert_eq!(compiled.actions(), source.actions());
     assert_eq!(compiled.start_delay, 2);
@@ -45,7 +46,7 @@ fn assist_editor_tunes_roll_conditions_without_moving_rule_to_manual_choices() {
     e.adjust(key, false);
     assert_eq!(
         e.compiled(key).unwrap().reaction.trigger,
-        crate::reaction_rules::Trigger::Roll
+        crate::policies::reaction_rules::Trigger::Roll
     );
 }
 /// Regression test for `facing_block_editor_preserves_marker_names_and_roundtrip`.
@@ -209,7 +210,7 @@ fn invalid_draft_never_falls_back_to_the_old_recipe_snapshot() {
         "[kirby.neutral.first]\nstart_delay=0\nactions=b:4\n",
     )
     .unwrap();
-    let mut profiles = crate::fighter_profiles::FighterProfiles::default();
+    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
     let p = profiles.profile(6).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
@@ -236,8 +237,8 @@ fn invalid_draft_never_falls_back_to_the_old_recipe_snapshot() {
     m.open_editor(&p, PresetSlot::Neutral);
     for button in [
         MAPPER_B,
-        crate::ledge_trap::DPAD_DOWN,
-        crate::ledge_trap::DPAD_DOWN,
+        crate::policies::ledge_trap::DPAD_DOWN,
+        crate::policies::ledge_trap::DPAD_DOWN,
         MAPPER_A,
     ] {
         m.manage_input(&p, button, button);

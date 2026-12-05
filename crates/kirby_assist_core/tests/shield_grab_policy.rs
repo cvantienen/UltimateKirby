@@ -1,18 +1,28 @@
 //! Distinct shielded/unshielded grab policies and exclusive shield fallback.
-use kirby_assist_core::{
-    action_owner::{ActionOwnership, Owner},
-    gameplay::{ControllerOutput, GameplayContext, MotionTiming, Opponent},
-    native_input::{MAPPER_B, MAPPER_R, MAPPER_X, MAPPER_ZR},
-    out_of_shield::{AutomaticConfig, Context, OutOfShield},
-    reaction_rules::{Candidate, Engine, Resolved},
-    roll_read::Target,
-    sequence_config::{Catalog, Sequence},
-    settings::AssistSettings,
-};
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_R;
+use kirby_assist_core::shared::native_input::MAPPER_X;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
+use kirby_assist_core::policies::out_of_shield::Context;
+use kirby_assist_core::policies::out_of_shield::OutOfShield;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::Sequence;
+use kirby_assist_core::config::settings::AssistSettings;
 fn own(status: i32, frame: f32) -> Context {
     Context {
         object: 1,
-        kind: kirby_assist_core::fighter_kinds::BOWSER,
+        kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         status,
         motion: 1,
         frame,
@@ -35,9 +45,9 @@ fn lc(c: Context) -> GameplayContext {
         can_act: true,
         status: c.status,
         situation: if c.grounded {
-            kirby_assist_core::native_states::situation::GROUND
+            kirby_assist_core::fighters::native_states::situation::GROUND
         } else {
-            kirby_assist_core::native_states::situation::AIR
+            kirby_assist_core::fighters::native_states::situation::AIR
         },
         stopped: c.stopped,
         motion_kind: c.motion,
@@ -110,7 +120,7 @@ fn sample(
         10.,
         Some(12.),
         AssistSettings {
-            fighter_kind: kirby_assist_core::fighter_kinds::BOWSER,
+            fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
             ..Default::default()
         },
         AutomaticConfig {
@@ -131,8 +141,8 @@ fn shielded_front_grabs_do_not_require_enemy_shield_and_use_their_own_recipe() {
         0, 1, 3, 4, 0x1b, 0x1c, 0x1e, 0x27, 0x2c, 0x36, 0x47, 0x57, 0x59,
     ] {
         for status in [
-            kirby_assist_core::native_states::GUARD_ON,
-            kirby_assist_core::native_states::GUARD,
+            kirby_assist_core::fighters::native_states::GUARD_ON,
+            kirby_assist_core::fighters::native_states::GUARD,
         ] {
             for custom in [false, true] {
                 let mut tool = OutOfShield::new();
@@ -145,14 +155,14 @@ fn shielded_front_grabs_do_not_require_enemy_shield_and_use_their_own_recipe() {
                 );
                 let expected = if custom {
                     MAPPER_X
-                        | if status == kirby_assist_core::native_states::status::WAIT {
+                        | if status == kirby_assist_core::fighters::native_states::status::WAIT {
                             0
                         } else {
                             MAPPER_ZR
                         }
                 } else {
                     MAPPER_R
-                        | if status == kirby_assist_core::native_states::status::WAIT {
+                        | if status == kirby_assist_core::fighters::native_states::status::WAIT {
                             0
                         } else {
                             MAPPER_ZR
@@ -172,17 +182,17 @@ fn shielded_front_grabs_do_not_require_enemy_shield_and_use_their_own_recipe() {
 #[test]
 fn unshielded_movement_never_starts_an_automatic_shield_grab() {
     for status in [
-        kirby_assist_core::native_states::status::WALK,
-        kirby_assist_core::native_states::status::DASH,
-        kirby_assist_core::native_states::status::RUN,
-        kirby_assist_core::native_states::status::RUN_BRAKE,
-        kirby_assist_core::native_states::status::TURN,
-        kirby_assist_core::native_states::status::TURN_DASH,
-        kirby_assist_core::native_states::status::TURN_RUN,
-        kirby_assist_core::native_states::status::TURN_RUN_BRAKE,
-        kirby_assist_core::native_states::status::SQUAT,
-        kirby_assist_core::native_states::status::SQUAT_WAIT,
-        kirby_assist_core::native_states::status::SQUAT_F,
+        kirby_assist_core::fighters::native_states::status::WALK,
+        kirby_assist_core::fighters::native_states::status::DASH,
+        kirby_assist_core::fighters::native_states::status::RUN,
+        kirby_assist_core::fighters::native_states::status::RUN_BRAKE,
+        kirby_assist_core::fighters::native_states::status::TURN,
+        kirby_assist_core::fighters::native_states::status::TURN_DASH,
+        kirby_assist_core::fighters::native_states::status::TURN_RUN,
+        kirby_assist_core::fighters::native_states::status::TURN_RUN_BRAKE,
+        kirby_assist_core::fighters::native_states::status::SQUAT,
+        kirby_assist_core::fighters::native_states::status::SQUAT_WAIT,
+        kirby_assist_core::fighters::native_states::status::SQUAT_F,
     ] {
         let mut tool = OutOfShield::new();
         for enemy in [0, 3, 0x27, 0x36, 0x47] {
@@ -202,7 +212,7 @@ fn unshielded_movement_never_starts_an_automatic_shield_grab() {
         let out = sample(
             &mut tool,
             own(status, 1.),
-            target(kirby_assist_core::native_states::GUARD_ON, 10., 0.),
+            target(kirby_assist_core::fighters::native_states::GUARD_ON, 10., 0.),
             false,
             false,
         );
@@ -233,7 +243,7 @@ fn shield_backup_is_immediate_for_behind_ungrabbable_and_outside_grab_limits() {
             &mut tool,
             Context {
                 can_grab: grab_ready,
-                ..own(kirby_assist_core::native_states::GUARD, 0.)
+                ..own(kirby_assist_core::fighters::native_states::GUARD, 0.)
             },
             target(status, x, y),
             true,
@@ -247,20 +257,20 @@ fn shield_backup_is_immediate_for_behind_ungrabbable_and_outside_grab_limits() {
 #[test]
 fn illegal_native_states_and_captured_or_invulnerable_targets_never_take_controls() {
     for status in [
-        kirby_assist_core::native_states::status::GUARD_OFF,
-        kirby_assist_core::native_states::status::ESCAPE,
-        kirby_assist_core::native_states::status::ESCAPE_F,
-        kirby_assist_core::native_states::status::ESCAPE_AIR,
-        kirby_assist_core::native_states::status::ATTACK,
-        kirby_assist_core::native_states::status::CATCH,
-        kirby_assist_core::native_states::status::CATCH_CUT,
-        kirby_assist_core::native_states::status::THROW,
-        kirby_assist_core::native_states::status::CAPTURE_PULLED,
-        kirby_assist_core::native_states::status::DAMAGE,
-        kirby_assist_core::native_states::status::DOWN,
-        kirby_assist_core::native_states::status::PASSIVE,
-        kirby_assist_core::native_states::status::DEAD,
-        kirby_assist_core::native_states::status::SPECIAL_HI,
+        kirby_assist_core::fighters::native_states::status::GUARD_OFF,
+        kirby_assist_core::fighters::native_states::status::ESCAPE,
+        kirby_assist_core::fighters::native_states::status::ESCAPE_F,
+        kirby_assist_core::fighters::native_states::status::ESCAPE_AIR,
+        kirby_assist_core::fighters::native_states::status::ATTACK,
+        kirby_assist_core::fighters::native_states::status::CATCH,
+        kirby_assist_core::fighters::native_states::status::CATCH_CUT,
+        kirby_assist_core::fighters::native_states::status::THROW,
+        kirby_assist_core::fighters::native_states::status::CAPTURE_PULLED,
+        kirby_assist_core::fighters::native_states::status::DAMAGE,
+        kirby_assist_core::fighters::native_states::status::DOWN,
+        kirby_assist_core::fighters::native_states::status::PASSIVE,
+        kirby_assist_core::fighters::native_states::status::DEAD,
+        kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
     ] {
         let mut tool = OutOfShield::new();
         assert_eq!(
@@ -270,19 +280,19 @@ fn illegal_native_states_and_captured_or_invulnerable_targets_never_take_control
         );
     }
     for status in [
-        kirby_assist_core::native_states::CATCH_PULL,
-        kirby_assist_core::native_states::status::CATCH_CUT,
-        kirby_assist_core::native_states::THROW,
-        kirby_assist_core::native_states::CAPTURE_PULLED,
-        kirby_assist_core::native_states::THROWN,
-        kirby_assist_core::native_states::status::CLIFF_WAIT,
-        kirby_assist_core::native_states::status::DEAD,
-        kirby_assist_core::native_states::status::REBIRTH,
+        kirby_assist_core::fighters::native_states::CATCH_PULL,
+        kirby_assist_core::fighters::native_states::status::CATCH_CUT,
+        kirby_assist_core::fighters::native_states::THROW,
+        kirby_assist_core::fighters::native_states::CAPTURE_PULLED,
+        kirby_assist_core::fighters::native_states::THROWN,
+        kirby_assist_core::fighters::native_states::status::CLIFF_WAIT,
+        kirby_assist_core::fighters::native_states::status::DEAD,
+        kirby_assist_core::fighters::native_states::status::REBIRTH,
     ] {
         assert_eq!(
             sample(
                 &mut OutOfShield::new(),
-                own(kirby_assist_core::native_states::GUARD, 0.),
+                own(kirby_assist_core::fighters::native_states::GUARD, 0.),
                 target(status, 5., 0.),
                 true,
                 false
@@ -296,7 +306,7 @@ fn illegal_native_states_and_captured_or_invulnerable_targets_never_take_control
     assert_eq!(
         sample(
             &mut OutOfShield::new(),
-            own(kirby_assist_core::native_states::GUARD, 0.),
+            own(kirby_assist_core::fighters::native_states::GUARD, 0.),
             ts,
             true,
             false
@@ -305,13 +315,13 @@ fn illegal_native_states_and_captured_or_invulnerable_targets_never_take_control
         0
     );
     for case in 0..4 {
-        let mut c = own(kirby_assist_core::native_states::GUARD, 0.);
+        let mut c = own(kirby_assist_core::fighters::native_states::GUARD, 0.);
         match case {
             0 => c.stopped = true,
             1 => c.grounded = false,
             2 => c.shield_ready = false,
             _ => {
-                c.status = kirby_assist_core::native_states::GUARD_ON;
+                c.status = kirby_assist_core::fighters::native_states::GUARD_ON;
                 c.can_grab = false;
                 c.can_up_special = false;
             }
@@ -328,7 +338,7 @@ fn delivered_nonshield_target_grab_cannot_turn_into_up_b_or_a_second_punish() {
     assert_eq!(
         sample(
             &mut tool,
-            own(kirby_assist_core::native_states::GUARD, 0.),
+            own(kirby_assist_core::fighters::native_states::GUARD, 0.),
             target(0x36, 5., 0.),
             true,
             false
@@ -339,7 +349,7 @@ fn delivered_nonshield_target_grab_cannot_turn_into_up_b_or_a_second_punish() {
     tool.mapped_grab(0, 2);
     let out = sample(
         &mut tool,
-        own(kirby_assist_core::native_states::GUARD, 1.),
+        own(kirby_assist_core::fighters::native_states::GUARD, 1.),
         target(0x36, -5., 0.),
         true,
         false,
@@ -360,8 +370,8 @@ fn delivered_nonshield_target_grab_cannot_turn_into_up_b_or_a_second_punish() {
     assert!(!engine.preempt_automatic_grab(
         true,
         &rules,
-        lc(own(kirby_assist_core::native_states::GUARD, 1.)),
-        &target(kirby_assist_core::native_states::ESCAPE_F, 5., 0.),
+        lc(own(kirby_assist_core::fighters::native_states::GUARD, 1.)),
+        &target(kirby_assist_core::fighters::native_states::ESCAPE_F, 5., 0.),
         None,
         &mut tool,
         &mut owner
@@ -369,7 +379,7 @@ fn delivered_nonshield_target_grab_cannot_turn_into_up_b_or_a_second_punish() {
     assert_eq!(
         sample(
             &mut tool,
-            own(kirby_assist_core::native_states::CATCH, 2.),
+            own(kirby_assist_core::fighters::native_states::CATCH, 2.),
             target(0x36, 5., 0.),
             true,
             false
@@ -391,10 +401,10 @@ fn committed_shield_backup_receipt_cannot_switch_to_a_front_grab() {
         backup: Some(&backup),
     };
     let settings = AssistSettings {
-        fighter_kind: kirby_assist_core::fighter_kinds::BOWSER,
+        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         ..Default::default()
     };
-    let c = own(kirby_assist_core::native_states::GUARD, 0.);
+    let c = own(kirby_assist_core::fighters::native_states::GUARD, 0.);
     assert_eq!(
         tool.sample_automatic_configured(
             true,
@@ -412,7 +422,7 @@ fn committed_shield_backup_receipt_cannot_switch_to_a_front_grab() {
         MAPPER_B | MAPPER_ZR
     );
     tool.mapped_up_special(0, 2);
-    let c = own(kirby_assist_core::native_states::GUARD, 1.);
+    let c = own(kirby_assist_core::fighters::native_states::GUARD, 1.);
     let out = tool.sample_automatic_configured(
         true,
         c,
@@ -436,13 +446,13 @@ fn shield_grab_policy_tracks_facing_and_enemy_shield_release_without_switching_t
         let mut tool = OutOfShield::new();
         let c = Context {
             facing,
-            ..own(kirby_assist_core::native_states::GUARD, 0.)
+            ..own(kirby_assist_core::fighters::native_states::GUARD, 0.)
         };
         assert_eq!(
             sample(
                 &mut tool,
                 c,
-                target(kirby_assist_core::native_states::GUARD, 5. * facing, 0.),
+                target(kirby_assist_core::fighters::native_states::GUARD, 5. * facing, 0.),
                 true,
                 false
             )
@@ -481,7 +491,7 @@ fn an_edited_shield_backup_uses_its_own_recipe_without_preliminary_grab_or_speci
     let backup = recipe("auto_shield_backup", 20., 12., "input:x:0:0:2");
     for (status, x, y) in [(0, -5., 0.), (0x36, 15., 0.), (0x53, 5., 0.), (0, 5., 8.)] {
         let mut tool = OutOfShield::new();
-        let c = own(kirby_assist_core::native_states::GUARD, 0.);
+        let c = own(kirby_assist_core::fighters::native_states::GUARD, 0.);
         let out = tool.sample_automatic_configured(
             true,
             c,
@@ -492,7 +502,7 @@ fn an_edited_shield_backup_uses_its_own_recipe_without_preliminary_grab_or_speci
             10.,
             Some(12.),
             AssistSettings {
-                fighter_kind: kirby_assist_core::fighter_kinds::BOWSER,
+                fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
                 ..Default::default()
             },
             AutomaticConfig {

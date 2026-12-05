@@ -4,10 +4,9 @@
 //! Plain English: This module lets Training Modpack shortcuts temporarily take over
 //! the controller without losing Kirby Assist's session state.
 use super::{settings_menu, STATE, TRAINING_MODAL_HANDOFF, TRAINING_PASSTHROUGH};
-use kirby_assist_core::{
-    native_input::{ButtonTrace, ControlLayout},
-    training_test,
-};
+use kirby_assist_core::shared::native_input::ButtonTrace;
+use kirby_assist_core::shared::native_input::ControlLayout;
+use kirby_assist_core::runtime::training_test;
 use std::{sync::atomic::Ordering, time::Instant};
 
 /// Lets a recognized Training shortcut receive physical input unchanged.

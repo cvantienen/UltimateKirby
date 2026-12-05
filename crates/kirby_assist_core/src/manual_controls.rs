@@ -7,16 +7,20 @@
 //! `TurboState` proposes its movement, then `ManualOverlay::apply_controls`
 //! combines one chosen stick proposal with button ownership. A button mask
 //! names several buttons at once; `owned` includes intentional releases.
-use crate::native_input::{
-    ButtonTrace, MapperButtonOverlay, MAPPER_LEFT_STICK_DOWN, MAPPER_LEFT_STICK_HORIZONTAL,
-    MAPPER_LEFT_STICK_LEFT, MAPPER_LEFT_STICK_RIGHT, MAPPER_LEFT_STICK_UP,
-};
+use crate::shared::native_input::ButtonTrace;
+use crate::shared::native_input::MapperButtonOverlay;
+use crate::shared::native_input::MAPPER_LEFT_STICK_DOWN;
+use crate::shared::native_input::MAPPER_LEFT_STICK_HORIZONTAL;
+use crate::shared::native_input::MAPPER_LEFT_STICK_LEFT;
+use crate::shared::native_input::MAPPER_LEFT_STICK_RIGHT;
+use crate::shared::native_input::MAPPER_LEFT_STICK_UP;
 
 mod assist_handoff {
     //! Release-to-rearm for physical shield suppressed by an automatic punish.
     //! No timers, allocations, native queries or changes to requested assist inputs.
-    use crate::native_input::ButtonTrace;
-    use crate::{gameplay::GameplayContext, ledge_trap::NativeAttempt};
+    use crate::shared::native_input::ButtonTrace;
+    use crate::shared::observations::gameplay::GameplayContext;
+    use crate::policies::ledge_trap::NativeAttempt;
 
     /// Keep a released manual jump from racing a new grounded automatic input
     /// while the native fighter has not acknowledged the queued jump yet.
@@ -61,15 +65,15 @@ mod assist_handoff {
             }
             self.held = held;
             if self.pending {
-                if c.status == crate::native_states::status::JUMP_SQUAT
-                    || c.situation == crate::native_states::situation::AIR
+                if c.status == crate::fighters::native_states::status::JUMP_SQUAT
+                    || c.situation == crate::fighters::native_states::situation::AIR
                 {
                     self.pending = false;
                 } else {
                     // A lag pause/duplicate mapper poll cannot spend this fence.
                     // Invalid/skipped animation samples cannot prove jump expiry.
                     self.clock.advance_pause(c, None, u16::MAX);
-                    if self.clock.elapsed() >= crate::move_input::ACCEPTANCE_TIMEOUT {
+                    if self.clock.elapsed() >= crate::policies::move_input::ACCEPTANCE_TIMEOUT {
                         self.pending = false;
                     }
                 }
@@ -136,19 +140,19 @@ pub use assist_handoff::{AssistGuardHandoff, ManualJumpFence};
 /// `TURBO_TRIGGER` is a configuration value used by the Smash runtime.
 pub const TURBO_TRIGGER: u32 = 1 << 16; // Canonical turbo role; physical source comes from button bindings.
 /// `DPAD_UP` is a configuration value used by the Smash runtime.
-pub const DPAD_UP: u32 = crate::native_input::MAPPER_DPAD_UP;
+pub const DPAD_UP: u32 = crate::shared::native_input::MAPPER_DPAD_UP;
 /// `DPAD_RIGHT` is a configuration value used by the Smash runtime.
-pub const DPAD_RIGHT: u32 = crate::native_input::MAPPER_DPAD_RIGHT;
+pub const DPAD_RIGHT: u32 = crate::shared::native_input::MAPPER_DPAD_RIGHT;
 /// `DPAD_LEFT` is a configuration value used by the Smash runtime.
-pub const DPAD_LEFT: u32 = crate::native_input::MAPPER_DPAD_LEFT;
+pub const DPAD_LEFT: u32 = crate::shared::native_input::MAPPER_DPAD_LEFT;
 /// `DPAD_SIDES` is a configuration value used by the Smash runtime.
 pub const DPAD_SIDES: u32 = DPAD_LEFT | DPAD_RIGHT;
 /// `LEFT_STICK_DIRECTIONS` is a configuration value used by the Smash runtime.
-pub const LEFT_STICK_DIRECTIONS: u32 = crate::native_input::MAPPER_LEFT_STICK_DIRECTIONS;
+pub const LEFT_STICK_DIRECTIONS: u32 = crate::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS;
 /// `RIGHT_STICK_DIRECTIONS` is a configuration value used by the Smash runtime.
-pub const RIGHT_STICK_DIRECTIONS: u32 = crate::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
+pub const RIGHT_STICK_DIRECTIONS: u32 = crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
 /// `STICK_CLICKS` is a configuration value used by the Smash runtime.
-pub const STICK_CLICKS: u32 = crate::native_input::MAPPER_STICK_CLICKS;
+pub const STICK_CLICKS: u32 = crate::shared::native_input::MAPPER_STICK_CLICKS;
 
 /// Runtime Smash data carried by `ManualContext`.
 #[derive(Clone, Copy, Debug)]
@@ -208,7 +212,7 @@ pub fn stop_walk_at_ledge(
     mut stick: [f32; 2],
     position: [f32; 2],
     velocity: [f32; 2],
-    spot: crate::ledge_position::LedgeSpot,
+    spot: crate::policies::ledge_position::LedgeSpot,
     stand_distance: f32,
 ) -> [f32; 2] {
     if !position
@@ -250,7 +254,7 @@ impl DpadReservation {
             return 0;
         }
         if physical & enabled != 0 {
-            self.quarantined |= physical & crate::native_input::MAPPER_DPAD_BUTTONS;
+            self.quarantined |= physical & crate::shared::native_input::MAPPER_DPAD_BUTTONS;
         }
         // Include the old quarantine BEFORE dropping released bits: this poll
         // must swallow the release edge too. Enabled triggers stay reserved even
@@ -279,11 +283,11 @@ impl Default for TurboSettings {
 /// Grounded idle/walk/run/turn/crouch states qualify. Do not change game
 /// statuses to force the macro through attacks, grabs, hitstop, or aerial states.
 pub fn turbo_movement_allowed(status: i32, situation: i32, stopped: bool) -> bool {
-    situation == crate::native_states::situation::GROUND
+    situation == crate::fighters::native_states::situation::GROUND
         && !stopped
-        && ((crate::native_states::status::WAIT..=crate::native_states::status::TURN_RUN_BRAKE)
+        && ((crate::fighters::native_states::status::WAIT..=crate::fighters::native_states::status::TURN_RUN_BRAKE)
             .contains(&status)
-            || (crate::native_states::status::SQUAT..=crate::native_states::status::SQUAT_RV)
+            || (crate::fighters::native_states::status::SQUAT..=crate::fighters::native_states::status::SQUAT_RV)
                 .contains(&status))
 }
 
@@ -328,9 +332,9 @@ impl DashPivotAssist {
     ) -> TurboOutput {
         // Revalidate before the duplicate cache: landing/stop/damage and fresh
         // physical vertical input can change between mapper polls online.
-        if situation != crate::native_states::situation::GROUND
+        if situation != crate::fighters::native_states::situation::GROUND
             || stopped
-            || !(crate::native_states::status::WAIT..=crate::native_states::status::TURN_RUN)
+            || !(crate::fighters::native_states::status::WAIT..=crate::fighters::native_states::status::TURN_RUN)
                 .contains(&status)
             || !physical_stick.iter().all(|v| v.is_finite())
             || physical_stick[1].abs() > 0.3
@@ -352,8 +356,8 @@ impl DashPivotAssist {
                 stick[0] * physical_stick[0] < 0.
                     || (stick[0].abs() >= 0.8) != (physical_stick[0].abs() >= 0.8)
                     || stick[0].abs() >= 0.8
-                        && !(crate::native_states::status::DASH
-                            ..=crate::native_states::status::TURN_RUN)
+                        && !(crate::fighters::native_states::status::DASH
+                            ..=crate::fighters::native_states::status::TURN_RUN)
                             .contains(&status)
             }) {
                 self.cancel_pending();
@@ -371,8 +375,8 @@ impl DashPivotAssist {
         };
         // Native common statuses 3..=8 cover dash/turn-dash/run/brake/turn-run.
         // Do not reshape ordinary walking, crouching, attacks, or aerial input.
-        let movement_status = (crate::native_states::status::DASH
-            ..=crate::native_states::status::TURN_RUN)
+        let movement_status = (crate::fighters::native_states::status::DASH
+            ..=crate::fighters::native_states::status::TURN_RUN)
             .contains(&status);
         if !movement_status || direction == 0 {
             self.updates_left = 0;
@@ -389,7 +393,7 @@ impl DashPivotAssist {
         // A full dash followed by a deliberate same-direction stick ease is a
         // dash-walk gesture. Keep the eased input at the fastest value below
         // the digital dash threshold; a continuously full stick still runs.
-        if status == crate::native_states::status::DASH && direction != 0 {
+        if status == crate::fighters::native_states::status::DASH && direction != 0 {
             self.dash_walk_direction = direction;
         }
         let gentle_direction = if (0.1..0.8).contains(&x) {
@@ -401,7 +405,7 @@ impl DashPivotAssist {
         };
         let dash_walking = self.dash_walk_direction != 0
             && gentle_direction == self.dash_walk_direction
-            && (crate::native_states::status::WAIT..=crate::native_states::status::TURN_RUN)
+            && (crate::fighters::native_states::status::WAIT..=crate::fighters::native_states::status::TURN_RUN)
                 .contains(&status);
         if x.abs() < 0.1
             || direction != 0 && direction != self.dash_walk_direction
@@ -600,8 +604,8 @@ impl ManualOverlay {
         }
         // The physical trigger was read before this call. Remove the D-pad
         // from all four words, including its history, so no taunt edge leaks.
-        let consumed = crate::native_input::physical_button_aliases(extra_consumed);
-        let owned_buttons = crate::native_input::physical_button_aliases(owned_buttons);
+        let consumed = crate::shared::native_input::physical_button_aliases(extra_consumed);
+        let owned_buttons = crate::shared::native_input::physical_button_aliases(owned_buttons);
         let human = remove_consumed(human, consumed);
         // Raw direction bits accompany the normalized stick floats. Without
         // owning those bits, a physically held direction could disagree with
@@ -680,7 +684,7 @@ fn remove_consumed(trace: ButtonTrace, mask: u32) -> ButtonTrace {
 /// Physical bindings reserve taunts, but an explicit owned sequence request
 /// must retain its ordinary D-pad meaning. Side-taunt filtering is a pair.
 pub fn sequence_taunt_reservation(consumed: u32, requested: u32, owned: u32) -> u32 {
-    let intentional = requested & owned & crate::native_input::MAPPER_DPAD_BUTTONS;
+    let intentional = requested & owned & crate::shared::native_input::MAPPER_DPAD_BUTTONS;
     let sides = if intentional & DPAD_SIDES != 0 {
         DPAD_SIDES
     } else {
@@ -692,17 +696,17 @@ pub fn sequence_taunt_reservation(consumed: u32, requested: u32, owned: u32) -> 
 /// Checks whether the reserved taunt buttons should be ignored.
 pub fn suppress_reserved_taunts(mapped_buttons: u32, consumed: u32) -> u32 {
     let sides = if consumed & DPAD_SIDES != 0 {
-        crate::native_input::MAPPED_TAUNT_SIDES
+        crate::shared::native_input::MAPPED_TAUNT_SIDES
     } else {
         0
     };
-    let down = if consumed & crate::ledge_trap::DPAD_DOWN != 0 {
-        crate::native_input::MAPPED_TAUNT_DOWN
+    let down = if consumed & crate::policies::ledge_trap::DPAD_DOWN != 0 {
+        crate::shared::native_input::MAPPED_TAUNT_DOWN
     } else {
         0
     };
     let up = if consumed & DPAD_UP != 0 {
-        crate::native_input::MAPPED_TAUNT_UP
+        crate::shared::native_input::MAPPED_TAUNT_UP
     } else {
         0
     };
@@ -753,12 +757,12 @@ impl ManualTakeover {
     /// Checks whether shield input is currently held.
     pub fn shield_held(&self) -> bool {
         self.previous
-            .is_some_and(|(buttons, _)| buttons & crate::native_input::MAPPER_ZR != 0)
+            .is_some_and(|(buttons, _)| buttons & crate::shared::native_input::MAPPER_ZR != 0)
     }
     /// Native WAIT can lag a fresh run input. Stationary assists must inspect
     /// the physical stick too; an existing shield still permits OOS actions.
     pub fn stationary_assist(&self, status: i32) -> bool {
-        use crate::native_input::*;
+        use crate::shared::native_input::*;
         self.previous.is_some_and(|(buttons, axes)| {
             if !axes.iter().all(|v| v.is_finite())
                 || buttons & (MAPPER_A | MAPPER_B | MAPPER_R) != 0
@@ -769,7 +773,7 @@ impl ManualTakeover {
             }
             let cap = if matches!(
                 status,
-                crate::native_states::GUARD_ON | crate::native_states::GUARD
+                crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
             ) && buttons & MAPPER_ZR != 0
             {
                 0.7
@@ -783,12 +787,12 @@ impl ManualTakeover {
     /// freshly pressed shield keeps the stricter tilt/roll gate; manual attacks,
     /// C-stick, and strong vertical jump/drop intent keep player priority.
     pub fn grounded_grab_assist(&self, status: i32) -> bool {
-        use crate::native_input::*;
+        use crate::shared::native_input::*;
         self.previous.is_some_and(|(buttons, axes)| {
             if buttons & MAPPER_ZR != 0
                 || matches!(
                     status,
-                    crate::native_states::GUARD_ON..=crate::native_states::GUARD_DAMAGE
+                    crate::fighters::native_states::GUARD_ON..=crate::fighters::native_states::GUARD_DAMAGE
                 )
             {
                 return self.stationary_assist(status);
@@ -802,7 +806,7 @@ impl ManualTakeover {
     }
     /// Updates the toggle state from the current button sample and match state.
     pub fn sample(&mut self, buttons: u32, sticks: [f32; 4]) {
-        use crate::native_input::*;
+        use crate::shared::native_input::*;
         let mask = MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y | MAPPER_R | MAPPER_ZR | MAPPER_ZL;
         if let Some((old_buttons, old)) = self.previous {
             let pressed = buttons & !old_buttons & mask != 0;

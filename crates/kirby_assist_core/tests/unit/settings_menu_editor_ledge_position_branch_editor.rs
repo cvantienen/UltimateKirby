@@ -38,7 +38,7 @@ fn positioning_fields_edit_and_save_without_converting_to_an_imported_action() {
     let saved = crate::sequence_config::persist::update(
         "",
         15,
-        crate::fighter_profiles::presets::PresetSlot::Attack,
+        crate::fighters::fighter_profiles::presets::PresetSlot::Attack,
         "test",
         edited,
         true,

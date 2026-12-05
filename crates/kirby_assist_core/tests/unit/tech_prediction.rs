@@ -10,8 +10,8 @@ fn crosses_plane(ray: &CollisionRay, axis: usize, position: f32) -> bool {
 fn native_gate_reasons_distinguish_disabled_hitstop_and_non_tumble_hits() {
     assert_eq!(
         tech_gate(
-            crate::native_states::status::DAMAGE_FLY_METEOR,
-            crate::native_states::situation::AIR,
+            crate::fighters::native_states::status::DAMAGE_FLY_METEOR,
+            crate::fighters::native_states::situation::AIR,
             true,
             false
         ),
@@ -19,8 +19,8 @@ fn native_gate_reasons_distinguish_disabled_hitstop_and_non_tumble_hits() {
     );
     assert_eq!(
         tech_gate(
-            crate::native_states::status::DAMAGE_FLY_METEOR,
-            crate::native_states::situation::GROUND,
+            crate::fighters::native_states::status::DAMAGE_FLY_METEOR,
+            crate::fighters::native_states::situation::GROUND,
             false,
             false
         ),
@@ -28,8 +28,8 @@ fn native_gate_reasons_distinguish_disabled_hitstop_and_non_tumble_hits() {
     );
     assert_eq!(
         tech_gate(
-            crate::native_states::status::DAMAGE_FLY_METEOR,
-            crate::native_states::situation::AIR,
+            crate::fighters::native_states::status::DAMAGE_FLY_METEOR,
+            crate::fighters::native_states::situation::AIR,
             false,
             true
         ),
@@ -37,8 +37,8 @@ fn native_gate_reasons_distinguish_disabled_hitstop_and_non_tumble_hits() {
     );
     assert_eq!(
         tech_gate(
-            crate::native_states::status::DAMAGE,
-            crate::native_states::situation::GROUND,
+            crate::fighters::native_states::status::DAMAGE,
+            crate::fighters::native_states::situation::GROUND,
             false,
             false
         ),
@@ -46,8 +46,8 @@ fn native_gate_reasons_distinguish_disabled_hitstop_and_non_tumble_hits() {
     );
     assert_eq!(
         tech_gate(
-            crate::native_states::status::DAMAGE_AIR,
-            crate::native_states::situation::AIR,
+            crate::fighters::native_states::status::DAMAGE_AIR,
+            crate::fighters::native_states::situation::AIR,
             false,
             false
         ),
@@ -55,8 +55,8 @@ fn native_gate_reasons_distinguish_disabled_hitstop_and_non_tumble_hits() {
     );
     assert_eq!(
         tech_gate(
-            crate::native_states::status::DAMAGE_FLY_METEOR,
-            crate::native_states::situation::AIR,
+            crate::fighters::native_states::status::DAMAGE_FLY_METEOR,
+            crate::fighters::native_states::situation::AIR,
             false,
             false
         ),
@@ -198,13 +198,13 @@ fn one_way_platform_is_only_used_by_descending_floor_probes() {
 #[test]
 fn native_air_escape_availability_blocks_tech_guard_even_during_tumble() {
     for status in
-        crate::native_states::status::DAMAGE_FLY..=crate::native_states::status::DAMAGE_FALL
+        crate::fighters::native_states::status::DAMAGE_FLY..=crate::fighters::native_states::status::DAMAGE_FALL
     {
         assert!(tech_press_allowed(status, false));
         assert!(!tech_press_allowed(status, true));
     }
     assert!(!tech_press_allowed(
-        crate::native_states::status::FALL,
+        crate::fighters::native_states::status::FALL,
         false
     ));
     assert!(tech_press_allowed(CATCHED_GANON, false));
@@ -307,7 +307,7 @@ fn floor_adjustment_preserves_fallback_wall_ceiling_and_platform_direction() {
 fn floor_acceleration_requires_recent_matching_native_progress() {
     let sample = FloorMotionSample {
         object: 1,
-        status: crate::native_states::status::DAMAGE_FLY,
+        status: crate::fighters::native_states::status::DAMAGE_FLY,
         motion: 1,
         frame: 1.0,
         rate: 1.0,
@@ -327,7 +327,7 @@ fn floor_acceleration_requires_recent_matching_native_progress() {
     for bad in [
         FloorMotionSample { object: 2, ..next },
         FloorMotionSample {
-            status: crate::native_states::status::DAMAGE_FLY_ROLL,
+            status: crate::fighters::native_states::status::DAMAGE_FLY_ROLL,
             ..next
         },
         FloorMotionSample { motion: 2, ..next },

@@ -1,6 +1,6 @@
 mod tests {
     use super::*;
-    use crate::kirby::FOLLOWUP_BUTTONS;
+    use crate::fighters::kirby::FOLLOWUP_BUTTONS;
     /// Builds a Kirby trip observation for follow-up regression tests.
     fn ctx(status: i32, target_status: i32) -> TripContext {
         TripContext {
@@ -16,7 +16,7 @@ mod tests {
                 Some(TripTarget {
                     id: 2,
                     status: target_status,
-                    previous_status: crate::native_states::status::WAIT,
+                    previous_status: crate::fighters::native_states::status::WAIT,
                     relative_position: [8.0, 0.0],
                     grounded: true,
                     hit_confirmed: true,
@@ -41,14 +41,14 @@ mod tests {
     #[test]
     fn either_tilt_trip_flicks_in_existing_facing_and_new_tilt_rearms() {
         for status in [
-            crate::native_states::status::ATTACK_S3,
-            crate::native_states::status::ATTACK_LW3,
+            crate::fighters::native_states::status::ATTACK_S3,
+            crate::fighters::native_states::status::ATTACK_LW3,
         ] {
             for facing in [-1.0, 1.0] {
                 for trip_status in [
-                    crate::native_states::status::SLIP,
-                    crate::native_states::status::SLIP_DAMAGE,
-                    crate::native_states::status::SLIP_WAIT,
+                    crate::fighters::native_states::status::SLIP,
+                    crate::fighters::native_states::status::SLIP_DAMAGE,
+                    crate::fighters::native_states::status::SLIP_WAIT,
                 ] {
                     let mut state = TripFollowup::default();
                     let trip = TripContext {
@@ -68,14 +68,14 @@ mod tests {
                     state.sample(
                         true,
                         TripContext {
-                            status: crate::native_states::status::ATTACK_S4_START,
+                            status: crate::fighters::native_states::status::ATTACK_S4_START,
                             ..trip
                         },
                     );
                     state.sample(
                         true,
                         TripContext {
-                            status: crate::native_states::status::WAIT,
+                            status: crate::fighters::native_states::status::WAIT,
                             ..trip
                         },
                     );
@@ -96,7 +96,7 @@ mod tests {
     #[test]
     fn trip_takeover_suppresses_physical_actions_stick_and_taunts_through_release_gaps() {
         use crate::manual_controls::{ManualOverlay, TurboOutput, LEFT_STICK_DIRECTIONS};
-        use crate::native_input::ButtonTrace;
+        use crate::shared::native_input::ButtonTrace;
         let mut state = TripFollowup::default();
         let mut overlay = ManualOverlay::default();
         let human = ButtonTrace {
@@ -110,8 +110,8 @@ mod tests {
                 TripContext {
                     frame: frame as f32,
                     ..ctx(
-                        crate::native_states::status::ATTACK_LW3,
-                        crate::native_states::status::SLIP,
+                        crate::fighters::native_states::status::ATTACK_LW3,
+                        crate::fighters::native_states::status::SLIP,
                     )
                 },
             );
@@ -130,8 +130,8 @@ mod tests {
         let off = state.sample(
             false,
             ctx(
-                crate::native_states::status::ATTACK_LW3,
-                crate::native_states::status::SLIP,
+                crate::fighters::native_states::status::ATTACK_LW3,
+                crate::fighters::native_states::status::SLIP,
             ),
         );
         let restored = overlay.apply_controls(
@@ -153,33 +153,33 @@ mod tests {
     fn no_trip_no_tilt_and_non_kirby_are_inert_and_interruptions_cancel() {
         for sample in [
             ctx(
-                crate::native_states::status::ATTACK_LW3,
-                crate::native_states::status::WAIT,
+                crate::fighters::native_states::status::ATTACK_LW3,
+                crate::fighters::native_states::status::WAIT,
             ),
             ctx(
-                crate::native_states::status::WAIT,
-                crate::native_states::status::SLIP,
+                crate::fighters::native_states::status::WAIT,
+                crate::fighters::native_states::status::SLIP,
             ),
             TripContext {
                 kirby: false,
                 ..ctx(
-                    crate::native_states::status::ATTACK_LW3,
-                    crate::native_states::status::SLIP,
+                    crate::fighters::native_states::status::ATTACK_LW3,
+                    crate::fighters::native_states::status::SLIP,
                 )
             },
             // An unreadable facing must not guess "forward = right".
             TripContext {
                 facing: 0.0,
                 ..ctx(
-                    crate::native_states::status::ATTACK_LW3,
-                    crate::native_states::status::SLIP,
+                    crate::fighters::native_states::status::ATTACK_LW3,
+                    crate::fighters::native_states::status::SLIP,
                 )
             },
             TripContext {
                 facing: f32::NAN,
                 ..ctx(
-                    crate::native_states::status::ATTACK_LW3,
-                    crate::native_states::status::SLIP,
+                    crate::fighters::native_states::status::ATTACK_LW3,
+                    crate::fighters::native_states::status::SLIP,
                 )
             },
         ] {
@@ -191,13 +191,13 @@ mod tests {
             TripContext {
                 grounded: false,
                 ..ctx(
-                    crate::native_states::status::JUMP,
-                    crate::native_states::status::SLIP,
+                    crate::fighters::native_states::status::JUMP,
+                    crate::fighters::native_states::status::SLIP,
                 )
             },
             ctx(
-                crate::native_states::status::DAMAGE,
-                crate::native_states::status::SLIP,
+                crate::fighters::native_states::status::DAMAGE,
+                crate::fighters::native_states::status::SLIP,
             ),
         ] {
             let mut state = TripFollowup::default();
@@ -205,8 +205,8 @@ mod tests {
             state.sample(
                 true,
                 ctx(
-                    crate::native_states::status::ATTACK_LW3,
-                    crate::native_states::status::SLIP,
+                    crate::fighters::native_states::status::ATTACK_LW3,
+                    crate::fighters::native_states::status::SLIP,
                 ),
             );
             assert_eq!(state.sample(true, terminal).requested, 0);
@@ -228,8 +228,8 @@ mod tests {
         state.sample(
             true,
             ctx(
-                crate::native_states::status::ATTACK_LW3,
-                crate::native_states::status::SLIP,
+                crate::fighters::native_states::status::ATTACK_LW3,
+                crate::fighters::native_states::status::SLIP,
             ),
         );
         assert_eq!(
@@ -237,8 +237,8 @@ mod tests {
                 .sample(
                     false,
                     ctx(
-                        crate::native_states::status::ATTACK_LW3,
-                        crate::native_states::status::SLIP,
+                        crate::fighters::native_states::status::ATTACK_LW3,
+                        crate::fighters::native_states::status::SLIP,
                     )
                 )
                 .owned,
@@ -248,8 +248,8 @@ mod tests {
         state.sample(
             true,
             ctx(
-                crate::native_states::status::ATTACK_LW3,
-                crate::native_states::status::SLIP,
+                crate::fighters::native_states::status::ATTACK_LW3,
+                crate::fighters::native_states::status::SLIP,
             ),
         );
         assert_eq!(
@@ -259,8 +259,8 @@ mod tests {
                     TripContext {
                         object: 3,
                         ..ctx(
-                            crate::native_states::status::WAIT,
-                            crate::native_states::status::WAIT,
+                            crate::fighters::native_states::status::WAIT,
+                            crate::fighters::native_states::status::WAIT,
                         )
                     }
                 )

@@ -155,7 +155,7 @@ fn identical_template_is_a_clean_noop_and_incompatible_copy_keeps_the_destinatio
     assert!(e.undo.is_none());
     assert!(e.modal.is_none());
     let mut response = original;
-    response.reaction = crate::reaction_rules::Rule::parse("auto_roll:30:12").unwrap();
+    response.reaction = crate::policies::reaction_rules::Rule::parse("auto_roll:30:12").unwrap();
     e.ensure((2, 0), response);
     let ledge = recipe("run_to_ledge:12:1");
     e.ensure((3, 0), ledge);
@@ -167,7 +167,7 @@ fn identical_template_is_a_clean_noop_and_incompatible_copy_keeps_the_destinatio
 #[test]
 fn onstage_direct_kind_cycle_skips_ledge_presets() {
     let mut source = recipe("face:opponent,walk:inward:4:50%");
-    source.reaction = crate::reaction_rules::Rule::parse("auto_roll:30:12").unwrap();
+    source.reaction = crate::policies::reaction_rules::Rule::parse("auto_roll:30:12").unwrap();
     let mut e = RecipeEditor::default();
     e.ensure(DST, source);
     e.cursor = fields(&e.recipes[&DST])
@@ -188,7 +188,7 @@ fn onstage_direct_kind_cycle_skips_ledge_presets() {
 #[test]
 fn onstage_picker_and_direction_adjustment_only_offer_actions_that_can_execute_there() {
     let mut source = recipe("face:opponent");
-    source.reaction = crate::reaction_rules::Rule::parse("auto_roll:30:12").unwrap();
+    source.reaction = crate::policies::reaction_rules::Rule::parse("auto_roll:30:12").unwrap();
     let mut e = RecipeEditor::default();
     e.ensure(DST, source);
     for group in 0..8 {

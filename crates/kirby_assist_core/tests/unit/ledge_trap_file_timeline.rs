@@ -1,10 +1,10 @@
 //! Regression tests for ordered file-authored ledge timelines.
 use super::*;
-use crate::ledge_trap::{
-    tests::{context, enemy},
-    LedgeTrap, CLIFF_CLIMB,
-};
-use crate::native_input::*;
+use crate::policies::ledge_trap::tests::context;
+use crate::policies::ledge_trap::tests::enemy;
+use crate::policies::ledge_trap::LedgeTrap;
+use crate::policies::ledge_trap::CLIFF_CLIMB;
+use crate::shared::native_input::*;
 use crate::sequence_config::Catalog;
 fn sequence(actions: &str) -> Sequence {
     Catalog::parse(&format!(
@@ -16,7 +16,7 @@ fn sequence(actions: &str) -> Sequence {
 }
 fn ctx(frame: f32) -> GameplayContext {
     GameplayContext {
-        motion_kind: crate::timing::motion_hash("wait"),
+        motion_kind: crate::shared::timing::motion_hash("wait"),
         motion_frame: frame,
         ..context()
     }
@@ -29,7 +29,7 @@ fn timeline(actions: &str) -> Timeline {
 }
 fn moving_enemy(frame: f32) -> Opponent {
     Opponent {
-        motion: Some(crate::gameplay::MotionTiming {
+        motion: Some(crate::shared::observations::gameplay::MotionTiming {
             kind: 99,
             frame,
             rate: 1.0,
@@ -225,7 +225,7 @@ fn taps_hold_mapping_only_during_a_pulse_and_never_catch_up_missed_edges() {
 #[test]
 fn explicit_conditions_require_fresh_enemy_and_continue_without_extra_frames() {
     let target = Opponent {
-        status: crate::native_states::GUARD,
+        status: crate::fighters::native_states::GUARD,
         ..moving_enemy(0.)
     };
     let mut t = Timeline::new(sequence("check:enemy_shielding,hold:a:4"), target);
@@ -303,7 +303,7 @@ fn explicit_conditions_require_fresh_enemy_and_continue_without_extra_frames() {
         sample(
             &mut t,
             GameplayContext {
-                situation: crate::native_states::situation::GROUND,
+                situation: crate::fighters::native_states::situation::GROUND,
                 ..ctx(0.)
             }
         )
@@ -316,13 +316,13 @@ fn condition_flags_distance_and_facing_use_only_copied_facts() {
     let own = GameplayContext {
         position: [0., 0.],
         facing: 1.,
-        situation: crate::native_states::situation::GROUND,
+        situation: crate::fighters::native_states::situation::GROUND,
         ..ctx(0.)
     };
     let target = Opponent {
         position: [10., 0.],
-        situation: crate::native_states::situation::AIR,
-        status: crate::native_states::GUARD,
+        situation: crate::fighters::native_states::situation::AIR,
+        status: crate::fighters::native_states::GUARD,
         ..moving_enemy(0.)
     };
     for (condition, expected) in [
@@ -349,7 +349,7 @@ fn condition_flags_distance_and_facing_use_only_copied_facts() {
         Condition::EnemyShielding,
         own,
         Some(Opponent {
-            status: crate::native_states::GUARD_OFF,
+            status: crate::fighters::native_states::GUARD_OFF,
             ..target
         }),
         0.
@@ -366,7 +366,7 @@ fn condition_flags_distance_and_facing_use_only_copied_facts() {
 }
 #[test]
 fn fighter_range_uses_the_selected_fighter_profile() {
-    let profiles = crate::fighter_profiles::FighterProfiles::default();
+    let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     for (kind, inside, outside) in [(6, 10.0, 13.0)] {
         let mut settings = AssistSettings::default();
         settings.fighter = profiles.profile(kind).unwrap().grab;
@@ -414,7 +414,7 @@ fn literal_range_checks_finish_on_first_observation_without_waiting() {
 }
 #[test]
 fn instant_grab_range_passes_now_or_cancels_without_a_late_grab() {
-    let profiles = crate::fighter_profiles::FighterProfiles::default();
+    let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     for kind in [6] {
         let mut settings = AssistSettings::default();
         settings.fighter = profiles.profile(kind).unwrap().grab;
@@ -488,7 +488,7 @@ fn instant_grab_range_passes_now_or_cancels_without_a_late_grab() {
 }
 #[test]
 fn instant_grab_range_fails_when_fighter_reference_is_unavailable() {
-    let profiles = crate::fighter_profiles::FighterProfiles::default();
+    let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     let mut settings = AssistSettings::default();
     settings.fighter = profiles.profile(5).unwrap().grab;
     assert_eq!(settings.fighter.grab.standing_range, 0.0);
@@ -532,7 +532,7 @@ fn movement_rate_changes_do_not_cancel_forward_or_reverse_walks_or_drift() {
                             facing,
                             status: if action.starts_with("run:") { 4 } else { 1 },
                             position: [direction * if tick == 3 { 8.0 } else { tick as f32 }, 0.0],
-                            motion_kind: crate::timing::motion_hash("walk_middle"),
+                            motion_kind: crate::shared::timing::motion_hash("walk_middle"),
                             motion_frame: animation_frame,
                             motion_rate: rate,
                             ..ctx(tick as f32)
@@ -567,9 +567,9 @@ fn movement_rate_changes_do_not_cancel_forward_or_reverse_walks_or_drift() {
 #[test]
 fn locomotion_clock_still_rejects_real_gaps_and_does_not_change_attack_clock() {
     for status in [
-        crate::native_states::status::WALK,
-        crate::native_states::status::RUN,
-        crate::native_states::status::REBOUND_STOP,
+        crate::fighters::native_states::status::WALK,
+        crate::fighters::native_states::status::RUN,
+        crate::fighters::native_states::status::REBOUND_STOP,
     ] {
         let mut t = timeline("drift:opponent:0.5:8,grab");
         sample(
@@ -598,7 +598,7 @@ fn locomotion_clock_still_rejects_real_gaps_and_does_not_change_attack_clock() {
     sample(
         &mut t,
         GameplayContext {
-            status: crate::native_states::status::REBOUND_STOP,
+            status: crate::fighters::native_states::status::REBOUND_STOP,
             motion_rate: 0.25,
             ..ctx(0.0)
         },
@@ -606,7 +606,7 @@ fn locomotion_clock_still_rejects_real_gaps_and_does_not_change_attack_clock() {
     sample(
         &mut t,
         GameplayContext {
-            status: crate::native_states::status::REBOUND_STOP,
+            status: crate::fighters::native_states::status::REBOUND_STOP,
             motion_rate: 2.0,
             ..ctx(2.0)
         },
@@ -639,7 +639,7 @@ fn file_static_pose_frame_changes_do_not_fabricate_game_frames() {
 fn file_zero_rate_guard_resumes_from_a_block_without_an_extra_timer_frame() {
     let mut t = timeline("shield_until_block:30,grab");
     let guard = GameplayContext {
-        status: crate::native_states::GUARD,
+        status: crate::fighters::native_states::GUARD,
         motion_rate: 0.0,
         ..ctx(0.0)
     };
@@ -648,7 +648,7 @@ fn file_zero_rate_guard_resumes_from_a_block_without_an_extra_timer_frame() {
         sample(
             &mut t,
             GameplayContext {
-                status: crate::native_states::GUARD_DAMAGE,
+                status: crate::fighters::native_states::GUARD_DAMAGE,
                 stopped: true,
                 ..guard
             }
@@ -793,7 +793,8 @@ fn file_observation_demand_drops_after_the_final_spatial_step() {
 
 #[test]
 fn shield_until_block_releases_on_airborne_start_or_takeoff() {
-    use crate::native_states::{situation, status};
+    use crate::fighters::native_states::situation;
+    use crate::fighters::native_states::status;
     let airborne = GameplayContext { situation: situation::AIR, status: status::FALL, ..ctx(1.) };
     for start_on_ground in [false, true] {
         let mut tape = timeline("shield_until_block:30,wait:1");
@@ -810,7 +811,7 @@ fn file_shield_until_block_waits_through_hitstop_and_stun_then_sends_grab() {
     let mut t = timeline("shield_until_block:5, grab");
     assert_eq!(sample(&mut t, ctx(0.0)).requested, MAPPER_ZR);
     let impact = GameplayContext {
-        status: crate::native_states::GUARD_DAMAGE,
+        status: crate::fighters::native_states::GUARD_DAMAGE,
         stopped: true,
         ..ctx(1.0)
     };
@@ -832,7 +833,7 @@ fn file_shield_until_block_waits_through_hitstop_and_stun_then_sends_grab() {
         sample(
             &mut t,
             GameplayContext {
-                status: crate::native_states::GUARD,
+                status: crate::fighters::native_states::GUARD,
                 ..ctx(0.0)
             }
         )
@@ -852,7 +853,7 @@ fn shield_contact_uses_native_stun_and_buffers_release_followups() {
         let mut t = timeline(&format!("shield_until_block:30,{action}"));
         assert_eq!(sample(&mut t, ctx(0.)).requested, MAPPER_ZR);
         let hit = GameplayContext {
-            status: crate::native_states::GUARD_DAMAGE,
+            status: crate::fighters::native_states::GUARD_DAMAGE,
             shield_stun_frames: Some(2),
             ..ctx(1.)
         };
@@ -870,7 +871,7 @@ fn shield_contact_uses_native_stun_and_buffers_release_followups() {
             assert_ne!(out.requested & MAPPER_ZR, 0);
         } else {
             assert_eq!(out.requested, 0, "{action}: release first");
-            let drop = GameplayContext { status: crate::native_states::GUARD_OFF, ..ctx(0.) };
+            let drop = GameplayContext { status: crate::fighters::native_states::GUARD_OFF, ..ctx(0.) };
             let buffered = sample(&mut t, drop);
             assert_ne!(buffered.requested & (MAPPER_A | MAPPER_B), 0, "{action}");
             assert_eq!(buffered.requested & MAPPER_ZR, 0);
@@ -887,7 +888,7 @@ fn shield_contact_can_advance_when_guard_return_was_not_observed() {
     let mut t = timeline("shield_until_block:30,down_tilt:4");
     sample(&mut t, ctx(0.));
     sample(&mut t, GameplayContext {
-        status: crate::native_states::GUARD_DAMAGE, stopped: true, ..ctx(1.)
+        status: crate::fighters::native_states::GUARD_DAMAGE, stopped: true, ..ctx(1.)
     });
     let out = sample(&mut t, ctx(0.));
     assert_eq!(out.requested, MAPPER_A);
@@ -916,7 +917,7 @@ fn blocked_getup_attack_cancels_shield_into_up_b_on_the_first_guard_frame() {
             |t: &mut Timeline, c| t.sample(AssistSettings::default(), c, Some(opponent), None, 1.);
         assert_eq!(call(&mut t, ctx(0.)).requested, MAPPER_ZR);
         let hit = GameplayContext {
-            status: crate::native_states::GUARD_DAMAGE,
+            status: crate::fighters::native_states::GUARD_DAMAGE,
             stopped: true,
             ..ctx(1.)
         };
@@ -935,7 +936,7 @@ fn blocked_getup_attack_cancels_shield_into_up_b_on_the_first_guard_frame() {
             MAPPER_ZR
         );
         let ready = GameplayContext {
-            status: crate::native_states::GUARD,
+            status: crate::fighters::native_states::GUARD,
             ..ctx(0.)
         };
         let out = call(&mut t, ready);
@@ -953,9 +954,9 @@ fn blocked_getup_attack_cancels_shield_into_up_b_on_the_first_guard_frame() {
         // A native status change with no clock advance must not retain a
         // synthetic shield bit once the special has started or is airborne.
         let started = GameplayContext {
-            status: crate::native_states::status::SPECIAL_HI,
-            situation: crate::native_states::situation::AIR,
-            motion_kind: crate::timing::motion_hash("special_hi"),
+            status: crate::fighters::native_states::status::SPECIAL_HI,
+            situation: crate::fighters::native_states::situation::AIR,
+            motion_kind: crate::shared::timing::motion_hash("special_hi"),
             ..ctx(0.)
         };
         let after = call(&mut t, started);
@@ -974,10 +975,10 @@ fn blocked_getup_attack_cancels_shield_into_up_b_on_the_first_guard_frame() {
 #[test]
 fn direct_up_b_guard_retention_is_grounded_status_scoped_and_keeps_literal_shields() {
     for status in [
-        crate::native_states::GUARD_ON,
-        crate::native_states::GUARD,
-        crate::native_states::status::WAIT,
-        crate::native_states::status::SPECIAL_HI,
+        crate::fighters::native_states::GUARD_ON,
+        crate::fighters::native_states::GUARD,
+        crate::fighters::native_states::status::WAIT,
+        crate::fighters::native_states::status::SPECIAL_HI,
     ] {
         let mut t = timeline("up_b:4");
         assert_eq!(
@@ -985,7 +986,7 @@ fn direct_up_b_guard_retention_is_grounded_status_scoped_and_keeps_literal_shiel
             MAPPER_B
                 | if matches!(
                     status,
-                    crate::native_states::GUARD_ON | crate::native_states::GUARD
+                    crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
                 ) {
                     MAPPER_ZR
                 } else {
@@ -1000,7 +1001,7 @@ fn direct_up_b_guard_retention_is_grounded_status_scoped_and_keeps_literal_shiel
             sample(
                 &mut t,
                 GameplayContext {
-                    status: crate::native_states::GUARD,
+                    status: crate::fighters::native_states::GUARD,
                     ..ctx(0.)
                 }
             )
@@ -1014,8 +1015,8 @@ fn direct_up_b_guard_retention_is_grounded_status_scoped_and_keeps_literal_shiel
         sample(
             &mut t,
             GameplayContext {
-                status: crate::native_states::status::SPECIAL_HI,
-                situation: crate::native_states::situation::AIR,
+                status: crate::fighters::native_states::status::SPECIAL_HI,
+                situation: crate::fighters::native_states::situation::AIR,
                 ..ctx(0.)
             }
         )
@@ -1029,8 +1030,8 @@ fn timeline_online_status_transitions_and_idle_wraps_preserve_schedule() {
     let mut t = timeline("up_special:2, wait:1, jab");
     assert_eq!(sample(&mut t, ctx(0.0)).requested, MAPPER_B);
     let startup = GameplayContext {
-        status: crate::native_states::status::SPECIAL_HI,
-        motion_kind: crate::timing::motion_hash("special_hi"),
+        status: crate::fighters::native_states::status::SPECIAL_HI,
+        motion_kind: crate::shared::timing::motion_hash("special_hi"),
         can_control: false,
         can_act: false,
         ..ctx(0.0)
@@ -1054,8 +1055,8 @@ fn timeline_online_status_transitions_and_idle_wraps_preserve_schedule() {
         sample(
             &mut t,
             GameplayContext {
-                status: crate::native_states::fighter_status::KIRBY_SPECIAL_HI2,
-                motion_kind: crate::timing::motion_hash("special_hi2"),
+                status: crate::fighters::native_states::fighter_status::KIRBY_SPECIAL_HI2,
+                motion_kind: crate::shared::timing::motion_hash("special_hi2"),
                 ..startup
             }
         )
@@ -1104,8 +1105,8 @@ fn timeline_spatial_timeout_cancels_without_starting_a_late_attack() {
 fn backward_drift_keeps_entry_direction_through_turnaround_and_exact_duration() {
     for facing in [-1.0, 1.0] {
         for situation in [
-            crate::native_states::situation::GROUND,
-            crate::native_states::situation::AIR,
+            crate::fighters::native_states::situation::GROUND,
+            crate::fighters::native_states::situation::AIR,
         ] {
             let mut t = timeline("drift:backward:0.5:3,grab");
             for frame in 0..3 {
@@ -1227,8 +1228,8 @@ fn timeline_inputs_are_immediate_even_without_readiness_or_ground() {
         let out = sample(
             &mut t,
             GameplayContext {
-                situation: crate::native_states::situation::AIR,
-                status: crate::native_states::status::FALL,
+                situation: crate::fighters::native_states::situation::AIR,
+                status: crate::fighters::native_states::status::FALL,
                 can_act: false,
                 can_control: false,
                 can_jump: false,
@@ -1320,7 +1321,7 @@ fn timeline_clock_gaps_invalid_data_damage_and_release_cancel_without_bursting()
             ..ctx(1.0)
         },
         GameplayContext {
-            status: crate::native_states::status::DAMAGE_FLY,
+            status: crate::fighters::native_states::status::DAMAGE_FLY,
             ..ctx(1.0)
         },
         GameplayContext {
@@ -1369,7 +1370,7 @@ fn special_rate_changes_keep_every_side_special_pulse() {
             frame += rate;
         }
         let c = GameplayContext {
-            status: crate::native_states::status::SPECIAL_S,
+            status: crate::fighters::native_states::status::SPECIAL_S,
             motion_kind: 123,
             motion_frame: frame,
             motion_rate: rate,
@@ -1473,7 +1474,7 @@ fn timeline_dispatch_survives_takeoff_target_loss_and_hit_confirm_then_hands_bac
             settings,
             100 * frame,
             GameplayContext {
-                situation: crate::native_states::situation::AIR,
+                situation: crate::fighters::native_states::situation::AIR,
                 can_control: false,
                 can_act: false,
                 hit_confirmed: true,
@@ -1489,7 +1490,7 @@ fn timeline_dispatch_survives_takeoff_target_loss_and_hit_confirm_then_hands_bac
             settings,
             999,
             GameplayContext {
-                situation: crate::native_states::situation::AIR,
+                situation: crate::fighters::native_states::situation::AIR,
                 can_control: false,
                 can_act: false,
                 ..ctx(3.0)
@@ -1526,7 +1527,8 @@ fn timeline_groundless_raw_dash_does_not_wait_for_native_dash_or_retry() {
 }
 #[test]
 fn held_a_survives_internal_observation_gaps_without_retriggering() {
-    use crate::native_input::{ButtonTrace, MapperButtonOverlay};
+    use crate::shared::native_input::ButtonTrace;
+    use crate::shared::native_input::MapperButtonOverlay;
     let mut t = timeline("hold:a:60");
     let mut overlay = MapperButtonOverlay::default();
     let first = sample(&mut t, ctx(0.0));

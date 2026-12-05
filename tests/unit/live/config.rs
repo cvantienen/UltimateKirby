@@ -32,7 +32,7 @@ fn startup_keeps_shared_templates_but_never_expands_other_fighter_menus() {
     let catalog=Catalog::parse("[template.defend]\nstart_delay=0\nactions=shield:4\n[bowser.roll.spin]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_b:4,drift:opponent:1:69\n[lucina.neutral.poke]\nstart_delay=23\nactions=forward_tilt:1\n").unwrap();
     let (_, profiles, library) = prepare_runtime(LiveConfig::default(), catalog).unwrap();
     let mut count = 0;
-    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         let Some(profile) = profiles.profile(kind) else {
             continue;
         };
@@ -65,23 +65,28 @@ fn startup_keeps_shared_templates_but_never_expands_other_fighter_menus() {
 }
 
 #[test]
-fn startup_migrates_legacy_mode_swap_and_preserves_conflicts_without_disabling_load() {
-    use kirby_assist_core::fighter_profiles::presets::PresetSlot;
-    let legacy = "[kirby.dpad_up.swap]\nname=Old swap\nbuiltin=l_mode_swap\ndefault=true\n";
-    let (_, _, library) =
-        prepare_runtime(LiveConfig::default(), Catalog::parse(legacy).unwrap()).unwrap();
-    let catalog = library.for_fighter(kirby_assist_core::fighter_kinds::KIRBY);
-    assert_eq!(catalog.entries()[0].slot, PresetSlot::R3);
-    assert_eq!(catalog.entries()[0].choice, "swap");
-    let conflict = format!("{legacy}[kirby.r3.explicit]\nname=My R3\nbuiltin=normal\n");
-    let original = Catalog::parse(&conflict).unwrap();
-    let expected_config = LiveConfig::parse("auto_tech=false").unwrap();
-    let (config, _, library) = prepare_runtime(expected_config, original.clone()).unwrap();
-    assert!(!config.controls.auto_tech);
-    let preserved = library.for_fighter(kirby_assist_core::fighter_kinds::KIRBY);
-    assert_eq!(preserved.entries(), original.entries());
-    assert_eq!(preserved.entries()[0].slot, PresetSlot::DpadUp);
-    assert_eq!(preserved.entries()[1].slot, PresetSlot::R3);
-    let error = original.clone().migrate_mode_swap().unwrap_err();
-    assert!(error.contains("kirby") && error.contains("Old swap") && error.contains("My R3"));
+fn startup_preserves_authored_mode_swap_slots_without_migration() {
+    use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+    for r3 in ["", "[kirby.r3.explicit]\nname=My R3\nbuiltin=normal\n"] {
+        let source = format!("[kirby.dpad_up.swap]\nname=Old swap\nbuiltin=l_mode_swap\ndefault=true\n{r3}");
+        let original = Catalog::parse(&source).unwrap();
+        let expected_config = LiveConfig::parse("auto_tech=false").unwrap();
+        let (config, _, library) = prepare_runtime(expected_config, original.clone()).unwrap();
+        assert!(!config.controls.auto_tech);
+        let preserved = library.for_fighter(kirby_assist_core::fighters::fighter_kinds::KIRBY);
+        assert_eq!(preserved.entries(), original.entries());
+        assert_eq!(preserved.entries()[0].slot, PresetSlot::DpadUp);
+    }
+}
+
+#[test]
+fn startup_settings_use_only_universal_section_or_rust_defaults() {
+    assert!(!catalog_settings(&Catalog::default()).unwrap().controls.auto_tech);
+    let catalog = Catalog::parse("[universal.settings]\nauto_tech=true\n").unwrap();
+    let config = catalog_settings(&catalog).unwrap();
+    assert!(config.controls.auto_tech);
+    assert_eq!(config.controls.auto_mash, LiveConfig::default().controls.auto_mash);
+    let mut catalog = Catalog::default();
+    catalog.universal = Some("unknown_setting=true".into());
+    assert!(catalog_settings(&catalog).unwrap_err().contains(SEQUENCES_PATH));
 }

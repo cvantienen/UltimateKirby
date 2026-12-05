@@ -1,13 +1,13 @@
 //! Game & Watch's bounded, input-only projectile defense.
 //! No native writes or queued attacks.
-use crate::{
-    autopilot_guard::Hitbox,
-    fighter_tuning::{self as tuning, Tuning},
-    gameplay::ControllerOutput,
-    ledge_trap::SEQUENCE_BUTTONS,
-    native_input::MAPPER_B,
-    timing::{AnimationClock, AnimationSample},
-};
+use crate::policies::autopilot_guard::Hitbox;
+use crate::fighters::fighter_tuning::self as tuning;
+use crate::fighters::fighter_tuning::Tuning;
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
+use crate::shared::native_input::MAPPER_B;
+use crate::shared::timing::AnimationClock;
+use crate::shared::timing::AnimationSample;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 /// Extra frames added to Oil Panic startup when predicting projectile contact.
@@ -28,10 +28,13 @@ const MAX_UNSENT_REFLECT_FRAMES: f32 = 4.0;
 const ATTEMPT_MEMORY: usize = 32;
 
 /// Native fighter-kind ID for Mr. Game & Watch.
-pub const GAMEWATCH: i32 = crate::fighter_kinds::MR_GAME_AND_WATCH;
+pub const GAMEWATCH: i32 = crate::fighters::fighter_kinds::MR_GAME_AND_WATCH;
 /// Adding a fighter requires a verified native move/resource adapter too.
 pub fn supports(kind: i32) -> bool {
-    kind == GAMEWATCH
+    crate::shared::controller::fighter_capabilities::supports(
+        kind,
+        crate::shared::controller::fighter_capabilities::Capability::ProjectileReflector,
+    )
 }
 
 /// Mr. Game & Watch reflector timing and estimated body envelope.
@@ -77,11 +80,11 @@ impl Config {
 /// Whether Game & Watch can turn and start Oil Panic from this native state.
 pub fn movable(status: i32, situation: i32) -> bool {
     match situation {
-        crate::native_states::situation::GROUND => {
-            matches!(status, crate::native_states::status::WAIT..=crate::native_states::status::JUMP_SQUAT | crate::native_states::status::SQUAT..=crate::native_states::status::LANDING_LIGHT | crate::native_states::status::GUARD_OFF | crate::native_states::status::OTTOTTO | crate::native_states::status::OTTOTTO_WAIT)
+        crate::fighters::native_states::situation::GROUND => {
+            matches!(status, crate::fighters::native_states::status::WAIT..=crate::fighters::native_states::status::JUMP_SQUAT | crate::fighters::native_states::status::SQUAT..=crate::fighters::native_states::status::LANDING_LIGHT | crate::fighters::native_states::status::GUARD_OFF | crate::fighters::native_states::status::OTTOTTO | crate::fighters::native_states::status::OTTOTTO_WAIT)
         }
         // Ordinary jump/fall only.
-        crate::native_states::situation::AIR => crate::native_states::jump_or_fall(status),
+        crate::fighters::native_states::situation::AIR => crate::fighters::native_states::jump_or_fall(status),
         _ => false,
     }
 }
@@ -89,17 +92,17 @@ pub fn movable(status: i32, situation: i32) -> bool {
 pub fn input_ready(status: i32, situation: i32, recovery_input: bool) -> bool {
     movable(status, situation)
         || recovery_input
-            && crate::native_states::airborne_damage_input(status, situation, Some(0.0))
+            && crate::fighters::native_states::airborne_damage_input(status, situation, Some(0.0))
 }
 /// Whether Game & Watch is in an Oil Panic hold/absorb status.
 pub fn bucket(status: i32) -> bool {
     matches!(
         status,
-        crate::native_states::status::SPECIAL_LW
-            | crate::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START
-            | crate::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT
-            | crate::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_CATCH
-            | crate::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_REFLECT
+        crate::fighters::native_states::status::SPECIAL_LW
+            | crate::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START
+            | crate::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT
+            | crate::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_CATCH
+            | crate::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_REFLECT
     )
 }
 
@@ -187,7 +190,7 @@ pub fn predict(
         origin[1] + config.height,
         origin[2] + config.half_depth,
     ];
-    let enter = crate::projectile_geometry::swept_capsule_aabb(
+    let enter = crate::shared::observations::projectile_geometry::swept_capsule_aabb(
         hit,
         body_lo,
         body_hi,
@@ -240,7 +243,7 @@ pub struct Reflector {
     /// Whether the Oil Panic input has been delivered.
     sent: bool,
     /// Bounded retry budget for delivering the Oil Panic input.
-    delivery: crate::move_input::DeliveryBudget,
+    delivery: crate::policies::move_input::DeliveryBudget,
     /// Mapper polls spent waiting for delivery acknowledgement.
     receipt_polls: u8,
     /// Last native tick counted toward receipt acknowledgement.
@@ -266,7 +269,7 @@ impl Reflector {
             began: 0,
             turning: false,
             sent: false,
-            delivery: crate::move_input::DeliveryBudget::new(),
+            delivery: crate::policies::move_input::DeliveryBudget::new(),
             receipt_polls: 0,
             last_poll: None,
             recovery_input: false,
@@ -305,7 +308,7 @@ impl Reflector {
         self.target = None;
         self.turning = false;
         self.sent = false;
-        self.delivery = crate::move_input::DeliveryBudget::new();
+        self.delivery = crate::policies::move_input::DeliveryBudget::new();
         self.receipt_polls = 0;
         self.last_poll = None;
         self.recovery_input = false;
@@ -366,7 +369,7 @@ impl Reflector {
         }
         let status = c.animation.status;
         let recovery_input = c.can_special
-            && crate::native_states::airborne_damage_input(status, c.situation, Some(0.0));
+            && crate::fighters::native_states::airborne_damage_input(status, c.situation, Some(0.0));
         if recovery_input && !self.recovery_input {
             // A new damage episode must not resume a pre-hit projectile attempt.
             self.cancel();
@@ -415,21 +418,21 @@ impl Reflector {
         if elapsed > config.max_hold
             || matches!(
                 status,
-                crate::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_CATCH
-                    ..=crate::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_END
+                crate::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_CATCH
+                    ..=crate::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_END
             )
         {
             return self.abort();
         }
         if self.turning {
             if !movable(status, c.situation)
-                || c.situation != crate::native_states::situation::GROUND
+                || c.situation != crate::fighters::native_states::situation::GROUND
                 || elapsed >= MAX_TURNING_FRAMES
             {
                 return self.abort_polled();
             }
             if !facing {
-                return crate::move_input::output([threat.direction * 0.6, 0.], 0);
+                return crate::policies::move_input::output([threat.direction * 0.6, 0.], 0);
             }
             self.turning = false;
         }
@@ -454,7 +457,7 @@ impl Reflector {
         input_ready(c.animation.status, c.situation, c.can_special)
             && c.can_special
             && !self.attempted.contains(&Some(threat.key()))
-            && (facing || c.situation == crate::native_states::situation::GROUND)
+            && (facing || c.situation == crate::fighters::native_states::situation::GROUND)
             && (0.0..=config.horizon()).contains(&threat.in_frames)
     }
 }
@@ -501,8 +504,8 @@ impl Sources {
     pub fn remember(&self, id: u32) {
         if !matches!(
             id >> 28,
-            crate::battle_objects::OBJECT_CATEGORY_WEAPON
-                | crate::battle_objects::OBJECT_CATEGORY_ITEM
+            crate::shared::observations::battle_objects::OBJECT_CATEGORY_WEAPON
+                | crate::shared::observations::battle_objects::OBJECT_CATEGORY_ITEM
         ) {
             return;
         }

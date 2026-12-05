@@ -1,11 +1,16 @@
-use kirby_assist_core::{
-    gameplay::{GameplayContext, MotionTiming, Opponent},
-    ledge_trap::InputTimeline,
-    manual_controls::{AssistGuardHandoff, ManualOverlay, TurboOutput},
-    native_input::{ButtonTrace, MAPPER_B, MAPPER_ZR},
-    sequence_config::{persist, Catalog},
-    settings::AssistSettings,
-};
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::manual_controls::AssistGuardHandoff;
+use kirby_assist_core::manual_controls::ManualOverlay;
+use kirby_assist_core::manual_controls::TurboOutput;
+use kirby_assist_core::shared::native_input::ButtonTrace;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
 fn config(
     actions: &str,
     ground: bool,
@@ -26,7 +31,7 @@ fn config(
 fn enemy(frame: f32) -> Opponent {
     Opponent {
         id: 2,
-        status: kirby_assist_core::native_states::ESCAPE_F,
+        status: kirby_assist_core::fighters::native_states::ESCAPE_F,
         position: [20., 0.],
         motion: Some(MotionTiming {
             kind: 2,
@@ -72,7 +77,7 @@ fn fresh_manual_intent_cannot_cancel_or_mix_into_ordinary_reaction_tape() {
     assert_eq!(
         t.sample(AssistSettings::default(), c, Some(enemy(0.)), None, 0.)
             .owned,
-        kirby_assist_core::ledge_trap::SEQUENCE_BUTTONS
+        kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS
     );
     assert!(!t.finished());
 }
@@ -91,7 +96,7 @@ fn ground_only_prevents_aerial_up_b_after_leaving_floor() {
         0
     );
     let c = GameplayContext {
-        situation: kirby_assist_core::native_states::situation::AIR,
+        situation: kirby_assist_core::fighters::native_states::situation::AIR,
         position: [7., 0.],
         ..ctx(1.)
     };
@@ -113,7 +118,7 @@ fn existing_grounded_start_filters_do_not_cancel_aerial_sequences_without_opt_in
         0.,
     );
     let c = GameplayContext {
-        situation: kirby_assist_core::native_states::situation::AIR,
+        situation: kirby_assist_core::fighters::native_states::situation::AIR,
         ..ctx(1.)
     };
     assert_eq!(
@@ -210,10 +215,10 @@ fn ground_only_saves_roundtrip_without_duplicate_flags() {
 
 #[test]
 fn brother_jump_buttons_remain_manual_takeover_intent_without_becoming_shortcut_inputs() {
-    use kirby_assist_core::{
-        manual_controls::ManualTakeover,
-        native_input::{ControlLayout, MAPPER_R, MAPPER_ZR},
-    };
+    use kirby_assist_core::manual_controls::ManualTakeover;
+    use kirby_assist_core::shared::native_input::ControlLayout;
+    use kirby_assist_core::shared::native_input::MAPPER_R;
+    use kirby_assist_core::shared::native_input::MAPPER_ZR;
     let layout = ControlLayout::Brother;
     let mut intent = ManualTakeover::new();
     intent.sample(layout.takeover_buttons(0), [0.; 4]);
@@ -226,10 +231,9 @@ fn brother_jump_buttons_remain_manual_takeover_intent_without_becoming_shortcut_
 
 #[test]
 fn exclusive_tape_masks_all_physical_gameplay_buttons_through_wait_and_drift() {
-    use kirby_assist_core::{
-        ledge_trap::SEQUENCE_BUTTONS,
-        native_input::{ControlLayout, MAPPER_MENU},
-    };
+    use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+    use kirby_assist_core::shared::native_input::ControlLayout;
+    use kirby_assist_core::shared::native_input::MAPPER_MENU;
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let mut tape = InputTimeline::new(
             config("wait:2,up_b:2,drift:opponent:1:3", false, true),

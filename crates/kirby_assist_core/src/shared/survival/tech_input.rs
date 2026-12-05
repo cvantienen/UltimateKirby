@@ -3,8 +3,9 @@
 //!
 //! The live adapter supplies a bounded collision forecast through [`TechContext`]
 //! and this scheduler handles timing, release, cooldown, and native delivery.
-pub use crate::flame_choke::DEFAULT_GANON_PASSIVE_TRIGGER_FRAME;
-use crate::tech_prediction::{is_tech_status, is_tumble_status};
+pub use crate::fighters::ganondorf::DEFAULT_GANON_PASSIVE_TRIGGER_FRAME;
+use crate::shared::survival::tech_prediction::is_tech_status;
+use crate::shared::survival::tech_prediction::is_tumble_status;
 /// Sets the default value for passive trigger frame.
 /// Holds the DEFAULT PASSIVE TRIGGER FRAME value.
 pub const DEFAULT_PASSIVE_TRIGGER_FRAME: u16 = 12;
@@ -39,7 +40,8 @@ pub fn native_tech_state(
     wall_enabled: bool,
     ceiling_enabled: bool,
 ) -> NativeTechState {
-    use crate::native_states::{situation as situation_kind, status as status_kind};
+    use crate::fighters::native_states::situation as situation_kind;
+    use crate::fighters::native_states::status as status_kind;
 
     if (status_kind::PASSIVE..=status_kind::PASSIVE_CEIL).contains(&status) {
         return NativeTechState::Succeeded;
@@ -73,7 +75,8 @@ pub fn native_contact_due(
     wall_enabled: bool,
     ceiling_enabled: bool,
 ) -> bool {
-    use crate::native_states::{situation as situation_kind, status as status_kind};
+    use crate::fighters::native_states::situation as situation_kind;
+    use crate::fighters::native_states::status as status_kind;
     !passive_disabled
         && matches!(situation, situation_kind::GROUND | situation_kind::AIR)
         && (situation == situation_kind::GROUND
@@ -222,7 +225,7 @@ impl TechOutput {
     /// special and movement remain manual; preparation never owns a whole tape.
     pub fn owned_buttons(self) -> u32 {
         if self.owns_guard {
-            crate::native_input::SEQUENCE_GUARD_INPUTS
+            crate::shared::native_input::SEQUENCE_GUARD_INPUTS
         } else {
             0
         }
@@ -231,7 +234,9 @@ impl TechOutput {
 /// Final simulated controller Guard, after the original mapper's binding and
 /// flick filtering. Only the selected native-eligible safety request calls this.
 pub fn mapped_guard(buttons: u32, output: TechOutput) -> u32 {
-    use crate::native_input::{MAPPED_CATCH, MAPPED_GUARD, MAPPED_GUARD_HOLD};
+    use crate::shared::native_input::MAPPED_CATCH;
+    use crate::shared::native_input::MAPPED_GUARD;
+    use crate::shared::native_input::MAPPED_GUARD_HOLD;
     let buttons = if output.owns_guard {
         buttons & !(MAPPED_GUARD | MAPPED_GUARD_HOLD | MAPPED_CATCH)
     } else {
@@ -512,14 +517,14 @@ impl TechInput {
         // attempt's synthetic lockout survive into a later eligible impact.
         if matches!(
             ctx.status,
-            crate::native_states::status::PASSIVE..=crate::native_states::status::PASSIVE_CEIL
+            crate::fighters::native_states::status::PASSIVE..=crate::fighters::native_states::status::PASSIVE_CEIL
         ) {
             self.reason = TechReason::NativeSuccess;
             self.cooldown = 0.0;
             self.last = Some(ctx);
             return self.hold(TechOutput::default());
         }
-        let animation_known = crate::timing::clock_known(ctx.motion, ctx.frame, ctx.rate);
+        let animation_known = crate::shared::timing::clock_known(ctx.motion, ctx.frame, ctx.rate);
         let hitstop_clock_known =
             ctx.stopped && (1..=MAX_HITSTOP_OBSERVATION_FRAMES).contains(&ctx.remaining_stop);
         // Collision/air-escape eligibility is verified by the native adapter.
@@ -676,15 +681,15 @@ fn animation_advance(last: &TechContext, ctx: &TechContext) -> f32 {
     if !stable {
         return 0.0;
     }
-    crate::timing::motion_progress(
+    crate::shared::timing::motion_progress(
         // Preserve this cooldown's existing stable-rate policy.
-        Some(crate::timing::MotionStamp::new(
+        Some(crate::shared::timing::MotionStamp::new(
             last.status,
             last.motion,
             last.frame,
             ctx.rate,
         )),
-        crate::timing::MotionStamp::new(ctx.status, ctx.motion, ctx.frame, ctx.rate),
+        crate::shared::timing::MotionStamp::new(ctx.status, ctx.motion, ctx.frame, ctx.rate),
     )
     .elapsed(0.0, 1.0)
     .unwrap_or(0.0)
@@ -694,7 +699,7 @@ fn animation_advance(last: &TechContext, ctx: &TechContext) -> f32 {
 /// The command-grab slam needs a tighter arrival margin than ordinary tumble.
 fn native_arrival_lead(status: i32, window: u16, ganon_window: u16) -> f32 {
     f32::from(
-        crate::flame_choke::passive_window(status, window, ganon_window)
+        crate::fighters::ganondorf::passive_window(status, window, ganon_window)
             .clamp(MIN_NATIVE_TECH_WINDOW_FRAMES, MAX_NATIVE_TECH_WINDOW_FRAMES)
             .saturating_sub(TECH_WINDOW_SAFETY_MARGIN_FRAMES)
             .max(MIN_TECH_ARRIVAL_LEAD_FRAMES),

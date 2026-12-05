@@ -1,20 +1,27 @@
-use kirby_assist_core::{
-    action_owner::{ActionOwnership, Intent, Owner},
-    gameplay::{GameplayContext, MotionTiming, Opponent},
-    ledge_trap::SEQUENCE_BUTTONS,
-    manual_controls::{ManualOverlay, TurboOutput},
-    native_input::*,
-    out_of_shield::{AutomaticConfig, Context, OutOfShield},
-    reaction_rules::{Candidate, Engine, Resolved},
-    roll_read::Target,
-    sequence_config::Catalog,
-    settings::AssistSettings,
-};
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+use kirby_assist_core::manual_controls::ManualOverlay;
+use kirby_assist_core::manual_controls::TurboOutput;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
+use kirby_assist_core::policies::out_of_shield::Context;
+use kirby_assist_core::policies::out_of_shield::OutOfShield;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
 fn c(frame: f32) -> Context {
     Context {
         object: 1,
-        kind: kirby_assist_core::fighter_kinds::BOWSER,
-        status: kirby_assist_core::native_states::GUARD,
+        kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         motion: 1,
         frame,
         rate: 1.,
@@ -33,7 +40,7 @@ fn lc(frame: f32) -> GameplayContext {
     GameplayContext {
         gameplay: true,
         held: true,
-        status: kirby_assist_core::native_states::GUARD,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         motion_kind: 1,
         motion_frame: frame,
         motion_rate: 1.,
@@ -46,7 +53,7 @@ fn targets(x: f32) -> [Option<Target>; 8] {
     [
         Some(Target {
             id: 2,
-            status: kirby_assist_core::native_states::GUARD,
+            status: kirby_assist_core::fighters::native_states::GUARD,
             motion: 2,
             frame: 0.,
             rate: 1.,
@@ -86,7 +93,7 @@ fn sample(
     c: Context,
     lc: GameplayContext,
     t: [Option<Target>; 8],
-) -> kirby_assist_core::gameplay::ControllerOutput {
+) -> kirby_assist_core::shared::observations::gameplay::ControllerOutput {
     let locked_follow = o.target().and_then(|id| {
         t.iter()
             .flatten()
@@ -118,7 +125,7 @@ fn explicit_backup_for(kind: i32) -> AutomaticConfig<'static> {
         std::sync::OnceLock::new();
     static OTHER: std::sync::OnceLock<kirby_assist_core::sequence_config::Sequence> =
         std::sync::OnceLock::new();
-    let cell = if kind == kirby_assist_core::fighter_kinds::BOWSER {
+    let cell = if kind == kirby_assist_core::fighters::fighter_kinds::BOWSER {
         &BOWSER
     } else {
         &OTHER
@@ -173,13 +180,13 @@ fn shieldstun_hitstop_and_unready_states_do_not_queue_or_neutralize_manual_contr
         let mut context = c(0.);
         let mut own = lc(0.);
         match case {
-            0 => context.status = kirby_assist_core::native_states::GUARD_OFF,
+            0 => context.status = kirby_assist_core::fighters::native_states::GUARD_OFF,
             1 => context.stopped = true,
             2 => own.stopped = true,
             3 => context.can_up_special = false,
             4 => context.shield_ready = false,
             5 => context.grounded = false,
-            6 => context.status = kirby_assist_core::native_states::status::WAIT,
+            6 => context.status = kirby_assist_core::fighters::native_states::status::WAIT,
             7 => own.gameplay = false,
             _ => {}
         }
@@ -222,7 +229,7 @@ fn fallback_range_vulnerability_and_status_are_current_and_bound_on_both_sides()
             true,
             Context {
                 can_grab: false,
-                status: kirby_assist_core::native_states::GUARD_ON,
+                status: kirby_assist_core::fighters::native_states::GUARD_ON,
                 ..c(0.)
             },
             lc(0.),
@@ -290,12 +297,12 @@ fn fallback_is_bounded_by_delivered_packets_and_releases_on_native_start_or_manu
         "passive confirmation is bounded even with frozen motion clocks"
     );
     for status in [
-        kirby_assist_core::native_states::status::WAIT,
-        kirby_assist_core::native_states::status::DASH,
-        kirby_assist_core::native_states::GUARD_OFF,
-        kirby_assist_core::native_states::GUARD_OFF,
-        kirby_assist_core::native_states::CATCH,
-        kirby_assist_core::native_states::status::DAMAGE,
+        kirby_assist_core::fighters::native_states::status::WAIT,
+        kirby_assist_core::fighters::native_states::status::DASH,
+        kirby_assist_core::fighters::native_states::GUARD_OFF,
+        kirby_assist_core::fighters::native_states::GUARD_OFF,
+        kirby_assist_core::fighters::native_states::CATCH,
+        kirby_assist_core::fighters::native_states::status::DAMAGE,
     ] {
         let mut o = OutOfShield::new();
         sample(&mut o, true, c(0.), lc(0.), targets(-10.));
@@ -326,7 +333,7 @@ fn native_grab_acceptance_and_other_input_owners_are_never_replaced_by_the_fallb
             &mut o,
             true,
             Context {
-                status: kirby_assist_core::native_states::CATCH,
+                status: kirby_assist_core::fighters::native_states::CATCH,
                 ..c(1.)
             },
             lc(1.),
@@ -373,7 +380,7 @@ fn roll_up_b_wins_before_new_shield_fallback_and_active_fallback_cannot_become_a
         })
         .unwrap();
     let mut ts = targets(-10.);
-    ts[0].as_mut().unwrap().status = kirby_assist_core::native_states::ESCAPE_F;
+    ts[0].as_mut().unwrap().status = kirby_assist_core::fighters::native_states::ESCAPE_F;
     let mut e = Engine::default();
     let mut o = OutOfShield::new();
     let reaction = e.sample_simple(true, &rules, AssistSettings::default(), lc(0.), ts, None);
@@ -511,7 +518,7 @@ fn roll_priority_is_rechecked_when_a_cancelled_fallback_proposes_a_fresh_grab() 
     next[0].as_mut().unwrap().id = 3;
     next[1] = next[0].map(|t| Target {
         id: 4,
-        status: kirby_assist_core::native_states::ESCAPE_F,
+        status: kirby_assist_core::fighters::native_states::ESCAPE_F,
         position: [-15., 0.],
         ..t
     });
@@ -551,7 +558,7 @@ fn shielded_up_b_fallback_does_not_create_implicit_follow_through() {
     );
     o.mapped_up_special(0, 2);
     let c = Context {
-        status: kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+        status: kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
         frame: 1.,
         ..c(1.)
     };
@@ -559,7 +566,7 @@ fn shielded_up_b_fallback_does_not_create_implicit_follow_through() {
         true,
         c,
         GameplayContext {
-            status: kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+            status: kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
             motion_frame: 1.,
             ..lc(1.)
         },
@@ -569,7 +576,7 @@ fn shielded_up_b_fallback_does_not_create_implicit_follow_through() {
         22.,
         Some(8.),
         AssistSettings {
-            fighter_kind: kirby_assist_core::fighter_kinds::BOWSER,
+            fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
             ..Default::default()
         },
         explicit_backup(),
@@ -594,7 +601,7 @@ fn supplied_bowser_dodge_sequences_keep_independent_authored_drift_durations() {
         let e = catalog
             .entries()
             .iter()
-            .find(|e| e.fighter_kind == kirby_assist_core::fighter_kinds::BOWSER && e.choice == id)
+            .find(|e| e.fighter_kind == kirby_assist_core::fighters::fighter_kinds::BOWSER && e.choice == id)
             .unwrap();
         assert_eq!(e.sequence.start_delay, 0);
         assert_eq!(e.sequence.actions().len(), 2);

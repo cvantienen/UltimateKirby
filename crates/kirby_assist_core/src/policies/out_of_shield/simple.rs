@@ -1,10 +1,11 @@
 //! Shielded front-target grab selection.
-use crate::{
-    gameplay::{ControllerOutput, GameplayContext, Opponent},
-    ledge_trap::{NativeAttempt, SEQUENCE_BUTTONS},
-    native_input::MAPPER_R,
-    roll_read::Target,
-};
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::observations::gameplay::GameplayContext;
+use crate::shared::observations::gameplay::Opponent;
+use crate::policies::ledge_trap::NativeAttempt;
+use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
+use crate::shared::native_input::MAPPER_R;
+use crate::policies::spot_dodge::roll_read::Target;
 
 /// Reach and mode of one automatic grab admission.
 #[derive(Clone, Copy)]
@@ -197,11 +198,11 @@ impl Grab {
     ) -> bool {
         if matches!(
             c.status,
-            crate::native_states::CATCH..=crate::native_states::THROW
+            crate::fighters::native_states::CATCH..=crate::fighters::native_states::THROW
         ) || !lc.gameplay
             || !c.grounded
-            || lc.situation != crate::native_states::situation::GROUND
-            || crate::ledge_trap::sequence_interrupted(c.status)
+            || lc.situation != crate::fighters::native_states::situation::GROUND
+            || crate::policies::ledge_trap::sequence_interrupted(c.status)
         {
             self.cancel();
             return true;
@@ -214,7 +215,7 @@ impl Grab {
         !allowed
             || c.stopped
             || lc.stopped
-            || c.status == crate::native_states::GUARD_DAMAGE
+            || c.status == crate::fighters::native_states::GUARD_DAMAGE
             || self.mapped >= 4
             || self.clock.elapsed() >= 4.
     }
@@ -230,16 +231,16 @@ impl Grab {
     ) -> bool {
         if !allowed
             || !c.grounded
-            || lc.situation != crate::native_states::situation::GROUND
+            || lc.situation != crate::fighters::native_states::situation::GROUND
             || !lc.gameplay
             || lc.stopped
             || self.active()
-                && (crate::ledge_trap::sequence_interrupted(c.status)
-                    || c.status == crate::native_states::GUARD_DAMAGE
+                && (crate::policies::ledge_trap::sequence_interrupted(c.status)
+                    || c.status == crate::fighters::native_states::GUARD_DAMAGE
                     // Native catch startup confirms delivery; release the input immediately.
                     || matches!(
                         c.status,
-                        crate::native_states::CATCH..=crate::native_states::THROW
+                        crate::fighters::native_states::CATCH..=crate::fighters::native_states::THROW
                     ))
         {
             self.cancel();

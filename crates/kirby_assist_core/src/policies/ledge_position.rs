@@ -4,13 +4,12 @@
 //! a candidate once; `LedgePosition` remembers it and proposes a damped approach.
 //! This prepares a stance for the selected response. Ordered response inputs
 //! are executed separately by `ledge_trap/file_timeline.rs`.
-use crate::ledge_trap::finite2;
-use crate::ledge_trump::floor_edge_with_limit;
-use crate::{
-    gameplay::{ControllerOutput, GameplayContext},
-    native_input::ASSIST_BUTTONS,
-    settings::AssistSettings,
-};
+use crate::policies::ledge_trap::finite2;
+use crate::policies::ledge_trump::floor_edge_with_limit;
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::observations::gameplay::GameplayContext;
+use crate::shared::native_input::ASSIST_BUTTONS;
+use crate::config::settings::AssistSettings;
 
 /// Sets the upper bound for grounded ledge scan distance.
 /// Holds the MAX GROUNDED LEDGE SCAN DISTANCE value.
@@ -106,7 +105,7 @@ impl LedgePosition {
     ) -> ControllerOutput {
         // Air always yields, even on a repeated mapper tick. Landing starts a
         // fresh floor selection rather than retaining a destination from flight.
-        if ctx.situation != crate::native_states::situation::GROUND {
+        if ctx.situation != crate::fighters::native_states::situation::GROUND {
             *self = Self::default();
             return ControllerOutput::default();
         }

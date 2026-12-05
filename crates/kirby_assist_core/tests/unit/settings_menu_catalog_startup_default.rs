@@ -2,8 +2,8 @@ use super::*;
 /// Regression test for `list_manager_explicit_default_requests_a_save_without_changing_the_recipe`.
 #[test]
 fn list_manager_explicit_default_requests_a_save_without_changing_the_recipe() {
-    use crate::native_input::*;
-    let mut profiles = crate::fighter_profiles::FighterProfiles::default();
+    use crate::shared::native_input::*;
+    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     profiles
         .add_sequence_choices(
             &crate::sequence_config::Catalog::parse(

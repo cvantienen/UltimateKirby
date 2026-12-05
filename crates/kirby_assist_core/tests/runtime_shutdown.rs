@@ -1,19 +1,24 @@
 //! Execute the production teardown and route validator with local native stubs.
 //! No Switch calls, hooks, SD/network access or synthetic controller injection.
 #![allow(dead_code, unexpected_cfgs)]
-use kirby_assist_core::{
-    action_owner::{ActionOwnership, Owner},
-    combat_assist::{SdiContext, SdiState},
-    gameplay::ControllerOutput,
-    ledge_position::LedgePosition,
-    ledge_trap::LedgeTrap,
-    ledge_trump::LedgeTrump,
-    live_input::RawAutoControls,
-    manual_controls::{DashPivotAssist, ManualContext, ManualOverlay, TurboState},
-    session::{MatchSession, SessionTicket},
-    tech_input::{TechInput, TechOutput},
-    timing::AnimationClock,
-};
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::survival::combat_assist::SdiContext;
+use kirby_assist_core::shared::survival::combat_assist::SdiState;
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+use kirby_assist_core::policies::ledge_position::LedgePosition;
+use kirby_assist_core::policies::ledge_trap::LedgeTrap;
+use kirby_assist_core::policies::ledge_trump::LedgeTrump;
+use kirby_assist_core::live_input::RawAutoControls;
+use kirby_assist_core::manual_controls::DashPivotAssist;
+use kirby_assist_core::manual_controls::ManualContext;
+use kirby_assist_core::manual_controls::ManualOverlay;
+use kirby_assist_core::manual_controls::TurboState;
+use kirby_assist_core::runtime::session::MatchSession;
+use kirby_assist_core::runtime::session::SessionTicket;
+use kirby_assist_core::shared::survival::tech_input::TechInput;
+use kirby_assist_core::shared::survival::tech_input::TechOutput;
+use kirby_assist_core::shared::timing::AnimationClock;
 #[path = "../../../src/live/state.rs"]
 mod callback_state;
 use std::time::{Duration, Instant};
@@ -50,7 +55,7 @@ impl Menu {
     fn grab_dodge_enabled(&self) -> bool {
         false
     }
-    fn preview_slot(&self) -> Option<kirby_assist_core::fighter_profiles::presets::PresetSlot> {
+    fn preview_slot(&self) -> Option<kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot> {
         None
     }
     fn finish_preview(&mut self) {}
@@ -137,7 +142,7 @@ mod settings_menu {
 #[path = "../../../src/live/runtime.rs"]
 mod runtime;
 
-fn seed() -> kirby_assist_core::session::SessionTicket {
+fn seed() -> kirby_assist_core::runtime::session::SessionTicket {
     RUNTIME_ENABLED.store(true, Ordering::Release);
     LOCAL_PARTICIPANT.store(true, Ordering::Release);
     MASTER_IN_MATCH.store(false, Ordering::Release);
@@ -164,7 +169,7 @@ fn seed() -> kirby_assist_core::session::SessionTicket {
     state.session_route.session.ticket().unwrap()
 }
 
-fn assert_clean(old: kirby_assist_core::session::SessionTicket) {
+fn assert_clean(old: kirby_assist_core::runtime::session::SessionTicket) {
     let mut state = STATE.lock().unwrap();
     assert!(!state.session_route.session.accepts(old));
     state.session_route.session.update(true);
@@ -366,7 +371,7 @@ fn cancelled_respawn_observation_leaves_physical_input_unmodified() {
 
 #[test]
 fn post_map_wiring_checks_before_mutations_and_restores_rejected_packets() {
-    let source = include_str!("../../../src/live/mapper.rs");
+    let source = include_str!("../../../src/live/mapper/delivery.rs");
     let finish = source
         .split("pub(super) unsafe fn finish_mapper_overlay(")
         .nth(1)

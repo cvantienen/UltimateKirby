@@ -1,6 +1,7 @@
 mod tests {
     use super::*;
-    use crate::native_input::{MAPPER_ZL, MAPPER_ZR};
+    use crate::shared::native_input::MAPPER_ZL;
+    use crate::shared::native_input::MAPPER_ZR;
     /// Checks whether the required input is currently held.
     fn held(mask: u32) -> ButtonTrace {
         ButtonTrace {

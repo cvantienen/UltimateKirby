@@ -1,11 +1,18 @@
 //! Native-input scheduling, spatial ledge placement and zero-frame branches.
-use kirby_assist_core::{
-    gameplay::{ControllerOutput, GameplayContext, MotionTiming, Opponent},
-    ledge_trap::InputTimeline,
-    native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_ZR},
-    sequence_config::{persist, Action, Catalog, Sequence},
-    settings::AssistSettings,
-};
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::shared::native_input::MAPPER_A;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_R;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::Action;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::Sequence;
+use kirby_assist_core::config::settings::AssistSettings;
 fn recipe(actions: &str) -> Sequence {
     Catalog::parse(&format!(
         "[bowser.attack.test]\nstart_delay=0\ntimeout=3600\nactions={actions}\n"
@@ -18,7 +25,7 @@ fn own(frame: f32, x: f32, facing: f32) -> GameplayContext {
     GameplayContext {
         held: true,
         gameplay: true,
-        status: kirby_assist_core::native_states::status::WAIT,
+        status: kirby_assist_core::fighters::native_states::status::WAIT,
         motion_kind: 1,
         motion_frame: frame,
         motion_rate: 1.,
@@ -32,7 +39,7 @@ fn own(frame: f32, x: f32, facing: f32) -> GameplayContext {
 fn enemy(frame: f32, x: f32) -> Opponent {
     Opponent {
         id: 2,
-        status: kirby_assist_core::native_states::status::WAIT,
+        status: kirby_assist_core::fighters::native_states::status::WAIT,
         position: [x, 0.],
         motion: Some(MotionTiming {
             kind: 2,
@@ -255,7 +262,7 @@ fn arrived_ledge_position_skips_shield_drop_and_brakes_only_when_configured() {
     let seq = recipe("run_to_ledge:12:1:1:6,up_b:4");
     let mut t = InputTimeline::new(seq, enemy(0., 100.));
     let c = GameplayContext {
-        status: kirby_assist_core::native_states::GUARD,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         ..own(0., 88., 1.)
     };
     assert_eq!(
@@ -303,7 +310,7 @@ fn positioning_cancels_on_air_unsafe_floor_missing_ledge_or_timeout_without_foll
         let mut c = own(0., 50., 1.);
         let mut anchor = Some([100., 0.]);
         match mode {
-            0 => c.situation = kirby_assist_core::native_states::situation::AIR,
+            0 => c.situation = kirby_assist_core::fighters::native_states::situation::AIR,
             1 => c.safe_ground = [false; 2],
             2 => anchor = None,
             _ => {
@@ -337,7 +344,7 @@ fn new_tokens_roundtrip_and_reject_malformed_blocks_and_unsafe_parameters() {
     let saved = persist::update(
         text,
         15,
-        kirby_assist_core::fighter_profiles::presets::PresetSlot::Attack,
+        kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot::Attack,
         "test",
         first.entries()[0].sequence,
         false,
@@ -398,7 +405,7 @@ fn reaching_the_target_in_air_never_runs_the_ground_positioning_followup() {
             sample(&mut t, own(0., 60., 1.), 100., Some([100., 0.]), -1.);
         }
         let c = GameplayContext {
-            situation: kirby_assist_core::native_states::situation::AIR,
+            situation: kirby_assist_core::fighters::native_states::situation::AIR,
             ..own(1., 88., 1.)
         };
         assert_eq!(sample(&mut t, c, 100., Some([100., 0.]), -1.).requested, 0);
@@ -430,7 +437,7 @@ fn native_poll_gaps_do_not_abort_waiting_reach_or_confirmed_shield_hit_checks() 
     sample(
         &mut t,
         GameplayContext {
-            status: kirby_assist_core::native_states::GUARD,
+            status: kirby_assist_core::fighters::native_states::GUARD,
             ..own(0., 0., 1.)
         },
         10.,
@@ -440,7 +447,7 @@ fn native_poll_gaps_do_not_abort_waiting_reach_or_confirmed_shield_hit_checks() 
     sample(
         &mut t,
         GameplayContext {
-            status: kirby_assist_core::native_states::GUARD_DAMAGE,
+            status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
             stopped: true,
             ..own(1., 0., 1.)
         },
@@ -449,18 +456,19 @@ fn native_poll_gaps_do_not_abort_waiting_reach_or_confirmed_shield_hit_checks() 
         0.,
     );
     let c = GameplayContext {
-        status: kirby_assist_core::native_states::GUARD,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         ..own(3., 0., 1.)
     };
     assert_eq!(
         sample(&mut t, c, 10., None, 0.).requested,
-        MAPPER_R | kirby_assist_core::native_input::MAPPER_ZR
+        MAPPER_R | kirby_assist_core::shared::native_input::MAPPER_ZR
     );
 }
 
 #[test]
 fn opponent_conditionals_are_valid_onstage_but_ledge_positioning_requires_a_ledge_recipe() {
-    use kirby_assist_core::reaction_rules::{validate_response, Rule};
+    use kirby_assist_core::policies::reaction_rules::validate_response;
+    use kirby_assist_core::policies::reaction_rules::Rule;
     let mut conditional =
         recipe("if_facing_opponent,input:a:0:0:1,else_facing,input:b:0:0:1,end_facing");
     conditional.reaction = Rule::parse("auto_roll:30:12").unwrap();

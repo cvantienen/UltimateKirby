@@ -1,11 +1,13 @@
-use kirby_assist_core::{
-    gameplay::{GameplayContext, Opponent},
-    ledge_trap::{InputTimeline, SEQUENCE_BUTTONS},
-    manual_controls::{ManualOverlay, TurboOutput, LEFT_STICK_DIRECTIONS},
-    native_input::*,
-    sequence_config::Catalog,
-    settings::AssistSettings,
-};
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+use kirby_assist_core::manual_controls::ManualOverlay;
+use kirby_assist_core::manual_controls::TurboOutput;
+use kirby_assist_core::manual_controls::LEFT_STICK_DIRECTIONS;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
 fn context(status: i32, frame: f32) -> GameplayContext {
     GameplayContext {
         held: true,
@@ -120,9 +122,9 @@ fn shield_release_observation_gap_keeps_the_chase_and_its_entire_ten_frame_durat
     let mut t = timeline();
     t.allow_continuous_progress();
     for (status, frame) in [
-        (kirby_assist_core::native_states::GUARD, 0.),
-        (kirby_assist_core::native_states::GUARD_OFF, 0.),
-        (kirby_assist_core::native_states::GUARD_OFF, 2.),
+        (kirby_assist_core::fighters::native_states::GUARD, 0.),
+        (kirby_assist_core::fighters::native_states::GUARD_OFF, 0.),
+        (kirby_assist_core::fighters::native_states::GUARD_OFF, 2.),
     ] {
         let out = t.sample(
             AssistSettings::default(),
@@ -168,7 +170,7 @@ fn neutral_shield_release_still_suppresses_human_directions_before_chase_starts(
     t.allow_continuous_progress();
     let waiting = t.sample(
         AssistSettings::default(),
-        context(kirby_assist_core::native_states::GUARD, 0.),
+        context(kirby_assist_core::fighters::native_states::GUARD, 0.),
         observed_target(),
         None,
         0.,

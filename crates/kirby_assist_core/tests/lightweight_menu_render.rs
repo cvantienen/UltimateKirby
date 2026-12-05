@@ -8,12 +8,13 @@
     unexpected_cfgs
 )]
 extern crate self as imgui_api;
-use kirby_assist_core::{
-    fighter_profiles::{FighterProfile, FighterProfiles},
-    native_input::*,
-    sequence_config::Catalog,
-    settings_menu::{MenuRow, MenuSelection, MENU_STICK_CLICK},
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfile;
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::settings_menu::MenuRow;
+use kirby_assist_core::settings_menu::MenuSelection;
+use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
 use std::{
     cell::RefCell,
     ffi::{c_char, c_void, CStr},
@@ -66,6 +67,8 @@ struct Trace {
     smallest_font: f32,
     spacing: f32,
     spacing_stack: Vec<f32>,
+    style_vectors: Vec<(i32, [f32; 2])>,
+    child_flags: Vec<(String, i32)>,
     layout_text: Vec<(String, String, f32, f32)>,
     text: Vec<String>,
     colored_text: Vec<(String, [f32; 4])>,
@@ -301,6 +304,7 @@ pub mod bindings {
         let mut shown = false;
         record(|t| {
             t.children += 1;
+            t.child_flags.push((CStr::from_ptr(name).to_str().unwrap().into(), flags));
             shown = !t.clip_children;
             t.regions.push(Region {
                 name: CStr::from_ptr(name).to_str().unwrap().into(),
@@ -482,6 +486,7 @@ pub mod bindings {
     }
     pub unsafe fn igPushStyleVar_Vec2(slot: i32, value: ImVec2_c) {
         record(|t| {
+            t.style_vectors.push((slot, [value.x, value.y]));
             t.vars += 1;
             t.spacing_stack.push(t.spacing);
             if slot == ImGuiStyleVar_ItemSpacing {
@@ -747,6 +752,35 @@ fn compact_menu_uses_one_pane_without_legacy_reader_or_mutation() {
 }
 
 #[test]
+fn menu_spacing_tracks_text_and_center_workspace_has_no_background() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.menu_hidden = false;
+    menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    for ui_scale in [50, 100, 200] {
+        menu.appearance.scale = ui_scale;
+        let snapshot = view::build(p, &menu, false, 0).unwrap();
+        TRACE.with(|t| *t.borrow_mut() = Trace::default());
+        unsafe { full::render(&snapshot, 1280.0, 720.0); }
+        TRACE.with(|t| {
+            let t = t.borrow();
+            let font = menu.appearance.font_size(720.0);
+            let (_, padding) = t.style_vectors.iter().rev()
+                .find(|(slot, _)| *slot == bindings::ImGuiStyleVar_FramePadding).unwrap();
+            assert!(padding[0] <= font * 0.3 && padding[1] <= font * 0.15);
+            let (_, margin) = t.style_vectors.iter()
+                .find(|(slot, _)| *slot == bindings::ImGuiStyleVar_WindowPadding).unwrap();
+            assert!(margin[0] <= font * 0.4 + 0.001 && margin[1] <= font * 0.35 + 0.001);
+            let (_, flags) = t.child_flags.iter().find(|(name, _)| name == "##workspace").unwrap();
+            assert_ne!(flags & bindings::ImGuiWindowFlags_NoBackground, 0);
+            let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
+            assert!(workspace.height > t.window_size[1] * 0.65);
+        });
+    }
+}
+
+#[test]
 fn explicit_same_line_columns_keep_separate_text_and_shared_vertical_position() {
     TRACE.with(|t| *t.borrow_mut() = Trace {
         regions: vec![Region { width: 400.0, height: 200.0, ..Region::default() }],
@@ -819,7 +853,8 @@ fn compact_controls_keep_labels_and_values_without_stretched_sliders() {
 
 #[test]
 fn category_directions_choose_without_entering_and_r3_opens_every_page() {
-    use kirby_assist_core::{ledge_trap::DPAD_DOWN, manual_controls::DPAD_UP};
+    use kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
+    use kirby_assist_core::manual_controls::DPAD_UP;
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
@@ -946,7 +981,7 @@ fn directions_adjust_appearance_settings_without_leaving_pages() {
         }
     }
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
-    menu.appearance_row = 7;
+    menu.appearance_row = 12;
     let help = menu.appearance.show_help;
     input(&mut menu, p, MAPPER_L, true);
     input(&mut menu, p, MAPPER_L | DPAD_RIGHT, true);
@@ -972,7 +1007,7 @@ fn refreshed_action_cards_keep_labels_and_one_context_hint() {
     menu.unified = true;
     input(&mut menu, p, 0, true);
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
-    menu.appearance_row = 9;
+    menu.appearance_row = 14;
     let snapshot = view::build(p, &menu, false, 0).unwrap();
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
     unsafe { full::render(&snapshot, 1280.0, 720.0); }
@@ -1095,7 +1130,7 @@ fn direct_controls_restore_and_save_appearance() {
     direct_command(&mut menu, p, "Save appearance", true);
     assert!(menu.appearance_save_requested);
     assert!(menu.appearance_status.as_ref().unwrap().contains("Defaults restored"));
-    menu.appearance_row = 9;
+    menu.appearance_row = 14;
     input(&mut menu, p, 0, true);
     let mask = menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p.menu_options, true);
     assert!(menu.appearance_save_requested);
@@ -1718,7 +1753,7 @@ fn row_navigation_reuses_text_but_page_mode_and_content_changes_invalidate_it() 
     input(
         &mut m,
         p,
-        MAPPER_L | kirby_assist_core::ledge_trap::DPAD_DOWN,
+        MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN,
         false,
     );
     let pointer = snapshot.values[0].line.as_ptr();
@@ -1774,7 +1809,7 @@ fn every_configured_fighter_renders_all_three_lightweight_pages_without_headers_
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
     let mut count = 0;
-    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         let Some(p) = profiles.profile(kind) else {
             continue;
         };
@@ -1907,7 +1942,8 @@ mod publisher {
     #[test]
     fn hidden_mode_publication_does_not_wait_for_cached_menu_or_depend_on_l_hold() {
         let _test = TEST.lock().unwrap();
-        use kirby_assist_core::{button_bindings::Builtin, fighter_profiles::presets::PresetSlot};
+        use kirby_assist_core::config::button_bindings::Builtin;
+        use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
         let profiles = profiles();
         let p = profiles.profile(15).unwrap();
         let mut m = MenuSelection::new(&p.menu_options);
@@ -1957,7 +1993,7 @@ mod publisher {
         input(
             &mut m,
             p,
-            MAPPER_L | kirby_assist_core::ledge_trap::DPAD_DOWN,
+            MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN,
             false,
         );
         assert!(
@@ -2056,10 +2092,9 @@ mod publisher {
 
 #[test]
 fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
-    use kirby_assist_core::{
-        fighter_tuning::{AUTO_DI_DEFAULT, AUTO_SDI_DEFAULT},
-        sequence_config::persist,
-    };
+    use kirby_assist_core::fighters::fighter_tuning::AUTO_DI_DEFAULT;
+    use kirby_assist_core::fighters::fighter_tuning::AUTO_SDI_DEFAULT;
+    use kirby_assist_core::sequence_config::persist;
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
@@ -2303,7 +2338,8 @@ fn shared_fields_keep_source_names_states_and_selection_unchanged() {
 
 #[test]
 fn fighter_numeric_settings_use_cached_typed_rails_without_mutating_defaults() {
-    use kirby_assist_core::fighter_tuning::{self, Tuning};
+    use kirby_assist_core::fighters::fighter_tuning::self;
+    use kirby_assist_core::fighters::fighter_tuning::Tuning;
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
@@ -2349,7 +2385,7 @@ fn saved_geometry_is_exact_on_every_page_and_clamped_inside_canvas() {
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
-    for (width, height) in [(420, 360), (1200, 680)] {
+    for (width, height) in [(240, 360), (420, 360), (1200, 680)] {
         menu.appearance.width = width;
         menu.appearance.height = height;
         menu.appearance.position_x = 800;
@@ -2462,7 +2498,7 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
     let mut modes = Vec::new();
     for button in [
         0,
-        MAPPER_L | kirby_assist_core::ledge_trap::DPAD_DOWN,
+        MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN,
         MAPPER_L | MAPPER_A,
         MAPPER_L | MAPPER_B,
         MAPPER_L | MAPPER_Y,

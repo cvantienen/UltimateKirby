@@ -89,8 +89,8 @@ there is a universal combo-player service:
 
 * `InputSequence` is a frame-indexed logical sampler used by examples; it
   proposes controller recipes and does not guarantee game action acceptance.
-* `ConfirmedSequence` models target/status/hit-confirmed reactive steps with
-  timeout and cancellation support, but is not wired to live playback slots.
+* The disconnected `ConfirmedSequence` backend was removed. Authored live tapes
+  remain feature-specific; there is no universal confirmed-combo player.
 * `ScenarioAction::PlaybackSlot` is a reserved future backend. It preserves
   human input rather than running a sequence.
 * Target acquisition is feature-specific. Some defense and

@@ -8,9 +8,10 @@
 // Ignore only numerical rest, not genuine slow tumble/contact motion.
 /// `APPROACH_EPSILON` is a configuration value used by the Smash runtime.
 const APPROACH_EPSILON: f32 = 0.0001;
-pub use crate::flame_choke::{
-    grounded_ganon_contact_in, grounded_ganon_release, CATCHED_AIR_END_GANON, CATCHED_GANON,
-};
+use crate::fighters::ganondorf::grounded_ganon_contact_in;
+use crate::fighters::ganondorf::grounded_ganon_release;
+use crate::fighters::ganondorf::CATCHED_AIR_END_GANON;
+use crate::fighters::ganondorf::CATCHED_GANON;
 
 /// Spend the existing ray budget in the last five damage-hitstop frames rather
 /// than waiting until the last two. Global stop/unknown timers remain excluded.
@@ -18,7 +19,7 @@ pub fn late_damage_stop_prediction(remaining: u64, input_delay: f32) -> bool {
     input_delay.is_finite()
         && remaining > 0
         && remaining as f32
-            <= input_delay.clamp(0.0, crate::tech_input::MAX_INPUT_DELAY_FRAMES) + 5.0
+            <= input_delay.clamp(0.0, crate::shared::survival::tech_input::MAX_INPUT_DELAY_FRAMES) + 5.0
 }
 
 /// During victim hitstop the reserved new launch is more useful than frozen
@@ -72,7 +73,7 @@ impl FloorMotionHistory {
     /// Estimate only small, recent downward acceleration in the same native
     /// motion. Discontinuities/new hits/unknown clocks fall back to linear rays.
     pub fn sample(&mut self, now: FloorMotionSample) -> f32 {
-        if !crate::timing::clock_known(now.motion, now.frame, now.rate) || !now.vy.is_finite() {
+        if !crate::shared::timing::clock_known(now.motion, now.frame, now.rate) || !now.vy.is_finite() {
             *self = Self::default();
             return 0.0;
         }
@@ -103,7 +104,7 @@ impl FloorMotionHistory {
 /// The pinned status range covering damage-fly/reflect/fall, not ordinary
 /// airborne movement. Broadening it carelessly could cause unrelated dodges.
 pub fn is_tumble_status(status: i32) -> bool {
-    (crate::native_states::status::DAMAGE_FLY..=crate::native_states::status::DAMAGE_FALL)
+    (crate::fighters::native_states::status::DAMAGE_FLY..=crate::fighters::native_states::status::DAMAGE_FALL)
         .contains(&status)
 }
 
@@ -115,9 +116,9 @@ pub fn is_tech_status(status: i32) -> bool {
     is_tumble_status(status)
         || matches!(
             status,
-            crate::native_states::status::STOP_WALL | crate::native_states::status::STOP_CEIL
+            crate::fighters::native_states::status::STOP_WALL | crate::fighters::native_states::status::STOP_CEIL
         )
-        || crate::flame_choke::guard_lockout_status(status)
+        || crate::fighters::ganondorf::guard_lockout_status(status)
 }
 
 /// Withhold automatic guard once native air escape can consume the input.
@@ -159,7 +160,7 @@ impl TechGate {
 pub fn tech_gate(status: i32, situation: i32, passive_disabled: bool, stopped: bool) -> TechGate {
     if !is_tumble_status(status) {
         TechGate::OutsideTumble
-    } else if situation != crate::native_states::situation::AIR {
+    } else if situation != crate::fighters::native_states::situation::AIR {
         TechGate::NotAirborne
     } else if passive_disabled {
         TechGate::PassiveDisabled
@@ -182,8 +183,8 @@ pub fn tech_gate_with_floor(
 ) -> TechGate {
     tech_gate(
         status,
-        if situation == crate::native_states::situation::GROUND && native_floor_tech {
-            crate::native_states::situation::AIR
+        if situation == crate::fighters::native_states::situation::GROUND && native_floor_tech {
+            crate::fighters::native_states::situation::AIR
         } else {
             situation
         },

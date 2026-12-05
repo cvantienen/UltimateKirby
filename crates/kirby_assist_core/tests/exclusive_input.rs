@@ -1,14 +1,23 @@
-use kirby_assist_core::{
-    action_owner::{exclusive_output, safety_output, ActionOwnership, Intent, Owner},
-    gameplay::{ControllerOutput, GameplayContext},
-    grab_handoff::GrabHandoff,
-    ledge_trap::SEQUENCE_BUTTONS,
-    manual_controls::{ManualOverlay, TurboOutput},
-    native_input::{
-        self, ButtonTrace, ControlLayout, GAMEPLAY_BUTTONS, MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_ZR,
-    },
-    tech_input::TechOutput,
-};
+use kirby_assist_core::shared::controller::action_owner::exclusive_output;
+use kirby_assist_core::shared::controller::action_owner::safety_output;
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::policies::grab_handoff::GrabHandoff;
+use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+use kirby_assist_core::manual_controls::ManualOverlay;
+use kirby_assist_core::manual_controls::TurboOutput;
+use kirby_assist_core::shared::native_input::self;
+use kirby_assist_core::shared::native_input::ButtonTrace;
+use kirby_assist_core::shared::native_input::ControlLayout;
+use kirby_assist_core::shared::native_input::GAMEPLAY_BUTTONS;
+use kirby_assist_core::shared::native_input::MAPPER_A;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_R;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::shared::survival::tech_input::TechOutput;
 
 const SEQUENCES: [Owner; 10] = [
     Owner::Safety,
@@ -101,7 +110,7 @@ fn all_sequence_packets_mask_manual_buttons_axes_aliases_and_triggers_through_ne
                     native_input::owned_trigger_axes([1.; 2], frame.clear_autorepeat),
                     [0.; 2]
                 );
-                assert!(kirby_assist_core::move_input::blocks_physical_c_stick(
+                assert!(kirby_assist_core::policies::move_input::blocks_physical_c_stick(
                     packet.owned
                 ));
             }
@@ -245,11 +254,10 @@ fn inactive_automation_and_passive_helpers_do_not_acquire_gameplay_inputs() {
 
 #[test]
 fn a_blocked_new_ledge_trigger_or_manual_attack_cannot_cancel_existing_playback() {
-    use kirby_assist_core::{
-        fighter_profiles::presets::{MenuPresets, PresetSlot},
-        native_input::MAPPER_L,
-        settings_menu::MenuSelection,
-    };
+    use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
+    use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+    use kirby_assist_core::shared::native_input::MAPPER_L;
+    use kirby_assist_core::settings_menu::MenuSelection;
     let presets = MenuPresets::default();
     let mut menu = MenuSelection::new(&presets);
     menu.input(0, &presets);
@@ -269,10 +277,11 @@ fn a_blocked_new_ledge_trigger_or_manual_attack_cannot_cancel_existing_playback(
 
 #[test]
 fn authored_timeline_survives_manual_churn_and_duplicate_polls_then_restores_manual_control() {
-    use kirby_assist_core::{
-        fighter_profiles::presets::PresetSlot, gameplay::Opponent, ledge_trap::LedgeTrap,
-        sequence_config::Catalog, settings::AssistSettings,
-    };
+    use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+    use kirby_assist_core::shared::observations::gameplay::Opponent;
+    use kirby_assist_core::policies::ledge_trap::LedgeTrap;
+    use kirby_assist_core::sequence_config::Catalog;
+    use kirby_assist_core::config::settings::AssistSettings;
     let catalog = Catalog::parse(
         "[bowser.neutral.exclusive]\nstart_delay=0\nactions=wait:2,input:a:0:0:2,wait:2\n",
     )
@@ -280,7 +289,7 @@ fn authored_timeline_survives_manual_churn_and_duplicate_polls_then_restores_man
     let sequence = catalog.entries()[0].sequence;
     let mut settings = AssistSettings {
         enabled: true,
-        fighter_kind: kirby_assist_core::fighter_kinds::BOWSER,
+        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         ..Default::default()
     };
     settings.sequence_overrides[PresetSlot::Neutral as usize] = Some(sequence);
@@ -361,10 +370,11 @@ fn authored_timeline_survives_manual_churn_and_duplicate_polls_then_restores_man
 
 #[test]
 fn exclusive_sdi_hands_the_stick_to_di_without_a_manual_gap_then_releases_on_hitstop_exit() {
-    use kirby_assist_core::{
-        auto_di::{AutoDi, Context as DiContext, Settings},
-        combat_assist::{SdiContext, SdiState},
-    };
+    use kirby_assist_core::shared::survival::auto_di::AutoDi;
+    use kirby_assist_core::shared::survival::auto_di::Context as DiContext;
+    use kirby_assist_core::shared::survival::auto_di::Settings;
+    use kirby_assist_core::shared::survival::combat_assist::SdiContext;
+    use kirby_assist_core::shared::survival::combat_assist::SdiState;
     let mut sdi = SdiState::default();
     let mut di = AutoDi::default();
     let mut owners = ActionOwnership::new();
@@ -444,10 +454,11 @@ fn exclusive_sdi_hands_the_stick_to_di_without_a_manual_gap_then_releases_on_hit
 
 #[test]
 fn exclusive_damage_control_does_not_inherit_a_previous_manual_veto() {
-    use kirby_assist_core::{
-        auto_di::{AutoDi, Context, Settings},
-        combat_assist::{SdiContext, SdiState},
-    };
+    use kirby_assist_core::shared::survival::auto_di::AutoDi;
+    use kirby_assist_core::shared::survival::auto_di::Context;
+    use kirby_assist_core::shared::survival::auto_di::Settings;
+    use kirby_assist_core::shared::survival::combat_assist::SdiContext;
+    use kirby_assist_core::shared::survival::combat_assist::SdiState;
     let c = Context {
         object: 1,
         damage_stop: true,

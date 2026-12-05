@@ -305,7 +305,7 @@ pub fn predicted_launch(v: [f32; 2], s: [f32; 2]) -> [f32; 2] {
     }
     let s = s.map(|v| {
         // Match the live signed-byte packet and Ultimate's DI sensitivity.
-        let raw = crate::native_input::mapped_stick_axis(v) as f32;
+        let raw = crate::shared::native_input::mapped_stick_axis(v) as f32;
         if raw.abs() < 24. {
             0.
         } else {

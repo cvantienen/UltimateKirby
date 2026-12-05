@@ -4,9 +4,11 @@
 //! hit/contact flags and transitions remain live queries. Identical floor probes
 //! share results only within this synchronous observation, never between frames.
 use crate::game_ffi as game;
-use kirby_assist_core::observation::{
-    Fact, Field, GroundSupportSnapshot, ObservationSnapshotSized, RosterSnapshot,
-};
+use kirby_assist_core::shared::observations::observation::Fact;
+use kirby_assist_core::shared::observations::observation::Field;
+use kirby_assist_core::shared::observations::observation::GroundSupportSnapshot;
+use kirby_assist_core::shared::observations::observation::ObservationSnapshotSized;
+use kirby_assist_core::shared::observations::observation::RosterSnapshot;
 /// Defines per-observation cached native readers.
 ///
 /// Each entry names the method, the identifier bindings it needs (`id` is the
@@ -66,13 +68,13 @@ impl FrameReads {
     pub fn known_guard_clock(
         &self,
         own: u32,
-    ) -> Option<(u32, kirby_assist_core::autopilot_guard::GuardClock)> {
+    ) -> Option<(u32, kirby_assist_core::policies::autopilot_guard::GuardClock)> {
         self.facts
             .known_progress_clock(own)
             .map(|(id, status, motion, frame, rate)| {
                 (
                     id,
-                    kirby_assist_core::autopilot_guard::GuardClock {
+                    kirby_assist_core::policies::autopilot_guard::GuardClock {
                         status,
                         motion,
                         frame,
@@ -85,7 +87,7 @@ impl FrameReads {
     /// Share copied roster IDs only within this accepted observation. Every
     /// consumer still revalidates native identity/team before reading fighters.
     /// Lazily obtains the roster snapshot stored in shared callback state.
-    pub fn roster(&self) -> Option<kirby_assist_core::battle_objects::FightersInGame> {
+    pub fn roster(&self) -> Option<kirby_assist_core::shared::observations::battle_objects::FightersInGame> {
         self.roster.read(|| {
             super::STATE
                 .lock()
@@ -120,11 +122,11 @@ impl FrameReads {
         let velocity = [
             game::work_float(
                 object,
-                kirby_assist_core::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X,
+                kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X,
             ),
             game::work_float(
                 object,
-                kirby_assist_core::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y,
+                kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y,
             ),
         ];
         self.damage_launch.set(Some((id, velocity)));

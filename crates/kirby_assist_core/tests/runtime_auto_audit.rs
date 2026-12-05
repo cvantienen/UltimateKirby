@@ -1,16 +1,29 @@
 //! Live-mode regressions: stalled delivery, event identity and physical handback.
-use kirby_assist_core::{
-    action_owner::{automatic_escape_request, Owner},
-    defense_response::Response,
-    gameplay::{GameplayContext, MotionTiming, Opponent},
-    native_input::{automatic_escape, ControlLayout, MAPPER_B, MAPPER_R, MAPPER_ZL, MAPPER_ZR},
-    observation::{Fact, Field, ObservationSnapshot},
-    reaction_rules::{Candidate, Engine, Resolved},
-    roll_read::Target,
-    sequence_config::{Catalog, Sequence},
-    settings::AssistSettings,
-    spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget},
-};
+use kirby_assist_core::shared::controller::action_owner::automatic_escape_request;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::policies::defense_response::Response;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::shared::native_input::automatic_escape;
+use kirby_assist_core::shared::native_input::ControlLayout;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_R;
+use kirby_assist_core::shared::native_input::MAPPER_ZL;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::shared::observations::observation::Fact;
+use kirby_assist_core::shared::observations::observation::Field;
+use kirby_assist_core::shared::observations::observation::ObservationSnapshot;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::Sequence;
+use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::policies::spot_dodge::Context as DodgeContext;
+use kirby_assist_core::policies::spot_dodge::SpotDodge;
+use kirby_assist_core::policies::spot_dodge::Target as GrabTarget;
 fn own(frame: f32, status: i32) -> GameplayContext {
     GameplayContext {
         held: true,
@@ -40,7 +53,7 @@ fn rules(frames: u8) -> Resolved {
 fn enemy(frame: f32) -> Opponent {
     Opponent {
         id: 2,
-        status: kirby_assist_core::native_states::ESCAPE_F,
+        status: kirby_assist_core::fighters::native_states::ESCAPE_F,
         position: [10., 0.],
         motion: Some(MotionTiming {
             kind: 2,
@@ -55,7 +68,7 @@ fn targets(frame: f32) -> [Option<Target>; 8] {
     let mut out = [None; 8];
     out[0] = Some(Target {
         id: 2,
-        status: kirby_assist_core::native_states::ESCAPE_F,
+        status: kirby_assist_core::fighters::native_states::ESCAPE_F,
         motion: 2,
         frame,
         rate: 0.,
@@ -68,7 +81,7 @@ fn targets(frame: f32) -> [Option<Target>; 8] {
 }
 fn settings() -> AssistSettings {
     AssistSettings {
-        fighter_kind: kirby_assist_core::fighter_kinds::BOWSER,
+        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         ..Default::default()
     }
 }
@@ -77,7 +90,7 @@ fn settings() -> AssistSettings {
 fn frozen_native_clocks_cannot_hold_unconfirmed_automatic_up_b_forever() {
     let c = GameplayContext {
         motion_rate: 0.,
-        ..own(0., kirby_assist_core::native_states::GUARD)
+        ..own(0., kirby_assist_core::fighters::native_states::GUARD)
     };
     let mut engine = Engine::default();
     let rules = rules(4);
@@ -165,7 +178,7 @@ fn native_confirmation_wins_at_delivery_limit_and_preserves_all_69_drift_frames(
     for frame in 1..4 {
         let c = own(
             frame as f32,
-            kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
         );
         let started = engine.sample_simple(
             true,
@@ -185,10 +198,10 @@ fn native_confirmation_wins_at_delivery_limit_and_preserves_all_69_drift_frames(
     }
     for frame in 4..70 {
         let c = GameplayContext {
-            situation: kirby_assist_core::native_states::situation::AIR,
+            situation: kirby_assist_core::fighters::native_states::situation::AIR,
             ..own(
                 frame as f32,
-                kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
+                kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
             )
         };
         let a = engine.sample_simple(
@@ -209,10 +222,10 @@ fn native_confirmation_wins_at_delivery_limit_and_preserves_all_69_drift_frames(
         true,
         settings(),
         GameplayContext {
-            situation: kirby_assist_core::native_states::situation::AIR,
+            situation: kirby_assist_core::fighters::native_states::situation::AIR,
             ..own(
                 70.,
-                kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
+                kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
             )
         },
         Some(enemy(70.)),
@@ -224,10 +237,10 @@ fn native_confirmation_wins_at_delivery_limit_and_preserves_all_69_drift_frames(
                 true,
                 settings(),
                 GameplayContext {
-                    situation: kirby_assist_core::native_states::situation::AIR,
+                    situation: kirby_assist_core::fighters::native_states::situation::AIR,
                     ..own(
                         71.,
-                        kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
+                        kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
                     )
                 },
                 Some(enemy(71.)),
@@ -241,7 +254,7 @@ fn native_confirmation_wins_at_delivery_limit_and_preserves_all_69_drift_frames(
         settings(),
         own(
             73.,
-            kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
+            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
         ),
         [None; 8],
         Some(enemy(73.)),
@@ -251,7 +264,7 @@ fn native_confirmation_wins_at_delivery_limit_and_preserves_all_69_drift_frames(
         settings(),
         own(
             73.,
-            kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
+            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
         ),
         Some(enemy(73.)),
     );
@@ -290,7 +303,7 @@ fn used_roll_survives_a_roster_gap_but_a_known_native_end_rearms_the_next_roll()
         true,
         &rules,
         settings(),
-        own(1., kirby_assist_core::native_states::status::SPECIAL_HI),
+        own(1., kirby_assist_core::fighters::native_states::status::SPECIAL_HI),
         targets(3.),
         Some(enemy(3.)),
     );
@@ -331,7 +344,7 @@ fn grab(frame: f32) -> [Option<GrabTarget>; 8] {
     let mut out = [None; 8];
     out[0] = Some(GrabTarget {
         id: 2,
-        status: kirby_assist_core::native_states::CATCH,
+        status: kirby_assist_core::fighters::native_states::CATCH,
         motion: 2,
         frame,
         rate: 1.,
@@ -348,7 +361,7 @@ fn dodge_context(status: i32) -> DodgeContext {
     DodgeContext {
         object: 1,
         status,
-        situation: kirby_assist_core::native_states::situation::GROUND,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         motion: 1,
         frame: 0.,
         rate: 1.,
@@ -367,14 +380,14 @@ fn known_grab_end_rearms_defense_without_rearming_for_unknown_or_stopped_targets
     );
     dodge.sample(
         true,
-        dodge_context(kirby_assist_core::native_states::ESCAPE),
+        dodge_context(kirby_assist_core::fighters::native_states::ESCAPE),
         grab(3.),
     );
     dodge.cancel_response();
     dodge.observe_statuses(&[None; 8]);
     dodge.sample(true, dodge_context(0), [None; 8]);
     dodge.observe_statuses(&[
-        Some((2, kirby_assist_core::native_states::CATCH)),
+        Some((2, kirby_assist_core::fighters::native_states::CATCH)),
         None,
         None,
         None,
@@ -471,9 +484,9 @@ fn known_status_export_only_uses_existing_facts_and_does_not_claim_unknown_field
 #[test]
 fn leaving_ground_before_native_confirmation_cannot_turn_the_request_into_an_air_up_b() {
     for status in [
-        kirby_assist_core::native_states::status::FALL_SPECIAL,
-        kirby_assist_core::native_states::status::JUMP,
-        kirby_assist_core::native_states::status::FALL,
+        kirby_assist_core::fighters::native_states::status::FALL_SPECIAL,
+        kirby_assist_core::fighters::native_states::status::JUMP,
+        kirby_assist_core::fighters::native_states::status::FALL,
     ] {
         let mut engine = Engine::default();
         let rules = rules(4);
@@ -499,7 +512,7 @@ fn leaving_ground_before_native_confirmation_cannot_turn_the_request_into_an_air
             MAPPER_B
         );
         let air = GameplayContext {
-            situation: kirby_assist_core::native_states::situation::AIR,
+            situation: kirby_assist_core::fighters::native_states::situation::AIR,
             ..own(1., status)
         };
         assert_eq!(
@@ -544,7 +557,7 @@ fn another_fighter_reusing_a_roster_slot_cannot_erase_a_consumed_event() {
         true,
         &rules,
         settings(),
-        own(1., kirby_assist_core::native_states::status::SPECIAL_HI),
+        own(1., kirby_assist_core::fighters::native_states::status::SPECIAL_HI),
         targets(3.),
         Some(enemy(3.)),
     );
@@ -574,7 +587,7 @@ fn another_fighter_reusing_a_roster_slot_cannot_erase_a_consumed_event() {
     dodge.sample(true, dodge_context(0), grab(2.));
     dodge.sample(
         true,
-        dodge_context(kirby_assist_core::native_states::ESCAPE),
+        dodge_context(kirby_assist_core::fighters::native_states::ESCAPE),
         grab(3.),
     );
     dodge.cancel_response();
@@ -605,7 +618,7 @@ fn sixteen_climber_grabs_remain_consumed_when_warning_candidates_change() {
         );
         dodge.sample(
             true,
-            dodge_context(kirby_assist_core::native_states::ESCAPE),
+            dodge_context(kirby_assist_core::fighters::native_states::ESCAPE),
             targets,
         );
         dodge.cancel_response();

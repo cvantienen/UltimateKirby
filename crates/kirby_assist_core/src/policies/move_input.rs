@@ -1,7 +1,8 @@
 //! Physical-button recipes shared by assists. A must map to Attack and X/ZL
 //! to Jump in Smash's controller setup. These are requests, not status writes.
 //! Native status/motion confirmation remains the caller's acceptance signal.
-use crate::native_input::{MAPPER_A, MAPPER_X};
+use crate::shared::native_input::MAPPER_A;
+use crate::shared::native_input::MAPPER_X;
 
 /// `ATTACK` is a configuration value used by the Smash runtime.
 pub const ATTACK: u32 = MAPPER_A;
@@ -139,11 +140,11 @@ impl UpBFlow {
         }
     }
     /// Updates the `arm` state using the supplied inputs.
-    pub fn arm(&mut self, c: crate::gameplay::GameplayContext, defense: bool) {
+    pub fn arm(&mut self, c: crate::shared::observations::gameplay::GameplayContext, defense: bool) {
         *self = Self {
             armed: true,
             defense,
-            started_from_dodge: defense && c.status == crate::native_states::ESCAPE,
+            started_from_dodge: defense && c.status == crate::fighters::native_states::ESCAPE,
             ..Self::new()
         };
     }
@@ -161,7 +162,7 @@ impl UpBFlow {
     }
     /// Determines whether the `receipt_pending` condition holds.
     pub fn receipt_pending(&self) -> bool {
-        self.armed && crate::up_b_receipt::pending(self.seen, self.receipt.sent())
+        self.armed && crate::shared::controller::up_b_receipt::pending(self.seen, self.receipt.sent())
     }
     /// Determines whether the `awaiting` condition holds.
     pub fn awaiting(&self) -> bool {
@@ -187,11 +188,15 @@ impl UpBFlow {
         }
     }
     /// Native confirmation and lifecycle checks before the tape is sampled.
-    pub fn advance(&mut self, c: crate::gameplay::GameplayContext, kind: i32) -> UpBVerdict {
-        use crate::native_states::{status, ESCAPE, ESCAPE_AIR_SLIDE, ESCAPE_F, GUARD_DAMAGE};
+    pub fn advance(&mut self, c: crate::shared::observations::gameplay::GameplayContext, kind: i32) -> UpBVerdict {
+        use crate::fighters::native_states::status;
+        use crate::fighters::native_states::ESCAPE;
+        use crate::fighters::native_states::ESCAPE_AIR_SLIDE;
+        use crate::fighters::native_states::ESCAPE_F;
+        use crate::fighters::native_states::GUARD_DAMAGE;
         let native =
-            crate::reaction_rules::automatic_up_b_status(kind, c.status, c.previous_status);
-        let confirm = match crate::up_b_receipt::evaluate(
+            crate::policies::reaction_rules::automatic_up_b_status(kind, c.status, c.previous_status);
+        let confirm = match crate::shared::controller::up_b_receipt::evaluate(
             self.seen,
             native,
             self.waiting,
@@ -200,13 +205,13 @@ impl UpBFlow {
             &self.receipt,
             &self.delivery,
         ) {
-            crate::up_b_receipt::ReceiptAction::Confirm => self.defense || self.receipt.sent(),
-            crate::up_b_receipt::ReceiptAction::Cancel => return UpBVerdict::Cancel,
-            crate::up_b_receipt::ReceiptAction::Wait => {
+            crate::shared::controller::up_b_receipt::ReceiptAction::Confirm => self.defense || self.receipt.sent(),
+            crate::shared::controller::up_b_receipt::ReceiptAction::Cancel => return UpBVerdict::Cancel,
+            crate::shared::controller::up_b_receipt::ReceiptAction::Wait => {
                 self.waiting = true;
                 return UpBVerdict::Wait;
             }
-            crate::up_b_receipt::ReceiptAction::Continue => false,
+            crate::shared::controller::up_b_receipt::ReceiptAction::Continue => false,
         };
         self.seen |= native;
         // A native roll/jump/wrong special is not successful Up-B delivery.
@@ -215,7 +220,7 @@ impl UpBFlow {
         let wrong = matches!(
             c.status,
             status::JUMP..=status::FALL_AERIAL
-                | crate::native_states::CATCH..=crate::native_states::THROW
+                | crate::fighters::native_states::CATCH..=crate::fighters::native_states::THROW
                 | status::SPECIAL_N
                 | status::SPECIAL_S
                 | status::SPECIAL_LW
@@ -225,10 +230,10 @@ impl UpBFlow {
             && (!native
                 || matches!(c.status,status::WAIT..=status::TURN_RUN_BRAKE|status::FALL_SPECIAL|status::LANDING..=GUARD_DAMAGE));
         let cannot_start = !self.seen
-            && (c.situation != crate::native_states::situation::GROUND
+            && (c.situation != crate::fighters::native_states::situation::GROUND
                 || c.stopped
                 || !c.can_act
-                || !(crate::reaction_rules::automatic_start_status(c.status)
+                || !(crate::policies::reaction_rules::automatic_start_status(c.status)
                     || self.defense && c.status == ESCAPE)
                 || self.delivery.exhausted());
         if wrong || ended || cannot_start {
@@ -243,11 +248,11 @@ impl UpBFlow {
     /// bounded, input-free receipt wait; no B is retried.
     pub fn after_sample(&mut self, manual_drifting: bool, requested: u32) -> UpBVerdict {
         if !self.armed
-            || !(manual_drifting || !self.seen && requested & crate::native_input::MAPPER_B == 0)
+            || !(manual_drifting || !self.seen && requested & crate::shared::native_input::MAPPER_B == 0)
         {
             return UpBVerdict::Continue;
         }
-        if crate::up_b_receipt::pending(self.seen, self.receipt.sent()) {
+        if crate::shared::controller::up_b_receipt::pending(self.seen, self.receipt.sent()) {
             self.waiting = true;
             UpBVerdict::Wait
         } else {
@@ -275,7 +280,7 @@ pub fn smash_retry_pressed(age: f32, target: u32) -> bool {
 /// Owning only left-stick aim must not erase a physical tilt-stick attack.
 /// Full automated sequences still suppress competing physical aerials/tilts.
 pub fn blocks_physical_c_stick(owned: u32) -> bool {
-    owned & crate::native_input::ASSIST_BUTTONS != 0
+    owned & crate::shared::native_input::ASSIST_BUTTONS != 0
 }
 /// Both planar positions are usable measurements.
 pub(crate) fn finite_positions(a: [f32; 2], b: [f32; 2]) -> bool {
@@ -283,10 +288,10 @@ pub(crate) fn finite_positions(a: [f32; 2], b: [f32; 2]) -> bool {
 }
 /// Returns the `output` result.
 /// Gets the output result.
-pub fn output(stick: [f32; 2], requested: u32) -> crate::gameplay::ControllerOutput {
-    crate::gameplay::ControllerOutput {
-        owned: crate::native_input::ASSIST_BUTTONS
-            | crate::native_input::MAPPER_LEFT_STICK_DIRECTIONS,
+pub fn output(stick: [f32; 2], requested: u32) -> crate::shared::observations::gameplay::ControllerOutput {
+    crate::shared::observations::gameplay::ControllerOutput {
+        owned: crate::shared::native_input::ASSIST_BUTTONS
+            | crate::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS,
         requested,
         stick: Some(stick),
         consume_trigger: false,
@@ -344,15 +349,15 @@ pub fn aerial_stick(move_: Aerial, facing: f32) -> [f32; 2] {
 /// Directional A is legal in native jump squat or in the air, never in a
 /// grounded turnaround. Jump-only launch avoids accidental grounded tilts.
 pub fn aerial_ready(status: i32, situation: i32) -> bool {
-    status == crate::native_states::status::JUMP_SQUAT
+    status == crate::fighters::native_states::status::JUMP_SQUAT
         || matches!(
             situation,
-            crate::native_states::situation::GROUND | crate::native_states::situation::AIR
+            crate::fighters::native_states::situation::GROUND | crate::fighters::native_states::situation::AIR
         ) && matches!(
             status,
-            crate::native_states::status::JUMP
-                | crate::native_states::status::FALL
-                | crate::native_states::status::FALL_AERIAL
+            crate::fighters::native_states::status::JUMP
+                | crate::fighters::native_states::status::FALL
+                | crate::fighters::native_states::status::FALL_AERIAL
         )
 }
 /// Returns an optional `fast_fall` value.

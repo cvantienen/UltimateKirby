@@ -1,7 +1,7 @@
 //! Stable choice indices: menu drafts never move another recipe's edits.
 use super::*;
-use crate::button_bindings::Builtin;
-use crate::fighter_profiles::presets::SavedChoice;
+use crate::config::button_bindings::Builtin;
+use crate::fighters::fighter_profiles::presets::SavedChoice;
 use crate::sequence_config::{Action, Sequence};
 
 /// Runtime Smash data carried by `Choice`.
@@ -107,7 +107,7 @@ fn b_reverse_sequence() -> Sequence {
             frames: 2,
         },
         Action::OpponentInput {
-            buttons: crate::native_input::MAPPER_B,
+            buttons: crate::shared::native_input::MAPPER_B,
             stick: [-0.3, 0.0],
             frames: 2,
         },
@@ -136,11 +136,11 @@ struct RuleScan {
 }
 impl RuleScan {
     /// Updates the `add` state using the supplied inputs.
-    fn add(&mut self, rule: crate::reaction_rules::Rule) {
+    fn add(&mut self, rule: crate::policies::reaction_rules::Rule) {
         if self.simplified && rule.trigger.simple().is_none() {
             return;
         }
-        self.shield_grab |= rule.trigger == crate::reaction_rules::Trigger::AutoShieldGrab;
+        self.shield_grab |= rule.trigger == crate::policies::reaction_rules::Trigger::AutoShieldGrab;
         self.has_reactions |= rule.active();
         if rule.active() && !rule.trigger.defensive() {
             self.buttons |= rule.control.button();
@@ -216,9 +216,9 @@ impl MenuSelection {
                 }
             }
             self.choices[slot as usize] = selected.or(first).unwrap_or_else(|| {
-                if slot == PresetSlot::Y && crate::auto_counter::supports(kind) {
+                if slot == PresetSlot::Y && crate::fighters::auto_counter::supports(kind) {
                     options.len()
-                        + crate::button_bindings::Builtin::Counter
+                        + crate::config::button_bindings::Builtin::Counter
                             .visible_template_offset()
                             .unwrap()
                 } else {
@@ -237,8 +237,8 @@ impl MenuSelection {
     pub fn resolve_reactions(
         &self,
         presets: &MenuPresets,
-    ) -> Result<crate::reaction_rules::Resolved, String> {
-        let mut result = crate::reaction_rules::Resolved::default();
+    ) -> Result<crate::policies::reaction_rules::Resolved, String> {
+        let mut result = crate::policies::reaction_rules::Resolved::default();
         for slot in PresetSlot::ALL {
             for index in self.all_choices(presets, slot) {
                 // An incomplete draft suspends only its own rule. Never run a
@@ -246,7 +246,7 @@ impl MenuSelection {
                 let Some(sequence) = self.recipe_snapshot(presets, slot, index) else {
                     continue;
                 };
-                if crate::reaction_rules::validate_response(sequence).is_err()
+                if crate::policies::reaction_rules::validate_response(sequence).is_err()
                     || is_blank(&sequence)
                 {
                     continue;
@@ -254,7 +254,7 @@ impl MenuSelection {
                 if self.simplified_reactions && sequence.reaction.trigger.simple().is_none() {
                     continue;
                 }
-                result.add(crate::reaction_rules::Candidate {
+                result.add(crate::policies::reaction_rules::Candidate {
                     slot: slot as usize,
                     index,
                     sequence,
@@ -281,7 +281,7 @@ impl MenuSelection {
                     let Some(sequence) = self.recipe_snapshot(presets, slot, index) else {
                         continue;
                     };
-                    if crate::reaction_rules::validate_response(sequence).is_ok() {
+                    if crate::policies::reaction_rules::validate_response(sequence).is_ok() {
                         scan.add(sequence.reaction);
                     }
                 }
@@ -302,7 +302,7 @@ impl MenuSelection {
         }
         self.rule_toggles
             | if self.roll_rules {
-                crate::reaction_rules::Control::Menu.bit()
+                crate::policies::reaction_rules::Control::Menu.bit()
             } else {
                 0
             }
@@ -848,7 +848,7 @@ impl MenuSelection {
             if self.auto_mode_events(*row).is_some() {
                 return Some("One recipe per event. Use + Add missing event; use Copy recipe inside the editor for templates".into());
             }
-            if self.mode_entries(presets, *row).len() >= crate::reaction_rules::MAX_RULES_PER_MODE {
+            if self.mode_entries(presets, *row).len() >= crate::policies::reaction_rules::MAX_RULES_PER_MODE {
                 return Some("Eight rules in this assist; delete one before adding another".into());
             }
         }
@@ -922,9 +922,9 @@ impl MenuSelection {
             sequence = editor::RecipeEditor::custom();
         }
         if let Some((row, _)) = self.mode_editor_origin.as_ref().filter(|_| !copy) {
-            sequence.reaction = crate::reaction_rules::Rule {
+            sequence.reaction = crate::policies::reaction_rules::Rule {
                 trigger: Self::mode_trigger(*row).unwrap(),
-                state: crate::reaction_rules::SelfState::Grounded,
+                state: crate::policies::reaction_rules::SelfState::Grounded,
                 ..Default::default()
             };
         }

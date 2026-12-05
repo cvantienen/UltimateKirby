@@ -1,11 +1,14 @@
 //! Bounded, input-only roll reaction rules. No native queries or file access.
-use crate::{
-    gameplay::{ControllerOutput, GameplayContext, Opponent},
-    ledge_trap::InputTimeline,
-    roll_read::{Target, ESCAPE_B, ESCAPE_F},
-    sequence_config::{Action, Sequence},
-    settings::AssistSettings,
-};
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::observations::gameplay::GameplayContext;
+use crate::shared::observations::gameplay::Opponent;
+use crate::policies::ledge_trap::InputTimeline;
+use crate::policies::spot_dodge::roll_read::Target;
+use crate::policies::spot_dodge::roll_read::ESCAPE_B;
+use crate::policies::spot_dodge::roll_read::ESCAPE_F;
+use crate::sequence_config::Action;
+use crate::sequence_config::Sequence;
+use crate::config::settings::AssistSettings;
 /// Determines whether the `starts_direct_up_b` condition holds.
 /// Checks whether starts direct up b.
 pub fn starts_direct_up_b(sequence: &Sequence) -> bool {
@@ -437,31 +440,31 @@ impl SelfState {
     pub(crate) fn matches(self, c: GameplayContext) -> bool {
         match self {
             Self::Any => true,
-            Self::Grounded => c.situation == crate::native_states::situation::GROUND,
-            Self::Airborne => c.situation == crate::native_states::situation::AIR,
+            Self::Grounded => c.situation == crate::fighters::native_states::situation::GROUND,
+            Self::Airborne => c.situation == crate::fighters::native_states::situation::AIR,
             Self::Standing => {
-                c.situation == crate::native_states::situation::GROUND
-                    && c.status == crate::native_states::status::WAIT
+                c.situation == crate::fighters::native_states::situation::GROUND
+                    && c.status == crate::fighters::native_states::status::WAIT
             }
             Self::Walking => {
-                c.situation == crate::native_states::situation::GROUND
-                    && c.status == crate::native_states::status::WALK
+                c.situation == crate::fighters::native_states::situation::GROUND
+                    && c.status == crate::fighters::native_states::status::WALK
             }
             Self::Running => {
-                c.situation == crate::native_states::situation::GROUND
+                c.situation == crate::fighters::native_states::situation::GROUND
                     && matches!(
                         c.status,
-                        crate::native_states::status::DASH
-                            | crate::native_states::status::RUN
-                            | crate::native_states::status::TURN_DASH
-                            | crate::native_states::status::TURN_RUN
+                        crate::fighters::native_states::status::DASH
+                            | crate::fighters::native_states::status::RUN
+                            | crate::fighters::native_states::status::TURN_DASH
+                            | crate::fighters::native_states::status::TURN_RUN
                     )
             }
             Self::Shielding => {
-                c.situation == crate::native_states::situation::GROUND
+                c.situation == crate::fighters::native_states::situation::GROUND
                     && matches!(
                         c.status,
-                        crate::native_states::GUARD_ON..=crate::native_states::GUARD_DAMAGE
+                        crate::fighters::native_states::GUARD_ON..=crate::fighters::native_states::GUARD_DAMAGE
                     )
             }
         }
@@ -550,13 +553,14 @@ impl Control {
     }
     /// Returns the button associated with the binding.
     pub fn button(self) -> u32 {
-        use crate::{manual_controls::*, native_input::*};
+        use crate::manual_controls::*;
+        use crate::shared::native_input::*;
         match self {
             Self::Menu => 0,
             Self::ToggleX => MAPPER_X,
             Self::ToggleY => MAPPER_Y,
             Self::ToggleUp => DPAD_UP,
-            Self::ToggleDown => crate::ledge_trap::DPAD_DOWN,
+            Self::ToggleDown => crate::policies::ledge_trap::DPAD_DOWN,
             Self::ToggleLeft => DPAD_LEFT,
             Self::ToggleRight => DPAD_RIGHT,
         }
@@ -1044,7 +1048,7 @@ struct Track {
 impl Track {
     /// Determines whether the `continues` condition holds.
     fn continues(&self, target: &Target) -> bool {
-        crate::timing::same_motion_event(
+        crate::shared::timing::same_motion_event(
             (self.id, self.status, self.motion, self.frame),
             (target.id, target.status, target.motion, target.frame),
         )
@@ -1064,7 +1068,7 @@ impl Tracked for Track {
 #[derive(Default)]
 pub struct Engine {
     /// Runtime tracks value used by Engine..
-    tracks: [Option<Track>; crate::battle_objects::FIGHTER_CAPACITY],
+    tracks: [Option<Track>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY],
     /// Runtime plan value used by Engine..
     plan: Option<InputTimeline>,
     /// selected opponent/projectile target.
@@ -1076,7 +1080,7 @@ pub struct Engine {
     /// Runtime active control value used by Engine..
     active_control: Option<Control>,
     /// Runtime up b value used by Engine..
-    up_b: crate::move_input::UpBFlow,
+    up_b: crate::policies::move_input::UpBFlow,
 }
 impl Engine {
     /// Observes the statuses.
@@ -1206,8 +1210,8 @@ impl Engine {
                 t.status,
                 ESCAPE_F
                     | ESCAPE_B
-                    | crate::native_states::status::PASSIVE_FB
-                    | crate::native_states::status::DOWN_STAND_FB
+                    | crate::fighters::native_states::status::PASSIVE_FB
+                    | crate::fighters::native_states::status::DOWN_STAND_FB
             ) && t.rate > 0.
         });
         if !allowed
@@ -1284,7 +1288,7 @@ impl Engine {
                     self.feedback = Feedback::Invulnerable;
                     continue;
                 }
-                let enemy = t.opponent(crate::native_states::situation::GROUND, t.actionable_in);
+                let enemy = t.opponent(crate::fighters::native_states::situation::GROUND, t.actionable_in);
                 let mut seq = candidate.sequence;
                 seq.while_held = false;
                 *follow = Some(follow.filter(|e| e.id == enemy.id).unwrap_or(enemy));

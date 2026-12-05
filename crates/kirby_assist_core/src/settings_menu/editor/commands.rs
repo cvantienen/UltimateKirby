@@ -1,6 +1,6 @@
 //! Input-driven editor tools only; no game queries, files, workers or execution changes.
 use super::*;
-use crate::ledge_trap::DPAD_DOWN;
+use crate::policies::ledge_trap::DPAD_DOWN;
 use crate::manual_controls::{DPAD_LEFT, DPAD_RIGHT, DPAD_UP};
 use crate::settings_menu::RecipePanel;
 
@@ -360,7 +360,7 @@ impl RecipeEditor {
     /// Takes the copy apply.
     pub fn take_copy_apply(
         &mut self,
-    ) -> Option<(crate::fighter_profiles::presets::PresetSlot, usize)> {
+    ) -> Option<(crate::fighters::fighter_profiles::presets::PresetSlot, usize)> {
         self.copy_apply.take()
     }
     /// Rejects the copy.
@@ -392,7 +392,7 @@ impl RecipeEditor {
             self.reject_copy();
             return false;
         };
-        if let Err(error) = crate::reaction_rules::validate_response(compiled) {
+        if let Err(error) = crate::policies::reaction_rules::validate_response(compiled) {
             self.last_edit = Some(format!("Cannot copy into this recipe: {error}"));
             return false;
         }

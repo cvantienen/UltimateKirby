@@ -1,16 +1,17 @@
-use kirby_assist_core::{
-    fighter_profiles::FighterProfiles,
-    gameplay::{GameplayContext, MotionTiming, Opponent},
-    ledge_trap::InputTimeline,
-    native_input::MAPPER_B,
-    sequence_config::{persist, Catalog},
-    settings::AssistSettings,
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
 fn context(frame: f32, facing: f32) -> GameplayContext {
     GameplayContext {
         held: true,
         gameplay: true,
-        situation: kirby_assist_core::native_states::situation::AIR,
+        situation: kirby_assist_core::fighters::native_states::situation::AIR,
         motion_kind: 1,
         motion_frame: frame,
         motion_rate: 1.,
@@ -39,7 +40,7 @@ fn bowser_defaults_deliver_mirrored_input_edges_without_a_facing_wait() {
         .entries()
         .iter()
         .filter(|e| {
-            e.fighter_kind == kirby_assist_core::fighter_kinds::BOWSER
+            e.fighter_kind == kirby_assist_core::fighters::fighter_kinds::BOWSER
                 && matches!(
                     e.choice.as_str(),
                     "reverse_fire_breath" | "reverse_flying_slam"
@@ -59,7 +60,7 @@ fn bowser_defaults_deliver_mirrored_input_edges_without_a_facing_wait() {
                 .entries()
                 .iter()
                 .find(
-                    |e| e.fighter_kind == kirby_assist_core::fighter_kinds::BOWSER
+                    |e| e.fighter_kind == kirby_assist_core::fighters::fighter_kinds::BOWSER
                         && e.choice == entry.choice
                 )
                 .unwrap()

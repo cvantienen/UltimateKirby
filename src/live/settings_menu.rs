@@ -5,11 +5,12 @@
 //! Plain English: This module keeps the in-game settings menu and current choices
 //! up to date.
 use super::PROFILES;
-use kirby_assist_core::fighter_profiles::{
-    presets::{MenuPresets, PresetSlot},
-    FighterProfile, FighterProfiles,
-};
-use kirby_assist_core::{settings::AssistSettings, settings_menu::MenuSelection};
+use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+use kirby_assist_core::fighters::fighter_profiles::FighterProfile;
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::settings_menu::MenuSelection;
 use std::collections::BTreeMap;
 
 /// One mapper-frame snapshot consumed by the settings menu.
@@ -22,7 +23,7 @@ pub(super) struct MenuInput {
     pub(super) fighter_kind: Option<i32>,
     pub(super) buttons: u32,
     pub(super) physical: u32,
-    pub(super) layout: kirby_assist_core::native_input::ControlLayout,
+    pub(super) layout: kirby_assist_core::shared::native_input::ControlLayout,
     pub(super) base: AssistSettings,
     pub(super) mash_default: bool,
     pub(super) grab_default: bool,
@@ -166,7 +167,7 @@ struct RuleCache {
     /// Fighter kind and recipe revision used for the cached rule set.
     stamp: Option<(i32, u64)>,
     /// Owned resolved rules for the current cache stamp.
-    rules: Option<Box<kirby_assist_core::reaction_rules::Resolved>>,
+    rules: Option<Box<kirby_assist_core::policies::reaction_rules::Resolved>>,
 }
 impl RuleCache {
     /// Returns rules only when both fighter and revision match the cache stamp.
@@ -174,7 +175,7 @@ impl RuleCache {
         &self,
         kind: i32,
         revision: u64,
-    ) -> Option<&kirby_assist_core::reaction_rules::Resolved> {
+    ) -> Option<&kirby_assist_core::policies::reaction_rules::Resolved> {
         (self.stamp == Some((kind, revision))).then_some(())?;
         self.rules.as_deref()
     }
@@ -252,7 +253,7 @@ pub(super) struct SettingsMenu {
     auto_mash: Option<bool>,
     // Retain a real release through first profile selection/session reset.
     /// Physical button/layout snapshot replayed after a fresh selection is initialized.
-    passthrough_buttons: Option<(u32, kirby_assist_core::native_input::ControlLayout)>,
+    passthrough_buttons: Option<(u32, kirby_assist_core::shared::native_input::ControlLayout)>,
     /// Defers the request to open the quick menu until selection input.
     open_requested: bool,
     /// Defers restoration of saved training state until gameplay resumes.
@@ -415,7 +416,7 @@ impl SettingsMenu {
     pub fn auto_shield_active(&self, ledge_active: bool, ledge_shield: bool) -> bool {
         self.scoped().is_some_and(|m| m.auto_shield_active(ledge_active, ledge_shield))
     }
-    pub fn defensive_owner(&self) -> Option<kirby_assist_core::action_owner::Owner> {
+    pub fn defensive_owner(&self) -> Option<kirby_assist_core::shared::controller::action_owner::Owner> {
         self.scoped().and_then(MenuSelection::defensive_owner)
     }
     pub fn counter_held(&self) -> bool {
@@ -425,9 +426,9 @@ impl SettingsMenu {
     pub fn damage_sticks(&self, kind: i32, defaults: [bool; 2]) -> [bool; 2] {
         self.selections.get(&kind).map_or(defaults, |s| {
             [
-                s.tuning.0[kirby_assist_core::fighter_tuning::AUTO_DI_DEFAULT]
+                s.tuning.0[kirby_assist_core::fighters::fighter_tuning::AUTO_DI_DEFAULT]
                     .map_or(defaults[0], |v| v == 1.0),
-                s.tuning.0[kirby_assist_core::fighter_tuning::AUTO_SDI_DEFAULT]
+                s.tuning.0[kirby_assist_core::fighters::fighter_tuning::AUTO_SDI_DEFAULT]
                     .map_or(defaults[1], |v| v == 1.0),
             ]
         })
@@ -454,7 +455,7 @@ impl SettingsMenu {
             return (false, false);
         };
         (
-            kind == kirby_assist_core::fighter_kinds::KIRBY && s.idle_crouch,
+            kind == kirby_assist_core::fighters::fighter_kinds::KIRBY && s.idle_crouch,
             s.tilt_turn && s.tuning.tilt_turn(kind).any(),
         )
     }
@@ -463,7 +464,7 @@ impl SettingsMenu {
         self.open_requested = true;
     }
     /// Returns stored tuning for `kind` only when it is the active fighter.
-    pub fn fighter_tuning(&self, kind: i32) -> kirby_assist_core::fighter_tuning::Tuning {
+    pub fn fighter_tuning(&self, kind: i32) -> kirby_assist_core::fighters::fighter_tuning::Tuning {
         self.for_fighter(kind)
             .and_then(Self::current)
             .map_or(Default::default(), |s| s.tuning)
@@ -472,37 +473,37 @@ impl SettingsMenu {
     pub fn reflect_config(
         &self,
         kind: i32,
-    ) -> Option<kirby_assist_core::projectile_reflect::Config> {
+    ) -> Option<kirby_assist_core::fighters::game_and_watch::Config> {
         let selection = self.for_fighter(kind)?.live()?;
         if !selection.auto_reflect {
             return None;
         }
-        kirby_assist_core::projectile_reflect::Config::for_fighter(kind, selection.tuning)
+        kirby_assist_core::fighters::game_and_watch::Config::for_fighter(kind, selection.tuning)
     }
     /// Builds an enabled counter from this fighter's saved settings.
-    pub fn counter_config(&self, kind: i32) -> Option<kirby_assist_core::auto_counter::Config> {
+    pub fn counter_config(&self, kind: i32) -> Option<kirby_assist_core::fighters::auto_counter::Config> {
         let selection = self.for_fighter(kind)?.live()?;
         if !selection.counter_held() {
             return None;
         }
-        kirby_assist_core::auto_counter::Config::for_fighter(kind, selection.tuning)
+        kirby_assist_core::fighters::auto_counter::Config::for_fighter(kind, selection.tuning)
     }
     /// Returns configured dodge lookahead or the core default.
     pub fn dodge_lookahead(&self) -> f32 {
         self.current()
-            .map_or(kirby_assist_core::spot_dodge::LOOKAHEAD, |s| {
+            .map_or(kirby_assist_core::policies::spot_dodge::LOOKAHEAD, |s| {
                 s.tuning.dodge_lookahead()
             })
     }
     /// Returns resolved rules only when they contain enabled menu controls.
-    pub fn rule_config(&self) -> Option<&kirby_assist_core::reaction_rules::Resolved> {
+    pub fn rule_config(&self) -> Option<&kirby_assist_core::policies::reaction_rules::Resolved> {
         self.current_rules().filter(|r| {
             r.has_simple_events()
-                && r.enabled_controls & kirby_assist_core::reaction_rules::Control::Menu.bit() != 0
+                && r.enabled_controls & kirby_assist_core::policies::reaction_rules::Control::Menu.bit() != 0
         })
     }
     /// Selects cached rules matching the current scoped recipe revision.
-    fn current_rules(&self) -> Option<&kirby_assist_core::reaction_rules::Resolved> {
+    fn current_rules(&self) -> Option<&kirby_assist_core::policies::reaction_rules::Resolved> {
         let revision = self.scoped()?.recipe_revision;
         self.rules.get(self.kind?, revision)
     }
@@ -513,20 +514,20 @@ impl SettingsMenu {
             return None;
         }
         self.current_rules()?
-            .automatic_sequence(kirby_assist_core::reaction_rules::AutomaticEvent::GrabDodged)
+            .automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged)
     }
     /// All Auto react recipes share a revision cache, independent of the
     /// individual mode switches that continue to control their admission.
     /// Builds the automatic-action view over the cached resolved recipes.
-    pub fn automatic_sequences(&self) -> kirby_assist_core::out_of_shield::AutomaticConfig<'_> {
+    pub fn automatic_sequences(&self) -> kirby_assist_core::policies::out_of_shield::AutomaticConfig<'_> {
         let rules = self.current_rules();
-        kirby_assist_core::out_of_shield::AutomaticConfig {
+        kirby_assist_core::policies::out_of_shield::AutomaticConfig {
             shield_grab: rules.and_then(|r| {
-                r.automatic_sequence(kirby_assist_core::reaction_rules::AutomaticEvent::ShieldGrab)
+                r.automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldGrab)
             }),
             backup: rules.and_then(|r| {
                 r.automatic_sequence(
-                    kirby_assist_core::reaction_rules::AutomaticEvent::ShieldBackup,
+                    kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup,
                 )
             }),
         }
@@ -537,14 +538,14 @@ impl SettingsMenu {
         [None, r.shield_grab, r.backup].map(|s| s.map(|s| (s.reaction.max, s.reaction.height)))
     }
     /// Returns cached resolved rules when at least one mode is enabled.
-    pub fn automatic_rules(&self) -> Option<&kirby_assist_core::reaction_rules::Resolved> {
+    pub fn automatic_rules(&self) -> Option<&kirby_assist_core::policies::reaction_rules::Resolved> {
         self.current_rules()
     }
     /// Records physical passthrough input for the selected fighter's binding state.
     pub fn observe_passthrough(
         &mut self,
         buttons: u32,
-        layout: kirby_assist_core::native_input::ControlLayout,
+        layout: kirby_assist_core::shared::native_input::ControlLayout,
     ) {
         self.passthrough_buttons = Some((buttons, layout));
         for selection in self.selections.values_mut() {
@@ -708,7 +709,7 @@ impl SettingsMenu {
             kind
         } else {
             self.kind
-                .or(Some(kirby_assist_core::fighter_kinds::KIRBY))
+                .or(Some(kirby_assist_core::fighters::fighter_kinds::KIRBY))
         };
         let profile = kind.and_then(|kind| PROFILES.get()?.profile(kind));
         let available = available && profile.is_some();
@@ -741,9 +742,9 @@ impl SettingsMenu {
         }
         selection.y_fighter_kind = kind;
         let damage_before = selection.damage_sticks();
-        selection.tuning_values[kirby_assist_core::fighter_tuning::AUTO_DI_DEFAULT] =
+        selection.tuning_values[kirby_assist_core::fighters::fighter_tuning::AUTO_DI_DEFAULT] =
             f32::from(damage_defaults[0]);
-        selection.tuning_values[kirby_assist_core::fighter_tuning::AUTO_SDI_DEFAULT] =
+        selection.tuning_values[kirby_assist_core::fighters::fighter_tuning::AUTO_SDI_DEFAULT] =
             f32::from(damage_defaults[1]);
         if selection.damage_sticks() != damage_before {
             bump_content(selection);
@@ -858,20 +859,20 @@ fn new_selection(
         let catalog = library.for_fighter(kind);
         s.load_saved_recipes(&profile.menu_options, &catalog, kind);
         s.tuning = library.tuning.get(&kind).copied().unwrap_or_default();
-    } else if kirby_assist_core::auto_counter::supports(kind) {
-        let slot = kirby_assist_core::fighter_profiles::presets::PresetSlot::Y;
+    } else if kirby_assist_core::fighters::auto_counter::supports(kind) {
+        let slot = kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot::Y;
         s.choices[slot as usize] = profile.menu_options.list(slot).options.len()
-            + kirby_assist_core::button_bindings::Builtin::Counter
+            + kirby_assist_core::config::button_bindings::Builtin::Counter
                 .visible_template_offset()
                 .unwrap();
     }
     s.saved_tuning = s.tuning;
-    s.tuning_values = kirby_assist_core::fighter_tuning::Tuning::values(profile.apply(*base));
+    s.tuning_values = kirby_assist_core::fighters::fighter_tuning::Tuning::values(profile.apply(*base));
     s.tuning_values[11] = if grab_default { 1.0 } else { 0.0 };
     s.grab_dodge = s.tuning.grab_dodge_default(grab_default);
     s.out_of_shield = s.tuning.oos_default();
-    s.auto_reflect = s.tuning.0[kirby_assist_core::fighter_tuning::REFLECT_DEFAULT] == Some(1.);
-    s.auto_counter = s.tuning.0[kirby_assist_core::fighter_tuning::COUNTER_DEFAULT] == Some(1.);
+    s.auto_reflect = s.tuning.0[kirby_assist_core::fighters::fighter_tuning::REFLECT_DEFAULT] == Some(1.);
+    s.auto_counter = s.tuning.0[kirby_assist_core::fighters::fighter_tuning::COUNTER_DEFAULT] == Some(1.);
     s.auto_tech = tech_default;
     s
 }
@@ -882,7 +883,7 @@ struct RouteInput {
     safety_jump: bool,
     buttons: u32,
     physical: u32,
-    layout: kirby_assist_core::native_input::ControlLayout,
+    layout: kirby_assist_core::shared::native_input::ControlLayout,
     training: bool,
 }
 

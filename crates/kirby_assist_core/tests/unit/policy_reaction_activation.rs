@@ -1,8 +1,7 @@
 use super::*;
-use crate::{
-    fighter_profiles::presets::PresetSlot,
-    sequence_config::{persist, Catalog},
-};
+use crate::fighters::fighter_profiles::presets::PresetSlot;
+use crate::sequence_config::persist;
+use crate::sequence_config::Catalog;
 /// Regression test for `old_seven_fields_stay_menu_and_all_explicit_controls_roundtrip`.
 #[test]
 fn old_seven_fields_stay_menu_and_all_explicit_controls_roundtrip() {
@@ -27,7 +26,7 @@ fn only_enabled_control_groups_can_start_and_disabling_cancels_playback() {
     let mut seq = Sequence::default();
     seq.len = 1;
     seq.actions[0] = Action::Input {
-        buttons: crate::native_input::MAPPER_A,
+        buttons: crate::shared::native_input::MAPPER_A,
         stick: [0.; 2],
         frames: 10,
         relative: true,
@@ -45,8 +44,8 @@ fn only_enabled_control_groups_can_start_and_disabling_cancels_playback() {
     let mut c = GameplayContext {
         held: true,
         gameplay: true,
-        situation: crate::native_states::situation::GROUND,
-        status: crate::native_states::status::WAIT,
+        situation: crate::fighters::native_states::situation::GROUND,
+        status: crate::fighters::native_states::status::WAIT,
         motion_kind: 1,
         motion_frame: 1.,
         motion_rate: 1.,

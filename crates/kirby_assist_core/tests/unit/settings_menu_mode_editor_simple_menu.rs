@@ -19,7 +19,7 @@ fn all_auto_recipes_share_a_list_and_replace_duplicate_grab_tuning_rows() {
         ));
     }
     let c = crate::sequence_config::Catalog::parse(&text).unwrap();
-    let mut profiles = crate::fighter_profiles::FighterProfiles::default();
+    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     profiles.add_sequence_choices(&c).unwrap();
     let p = profiles.profile(15).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
@@ -30,8 +30,8 @@ fn all_auto_recipes_share_a_list_and_replace_duplicate_grab_tuning_rows() {
     assert_eq!(m.mode_entries(&p, MenuRow::RollRules).len(), 6);
     assert_eq!(m.mode_entries(&p, MenuRow::OutOfShield).len(), 2);
     assert_eq!(m.mode_entries(&p, MenuRow::GrabDodge).len(), 1);
-    assert!(!m.tuning_visible(crate::fighter_tuning::AUTO_GRAB_CLOSE));
-    assert!(!m.tuning_visible(crate::fighter_tuning::AUTO_GRAB_FAR));
+    assert!(!m.tuning_visible(crate::fighters::fighter_tuning::AUTO_GRAB_CLOSE));
+    assert!(!m.tuning_visible(crate::fighters::fighter_tuning::AUTO_GRAB_FAR));
     let r = m.resolve_reactions(&p).unwrap();
     assert_eq!(r.len, 6);
     for (i, t) in Trigger::AUTO_EVENTS.iter().enumerate() {
@@ -57,7 +57,7 @@ fn all_auto_recipes_share_a_list_and_replace_duplicate_grab_tuning_rows() {
 /// Regression test for `add_missing_auto_event_stays_inactive_until_actions_are_configured`.
 #[test]
 fn add_missing_auto_event_stays_inactive_until_actions_are_configured() {
-    let profiles = crate::fighter_profiles::FighterProfiles::default();
+    let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     let p = profiles.profile(15).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
     m.simplified_reactions = true;
@@ -87,7 +87,7 @@ fn native_simple_menu_keeps_legacy_events_and_opens_configured_grab_lists() {
         ));
     }
     let catalog = crate::sequence_config::Catalog::parse(&text).unwrap();
-    let mut profiles = crate::fighter_profiles::FighterProfiles::default();
+    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
     let p = profiles.profile(15).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);

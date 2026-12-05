@@ -1,13 +1,13 @@
 //! Cross-up is now a file-authored spatial tape, not a compiled Kirby option.
-use kirby_assist_core::{
-    fighter_profiles::FighterProfiles,
-    gameplay::{GameplayContext, Opponent},
-    ledge_trap::{LedgeTrap, CLIFF_CLIMB},
-    native_input::MAPPER_R,
-    sequence_config::Catalog,
-    settings::AssistSettings,
-    settings_menu::MenuSelection,
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::LedgeTrap;
+use kirby_assist_core::policies::ledge_trap::CLIFF_CLIMB;
+use kirby_assist_core::shared::native_input::MAPPER_R;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::settings_menu::MenuSelection;
 fn context(frame: f32, x: f32, facing: f32) -> GameplayContext {
     GameplayContext {
         held: true,

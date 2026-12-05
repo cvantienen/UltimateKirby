@@ -71,21 +71,28 @@ mod training;
 
 use config::load_config;
 use controller::{selected_controller, trace, write_trace, ControllerRestore, MappedInputs};
-use kirby_assist_core::action_owner::{ActionOwnership, Intent, Owner};
-use kirby_assist_core::training_test;
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::runtime::training_test;
 use observations::{combat_targets, fighter_ids, human_fighter, nearest_ledge_opponent};
 
 use state::State;
 use tech::assess_tech;
 
 use crate::game_ffi as game;
-use kirby_assist_core::combat_assist::{SdiContext, SdiState};
+use kirby_assist_core::shared::survival::combat_assist::SdiContext;
+use kirby_assist_core::shared::survival::combat_assist::SdiState;
 
-use kirby_assist_core::fighter_profiles::FighterProfiles;
-use kirby_assist_core::gameplay::{ControllerOutput, GameplayContext};
-use kirby_assist_core::ledge_position::{nearest_ground_ledge, LedgePosition};
-use kirby_assist_core::ledge_trap::{LedgeTrap, CLIFF_CATCH_MOVE};
-use kirby_assist_core::ledge_trump::{nearest_floor_edge, LedgeTrump};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::policies::ledge_position::nearest_ground_ledge;
+use kirby_assist_core::policies::ledge_position::LedgePosition;
+use kirby_assist_core::policies::ledge_trap::LedgeTrap;
+use kirby_assist_core::policies::ledge_trap::CLIFF_CATCH_MOVE;
+use kirby_assist_core::policies::ledge_trump::nearest_floor_edge;
+use kirby_assist_core::policies::ledge_trump::LedgeTrump;
 use kirby_assist_core::live_input::{
     mapper_hook::mapper_offset, LiveConfig as Config, RawAutoControls, HID_ZR,
 };
@@ -93,11 +100,18 @@ use kirby_assist_core::manual_controls::{
     ledge_walk_stick, suppress_reserved_taunts, turbo_movement_allowed, DashPivotAssist,
     ManualContext, ManualOverlay, TurboOutput, TurboState, TURBO_TRIGGER,
 };
-use kirby_assist_core::native_input::{controller_index, MAPPER_L, MAPPER_PLUS, MAPPER_ZR};
-use kirby_assist_core::session::{MatchSession, SessionTicket};
-use kirby_assist_core::settings::AssistSettings;
-use kirby_assist_core::tech_input::{TechContext, TechInput, TechOutput};
-use kirby_assist_core::timing::{AnimationClock, AnimationSample};
+use kirby_assist_core::shared::native_input::controller_index;
+use kirby_assist_core::shared::native_input::MAPPER_L;
+use kirby_assist_core::shared::native_input::MAPPER_PLUS;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::runtime::session::MatchSession;
+use kirby_assist_core::runtime::session::SessionTicket;
+use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::shared::survival::tech_input::TechContext;
+use kirby_assist_core::shared::survival::tech_input::TechInput;
+use kirby_assist_core::shared::survival::tech_input::TechOutput;
+use kirby_assist_core::shared::timing::AnimationClock;
+use kirby_assist_core::shared::timing::AnimationSample;
 use skyline::hooks::{getRegionAddress, Region};
 use std::{
     ffi::c_void,
@@ -133,8 +147,8 @@ static MASTER_IN_MATCH: AtomicBool = AtomicBool::new(false);
 /// Requests a one-shot master-player presence update.
 static MASTER_PULSE_REQUESTED: AtomicBool = AtomicBool::new(true);
 /// Recent master menu/match presence used to conservatively lock toggles.
-static MASTER_PRESENCE: Mutex<kirby_assist_core::session::MenuPresence> =
-    Mutex::new(kirby_assist_core::session::MenuPresence::new());
+static MASTER_PRESENCE: Mutex<kirby_assist_core::runtime::session::MenuPresence> =
+    Mutex::new(kirby_assist_core::runtime::session::MenuPresence::new());
 
 /// Refreshes the conservative match lock from Ready-Go and recent presence.
 fn refresh_master_match_lock(ready_go: Option<bool>) {
@@ -310,7 +324,7 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
         return flags;
     }
     let object_id = game::battle_object_id(object);
-    if object_id >> 28 != kirby_assist_core::battle_objects::OBJECT_CATEGORY_FIGHTER
+    if object_id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
         || !game::is_active(object_id)
         || game::module_accessor(object_id) != object
     {
@@ -343,7 +357,7 @@ unsafe fn observe_master_presence(object: *mut game::Object) {
     let ready = observations::battle_menu_ready_go();
     if ready == Some(true)
         || ready == Some(false)
-            && game::status_kind(object) == kirby_assist_core::native_states::status::ENTRY
+            && game::status_kind(object) == kirby_assist_core::fighters::native_states::status::ENTRY
     {
         MASTER_IN_MATCH.store(true, Ordering::Release);
         if let Ok(mut presence) = MASTER_PRESENCE.try_lock() {
@@ -381,7 +395,7 @@ fn publish_startup_config(config: Box<Config>) {
 /// Loads catalogs, validates executable bindings, resolves managers,
 /// then installs required hooks in dependency order.
 pub fn install() {
-    if kirby_assist_core::fighter_data::initialize().is_err() {
+    if kirby_assist_core::fighters::fighter_data::initialize().is_err() {
         return;
     }
     let (config, profiles, sequences) = match load_config() {
@@ -397,7 +411,7 @@ pub fn install() {
     let _ = PROFILES.set(profiles);
     let _ = SEQUENCES.set(Mutex::new(sequences));
     // Parse static grab reference facts before any gameplay hooks can run.
-    if kirby_assist_core::fighter_data::prepare_grab_references().is_err() {
+    if kirby_assist_core::fighters::fighter_data::prepare_grab_references().is_err() {
         return;
     }
     unsafe {

@@ -1,17 +1,25 @@
 //! Configured defensive responses: native events gate a shared input timeline.
-use kirby_assist_core::{
-    action_owner::{ActionOwnership, Intent, Owner},
-    defense_response::Response,
-    fighter_profiles::presets::PresetSlot,
-    fighter_tuning::Tuning,
-    gameplay::{GameplayContext, MotionTiming, Opponent},
-    native_input::*,
-    out_of_shield::{Context, OutOfShield, Target},
-    reaction_rules::{Candidate, Engine, Resolved, Trigger},
-    sequence_config::{persist, Catalog},
-    settings::AssistSettings,
-    spot_dodge,
-};
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::policies::defense_response::Response;
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+use kirby_assist_core::fighters::fighter_tuning::Tuning;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::policies::out_of_shield::Context;
+use kirby_assist_core::policies::out_of_shield::OutOfShield;
+use kirby_assist_core::policies::out_of_shield::Target;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::reaction_rules::Trigger;
+use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::policies::spot_dodge;
 fn rules(trigger: &str, max: f32, side: &str, actions: &str) -> Resolved {
     let source=format!("[bowser.x.response]\nstart_delay=0\ndefault=false\nreaction={trigger}:any:0:{max}:20:{side}:1\nactions={actions}\n");
     let c = Catalog::parse(&source).unwrap();
@@ -29,7 +37,7 @@ fn context(status: i32, frame: f32) -> GameplayContext {
         held: true,
         gameplay: true,
         status,
-        situation: kirby_assist_core::native_states::situation::GROUND,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         motion_kind: 1,
         motion_frame: frame,
         motion_rate: 1.,
@@ -42,13 +50,13 @@ fn context(status: i32, frame: f32) -> GameplayContext {
 fn native(c: GameplayContext, ready: bool) -> Context {
     Context {
         object: 1,
-        kind: kirby_assist_core::fighter_kinds::BOWSER,
+        kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         status: c.status,
         motion: c.motion_kind,
         frame: c.motion_frame,
         rate: c.motion_rate,
         stopped: c.stopped,
-        grounded: c.situation == kirby_assist_core::native_states::situation::GROUND,
+        grounded: c.situation == kirby_assist_core::fighters::native_states::situation::GROUND,
         position: c.position,
         facing: c.facing,
         shield_ready: ready,
@@ -61,7 +69,7 @@ fn native(c: GameplayContext, ready: bool) -> Context {
 fn enemy(x: f32, frame: f32) -> Opponent {
     Opponent {
         id: 2,
-        status: kirby_assist_core::native_states::status::ATTACK,
+        status: kirby_assist_core::fighters::native_states::status::ATTACK,
         position: [x, 0.],
         motion: Some(MotionTiming {
             kind: 2,
@@ -78,7 +86,7 @@ fn sample(
     c: GameplayContext,
     ready: bool,
     x: f32,
-) -> kirby_assist_core::gameplay::ControllerOutput {
+) -> kirby_assist_core::shared::observations::gameplay::ControllerOutput {
     o.sample_configured(
         true,
         Some(r),
@@ -104,7 +112,7 @@ fn universal_response_requires_confirmed_hit_then_runs_configured_up_b_once() {
         sample(
             &mut o,
             &r,
-            context(kirby_assist_core::native_states::GUARD, 0.),
+            context(kirby_assist_core::fighters::native_states::GUARD, 0.),
             true,
             6.
         )
@@ -115,14 +123,14 @@ fn universal_response_requires_confirmed_hit_then_runs_configured_up_b_once() {
         sample(
             &mut o,
             &r,
-            context(kirby_assist_core::native_states::GUARD_DAMAGE, 1.),
+            context(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 1.),
             false,
             6.
         )
         .owned,
         0
     );
-    let c = context(kirby_assist_core::native_states::GUARD, 2.);
+    let c = context(kirby_assist_core::fighters::native_states::GUARD, 2.);
     assert_eq!(
         sample(&mut o, &r, c, true, 6.).requested & MAPPER_B,
         MAPPER_B
@@ -145,7 +153,7 @@ fn universal_response_requires_confirmed_hit_then_runs_configured_up_b_once() {
         sample(
             &mut o,
             &r,
-            context(kirby_assist_core::native_states::GUARD, 7.),
+            context(kirby_assist_core::fighters::native_states::GUARD, 7.),
             true,
             6.
         )
@@ -158,11 +166,11 @@ fn stun_hitstop_and_zero_rate_guard_do_not_launch_early_or_inject_extra_shield()
     let r = rules("shield_hit", 12., "any", "up_b:4");
     let mut o = OutOfShield::new();
     for frame in 1..=20 {
-        let mut c = context(kirby_assist_core::native_states::GUARD_DAMAGE, frame as f32);
+        let mut c = context(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, frame as f32);
         c.stopped = frame < 10;
         assert_eq!(sample(&mut o, &r, c, false, 6.).owned, 0);
     }
-    let mut c = context(kirby_assist_core::native_states::GUARD, 21.);
+    let mut c = context(kirby_assist_core::fighters::native_states::GUARD, 21.);
     c.motion_rate = 0.;
     assert_ne!(sample(&mut o, &r, c, true, 6.).requested & MAPPER_B, 0);
 }
@@ -174,7 +182,7 @@ fn range_facing_and_height_are_recipe_conditions_and_misses_release_control() {
         sample(
             &mut o,
             &r,
-            context(kirby_assist_core::native_states::GUARD_DAMAGE, 1.),
+            context(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 1.),
             false,
             x,
         );
@@ -182,7 +190,7 @@ fn range_facing_and_height_are_recipe_conditions_and_misses_release_control() {
             sample(
                 &mut o,
                 &r,
-                context(kirby_assist_core::native_states::GUARD, 2.),
+                context(kirby_assist_core::fighters::native_states::GUARD, 2.),
                 true,
                 x
             )
@@ -193,7 +201,7 @@ fn range_facing_and_height_are_recipe_conditions_and_misses_release_control() {
             sample(
                 &mut o,
                 &r,
-                context(kirby_assist_core::native_states::GUARD, 3.),
+                context(kirby_assist_core::fighters::native_states::GUARD, 3.),
                 true,
                 4.
             )
@@ -213,11 +221,11 @@ fn disabled_lost_attacker_and_ledge_preemption_cancel_pending_or_running_sequenc
     sample(
         &mut o,
         &r,
-        context(kirby_assist_core::native_states::GUARD_DAMAGE, 1.),
+        context(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 1.),
         false,
         6.,
     );
-    let c = context(kirby_assist_core::native_states::GUARD, 2.);
+    let c = context(kirby_assist_core::fighters::native_states::GUARD, 2.);
     assert_eq!(
         o.sample_configured(
             true,
@@ -234,14 +242,14 @@ fn disabled_lost_attacker_and_ledge_preemption_cancel_pending_or_running_sequenc
     sample(
         &mut o,
         &r,
-        context(kirby_assist_core::native_states::GUARD, 3.),
+        context(kirby_assist_core::fighters::native_states::GUARD, 3.),
         true,
         6.,
     );
     sample(
         &mut o,
         &r,
-        context(kirby_assist_core::native_states::GUARD_DAMAGE, 4.),
+        context(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 4.),
         false,
         6.,
     );
@@ -249,7 +257,7 @@ fn disabled_lost_attacker_and_ledge_preemption_cancel_pending_or_running_sequenc
         sample(
             &mut o,
             &r,
-            context(kirby_assist_core::native_states::GUARD, 5.),
+            context(kirby_assist_core::fighters::native_states::GUARD, 5.),
             true,
             6.
         )
@@ -325,7 +333,7 @@ fn shared_sequence_supports_delays_holds_and_fresh_target_facing() {
     response.sample(
         true,
         AssistSettings::default(),
-        context(kirby_assist_core::native_states::THROWN, 4.),
+        context(kirby_assist_core::fighters::native_states::THROWN, 4.),
         Some(enemy(-5., 4.)),
     );
     assert_eq!(response.target(), None);
@@ -333,7 +341,7 @@ fn shared_sequence_supports_delays_holds_and_fresh_target_facing() {
 fn grab() -> spot_dodge::Target {
     spot_dodge::Target {
         id: 2,
-        status: kirby_assist_core::native_states::CATCH,
+        status: kirby_assist_core::fighters::native_states::CATCH,
         motion: 7,
         frame: 4.,
         rate: 1.,
@@ -349,7 +357,7 @@ fn dodge_context(status: i32, frame: f32) -> spot_dodge::Context {
     spot_dodge::Context {
         object: 1,
         status,
-        situation: kirby_assist_core::native_states::situation::GROUND,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         motion: 1,
         frame,
         rate: 1.,
@@ -362,16 +370,16 @@ fn dodge_context(status: i32, frame: f32) -> spot_dodge::Context {
 #[test]
 fn ordinary_grab_defense_starts_from_controllable_ground_states() {
     for status in [
-        kirby_assist_core::native_states::status::WAIT,
-        kirby_assist_core::native_states::status::WALK,
-        kirby_assist_core::native_states::status::DASH,
-        kirby_assist_core::native_states::status::RUN,
-        kirby_assist_core::native_states::status::TURN_DASH,
-        kirby_assist_core::native_states::status::TURN_RUN,
-        kirby_assist_core::native_states::status::JUMP_SQUAT,
-        kirby_assist_core::native_states::status::LANDING_LIGHT,
-        kirby_assist_core::native_states::GUARD_ON,
-        kirby_assist_core::native_states::GUARD,
+        kirby_assist_core::fighters::native_states::status::WAIT,
+        kirby_assist_core::fighters::native_states::status::WALK,
+        kirby_assist_core::fighters::native_states::status::DASH,
+        kirby_assist_core::fighters::native_states::status::RUN,
+        kirby_assist_core::fighters::native_states::status::TURN_DASH,
+        kirby_assist_core::fighters::native_states::status::TURN_RUN,
+        kirby_assist_core::fighters::native_states::status::JUMP_SQUAT,
+        kirby_assist_core::fighters::native_states::status::LANDING_LIGHT,
+        kirby_assist_core::fighters::native_states::GUARD_ON,
+        kirby_assist_core::fighters::native_states::GUARD,
     ] {
         let mut s = spot_dodge::SpotDodge::default();
         let mut targets = [None; 8];
@@ -386,7 +394,7 @@ fn jump_squat_grab_defense_still_requires_native_escape_readiness() {
     let mut dodge = spot_dodge::SpotDodge::default();
     let mut targets = [None; 8];
     targets[0] = Some(grab());
-    let mut c = dodge_context(kirby_assist_core::native_states::status::JUMP_SQUAT, 1.);
+    let mut c = dodge_context(kirby_assist_core::fighters::native_states::status::JUMP_SQUAT, 1.);
     c.can_spot_dodge = false;
     assert_eq!(dodge.sample(true, c, targets).requested, 0);
     c.can_spot_dodge = true;
@@ -483,7 +491,7 @@ fn defensive_triggers_are_not_roll_rules_or_button_toggles() {
     let r = rules("shield_hit", 12., "any", "up_b:4");
     assert_eq!(r.controls, 0);
     assert!(r.has_defense(Trigger::ShieldHit));
-    assert!(kirby_assist_core::reaction_rules::Rule::parse(
+    assert!(kirby_assist_core::policies::reaction_rules::Rule::parse(
         "shield_hit:any:0:12:20:any:1:toggle_x"
     )
     .is_err());
@@ -512,7 +520,8 @@ fn defensive_triggers_are_not_roll_rules_or_button_toggles() {
 
 #[test]
 fn startup_and_edited_metadata_keep_defensive_recipes_without_reserving_buttons() {
-    use kirby_assist_core::{fighter_profiles::FighterProfiles, settings_menu::MenuSelection};
+    use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+    use kirby_assist_core::settings_menu::MenuSelection;
     let text="[bowser.x.response]\nstart_delay=0\ndefault=false\nreaction=shield_hit:any:0:12:18:any:1\nactions=up_b:4\n";
     let mut profiles = FighterProfiles::default();
     profiles
@@ -530,7 +539,7 @@ fn startup_and_edited_metadata_keep_defensive_recipes_without_reserving_buttons(
         m.choice(&p, PresetSlot::X, m.choices[PresetSlot::X as usize])
             .unwrap()
             .id,
-        kirby_assist_core::button_bindings::Builtin::default_for(PresetSlot::X).choice_id()
+        kirby_assist_core::config::button_bindings::Builtin::default_for(PresetSlot::X).choice_id()
     );
 }
 
@@ -619,7 +628,7 @@ fn renewed_shield_hit_cancels_old_up_b_and_arms_the_current_attacker() {
         sample(
             &mut o,
             &r,
-            context(kirby_assist_core::native_states::GUARD_DAMAGE, 1.),
+            context(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 1.),
             false,
             6.,
         );
@@ -627,7 +636,7 @@ fn renewed_shield_hit_cancels_old_up_b_and_arms_the_current_attacker() {
             sample(
                 &mut o,
                 &r,
-                context(kirby_assist_core::native_states::GUARD, 2.),
+                context(kirby_assist_core::fighters::native_states::GUARD, 2.),
                 true,
                 6.
             )
@@ -635,7 +644,7 @@ fn renewed_shield_hit_cancels_old_up_b_and_arms_the_current_attacker() {
                 & MAPPER_B,
             0
         );
-        let mut c = context(kirby_assist_core::native_states::GUARD_DAMAGE, 3.);
+        let mut c = context(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 3.);
         c.stopped = true;
         let attacker = Target {
             id: attacker_id,
@@ -663,7 +672,7 @@ fn renewed_shield_hit_cancels_old_up_b_and_arms_the_current_attacker() {
             "old Up-B must not continue during renewed shieldstun"
         );
         assert_eq!(o.target(), Some(attacker_id));
-        c = context(kirby_assist_core::native_states::GUARD, 4.);
+        c = context(kirby_assist_core::fighters::native_states::GUARD, 4.);
         let ready = o.sample_configured(
             true,
             Some(&r),

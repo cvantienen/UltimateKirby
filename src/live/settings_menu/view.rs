@@ -2,10 +2,11 @@
 //! Technical: Caches formatted menu text and exposes shared rendering snapshots.
 //! Plain English: This module prepares menu labels so the renderer can display them.
 //! Builds only on content changes; lightweight contains option rows only.
-use kirby_assist_core::{
-    fighter_profiles::{presets::PresetSlot, FighterProfile},
-    settings_menu::{MenuRow, MenuSelection, RecipePanel},
-};
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+use kirby_assist_core::fighters::fighter_profiles::FighterProfile;
+use kirby_assist_core::settings_menu::MenuRow;
+use kirby_assist_core::settings_menu::MenuSelection;
+use kirby_assist_core::settings_menu::RecipePanel;
 use std::{
     ffi::{CStr, CString},
     sync::atomic::{AtomicU64, Ordering},
@@ -280,7 +281,8 @@ fn panel_widgets(
             }
 
             if selection.tuning_page {
-                use kirby_assist_core::fighter_tuning::{self, Tuning};
+                use kirby_assist_core::fighters::fighter_tuning::self;
+                use kirby_assist_core::fighters::fighter_tuning::Tuning;
                 let source = line
                     .to_str()
                     .unwrap_or_default()
@@ -320,7 +322,7 @@ fn panel_widgets(
                     line.to_str().unwrap_or_default(),
                 );
             }
-            if index == 0 || index == 3 {
+            if index == 0 || index == 5 {
                 let value = line
                     .to_str()
                     .unwrap_or_default()
@@ -333,33 +335,33 @@ fn panel_widgets(
                     value: CString::new(value).unwrap_or_default(),
                 };
             }
-            if index == 7 {
+            if index == 12 {
                 return PanelWidget::Toggle {
                     label: c"Show help".to_owned(),
                     enabled: appearance.show_help,
                 };
             }
-            if index == 8 {
+            if index == 13 {
                 return PanelWidget::Action {
                     label: c"Restore defaults".to_owned(),
                 };
             }
-            if index == 9 {
+            if index == 14 {
                 return PanelWidget::Action {
                     label: c"Save appearance".to_owned(),
                 };
             }
             let (label, value, min, max, percent) = match index {
-                1 => (c"Panel scale", appearance.scale, 50, 200, true),
+                1 => (c"UI scale", appearance.scale, 50, 200, true),
                 2 => (c"Text size", appearance.text_size, 12, 24, false),
-                4 => (c"Horizontal inset", appearance.offset_x, 0, 40, true),
-                5 => (c"Vertical inset", appearance.offset_y, 0, 40, true),
-                6 => (c"Background opacity", appearance.opacity, 35, 100, true),
-                10 => (c"Width", appearance.width, 420, 1200, false),
-                11 => (c"Height", appearance.height, 360, 680, false),
-                12 => (c"Position X", appearance.position_x, 0, 800, false),
-                13 => (c"Position Y", appearance.position_y, 0, 360, false),
-                14 => (c"Corner rounding", appearance.rounding, 0, 24, false),
+                3 => (c"Width", appearance.width, 240, 1200, false),
+                4 => (c"Height", appearance.height, 360, 680, false),
+                6 => (c"Position X", appearance.position_x, 0, 800, false),
+                7 => (c"Position Y", appearance.position_y, 0, 360, false),
+                8 => (c"Horizontal inset", appearance.offset_x, 0, 40, true),
+                9 => (c"Vertical inset", appearance.offset_y, 0, 40, true),
+                10 => (c"Corner rounding", appearance.rounding, 0, 24, false),
+                11 => (c"Background opacity", appearance.opacity, 35, 100, true),
                 _ => return PanelWidget::Text,
             };
             PanelWidget::Meter {
@@ -533,7 +535,7 @@ fn row_value(
     row: MenuRow,
     auto_mash: bool,
 ) -> Option<(String, usize, usize)> {
-    use kirby_assist_core::fighter_kinds::KIRBY;
+    use kirby_assist_core::fighters::fighter_kinds::KIRBY;
     if MenuSelection::page_link(row) {
         return Some(("Open >".to_owned(), 0, 0));
     }

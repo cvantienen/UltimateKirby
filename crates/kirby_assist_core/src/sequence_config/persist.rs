@@ -1,52 +1,6 @@
 //! Explicit-save serialization and surgical catalog edits; never called by execution.
 use super::*;
 
-/// Returns a byte-preserving header migration for an explicit save or text editor.
-/// Conflicts fail atomically; this helper never accesses or writes a file.
-pub fn migrate_mode_swap(source: &str) -> Result<String, String> {
-    let catalog = Catalog::parse(source)?;
-    let legacy: Vec<_> = catalog
-        .entries()
-        .iter()
-        .filter(|entry| {
-            entry.slot == PresetSlot::DpadUp
-                && entry.sequence.builtin == Some(crate::button_bindings::Builtin::LModeSwap)
-        })
-        .map(|entry| (entry.fighter.clone(), entry.choice.clone()))
-        .collect();
-    let mut migrated = catalog;
-    migrated.migrate_mode_swap()?;
-    if legacy.is_empty() {
-        return Ok(source.to_owned());
-    }
-    let mut output = String::with_capacity(source.len());
-    for line in source.split_inclusive('\n') {
-        let header = parser::strip_comment(line);
-        let replacement = header
-            .strip_prefix('[')
-            .and_then(|h| h.strip_suffix(']'))
-            .and_then(|h| {
-                let parts: Vec<_> = h.split('.').collect();
-                (parts.len() == 3
-                    && parse_slot(parts[1]) == Some(PresetSlot::DpadUp)
-                    && legacy.iter().any(|(fighter, choice)| {
-                        *fighter == words_id(parts[0]) && *choice == words_id(parts[2])
-                    }))
-                .then(|| format!("[{}.r3.{}]", parts[0], parts[2]))
-            });
-        if let Some(replacement) = replacement {
-            let start = line.find('[').unwrap();
-            let end = start + header.len();
-            output.push_str(&line[..start]);
-            output.push_str(&replacement);
-            output.push_str(&line[end..]);
-        } else {
-            output.push_str(line);
-        }
-    }
-    Catalog::parse(&output)?.validate(&FighterProfiles::default())?;
-    Ok(output)
-}
 /// Returns the `button_names` result.
 /// Gets the button names result.
 fn button_names(buttons: u32) -> Result<String, String> {
@@ -255,7 +209,7 @@ pub fn update(
         return Err("Invalid saved choice ID".into());
     }
     if sequence.len == 0 && sequence.mode.is_none() && sequence.builtin.is_none() {
-        if !matches!(sequence.builtin, Some(crate::button_bindings::Builtin::Normal)) {
+        if !matches!(sequence.builtin, Some(crate::config::button_bindings::Builtin::Normal)) {
             return Err("Add an action or delay before saving".into());
         }
     }
@@ -364,7 +318,7 @@ pub fn update(
 
 fn recipe_properties(kind: i32, slot: PresetSlot, sequence: &Sequence) -> Result<String, String> {
     let mut properties = if let Some(builtin) = sequence.builtin {
-        if matches!(builtin, crate::button_bindings::Builtin::Normal) {
+        if matches!(builtin, crate::config::button_bindings::Builtin::Normal) {
             String::from("builtin = normal\n")
         } else {
         if !slot.is_button()
@@ -431,7 +385,7 @@ fn recipe_properties(kind: i32, slot: PresetSlot, sequence: &Sequence) -> Result
         directions.pop();
         properties.push_str(&format!("auto_tilt = {directions}\n"));
     }
-    if sequence.reaction != crate::reaction_rules::Rule::default() {
+    if sequence.reaction != crate::policies::reaction_rules::Rule::default() {
         properties.push_str(&format!("reaction = {}\n", sequence.reaction.token()));
     }
     Ok(properties)
@@ -642,7 +596,7 @@ mod unchanged_save_tests;
 pub fn update_tuning(
     source: &str,
     kind: i32,
-    tuning: crate::fighter_tuning::Tuning,
+    tuning: crate::fighters::fighter_tuning::Tuning,
 ) -> Result<String, String> {
     validate_output(source)?;
     let profiles = FighterProfiles::default();
@@ -668,17 +622,17 @@ pub fn update_tuning(
         result.push('\n');
     }
     result.push_str(&format!("\n[{name}.settings]\n"));
-    for (i, (key, value)) in crate::fighter_tuning::KEYS.iter().zip(tuning.0).enumerate() {
+    for (i, (key, value)) in crate::fighters::fighter_tuning::KEYS.iter().zip(tuning.0).enumerate() {
         if let Some(value) = value {
-            if crate::fighter_tuning::Tuning::is_bool(i) && value != 0.0 && value != 1.0 {
+            if crate::fighters::fighter_tuning::Tuning::is_bool(i) && value != 0.0 && value != 1.0 {
                 return Err(format!("{key}: expected a boolean setting"));
             }
-            let text = if crate::fighter_tuning::Tuning::is_bool(i) {
+            let text = if crate::fighters::fighter_tuning::Tuning::is_bool(i) {
                 (value == 1.0).to_string()
             } else {
                 value.to_string()
             };
-            result.push_str(&format!("# {}\n{key} = {text}\n", crate::fighter_tuning::HINTS[i]));
+            result.push_str(&format!("# {}\n{key} = {text}\n", crate::fighters::fighter_tuning::HINTS[i]));
         }
     }
     validate_output(&result)?;

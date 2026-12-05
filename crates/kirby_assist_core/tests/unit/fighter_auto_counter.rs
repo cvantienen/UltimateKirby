@@ -13,7 +13,8 @@ fn config() -> Config {
 
 #[test]
 fn delivered_counter_receipt_is_cancelled_before_forced_state_can_reserve_inputs() {
-    use crate::native_states::{situation, status};
+    use crate::fighters::native_states::situation;
+    use crate::fighters::native_states::status;
     for invalid in [status::DAMAGE, status::CAPTURE_WAIT, status::REBIRTH] {
         let mut counter = Counter::new();
         let mut c = context();
@@ -52,7 +53,7 @@ fn native_startup_at_frame_zero_is_acknowledged_even_during_hitstop() {
     let mut c = context();
     counter.sample(true, Some(config()), c, Some(threat(7)));
     counter.mapped();
-    c.animation.status = crate::native_states::status::SPECIAL_LW;
+    c.animation.status = crate::fighters::native_states::status::SPECIAL_LW;
     c.animation.frame = 0.0;
     c.stopped = true;
     assert_eq!(
@@ -98,8 +99,9 @@ fn delayed_mapping_starts_receipt_deadline_at_delivery_not_proposal() {
 
 #[test]
 fn held_counter_requests_immediately_for_ready_movement_and_air_states() {
-    use crate::native_states::{situation, status};
-    let configured = Config::for_fighter(crate::fighter_kinds::LUCINA, Tuning::default()).unwrap();
+    use crate::fighters::native_states::situation;
+    use crate::fighters::native_states::status;
+    let configured = Config::for_fighter(crate::fighters::fighter_kinds::LUCINA, Tuning::default()).unwrap();
     assert_eq!(configured.input_delay, 0.0);
     for (situation, states) in [
         (
@@ -139,7 +141,7 @@ fn held_counter_requests_immediately_for_ready_movement_and_air_states() {
             assert_eq!(out.requested, MAPPER_B, "status {status}");
             assert_eq!(out.stick, Some([0.0, -1.0]));
             counter.mapped();
-            c.animation.status = crate::native_states::status::SPECIAL_LW;
+            c.animation.status = crate::fighters::native_states::status::SPECIAL_LW;
             c.animation.frame = 0.0;
             c.stopped = true;
             assert_eq!(
@@ -176,15 +178,15 @@ fn failed_counter_deliveries_keep_retrying_same_projected_threat() {
 
 #[test]
 fn live_contact_requires_geometry_and_known_lifetime_for_prediction() {
-    let hit = crate::autopilot_guard::Hitbox {
+    let hit = crate::policies::autopilot_guard::Hitbox {
         start: [0., 8., 0.],
         end: [0., 8., 0.],
         radius: 1.,
         velocity: [0.; 2],
     };
     for status in [
-        crate::native_states::status::ATTACK_S3,
-        crate::native_states::status::ATTACK_AIR,
+        crate::fighters::native_states::status::ATTACK_S3,
+        crate::fighters::native_states::status::ATTACK_AIR,
     ] {
         assert!(melee_status(status));
         assert_eq!(
@@ -199,7 +201,7 @@ fn live_contact_requires_geometry_and_known_lifetime_for_prediction() {
             Some(0.)
         );
     }
-    let passing = crate::autopilot_guard::Hitbox {
+    let passing = crate::policies::autopilot_guard::Hitbox {
         start: [0., 25., 0.],
         end: [0., 25., 0.],
         velocity: [3., 0.],
@@ -216,7 +218,7 @@ fn live_contact_requires_geometry_and_known_lifetime_for_prediction() {
         ),
         None
     );
-    let approaching = crate::autopilot_guard::Hitbox {
+    let approaching = crate::policies::autopilot_guard::Hitbox {
         start: [10., 8., 0.],
         end: [10., 8., 0.],
         velocity: [-1., 0.],
@@ -281,13 +283,13 @@ fn live_contact_requires_geometry_and_known_lifetime_for_prediction() {
 
 #[test]
 fn falling_forecast_finds_contact_that_constant_velocity_misses() {
-    let hit = crate::autopilot_guard::Hitbox {
+    let hit = crate::policies::autopilot_guard::Hitbox {
         start: [0.0, 8.0, 0.0],
         end: [0.0, 8.0, 0.0],
         radius: 1.0,
         velocity: [0.0; 2],
     };
-    let air = crate::gameplay::AirPhysics::new(1.0, 5.0);
+    let air = crate::shared::observations::gameplay::AirPhysics::new(1.0, 5.0);
     assert_eq!(
         active_melee_contact(config(), [0.0, 20.0, 0.0], [0.0; 2], hit, 7.0),
         None
@@ -310,7 +312,7 @@ fn falling_forecast_finds_contact_that_constant_velocity_misses() {
 
 #[test]
 fn fast_fall_sweeps_between_samples_without_reducing_observed_speed() {
-    let hit = crate::autopilot_guard::Hitbox {
+    let hit = crate::policies::autopilot_guard::Hitbox {
         start: [0.0; 3],
         end: [0.0; 3],
         radius: 0.1,
@@ -320,7 +322,7 @@ fn fast_fall_sweeps_between_samples_without_reducing_observed_speed() {
         height: 0.1,
         ..config()
     };
-    let air = crate::gameplay::AirPhysics::new(0.1, 2.0);
+    let air = crate::shared::observations::gameplay::AirPhysics::new(0.1, 2.0);
     let contact = incoming_contact(body, [0.0, 3.0, 0.0], [0.0, -8.0], hit, 1.0, air).unwrap();
     assert!((contact - 2.9 / 8.0).abs() < 0.001);
     // The body crosses this tiny hitbox entirely inside one half-frame.
@@ -329,7 +331,7 @@ fn fast_fall_sweeps_between_samples_without_reducing_observed_speed() {
 
 #[test]
 fn relative_running_and_drift_forecasts_reject_retreat_and_invalid_physics() {
-    let hit = crate::autopilot_guard::Hitbox {
+    let hit = crate::policies::autopilot_guard::Hitbox {
         start: [20.0, 8.0, 0.0],
         end: [20.0, 8.0, 0.0],
         radius: 1.0,
@@ -354,7 +356,7 @@ fn relative_running_and_drift_forecasts_reject_retreat_and_invalid_physics() {
             [2.0, 0.0],
             hit,
             7.0,
-            Some(crate::gameplay::AirPhysics {
+            Some(crate::shared::observations::gameplay::AirPhysics {
                 gravity: f32::NAN,
                 terminal_speed: 2.0
             })
@@ -369,8 +371,8 @@ fn relative_running_and_drift_forecasts_reject_retreat_and_invalid_physics() {
 #[test]
 fn imminent_contact_requests_best_effort_counter_on_ground_or_in_air() {
     for status in [
-        crate::native_states::status::ATTACK_S3,
-        crate::native_states::status::ATTACK_AIR,
+        crate::fighters::native_states::status::ATTACK_S3,
+        crate::fighters::native_states::status::ATTACK_AIR,
     ] {
         let threat = predicted_attack(
             config(),
@@ -380,30 +382,30 @@ fn imminent_contact_requests_best_effort_counter_on_ground_or_in_air() {
             [0.0; 2],
             5,
             7,
-            crate::timing::motion_hash("attack_air_f"),
+            crate::shared::timing::motion_hash("attack_air_f"),
             status,
             12.0,
             1.0,
         )
         .unwrap();
         for situation in [
-            crate::native_states::situation::GROUND,
-            crate::native_states::situation::AIR,
+            crate::fighters::native_states::situation::GROUND,
+            crate::fighters::native_states::situation::AIR,
         ] {
             let output = Counter::new().sample(
                 true,
                 Some(config()),
                 Context {
-                    kind: crate::fighter_kinds::LUCINA,
+                    kind: crate::fighters::fighter_kinds::LUCINA,
                     situation,
                     can_special: true,
                     stopped: false,
                     animation: AnimationSample {
                         object: 1,
-                        status: if situation == crate::native_states::situation::GROUND {
-                            crate::native_states::status::WAIT
+                        status: if situation == crate::fighters::native_states::situation::GROUND {
+                            crate::fighters::native_states::status::WAIT
                         } else {
-                            crate::native_states::status::FALL
+                            crate::fighters::native_states::status::FALL
                         },
                         kind: 1,
                         frame: 1.0,
@@ -423,28 +425,28 @@ fn moving_with_direction_requests_down_special_and_releases_on_receipt() {
     let threat = Threat {
         id: 7,
         motion: 9,
-        status: crate::native_states::status::ATTACK,
+        status: crate::fighters::native_states::status::ATTACK,
         frame: 3.0,
         in_frames: 6.0,
     };
     for status in [
-        crate::native_states::status::WAIT,
-        crate::native_states::status::WALK,
-        crate::native_states::status::RUN,
-        crate::native_states::status::TURN_RUN_BRAKE,
-        crate::native_states::status::JUMP_SQUAT,
-        crate::native_states::status::SQUAT_WAIT,
+        crate::fighters::native_states::status::WAIT,
+        crate::fighters::native_states::status::WALK,
+        crate::fighters::native_states::status::RUN,
+        crate::fighters::native_states::status::TURN_RUN_BRAKE,
+        crate::fighters::native_states::status::JUMP_SQUAT,
+        crate::fighters::native_states::status::SQUAT_WAIT,
     ] {
         let mut counter = Counter::new();
         let output = counter.sample(
             true,
             Some(config()),
             Context {
-                kind: crate::fighter_kinds::LUCINA,
-                situation: crate::native_states::situation::GROUND,
-                can_special: crate::native_states::moving_down_special_input(
+                kind: crate::fighters::fighter_kinds::LUCINA,
+                situation: crate::fighters::native_states::situation::GROUND,
+                can_special: crate::fighters::native_states::moving_down_special_input(
                     status,
-                    crate::native_states::situation::GROUND,
+                    crate::fighters::native_states::situation::GROUND,
                 ),
                 stopped: false,
                 animation: AnimationSample {
@@ -460,7 +462,7 @@ fn moving_with_direction_requests_down_special_and_releases_on_receipt() {
         assert_eq!(output.requested & MAPPER_B, MAPPER_B, "status {status}");
         assert_eq!(output.stick, Some([0.0, -1.0]));
         counter.mapped();
-        assert!(counter.finished(crate::native_states::status::SPECIAL_LW, 1.0));
+        assert!(counter.finished(crate::fighters::native_states::status::SPECIAL_LW, 1.0));
     }
 }
 
@@ -469,22 +471,22 @@ fn air_jump_and_fall_request_counter_but_guard_does_not() {
     let threat = Threat {
         id: 7,
         motion: 9,
-        status: crate::native_states::status::ATTACK_AIR,
+        status: crate::fighters::native_states::status::ATTACK_AIR,
         frame: 3.0,
         in_frames: 6.0,
     };
     for status in [
-        crate::native_states::status::JUMP,
-        crate::native_states::status::JUMP_AERIAL,
-        crate::native_states::status::FALL,
-        crate::native_states::status::FALL_AERIAL,
+        crate::fighters::native_states::status::JUMP,
+        crate::fighters::native_states::status::JUMP_AERIAL,
+        crate::fighters::native_states::status::FALL,
+        crate::fighters::native_states::status::FALL_AERIAL,
     ] {
         let output = Counter::new().sample(
             true,
             Some(config()),
             Context {
-                kind: crate::fighter_kinds::LUCINA,
-                situation: crate::native_states::situation::AIR,
+                kind: crate::fighters::fighter_kinds::LUCINA,
+                situation: crate::fighters::native_states::situation::AIR,
                 can_special: true,
                 stopped: false,
                 animation: AnimationSample {
@@ -500,12 +502,12 @@ fn air_jump_and_fall_request_counter_but_guard_does_not() {
         assert_eq!(output.requested & MAPPER_B, MAPPER_B, "status {status}");
     }
     assert!(ready(
-        crate::native_states::status::GUARD_OFF,
-        crate::native_states::situation::GROUND
+        crate::fighters::native_states::status::GUARD_OFF,
+        crate::fighters::native_states::situation::GROUND
     ));
     assert!(ready(
-        crate::native_states::status::GUARD,
-        crate::native_states::situation::GROUND
+        crate::fighters::native_states::status::GUARD,
+        crate::fighters::native_states::situation::GROUND
     ));
 }
 
@@ -515,18 +517,18 @@ fn retries_once_after_mapped_input_fails_to_start_counter() {
     let threat = Threat {
         id: 7,
         motion: 9,
-        status: crate::native_states::status::ATTACK,
+        status: crate::fighters::native_states::status::ATTACK,
         frame: 3.0,
         in_frames: 7.0,
     };
     let mut context = Context {
-        kind: crate::fighter_kinds::LUCINA,
-        situation: crate::native_states::situation::GROUND,
+        kind: crate::fighters::fighter_kinds::LUCINA,
+        situation: crate::fighters::native_states::situation::GROUND,
         can_special: true,
         stopped: false,
         animation: AnimationSample {
             object: 1,
-            status: crate::native_states::status::RUN,
+            status: crate::fighters::native_states::status::RUN,
             kind: 1,
             frame: 1.0,
             auxiliary: 0.0,
@@ -594,18 +596,18 @@ fn a_temporarily_missing_hitbox_does_not_rearm_the_same_counter_attempt() {
     let threat = Threat {
         id: 7,
         motion: 9,
-        status: crate::native_states::status::ATTACK,
+        status: crate::fighters::native_states::status::ATTACK,
         frame: 3.0,
         in_frames: 6.0,
     };
     let mut context = Context {
-        kind: crate::fighter_kinds::LUCINA,
-        situation: crate::native_states::situation::GROUND,
+        kind: crate::fighters::fighter_kinds::LUCINA,
+        situation: crate::fighters::native_states::situation::GROUND,
         can_special: true,
         stopped: false,
         animation: AnimationSample {
             object: 1,
-            status: crate::native_states::status::WAIT,
+            status: crate::fighters::native_states::status::WAIT,
             kind: 1,
             frame: 1.0,
             auxiliary: 0.0,
@@ -667,18 +669,18 @@ fn never_retries_when_native_counter_has_started() {
     let threat = Threat {
         id: 7,
         motion: 9,
-        status: crate::native_states::status::ATTACK,
+        status: crate::fighters::native_states::status::ATTACK,
         frame: 3.0,
         in_frames: 7.0,
     };
     let mut context = Context {
-        kind: crate::fighter_kinds::LUCINA,
-        situation: crate::native_states::situation::GROUND,
+        kind: crate::fighters::fighter_kinds::LUCINA,
+        situation: crate::fighters::native_states::situation::GROUND,
         can_special: true,
         stopped: false,
         animation: AnimationSample {
             object: 1,
-            status: crate::native_states::status::RUN,
+            status: crate::fighters::native_states::status::RUN,
             kind: 1,
             frame: 1.0,
             auxiliary: 0.0,
@@ -686,7 +688,7 @@ fn never_retries_when_native_counter_has_started() {
     };
     counter.sample(true, Some(config()), context, Some(threat));
     counter.mapped();
-    context.animation.status = crate::native_states::status::SPECIAL_LW;
+    context.animation.status = crate::fighters::native_states::status::SPECIAL_LW;
     for frame in 1..=4 {
         context.animation.frame = frame as f32;
         assert_eq!(
@@ -697,7 +699,7 @@ fn never_retries_when_native_counter_has_started() {
         );
     }
     assert!(!counter.active());
-    context.animation.status = crate::native_states::status::WAIT;
+    context.animation.status = crate::fighters::native_states::status::WAIT;
     context.animation.frame = 1.0;
     assert_eq!(
         counter
@@ -709,11 +711,11 @@ fn never_retries_when_native_counter_has_started() {
 
 #[test]
 fn slow_startup_waits_until_contact_is_inside_counter_horizon() {
-    use crate::native_states::status;
+    use crate::fighters::native_states::status;
     for state in [status::ATTACK_AIR, status::SPECIAL_S, status::FINAL + 1] {
         let predict = |x, frame| predicted_attack(
             config(), [0.; 3], [0.; 2], [x, 0., 0.], [0.; 2],
-            crate::fighter_kinds::YOSHI, 7, crate::timing::motion_hash("attack_air_f"),
+            crate::fighters::fighter_kinds::YOSHI, 7, crate::shared::timing::motion_hash("attack_air_f"),
             state, frame, 1.,
         );
         assert!(predict(12., 0.).is_none(), "distant startup is not immediate contact");
@@ -728,7 +730,7 @@ fn slow_startup_waits_until_contact_is_inside_counter_horizon() {
     for state in [status::FINAL, status::GUARD, status::CAPTURE_WAIT] {
         assert!(predicted_attack(
             config(), [0.; 3], [0.; 2], [12., 0., 0.], [0.; 2],
-            crate::fighter_kinds::YOSHI, 7, crate::timing::motion_hash("attack_air_f"),
+            crate::fighters::fighter_kinds::YOSHI, 7, crate::shared::timing::motion_hash("attack_air_f"),
             state, 0., 1.,
         ).is_none());
     }
@@ -738,8 +740,8 @@ fn slow_startup_waits_until_contact_is_inside_counter_horizon() {
 fn slow_startup_prediction_checks_relative_motion_at_the_active_window() {
     let predict = |own_velocity, enemy_velocity| predicted_attack(
         config(), [0.; 3], own_velocity, [12., 0., 0.], enemy_velocity,
-        crate::fighter_kinds::YOSHI, 7, crate::timing::motion_hash("attack_air_f"),
-        crate::native_states::status::ATTACK_AIR, 10., 1.,
+        crate::fighters::fighter_kinds::YOSHI, 7, crate::shared::timing::motion_hash("attack_air_f"),
+        crate::fighters::native_states::status::ATTACK_AIR, 10., 1.,
     );
     assert!(predict([0.; 2], [0.; 2]).is_some());
     assert!(predict([0.; 2], [4., 0.]).is_none());
@@ -769,7 +771,7 @@ fn delivered_counter_watchdog_requires_clean_release_with_frozen_animations() {
 
 #[test]
 fn close_startup_uses_contact_time_not_counter_activation_time() {
-    let motion = crate::timing::motion_hash("attack_air_f");
+    let motion = crate::shared::timing::motion_hash("attack_air_f");
     let predict = |x, vx| {
         predicted_attack(
             config(),
@@ -780,7 +782,7 @@ fn close_startup_uses_contact_time_not_counter_activation_time() {
             5,
             7,
             motion,
-            crate::native_states::status::ATTACK_AIR,
+            crate::fighters::native_states::status::ATTACK_AIR,
             14.0,
             1.0,
         )
@@ -828,7 +830,7 @@ fn close_startup_uses_contact_time_not_counter_activation_time() {
             5,
             7,
             motion,
-            crate::native_states::status::ATTACK_AIR,
+            crate::fighters::native_states::status::ATTACK_AIR,
             14.0,
             1.0
         )
@@ -838,7 +840,7 @@ fn close_startup_uses_contact_time_not_counter_activation_time() {
 
 #[test]
 fn shield_and_tech_poses_rearm_the_next_identical_attack() {
-    use crate::native_states::status;
+    use crate::fighters::native_states::status;
     for pose in [
         status::GUARD,
         status::GUARD_OFF,
@@ -854,7 +856,7 @@ fn shield_and_tech_poses_rearm_the_next_identical_attack() {
         );
         counter.mapped();
         assert!(counter.finished(status::SPECIAL_LW, 1.0));
-        counter.observe_attacker_pose((hit.id, pose, crate::timing::motion_hash("wait"), 1.0));
+        counter.observe_attacker_pose((hit.id, pose, crate::shared::timing::motion_hash("wait"), 1.0));
         c.animation.frame += 1.0;
         assert_eq!(
             counter.sample(true, Some(config()), c, Some(hit)).requested,
@@ -866,7 +868,7 @@ fn shield_and_tech_poses_rearm_the_next_identical_attack() {
 
 #[test]
 fn recovery_attacks_are_melee_but_passive_recovery_is_not() {
-    use crate::native_states::status;
+    use crate::fighters::native_states::status;
     for state in [status::DOWN_STAND_ATTACK, status::CLIFF_ATTACK] {
         assert!(melee_status(state), "attack status {state}");
     }
@@ -890,7 +892,7 @@ fn recovery_attacks_are_melee_but_passive_recovery_is_not() {
             [0.0; 2],
             5,
             7,
-            crate::timing::motion_hash("attack_air_f"),
+            crate::shared::timing::motion_hash("attack_air_f"),
             state,
             12.0,
             1.0
@@ -901,7 +903,7 @@ fn recovery_attacks_are_melee_but_passive_recovery_is_not() {
 
 #[test]
 fn prediction_rejects_unknown_and_missed_attacks() {
-    let motion = crate::timing::motion_hash("attack_air_f");
+    let motion = crate::shared::timing::motion_hash("attack_air_f");
     let predict = |position, velocity, motion| {
         predicted_attack(
             config(),
@@ -912,7 +914,7 @@ fn prediction_rejects_unknown_and_missed_attacks() {
             5,
             7,
             motion,
-            crate::native_states::status::ATTACK_AIR,
+            crate::fighters::native_states::status::ATTACK_AIR,
             12.0,
             1.0,
         )
@@ -930,7 +932,7 @@ fn prediction_rejects_unknown_and_missed_attacks() {
         5,
         7,
         motion,
-        crate::native_states::status::ATTACK_AIR,
+        crate::fighters::native_states::status::ATTACK_AIR,
         19.0,
         1.0,
     )
@@ -939,7 +941,7 @@ fn prediction_rejects_unknown_and_missed_attacks() {
 
 #[test]
 fn startup_root_estimate_rejects_missed_ground_attack() {
-    let motion = crate::timing::motion_hash("attack_air_f");
+    let motion = crate::shared::timing::motion_hash("attack_air_f");
     let predict = |x, vx| {
         predicted_attack(
             config(),
@@ -950,7 +952,7 @@ fn startup_root_estimate_rejects_missed_ground_attack() {
             5,
             7,
             motion,
-            crate::native_states::status::ATTACK_AIR,
+            crate::fighters::native_states::status::ATTACK_AIR,
             12.0,
             1.0,
         )
@@ -995,7 +997,7 @@ fn nearby_attacker_rejects_disjoint_remote_attacks() {
 
 #[test]
 fn damaging_special_startup_is_not_discarded_by_normal_attack_status_filter() {
-    use crate::native_states::status;
+    use crate::fighters::native_states::status;
     let t = predicted_attack(
         config(),
         [0.; 3],
@@ -1004,7 +1006,7 @@ fn damaging_special_startup_is_not_discarded_by_normal_attack_status_filter() {
         [0.; 2],
         5,
         7,
-        crate::timing::motion_hash("attack_air_f"),
+        crate::shared::timing::motion_hash("attack_air_f"),
         status::SPECIAL_S,
         12.,
         1.,
@@ -1018,7 +1020,7 @@ fn damaging_special_startup_is_not_discarded_by_normal_attack_status_filter() {
         [0.; 2],
         5,
         7,
-        crate::timing::motion_hash("wait"),
+        crate::shared::timing::motion_hash("wait"),
         status::SPECIAL_S,
         0.,
         1.
@@ -1028,7 +1030,8 @@ fn damaging_special_startup_is_not_discarded_by_normal_attack_status_filter() {
 
 #[test]
 fn movement_submits_input_without_overriding_action_lockouts() {
-    use crate::native_states::{situation, status};
+    use crate::fighters::native_states::situation;
+    use crate::fighters::native_states::status;
     for state in [
         status::WAIT,
         status::WALK,
@@ -1038,7 +1041,7 @@ fn movement_submits_input_without_overriding_action_lockouts() {
     ] {
         assert!(
             can_request(state, situation::GROUND, false)
-                == crate::native_states::moving_down_special_input(state, situation::GROUND),
+                == crate::fighters::native_states::moving_down_special_input(state, situation::GROUND),
             "status {state}"
         );
         assert!(
@@ -1055,8 +1058,8 @@ fn movement_submits_input_without_overriding_action_lockouts() {
         assert!(can_request(state, situation::AIR, false));
         assert!(can_request(state, situation::AIR, true));
     }
-    assert!(Config::for_fighter(crate::fighter_kinds::LUCINA, Tuning::default()).is_some());
-    assert!(Config::for_fighter(crate::fighter_kinds::KIRBY, Tuning::default()).is_none());
+    assert!(Config::for_fighter(crate::fighters::fighter_kinds::LUCINA, Tuning::default()).is_some());
+    assert!(Config::for_fighter(crate::fighters::fighter_kinds::KIRBY, Tuning::default()).is_none());
     for state in [
         status::GUARD,
         status::LANDING,
@@ -1095,7 +1098,7 @@ fn active_disjoint_is_not_discarded_by_attacker_root_screen() {
         config(),
         origin,
         [0.0; 2],
-        crate::autopilot_guard::Hitbox {
+        crate::policies::autopilot_guard::Hitbox {
             start: [19.0, 8.0, 0.0],
             end: [19.0, 8.0, 0.0],
             radius: 2.0,
@@ -1106,7 +1109,7 @@ fn active_disjoint_is_not_discarded_by_attacker_root_screen() {
 
 #[test]
 fn active_melee_requires_hitbox_to_reach_grounded_counter() {
-    let hitbox = |start: [f32; 3], velocity: [f32; 2]| crate::autopilot_guard::Hitbox {
+    let hitbox = |start: [f32; 3], velocity: [f32; 2]| crate::policies::autopilot_guard::Hitbox {
         start,
         end: start,
         radius: 2.0,
@@ -1175,7 +1178,7 @@ fn contact_before_activation_still_requests_best_effort_down_b() {
     let threat = Threat {
         id: 7,
         motion: 9,
-        status: crate::native_states::status::ATTACK_AIR,
+        status: crate::fighters::native_states::status::ATTACK_AIR,
         frame: 14.0,
         in_frames: 0.0,
     };
@@ -1183,13 +1186,13 @@ fn contact_before_activation_still_requests_best_effort_down_b() {
         true,
         Some(config()),
         Context {
-            kind: crate::fighter_kinds::LUCINA,
-            situation: crate::native_states::situation::AIR,
+            kind: crate::fighters::fighter_kinds::LUCINA,
+            situation: crate::fighters::native_states::situation::AIR,
             can_special: true,
             stopped: false,
             animation: AnimationSample {
                 object: 1,
-                status: crate::native_states::status::FALL,
+                status: crate::fighters::native_states::status::FALL,
                 kind: 1,
                 frame: 1.0,
                 auxiliary: 0.0,
@@ -1203,7 +1206,8 @@ fn contact_before_activation_still_requests_best_effort_down_b() {
 
 #[test]
 fn fresh_counter_can_buffer_from_airborne_damage_but_not_unavailable_or_captured_states() {
-    use crate::native_states::{situation, status};
+    use crate::fighters::native_states::situation;
+    use crate::fighters::native_states::status;
     for state in [status::DAMAGE_AIR, status::DAMAGE_FLY, status::DAMAGE_FALL] {
         let mut counter = Counter::new();
         let mut c = context();
@@ -1233,10 +1237,10 @@ fn fresh_counter_can_buffer_from_airborne_damage_but_not_unavailable_or_captured
 
 #[test]
 fn counter_aim_is_opt_in_supported_and_stops_before_retaliation() {
-    use crate::native_states::status;
-    let motion = crate::timing::motion_hash("special_lw");
+    use crate::fighters::native_states::status;
+    let motion = crate::shared::timing::motion_hash("special_lw");
     let aim = aim_confirmed(
-        crate::fighter_kinds::LUCINA,
+        crate::fighters::fighter_kinds::LUCINA,
         status::SPECIAL_LW,
         motion,
         true,
@@ -1245,23 +1249,23 @@ fn counter_aim_is_opt_in_supported_and_stops_before_retaliation() {
     assert_eq!(aim.stick, Some([-1., 0.]));
     assert_eq!(aim.requested, 0);
     for (kind, state, animation, enabled) in [
-        (crate::fighter_kinds::LUCINA, status::WAIT, motion, true),
+        (crate::fighters::fighter_kinds::LUCINA, status::WAIT, motion, true),
         (
-            crate::fighter_kinds::LUCINA,
+            crate::fighters::fighter_kinds::LUCINA,
             status::SPECIAL_LW,
             motion,
             false,
         ),
         (
-            crate::fighter_kinds::KIRBY,
+            crate::fighters::fighter_kinds::KIRBY,
             status::SPECIAL_LW,
             motion,
             true,
         ),
         (
-            crate::fighter_kinds::LUCINA,
+            crate::fighters::fighter_kinds::LUCINA,
             status::SPECIAL_LW,
-            crate::timing::motion_hash("special_lw_hit"),
+            crate::shared::timing::motion_hash("special_lw_hit"),
             true,
         ),
     ] {
@@ -1274,13 +1278,13 @@ fn counter_aim_is_opt_in_supported_and_stops_before_retaliation() {
 
 fn context() -> Context {
     Context {
-        kind: crate::fighter_kinds::LUCINA,
-        situation: crate::native_states::situation::GROUND,
+        kind: crate::fighters::fighter_kinds::LUCINA,
+        situation: crate::fighters::native_states::situation::GROUND,
         can_special: true,
         stopped: false,
         animation: AnimationSample {
             object: 1,
-            status: crate::native_states::status::WAIT,
+            status: crate::fighters::native_states::status::WAIT,
             kind: 1,
             frame: 1.,
             auxiliary: 0.,
@@ -1291,7 +1295,7 @@ fn threat(id: u32) -> Threat {
     Threat {
         id,
         motion: 9,
-        status: crate::native_states::status::ATTACK,
+        status: crate::fighters::native_states::status::ATTACK,
         frame: 3.,
         in_frames: 6.,
     }
@@ -1304,13 +1308,13 @@ fn repeated_identical_counter_threats_rearm_after_non_threatening_poses() {
     let mut t = threat(7);
     counter.sample(true, Some(config()), c, Some(t));
     counter.mapped();
-    assert!(counter.finished(crate::native_states::status::SPECIAL_LW, 1.));
+    assert!(counter.finished(crate::fighters::native_states::status::SPECIAL_LW, 1.));
     assert_eq!(
         counter.sample(true, Some(config()), c, Some(t)).requested,
         0
     );
     for cycle in 0..20 {
-        counter.observe_attacker_pose((7, crate::native_states::status::WAIT, 1, 10.));
+        counter.observe_attacker_pose((7, crate::fighters::native_states::status::WAIT, 1, 10.));
         counter.observe_attacker_pose((7, t.status, t.motion, 0.));
         // The next threatening sample is not necessarily earlier than the
         // preceding attack's threatening sample, especially online.
@@ -1321,7 +1325,7 @@ fn repeated_identical_counter_threats_rearm_after_non_threatening_poses() {
             MAPPER_B
         );
         counter.mapped();
-        assert!(counter.finished(crate::native_states::status::SPECIAL_LW, 1.));
+        assert!(counter.finished(crate::fighters::native_states::status::SPECIAL_LW, 1.));
     }
 }
 
@@ -1332,7 +1336,7 @@ fn missing_geometry_and_target_switch_do_not_rearm_lingering_attacks() {
     let t = threat(7);
     counter.sample(true, Some(config()), c, Some(t));
     counter.mapped();
-    counter.finished(crate::native_states::status::SPECIAL_LW, 1.);
+    counter.finished(crate::fighters::native_states::status::SPECIAL_LW, 1.);
     counter.observe_attacker_pose((7, t.status, t.motion, 4.));
     counter.sample(true, Some(config()), c, None);
     assert_eq!(
@@ -1343,7 +1347,7 @@ fn missing_geometry_and_target_switch_do_not_rearm_lingering_attacks() {
     );
     counter.sample(true, Some(config()), c, Some(threat(8)));
     counter.cancel();
-    counter.observe_attacker_pose((7, crate::native_states::status::WAIT, 1, 1.));
+    counter.observe_attacker_pose((7, crate::fighters::native_states::status::WAIT, 1, 1.));
     assert_eq!(
         counter.sample(true, Some(config()), c, Some(t)).requested,
         MAPPER_B
@@ -1410,7 +1414,7 @@ fn configured_delay_defers_retry_and_late_native_start_cancels_release() {
         counter.sample(true, Some(config), c, Some(threat)).owned,
         SEQUENCE_BUTTONS
     );
-    c.animation.status = crate::native_states::status::SPECIAL_LW;
+    c.animation.status = crate::fighters::native_states::status::SPECIAL_LW;
     c.animation.frame = 1.;
     assert_eq!(counter.sample(true, Some(config), c, None).owned, 0);
     assert!(!counter.active());
@@ -1485,9 +1489,9 @@ fn missing_invalid_hitstop_and_lost_ownership_cancel_pending_input() {
 
 #[test]
 fn active_window_lifetime_is_rate_scaled_and_never_extends_past_deactivation() {
-    let kind = crate::fighter_kinds::MARIO;
-    let motion = crate::timing::motion_hash("attack_air_n");
-    let data = crate::fighter_data::fighter(kind)
+    let kind = crate::fighters::fighter_kinds::MARIO;
+    let motion = crate::shared::timing::motion_hash("attack_air_n");
+    let data = crate::fighters::fighter_data::fighter(kind)
         .unwrap()
         .move_for_motion(motion)
         .unwrap();
@@ -1503,7 +1507,7 @@ fn active_window_lifetime_is_rate_scaled_and_never_extends_past_deactivation() {
 
 #[test]
 fn contact_lifetime_delay_and_relative_motion_are_not_double_counted() {
-    let hit = crate::autopilot_guard::Hitbox {
+    let hit = crate::policies::autopilot_guard::Hitbox {
         start: [19., 8., 0.],
         end: [19., 8., 0.],
         radius: 2.,
@@ -1537,14 +1541,14 @@ fn invalid_earlier_contact_does_not_erase_incoming_attack() {
 
 #[test]
 fn projectile_generation_rearms_same_object_without_native_motion() {
-    use crate::projectile_reflect::ProjectileKey;
+    use crate::fighters::game_and_watch::ProjectileKey;
     let key = ProjectileKey { id: 0x1000_0007, generation: 0 };
     let first = projectile_threat(key, 3.0);
     let mut counter = Counter::new();
     let mut c = context();
     assert_eq!(counter.sample(true, Some(config()), c, Some(first)).requested, MAPPER_B);
     counter.mapped();
-    assert!(counter.finished(crate::native_states::status::SPECIAL_LW, 0.0));
+    assert!(counter.finished(crate::fighters::native_states::status::SPECIAL_LW, 0.0));
     c.animation.frame += 1.0;
     assert_eq!(counter.sample(true, Some(config()), c, Some(first)), ControllerOutput::NONE);
     let next = projectile_threat(ProjectileKey { generation: 1, ..key }, 3.0);

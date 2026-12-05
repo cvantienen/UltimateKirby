@@ -3,11 +3,27 @@
 //! There is no remembered timer here; the adapter supplies each scenario's age.
 //! This makes a rule easy to test using small, fabricated observations.
 
-use crate::{
-    config::{AssistConfig, RecordingSlot, ScenarioAction},
-    input::{arbitrate, ArbitrationResult, ControllerFrame, InputPermissions, InputRecipe},
-    state::{FighterObservation, RunContext, Scenario},
-};
+use crate::config::AssistConfig;
+
+use crate::config::RecordingSlot;
+
+use crate::config::ScenarioAction;
+
+use crate::shared::controller::input::arbitrate;
+
+use crate::shared::controller::input::ArbitrationResult;
+
+use crate::shared::controller::input::ControllerFrame;
+
+use crate::shared::controller::input::InputPermissions;
+
+use crate::shared::controller::input::InputRecipe;
+
+use crate::shared::observations::state::FighterObservation;
+
+use crate::shared::observations::state::RunContext;
+
+use crate::shared::observations::state::Scenario;
 
 /// Why the engine did or did not propose an action this frame.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -4,23 +4,24 @@
 //! catalog before the live hooks are installed.
 //! Plain English: This module reads the user's settings and sequence choices at startup.
 //!
-//! Configuration precedence is whole-source selection: a catalog's
-//! `[universal.settings]` replaces the legacy `config.txt` source, rather than
-//! merging with it. Omitted keys then use `LiveConfig`'s Rust defaults. Missing
+//! Configuration comes only from a catalog's `[universal.settings]` section.
+//! An absent section and omitted keys use `LiveConfig`'s Rust defaults. Missing
 //! recipe files leave an empty catalog, not a compiled ledge-response fallback.
 //! Fighter tuning and match-session controls are applied separately after load.
 //! The worker joins before hooks are installed; text parsing and file recovery
 //! do not belong in a per-frame callback.
 use std::io::{self, Read};
 
-use kirby_assist_core::{
-    fighter_profiles::FighterProfiles,
-    live_input::LiveConfig,
-    sequence_config::{Catalog, SequenceLibrary, MAX_FILE_BYTES},
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 
-/// SD-card path for the legacy/shared live settings file.
-const CONFIG_PATH: &str = "sd:/ultimate/kirby_assist/config.txt";
+use kirby_assist_core::live_input::LiveConfig;
+
+use kirby_assist_core::sequence_config::Catalog;
+
+use kirby_assist_core::sequence_config::SequenceLibrary;
+
+use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
+
 /// SD-card path for the optional sequence catalog.
 const SEQUENCES_PATH: &str = "sd:/ultimate/kirby_assist/sequences.txt";
 /// Type alias for the loaded configuration, including the live config, fighter profiles, and sequence library.
@@ -57,16 +58,7 @@ fn load_on_worker() -> Result<LoadedConfig, String> {
         }
         None => Catalog::default(),
     };
-    let config = if let Some(settings) = sequences.universal.as_deref() {
-        LiveConfig::parse(settings).map_err(|error| format!("{SEQUENCES_PATH}: {error}"))?
-    } else {
-        match read_optional_text(CONFIG_PATH)? {
-            Some(contents) => {
-                LiveConfig::parse(&contents).map_err(|error| format!("{CONFIG_PATH}: {error}"))?
-            }
-            None => LiveConfig::default(),
-        }
-    };
+    let config = catalog_settings(&sequences)?;
     if let Ok(mut state) = super::STATE.lock() {
         state
             .presentation.settings_menu
@@ -100,14 +92,20 @@ fn read_bounded_text(reader: impl Read) -> io::Result<String> {
     String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
+fn catalog_settings(sequences: &Catalog) -> Result<LiveConfig, String> {
+    match sequences.universal.as_deref() {
+        Some(settings) => {
+            LiveConfig::parse(settings).map_err(|error| format!("{SEQUENCES_PATH}: {error}"))
+        }
+        None => Ok(LiveConfig::default()),
+    }
+}
+
 /// Prepares the runtime configuration, including fighter profiles and sequence library.
 /// Returns the loaded configuration or an error if preparation fails.
 /// Validates the profiles and build-filtered catalog, attaches shared
 /// templates, and boxes the live configuration.
-fn prepare_runtime(config: LiveConfig, mut sequences: Catalog) -> Result<LoadedConfig, String> {
-    // Conflicts preserve the entire catalog; migration must not disable loading.
-    // The reusable migration API reports the named choices for explicit resolution.
-    let _ = sequences.migrate_mode_swap();
+fn prepare_runtime(config: LiveConfig, sequences: Catalog) -> Result<LoadedConfig, String> {
     let mut profiles = FighterProfiles::default();
     profiles.validate()?;
     sequences.validate(&profiles)?;

@@ -2,7 +2,9 @@
 #![allow(dead_code)]
 use std::ffi::c_void;
 
-use kirby_assist_core::native_input::{ButtonTrace, HANDHELD_NPAD_ID};
+use kirby_assist_core::shared::native_input::ButtonTrace;
+
+use kirby_assist_core::shared::native_input::HANDHELD_NPAD_ID;
 
 #[path = "../../../src/live/controller.rs"]
 mod controller;
@@ -38,7 +40,7 @@ fn native_entrypoints_preserve_callback_exclusion() {
 
 #[test]
 fn native_mapped_adapter_applies_owned_packet_without_changing_axis_layout() {
-    use kirby_assist_core::native_input::*;
+    use kirby_assist_core::shared::native_input::*;
     let mut mapped = controller::MappedInputs {
         buttons: MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL | MAPPED_GUARD_HOLD,
         left_x: 127,

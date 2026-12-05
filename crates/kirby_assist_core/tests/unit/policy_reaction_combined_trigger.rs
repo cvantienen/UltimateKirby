@@ -8,7 +8,7 @@ fn combined_trigger_roundtrips_and_requires_both_crossing_and_vulnerability() {
     sequence.reaction = rule;
     sequence.len = 1;
     sequence.actions[0] = Action::Input {
-        buttons: crate::native_input::MAPPER_A,
+        buttons: crate::shared::native_input::MAPPER_A,
         stick: [0., -1.],
         frames: 4,
         relative: true,
@@ -25,8 +25,8 @@ fn combined_trigger_roundtrips_and_requires_both_crossing_and_vulnerability() {
     let mut ctx = GameplayContext {
         held: true,
         gameplay: true,
-        status: crate::native_states::status::WAIT,
-        situation: crate::native_states::situation::GROUND,
+        status: crate::fighters::native_states::status::WAIT,
+        situation: crate::fighters::native_states::situation::GROUND,
         motion_kind: 1,
         motion_frame: 1.,
         motion_rate: 1.,

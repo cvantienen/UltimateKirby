@@ -1,5 +1,5 @@
-fn file_profiles() -> crate::fighter_profiles::FighterProfiles {
-    static PROFILES: std::sync::OnceLock<crate::fighter_profiles::FighterProfiles> =
+fn file_profiles() -> crate::fighters::fighter_profiles::FighterProfiles {
+    static PROFILES: std::sync::OnceLock<crate::fighters::fighter_profiles::FighterProfiles> =
         std::sync::OnceLock::new();
     PROFILES
         .get_or_init(|| {
@@ -8,7 +8,7 @@ fn file_profiles() -> crate::fighter_profiles::FighterProfiles {
                 "/../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
             )))
             .unwrap();
-            let mut profiles = crate::fighter_profiles::FighterProfiles::default();
+            let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
             profiles.add_sequence_choices(&catalog).unwrap();
             profiles
         })
@@ -90,7 +90,7 @@ fn category_list_ignores_diagonals_and_enters_the_selected_page() {
 #[test]
 fn quick_selector_cycles_saved_recipes_only_and_cannot_edit_or_manage() {
     let catalog = crate::sequence_config::Catalog::parse("[yoshi.neutral.first]\nstart_delay=0\nactions=a\n[yoshi.neutral.second]\nstart_delay=2\nactions=b\n").unwrap();
-    let mut profiles = crate::fighter_profiles::FighterProfiles::default();
+    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
     let p = &profiles.profile(5).unwrap().menu_options;
     let mut menu = MenuSelection::new(p);
@@ -105,7 +105,7 @@ fn quick_selector_cycles_saved_recipes_only_and_cannot_edit_or_manage() {
     assert_eq!(menu.choices[0], 1);
     tap(&mut menu, MAPPER_L | DPAD_RIGHT);
     assert_eq!(menu.choices[0], 0);
-    for button in [MAPPER_Y, crate::native_input::MAPPER_B] {
+    for button in [MAPPER_Y, crate::shared::native_input::MAPPER_B] {
         tap(&mut menu, button);
         assert!(!menu.recipe_editing && !menu.managing());
     }
@@ -353,7 +353,7 @@ fn visible_pad_edits_only_and_close_quarantines_held_directions() {
     let catalog = crate::sequence_config::Catalog::parse(
         "[kirby.neutral.first]\nstart_delay=0\nactions=a\n[kirby.neutral.second]\nstart_delay=0\nactions=b\n",
     ).unwrap();
-    let mut profiles = crate::fighter_profiles::FighterProfiles::default();
+    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
     let p = &profiles.profile(6).unwrap().menu_options;
     let mut menu = MenuSelection::new(p);
@@ -484,10 +484,10 @@ fn editor_and_modes_pages_keep_navigation_and_settings_separate() {
 
 #[test]
 fn fighter_settings_edit_reset_save_and_training_gate() {
-    let profile = crate::fighter_profiles::yoshi::profile();
+    let profile = crate::fighters::fighter_profiles::yoshi::profile();
     let mut m = MenuSelection::new(&profile.menu_options);
     m.tuning_values =
-        crate::fighter_tuning::Tuning::values(profile.apply(AssistSettings::default()));
+        crate::fighters::fighter_tuning::Tuning::values(profile.apply(AssistSettings::default()));
     m.input(0, &profile.menu_options);
     m.open_page(MenuRow::FighterSettings);
     assert!(m.tuning_page && m.recipe_editing);
@@ -517,9 +517,9 @@ fn fighter_settings_edit_reset_save_and_training_gate() {
 #[test]
 fn direct_navigation_edits_saves_and_returns_without_action_or_info_pages() {
     let catalog = crate::sequence_config::Catalog::parse("[yoshi.neutral.first]\nstart_delay=0\nactions=a\n").unwrap();
-    let mut profiles = crate::fighter_profiles::FighterProfiles::default();
+    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
-    let presets = &profiles.profile(crate::fighter_kinds::YOSHI).unwrap().menu_options;
+    let presets = &profiles.profile(crate::fighters::fighter_kinds::YOSHI).unwrap().menu_options;
     let mut menu = MenuSelection::new(presets);
     menu.unified = true;
     menu.input(0, presets);
@@ -656,7 +656,7 @@ fn legacy_appearance_insets_survive_migration_and_text_does_not_resize_frame() {
 #[test]
 fn fighter_boolean_settings_toggle_both_directions_in_category_and_link_pages() {
     let presets = MenuPresets::EMPTY;
-    let row = crate::fighter_tuning::AUTO_DI_DEFAULT;
+    let row = crate::fighters::fighter_tuning::AUTO_DI_DEFAULT;
     for category_page in [false, true] {
         for initially_enabled in [false, true] {
             let mut menu = MenuSelection::new(&presets);
@@ -688,13 +688,13 @@ fn fighter_boolean_settings_toggle_both_directions_in_category_and_link_pages() 
 fn fighter_settings_display_precision_matches_fine_adjustment_steps() {
     let presets = MenuPresets::EMPTY;
     let mut menu = MenuSelection::new(&presets);
-    menu.y_fighter_kind = crate::fighter_kinds::KIRBY;
+    menu.y_fighter_kind = crate::fighters::fighter_kinds::KIRBY;
     menu.input(0, &presets);
     menu.open_page(MenuRow::FighterSettings);
     menu.tuning_group = 7;
-    menu.tuning_row = crate::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE;
-    let (_, _, step) = crate::fighter_tuning::Tuning::bounds(crate::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE);
-    menu.tuning.0[crate::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE] = Some(20.0 + step);
+    menu.tuning_row = crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE;
+    let (_, _, step) = crate::fighters::fighter_tuning::Tuning::bounds(crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE);
+    menu.tuning.0[crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE] = Some(20.0 + step);
 
     let line = menu
         .recipe_panel(&presets)
@@ -707,7 +707,7 @@ fn fighter_settings_display_precision_matches_fine_adjustment_steps() {
 
 #[test]
 fn fighter_settings_direct_save_preserves_fresh_gameplay_face_buttons() {
-    let profile = crate::fighter_profiles::yoshi::profile();
+    let profile = crate::fighters::fighter_profiles::yoshi::profile();
     let mut m = MenuSelection::new(&profile.menu_options);
     m.input(0, &profile.menu_options);
     m.open_page(MenuRow::FighterSettings);
@@ -730,11 +730,11 @@ fn fighter_settings_direct_save_preserves_fresh_gameplay_face_buttons() {
 fn fighter_settings_navigation_stays_within_sparse_group_rows() {
     let presets = MenuPresets::EMPTY;
     let mut menu = MenuSelection::new(&presets);
-    menu.y_fighter_kind = crate::fighter_kinds::KIRBY;
+    menu.y_fighter_kind = crate::fighters::fighter_kinds::KIRBY;
     menu.input(0, &presets);
     menu.open_page(MenuRow::FighterSettings);
     menu.tuning_group = 0;
-    let visible = (0..crate::fighter_tuning::COUNT)
+    let visible = (0..crate::fighters::fighter_tuning::COUNT)
         .filter(|row| menu.tuning_group_visible(*row)).collect::<Vec<_>>();
     let first = visible[0];
     let last = *visible.last().unwrap();
@@ -754,19 +754,19 @@ fn fighter_settings_navigation_stays_within_sparse_group_rows() {
 fn fighter_groups_cover_available_settings_once_and_skip_empty_groups() {
     let presets = MenuPresets::EMPTY;
     for kind in [
-        crate::fighter_kinds::KIRBY,
-        crate::fighter_kinds::YOSHI,
-        crate::fighter_kinds::FOX,
+        crate::fighters::fighter_kinds::KIRBY,
+        crate::fighters::fighter_kinds::YOSHI,
+        crate::fighters::fighter_kinds::FOX,
     ] {
         let mut m = MenuSelection::new(&presets);
         m.y_fighter_kind = kind;
         m.set_training_category(4);
-        let expected = (0..crate::fighter_tuning::COUNT + 2)
+        let expected = (0..crate::fighters::fighter_tuning::COUNT + 2)
             .filter(|i| m.tuning_visible(*i))
             .collect::<Vec<_>>();
         let mut seen = Vec::new();
         loop {
-            let rows = (0..crate::fighter_tuning::COUNT + 2)
+            let rows = (0..crate::fighters::fighter_tuning::COUNT + 2)
                 .filter(|i| m.tuning_group_visible(*i))
                 .collect::<Vec<_>>();
             assert!(!rows.is_empty());
@@ -827,9 +827,9 @@ fn fighter_group_switch_does_not_edit_on_hold_or_modifier_release_and_back_is_ow
 #[test]
 fn custom_roll_toggle_never_reactivates_a_retired_fixed_roll_helper() {
     for kind in [
-        crate::fighter_kinds::YOSHI,
-        crate::fighter_kinds::KIRBY,
-        crate::fighter_kinds::BOWSER,
+        crate::fighters::fighter_kinds::YOSHI,
+        crate::fighters::fighter_kinds::KIRBY,
+        crate::fighters::fighter_kinds::BOWSER,
     ] {
         let profiles = file_profiles();
         let presets = &profiles.profile(kind).unwrap().menu_options;
@@ -843,8 +843,8 @@ fn custom_roll_toggle_never_reactivates_a_retired_fixed_roll_helper() {
         assert!(!menu.roll_rules);
         menu.begin_match();
         assert!(!menu.row_visible(MenuRow::RollRead));
-        for i in crate::fighter_tuning::PUNISH_DOWN_REACH..=crate::fighter_tuning::ROLL_GRAB_WATCH {
-            assert!(!crate::fighter_tuning::Tuning::visible(kind, i));
+        for i in crate::fighters::fighter_tuning::PUNISH_DOWN_REACH..=crate::fighters::fighter_tuning::ROLL_GRAB_WATCH {
+            assert!(!crate::fighters::fighter_tuning::Tuning::visible(kind, i));
         }
     }
 }

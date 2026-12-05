@@ -1,13 +1,15 @@
 //! Conditional actions use copied facts and continue on the satisfying sample.
-use kirby_assist_core::{
-    gameplay::{GameplayContext, MotionTiming, Opponent},
-    ledge_trap::InputTimeline,
-    native_input::*,
-    reaction_rules::{Candidate, Engine, Resolved},
-    roll_read::Target,
-    sequence_config::Catalog,
-    settings::AssistSettings,
-};
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
 fn context() -> GameplayContext {
     GameplayContext {
         held: true,
@@ -60,7 +62,7 @@ fn react(
     rules: &Resolved,
     status: i32,
     own_status: i32,
-) -> kirby_assist_core::gameplay::ControllerOutput {
+) -> kirby_assist_core::shared::observations::gameplay::ControllerOutput {
     let mut targets = [None; 8];
     targets[0] = Some(Target {
         id: 2,
@@ -129,8 +131,8 @@ fn satisfied_face_and_approach_keep_direct_out_of_shield_up_b_immediate() {
     ] {
         let out = react(
             &rules("auto_roll", actions),
-            kirby_assist_core::native_states::ESCAPE_F,
-            kirby_assist_core::native_states::GUARD,
+            kirby_assist_core::fighters::native_states::ESCAPE_F,
+            kirby_assist_core::fighters::native_states::GUARD,
         );
         assert_eq!(out.requested, MAPPER_B | MAPPER_ZR, "{actions}");
         assert_eq!(out.stick, Some([0., 1.]));
@@ -141,7 +143,7 @@ fn satisfied_face_and_approach_keep_direct_out_of_shield_up_b_immediate() {
     let out = t.sample(
         AssistSettings::default(),
         GameplayContext {
-            status: kirby_assist_core::native_states::GUARD,
+            status: kirby_assist_core::fighters::native_states::GUARD,
             ..context()
         },
         Some(other),
@@ -210,24 +212,24 @@ fn copied_conditions_refresh_during_a_duplicate_own_animation_sample() {
 fn first_air_dodge_observation_has_airborne_data_before_any_follow_sample() {
     let r = rules("auto_air_dodge", "check:enemy_airborne:0,up_b:4");
     for status in [
-        kirby_assist_core::native_states::ESCAPE_AIR,
-        kirby_assist_core::native_states::ESCAPE_AIR_SLIDE,
+        kirby_assist_core::fighters::native_states::ESCAPE_AIR,
+        kirby_assist_core::fighters::native_states::ESCAPE_AIR_SLIDE,
     ] {
         assert_eq!(
-            react(&r, status, kirby_assist_core::native_states::status::WAIT).requested,
+            react(&r, status, kirby_assist_core::fighters::native_states::status::WAIT).requested,
             MAPPER_B
         );
     }
     let ground = rules("auto_roll", "check:enemy_grounded:0,up_b:4");
     for status in [
-        kirby_assist_core::native_states::ESCAPE_F,
-        kirby_assist_core::native_states::ESCAPE_B,
+        kirby_assist_core::fighters::native_states::ESCAPE_F,
+        kirby_assist_core::fighters::native_states::ESCAPE_B,
     ] {
         assert_eq!(
             react(
                 &ground,
                 status,
-                kirby_assist_core::native_states::status::WAIT
+                kirby_assist_core::fighters::native_states::status::WAIT
             )
             .requested,
             MAPPER_B
@@ -238,8 +240,8 @@ fn first_air_dodge_observation_has_airborne_data_before_any_follow_sample() {
 fn cstick_up_smash_retains_guard_without_an_added_shield_drop() {
     let out = react(
         &rules("auto_roll", "cstick:0:1:4"),
-        kirby_assist_core::native_states::ESCAPE_F,
-        kirby_assist_core::native_states::GUARD,
+        kirby_assist_core::fighters::native_states::ESCAPE_F,
+        kirby_assist_core::fighters::native_states::GUARD,
     );
     assert_eq!(out.requested, MAPPER_RIGHT_STICK_UP | MAPPER_ZR);
 }
@@ -248,8 +250,8 @@ fn cstick_up_smash_retains_guard_without_an_added_shield_drop() {
 fn canonical_zl_is_an_out_of_shield_jump_not_a_shield_or_unrequested_jump() {
     let out = react(
         &rules("auto_roll", "input:zl:0:0:1"),
-        kirby_assist_core::native_states::ESCAPE_F,
-        kirby_assist_core::native_states::GUARD,
+        kirby_assist_core::fighters::native_states::ESCAPE_F,
+        kirby_assist_core::fighters::native_states::GUARD,
     );
     assert_eq!(out.requested, MAPPER_ZL | MAPPER_ZR);
 }

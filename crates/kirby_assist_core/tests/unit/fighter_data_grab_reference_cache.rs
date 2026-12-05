@@ -10,7 +10,7 @@ fn prepared_references_match_uncached_data_for_every_kind_and_status() {
                 STATUS_GRAB,
                 STATUS_DASH_GRAB,
                 STATUS_PIVOT_GRAB,
-                crate::native_states::ESCAPE,
+                crate::fighters::native_states::ESCAPE,
             ]
             .map(|status| {
                 (
@@ -27,8 +27,8 @@ fn prepared_references_match_uncached_data_for_every_kind_and_status() {
     }
     for kind in [-1, 0x77, i32::MAX] {
         assert_eq!(
-            ordinary_grab(kind, crate::native_states::CATCH),
-            ordinary_grab_uncached(kind, crate::native_states::CATCH)
+            ordinary_grab(kind, crate::fighters::native_states::CATCH),
+            ordinary_grab_uncached(kind, crate::fighters::native_states::CATCH)
         );
     }
 }

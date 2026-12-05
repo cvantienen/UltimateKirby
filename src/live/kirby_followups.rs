@@ -3,16 +3,19 @@
 //! follow-up state machines, then returns controller outputs.
 //! Plain English: This module handles Kirby-only follow-up behavior using observed
 //! game state and generated controller input.
-use kirby_assist_core::{
-    gameplay::ControllerOutput,
-    kirby::{FairContext, FairFollowup, TripContext, TripFollowup, TripTarget},
-    native_states::status,
-    timing::{motion_hash, MOTION_ATTACK_AIR_F},
-};
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+use kirby_assist_core::fighters::kirby::FairContext;
+use kirby_assist_core::fighters::kirby::FairFollowup;
+use kirby_assist_core::fighters::kirby::TripContext;
+use kirby_assist_core::fighters::kirby::TripFollowup;
+use kirby_assist_core::fighters::kirby::TripTarget;
+use kirby_assist_core::fighters::native_states::status;
+use kirby_assist_core::shared::timing::motion_hash;
+use kirby_assist_core::shared::timing::MOTION_ATTACK_AIR_F;
 
 /// Compares a native fighter-kind value with Kirby's catalog ID.
 pub(super) fn is_kirby(kind: i32) -> bool {
-    kind == kirby_assist_core::fighter_kinds::KIRBY
+    kirby_assist_core::fighters::kirby::supports_fair_followup(kind)
 }
 
 /// Enables trip assistance only when it is not suspended, configured,
@@ -74,7 +77,7 @@ pub(super) fn trip_context(
         status: observation.status,
         motion: observation.motion,
         frame: observation.frame,
-        grounded: observation.situation == kirby_assist_core::native_states::situation::GROUND,
+        grounded: observation.situation == kirby_assist_core::fighters::native_states::situation::GROUND,
         stopped: observation.stopped,
         facing: observation.facing,
         targets,
@@ -95,7 +98,7 @@ pub(super) fn fair_context(
         motion: observation.motion,
         frame: observation.frame,
         rate: observation.rate,
-        grounded: observation.situation == kirby_assist_core::native_states::situation::GROUND,
+        grounded: observation.situation == kirby_assist_core::fighters::native_states::situation::GROUND,
         stopped: observation.stopped,
         facing: observation.facing,
         hit_now: hit_window && hit(),

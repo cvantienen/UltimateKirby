@@ -1,8 +1,10 @@
 //! Exercise the production Training handoff with host-only state and menu stubs.
-use kirby_assist_core::{
-    manual_controls::DPAD_UP,
-    native_input::{ButtonTrace, ControlLayout, MAPPER_MINUS, MAPPER_PLUS, MAPPER_ZL},
-};
+use kirby_assist_core::manual_controls::DPAD_UP;
+use kirby_assist_core::shared::native_input::ButtonTrace;
+use kirby_assist_core::shared::native_input::ControlLayout;
+use kirby_assist_core::shared::native_input::MAPPER_MINUS;
+use kirby_assist_core::shared::native_input::MAPPER_PLUS;
+use kirby_assist_core::shared::native_input::MAPPER_ZL;
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},

@@ -1,10 +1,12 @@
-use kirby_assist_core::{
-    gameplay::{GameplayContext, MotionTiming, Opponent},
-    ledge_trap::InputTimeline,
-    native_input::*,
-    sequence_config::{persist, Action, Catalog},
-    settings::AssistSettings,
-};
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::Action;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
 fn c(frame: f32, facing: f32) -> GameplayContext {
     GameplayContext {
         held: true,
@@ -76,7 +78,7 @@ fn screen_relative_controller_does_not_require_an_enemy_or_move_readiness() {
     let out = t.sample(
         AssistSettings::default(),
         GameplayContext {
-            situation: kirby_assist_core::native_states::situation::AIR,
+            situation: kirby_assist_core::fighters::native_states::situation::AIR,
             ..c(0., -1.)
         },
         None,

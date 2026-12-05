@@ -1,8 +1,7 @@
 //! Regression for save-time startup publication retaining whole menus forever.
-use kirby_assist_core::{
-    fighter_profiles::presets::PresetSlot,
-    sequence_config::{persist, Catalog},
-};
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::Catalog;
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     sync::atomic::{AtomicIsize, AtomicUsize, Ordering},
@@ -99,7 +98,7 @@ fn repeated_save_validation_and_renames_do_not_retain_menu_allocations() {
         "Save-as-default peaked at {default_peak} bytes for {entry_bytes} catalog bytes"
     );
     persist::validate_output(&defaulted).unwrap();
-    let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     let allocations = ALLOCATIONS.load(Ordering::SeqCst);
     parsed.validate(&profiles).unwrap();
     let validation_allocations = ALLOCATIONS.load(Ordering::SeqCst) - allocations;

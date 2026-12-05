@@ -35,7 +35,7 @@ impl Default for Appearance {
             height: 560,
             position_x: 28,
             position_y: 28,
-            rounding: 14,
+            rounding: 6,
             compact: false,
             show_help: false,
         }
@@ -52,7 +52,7 @@ impl Appearance {
         self.offset_x = self.offset_x.min(40);
         self.offset_y = self.offset_y.min(40);
         self.opacity = self.opacity.clamp(35, 100);
-        self.width = self.width.clamp(420, 1200);
+        self.width = self.width.clamp(240, 1200);
         self.height = self.height.clamp(360, 680);
         self.position_x = self.position_x.min(800);
         self.position_y = self.position_y.min(360);
@@ -161,18 +161,18 @@ impl MenuSelection {
                 format!("Accent color: {}", themes[v.theme as usize]),
                 format!("UI scale: {}%", v.scale),
                 format!("Text size: {}", v.text_size),
+                format!("Width: {} px", v.width),
+                format!("Height: {} px", v.height),
                 format!("Location: {}", anchors[v.anchor as usize]),
+                format!("Position X: {} px", v.position_x),
+                format!("Position Y: {} px", v.position_y),
                 format!("Horizontal inset: {}%", v.offset_x),
                 format!("Vertical inset: {}%", v.offset_y),
+                format!("Corner rounding: {} px", v.rounding),
                 format!("Background opacity: {}%", v.opacity),
                 format!("Show help: {}", if v.show_help { "ON" } else { "OFF" }),
                 "Restore defaults: R3".into(),
                 "Save appearance: R3".into(),
-                format!("Width: {} px", v.width),
-                format!("Height: {} px", v.height),
-                format!("Position X: {} px", v.position_x),
-                format!("Position Y: {} px", v.position_y),
-                format!("Corner rounding: {} px", v.rounding),
             ],
             footer: vec![self.appearance_status.clone().unwrap_or_else(|| {
                 "Hold L + D-pad: adjust | Select Save appearance to save | Release L: gameplay"
@@ -202,9 +202,9 @@ impl MenuSelection {
         } else if pad == 0 {
             self.hold.reset();
         }
-        let defaults_row = 8;
+        let defaults_row = 13;
         let save_row = defaults_row + 1;
-        if pressed & MAPPER_A != 0 && self.appearance_row == 7 {
+        if pressed & MAPPER_A != 0 && self.appearance_row == 12 {
             self.appearance.show_help = !self.appearance.show_help;
             self.appearance_status = Some("Unsaved appearance — select Save appearance".into());
             self.view_changed();
@@ -253,19 +253,19 @@ impl MenuSelection {
             0 => v.theme = cycle(v.theme as usize, 5, forward) as u8,
             1 => v.scale = adjust(v.scale, 5, 50, 200),
             2 => v.text_size = adjust(v.text_size, 1, 12, 24),
-            3 => v.anchor = cycle(v.anchor as usize, 5, forward) as u8,
-            4 => v.offset_x = adjust(v.offset_x, 1, 0, 40),
-            5 => v.offset_y = adjust(v.offset_y, 1, 0, 40),
-            6 => v.opacity = adjust(v.opacity, 5, 35, 100),
-            7 => v.show_help = !v.show_help,
-            10 => v.width = adjust(v.width, 20, 420, 1200),
-            11 => v.height = adjust(v.height, 20, 360, 680),
-            12 => v.position_x = adjust(v.position_x, 10, 0, 800),
-            13 => v.position_y = adjust(v.position_y, 10, 0, 360),
-            14 => v.rounding = adjust(v.rounding, 2, 0, 24),
+            3 => v.width = adjust(v.width, 20, 240, 1200),
+            4 => v.height = adjust(v.height, 20, 360, 680),
+            5 => v.anchor = cycle(v.anchor as usize, 5, forward) as u8,
+            6 => v.position_x = adjust(v.position_x, 10, 0, 800),
+            7 => v.position_y = adjust(v.position_y, 10, 0, 360),
+            8 => v.offset_x = adjust(v.offset_x, 1, 0, 40),
+            9 => v.offset_y = adjust(v.offset_y, 1, 0, 40),
+            10 => v.rounding = adjust(v.rounding, 2, 0, 24),
+            11 => v.opacity = adjust(v.opacity, 5, 35, 100),
+            12 => v.show_help = !v.show_help,
             _ => {}
         }
-        if self.appearance_row < 8 || self.appearance_row >= 10 {
+        if self.appearance_row < 13 {
             self.appearance_status = Some("Unsaved appearance — select Save appearance".into());
         }
     }

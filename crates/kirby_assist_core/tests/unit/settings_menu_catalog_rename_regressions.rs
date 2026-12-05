@@ -1,5 +1,8 @@
 use super::*;
-use crate::native_input::{MAPPER_A as A, MAPPER_X as X, MAPPER_Y as Y, MAPPER_ZL};
+use crate::shared::native_input::MAPPER_A as A;
+use crate::shared::native_input::MAPPER_X as X;
+use crate::shared::native_input::MAPPER_Y as Y;
+use crate::shared::native_input::MAPPER_ZL;
 /// Returns the `rename` result.
 fn rename(name: &str) -> Catalog {
     let mut c = Catalog {

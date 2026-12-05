@@ -1,19 +1,23 @@
 //! Literal ledge attack packets and passive guard expiry under a static pose.
-use kirby_assist_core::{
-    autopilot_guard::{GuardClock, GuardHold},
-    gameplay::{GameplayContext, MotionTiming, Opponent},
-    ledge_trap::InputTimeline,
-    manual_controls::{ManualOverlay, TurboOutput},
-    native_input::*,
-    observation::{Fact, Field, ObservationSnapshot},
-    sequence_config::Catalog,
-    settings::AssistSettings,
-};
+use kirby_assist_core::policies::autopilot_guard::GuardClock;
+use kirby_assist_core::policies::autopilot_guard::GuardHold;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::manual_controls::ManualOverlay;
+use kirby_assist_core::manual_controls::TurboOutput;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::shared::observations::observation::Fact;
+use kirby_assist_core::shared::observations::observation::Field;
+use kirby_assist_core::shared::observations::observation::ObservationSnapshot;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
 fn own(frame: f32) -> GameplayContext {
     GameplayContext {
         held: true,
         gameplay: true,
-        status: kirby_assist_core::native_states::status::WAIT,
+        status: kirby_assist_core::fighters::native_states::status::WAIT,
         motion_kind: 1,
         motion_frame: frame,
         motion_rate: 1.,
@@ -24,7 +28,7 @@ fn own(frame: f32) -> GameplayContext {
 fn enemy(frame: f32) -> Opponent {
     Opponent {
         id: 2,
-        status: kirby_assist_core::native_states::status::CLIFF_ATTACK,
+        status: kirby_assist_core::fighters::native_states::status::CLIFF_ATTACK,
         position: [10., 0.],
         motion: Some(MotionTiming {
             kind: 2,
@@ -44,7 +48,7 @@ fn tape(actions: &str) -> InputTimeline {
 }
 fn gc(frame: f32) -> GuardClock {
     GuardClock {
-        status: kirby_assist_core::native_states::GUARD,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         motion: 1,
         frame,
         rate: 1.,
@@ -55,7 +59,7 @@ fn source(frame: f32) -> Option<(u32, GuardClock)> {
     Some((
         2,
         GuardClock {
-            status: kirby_assist_core::native_states::status::ATTACK,
+            status: kirby_assist_core::fighters::native_states::status::ATTACK,
             motion: 2,
             ..gc(frame)
         },
@@ -166,7 +170,7 @@ fn up_smash_uses_native_shield_cancel_while_side_smash_waits_for_legal_shield_dr
     let mut up = tape("up_smash:1");
     let mut side = tape("forward_smash:1");
     let shield = GameplayContext {
-        status: kirby_assist_core::native_states::GUARD,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         ..own(0.)
     };
     let out = up.sample(AssistSettings::default(), shield, Some(enemy(0.)), None, 0.);
@@ -205,8 +209,8 @@ fn static_guard_uses_enemy_frames_for_the_configured_four_frame_release_tail() {
 #[test]
 fn zero_rate_guard_preserves_tail_using_only_observed_enemy_progress() {
     for status in [
-        kirby_assist_core::native_states::GUARD_ON,
-        kirby_assist_core::native_states::GUARD,
+        kirby_assist_core::fighters::native_states::GUARD_ON,
+        kirby_assist_core::fighters::native_states::GUARD,
     ] {
         let own = GuardClock {
             status,
@@ -235,14 +239,14 @@ fn missing_or_passive_clock_cannot_latch_shield_after_the_threat_ends() {
         Some((
             2,
             GuardClock {
-                status: kirby_assist_core::native_states::GUARD,
+                status: kirby_assist_core::fighters::native_states::GUARD,
                 ..gc(0.)
             },
         )),
         Some((
             2,
             GuardClock {
-                status: kirby_assist_core::native_states::status::CLIFF_WAIT,
+                status: kirby_assist_core::fighters::native_states::status::CLIFF_WAIT,
                 ..gc(0.)
             },
         )),
@@ -273,7 +277,7 @@ fn shieldstun_and_hitstop_keep_defense_but_do_not_spend_or_bridge_enemy_clock_ga
         true,
         false,
         GuardClock {
-            status: kirby_assist_core::native_states::GUARD_DAMAGE,
+            status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
             ..gc(0.)
         },
         4.,
@@ -330,7 +334,7 @@ fn cached_progress_clock_reads_only_existing_facts_and_ignores_own_or_static_gua
     let mut calls = 0;
     for (id, status) in [
         (1, 0),
-        (2, kirby_assist_core::native_states::GUARD),
+        (2, kirby_assist_core::fighters::native_states::GUARD),
         (3, 0x27),
     ] {
         for (field, value) in [
@@ -373,7 +377,7 @@ fn up_tilt_keeps_its_authored_strength_and_waits_for_shield_drop() {
     let out = t.sample(
         AssistSettings::default(),
         GameplayContext {
-            status: kirby_assist_core::native_states::GUARD,
+            status: kirby_assist_core::fighters::native_states::GUARD,
             ..own(0.)
         },
         Some(enemy(0.)),

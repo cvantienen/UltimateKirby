@@ -1,8 +1,8 @@
-use kirby_assist_core::{
-    fighter_profiles::presets::PresetSlot,
-    fighter_tuning::Tuning,
-    sequence_config::{layout, persist, Catalog},
-};
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+use kirby_assist_core::fighters::fighter_tuning::Tuning;
+use kirby_assist_core::sequence_config::layout;
+use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::Catalog;
 const SOURCE: &str = "[universal.settings]\nenabled = true\nledge_walk_strength = 0.35\n[kirby.neutral.first]\nname = Original\nstart_delay = 0\nactions = grab:4\n[yoshi.neutral.first]\nstart_delay = 0\nactions = grab:4\n";
 #[test]
 fn master_validates_settings_and_rejects_errors() {
@@ -58,7 +58,7 @@ fn default_save_cannot_replace_ledge_defaults_with_an_assist_rule() {
             .entries()
             .iter()
             .find(|e| e.choice == "first"
-                && e.fighter_kind == kirby_assist_core::fighter_kinds::KIRBY)
+                && e.fighter_kind == kirby_assist_core::fighters::fighter_kinds::KIRBY)
             .unwrap()
             .default
     );

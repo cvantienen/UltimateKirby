@@ -1,5 +1,5 @@
 use super::*;
-use crate::native_states::status;
+use crate::fighters::native_states::status;
 
 fn context(airborne: bool) -> GameplayContext {
     GameplayContext { gameplay: true, situation: if airborne { situation::AIR } else { situation::GROUND },
@@ -18,8 +18,8 @@ fn enemy(x: f32, y: f32) -> Option<Opponent> {
 
 #[test]
 fn spacing_prediction_uses_selected_startup_delay_and_relative_velocity() {
-    let cfg = Config { fighter_kind: crate::fighter_kinds::LUCINA, ..config() };
-    let startup = crate::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap()
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA, ..config() };
+    let startup = crate::fighters::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap()
         .active.iter().map(|span| span.first).min().unwrap() as f32;
     let c = GameplayContext { input_delay: 2., velocity: [0.5, 0.], ..context(true) };
     let target = Opponent { position: [18., 0.], velocity: [1., 0.], ..Default::default() };
@@ -355,7 +355,9 @@ fn retreat_respects_ground_support_and_control() {
 
 #[test]
 fn spacing_packet_preserves_direction_and_does_not_shorten_manual_jump() {
-    use crate::native_input::{mapped_spacing_input, MAPPED_ATTACK_HOLD_BITS, MAPPED_JUMP};
+    use crate::shared::native_input::mapped_spacing_input;
+    use crate::shared::native_input::MAPPED_ATTACK_HOLD_BITS;
+    use crate::shared::native_input::MAPPED_JUMP;
     let (buttons, left, right) = mapped_spacing_input(0, true, [-1., 0.], [0.; 2]);
     assert_ne!(buttons & MAPPED_ATTACK_HOLD_BITS, 0);
     assert_eq!(left, [-1., 0.]);

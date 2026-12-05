@@ -1,11 +1,14 @@
-use kirby_assist_core::{
-    autopilot_guard::{self, Hitbox},
-    fighter_tuning::*,
-    sequence_config::{persist, Catalog},
-    settings::AssistSettings,
-    spot_dodge::{self, Context, Target},
-    tech_prediction::{self, Body},
-};
+use kirby_assist_core::policies::autopilot_guard::self;
+use kirby_assist_core::policies::autopilot_guard::Hitbox;
+use kirby_assist_core::fighters::fighter_tuning::*;
+use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::policies::spot_dodge::self;
+use kirby_assist_core::policies::spot_dodge::Context;
+use kirby_assist_core::policies::spot_dodge::Target;
+use kirby_assist_core::shared::survival::tech_prediction::self;
+use kirby_assist_core::shared::survival::tech_prediction::Body;
 
 #[test]
 fn retired_roll_settings_remain_loadable_hidden_and_saveable() {
@@ -134,8 +137,8 @@ fn configured_tech_offsets_apply_to_curved_and_linear_probes_without_more_rays()
 fn own() -> Context {
     Context {
         object: 1,
-        status: kirby_assist_core::native_states::status::WAIT,
-        situation: kirby_assist_core::native_states::situation::GROUND,
+        status: kirby_assist_core::fighters::native_states::status::WAIT,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         motion: 1,
         frame: 1.,
         rate: 1.,
@@ -148,7 +151,7 @@ fn own() -> Context {
 fn enemy() -> Target {
     Target {
         id: 2,
-        status: kirby_assist_core::native_states::CATCH,
+        status: kirby_assist_core::fighters::native_states::CATCH,
         motion: 2,
         frame: 1.,
         rate: 1.,
@@ -175,7 +178,7 @@ fn grab_padding_and_height_are_independent_of_the_attackers_reach() {
 fn saved_values_round_trip_per_fighter_and_leave_recipe_inputs_unchanged() {
     let mut t = Tuning::default();
     let base = AssistSettings {
-        fighter_kind: kirby_assist_core::fighter_kinds::YOSHI,
+        fighter_kind: kirby_assist_core::fighters::fighter_kinds::YOSHI,
         ..Default::default()
     };
     let defaults = Tuning::values(base);
@@ -196,7 +199,7 @@ fn saved_values_round_trip_per_fighter_and_leave_recipe_inputs_unchanged() {
             | "auto_spacing_ground_speed" | "auto_spacing_maximum_drift"
             | "auto_spacing_minimum_drift" | "auto_spacing_ground_braking"
             | "auto_spacing_air_braking" | "auto_spacing_braking_distance" => {
-                let message = format!("retired fighter setting {key}; remove it or migrate to an active setting or recipe");
+                let message = format!("unknown fighter setting {key}");
                 assert_eq!(t.set(key, &text).unwrap_err(), message);
                 assert_eq!(Catalog::parse(&format!("[yoshi.settings]\n{key}={text}")).unwrap_err(), format!("line 2: {message}"));
             }
@@ -220,7 +223,7 @@ fn saved_values_round_trip_per_fighter_and_leave_recipe_inputs_unchanged() {
 fn zero_shield_tail_still_shields_an_actual_threat_and_specialist_rows_are_filtered() {
     let mut hold = autopilot_guard::GuardHold::default();
     let c = autopilot_guard::GuardClock {
-        status: kirby_assist_core::native_states::status::WAIT,
+        status: kirby_assist_core::fighters::native_states::status::WAIT,
         motion: 1,
         frame: 1.,
         rate: 1.,
@@ -241,10 +244,10 @@ fn zero_shield_tail_still_shields_an_actual_threat_and_specialist_rows_are_filte
 
 #[test]
 fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
-    use kirby_assist_core::{
-        fighter_profiles::presets::MenuPresets, ledge_trap::DPAD_DOWN, settings_menu::MenuRow,
-        settings_menu::MenuSelection,
-    };
+    use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
+    use kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
+    use kirby_assist_core::settings_menu::MenuRow;
+    use kirby_assist_core::settings_menu::MenuSelection;
     let p = MenuPresets::default();
     let mut m = MenuSelection::new(&p);
     m.y_fighter_kind = 15;
@@ -253,7 +256,7 @@ fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
     m.tuning_page = true;
     m.row = MenuRow::FighterSettings;
     m.tuning_values = Tuning::values(AssistSettings {
-        fighter_kind: kirby_assist_core::fighter_kinds::BOWSER,
+        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         ..Default::default()
     });
     m.tuning_group = 3; // Shield defense.
@@ -266,7 +269,7 @@ fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
     assert!(panel.focus.unwrap() < panel.body.len());
     assert!(!panel.body.iter().any(|s| s.contains("approach range")));
     assert!(panel.body[panel.focus.unwrap()].contains(LABELS[AUTO_SPACING_MINIMUM_DISTANCE]));
-    m.input(kirby_assist_core::native_input::MAPPER_L, &p);
+    m.input(kirby_assist_core::shared::native_input::MAPPER_L, &p);
     assert_eq!(m.tuning_row, AUTO_SPACING_MINIMUM_DISTANCE);
     m.tuning_row = usize::MAX;
     let panel = m.recipe_panel(&p);
@@ -276,27 +279,28 @@ fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
     );
     m.tuning_group = 3;
     m.tuning_row = PUNISH_HEIGHT;
-    m.input(kirby_assist_core::native_input::MAPPER_L, &p);
+    m.input(kirby_assist_core::shared::native_input::MAPPER_L, &p);
     assert_eq!(m.tuning_row, SHIELD_SCAN_X);
-    m.input(kirby_assist_core::native_input::MAPPER_L | DPAD_DOWN, &p);
+    m.input(kirby_assist_core::shared::native_input::MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.tuning_row, SHIELD_SCAN_Y);
     m.tuning_row = usize::MAX;
-    m.input(kirby_assist_core::native_input::MAPPER_L, &p);
+    m.input(kirby_assist_core::shared::native_input::MAPPER_L, &p);
     assert!(Tuning::visible(15, m.tuning_row));
 }
 
 #[test]
 fn every_supported_fighter_uses_its_own_reference_grab_defaults_before_saved_overrides() {
-    use kirby_assist_core::{fighter_data, fighter_profiles::FighterProfiles};
+    use kirby_assist_core::fighters::fighter_data;
+    use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
     let profiles = FighterProfiles::default();
     for reference in fighter_data::all() {
         let Some(profile) = profiles.profile(reference.kind) else {
             continue;
         };
         for status in [
-            kirby_assist_core::native_states::CATCH,
-            kirby_assist_core::native_states::CATCH_DASH,
-            kirby_assist_core::native_states::CATCH_TURN,
+            kirby_assist_core::fighters::native_states::CATCH,
+            kirby_assist_core::fighters::native_states::CATCH_DASH,
+            kirby_assist_core::fighters::native_states::CATCH_TURN,
         ] {
             let Some(g) = fighter_data::ordinary_grab(reference.kind, status) else {
                 continue;
@@ -334,9 +338,9 @@ fn every_supported_fighter_uses_its_own_reference_grab_defaults_before_saved_ove
 
 #[test]
 fn lightweight_automatic_grab_values_match_full_defaults_for_every_registered_fighter() {
-    use kirby_assist_core::fighter_profiles::FighterProfiles;
+    use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
     let profiles = FighterProfiles::default();
-    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         let Some(profile) = profiles.profile(kind) else {
             continue;
         };

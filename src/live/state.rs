@@ -5,7 +5,8 @@
 //! session and active helpers.
 
 use super::*;
-use kirby_assist_core::kirby::{FairFollowup, TripFollowup};
+use kirby_assist_core::fighters::kirby::FairFollowup;
+use kirby_assist_core::fighters::kirby::TripFollowup;
 
 // One session for the configured controller, rather than one global session per
 // fighter. `cancel` clears assistance without changing the game's native state.
@@ -32,7 +33,7 @@ pub(super) struct SessionRouteState {
     // Roster IDs are discovered only by native callbacks; synchronous mapper
     // refreshes revalidate these IDs instead of enumerating a loading roster.
     /// Copied bounded roster and source observation tick.
-    pub(super) ledge_roster: Option<(kirby_assist_core::battle_objects::FightersInGame, i64)>,
+    pub(super) ledge_roster: Option<(kirby_assist_core::shared::observations::battle_objects::FightersInGame, i64)>,
     /// Most recently observed native object ID.
     pub(super) observed_object: Option<u32>,
     // Store a game object ID, never an accessor pointer that could become stale.
@@ -42,7 +43,7 @@ pub(super) struct SessionRouteState {
     /// Fighter-kind ID for the validated controller association.
     pub(super) fighter_kind: Option<i32>,
     /// Snapshot of observation fields required for native reads.
-    pub(super) observation_setup: kirby_assist_core::observation::ObservationSetup,
+    pub(super) observation_setup: kirby_assist_core::shared::observations::observation::ObservationSetup,
     // Native observation order is separate from mapper polling frequency.
     /// Monotonic wrapping fence for accepted observation publication.
     pub(super) observation_sequence: u64,
@@ -92,7 +93,7 @@ pub(super) struct CombatState {
     /// Tracks manual jump ownership and startup fencing.
     pub(super) manual_jump_fence: kirby_assist_core::manual_controls::ManualJumpFence,
     /// Tracks native grab-to-follow-up handoff state.
-    pub(super) grab_handoff: kirby_assist_core::grab_handoff::GrabHandoff,
+    pub(super) grab_handoff: kirby_assist_core::policies::grab_handoff::GrabHandoff,
     // Separate state for side-D-pad consumption and temporary left-stick control.
     /// Optional turbo-button state and repeat timing.
     pub(super) turbo: Option<TurboState>,
@@ -101,13 +102,13 @@ pub(super) struct CombatState {
     /// Copied manual movement context from native observations.
     pub(super) manual_context: Option<ManualContext>,
     /// Posture helper state for configured crouch/tilt behavior.
-    pub(super) posture: Option<kirby_assist_core::posture::Posture>,
+    pub(super) posture: Option<kirby_assist_core::policies::posture::Posture>,
     /// Targeted posture value for the current helper action.
     pub(super) posture_target: Option<f32>,
     /// Whether the posture helper currently consumes down input.
     pub(super) posture_down: bool,
     /// Tracks directional aliases caused by tilt-side controls.
-    pub(super) posture_side_aliases: kirby_assist_core::posture::TiltSideAliases,
+    pub(super) posture_side_aliases: kirby_assist_core::policies::posture::TiltSideAliases,
     /// Whether the current posture route passed floor-safety checks.
     pub(super) posture_floor_safe: bool,
     // Observation-derived eligibility, not just whether a trigger is held.
@@ -129,7 +130,7 @@ pub(super) struct CombatState {
     /// Active ledge-trap response state.
     pub(super) ledge: Option<LedgeTrap>,
     /// Tracks recent ledge visits for bounded response behavior.
-    pub(super) ledge_visits: kirby_assist_core::ledge_trap::LedgeVisits,
+    pub(super) ledge_visits: kirby_assist_core::policies::ledge_trap::LedgeVisits,
     /// Whether a ledge interaction is active in the current observation.
     pub(super) ledge_active: bool,
     /// Mapper tick of the last ledge-edge search.
@@ -141,20 +142,20 @@ pub(super) struct CombatState {
     /// Current ledge controller proposal.
     pub(super) ledge_output: ControllerOutput,
     /// Projectile-reflector policy state, including receipts.
-    pub(super) reflector: kirby_assist_core::projectile_reflect::Reflector,
+    pub(super) reflector: kirby_assist_core::fighters::game_and_watch::Reflector,
     /// Current reflector controller proposal.
     pub(super) reflect_output: ControllerOutput,
     /// Counter policy and current controller proposal.
-    pub(super) counter: kirby_assist_core::auto_counter::Counter,
+    pub(super) counter: kirby_assist_core::fighters::auto_counter::Counter,
     pub(super) counter_output: ControllerOutput,
     /// Optional ledge-trump timing and ownership state.
     pub(super) trump: Option<LedgeTrump>,
     /// Current ledge-trump controller proposal.
     pub(super) trump_output: ControllerOutput,
-    pub(super) spacing: Option<kirby_assist_core::auto_spacing::Spacing>,
-    pub(super) spacing_output: kirby_assist_core::auto_spacing::Output,
+    pub(super) spacing: Option<kirby_assist_core::policies::auto_spacing::Spacing>,
+    pub(super) spacing_output: kirby_assist_core::policies::auto_spacing::Output,
     /// Optional reaction-rule engine for configured matchup responses.
-    pub(super) rule_engine: Option<Box<kirby_assist_core::reaction_rules::Engine>>,
+    pub(super) rule_engine: Option<Box<kirby_assist_core::policies::reaction_rules::Engine>>,
     /// Current roll-read controller proposal.
     pub(super) roll_read_output: ControllerOutput,
 }
@@ -169,24 +170,24 @@ pub(super) struct SurvivalState {
     /// Copied context used by SDI sampling.
     pub(super) sdi_context: Option<SdiContext>,
     /// Automatic DI policy state.
-    pub(super) di: Option<kirby_assist_core::auto_di::AutoDi>,
+    pub(super) di: Option<kirby_assist_core::shared::survival::auto_di::AutoDi>,
     /// Copied blast-zone and launch context for DI prediction.
-    pub(super) di_context: Option<kirby_assist_core::auto_di::Context>,
+    pub(super) di_context: Option<kirby_assist_core::shared::survival::auto_di::Context>,
     /// Last calculated damage trajectory for the active hit.
-    pub(super) damage_trajectory: Option<kirby_assist_core::auto_di::Trajectory>,
+    pub(super) damage_trajectory: Option<kirby_assist_core::shared::survival::auto_di::Trajectory>,
     /// Cached object ID, hitstop time, and copied blast-zone geometry.
-    pub(super) damage_geometry: Option<(u32, u64, Option<kirby_assist_core::auto_di::BlastZone>)>,
+    pub(super) damage_geometry: Option<(u32, u64, Option<kirby_assist_core::shared::survival::auto_di::BlastZone>)>,
     /// Out-of-shield response policy state.
-    pub(super) oos: kirby_assist_core::out_of_shield::OutOfShield,
+    pub(super) oos: kirby_assist_core::policies::out_of_shield::OutOfShield,
     /// Current out-of-shield controller proposal.
     pub(super) oos_output: ControllerOutput,
     /// Whether automatic defense currently owns a guard hold.
     pub(super) autopilot_guarding: bool,
     pub(super) guard_output: ControllerOutput,
     /// Persistent guard-hold scheduler for a defended threat.
-    pub(super) guard_hold: Option<kirby_assist_core::autopilot_guard::GuardHold>,
+    pub(super) guard_hold: Option<kirby_assist_core::policies::autopilot_guard::GuardHold>,
     /// Optional spot-dodge policy and target state.
-    pub(super) spot_dodge: Option<kirby_assist_core::spot_dodge::SpotDodge>,
+    pub(super) spot_dodge: Option<kirby_assist_core::policies::spot_dodge::SpotDodge>,
     /// Current spot-dodge controller proposal.
     pub(super) spot_output: ControllerOutput,
 }
@@ -380,7 +381,7 @@ impl State {
                 observed_object: None,
                 associated_object: None,
                 fighter_kind: None,
-                observation_setup: kirby_assist_core::observation::ObservationSetup::new(),
+                observation_setup: kirby_assist_core::shared::observations::observation::ObservationSetup::new(),
                 observation_sequence: 0,
             },
             delivery: DeliveryState {
@@ -402,14 +403,14 @@ impl State {
             },
             combat: CombatState {
                 manual_jump_fence: kirby_assist_core::manual_controls::ManualJumpFence::new(),
-                grab_handoff: kirby_assist_core::grab_handoff::GrabHandoff::new(),
+                grab_handoff: kirby_assist_core::policies::grab_handoff::GrabHandoff::new(),
                 turbo: None,
                 dash_pivot: None,
                 manual_context: None,
                 posture: None,
                 posture_target: None,
                 posture_down: false,
-                posture_side_aliases: kirby_assist_core::posture::TiltSideAliases::new(),
+                posture_side_aliases: kirby_assist_core::policies::posture::TiltSideAliases::new(),
                 posture_floor_safe: false,
                 turbo_ready: false,
                 fair_followup: None,
@@ -419,20 +420,20 @@ impl State {
                 ledge_walk_ready: false,
                 ledge_walk_motion: None,
                 ledge: None,
-                ledge_visits: kirby_assist_core::ledge_trap::LedgeVisits::new(),
+                ledge_visits: kirby_assist_core::policies::ledge_trap::LedgeVisits::new(),
                 ledge_active: false,
                 ledge_seek_tick: None,
                 trump_seek_tick: None,
                 ledge_position: None,
                 ledge_output: ControllerOutput::NONE,
-                reflector: kirby_assist_core::projectile_reflect::Reflector::new(),
+                reflector: kirby_assist_core::fighters::game_and_watch::Reflector::new(),
                 reflect_output: ControllerOutput::NONE,
-                counter: kirby_assist_core::auto_counter::Counter::new(),
+                counter: kirby_assist_core::fighters::auto_counter::Counter::new(),
                 counter_output: ControllerOutput::NONE,
                 trump: None,
                 trump_output: ControllerOutput::NONE,
                 spacing: None,
-                spacing_output: kirby_assist_core::auto_spacing::Output {
+                spacing_output: kirby_assist_core::policies::auto_spacing::Output {
                     controller: ControllerOutput::NONE,
                     right_stick: [0.; 2],
                     attack: false,
@@ -452,7 +453,7 @@ impl State {
                 di_context: None,
                 damage_trajectory: None,
                 damage_geometry: None,
-                oos: kirby_assist_core::out_of_shield::OutOfShield::new(),
+                oos: kirby_assist_core::policies::out_of_shield::OutOfShield::new(),
                 oos_output: ControllerOutput::NONE,
                 autopilot_guarding: false,
                 guard_output: ControllerOutput::NONE,
@@ -554,8 +555,8 @@ impl State {
     // session; its next native observation decides whether pulsing continues.
     /// Cancels all pending tool proposals and resets transient assistance state.
     pub(super) fn cancel(&mut self) {
-        self.combat.reflector = kirby_assist_core::projectile_reflect::Reflector::new();
-        self.combat.counter = kirby_assist_core::auto_counter::Counter::new();
+        self.combat.reflector = kirby_assist_core::fighters::game_and_watch::Reflector::new();
+        self.combat.counter = kirby_assist_core::fighters::auto_counter::Counter::new();
         self.clear_tool_proposals();
 
         if let Some(menu) = self.presentation.settings_menu.as_mut() {

@@ -1,34 +1,8 @@
-use kirby_assist_core::{
-    kirby::{TripContext, TripFollowup, TripTarget},
-    native_input::MAPPER_A,
-};
+use kirby_assist_core::fighters::kirby::TripContext;
+use kirby_assist_core::fighters::kirby::TripFollowup;
+use kirby_assist_core::fighters::kirby::TripTarget;
+use kirby_assist_core::shared::native_input::MAPPER_A;
 
-#[test]
-fn legacy_combat_assist_exports_are_the_same_kirby_types() {
-    use kirby_assist_core::{combat_assist, kirby};
-    use std::any::TypeId;
-
-    assert_eq!(
-        TypeId::of::<combat_assist::TripTarget>(),
-        TypeId::of::<kirby::TripTarget>()
-    );
-    assert_eq!(
-        TypeId::of::<combat_assist::TripContext>(),
-        TypeId::of::<kirby::TripContext>()
-    );
-    assert_eq!(
-        TypeId::of::<combat_assist::TripFollowup>(),
-        TypeId::of::<kirby::TripFollowup>()
-    );
-    assert_eq!(
-        TypeId::of::<combat_assist::FairContext>(),
-        TypeId::of::<kirby::FairContext>()
-    );
-    assert_eq!(
-        TypeId::of::<combat_assist::FairFollowup>(),
-        TypeId::of::<kirby::FairFollowup>()
-    );
-}
 
 fn context(tilt: i32) -> TripContext {
     let mut targets = [None; 8];
@@ -142,7 +116,7 @@ fn smash_startup_releases_and_prior_trip_damage_does_not_arm() {
     arm(&mut tool, c);
     tool.sample(true, TripContext { frame: 11.0, ..c });
     let startup = TripContext {
-        status: kirby_assist_core::native_states::status::ATTACK_S4_START, frame: 0.0, ..c
+        status: kirby_assist_core::fighters::native_states::status::ATTACK_S4_START, frame: 0.0, ..c
     };
     assert_eq!(tool.sample(true, startup).requested, 0);
     assert!(!tool.watching());

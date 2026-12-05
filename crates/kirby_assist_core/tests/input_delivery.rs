@@ -1,12 +1,14 @@
 //! Final controller delivery regressions shared by ledge/button/Auto react tapes.
-use kirby_assist_core::{
-    gameplay::{GameplayContext, Opponent},
-    ledge_trap::{InputTimeline, SEQUENCE_BUTTONS},
-    manual_controls::{ManualOverlay, TurboOutput, LEFT_STICK_DIRECTIONS},
-    native_input::*,
-    sequence_config::Catalog,
-    settings::AssistSettings,
-};
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+use kirby_assist_core::manual_controls::ManualOverlay;
+use kirby_assist_core::manual_controls::TurboOutput;
+use kirby_assist_core::manual_controls::LEFT_STICK_DIRECTIONS;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
 #[test]
 fn composed_mapper_corrections_preserve_sequence_jump_grab_and_release_order() {
     let stale = MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL | MAPPED_GUARD_HOLD | MAPPED_CATCH;
@@ -30,7 +32,7 @@ fn composed_mapper_corrections_preserve_sequence_jump_grab_and_release_order() {
     assert_eq!((left, right), ([12, -34], [-56, 78]));
     let release = MapperOutputAdjustments {
         literal_request: Some(0),
-        tech_output: Some(kirby_assist_core::tech_input::TechOutput { press: true, owns_guard: true }),
+        tech_output: Some(kirby_assist_core::shared::survival::tech_input::TechOutput { press: true, owns_guard: true }),
         release_guard: true,
         ..Default::default()
     };
@@ -56,8 +58,10 @@ fn composed_spacing_correction_overrides_history_and_keeps_manual_jump() {
 
 #[test]
 fn spacing_cstick_delivery_preserves_direction_jump_and_retry_edges() {
-    use kirby_assist_core::{auto_spacing::{Spacing, Config},
-        native_states::{situation, status}};
+    use kirby_assist_core::policies::auto_spacing::Spacing;
+    use kirby_assist_core::policies::auto_spacing::Config;
+    use kirby_assist_core::fighters::native_states::situation;
+    use kirby_assist_core::fighters::native_states::status;
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         for airborne in [false, true] {
             for side in [-1., 1.] {
@@ -116,7 +120,10 @@ fn spacing_cstick_delivery_preserves_direction_jump_and_retry_edges() {
 
 #[test]
 fn spacing_retreat_delivers_exact_percentage_and_allows_full_stick_dash() {
-    use kirby_assist_core::{auto_spacing::{Config, Spacing}, native_states::{situation, status}};
+    use kirby_assist_core::policies::auto_spacing::Config;
+    use kirby_assist_core::policies::auto_spacing::Spacing;
+    use kirby_assist_core::fighters::native_states::situation;
+    use kirby_assist_core::fighters::native_states::status;
     for airborne in [false, true] {
         for side in [-1., 1.] {
             for strength in [0., 0.25, 0.5, 1.] {
@@ -146,8 +153,14 @@ fn spacing_retreat_delivers_exact_percentage_and_allows_full_stick_dash() {
 
 #[test]
 fn counter_literal_delivery_survives_raw_mapping_loss_in_both_layouts() {
-    use kirby_assist_core::{auto_counter::{Counter, Config, Context, Threat},
-        fighter_kinds, native_states::{status, situation}, timing::AnimationSample};
+    use kirby_assist_core::fighters::auto_counter::Counter;
+    use kirby_assist_core::fighters::auto_counter::Config;
+    use kirby_assist_core::fighters::auto_counter::Context;
+    use kirby_assist_core::fighters::auto_counter::Threat;
+    use kirby_assist_core::fighters::fighter_kinds;
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::fighters::native_states::situation;
+    use kirby_assist_core::shared::timing::AnimationSample;
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let mut counter = Counter::new();
         let c = Context { kind: fighter_kinds::LUCINA, situation: situation::AIR,
@@ -177,7 +190,7 @@ fn spacing_manual_walk_keeps_buttons_and_direction_but_removes_dash_flicks() {
         let raw = ManualOverlay::default().apply_reaction_controls(
             ButtonTrace { held: physical, previous: physical, ..Default::default() },
             [side, 0.], TurboOutput {
-                stick: Some(kirby_assist_core::auto_spacing::manual_walk([side, 0.], cap)),
+                stick: Some(kirby_assist_core::policies::auto_spacing::manual_walk([side, 0.], cap)),
                 ..Default::default()
             }, MAPPER_LEFT_STICK_HORIZONTAL, 0, 0, true,
         );
@@ -208,59 +221,11 @@ fn partial_spacing_walk_suppresses_generated_direction_flicks() {
 
 
 
-#[test]
-fn shared_defense_walks_between_threats_without_consuming_attacks_or_air_drift() {
-    use kirby_assist_core::{auto_spacing::manual_walk,
-        defense_response::{Context, Contact, Defense}, native_states::situation::{GROUND, AIR}};
-    let cap = fastest_walk_stick(0.2, 0.8).unwrap();
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for side in [-1., 1.] {
-            for (situation, movement) in [
-                (GROUND, manual_walk([side, 0.], cap)), (AIR, [side, 0.])
-            ] {
-                let mut defense = Defense::new();
-                let c = Context { object: 1, situation, allowed: true, guard_ready: true,
-                    air_dodge_ready: true, ..Default::default() };
-                let mut overlay = ManualOverlay::default();
-                for (tick, threat) in [(0, false), (1, true), (2, false)] {
-                    let contact = threat.then_some(Contact { source: 2, in_frames: 0., projectile: false });
-                    let out = kirby_assist_core::action_owner::exclusive_output(
-                        Some(kirby_assist_core::action_owner::Owner::Defense), true,
-                        defense.sample(tick, true, c, contact, 4., 0.));
-                    let physical = layout.physical_buttons(MAPPER_A | MAPPER_B | MAPPER_X
-                        | MAPPER_LEFT_STICK_HORIZONTAL | MAPPER_RIGHT_STICK_DIRECTIONS);
-                    let walking = situation == GROUND && !threat;
-                    let raw = overlay.apply_reaction_controls(
-                        ButtonTrace { held: physical, previous: physical, ..Default::default() },
-                        [side, 0.], TurboOutput { stick: out.stick.or(Some(movement)) },
-                        layout.physical_buttons(if walking { MAPPER_LEFT_STICK_HORIZONTAL } else { 0 }),
-                        layout.physical_buttons(out.requested), layout.physical_owned_buttons(out.owned), true);
-                    if threat {
-                        assert_eq!(raw.stick, [0.; 2]);
-                        assert_ne!(raw.buttons.held & layout.physical_buttons(MAPPER_ZR), 0);
-                    } else {
-                        assert_eq!(raw.stick, movement);
-                        let actions = layout.physical_buttons(MAPPER_A | MAPPER_B | MAPPER_X
-                            | MAPPER_RIGHT_STICK_DIRECTIONS);
-                        assert_eq!(raw.buttons.held & actions, actions);
-                        assert_eq!(raw.buttons.held & layout.physical_buttons(MAPPER_ZR), 0);
-                        if walking {
-                            assert!((f32::from(mapped_stick_axis(raw.stick[0])) / 120.).abs() < 0.8);
-                            assert_eq!(raw.buttons.pressed & MAPPER_LEFT_STICK_HORIZONTAL, 0);
-                        } else {
-                            assert_eq!(raw.stick, [side, 0.]);
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 #[test]
 fn move_input_axis_packet_replaces_competing_physical_direction_bits() {
     for stick in [[0., 0.6], [0., -0.6], [0.6, 0.], [0.; 2]] {
-        let out = kirby_assist_core::move_input::output(stick, MAPPER_A);
+        let out = kirby_assist_core::policies::move_input::output(stick, MAPPER_A);
         let raw = MapperButtonOverlay::default().apply_raw(ButtonTrace {
             held: MAPPER_A | MAPPER_LEFT_STICK_DIRECTIONS | MAPPER_RIGHT_STICK_DIRECTIONS,
             ..Default::default()
@@ -272,9 +237,10 @@ fn move_input_axis_packet_replaces_competing_physical_direction_bits() {
 
 #[test]
 fn ended_guard_releases_only_its_request_and_never_overwrites_the_next_owner() {
-    use kirby_assist_core::autopilot_guard::{GuardClock, GuardHold};
+    use kirby_assist_core::policies::autopilot_guard::GuardClock;
+    use kirby_assist_core::policies::autopilot_guard::GuardHold;
     let clock = GuardClock {
-        status: kirby_assist_core::native_states::GUARD, motion: 1,
+        status: kirby_assist_core::fighters::native_states::GUARD, motion: 1,
         frame: 0., rate: 0., stopped: false,
     };
     for manual in [0, MAPPER_ZR] {
@@ -296,8 +262,14 @@ fn ended_guard_releases_only_its_request_and_never_overwrites_the_next_owner() {
 
 #[test]
 fn counter_down_special_and_retry_release_survive_held_physical_inputs() {
-    use kirby_assist_core::{auto_counter::{Config, Context, Counter, Threat},
-        fighter_kinds::LUCINA, native_states::{status, situation}, timing::AnimationSample};
+    use kirby_assist_core::fighters::auto_counter::Config;
+    use kirby_assist_core::fighters::auto_counter::Context;
+    use kirby_assist_core::fighters::auto_counter::Counter;
+    use kirby_assist_core::fighters::auto_counter::Threat;
+    use kirby_assist_core::fighters::fighter_kinds::LUCINA;
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::fighters::native_states::situation;
+    use kirby_assist_core::shared::timing::AnimationSample;
     let mut policy = Counter::new();
     let mut overlay = ManualOverlay::default();
     let config = Config { startup: 5., input_delay: 0., margin: 2.,
@@ -334,76 +306,7 @@ fn counter_down_special_and_retry_release_survive_held_physical_inputs() {
         }
     }
 }
-#[test]
-fn shared_air_defense_delivers_neutral_guard_once_then_releases_owned_inputs() {
-    use kirby_assist_core::{action_owner::{exclusive_output, Owner},
-        defense_response::{Defense, Context, Contact}, native_states::situation};
-    let mut defense = Defense::new();
-    let mut overlay = ManualOverlay::default();
-    let c = Context { object: 1, situation: situation::AIR, allowed: true,
-        air_dodge_ready: true, ..Default::default() };
-    let contact = Some(Contact { source: 2, in_frames: 3., projectile: true });
-    for tick in 0..3 {
-        let held = tick != 2;
-        let output = defense.sample(tick, held, c, contact, 4., 1.);
-        let selected = exclusive_output(held.then_some(Owner::Defense), held, output);
-        let raw = overlay.apply_reaction_controls(
-            ButtonTrace { held: MAPPER_A | LEFT_STICK_DIRECTIONS,
-                previous: MAPPER_A | LEFT_STICK_DIRECTIONS, ..Default::default() },
-            [1., -1.], TurboOutput { stick: selected.stick, ..Default::default() },
-            sequence_flick_consumption(selected.owned, false), selected.requested,
-            selected.owned, true,
-        );
-        if tick == 0 {
-            assert_eq!(raw.buttons.held & MAPPER_A, 0);
-            assert_eq!(selected.stick, Some([0.; 2]));
-            let mapped = mapped_literal_buttons(MAPPED_ATTACK | MAPPED_SPECIAL | MAPPED_GUARD,
-                selected.requested);
-            assert_ne!(mapped & MAPPED_GUARD, 0);
-            assert_eq!(mapped & (MAPPED_ATTACK | MAPPED_SPECIAL), 0);
-            defense.mapped_air_dodge();
-        } else {
-            assert_eq!(selected.owned, if held { SEQUENCE_GUARD_INPUTS } else { 0 });
-            assert_eq!(selected.stick, None);
-            assert_eq!(raw.stick, [1., -1.]);
-            assert_eq!(raw.buttons.held & MAPPER_ZR, 0);
-            assert_ne!(raw.buttons.held & MAPPER_A, 0);
-        }
-    }
-}
 
-#[test]
-fn shared_defense_neutral_takeover_blocks_all_physical_actions_in_both_layouts() {
-    const MAPPED_CSTICK_BUTTON: u32 = 0x80;
-    use kirby_assist_core::{defense_response::{Defense, Context, Contact},
-        action_owner::{exclusive_output, Owner}, native_states::situation};
-    for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for where_ in [situation::GROUND, situation::AIR] {
-            for stick in [[-1., -1.], [1., 1.], [0., -1.], [0., 0.]] {
-                let c = Context { object: 1, situation: where_, allowed: true,
-                    guard_ready: true, air_dodge_ready: true, ..Default::default() };
-                let output = Defense::new().sample(0, true, c,
-                    Some(Contact { source: 2, in_frames: 0., projectile: false }), 4., 0.);
-                let selected = exclusive_output(Some(Owner::Defense), true, output);
-                let held = layout.policy_buttons(GAMEPLAY_BUTTONS | MAPPER_RIGHT_STICK_DIRECTIONS);
-                let raw = ManualOverlay::default().apply_reaction_controls(
-                    ButtonTrace { held, previous: held, pressed: held, ..Default::default() },
-                    stick, TurboOutput { stick: selected.stick, ..Default::default() },
-                    0, selected.requested, selected.owned, true);
-                assert_eq!(raw.stick, [0.; 2]);
-                assert_eq!(raw.buttons.held & GAMEPLAY_BUTTONS, MAPPER_ZR);
-                let mapped = mapped_literal_buttons(mapped_automatic_actions(
-                    MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL | MAPPED_JUMP | MAPPED_JUMP_MINI
-                        | MAPPED_CATCH | MAPPED_CSTICK_BUTTON | MAPPED_GUARD_HOLD,
-                    selected.requested), selected.requested);
-                let mapped = mapped_sequence_cstick(mapped, [0.; 2]);
-                assert_eq!(mapped & (MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL | MAPPED_JUMP
-                    | MAPPED_JUMP_MINI | MAPPED_CATCH | MAPPED_CSTICK_BUTTON), 0);
-                assert_ne!(mapped & MAPPED_GUARD, 0);
-            }
-        }
-    }
-}
 
 fn tape(actions: &str) -> InputTimeline {
     let catalog = Catalog::parse(&format!(
@@ -655,12 +558,11 @@ fn auto_react_rebases_a_crossed_one_frame_step_without_shortening_the_next_input
 
 #[test]
 fn a_saved_y_dash_grab_uses_native_r_without_running_a_custom_r3_binding() {
-    use kirby_assist_core::{
-        button_bindings::Builtin,
-        fighter_profiles::{presets::PresetSlot, FighterProfiles},
-        settings_menu::MenuSelection,
-    };
-    assert_eq!(Catalog::parse("[bowser.r.rebound]\ndefault=true\nbuiltin=normal\n").unwrap_err(), "line 1: retired configuration [bowser.r.rebound]; remove it or migrate to a supported fighter-specific recipe");
+    use kirby_assist_core::config::button_bindings::Builtin;
+    use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+    use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+    use kirby_assist_core::settings_menu::MenuSelection;
+    assert_eq!(Catalog::parse("[bowser.r.rebound]\ndefault=true\nbuiltin=normal\n").unwrap_err(), "line 1: unknown situation r");
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         for builtin in [
             Builtin::Normal, Builtin::LedgeAssist, Builtin::TurboTeabag,
@@ -766,7 +668,9 @@ fn shield_handback_never_quarantines_the_canonical_zl_jump_button() {
 
 #[test]
 fn admission_escape_does_not_cancel_a_committed_owner_and_explicit_cancellation_releases() {
-    use kirby_assist_core::action_owner::{ActionOwnership, Intent, Owner};
+    use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::shared::controller::action_owner::Owner;
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let jumps = if layout == ControlLayout::Default {
             MAPPER_ZL
@@ -799,7 +703,7 @@ fn admission_escape_does_not_cancel_a_committed_owner_and_explicit_cancellation_
             true,
             &[Intent::input_sequence(
                 Owner::RollRead,
-                kirby_assist_core::ledge_trap::SEQUENCE_BUTTONS,
+                kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS,
             )],
         );
         owner.set_automatic_suspended(automatic_escape(layout, jumps, jumps, true, true, MAPPER_B));
@@ -838,7 +742,7 @@ fn admission_escape_does_not_cancel_a_committed_owner_and_explicit_cancellation_
             true,
             &[Intent::input_sequence(
                 Owner::Ledge,
-                kirby_assist_core::ledge_trap::SEQUENCE_BUTTONS,
+                kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS,
             )],
         );
         ledge.set_automatic_suspended(true);
@@ -890,7 +794,7 @@ fn up_b_mapper_filter_removes_unrequested_jump_guard_but_preserves_native_grab_a
 
 #[test]
 fn a_recent_but_previous_update_packet_cannot_replay_a_dash_grab_or_special() {
-    use kirby_assist_core::observation::input_update_current;
+    use kirby_assist_core::shared::observations::observation::input_update_current;
     for actions in ["up_b:4", "side_b:4", "grab:4", "drift:opponent:1:4"] {
         let mut timeline = tape(actions);
         let proposed = timeline.sample(

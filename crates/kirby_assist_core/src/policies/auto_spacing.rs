@@ -1,9 +1,12 @@
 //! Held, input-only spacing. Distances are root-based estimates, not hitbox edits.
-use crate::{
-    gameplay::{ControllerOutput, GameplayContext, Opponent},
-    native_input::{GAMEPLAY_BUTTONS, MAPPER_A, SEQUENCE_JUMP_BUTTONS},
-    native_states::{situation, status},
-};
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::observations::gameplay::GameplayContext;
+use crate::shared::observations::gameplay::Opponent;
+use crate::shared::native_input::GAMEPLAY_BUTTONS;
+use crate::shared::native_input::MAPPER_A;
+use crate::shared::native_input::SEQUENCE_JUMP_BUTTONS;
+use crate::fighters::native_states::situation;
+use crate::fighters::native_states::status;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Config {
@@ -112,7 +115,7 @@ impl Spacing {
                 situation == c.situation
                     && ready(c, direction)
                     && (!self.output.attack
-                        || c.situation == crate::native_states::situation::AIR
+                        || c.situation == crate::fighters::native_states::situation::AIR
                         || direction[0] == 0.
                         || c.facing.signum() == direction[0])
                     && target.filter(valid_target).is_some_and(|enemy| {
@@ -202,8 +205,8 @@ impl Spacing {
         let mut out = Output::default();
         if !self.retreating && attack_range && ready(c, direction) {
             out.controller.owned = GAMEPLAY_BUTTONS & !SEQUENCE_JUMP_BUTTONS
-                | crate::native_input::MAPPER_LEFT_STICK_DIRECTIONS
-                | crate::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
+                | crate::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS
+                | crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
             let prepared = airborne || self.prepared_tick.is_some_and(|prepared| tick > prepared);
             let facing_ready = airborne || direction[0] == 0. || c.facing.signum() == direction[0];
             // Stage grounded direction before A to avoid a smash flick. Air
@@ -225,9 +228,9 @@ impl Spacing {
                 } else {
                     config.ground_retreat_stick
                 };
-                out.controller.owned = crate::native_input::MAPPER_LEFT_STICK_DIRECTIONS
+                out.controller.owned = crate::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS
                     | MAPPER_A
-                    | crate::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
+                    | crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
                 let safe = airborne || c.safe_ground[usize::from(side < 0.)];
                 let retreat =
                     c.can_control && dx.abs() < retreat_distance(config, self.retreating) && safe;
@@ -291,7 +294,7 @@ fn attack_offset(
     } else {
         "Forward Tilt"
     };
-    let Some(startup) = crate::fighter_data::named_move(config.fighter_kind, name)
+    let Some(startup) = crate::fighters::fighter_data::named_move(config.fighter_kind, name)
         .and_then(|data| data.active.iter().map(|span| span.first).min())
     else {
         return Some(current);

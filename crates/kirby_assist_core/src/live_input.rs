@@ -6,11 +6,20 @@
 //! Flow: parse text settings -> advance scenario/cooldown history once per
 //! observed mapper update -> evaluate presets -> choose a mash stick or ZR press.
 //! Extend detection in src/live.rs and raw translation in native_input.rs too.
-use crate::{
-    manual_controls::TurboSettings, settings::AssistSettings, AssistConfig, AssistEngine, AutoMash,
-    AutoTech, ButtonSet, ControllerFrame, FighterKind, FighterObservation, InputPermissions,
-    RunContext, Scenario, ScenarioSample,
-};
+use crate::manual_controls::TurboSettings;
+use crate::config::settings::AssistSettings;
+use crate::config::AssistConfig;
+use crate::policies::assist::AssistEngine;
+use crate::policies::tools::AutoMash;
+use crate::policies::tools::AutoTech;
+use crate::shared::controller::input::ButtonSet;
+use crate::shared::controller::input::ControllerFrame;
+use crate::shared::observations::state::FighterKind;
+use crate::shared::observations::state::FighterObservation;
+use crate::shared::controller::input::InputPermissions;
+use crate::shared::observations::state::RunContext;
+use crate::shared::observations::state::Scenario;
+use crate::shared::observations::state::ScenarioSample;
 use std::str::FromStr;
 
 
@@ -215,10 +224,10 @@ impl RawAutoControls {
         mash.enabled = settings.auto_mash;
         // Clatter must be selected on EVERY update for the analog cycle. This
         // intentionally differs from AutoMash's teaching button pulse interval.
-        mash.timing = crate::RuleTiming::pulse_every(1);
+        mash.timing = crate::config::RuleTiming::pulse_every(1);
         let mut tech = AutoTech::default().rule();
         if self.tech_needs_release {
-            tech.timing = crate::RuleTiming::after(1);
+            tech.timing = crate::config::RuleTiming::after(1);
         }
         tech.enabled = settings.auto_tech && self.cooldown == 0;
         config.set_rule(mash);
@@ -255,7 +264,7 @@ impl RawAutoControls {
         self.proposed = 0;
         self.mash_stick = if matches!(
             decision.status,
-            crate::DecisionStatus::ProposedController(Scenario::Clatter)
+            crate::policies::assist::DecisionStatus::ProposedController(Scenario::Clatter)
         ) {
             // % 4 cycles indices 0,1,2,3. `as usize` supplies the integer type
             // Rust uses for indexing arrays. One direction is presented per
@@ -268,7 +277,7 @@ impl RawAutoControls {
             self.proposed |= HID_ZR;
             self.cooldown = settings
                 .tech_cooldown
-                .max(crate::tech_input::MIN_TECH_COOLDOWN_FRAMES);
+                .max(crate::shared::survival::tech_input::MIN_TECH_COOLDOWN_FRAMES);
         }
         self.proposed
     }
@@ -406,8 +415,8 @@ pub mod mapper_hook {
 // ---------------------------------------------------------------------------
 // Startup configuration: types, defaults, text parsing and validation.
 //
-// Parsing has no file I/O: src/live.rs reads config.txt once and passes its
-// contents here. Start with defaults, apply keys in file order, then validate.
+// Parsing has no file I/O: startup passes the catalog's universal settings.
+// Start with defaults, apply keys in file order, then validate.
 // A bad value returns Err; no partially parsed config reaches the live hooks.
 //
 // Fighter ledge actions, options and timing are loaded only from sequences.txt.
@@ -469,10 +478,9 @@ impl Default for LiveSettings {
 /// physics modification. `Default` is the fallback for omitted keys; it is not
 /// the same as the repository's supplied `sequences.txt` settings.
 ///
-/// The native loader uses `[universal.settings]` when present. Otherwise it
-/// reads the legacy `config.txt`, falling back to `Default` if that file is
-/// missing. The two settings sources are not merged. Fighter tuning and
-/// per-match menu switches form separate configuration layers.
+/// The native loader uses `[universal.settings]` when present, otherwise Rust
+/// defaults. No legacy settings file is read. Fighter tuning and per-match
+/// menu switches form separate configuration layers.
 ///
 /// See `docs/SETTINGS_REFERENCE.md` for keys, units, bounds and examples. Unknown
 /// keys and invalid values reject parsing rather than installing partial state.
@@ -487,19 +495,19 @@ pub struct LiveConfig {
     /// Enable immediate physical tilt facing correction without a recipe.
     pub auto_turn_tilts_active: bool,
     /// Physical tilt directions eligible for facing correction.
-    pub auto_turn_tilts: crate::posture::TiltSettings,
+    pub auto_turn_tilts: crate::policies::posture::TiltSettings,
     /// Runtime kirby fair1 smash value used by LiveConfig..
     pub kirby_fair1_smash: bool,
     /// Runtime auto sdi value used by LiveConfig..
     pub auto_sdi: bool,
     /// Runtime auto di value used by LiveConfig..
-    pub auto_di: crate::auto_di::Settings,
+    pub auto_di: crate::shared::survival::auto_di::Settings,
     /// Runtime auto spot dodge value used by LiveConfig..
     pub auto_spot_dodge: bool,
     /// Runtime controls value used by LiveConfig..
     pub controls: LiveSettings,
     /// Runtime control layout value used by LiveConfig..
-    pub control_layout: crate::native_input::ControlLayout,
+    pub control_layout: crate::shared::native_input::ControlLayout,
     /// Facing-direction creep strength for the selected Turbo t-bag binding.
     pub turbo: TurboSettings,
     /// Runtime assist value used by LiveConfig..
@@ -519,16 +527,16 @@ impl Default for LiveConfig {
             sequence_input_delay_frames: 0,
             down_tilt_trip_smash: true,
             auto_turn_tilts_active: false,
-            auto_turn_tilts: crate::posture::TiltSettings::default(),
+            auto_turn_tilts: crate::policies::posture::TiltSettings::default(),
             kirby_fair1_smash: true,
             auto_sdi: false,
-            auto_di: crate::auto_di::Settings {
+            auto_di: crate::shared::survival::auto_di::Settings {
                 enabled: false,
                 ..Default::default()
             },
             auto_spot_dodge: true,
             controls: LiveSettings::default(),
-            control_layout: crate::native_input::ControlLayout::Default,
+            control_layout: crate::shared::native_input::ControlLayout::Default,
             turbo: TurboSettings::default(),
             assist: AssistSettings::default(),
             player_index: 0,
@@ -632,9 +640,6 @@ impl LiveConfig {
                 line,
                 value: value.trim(),
             };
-            if crate::retired_config::setting(key.trim()) {
-                return Err(crate::retired_config::error(line_number, key.trim()));
-            }
             config.apply(key.trim(), &setting)?;
         }
         config.validate()?;
@@ -657,7 +662,7 @@ impl LiveConfig {
                 setting.set(&mut self.auto_turn_tilts_active)?
             },
             "auto_turn_tilts" => {
-                self.auto_turn_tilts = crate::posture::TiltSettings::parse(setting.value)
+                self.auto_turn_tilts = crate::policies::posture::TiltSettings::parse(setting.value)
                     .map_err(|e| format!("line {}: {e}", setting.line_number))?
                     .unwrap_or_default();
             }
@@ -668,9 +673,9 @@ impl LiveConfig {
             "auto_di_mode" => {
                 self.auto_di.mode = setting.choice(
                     &[
-                        ("adaptive", crate::auto_di::Mode::Adaptive),
-                        ("survival", crate::auto_di::Mode::Survival),
-                        ("escape", crate::auto_di::Mode::Escape),
+                        ("adaptive", crate::shared::survival::auto_di::Mode::Adaptive),
+                        ("survival", crate::shared::survival::auto_di::Mode::Survival),
+                        ("escape", crate::shared::survival::auto_di::Mode::Escape),
                     ],
                     false,
                 )?
@@ -680,8 +685,8 @@ impl LiveConfig {
             "control_layout" => {
                 self.control_layout = setting.choice(
                     &[
-                        ("default", crate::native_input::ControlLayout::Default),
-                        ("brother", crate::native_input::ControlLayout::Brother),
+                        ("default", crate::shared::native_input::ControlLayout::Default),
+                        ("brother", crate::shared::native_input::ControlLayout::Brother),
                     ],
                     true,
                 )?
@@ -705,15 +710,15 @@ impl LiveConfig {
             "ledge_grab_button" => {
                 self.assist.grab_button = setting.choice(
                     &[
-                        ("R", crate::native_input::MAPPER_R),
-                        ("L", crate::native_input::MAPPER_L),
-                        ("ZL", crate::native_input::MAPPER_ZL),
+                        ("R", crate::shared::native_input::MAPPER_R),
+                        ("L", crate::shared::native_input::MAPPER_L),
+                        ("ZL", crate::shared::native_input::MAPPER_ZL),
                     ],
                     true,
                 )?
             }
             "turbo_walk_strength" => setting.set(&mut self.turbo.walk_strength)?,
-            "player_index" | "npad_id" => setting.set(&mut self.player_index)?,
+            "player_index" => setting.set(&mut self.player_index)?,
             "tech_lookahead_frames" => setting.set(&mut self.lookahead)?,
             _ => return Err(setting.invalid()),
         }

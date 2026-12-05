@@ -3,7 +3,11 @@
 //! return a ScenarioRule with its situation, timing, and logical InputRecipe.
 //! Also wire native observation/output in the live adapter; a preset alone does
 //! not make the Switch generate input for the new scenario.
-use crate::{ButtonSet, InputRecipe, RuleTiming, Scenario, ScenarioRule};
+use crate::shared::controller::input::ButtonSet;
+use crate::shared::controller::input::InputRecipe;
+use crate::config::RuleTiming;
+use crate::shared::observations::state::Scenario;
+use crate::config::ScenarioRule;
 
 /// Press shield when the adapter reports a tech opportunity.
 /// The adapter must report the actionable window, not just general tumble.

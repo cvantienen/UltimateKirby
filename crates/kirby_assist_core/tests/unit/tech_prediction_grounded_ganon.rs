@@ -6,7 +6,7 @@ fn grounded_capture_uses_captor_throw_clock_instead_of_tumble_or_velocity() {
     assert_eq!(
         tech_gate(
             CATCHED_GANON,
-            crate::native_states::situation::GROUND,
+            crate::fighters::native_states::situation::GROUND,
             false,
             false,
         ),
@@ -16,8 +16,8 @@ fn grounded_capture_uses_captor_throw_clock_instead_of_tumble_or_velocity() {
         assert_eq!(
             grounded_ganon_contact_in(
                 CATCHED_GANON,
-                crate::fighter_kinds::GANONDORF,
-                crate::native_states::fighter_status::GANON_SPECIAL_S_CATCH,
+                crate::fighters::fighter_kinds::GANONDORF,
+                crate::fighters::native_states::fighter_status::GANON_SPECIAL_S_CATCH,
                 31.0 - 4.0 * rate,
                 rate,
             ),
@@ -27,8 +27,8 @@ fn grounded_capture_uses_captor_throw_clock_instead_of_tumble_or_velocity() {
     assert_eq!(
         grounded_ganon_contact_in(
             CATCHED_GANON,
-            crate::fighter_kinds::GANONDORF,
-            crate::native_states::fighter_status::GANON_SPECIAL_S_CATCH,
+            crate::fighters::fighter_kinds::GANONDORF,
+            crate::fighters::native_states::fighter_status::GANON_SPECIAL_S_CATCH,
             31.0,
             1.0,
         ),
@@ -39,17 +39,17 @@ fn grounded_capture_uses_captor_throw_clock_instead_of_tumble_or_velocity() {
 #[test]
 fn aerial_slams_other_captors_and_invalid_or_passed_clocks_do_not_predict() {
     for status in [
-        crate::native_states::status::CATCHED_AIR_GANON,
-        crate::native_states::status::CATCHED_AIR_FALL_GANON,
-        crate::native_states::status::CATCHED_AIR_END_GANON,
-        crate::native_states::status::CAPTURE_WAIT,
-        crate::native_states::status::DAMAGE_FLY,
+        crate::fighters::native_states::status::CATCHED_AIR_GANON,
+        crate::fighters::native_states::status::CATCHED_AIR_FALL_GANON,
+        crate::fighters::native_states::status::CATCHED_AIR_END_GANON,
+        crate::fighters::native_states::status::CAPTURE_WAIT,
+        crate::fighters::native_states::status::DAMAGE_FLY,
     ] {
         assert_eq!(
             grounded_ganon_contact_in(
                 status,
-                crate::native_states::status::LANDING_ATTACK_AIR,
-                crate::native_states::fighter_status::GANON_SPECIAL_S_CATCH,
+                crate::fighters::native_states::status::LANDING_ATTACK_AIR,
+                crate::fighters::native_states::fighter_status::GANON_SPECIAL_S_CATCH,
                 27.0,
                 1.0,
             ),
@@ -60,7 +60,7 @@ fn aerial_slams_other_captors_and_invalid_or_passed_clocks_do_not_predict() {
         grounded_ganon_contact_in(
             CATCHED_GANON,
             6,
-            crate::native_states::fighter_status::GANON_SPECIAL_S_CATCH,
+            crate::fighters::native_states::fighter_status::GANON_SPECIAL_S_CATCH,
             27.0,
             1.0,
         ),
@@ -69,8 +69,8 @@ fn aerial_slams_other_captors_and_invalid_or_passed_clocks_do_not_predict() {
     assert_eq!(
         grounded_ganon_contact_in(
             CATCHED_GANON,
-            crate::fighter_kinds::GANONDORF,
-            crate::native_states::fighter_status::GANON_SPECIAL_AIR_S_CATCH,
+            crate::fighters::fighter_kinds::GANONDORF,
+            crate::fighters::native_states::fighter_status::GANON_SPECIAL_AIR_S_CATCH,
             27.0,
             1.0,
         ),
@@ -86,8 +86,8 @@ fn aerial_slams_other_captors_and_invalid_or_passed_clocks_do_not_predict() {
         assert_eq!(
             grounded_ganon_contact_in(
                 CATCHED_GANON,
-                crate::fighter_kinds::GANONDORF,
-                crate::native_states::fighter_status::GANON_SPECIAL_S_CATCH,
+                crate::fighters::fighter_kinds::GANONDORF,
+                crate::fighters::native_states::fighter_status::GANON_SPECIAL_S_CATCH,
                 frame,
                 rate,
             ),
@@ -100,16 +100,16 @@ fn aerial_slams_other_captors_and_invalid_or_passed_clocks_do_not_predict() {
 fn shared_ganon_release_requires_grounded_capture_predecessor() {
     assert!(grounded_ganon_release(CATCHED_AIR_END_GANON, CATCHED_GANON));
     for previous in [
-        crate::native_states::status::CATCHED_AIR_GANON,
-        crate::native_states::status::CATCHED_AIR_FALL_GANON,
-        crate::native_states::status::CATCHED_AIR_END_GANON,
-        crate::native_states::status::DAMAGE_FLY,
-        crate::native_states::status::WAIT,
+        crate::fighters::native_states::status::CATCHED_AIR_GANON,
+        crate::fighters::native_states::status::CATCHED_AIR_FALL_GANON,
+        crate::fighters::native_states::status::CATCHED_AIR_END_GANON,
+        crate::fighters::native_states::status::DAMAGE_FLY,
+        crate::fighters::native_states::status::WAIT,
     ] {
         assert!(!grounded_ganon_release(CATCHED_AIR_END_GANON, previous));
     }
     assert!(!grounded_ganon_release(
-        crate::native_states::status::CATCHED_AIR_GANON,
+        crate::fighters::native_states::status::CATCHED_AIR_GANON,
         CATCHED_GANON
     ));
 }

@@ -1,11 +1,11 @@
 use super::*;
-use crate::ledge_trap::{
-    tests::{context, enemy},
-    CLIFF_CLIMB, CLIFF_WAIT,
-};
-use crate::{
-    fighter_profiles::presets::PresetSlot, native_input::MAPPER_A, sequence_config::Catalog,
-};
+use crate::policies::ledge_trap::tests::context;
+use crate::policies::ledge_trap::tests::enemy;
+use crate::policies::ledge_trap::CLIFF_CLIMB;
+use crate::policies::ledge_trap::CLIFF_WAIT;
+use crate::fighters::fighter_profiles::presets::PresetSlot;
+use crate::shared::native_input::MAPPER_A;
+use crate::sequence_config::Catalog;
 /// Regression test for `editor_previews_repeat_without_consuming_the_real_visit`.
 #[test]
 fn editor_previews_repeat_without_consuming_the_real_visit() {

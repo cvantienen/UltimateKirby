@@ -3,14 +3,14 @@ use super::*;
 #[test]
 fn threat_seen_during_guard_lockout_is_retained_until_ready() {
     let mut guard = GuardHold::default();
-    let clock = GuardClock { status: crate::native_states::status::LANDING,
-        motion: crate::timing::motion_hash("landing"), frame: 1., rate: 1., stopped: false };
+    let clock = GuardClock { status: crate::fighters::native_states::status::LANDING,
+        motion: crate::shared::timing::motion_hash("landing"), frame: 1., rate: 1., stopped: false };
     assert!(!guard.sample_when_ready(true, false, true, clock, 4., None));
     assert!(!guard.sample_when_ready(true, false, false,
         GuardClock { frame: 2., ..clock }, 4., None));
     assert!(guard.sample_when_ready(true, true, false,
-        GuardClock { status: crate::native_states::status::WAIT,
-            motion: crate::timing::motion_hash("wait"), frame: 1., ..clock }, 4., None));
+        GuardClock { status: crate::fighters::native_states::status::WAIT,
+            motion: crate::shared::timing::motion_hash("wait"), frame: 1., ..clock }, 4., None));
     assert!(!guard.sample_when_ready(false, true, false,
         GuardClock { frame: 4., ..clock }, 4., None));
     assert!(!guard.sample_when_ready(true, true, false,

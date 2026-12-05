@@ -25,26 +25,21 @@ in your editor (the documentation site does not publish Rust source files).
 Paths below are relative to the project root. Core paths begin with
 `crates/kirby_assist_core/src/`.
 
-Core layout: `shared/` (controller, observation, native-input, timing and survival
-contracts), `fighters/` (reference data, profiles, native states, fighter-specific
-rules), `policies/` (ledge, out-of-shield, reaction and other assistance policies),
-plus `config.rs`, `sequence_config.rs`, `settings_menu.rs`, `manual_controls.rs`,
-`runtime.rs`, `live_input.rs` and `diagnostics.rs`. Small helper modules may be inline
-in their parent file; `lib.rs` preserves selected compatibility re-exports.
-Recovery-punish logic now lives in `policies/option_read.rs`, with compatible
-`config::option_read` and root `option_read` imports. Re-exporting names does not
-copy a policy or create another instance.
+Core canonical paths are `config`, `fighters`, `policies`, `runtime`,
+`sequence_config`, `settings_menu`, `manual_controls`, `live_input`, and
+`shared`. Legacy crate-root re-exports have been removed; imports show the
+responsibility that owns each type. See [fighter mode rules](MODE_RULES.md).
 
-The Switch plugin keeps live adapters flat in `src/live/`, with menu rendering
-and persistence in `src/live/settings_menu/`, and diagnostic recording,
-logging and performance instrumentation in `src/diagnostics/`. Tech capture
-timing, menu text caching and health counters are grouped with their parents.
+The native observation and mapper parents show the ordered pipeline. Their
+children separate admission, copied native collection, feature sampling,
+ownership, temporary overlay and delivery acknowledgment. Moving a stage does
+not change the shared lock, clocks or session fences.
 
 | File | Responsibility |
 | --- | --- |
 | `src/lib.rs` | Skyline plugin entry point; calls `live::install()`. |
 | `src/live.rs` | Hook declarations, startup setup, top-level hook callbacks, and the original mapper transaction. |
-| `src/live/config.rs` | Startup-only configuration and sequence loading; compatibility fallback handling. |
+| `src/live/config.rs` | Startup-only sequence/shared-settings loading; no config.txt fallback. |
 | `src/live/observation.rs` | Fighter observation admission, policy snapshot, callback orchestration, and publication fencing. |
 | `src/live/frame.rs` | Callback-scoped `FrameReads` cache; avoids repeating native reads within one observation. |
 | `src/live/observations.rs` / `src/live/fighter_roster.rs` | Read-only native fighter/opponent, roster, movement, floor, and route observations. |
@@ -52,23 +47,22 @@ timing, menu text caching and health counters are grouped with their parents.
 | `src/live/state.rs` / `src/live/runtime.rs` | Retained feature/session state and cancellation, reset, and runtime participation rules. |
 | `src/live/controller.rs` | Native controller layout, selection, button-history access, and overlay restoration. |
 | `src/live/settings_menu.rs` and `src/live/settings_menu/` | Live menu settings, rendering, and serialized save-result handling. |
-| `src/live/training.rs` / Core `runtime.rs` | Training passthrough lifecycle / generic portable adapter loop. |
+| `src/live/training.rs` / Core `runtime/session.rs` | Training passthrough lifecycle / generic portable adapter loop. |
 | `src/live/tech.rs` / `src/live/kirby_followups.rs` / `src/live/reflect.rs` | Native observations and adapters for collision-timed tech, Kirby follow-ups, and reflection. `tech.rs` supplies the bounded contact forecast; core `shared/survival/tech_input.rs` schedules acknowledged Guard delivery. |
 | `src/live/attack_sources.rs` | Skyline attack-callback hook over the portable `projectile_reflect::Sources` tracker, for ledge defense and projectile reflection. |
 | `src/game_ffi.rs` | Native Smash function declarations and ABI boundary. |
-| Inline `diagnostics` module in `src/lib.rs` and `src/diagnostics/` | Diagnostic logging, calibration, grab recording, and performance tools. `performance/health.rs` owns health counters; `performance.rs` exposes `performance::health`. |
-| `crates/kirby_assist_core/src/lib.rs` | Portable core modules and compatibility re-exports. |
+| `crates/kirby_assist_core/src/lib.rs` | Canonical portable core module declarations; no root compatibility aliases. |
 | Core `config.rs`, `live_input.rs` (also holds `LiveConfig`), and `sequence_config.rs` | Settings and recipe data models, startup parsing, validation, and persistence. |
 | Core `settings_menu.rs` and `settings_menu/` | Portable menu state, choice navigation (`input.rs` input state machine, `panel.rs` recipe panel), recipe editor, commands, and presentation. |
 | Core `shared/controller.rs` / `shared/native_input.rs` | Logical controller actions, ownership, arbitration, and native-independent button translations. |
 | Core `shared/observations.rs` / `shared/timing.rs` / `shared/survival/` | Copied gameplay facts, timing contracts, and reusable survival policies. |
 | Inline core `fighters` module in `lib.rs` and `fighters/` | Fighter catalog, profile/tuning data, native status tables, and fighter-specific policies. |
 | Core `fighters/native_states/fighter_status.rs` | Fighter-specific native status IDs; classification uses the verified per-fighter tables in `native_states/kind_statuses.rs`. |
-| Inline core `policies` module in `lib.rs` and `policies/` | Assist policies, including ledge, reaction, out-of-shield, posture, dodge, and defense; recovery punish uses the compatible `option_read` path. |
+| Core `policies/` | Active input-assistance policies and shared response helpers. |
 | Core `policies/ledge_trap.rs` / `policies/ledge_trap/` | Ledge response selection, visit ownership, native-progress clocks, and file-authored timeline execution. |
 | Core `policies/out_of_shield.rs` / `policies/out_of_shield/` | Out-of-shield target validation, grab response, and shield Up-B fallback. |
 | Core `policies/autopilot_guard.rs` | Shared hitbox shape, incoming-attack envelope, and held-shield timing. |
-| Core `manual_controls.rs` / `training_test.rs` / `runtime.rs` | Manual input behavior, training test policy, and portable runtime coordination. |
+| Core `manual_controls.rs` / `runtime/training_test.rs` / `runtime.rs` | Manual input behavior, training test policy, and portable runtime coordination. |
 | Core `fighter_data.rs` / `fighters/fighter_profiles.rs` / `fighters/fighter_kinds.rs` | Canonical roster facts, fighter profiles, and native fighter identifiers. |
 | `data/Ultimate_stats.json` | Canonical roster-wide fighter stats and move-frame facts, parsed at startup. |
 | `deployment/ultimate/kirby_assist/sequences.txt` | Canonical user-authored sequence and settings configuration. |
@@ -99,7 +93,8 @@ run every tool through that example's synchronous loop.
 - `mod aerial;` loads a child module from a source file. It does not start a
   thread, reset state or run the file on every frame.
 - `pub(super)` makes a helper available within its parent module's scope.
-  `pub use` keeps an existing public import working after moving a definition.
+  Imports use the canonical owning module; removed crate-root compatibility aliases
+  must not be reintroduced to conceal the new organization.
 - `Option<T>` explicitly represents a value or its absence. For a stick,
   `None` leaves physical movement alone; `Some([0.0, 0.0])` requests neutral.
   For a deadline, `None` means unknown; `Some(0.0)` means due now.
@@ -168,24 +163,11 @@ remain available for supported ledge and button responses. See
 
 ## File-authored defensive responses
 
-`policies/defense_response.rs::Response` reuses `InputTimeline` for configured
-responses and shared Up-B receipts. Its separate `Defense` type has no production
-caller; nor does `shield_pressure::Pressure`. Rich `shield_hit`/`grab_dodged`
-metadata is dormant, not the live simple `auto_*` event path. `policies/out_of_shield.rs` gates a
-confirmed shield-contact response; `policies/spot_dodge.rs` records native dodge
-acceptance before an optional follow-up. `policies/reaction_rules.rs` caches
-trigger/range metadata on recipe edits.
-These events use their own mode rows, not the roll engine's Menu/button groups.
-`fighters/fighter_tuning.rs` contains the public tuning API, stable setting
-schema, and fighter-derived defaults and policy conversions. Existing
-`fighter_tuning::*` imports continue to work.
-The live adapter follows one confirmed identity without adding a global object
-scan, hook or live file read. See [OOS](OUT_OF_SHIELD.md) and
-[Grab dodge](GRAB_DODGE.md).
-
-`policies/spot_punish.rs` retains the dormant detailed spot-dodge policy. Live
-`auto_spot_dodge` uses the simple automatic watcher instead;
-[Spot punish](SPOT_PUNISH.md) explains that distinction.
+`policies/defense_response.rs::Response` executes configured responses and
+shared Up-B receipts. Disconnected universal `Defense` and `shield_pressure`
+implementations were removed. Active OOS, grab dodge, reaction rules, ledge guard
+and fighter adapters remain separate policies with explicit native admission.
+No generic confirmed-combo player is installed.
 
 ### Loader stack headroom
 

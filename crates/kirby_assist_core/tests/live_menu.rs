@@ -1,6 +1,7 @@
 #![allow(unexpected_cfgs, dead_code)]
 // Compile the production menu adapter without the Switch/ImGui runtime.
-use kirby_assist_core::{fighter_profiles::FighterProfiles, settings::AssistSettings};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::config::settings::AssistSettings;
 use std::sync::{Mutex, OnceLock};
 static PROFILES: OnceLock<FighterProfiles> = OnceLock::new();
 static SEQUENCES: OnceLock<Mutex<kirby_assist_core::sequence_config::SequenceLibrary>> =
@@ -50,13 +51,13 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
     let mut input = live_menu::MenuInput {
         available: true, gameplay: false, bindings_blocked: true, safety_jump: false,
         fighter_kind: None, buttons: 0, physical: 0,
-        layout: kirby_assist_core::native_input::ControlLayout::Default,
+        layout: kirby_assist_core::shared::native_input::ControlLayout::Default,
         base: AssistSettings::default(), mash_default: true, grab_default: true,
         tech_default: true, damage_defaults: [false; 2], training: false,
     };
     menu.input(input);
     assert!(menu.test_view_revision().is_some());
-    input.buttons = kirby_assist_core::native_input::MAPPER_MINUS;
+    input.buttons = kirby_assist_core::shared::native_input::MAPPER_MINUS;
     input.physical = input.buttons;
     menu.input(input);
     assert_ne!(menu.consumed & input.buttons, 0);
@@ -70,7 +71,7 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
     input.fighter_kind = None;
     menu.input(input);
     assert!(menu.test_view_revision().is_some());
-    input.buttons = kirby_assist_core::native_input::MAPPER_MINUS;
+    input.buttons = kirby_assist_core::shared::native_input::MAPPER_MINUS;
     input.physical = input.buttons;
     menu.input(input);
     assert_ne!(menu.consumed & input.buttons, 0);
@@ -79,7 +80,11 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
 
 #[test]
 fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
-    use kirby_assist_core::native_input::{MAPPER_L, MAPPER_MINUS, MAPPER_ZR, MAPPER_A, MAPPER_B};
+    use kirby_assist_core::shared::native_input::MAPPER_L;
+    use kirby_assist_core::shared::native_input::MAPPER_MINUS;
+    use kirby_assist_core::shared::native_input::MAPPER_ZR;
+    use kirby_assist_core::shared::native_input::MAPPER_A;
+    use kirby_assist_core::shared::native_input::MAPPER_B;
     let _save_guard = live_menu::save_test_guard();
     PROFILES.get_or_init(|| {
         let catalog = kirby_assist_core::sequence_config::Catalog::parse(
@@ -94,7 +99,7 @@ fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
         menu.input(live_menu::MenuInput {
             available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
             fighter_kind: Some(6), buttons, physical: buttons,
-            layout: kirby_assist_core::native_input::ControlLayout::Default,
+            layout: kirby_assist_core::shared::native_input::ControlLayout::Default,
             base: AssistSettings::default(), mash_default: true, grab_default: true,
             tech_default: true, damage_defaults: [true, true], training: true,
         })
@@ -136,7 +141,7 @@ fn inherited_damage_defaults_invalidate_content_only_when_changed() {
     let mut input = live_menu::MenuInput {
         available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
         fighter_kind: Some(6), buttons: 0, physical: 0,
-        layout: kirby_assist_core::native_input::ControlLayout::Default,
+        layout: kirby_assist_core::shared::native_input::ControlLayout::Default,
         base: AssistSettings::default(), mash_default: true, grab_default: true,
         tech_default: true, damage_defaults: [false; 2], training: true,
     };

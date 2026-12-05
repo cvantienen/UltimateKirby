@@ -1,8 +1,7 @@
 //! Host-only startup validation for the exact bytes about to be uploaded.
-use kirby_assist_core::{
-    fighter_profiles::FighterProfiles,
-    sequence_config::{Catalog, MAX_FILE_BYTES},
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
 use std::io::{self, Read};
 
 fn validate() -> Result<(usize, usize), String> {

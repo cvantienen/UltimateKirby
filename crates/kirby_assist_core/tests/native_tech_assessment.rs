@@ -1,8 +1,10 @@
-use kirby_assist_core::{
-    action_owner::safety_output_with_deadline,
-    native_states::{situation, status},
-    tech_input::{native_tech_state, FrameTechInput, NativeTechState, TechOutput},
-};
+use kirby_assist_core::shared::controller::action_owner::safety_output_with_deadline;
+use kirby_assist_core::fighters::native_states::situation;
+use kirby_assist_core::fighters::native_states::status;
+use kirby_assist_core::shared::survival::tech_input::native_tech_state;
+use kirby_assist_core::shared::survival::tech_input::FrameTechInput;
+use kirby_assist_core::shared::survival::tech_input::NativeTechState;
+use kirby_assist_core::shared::survival::tech_input::TechOutput;
 
 #[test]
 fn native_flags_cover_ground_wall_ceiling_and_success() {

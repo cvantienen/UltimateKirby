@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn auto_shield_row_displays_its_independent_toggle() {
-    let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     let profile = profiles.profile(6).unwrap();
     let mut selection = MenuSelection::new(&profile.menu_options);
     selection.set_training_category(3);
@@ -16,7 +16,7 @@ fn auto_shield_row_displays_its_independent_toggle() {
 
 #[test]
 fn direct_menu_keeps_contextual_controls_and_appearance_actions() {
-    let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     let profile = profiles.profile(6).unwrap();
     let mut selection = MenuSelection::new(&profile.menu_options);
     selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
@@ -30,7 +30,7 @@ fn direct_menu_keeps_contextual_controls_and_appearance_actions() {
 
 #[test]
 fn compact_status_is_cached_without_help() {
-    let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     let profile = profiles.profile(0).unwrap();
     let mut selection = MenuSelection::new(&profile.menu_options);
     selection.appearance.show_help = false;
@@ -52,7 +52,7 @@ fn selected_recipe_timing_uses_current_choice_and_stays_out_of_categories() {
     let catalog = kirby_assist_core::sequence_config::Catalog::parse(
         "[kirby.neutral.preview]\nstart_delay=3\nactions=wait:2,nair\n",
     ).unwrap();
-    let mut profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let mut profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
     let profile = profiles.profile(6).unwrap();
     let mut selection = MenuSelection::new(&profile.menu_options);
@@ -67,7 +67,7 @@ fn selected_recipe_timing_uses_current_choice_and_stays_out_of_categories() {
 
 #[test]
 fn settings_snapshot_keeps_appearance_focus_and_rejects_stale_requests() {
-    let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     let profile = profiles.profile(0).unwrap();
     let mut selection = MenuSelection::new(&profile.menu_options);
     selection.menu_hidden = false;
@@ -84,7 +84,7 @@ fn settings_snapshot_keeps_appearance_focus_and_rejects_stale_requests() {
 
 #[test]
 fn labels_and_values_remain_separate_and_help_can_be_hidden() {
-    let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     let profile = profiles.profile(0).unwrap();
     let mut selection = MenuSelection::new(&profile.menu_options);
     selection.menu_hidden = false;
@@ -109,7 +109,7 @@ fn labels_and_values_remain_separate_and_help_can_be_hidden() {
 
 #[test]
 fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection() {
-    let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     let profile = profiles.profile(0).unwrap();
     let mut selection = MenuSelection::new(&profile.menu_options);
     selection.menu_hidden = false;
@@ -143,7 +143,7 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
 
 #[test]
 fn tuning_widgets_bound_invalid_and_out_of_range_meter_values() {
-    let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     let profile = profiles.profile(0).unwrap();
     let mut selection = MenuSelection::new(&profile.menu_options);
     selection.menu_hidden = false;
@@ -151,7 +151,7 @@ fn tuning_widgets_bound_invalid_and_out_of_range_meter_values() {
     selection.tuning_group = usize::MAX;
     let index = 0;
     let panel = RecipePanel::default();
-    let line = CString::new(format!("{}: invalid", kirby_assist_core::fighter_tuning::LABELS[index])).unwrap();
+    let line = CString::new(format!("{}: invalid", kirby_assist_core::fighters::fighter_tuning::LABELS[index])).unwrap();
     for (value, expected) in [(f32::NAN, 0.0), (f32::INFINITY, 0.0), (f32::MAX, 1.0), (-f32::MAX, 0.0)] {
         selection.tuning.0[index] = Some(value);
         let widgets = panel_widgets(profile, &selection, &panel, std::slice::from_ref(&line));

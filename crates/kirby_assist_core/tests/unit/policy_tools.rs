@@ -1,8 +1,13 @@
 use super::*;
-use crate::{
-    AssistConfig, AssistEngine, ControllerFrame, DecisionStatus, FighterKind, FighterObservation,
-    InputPermissions, RunContext, ScenarioSample,
-};
+use crate::config::AssistConfig;
+use crate::policies::assist::AssistEngine;
+use crate::shared::controller::input::ControllerFrame;
+use crate::policies::assist::DecisionStatus;
+use crate::shared::observations::state::FighterKind;
+use crate::shared::observations::state::FighterObservation;
+use crate::shared::controller::input::InputPermissions;
+use crate::shared::observations::state::RunContext;
+use crate::shared::observations::state::ScenarioSample;
 
 /// Regression test for `tools_obey_priority_release_gaps_and_independent_toggles`.
 #[test]

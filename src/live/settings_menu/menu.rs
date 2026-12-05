@@ -7,9 +7,9 @@
 //! Plain English: This module displays saved choices while keeping unused fighter
 //! data compact.
 use imgui_api::bindings::*;
-use kirby_assist_core::{
-    fighter_profiles::FighterProfile, session::MenuPresence, settings_menu::MenuSelection,
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfile;
+use kirby_assist_core::runtime::session::MenuPresence;
+use kirby_assist_core::settings_menu::MenuSelection;
 use std::{
     ffi::CStr,
     sync::{
@@ -78,7 +78,7 @@ unsafe fn poll_scene_menu() {
     let Some(hid) = selected_hid_buttons() else {
         return;
     };
-    let physical = kirby_assist_core::native_input::menu_mapper_buttons(hid);
+    let physical = kirby_assist_core::shared::native_input::menu_mapper_buttons(hid);
     let training = super::super::game::is_training_mode();
     let ready = if super::super::MASTER_IN_MATCH.load(Ordering::Acquire) {
         super::super::observations::battle_menu_ready_go()
@@ -123,8 +123,8 @@ unsafe fn poll_scene_menu() {
     }
 }
 /// Pending master-switch notification; its lifetime starts on first display.
-static MASTER_TOAST: Mutex<kirby_assist_core::runtime_toggle::StatusNotice> =
-    Mutex::new(kirby_assist_core::runtime_toggle::StatusNotice::new());
+static MASTER_TOAST: Mutex<kirby_assist_core::runtime::runtime_toggle::StatusNotice> =
+    Mutex::new(kirby_assist_core::runtime::runtime_toggle::StatusNotice::new());
 // A hidden/inactive toast needs no mutex on every shared-renderer callback.
 /// Fast-path indicator that a master-switch toast may need rendering.
 static MASTER_TOAST_PENDING: AtomicBool = AtomicBool::new(false);

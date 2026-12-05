@@ -1,17 +1,32 @@
 //! Kirby-specific input-only follow-ups.
-use crate::gameplay::ControllerOutput;
-use crate::native_input::MAPPER_A;
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::native_input::MAPPER_A;
+
+pub fn supports_fair_followup(kind: i32) -> bool {
+    crate::shared::controller::fighter_capabilities::supports(
+        kind,
+        crate::shared::controller::fighter_capabilities::Capability::FairFollowup,
+    )
+}
+
+pub fn supports_trip_followup(kind: i32) -> bool {
+    crate::shared::controller::fighter_capabilities::supports(
+        kind,
+        crate::shared::controller::fighter_capabilities::Capability::TripFollowup,
+    )
+}
 
 mod fair_followup {
     //! Kirby fast-fall fair hit 1 -> landing -> upward-angled forward smash.
     //! A fresh hurtbox hit arms the follow-up. Shield/stale hit flags do not.
     use super::{hold, press_a, valid_facing};
-    use crate::gameplay::ControllerOutput;
-    use crate::native_input::MAPPER_A;
-    use crate::native_states::{jump_or_fall, status};
+    use crate::shared::observations::gameplay::ControllerOutput;
+    use crate::shared::native_input::MAPPER_A;
+    use crate::fighters::native_states::jump_or_fall;
+    use crate::fighters::native_states::status;
     use std::ops::Range;
     /// Native motion hash for Kirby's forward aerial.
-    const FAIR: u64 = crate::timing::MOTION_ATTACK_AIR_F;
+    const FAIR: u64 = crate::shared::timing::MOTION_ATTACK_AIR_F;
     /// Upward stick angle used for the forward-smash follow-up.
     const UP_ANGLE: f32 = 0.5;
     /// Native-frame budget for starting the first-hit fair fast-fall.
@@ -143,7 +158,7 @@ mod fair_followup {
             let first_hit = fair && FIRST_HIT_FRAMES.contains(&ctx.frame);
             let landing_hit = landed
                 && ctx.status == status::LANDING_ATTACK_AIR
-                && ctx.motion == crate::timing::motion_hash("landing_air_f")
+                && ctx.motion == crate::shared::timing::motion_hash("landing_air_f")
                 && self
                     .last
                     .is_some_and(|last| last.is_fair() && FIRST_HIT_FRAMES.contains(&last.frame));
@@ -158,7 +173,7 @@ mod fair_followup {
         }
         /// Ages the armed fair follow-up using native animation progress.
         fn advance_age(&mut self, ctx: FairContext) {
-            let mut delta = crate::timing::motion_elapsed(
+            let mut delta = crate::shared::timing::motion_elapsed(
                 self.last
                     .map(|last| (last.status, last.motion, last.frame, last.rate)),
                 (ctx.status, ctx.motion, ctx.frame, ctx.rate),
@@ -257,9 +272,9 @@ mod fair_followup {
 mod trip_followup {
     //! Kirby tilt-trip recognition and buffered forward-smash inputs.
     use super::{hold, press_a, valid_facing};
-    use crate::gameplay::ControllerOutput;
-    use crate::native_input::MAPPER_A;
-    use crate::native_states::status;
+    use crate::shared::observations::gameplay::ControllerOutput;
+    use crate::shared::native_input::MAPPER_A;
+    use crate::fighters::native_states::status;
 
     /// Nearby opponent identity and status used by Kirby's trip follow-up.
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -443,8 +458,8 @@ mod trip_followup {
                 }
                 if self.output.requested & MAPPER_A == 0 {
                     self.attempts += 1;
-                    return press_a(crate::move_input::smash_stick(
-                        crate::move_input::Smash::Forward, self.facing,
+                    return press_a(crate::policies::move_input::smash_stick(
+                        crate::policies::move_input::Smash::Forward, self.facing,
                     ));
                 }
             }
@@ -477,7 +492,7 @@ pub use trip_followup::{TripContext, TripFollowup, TripTarget};
 // Follow-ups also suppress taunts; Plus/Minus remain available.
 /// Controller buttons owned while a Kirby follow-up is active.
 const FOLLOWUP_BUTTONS: u32 =
-    crate::native_input::ASSIST_BUTTONS | crate::native_input::MAPPER_DPAD_BUTTONS;
+    crate::shared::native_input::ASSIST_BUTTONS | crate::shared::native_input::MAPPER_DPAD_BUTTONS;
 
 use super::valid_facing;
 

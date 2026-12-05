@@ -1,11 +1,12 @@
 use super::*;
-use crate::ledge_trap::{
-    tests::{context, enemy},
-    CLIFF_ATTACK, CLIFF_CLIMB, CLIFF_WAIT,
-};
-use crate::{
-    fighter_profiles::presets::PresetSlot, native_input::MAPPER_A, sequence_config::Catalog,
-};
+use crate::policies::ledge_trap::tests::context;
+use crate::policies::ledge_trap::tests::enemy;
+use crate::policies::ledge_trap::CLIFF_ATTACK;
+use crate::policies::ledge_trap::CLIFF_CLIMB;
+use crate::policies::ledge_trap::CLIFF_WAIT;
+use crate::fighters::fighter_profiles::presets::PresetSlot;
+use crate::shared::native_input::MAPPER_A;
+use crate::sequence_config::Catalog;
 /// Returns the current settings view.
 fn settings() -> AssistSettings {
     let c = Catalog::parse("[kirby.neutral.test]\nstart_delay=0\nactions=a:1").unwrap();
@@ -138,7 +139,7 @@ fn ledge_attack_seen_without_its_hang_is_still_a_response_visit() {
     assert_eq!(
         t.sample_with_visits(&mut v, s, 0, ctx(0.0), Some(attack))
             .requested,
-        crate::native_input::MAPPER_Y
+        crate::shared::native_input::MAPPER_Y
     );
     // The same attack continuing, or following its own hang, is one visit.
     let epoch = v.visit_epoch();
@@ -214,7 +215,7 @@ fn opponent_regrab_does_not_restart_committed_side_special_sequence() {
         assert_eq!(
             out.requested,
             if tick == 0 || tick == 3 {
-                crate::native_input::MAPPER_B
+                crate::shared::native_input::MAPPER_B
             } else {
                 0
             }

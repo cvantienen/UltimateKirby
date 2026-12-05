@@ -5,10 +5,11 @@
 //! Plain English: This module checks nearby projectiles and prepares a reflection
 //! response without changing game state.
 use crate::game_ffi as game;
-use kirby_assist_core::{
-    projectile_reflect::{self as policy, Config, Context, Threat},
-    timing::AnimationSample,
-};
+use kirby_assist_core::fighters::game_and_watch::self as policy;
+use kirby_assist_core::fighters::game_and_watch::Config;
+use kirby_assist_core::fighters::game_and_watch::Context;
+use kirby_assist_core::fighters::game_and_watch::Threat;
+use kirby_assist_core::shared::timing::AnimationSample;
 /// Builds a copied projectile-reflection context from live observations
 /// and bounded active-hitbox geometry.
 /// # Safety
@@ -30,14 +31,14 @@ pub(super) unsafe fn observe(
     let active = tracked.is_some();
     let status = reads.status_kind(own);
     let situation = reads.situation_kind(own);
-    let recovery_input = kirby_assist_core::native_states::airborne_damage_input(
+    let recovery_input = kirby_assist_core::fighters::native_states::airborne_damage_input(
         status,
         situation,
-        (situation == kirby_assist_core::native_states::situation::AIR
-            && (kirby_assist_core::native_states::status::DAMAGE_AIR
-                ..=kirby_assist_core::native_states::status::DAMAGE_FALL).contains(&status))
+        (situation == kirby_assist_core::fighters::native_states::situation::AIR
+            && (kirby_assist_core::fighters::native_states::status::DAMAGE_AIR
+                ..=kirby_assist_core::fighters::native_states::status::DAMAGE_FALL).contains(&status))
         .then(|| game::work_float(own,
-            kirby_assist_core::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME)),
+            kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME)),
     );
     if !(policy::input_ready(status, situation, recovery_input) || active && policy::bucket(status))
     {
@@ -50,7 +51,7 @@ pub(super) unsafe fn observe(
     // Full bucket would be Oil Panic's attack, never automatic projectile defense.
     let gauge = game::work_float(
         own,
-        kirby_assist_core::native_states::work_ids::FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLOAT_SPECIAL_LW_GAUGE,
+        kirby_assist_core::fighters::native_states::work_ids::FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLOAT_SPECIAL_LW_GAUGE,
     );
     if !gauge.is_finite() || !(0.0..3.0).contains(&gauge) {
         return None;
@@ -62,10 +63,10 @@ pub(super) unsafe fn observe(
         && policy::input_ready(status, situation, recovery_input)
         && (recovery_input || game::transition_enabled(
             own,
-            kirby_assist_core::native_states::transition_terms::CONT_SPECIAL_LW,
-        ) || kirby_assist_core::native_states::moving_down_special_input(status, situation)
-            || situation == kirby_assist_core::native_states::situation::AIR
-                && kirby_assist_core::native_states::jump_or_fall(status));
+            kirby_assist_core::fighters::native_states::transition_terms::CONT_SPECIAL_LW,
+        ) || kirby_assist_core::fighters::native_states::moving_down_special_input(status, situation)
+            || situation == kirby_assist_core::fighters::native_states::situation::AIR
+                && kirby_assist_core::fighters::native_states::jump_or_fall(status));
     if !active && !can_special {
         return None;
     }
@@ -135,13 +136,13 @@ pub(super) unsafe fn observe(
             scan_incomplete = true;
             continue;
         }
-        if id >> 28 == kirby_assist_core::battle_objects::OBJECT_CATEGORY_WEAPON {
+        if id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_WEAPON {
             // Only consider weapons that are projectiles.
             let source_kind = reads.fighter_kind(object);
             // Determine the status of the source based on its kind.
             // Pikmin have a special status that needs to be checked to determine if they are projectiles.
             let source_status =
-                if source_kind == kirby_assist_core::battle_objects::WEAPON_KIND_PIKMIN_PIKMIN {
+                if source_kind == kirby_assist_core::shared::observations::battle_objects::WEAPON_KIND_PIKMIN_PIKMIN {
                     reads.status_kind(object)
                 } else {
                     // For non-Pikmin weapons, the source status is set to 0.
@@ -149,7 +150,7 @@ pub(super) unsafe fn observe(
                     // Using 0 is appropriate because the special status is only relevant for Pikmin weapons.
                     0
                 };
-            if !kirby_assist_core::battle_objects::is_projectile(id, source_kind, source_status) {
+            if !kirby_assist_core::shared::observations::battle_objects::is_projectile(id, source_kind, source_status) {
                 continue;
             }
         }

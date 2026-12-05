@@ -1,13 +1,14 @@
 //! Keep the copy/paste sheet tied to the real parser, not handwritten mocks.
-use kirby_assist_core::{
-    fighter_profiles::FighterProfiles,
-    fighter_tuning::Tuning,
-    reaction_rules::{Control, SelfState, Side, Trigger},
-    sequence_config::Catalog,
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::fighters::fighter_tuning::Tuning;
+use kirby_assist_core::policies::reaction_rules::Control;
+use kirby_assist_core::policies::reaction_rules::SelfState;
+use kirby_assist_core::policies::reaction_rules::Side;
+use kirby_assist_core::policies::reaction_rules::Trigger;
+use kirby_assist_core::sequence_config::Catalog;
 
 const SHEET: &str = include_str!("../../../docs/SEQUENCE_SYNTAX_CHEATSHEET.md");
-const MIGRATION: &str = include_str!("../../../docs/SETTINGS_REFERENCE.md");
+const SETTINGS: &str = include_str!("../../../docs/SETTINGS_REFERENCE.md");
 
 fn validate(text: &str) {
     let parsed = Catalog::parse(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
@@ -57,7 +58,7 @@ fn every_copyable_action_reaction_and_ini_example_validates() {
 
 #[test]
 fn action_aliases_directions_buttons_and_conditions_from_the_parser_are_covered() {
-    let parser = include_str!("../src/sequence_config/parser.rs");
+    let parser = include_str!("../src/sequence_config/parser/actions.rs");
     let action_source = parser
         .split("fn parse_action(")
         .nth(1)
@@ -138,7 +139,7 @@ fn every_reaction_token_state_side_and_control_has_a_reference_entry() {
 #[test]
 fn all_fighter_keys_and_their_exact_parser_bounds_are_documented() {
     let mut section = String::from("[bowser.settings]\n");
-    for (i, key) in kirby_assist_core::fighter_tuning::KEYS
+    for (i, key) in kirby_assist_core::fighters::fighter_tuning::KEYS
         .into_iter()
         .enumerate()
     {
@@ -151,15 +152,10 @@ fn all_fighter_keys_and_their_exact_parser_bounds_are_documented() {
         let setting = format!("{key}={value}\n");
         if let Err(error) = Catalog::parse(&format!("[bowser.settings]\n{setting}")) {
             assert!(
-                (error.contains("retired configuration")
-                    || error.contains("retired fighter setting")),
+                error.contains("unknown fighter setting"),
                 "{key}: {error}"
             );
-            assert!(error.contains(key) && error.contains("migrate"), "{error}");
-            assert!(
-                MIGRATION.contains(&format!("`{key}`")),
-                "missing migration: {key}"
-            );
+            assert!(error.contains(key), "{error}");
             continue;
         }
         let row = SHEET
@@ -177,7 +173,7 @@ fn all_fighter_keys_and_their_exact_parser_bounds_are_documented() {
 }
 
 #[test]
-fn all_recognized_universal_keys_including_compatibility_aliases_are_documented() {
+fn all_recognized_universal_keys_are_documented() {
     let source = include_str!("../src/live_input.rs");
     let source = source
         .split("match key {")
@@ -225,9 +221,11 @@ fn all_recognized_universal_keys_including_compatibility_aliases_are_documented(
 }
 
 #[test]
-fn retired_saved_names_have_migration_guidance_and_parser_errors() {
+fn removed_saved_names_use_normal_validation_without_migration() {
+    assert!(SETTINGS.contains("### Removed compatibility"));
     for (token, input) in [
         ("tech_debug", "[universal.settings]\ntech_debug=true\n"),
+        ("npad_id", "[universal.settings]\nnpad_id=0\n"),
         (
             "auto_turn_tilit_active",
             "[universal.settings]\nauto_turn_tilit_active=true\n",
@@ -249,24 +247,19 @@ fn retired_saved_names_have_migration_guidance_and_parser_errors() {
     ] {
         let error = Catalog::parse(input).unwrap_err();
         assert!(
-            (error.contains("retired configuration") || error.contains("retired fighter setting")),
+            (error.contains("invalid config line") || error.contains("unknown fighter setting") || error.contains("unknown built-in button action")),
             "{token}: {error}"
         );
         assert!(
-            error.contains(token) && error.contains("migrate"),
+            error.contains("invalid config line") || error.contains("unknown"),
             "{error}"
-        );
-        assert!(
-            MIGRATION.contains(&format!("`{token}`")),
-            "missing migration: {token}"
         );
     }
     for header in ["bowser.zl.legacy", "universal.x.legacy"] {
         let error =
             Catalog::parse(&format!("[{header}]\nstart_delay=0\nactions=shield:4\n")).unwrap_err();
         assert!(
-            (error.contains("retired configuration") || error.contains("retired fighter setting"))
-                && error.contains("migrate")
+            error.contains("unknown fighter") || error.contains("unknown situation")
         );
     }
 }

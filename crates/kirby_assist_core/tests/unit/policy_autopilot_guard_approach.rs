@@ -23,7 +23,7 @@ fn reliability_audit_invalid_warning_envelopes_fail_closed() {
 
 #[test]
 fn reliability_audit_invalid_attack_forecast_fails_closed() {
-    let motion = crate::timing::motion_hash("attack_air_f");
+    let motion = crate::shared::timing::motion_hash("attack_air_f");
     for forecast in [f32::NAN, f32::INFINITY, -1.] {
         assert!(!referenced_imminent_attack_with(5, motion, 12., 1., forecast));
     }
@@ -31,7 +31,7 @@ fn reliability_audit_invalid_attack_forecast_fails_closed() {
 /// Verified fair startup warns, while unknown motions remain unpredicted.
 #[test]
 fn verified_fair_startup_is_warned_and_unknown_motion_is_not_invented() {
-    let m = crate::timing::motion_hash("attack_air_f");
+    let m = crate::shared::timing::motion_hash("attack_air_f");
     assert!(referenced_imminent_attack(5, m, 12.0, 1.0));
     assert!(!referenced_imminent_attack(5, m, 1.0, 1.0));
     assert!(!referenced_imminent_attack(5, 0, 12.0, 1.0));

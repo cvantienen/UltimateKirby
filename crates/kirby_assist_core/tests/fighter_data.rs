@@ -1,7 +1,7 @@
-use kirby_assist_core::{
-    fighter_data::{self, FighterDataCache, RecoveryObservation},
-    timing::motion_hash,
-};
+use kirby_assist_core::fighters::fighter_data::self;
+use kirby_assist_core::fighters::fighter_data::FighterDataCache;
+use kirby_assist_core::fighters::fighter_data::RecoveryObservation;
+use kirby_assist_core::shared::timing::motion_hash;
 #[test]
 fn roster_has_exact_kinds_stats_and_gap_preserving_move_facts() {
     let all = fighter_data::all();
@@ -71,9 +71,9 @@ fn fighter_data_is_available_independent_of_match_role() {
 fn ordinary_grab_lookup_uses_each_fighters_own_data_including_dlc() {
     for fighter in fighter_data::all() {
         for status in [
-            kirby_assist_core::native_states::CATCH,
-            kirby_assist_core::native_states::CATCH_DASH,
-            kirby_assist_core::native_states::CATCH_TURN,
+            kirby_assist_core::fighters::native_states::CATCH,
+            kirby_assist_core::fighters::native_states::CATCH_DASH,
+            kirby_assist_core::fighters::native_states::CATCH_TURN,
         ] {
             assert!(
                 fighter_data::ordinary_grab(fighter.kind, status).is_some(),
@@ -83,7 +83,7 @@ fn ordinary_grab_lookup_uses_each_fighters_own_data_including_dlc() {
         }
     }
     assert_eq!(
-        fighter_data::ordinary_grab(6, kirby_assist_core::native_states::CATCH),
+        fighter_data::ordinary_grab(6, kirby_assist_core::fighters::native_states::CATCH),
         Some(fighter_data::GrabReference {
             first: 6,
             last: 7,
@@ -91,13 +91,13 @@ fn ordinary_grab_lookup_uses_each_fighters_own_data_including_dlc() {
         })
     );
     assert_eq!(
-        fighter_data::ordinary_grab(43, kirby_assist_core::native_states::CATCH)
+        fighter_data::ordinary_grab(43, kirby_assist_core::fighters::native_states::CATCH)
             .unwrap()
             .first,
         12
     );
     assert_eq!(
-        fighter_data::ordinary_grab(82, kirby_assist_core::native_states::CATCH_DASH),
+        fighter_data::ordinary_grab(82, kirby_assist_core::fighters::native_states::CATCH_DASH),
         Some(fighter_data::GrabReference {
             first: 8,
             last: 9,
@@ -105,8 +105,8 @@ fn ordinary_grab_lookup_uses_each_fighters_own_data_including_dlc() {
         }),
         "Joker must not inherit Kirby's dash-grab timing"
     );
-    assert!(fighter_data::ordinary_grab(82, kirby_assist_core::native_states::ESCAPE).is_none());
-    assert!(fighter_data::ordinary_grab(0x77, kirby_assist_core::native_states::CATCH).is_none());
+    assert!(fighter_data::ordinary_grab(82, kirby_assist_core::fighters::native_states::ESCAPE).is_none());
+    assert!(fighter_data::ordinary_grab(0x77, kirby_assist_core::fighters::native_states::CATCH).is_none());
 }
 #[test]
 fn recovery_rejects_contact_active_hits_cancel_and_changed_animations() {
@@ -116,7 +116,7 @@ fn recovery_rejects_contact_active_hits_cancel_and_changed_animations() {
         .unwrap();
     let o = RecoveryObservation {
         motion: motion_hash("attack_lw4"),
-        status: kirby_assist_core::native_states::status::ATTACK_LW4,
+        status: kirby_assist_core::fighters::native_states::status::ATTACK_LW4,
         grounded: true,
         frame: 20.0,
         rate: 1.0,
@@ -162,7 +162,7 @@ fn recovery_rejects_contact_active_hits_cancel_and_changed_animations() {
         RecoveryObservation { cancel: 19.0, ..o },
         RecoveryObservation { rate: 0.0, ..o },
         RecoveryObservation {
-            status: kirby_assist_core::native_states::status::ATTACK_LW4_START,
+            status: kirby_assist_core::fighters::native_states::status::ATTACK_LW4_START,
             ..o
         },
     ] {

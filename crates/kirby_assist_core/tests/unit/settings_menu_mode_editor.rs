@@ -1,5 +1,6 @@
 use super::*;
-use crate::{fighter_profiles::FighterProfiles, native_input::MAPPER_R};
+use crate::fighters::fighter_profiles::FighterProfiles;
+use crate::shared::native_input::MAPPER_R;
 /// Updates the `tap` state using the supplied inputs.
 fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
     let list = m.mode_rule_list && !m.recipe_editing;
@@ -184,7 +185,7 @@ fn rules_are_separate_sorted_and_idle_list_does_not_rebuild() {
         m.input(0, &p);
     }
     assert_eq!(m.revision, revision);
-    tap(&mut m, &p, crate::native_input::MAPPER_A);
+    tap(&mut m, &p, crate::shared::native_input::MAPPER_A);
     assert!(m.recipe_editing);
     assert!(m
         .recipe_snapshot(&p, PresetSlot::Attack, m.choices[3])
@@ -253,7 +254,7 @@ fn r3_edits_menu_responses_cycles_them_and_restores_manual_choices() {
     let original = m.choices;
     tap(&mut m, &p, MENU_STICK_CLICK);
     assert!(m.mode_rule_list);
-    tap(&mut m, &p, crate::native_input::MAPPER_A);
+    tap(&mut m, &p, crate::shared::native_input::MAPPER_A);
     assert!(m.recipe_editing);
     assert!(m.roll_rules);
     assert_eq!(m.row, MenuRow::Roll);

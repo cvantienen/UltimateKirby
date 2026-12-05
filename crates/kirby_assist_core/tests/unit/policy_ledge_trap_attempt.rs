@@ -5,10 +5,10 @@ mod tests {
     #[test]
     fn held_guard_and_teeter_poses_use_opponent_frames_without_counting_duplicates_or_hitstop() {
         for status in [
-            crate::native_states::GUARD_ON,
-            crate::native_states::GUARD,
-            crate::native_states::status::OTTOTTO,
-            crate::native_states::status::OTTOTTO_WAIT,
+            crate::fighters::native_states::GUARD_ON,
+            crate::fighters::native_states::GUARD,
+            crate::fighters::native_states::status::OTTOTTO,
+            crate::fighters::native_states::status::OTTOTTO_WAIT,
         ] {
             let mut clock = NativeAttempt::default();
             let ctx = GameplayContext {
@@ -20,7 +20,7 @@ mod tests {
             };
             let opponent = |frame| {
                 Some(Opponent {
-                    motion: Some(crate::gameplay::MotionTiming {
+                    motion: Some(crate::shared::observations::gameplay::MotionTiming {
                         kind: 456,
                         frame,
                         rate: 1.0,
@@ -63,7 +63,7 @@ mod tests {
         assert!(super::super::needs_opponent_clock(0, 0.0));
         assert!(!super::super::needs_opponent_clock(0, 1.0));
         assert!(!super::super::needs_opponent_clock(
-            crate::native_states::status::FALL,
+            crate::fighters::native_states::status::FALL,
             1.0
         ));
     }

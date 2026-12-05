@@ -1,22 +1,32 @@
 //! Actual ledge recipe, delayed native Grab, and tech/mapper handoff regressions.
-use kirby_assist_core::{
-    action_owner::{ActionOwnership, Intent, Owner},
-    fighter_profiles::presets::PresetSlot,
-    gameplay::{ControllerOutput, GameplayContext, MotionTiming, Opponent},
-    grab_handoff::GrabHandoff,
-    ledge_trap::{InputTimeline, SEQUENCE_BUTTONS},
-    manual_controls::{ManualOverlay, TurboOutput},
-    native_input::*,
-    sequence_config::{Action, Catalog, RangeCheck},
-    settings::AssistSettings,
-    tech_input::{mapped_guard, TechContext, TechInput, TechOutput},
-};
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::grab_handoff::GrabHandoff;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+use kirby_assist_core::manual_controls::ManualOverlay;
+use kirby_assist_core::manual_controls::TurboOutput;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::sequence_config::Action;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::RangeCheck;
+use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::shared::survival::tech_input::mapped_guard;
+use kirby_assist_core::shared::survival::tech_input::TechContext;
+use kirby_assist_core::shared::survival::tech_input::TechInput;
+use kirby_assist_core::shared::survival::tech_input::TechOutput;
 fn c(status: i32, frame: f32) -> GameplayContext {
     GameplayContext {
         held: true,
         gameplay: true,
         status,
-        situation: kirby_assist_core::native_states::situation::GROUND,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         motion_kind: 1,
         motion_frame: frame,
         motion_rate: 1.,
@@ -27,7 +37,7 @@ fn c(status: i32, frame: f32) -> GameplayContext {
 fn enemy(x: f32, frame: f32) -> Opponent {
     Opponent {
         id: 2,
-        status: kirby_assist_core::native_states::status::CLIFF_ATTACK,
+        status: kirby_assist_core::fighters::native_states::status::CLIFF_ATTACK,
         position: [x, 0.],
         vulnerable: true,
         motion: Some(MotionTiming {
@@ -50,7 +60,7 @@ fn packet(buttons: u32, y: f32) -> ControllerOutput {
 fn tc(frame: f32, previous_guard: bool) -> TechContext {
     TechContext {
         object: 1,
-        status: kirby_assist_core::native_states::status::DAMAGE_FLY,
+        status: kirby_assist_core::fighters::native_states::status::DAMAGE_FLY,
         motion: 1,
         frame,
         rate: 1.,
@@ -72,14 +82,14 @@ fn bowser_shield_getup_attack_grab_waits_with_explicit_fighter_range() {
         .entries()
         .iter()
         .find(|e| {
-            e.fighter_kind == kirby_assist_core::fighter_kinds::BOWSER
+            e.fighter_kind == kirby_assist_core::fighters::fighter_kinds::BOWSER
                 && e.slot == PresetSlot::Attack
                 && e.choice == "shield_grab"
         })
         .unwrap()
         .sequence;
     let settings = AssistSettings {
-        fighter_kind: kirby_assist_core::fighter_kinds::BOWSER,
+        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         ..AssistSettings::default()
     };
     let anchor = Some([50., 0.]);
@@ -91,8 +101,8 @@ fn bowser_shield_getup_attack_grab_waits_with_explicit_fighter_range() {
     assert_eq!(seq.actions[gate], Action::Range(RangeCheck::Verify(25.)));
     let mut authored = InputTimeline::new(seq, enemy(30., 0.));
     for (status, frame) in [
-        (kirby_assist_core::native_states::GUARD, 0.),
-        (kirby_assist_core::native_states::GUARD_DAMAGE, 1.),
+        (kirby_assist_core::fighters::native_states::GUARD, 0.),
+        (kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 1.),
     ] {
         authored.sample(
             settings,
@@ -106,7 +116,7 @@ fn bowser_shield_getup_attack_grab_waits_with_explicit_fighter_range() {
         authored
             .sample(
                 settings,
-                c(kirby_assist_core::native_states::GUARD, 2.),
+                c(kirby_assist_core::fighters::native_states::GUARD, 2.),
                 Some(enemy(30., 2.)),
                 anchor,
                 1.
@@ -123,7 +133,7 @@ fn bowser_shield_getup_attack_grab_waits_with_explicit_fighter_range() {
     assert_eq!(
         t.sample(
             settings,
-            c(kirby_assist_core::native_states::GUARD, 0.),
+            c(kirby_assist_core::fighters::native_states::GUARD, 0.),
             Some(enemy(30., 0.)),
             anchor,
             1.
@@ -134,7 +144,7 @@ fn bowser_shield_getup_attack_grab_waits_with_explicit_fighter_range() {
     assert_eq!(
         t.sample(
             settings,
-            c(kirby_assist_core::native_states::GUARD_DAMAGE, 1.),
+            c(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 1.),
             Some(enemy(30., 1.)),
             anchor,
             1.
@@ -146,7 +156,7 @@ fn bowser_shield_getup_attack_grab_waits_with_explicit_fighter_range() {
     assert_eq!(
         t.sample(
             settings,
-            c(kirby_assist_core::native_states::GUARD, 2.),
+            c(kirby_assist_core::fighters::native_states::GUARD, 2.),
             Some(enemy(30., 2.)),
             anchor,
             1.
@@ -156,7 +166,7 @@ fn bowser_shield_getup_attack_grab_waits_with_explicit_fighter_range() {
     );
     let out = t.sample(
         settings,
-        c(kirby_assist_core::native_states::GUARD, 3.),
+        c(kirby_assist_core::fighters::native_states::GUARD, 3.),
         Some(enemy(1., 3.)),
         anchor,
         1.,
@@ -166,7 +176,7 @@ fn bowser_shield_getup_attack_grab_waits_with_explicit_fighter_range() {
     assert_eq!(
         t.sample(
             settings,
-            c(kirby_assist_core::native_states::CATCH, 4.),
+            c(kirby_assist_core::fighters::native_states::CATCH, 4.),
             Some(enemy(1., 4.)),
             anchor,
             1.
@@ -194,14 +204,14 @@ fn all_direct_literal_grab_forms_preserve_shield_without_a_drop_frame() {
         let mut t = InputTimeline::new(cat.entries()[0].sequence, enemy(5., 0.));
         t.sample(
             AssistSettings::default(),
-            c(kirby_assist_core::native_states::GUARD_DAMAGE, 0.),
+            c(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 0.),
             Some(enemy(5., 0.)),
             Some([50., 0.]),
             1.,
         );
         let out = t.sample(
             AssistSettings::default(),
-            c(kirby_assist_core::native_states::GUARD, 1.),
+            c(kirby_assist_core::fighters::native_states::GUARD, 1.),
             Some(enemy(5., 1.)),
             Some([50., 0.]),
             1.,

@@ -5,12 +5,22 @@ use super::{
     attempt::NativeAttempt, finite2, AssistSettings, ControllerOutput, GameplayContext, Opponent,
     SEQUENCE_BUTTONS,
 };
-use crate::native_input::{
-    MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_RIGHT_STICK_DOWN, MAPPER_RIGHT_STICK_LEFT,
-    MAPPER_RIGHT_STICK_RIGHT, MAPPER_RIGHT_STICK_UP, MAPPER_ZR, SEQUENCE_GUARD_BUTTONS,
-    SEQUENCE_GUARD_INPUTS, SEQUENCE_JUMP_BUTTONS,
-};
-use crate::native_states::{situation, GUARD, GUARD_DAMAGE, GUARD_OFF, GUARD_ON};
+use crate::shared::native_input::MAPPER_A;
+use crate::shared::native_input::MAPPER_B;
+use crate::shared::native_input::MAPPER_R;
+use crate::shared::native_input::MAPPER_RIGHT_STICK_DOWN;
+use crate::shared::native_input::MAPPER_RIGHT_STICK_LEFT;
+use crate::shared::native_input::MAPPER_RIGHT_STICK_RIGHT;
+use crate::shared::native_input::MAPPER_RIGHT_STICK_UP;
+use crate::shared::native_input::MAPPER_ZR;
+use crate::shared::native_input::SEQUENCE_GUARD_BUTTONS;
+use crate::shared::native_input::SEQUENCE_GUARD_INPUTS;
+use crate::shared::native_input::SEQUENCE_JUMP_BUTTONS;
+use crate::fighters::native_states::situation;
+use crate::fighters::native_states::GUARD;
+use crate::fighters::native_states::GUARD_DAMAGE;
+use crate::fighters::native_states::GUARD_OFF;
+use crate::fighters::native_states::GUARD_ON;
 use crate::sequence_config::{
     Action, Condition, Direction, InputReference, RangeCheck, Sequence, MAX_ACTIONS,
 };
@@ -300,9 +310,9 @@ impl Timeline {
         // Authored aerial attacks without Grab/Up-B stay literal.
         let takeoff = self.grounded_automatic_actions
             && (ctx.situation != situation::GROUND
-                || ctx.status == crate::native_states::status::JUMP_SQUAT);
+                || ctx.status == crate::fighters::native_states::status::JUMP_SQUAT);
         let up_b =
-            takeoff && crate::native_states::up_special_status(settings.fighter_kind, ctx.status);
+            takeoff && crate::fighters::native_states::up_special_status(settings.fighter_kind, ctx.status);
         if takeoff && !up_b && steps_remain(self.automatic_ground_steps, self.cursor) {
             // Cancel before a preceding wait/neutral step can keep masking the manual jump.
             return self.release("automatic_ground_action_became_airborne");
@@ -322,7 +332,7 @@ impl Timeline {
         // literal controls must not retain an injected guard after a status
         // change/takeoff on a duplicate clock sample. No retry or extra frame.
         if ctx.situation == situation::GROUND {
-            crate::out_of_shield::direct_shield_input(
+            crate::policies::out_of_shield::direct_shield_input(
                 shield_input_status(ctx),
                 out,
                 self.right_stick,
@@ -414,18 +424,18 @@ impl Timeline {
     fn gate(&mut self, fighter_kind: i32, ctx: GameplayContext) -> Option<ControllerOutput> {
         // Death, ordinary capture and hitstun end this visit. Attack recovery,
         // jump squat, air states, shield and special phases do not gate inputs.
-        if crate::action_owner::native_grab_active(ctx.status) {
+        if crate::shared::controller::action_owner::native_grab_active(ctx.status) {
             return Some(self.release("native_grab_handoff"));
         }
         // Damage/capture already ended this tape. Return control now.
         let recovery = self.airborne_recovery
             && ctx.can_air_attack
-            && crate::native_states::airborne_damage_input(ctx.status, ctx.situation, Some(0.));
-        if crate::native_states::fighter_sequence_interrupted(fighter_kind, ctx.status) && !recovery
+            && crate::fighters::native_states::airborne_damage_input(ctx.status, ctx.situation, Some(0.));
+        if crate::fighters::native_states::fighter_sequence_interrupted(fighter_kind, ctx.status) && !recovery
         {
             return Some(self.release("scope_end_or_damage"));
         }
-        if !crate::native_states::airborne_damage_input(ctx.status, ctx.situation, Some(0.)) {
+        if !crate::fighters::native_states::airborne_damage_input(ctx.status, ctx.situation, Some(0.)) {
             self.airborne_recovery = false;
         }
         if self.done || !ctx.gameplay || !ctx.held {
@@ -1377,7 +1387,7 @@ fn ledge_goal(
 /// Gets the shield grab input result.
 fn shield_grab_input(status: i32, out: ControllerOutput, right: [f32; 2]) -> ControllerOutput {
     if out.requested & MAPPER_R != 0 {
-        crate::out_of_shield::direct_shield_input(status, out, right)
+        crate::policies::out_of_shield::direct_shield_input(status, out, right)
     } else {
         out
     }
@@ -1470,7 +1480,7 @@ fn shield_handoff_needed(action: Action, status: i32, ground: i32) -> bool {
     if matches!(status, GUARD_OFF | GUARD_DAMAGE) {
         return true;
     }
-    !crate::out_of_shield::is_direct_shield_cancel(buttons, stick, cstick)
+    !crate::policies::out_of_shield::is_direct_shield_cancel(buttons, stick, cstick)
 }
 /// Returns the `cstick_buttons` result.
 /// Gets the cstick buttons result.

@@ -1,11 +1,15 @@
 //! Mapper receipt shared by ledge/button tapes, automatic responses and manual
 //! Catch. Never turn a delivered Grab into a competing Special/throw packet.
-use crate::{
-    action_owner::{native_grab_active, Intent, Owner},
-    gameplay::{ControllerOutput, GameplayContext, Opponent},
-    ledge_trap::{sequence_interrupted, NativeAttempt},
-    native_input::{MAPPER_R, MAPPER_ZR},
-};
+use crate::shared::controller::action_owner::native_grab_active;
+use crate::shared::controller::action_owner::Intent;
+use crate::shared::controller::action_owner::Owner;
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::observations::gameplay::GameplayContext;
+use crate::shared::observations::gameplay::Opponent;
+use crate::policies::ledge_trap::sequence_interrupted;
+use crate::policies::ledge_trap::NativeAttempt;
+use crate::shared::native_input::MAPPER_R;
+use crate::shared::native_input::MAPPER_ZR;
 /// Runtime Smash data carried by `GrabHandoff`.
 #[derive(Default)]
 pub struct GrabHandoff {
@@ -14,7 +18,7 @@ pub struct GrabHandoff {
     /// Runtime owner value used by GrabHandoff..
     owner: Option<Owner>,
     /// Runtime delivery value used by GrabHandoff..
-    delivery: crate::move_input::DeliveryBudget,
+    delivery: crate::policies::move_input::DeliveryBudget,
     /// Runtime previous request value used by GrabHandoff..
     previous_request: bool,
     /// Runtime previous catch value used by GrabHandoff..
@@ -34,7 +38,7 @@ pub struct GrabHandoff {
 }
 /// Airborne, caught or otherwise interrupted fighters cannot be waiting on a Grab.
 fn receipt_ends(status: i32, situation: i32) -> bool {
-    situation != crate::native_states::situation::GROUND
+    situation != crate::fighters::native_states::situation::GROUND
         || native_grab_active(status)
         || sequence_interrupted(status)
 }
@@ -44,7 +48,7 @@ impl GrabHandoff {
         Self {
             pending: false,
             owner: None,
-            delivery: crate::move_input::DeliveryBudget::new(),
+            delivery: crate::policies::move_input::DeliveryBudget::new(),
             previous_request: false,
             previous_catch: false,
             native_clock: NativeAttempt::new(),
@@ -109,7 +113,7 @@ impl GrabHandoff {
             self.clear_receipt();
         } else if self.pending {
             self.native_clock.advance_pause(c, None, u16::MAX);
-            if self.native_clock.elapsed() >= crate::move_input::ACCEPTANCE_TIMEOUT {
+            if self.native_clock.elapsed() >= crate::policies::move_input::ACCEPTANCE_TIMEOUT {
                 self.clear_receipt();
             }
         }
@@ -140,7 +144,7 @@ impl GrabHandoff {
             None,
             u16::MAX,
         );
-        if self.enemy_clock.elapsed() >= crate::move_input::ACCEPTANCE_TIMEOUT {
+        if self.enemy_clock.elapsed() >= crate::policies::move_input::ACCEPTANCE_TIMEOUT {
             self.clear_receipt();
         }
     }

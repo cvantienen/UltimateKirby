@@ -1,8 +1,7 @@
 //! Confirmed shield-contact responses. Inputs only; never force native states.
-use crate::{
-    gameplay::{ControllerOutput, Opponent},
-    roll_read::Target as ObservedTarget,
-};
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::observations::gameplay::Opponent;
+use crate::policies::spot_dodge::roll_read::Target as ObservedTarget;
 mod automatic;
 mod simple;
 pub use automatic::{AutomaticConfig, AutomaticLimits};
@@ -11,7 +10,7 @@ mod shield_up_b;
 /// Returns the `copied_target` result.
 /// Gets the copied target result.
 fn copied_target(target: &ObservedTarget) -> Opponent {
-    target.opponent(crate::native_states::situation::GROUND, None)
+    target.opponent(crate::fighters::native_states::situation::GROUND, None)
 }
 
 /// The locked target: live follow facts first, else the copied snapshot.
@@ -73,16 +72,16 @@ pub(super) fn target_within_range(
 pub fn stationary_grab_state(status: i32) -> bool {
     matches!(
         status,
-        crate::native_states::status::WAIT
-            | crate::native_states::GUARD_ON
-            | crate::native_states::GUARD
+        crate::fighters::native_states::status::WAIT
+            | crate::fighters::native_states::GUARD_ON
+            | crate::fighters::native_states::GUARD
     )
 }
 /// Only shield states may start an automatic shield grab.
 pub fn ground_grab_state(status: i32) -> bool {
     matches!(
         status,
-        crate::native_states::GUARD_ON | crate::native_states::GUARD
+        crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
     )
 }
 /// Held guard permits direct shield grab using native standing-catch readiness.
@@ -97,7 +96,7 @@ pub fn automatic_grab_ready_with_shield(
 ) -> bool {
     shielded
         && ground_grab_state(status)
-        && enabled(crate::native_states::transition_terms::CONT_CATCH)
+        && enabled(crate::fighters::native_states::transition_terms::CONT_CATCH)
 }
 /// Shield grabs may punish ordinary hittable opponents without enemy shield.
 /// Downed/tripped bodies cannot be ordinary-grab targets; shield Up-B may hit
@@ -105,12 +104,12 @@ pub fn automatic_grab_ready_with_shield(
 pub fn automatic_grab_target_status_with_shield(status: i32, shielded: bool) -> bool {
     shielded
         && automatic_shield_target_status(status)
-        && !crate::native_states::ordinary_grab_immune(status)
+        && !crate::fighters::native_states::ordinary_grab_immune(status)
 }
 /// Up-B may hit a vulnerable downed opponent that cannot be grabbed. Keep
 /// captures, ledge visits and noncombat states outside the ordinary OOS policy.
 pub fn automatic_shield_target_status(status: i32) -> bool {
-    crate::reaction_rules::automatic_target_available(status)
+    crate::policies::reaction_rules::automatic_target_available(status)
 }
 
 /// Keep guard for a direct OOS input, rather than requesting shield release and
@@ -120,10 +119,10 @@ pub(crate) fn direct_shield_input(
     mut out: ControllerOutput,
     right: [f32; 2],
 ) -> ControllerOutput {
-    use crate::native_input::*;
+    use crate::shared::native_input::*;
     if matches!(
         status,
-        crate::native_states::GUARD_ON | crate::native_states::GUARD
+        crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
     ) && out
         .stick
         .is_some_and(|stick| is_direct_shield_cancel(out.requested, stick, right))
@@ -135,7 +134,10 @@ pub(crate) fn direct_shield_input(
 
 /// Controller inputs that can cancel shield without a shield-drop handoff.
 pub(crate) fn is_direct_shield_cancel(buttons: u32, stick: [f32; 2], right: [f32; 2]) -> bool {
-    use crate::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, SEQUENCE_JUMP_BUTTONS};
+    use crate::shared::native_input::MAPPER_A;
+    use crate::shared::native_input::MAPPER_B;
+    use crate::shared::native_input::MAPPER_R;
+    use crate::shared::native_input::SEQUENCE_JUMP_BUTTONS;
     buttons & MAPPER_R != 0 && stick[1] >= 0.
         || buttons & SEQUENCE_JUMP_BUTTONS != 0 && stick[1] >= 0.
         || buttons & MAPPER_A != 0 && stick[1] >= 0.95
@@ -205,7 +207,7 @@ pub struct OutOfShield {
     /// Runtime guarded value used by OutOfShield..
     guarded: bool,
     /// Runtime response value used by OutOfShield..
-    response: crate::defense_response::Response,
+    response: crate::policies::defense_response::Response,
     /// Runtime simple value used by OutOfShield..
     simple: simple::Grab,
     /// Runtime shield up b value used by OutOfShield..
@@ -220,7 +222,7 @@ pub struct OutOfShield {
     configured_grab_wait: bool,
     /// Runtime configured settling value used by OutOfShield..
     configured_settling: bool,
-    guard_hold: crate::autopilot_guard::GuardHold,
+    guard_hold: crate::policies::autopilot_guard::GuardHold,
 }
 
 impl OutOfShield {
@@ -231,7 +233,7 @@ impl OutOfShield {
             kind: None,
             target: None,
             guarded: false,
-            response: crate::defense_response::Response::new(),
+            response: crate::policies::defense_response::Response::new(),
             simple: simple::Grab::new(),
             shield_up_b: shield_up_b::ShieldUpB::new(),
             configured_response: false,
@@ -239,7 +241,7 @@ impl OutOfShield {
             configured_shielded: false,
             configured_grab_wait: false,
             configured_settling: false,
-            guard_hold: crate::autopilot_guard::GuardHold::new(),
+            guard_hold: crate::policies::autopilot_guard::GuardHold::new(),
         }
     }
 
@@ -268,7 +270,7 @@ impl OutOfShield {
         self.configured_shielded = false;
         self.configured_grab_wait = false;
         self.configured_settling = false;
-        self.guard_hold = crate::autopilot_guard::GuardHold::new();
+        self.guard_hold = crate::policies::autopilot_guard::GuardHold::new();
         self.simple.cancel();
         self.shield_up_b.cancel();
         self.target = None;
@@ -276,7 +278,7 @@ impl OutOfShield {
     /// Ledge/manual takeover releases inputs immediately. Delivered R retains
     /// only its bounded receipt so a competing script cannot turn it into Up-B.
     pub fn suspend_automatic(&mut self) {
-        self.guard_hold = crate::autopilot_guard::GuardHold::new();
+        self.guard_hold = crate::policies::autopilot_guard::GuardHold::new();
         self.shield_up_b.cancel();
         self.response.suspend();
         if !self.simple.delivery_pending() {
@@ -324,13 +326,13 @@ impl OutOfShield {
         &mut self,
         allowed: bool,
         c: Context,
-        context: crate::gameplay::GameplayContext,
-        targets: [Option<crate::roll_read::Target>; 8],
-        attacker: Option<crate::gameplay::Opponent>,
+        context: crate::shared::observations::gameplay::GameplayContext,
+        targets: [Option<crate::policies::spot_dodge::roll_read::Target>; 8],
+        attacker: Option<crate::shared::observations::gameplay::Opponent>,
         range: f32,
         _legacy_far: f32,
     ) -> ControllerOutput {
-        let startup = crate::fighter_data::ordinary_grab(c.kind, crate::native_states::CATCH)
+        let startup = crate::fighters::fighter_data::ordinary_grab(c.kind, crate::fighters::native_states::CATCH)
             .map(|g| f32::from(g.first));
         self.sample_simple_timed(allowed, c, context, targets, attacker, range, startup)
     }
@@ -340,9 +342,9 @@ impl OutOfShield {
         &mut self,
         allowed: bool,
         c: Context,
-        context: crate::gameplay::GameplayContext,
-        targets: [Option<crate::roll_read::Target>; 8],
-        attacker: Option<crate::gameplay::Opponent>,
+        context: crate::shared::observations::gameplay::GameplayContext,
+        targets: [Option<crate::policies::spot_dodge::roll_read::Target>; 8],
+        attacker: Option<crate::shared::observations::gameplay::Opponent>,
         range: f32,
         startup: Option<f32>,
     ) -> ControllerOutput {
@@ -360,7 +362,7 @@ impl OutOfShield {
                 startup,
                 shielded: matches!(
                     c.status,
-                    crate::native_states::GUARD_ON..=crate::native_states::GUARD_DAMAGE
+                    crate::fighters::native_states::GUARD_ON..=crate::fighters::native_states::GUARD_DAMAGE
                 ),
             },
         )
@@ -370,9 +372,9 @@ impl OutOfShield {
         &mut self,
         allowed: bool,
         c: Context,
-        context: crate::gameplay::GameplayContext,
-        targets: [Option<crate::roll_read::Target>; 8],
-        follow: Option<crate::gameplay::Opponent>,
+        context: crate::shared::observations::gameplay::GameplayContext,
+        targets: [Option<crate::policies::spot_dodge::roll_read::Target>; 8],
+        follow: Option<crate::shared::observations::gameplay::Opponent>,
         shielded: bool,
         close: f32,
         startup: Option<f32>,
@@ -386,7 +388,7 @@ impl OutOfShield {
             shielded,
             close,
             startup,
-            crate::settings::AssistSettings {
+            crate::config::settings::AssistSettings {
                 fighter_kind: c.kind,
                 ..Default::default()
             },
@@ -445,23 +447,23 @@ impl OutOfShield {
     pub fn sample_configured(
         &mut self,
         enabled: bool,
-        rules: Option<&crate::reaction_rules::Resolved>,
-        settings: crate::settings::AssistSettings,
+        rules: Option<&crate::policies::reaction_rules::Resolved>,
+        settings: crate::config::settings::AssistSettings,
         c: Context,
-        context: crate::gameplay::GameplayContext,
+        context: crate::shared::observations::gameplay::GameplayContext,
         target: Option<Target>,
-        follow: Option<crate::gameplay::Opponent>,
+        follow: Option<crate::shared::observations::gameplay::Opponent>,
     ) -> ControllerOutput {
         self.simple.cancel();
         self.shield_up_b.cancel();
         if !enabled || rules.is_none() {
             self.cancel_pending();
-            self.guarded = c.status == crate::native_states::GUARD_DAMAGE;
+            self.guarded = c.status == crate::fighters::native_states::GUARD_DAMAGE;
             return ControllerOutput::default();
         }
         self.bind_actor(c);
         if let Some(previous_attacker) = self.response.target() {
-            let renewed_hit = c.status == crate::native_states::GUARD_DAMAGE
+            let renewed_hit = c.status == crate::fighters::native_states::GUARD_DAMAGE
                 && (!self.guarded
                     || c.stopped
                     || !c.shield_ready
@@ -473,11 +475,11 @@ impl OutOfShield {
                 self.cancel_pending();
                 self.guarded = false;
             } else {
-                self.guarded = c.status == crate::native_states::GUARD_DAMAGE;
+                self.guarded = c.status == crate::fighters::native_states::GUARD_DAMAGE;
                 return self.response.sample(enabled, settings, context, follow);
             }
         }
-        let hit = c.status == crate::native_states::GUARD_DAMAGE;
+        let hit = c.status == crate::fighters::native_states::GUARD_DAMAGE;
         if hit
             && (!self.guarded || target.is_some_and(|t| self.target.is_some_and(|id| id != t.id)))
         {
@@ -487,7 +489,7 @@ impl OutOfShield {
         if !c.grounded
             || !matches!(
                 c.status,
-                crate::native_states::GUARD_ON..=crate::native_states::GUARD_DAMAGE
+                crate::fighters::native_states::GUARD_ON..=crate::fighters::native_states::GUARD_DAMAGE
             )
         {
             self.cancel_pending();
@@ -506,7 +508,7 @@ impl OutOfShield {
         if let Some(enemy) = follow.filter(|e| e.id == t.id) {
             self.response.start(
                 rules.unwrap(),
-                crate::reaction_rules::Trigger::ShieldHit,
+                crate::policies::reaction_rules::Trigger::ShieldHit,
                 context,
                 enemy,
             );

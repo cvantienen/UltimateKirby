@@ -27,7 +27,7 @@ fn settings_navigation_adjustment_reset_and_save_never_start_actions() {
     m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     let tap = |m: &mut MenuSelection, b| {
         m.input(0, &p);
-        m.input(b | crate::native_input::MAPPER_L, &p)
+        m.input(b | crate::shared::native_input::MAPPER_L, &p)
     };
     tap(&mut m, DPAD_RIGHT);
     assert_eq!(m.appearance.theme, 1);
@@ -37,11 +37,11 @@ fn settings_navigation_adjustment_reset_and_save_never_start_actions() {
     let consumed = tap(&mut m, MAPPER_Y);
     assert_ne!(consumed & MAPPER_Y, 0);
     assert!(m.appearance_save_requested);
-    m.appearance_row = 9;
+    m.appearance_row = 14;
     tap(&mut m, MENU_STICK_CLICK);
     assert!(m.appearance_save_requested);
     assert!(!m.save_requested && m.preview_slot.is_none());
-    m.appearance_row = 8;
+    m.appearance_row = 13;
     tap(&mut m, MENU_STICK_CLICK);
     assert_eq!(m.appearance, Appearance::default());
     m.appearance_row = 0;
@@ -65,12 +65,12 @@ fn appearance_actions_require_navigation_but_saving_does_not_require_training() 
     assert_eq!(m.input_with_editing(MAPPER_Y, &p, false) & MAPPER_Y, 0);
     assert!(!m.appearance_save_requested);
     m.input_with_editing(0, &p, false);
-    m.appearance_row = 9;
+    m.appearance_row = 14;
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
     assert!(m.appearance_save_requested);
     assert!(!m.save_requested && m.preview_slot.is_none());
     m.input_with_editing(0, &p, false);
-    m.appearance_row = 9;
+    m.appearance_row = 14;
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
     assert!(
         m.appearance_save_requested,
@@ -100,6 +100,55 @@ fn panel_size_remains_independent_of_font_and_inside_screen() {
     let legacy = Appearance::parse(r#"{"compact":true,"theme":2}"#).unwrap();
     assert_eq!(legacy.theme, 2);
     assert!(!legacy.to_json().unwrap().contains("compact"));
+}
+
+#[test]
+fn narrow_dimensions_survive_validation_saving_and_controller_adjustments() {
+    let p = MenuPresets::default();
+    let mut m = MenuSelection::new(&p);
+    m.menu_hidden = false;
+    m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    m.appearance_row = 3;
+    m.appearance.width = 260;
+    m.input(0, &p);
+    m.input(MAPPER_L | DPAD_LEFT, &p);
+    assert_eq!(m.appearance.width, 240);
+    m.input(0, &p);
+    m.input(MAPPER_L | DPAD_LEFT, &p);
+    assert_eq!(m.appearance.width, 240);
+    let saved = Appearance::parse(&m.appearance.to_json().unwrap()).unwrap();
+    assert_eq!(saved.panel_size(1280.0, 720.0)[0], 240.0);
+    assert_eq!(saved.panel_size(640.0, 360.0)[0], 120.0);
+    m.input(0, &p);
+    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    assert_eq!(m.appearance.width, 260);
+    assert!(m.appearance_status.as_ref().unwrap().contains("Unsaved"));
+}
+
+#[test]
+fn ordered_appearance_fields_adjust_the_displayed_setting() {
+    let p = MenuPresets::default();
+    let mut m = MenuSelection::new(&p);
+    m.menu_hidden = false;
+    m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    for (row, label) in [
+        (3, "Width:"), (4, "Height:"), (5, "Location:"),
+        (6, "Position X:"), (7, "Position Y:"), (8, "Horizontal inset:"),
+        (9, "Vertical inset:"), (10, "Corner rounding:"),
+        (11, "Background opacity:"), (12, "Show help:"),
+    ] {
+        m.appearance_row = row;
+        let before = m.appearance_panel();
+        assert!(before.body[row].starts_with(label));
+        m.input(0, &p);
+        m.input(MAPPER_L | DPAD_RIGHT, &p);
+        let after = m.appearance_panel();
+        assert_ne!(before.body[row], after.body[row]);
+        for other in 0..MenuSelection::APPEARANCE_ROWS {
+            if other != row { assert_eq!(before.body[other], after.body[other]); }
+        }
+        assert!(!m.appearance_save_requested);
+    }
 }
 
 #[test]

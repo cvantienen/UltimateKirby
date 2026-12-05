@@ -4,10 +4,11 @@
 //! incoming projectile contact. Counter fighter admission remains separate from
 //! the shared contact solver: universal defense is not Lucina-only.
 use crate::game_ffi as game;
-use kirby_assist_core::{
-    auto_counter::{self as policy, Config, Context, Threat},
-    timing::AnimationSample,
-};
+use kirby_assist_core::fighters::auto_counter::self as policy;
+use kirby_assist_core::fighters::auto_counter::Config;
+use kirby_assist_core::fighters::auto_counter::Context;
+use kirby_assist_core::fighters::auto_counter::Threat;
+use kirby_assist_core::shared::timing::AnimationSample;
 
 /// # Safety
 /// `enemy` must be a live fighter with valid native attack geometry.
@@ -22,7 +23,7 @@ unsafe fn active_threat(
     budget: &mut usize,
     exhausted: &mut bool,
     require_direct: bool,
-    air: Option<kirby_assist_core::gameplay::AirPhysics>,
+    air: Option<kirby_assist_core::shared::observations::gameplay::AirPhysics>,
 ) -> Option<f32> {
     let mut scale = None;
     let mut earliest: Option<f32> = None;
@@ -82,7 +83,7 @@ pub(super) unsafe fn attacker_poses(
             break;
         }
         if id == own_id
-            || id >> 28 != kirby_assist_core::battle_objects::OBJECT_CATEGORY_FIGHTER
+            || id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
             || !game::is_active(id)
         {
             continue;
@@ -112,30 +113,30 @@ pub(super) unsafe fn observe(
     let config = config.filter(|_| allowed && policy::supports(kind))?;
     let status = reads.status_kind(own);
     let situation = reads.situation_kind(own);
-    let recovery_input = kirby_assist_core::native_states::airborne_damage_input(
+    let recovery_input = kirby_assist_core::fighters::native_states::airborne_damage_input(
         status, situation,
-        (situation == kirby_assist_core::native_states::situation::AIR
-            && (kirby_assist_core::native_states::status::DAMAGE_AIR
-                ..=kirby_assist_core::native_states::status::DAMAGE_FALL).contains(&status))
+        (situation == kirby_assist_core::fighters::native_states::situation::AIR
+            && (kirby_assist_core::fighters::native_states::status::DAMAGE_AIR
+                ..=kirby_assist_core::fighters::native_states::status::DAMAGE_FALL).contains(&status))
         .then(|| game::work_float(own,
-            kirby_assist_core::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME)));
+            kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME)));
     if !(policy::input_ready(status, situation, recovery_input)
-        || status == kirby_assist_core::native_states::status::SPECIAL_LW)
+        || status == kirby_assist_core::fighters::native_states::status::SPECIAL_LW)
         || !recovery_input
-            && kirby_assist_core::native_states::fighter_sequence_interrupted(kind, status)
+            && kirby_assist_core::fighters::native_states::fighter_sequence_interrupted(kind, status)
         || reads.capture_link(own)
     {
         return None;
     }
     let stopped = reads.is_stop(own);
     let can_special = !stopped
-        && status != kirby_assist_core::native_states::status::SPECIAL_LW
+        && status != kirby_assist_core::fighters::native_states::status::SPECIAL_LW
         && (recovery_input || policy::can_request(
             status,
             situation,
             game::transition_enabled(
                 own,
-                kirby_assist_core::native_states::transition_terms::CONT_SPECIAL_LW,
+                kirby_assist_core::fighters::native_states::transition_terms::CONT_SPECIAL_LW,
             ),
         ));
     let context = Context {
@@ -154,7 +155,7 @@ pub(super) unsafe fn observe(
     if !can_special {
         return Some((config, context, None));
     }
-    let Some(geometry_config) = kirby_assist_core::defense_response::scaled_body(config, game::scale(own)) else {
+    let Some(geometry_config) = kirby_assist_core::policies::defense_response::scaled_body(config, game::scale(own)) else {
         return Some((config, context, None));
     };
     let origin = [reads.pos_x(own), reads.pos_y(own), game::pos_z(own)];
@@ -166,7 +167,7 @@ pub(super) unsafe fn observe(
     {
         return Some((config, context, None));
     }
-    let air = (situation == kirby_assist_core::native_states::situation::AIR)
+    let air = (situation == kirby_assist_core::fighters::native_states::situation::AIR)
         .then(|| super::observations::native_air_physics(own))
         .flatten();
     let team = reads.team(own);
@@ -174,15 +175,15 @@ pub(super) unsafe fn observe(
     // Cover every slot in the bounded fighter and projectile snapshots. A
     // third multi-hitbox fighter must not veto an already observed close hit.
     let mut geometry_budget =
-        (kirby_assist_core::battle_objects::FIGHTER_CAPACITY
-            + kirby_assist_core::projectile_reflect::SOURCE_CAPACITY) * 8;
+        (kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY
+            + kirby_assist_core::fighters::game_and_watch::SOURCE_CAPACITY) * 8;
     let mut exhausted = false;
     let roster = reads
         .roster()
-        .unwrap_or([None; kirby_assist_core::battle_objects::FIGHTER_CAPACITY]);
+        .unwrap_or([None; kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY]);
     for id in roster.into_iter().flatten() {
         if id == own_id
-            || id >> 28 != kirby_assist_core::battle_objects::OBJECT_CATEGORY_FIGHTER
+            || id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
             || !game::is_active(id)
         {
             continue;
@@ -248,8 +249,8 @@ pub(super) unsafe fn observe(
     for source in super::attack_sources::projectiles().into_iter().flatten() {
         if !matches!(
             source.id >> 28,
-            kirby_assist_core::battle_objects::OBJECT_CATEGORY_WEAPON
-                | kirby_assist_core::battle_objects::OBJECT_CATEGORY_ITEM
+            kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_WEAPON
+                | kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_ITEM
         ) {
             continue;
         }
@@ -265,7 +266,7 @@ pub(super) unsafe fn observe(
         if reads.team(projectile) == team {
             continue;
         }
-        if !kirby_assist_core::battle_objects::is_projectile(
+        if !kirby_assist_core::shared::observations::battle_objects::is_projectile(
             source.id,
             reads.fighter_kind(projectile),
             reads.status_kind(projectile),

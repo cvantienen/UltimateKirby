@@ -1,6 +1,7 @@
 //! Cached presentation text for the selected row; no execution state or native UI dependencies.
 use super::*;
-use crate::fighter_tuning::{self, Tuning};
+use crate::fighters::fighter_tuning::self;
+use crate::fighters::fighter_tuning::Tuning;
 
 impl MenuSelection {
     /// Returns the `recipe_panel` result.
@@ -82,13 +83,13 @@ impl MenuSelection {
                 header: vec![builtin.label().into()],
                 body: vec![
                     match builtin {
-                        crate::button_bindings::Builtin::LModeSwap => "Press to switch L between ledge trap and auto spacing. Hold L to run the selected mode; release to stop. Switching while held cancels the old mode immediately.",
-                        crate::button_bindings::Builtin::Counter => "Hold to request a counter against a detected threat; release to stop. Lucina only; unavailable or unobserved threats cannot be countered.",
-                        crate::button_bindings::Builtin::CounterToggle => "Press to enable threat-based counter requests; press again to stop. Lucina only; no guaranteed counter against every attack.",
-                        crate::button_bindings::Builtin::Normal => "Uses this button's normal game action; no standalone assist or recipe runs.",
+                        crate::config::button_bindings::Builtin::LModeSwap => "Press to switch L between ledge trap and auto spacing. Hold L to run the selected mode; release to stop. Switching while held cancels the old mode immediately.",
+                        crate::config::button_bindings::Builtin::Counter => "Hold to request a counter against a detected threat; release to stop. Lucina only; unavailable or unobserved threats cannot be countered.",
+                        crate::config::button_bindings::Builtin::CounterToggle => "Press to enable threat-based counter requests; press again to stop. Lucina only; no guaranteed counter against every attack.",
+                        crate::config::button_bindings::Builtin::Normal => "Uses this button's normal game action; no standalone assist or recipe runs.",
                         _ => "Uses the existing input helper; no input recipe runs. The game still decides whether the action is available.",
                     }.into(),
-                    if builtin == crate::button_bindings::Builtin::Normal {
+                    if builtin == crate::config::button_bindings::Builtin::Normal {
                         "Keeps the button's normal action. Hold L + A to manage or add a custom sequence."
                     } else {
                         "This assignment replaces the button's normal action. Assign it to another button to move its control."

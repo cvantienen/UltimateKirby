@@ -1,6 +1,8 @@
 //! Separate Training assist rule lists; legacy saved identities remain stable.
 use super::*;
-use crate::reaction_rules::{Rule, SelfState, Trigger};
+use crate::policies::reaction_rules::Rule;
+use crate::policies::reaction_rules::SelfState;
+use crate::policies::reaction_rules::Trigger;
 impl MenuSelection {
     /// Returns an optional `mode_trigger` value.
     pub(super) fn mode_trigger(row: MenuRow) -> Option<Trigger> {
@@ -148,7 +150,7 @@ impl MenuSelection {
             };
             trigger = event;
         }
-        if self.mode_entries(presets, row).len() >= crate::reaction_rules::MAX_RULES_PER_MODE {
+        if self.mode_entries(presets, row).len() >= crate::policies::reaction_rules::MAX_RULES_PER_MODE {
             self.save_status =
                 Some("Eight rules in this assist; delete one before adding another".into());
             return;
@@ -207,7 +209,7 @@ impl MenuSelection {
                 if grab {
                     sequence.len = 1;
                     sequence.actions[0] = crate::sequence_config::Action::Input {
-                        buttons: crate::native_input::MAPPER_R,
+                        buttons: crate::shared::native_input::MAPPER_R,
                         stick: [0.; 2],
                         frames: 4,
                         relative: false,
@@ -347,7 +349,8 @@ impl MenuSelection {
         buttons: u32,
         pressed: u32,
     ) -> bool {
-        use crate::native_input::{MAPPER_A as A, MAPPER_B as B};
+        use crate::shared::native_input::MAPPER_A as A;
+        use crate::shared::native_input::MAPPER_B as B;
         let Some((row, _)) = self.mode_editor_origin.as_ref() else {
             return false;
         };

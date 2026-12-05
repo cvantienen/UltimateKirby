@@ -42,10 +42,11 @@ fn slow_config_baseline_and_fixed_fast_cap_remain_supported() {
 
 #[test]
 fn faster_walk_still_clears_dash_flick_bits_and_restores_physical_input_on_exit() {
-    use kirby_assist_core::{
-        manual_controls::{ManualOverlay, TurboOutput, LEFT_STICK_DIRECTIONS},
-        native_input::{ButtonTrace, MAPPER_A},
-    };
+    use kirby_assist_core::manual_controls::ManualOverlay;
+    use kirby_assist_core::manual_controls::TurboOutput;
+    use kirby_assist_core::manual_controls::LEFT_STICK_DIRECTIONS;
+    use kirby_assist_core::shared::native_input::ButtonTrace;
+    use kirby_assist_core::shared::native_input::MAPPER_A;
     let human = ButtonTrace {
         held: MAPPER_A | LEFT_STICK_DIRECTIONS,
         previous: MAPPER_A | LEFT_STICK_DIRECTIONS,

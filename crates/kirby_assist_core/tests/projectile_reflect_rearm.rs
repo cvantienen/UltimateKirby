@@ -1,10 +1,13 @@
 //! Real native source-cache + reflector lifecycle regressions. No game writes.
-use kirby_assist_core::{
-    fighter_tuning::Tuning,
-    native_input::MAPPER_B,
-    projectile_reflect::{Config, Context, ProjectileKey, Reflector, Sources, Threat},
-    timing::AnimationSample,
-};
+use kirby_assist_core::fighters::fighter_tuning::Tuning;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::fighters::game_and_watch::Config;
+use kirby_assist_core::fighters::game_and_watch::Context;
+use kirby_assist_core::fighters::game_and_watch::ProjectileKey;
+use kirby_assist_core::fighters::game_and_watch::Reflector;
+use kirby_assist_core::fighters::game_and_watch::Sources;
+use kirby_assist_core::fighters::game_and_watch::Threat;
+use kirby_assist_core::shared::timing::AnimationSample;
 const SHOT: u32 = 0x10000021;
 fn config() -> Config {
     let mut tuning = Tuning::default();
@@ -13,8 +16,8 @@ fn config() -> Config {
 }
 fn own(status: i32, gauge: f32) -> Context {
     Context {
-        kind: kirby_assist_core::fighter_kinds::MR_GAME_AND_WATCH,
-        situation: kirby_assist_core::native_states::situation::GROUND,
+        kind: kirby_assist_core::fighters::fighter_kinds::MR_GAME_AND_WATCH,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         facing: 1.,
         can_special: true,
         gauge,
@@ -53,7 +56,7 @@ fn complete(engine: &mut Reflector, key: ProjectileKey, status: i32, gauge: f32)
                 true,
                 Some(config()),
                 own(
-                    kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START,
+                    kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START,
                     gauge,
                 ),
                 incoming(key),
@@ -92,7 +95,7 @@ fn repeated_samus_missile_articles_rearm_on_the_first_legal_observation_without_
         complete(
             &mut engine,
             key,
-            kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_REFLECT,
+            kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_REFLECT,
             0.,
         );
         assert_eq!(
@@ -129,7 +132,7 @@ fn successive_charge_shots_rearm_with_partial_gauge_and_full_bucket_never_dumps_
         complete(
             &mut engine,
             key,
-            kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_CATCH,
+            kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_CATCH,
             gauge,
         );
     }
@@ -198,7 +201,7 @@ fn a_fresh_attack_on_the_tracked_object_does_not_restart_an_inflight_bucket() {
                 true,
                 Some(config()),
                 own(
-                    kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START,
+                    kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START,
                     0.,
                 ),
                 incoming(next),
@@ -213,7 +216,7 @@ fn a_fresh_attack_on_the_tracked_object_does_not_restart_an_inflight_bucket() {
         true,
         Some(config()),
         own(
-            kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_REFLECT,
+            kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_REFLECT,
             0.,
         ),
         incoming(next),

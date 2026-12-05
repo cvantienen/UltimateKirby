@@ -1,11 +1,11 @@
 //! Input-only counter policy for explicitly configured fighters.
-use crate::{
-    fighter_tuning::{self as tuning, Tuning},
-    gameplay::ControllerOutput,
-    ledge_trap::SEQUENCE_BUTTONS,
-    native_input::MAPPER_B,
-    timing::{AnimationClock, AnimationSample},
-};
+use crate::fighters::fighter_tuning::self as tuning;
+use crate::fighters::fighter_tuning::Tuning;
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
+use crate::shared::native_input::MAPPER_B;
+use crate::shared::timing::AnimationClock;
+use crate::shared::timing::AnimationSample;
 
 /// Reports the currently verified down-special counter adapter: Lucina only.
 ///
@@ -13,7 +13,10 @@ use crate::{
 /// fighter requires verified native readiness/startup/confirmation behavior and
 /// focused regression cases, not merely adding its name to this predicate.
 pub fn supports(kind: i32) -> bool {
-    kind == crate::fighter_kinds::LUCINA
+    crate::shared::controller::fighter_capabilities::supports(
+        kind,
+        crate::shared::controller::fighter_capabilities::Capability::MeleeCounter,
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -91,13 +94,13 @@ pub fn predicted_attack(
         || !rate.is_finite()
         || rate <= 0.0
         || !(melee_status(status)
-            || status >= crate::native_states::status::SPECIAL_N
-                && !crate::native_states::fighter_sequence_interrupted(kind, status))
+            || status >= crate::fighters::native_states::status::SPECIAL_N
+                && !crate::fighters::native_states::fighter_sequence_interrupted(kind, status))
         || !config.valid()
     {
         return None;
     }
-    let move_data = crate::fighter_data::fighter(kind)?.move_for_motion(motion)?;
+    let move_data = crate::fighters::fighter_data::fighter(kind)?.move_for_motion(motion)?;
     if !move_data.has_damage_data()
         || move_data.active.iter().any(|window| {
             frame >= f32::from(window.first) && frame < f32::from(window.last) + 1.0
@@ -144,7 +147,7 @@ pub fn prefer_incoming(config: Config, best: Option<Threat>, candidate: Threat) 
 }
 
 /// Projectile attack generations, not optional native animations, identify a shot.
-pub fn projectile_threat(source: crate::projectile_reflect::ProjectileKey, in_frames: f32) -> Threat {
+pub fn projectile_threat(source: crate::fighters::game_and_watch::ProjectileKey, in_frames: f32) -> Threat {
     Threat {
         id: source.id,
         motion: (1u64 << 63) | u64::from(source.generation),
@@ -246,10 +249,10 @@ pub fn attacker_relevant(
 /// Estimated lifetime within the current catalog window, never the next hit.
 /// This bounds a live-geometry forecast; it is not native per-slot expiry.
 pub fn active_remaining(kind: i32, motion: u64, frame: f32, rate: f32) -> Option<f32> {
-    if !crate::timing::clock_known(motion, frame, rate) {
+    if !crate::shared::timing::clock_known(motion, frame, rate) {
         return None;
     }
-    let data = crate::fighter_data::fighter(kind)?.move_for_motion(motion)?;
+    let data = crate::fighters::fighter_data::fighter(kind)?.move_for_motion(motion)?;
     if !data.has_damage_data() {
         return None;
     }
@@ -268,7 +271,7 @@ pub fn forecast_horizon(config: Config, remaining: Option<f32>) -> f32 {
 /// Fighter-owned normal and recovery attacks establish a melee source without
 /// unverified capability bytes. Specials/articles need separate ownership evidence.
 pub fn melee_status(status: i32) -> bool {
-    use crate::native_states::status;
+    use crate::fighters::native_states::status;
     (status::ATTACK..=status::ATTACK_AIR).contains(&status)
         || matches!(status, status::DOWN_STAND_ATTACK | status::CLIFF_ATTACK)
 }
@@ -287,7 +290,7 @@ pub fn active_melee_threat(
     config: Config,
     origin: [f32; 3],
     own_velocity: [f32; 2],
-    hitbox: crate::autopilot_guard::Hitbox,
+    hitbox: crate::policies::autopilot_guard::Hitbox,
 ) -> bool {
     active_melee_contact(config, origin, own_velocity, hitbox, config.horizon())
         .is_some_and(|contact| contact >= config.activation())
@@ -299,13 +302,13 @@ pub fn active_melee_contact(
     config: Config,
     origin: [f32; 3],
     own_velocity: [f32; 2],
-    hitbox: crate::autopilot_guard::Hitbox,
+    hitbox: crate::policies::autopilot_guard::Hitbox,
     remaining: f32,
 ) -> Option<f32> {
     if !config.valid() || !remaining.is_finite() || remaining < 0.0 {
         return None;
     }
-    crate::projectile_geometry::swept_capsule_aabb(
+    crate::shared::observations::projectile_geometry::swept_capsule_aabb(
         hitbox,
         [
             origin[0] - config.half_width,
@@ -329,14 +332,14 @@ pub fn incoming_contact(
     config: Config,
     mut origin: [f32; 3],
     mut velocity: [f32; 2],
-    mut hitbox: crate::autopilot_guard::Hitbox,
+    mut hitbox: crate::policies::autopilot_guard::Hitbox,
     remaining: f32,
-    air: Option<crate::gameplay::AirPhysics>,
+    air: Option<crate::shared::observations::gameplay::AirPhysics>,
 ) -> Option<f32> {
     let Some(air) = air else {
         return active_melee_contact(config, origin, velocity, hitbox, remaining);
     };
-    let air = crate::gameplay::AirPhysics::new(air.gravity, air.terminal_speed)?;
+    let air = crate::shared::observations::gameplay::AirPhysics::new(air.gravity, air.terminal_speed)?;
     if !config.valid()
         || !remaining.is_finite()
         || remaining < 0.0
@@ -390,12 +393,12 @@ pub fn projectile_owner_near(origin: [f32; 3], owner: [f32; 3], half_depth: f32)
 /// native input handling still decides whether the special starts.
 pub fn can_request(status: i32, situation: i32, transition_enabled: bool) -> bool {
     ready(status, situation)
-        && (transition_enabled || crate::native_states::moving_down_special_input(status, situation)
-            || situation == crate::native_states::situation::AIR
-                && matches!(status, crate::native_states::status::JUMP
-                    | crate::native_states::status::JUMP_AERIAL
-                    | crate::native_states::status::FALL
-                    | crate::native_states::status::FALL_AERIAL))
+        && (transition_enabled || crate::fighters::native_states::moving_down_special_input(status, situation)
+            || situation == crate::fighters::native_states::situation::AIR
+                && matches!(status, crate::fighters::native_states::status::JUMP
+                    | crate::fighters::native_states::status::JUMP_AERIAL
+                    | crate::fighters::native_states::status::FALL
+                    | crate::fighters::native_states::status::FALL_AERIAL))
 }
 
 /// `recovery_input` is admitted by the native airborne damage countdown, not a
@@ -403,7 +406,7 @@ pub fn can_request(status: i32, situation: i32, transition_enabled: bool) -> boo
 pub fn input_ready(status: i32, situation: i32, recovery_input: bool) -> bool {
     ready(status, situation)
         || recovery_input
-            && crate::native_states::airborne_damage_input(status, situation, Some(0.0))
+            && crate::fighters::native_states::airborne_damage_input(status, situation, Some(0.0))
 }
 
 pub fn aim_confirmed(
@@ -414,28 +417,28 @@ pub fn aim_confirmed(
     direction: f32,
 ) -> ControllerOutput {
     if !enabled
-        || kind != crate::fighter_kinds::LUCINA
-        || status != crate::native_states::status::SPECIAL_LW
+        || !supports(kind)
+        || status != crate::fighters::native_states::status::SPECIAL_LW
         || !["special_lw", "special_air_lw"]
             .into_iter()
-            .any(|name| motion == crate::timing::motion_hash(name))
+            .any(|name| motion == crate::shared::timing::motion_hash(name))
         || !direction.is_finite()
         || direction.abs() < 0.001
     {
         return ControllerOutput::NONE;
     }
     ControllerOutput {
-        owned: crate::native_input::MAPPER_LEFT_STICK_HORIZONTAL,
+        owned: crate::shared::native_input::MAPPER_LEFT_STICK_HORIZONTAL,
         stick: Some([direction.signum(), 0.]),
         ..ControllerOutput::NONE
     }
 }
 
 pub fn ready(status: i32, situation: i32) -> bool {
-    matches!(situation, crate::native_states::situation::GROUND | crate::native_states::situation::AIR)
-        && !crate::native_states::sequence_interrupted(status)
-        && !crate::action_owner::native_grab_active(status)
-        && status != crate::native_states::status::SPECIAL_LW
+    matches!(situation, crate::fighters::native_states::situation::GROUND | crate::fighters::native_states::situation::AIR)
+        && !crate::fighters::native_states::sequence_interrupted(status)
+        && !crate::shared::controller::action_owner::native_grab_active(status)
+        && status != crate::fighters::native_states::status::SPECIAL_LW
 }
 
 #[derive(Clone, Copy)]
@@ -560,7 +563,7 @@ impl Counter {
     /// A completed special relinquishes ownership before the next mapper poll.
     pub fn finished(&mut self, status: i32, frame: f32) -> bool {
         if (self.receipt || self.release_pending)
-            && status == crate::native_states::status::SPECIAL_LW
+            && status == crate::fighters::native_states::status::SPECIAL_LW
             && frame.is_finite()
             && frame >= 0.0
         {
@@ -585,7 +588,7 @@ impl Counter {
             .iter()
             .position(|old| old.is_some_and(|(old_id, _, _, _)| old_id == id));
         if let Some(old) = index.and_then(|i| self.attacker_poses[i]) {
-            if !crate::timing::same_motion_event(old, pose) {
+            if !crate::shared::timing::same_motion_event(old, pose) {
                 if self.last_object == id {
                     self.last = None;
                     self.attempts = 0;
@@ -691,20 +694,20 @@ impl Counter {
             return ControllerOutput::default();
         }
         if self.confirmed_target.is_some()
-            && c.animation.status == crate::native_states::status::SPECIAL_LW
+            && c.animation.status == crate::fighters::native_states::status::SPECIAL_LW
         {
             return ControllerOutput::NONE;
         }
         self.confirmed_target = None;
         let recovery_input = c.can_special
-            && crate::native_states::airborne_damage_input(
+            && crate::fighters::native_states::airborne_damage_input(
                 c.animation.status,
                 c.situation,
                 Some(0.0),
             );
         if !input_ready(c.animation.status, c.situation, recovery_input)
             || !recovery_input
-                && crate::native_states::fighter_sequence_interrupted(c.kind, c.animation.status)
+                && crate::fighters::native_states::fighter_sequence_interrupted(c.kind, c.animation.status)
             || c.stopped
         {
             self.cancel();
@@ -732,7 +735,7 @@ impl Counter {
             return Self::release_output();
         }
         if self.receipt {
-            if c.animation.status == crate::native_states::status::SPECIAL_LW {
+            if c.animation.status == crate::fighters::native_states::status::SPECIAL_LW {
                 return ControllerOutput::default();
             }
             if self.receipt_polls >= 2

@@ -1,13 +1,17 @@
 //! Cross-fighter admission and revision-built observation requirements.
-use kirby_assist_core::{
-    fighter_profiles::FighterProfiles,
-    gameplay::GameplayContext,
-    native_input::{MAPPER_A, MAPPER_B, MAPPER_ZR},
-    reaction_rules::{sample_optional_simple, simple_readiness, Candidate, Engine, Resolved},
-    roll_read::Target,
-    sequence_config::Catalog,
-    settings::AssistSettings,
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::native_input::MAPPER_A;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::policies::reaction_rules::sample_optional_simple;
+use kirby_assist_core::policies::reaction_rules::simple_readiness;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
 
 fn rules(events: &[(&str, &str)]) -> Resolved {
     let mut result = Resolved::default();
@@ -30,8 +34,8 @@ fn context() -> GameplayContext {
     GameplayContext {
         gameplay: true,
         held: true,
-        status: kirby_assist_core::native_states::status::WAIT,
-        situation: kirby_assist_core::native_states::situation::GROUND,
+        status: kirby_assist_core::fighters::native_states::status::WAIT,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         motion_kind: 1,
         motion_rate: 1.,
         facing: 1.,
@@ -66,7 +70,7 @@ fn custom_attacks_do_not_require_up_b_and_up_b_keeps_its_own_gate_for_every_figh
     let up_b = rules(&[("auto_roll", "up_b:4")]);
     let profiles = FighterProfiles::default();
     let mut checked = 0;
-    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         if profiles.profile(kind).is_none() {
             continue;
         }
@@ -76,9 +80,9 @@ fn custom_attacks_do_not_require_up_b_and_up_b_keeps_its_own_gate_for_every_figh
             ..Default::default()
         };
         for status in [
-            kirby_assist_core::native_states::ESCAPE_F,
-            kirby_assist_core::native_states::ESCAPE,
-            kirby_assist_core::native_states::status::ESCAPE_AIR,
+            kirby_assist_core::fighters::native_states::ESCAPE_F,
+            kirby_assist_core::fighters::native_states::ESCAPE,
+            kirby_assist_core::fighters::native_states::status::ESCAPE_AIR,
         ] {
             let t = targets(status, 20., 8.);
             let readiness = simple_readiness(attacks.simple_starts(), context(), &t, || {
@@ -101,7 +105,7 @@ fn custom_attacks_do_not_require_up_b_and_up_b_keeps_its_own_gate_for_every_figh
             );
             assert_eq!(output.requested & MAPPER_B, 0);
         }
-        let t = targets(kirby_assist_core::native_states::ESCAPE_F, 10., 0.);
+        let t = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10., 0.);
         let readiness = simple_readiness(up_b.simple_starts(), context(), &t, || {
             panic!("Up-B must never use ordinary action readiness")
         });
@@ -128,11 +132,11 @@ fn custom_attacks_do_not_require_up_b_and_up_b_keeps_its_own_gate_for_every_figh
 fn shield_readiness_is_lazy_shared_and_never_queried_for_invalid_or_unconfigured_events() {
     let rules = rules(&[("auto_roll", "down_smash:1"), ("auto_spot_dodge", "a:1")]);
     let c = GameplayContext {
-        status: kirby_assist_core::native_states::GUARD,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         ..context()
     };
-    let mut t = targets(kirby_assist_core::native_states::ESCAPE_F, 10., 0.);
-    t[1] = targets(kirby_assist_core::native_states::ESCAPE, 5., 0.)[0];
+    let mut t = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10., 0.);
+    t[1] = targets(kirby_assist_core::fighters::native_states::ESCAPE, 5., 0.)[0];
     let mut calls = 0;
     assert_eq!(
         simple_readiness(rules.simple_starts(), c, &t, || {
@@ -147,9 +151,9 @@ fn shield_readiness_is_lazy_shared_and_never_queried_for_invalid_or_unconfigured
         [false; 3]
     );
     for t in [
-        targets(kirby_assist_core::native_states::ESCAPE_F, 20.1, 0.),
-        targets(kirby_assist_core::native_states::ESCAPE_F, 0., 8.1),
-        targets(kirby_assist_core::native_states::ESCAPE_AIR, 5., 0.),
+        targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 20.1, 0.),
+        targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 0., 8.1),
+        targets(kirby_assist_core::fighters::native_states::ESCAPE_AIR, 5., 0.),
     ] {
         assert_eq!(
             simple_readiness(rules.simple_starts(), c, &t, || panic!(
@@ -161,7 +165,7 @@ fn shield_readiness_is_lazy_shared_and_never_queried_for_invalid_or_unconfigured
     for c in [
         GameplayContext { stopped: true, ..c },
         GameplayContext {
-            situation: kirby_assist_core::native_states::situation::AIR,
+            situation: kirby_assist_core::fighters::native_states::situation::AIR,
             ..c
         },
         GameplayContext {
@@ -169,11 +173,11 @@ fn shield_readiness_is_lazy_shared_and_never_queried_for_invalid_or_unconfigured
             ..c
         },
         GameplayContext {
-            status: kirby_assist_core::native_states::status::DAMAGE_FLY_REFLECT_LR,
+            status: kirby_assist_core::fighters::native_states::status::DAMAGE_FLY_REFLECT_LR,
             ..c
         },
         GameplayContext {
-            status: kirby_assist_core::native_states::status::CATCH_WAIT,
+            status: kirby_assist_core::fighters::native_states::status::CATCH_WAIT,
             ..c
         },
     ] {
@@ -190,14 +194,14 @@ fn shield_readiness_is_lazy_shared_and_never_queried_for_invalid_or_unconfigured
 fn moving_grounded_roll_reaction_starts_without_waiting_for_idle() {
     let rules = rules(&[("auto_roll", "down_smash:1")]);
     for status in [
-        kirby_assist_core::native_states::status::DASH,
-        kirby_assist_core::native_states::status::RUN,
+        kirby_assist_core::fighters::native_states::status::DASH,
+        kirby_assist_core::fighters::native_states::status::RUN,
     ] {
         let c = GameplayContext {
             status,
             ..context()
         };
-        let t = targets(kirby_assist_core::native_states::ESCAPE_F, 10., 0.);
+        let t = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10., 0.);
         let readiness = simple_readiness(rules.simple_starts(), c, &t, || {
             panic!("moving attack should not query shield readiness")
         });
@@ -258,7 +262,7 @@ fn grab_backup_and_grab_dodge_floor_requirements_are_independent_of_auto_react()
 
 #[test]
 fn enabled_families_request_only_their_own_backup_and_dodge_observations() {
-    use kirby_assist_core::reaction_rules::AutomaticEvent;
+    use kirby_assist_core::policies::reaction_rules::AutomaticEvent;
     for (event, shield, dodge) in [
         ("auto_shield_backup", true, false),
         ("auto_grab_dodged", false, true),
@@ -293,7 +297,7 @@ fn unconfigured_fighters_do_not_construct_or_retain_a_roll_engine_during_grab_ob
                 Some(&grabs),
                 Default::default(),
                 context(),
-                targets(kirby_assist_core::native_states::GUARD, 5., 0.),
+                targets(kirby_assist_core::fighters::native_states::GUARD, 5., 0.),
                 None,
                 [false; 3]
             )
@@ -321,18 +325,20 @@ fn unconfigured_fighters_do_not_construct_or_retain_a_roll_engine_during_grab_ob
 
 #[test]
 fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() {
-    use kirby_assist_core::out_of_shield::{AutomaticConfig, Context, OutOfShield};
+    use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
+    use kirby_assist_core::policies::out_of_shield::Context;
+    use kirby_assist_core::policies::out_of_shield::OutOfShield;
     let ordinary = rules(&[("auto_shield_backup", "up_smash:4")]);
     let up_b = rules(&[("auto_shield_backup", "up_b:4")]);
     let profiles = FighterProfiles::default();
-    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         if profiles.profile(kind).is_none() {
             continue;
         }
         let c = Context {
             object: 1,
             kind,
-            status: kirby_assist_core::native_states::GUARD,
+            status: kirby_assist_core::fighters::native_states::GUARD,
             motion: 1,
             frame: 0.,
             rate: 1.,
@@ -347,7 +353,7 @@ fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() 
             threatened: false,
         };
         let lc = GameplayContext {
-            status: kirby_assist_core::native_states::GUARD,
+            status: kirby_assist_core::fighters::native_states::GUARD,
             ..context()
         };
         let mut t = targets(0, -5., 0.);
@@ -369,7 +375,7 @@ fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() 
                 },
                 AutomaticConfig {
                     backup: rules.automatic_sequence(
-                        kirby_assist_core::reaction_rules::AutomaticEvent::ShieldBackup,
+                        kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup,
                     ),
                     ..Default::default()
                 },
@@ -396,7 +402,7 @@ fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() 
                 ..c
             },
             Context {
-                status: kirby_assist_core::native_states::status::CATCH_WAIT,
+                status: kirby_assist_core::fighters::native_states::status::CATCH_WAIT,
                 ..c
             },
         ] {
@@ -479,9 +485,9 @@ fn configured_boxed_engine_is_reused_between_polls() {
 
 #[test]
 fn profile_fallback_cannot_relabel_another_fighters_selected_tapes() {
-    use kirby_assist_core::{
-        fighter_profiles::FighterProfiles, sequence_config::Catalog, settings::AssistSettings,
-    };
+    use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+    use kirby_assist_core::sequence_config::Catalog;
+    use kirby_assist_core::config::settings::AssistSettings;
     let profiles = FighterProfiles::default();
     let recipe = Catalog::parse(
         "[bowser.roll.private]\nstart_delay=0\nactions=up_b:4,drift:opponent:1:69\n",

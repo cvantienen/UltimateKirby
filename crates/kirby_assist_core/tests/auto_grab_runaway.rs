@@ -1,9 +1,8 @@
-use kirby_assist_core::{
-    gameplay::GameplayContext,
-    native_input::MAPPER_R,
-    out_of_shield::{Context, OutOfShield},
-    roll_read::Target,
-};
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::native_input::MAPPER_R;
+use kirby_assist_core::policies::out_of_shield::Context;
+use kirby_assist_core::policies::out_of_shield::OutOfShield;
+use kirby_assist_core::policies::spot_dodge::roll_read::Target;
 fn own(kind: i32, status: i32) -> Context {
     Context {
         object: 1,
@@ -39,7 +38,7 @@ fn target(x: f32) -> [Option<Target>; 8] {
     let mut t = [None; 8];
     t[0] = Some(Target {
         id: 2,
-        status: kirby_assist_core::native_states::GUARD,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         motion: 2,
         frame: 0.,
         rate: 1.,
@@ -55,7 +54,7 @@ fn sample(
     kind: i32,
     status: i32,
     x: f32,
-) -> kirby_assist_core::gameplay::ControllerOutput {
+) -> kirby_assist_core::shared::observations::gameplay::ControllerOutput {
     o.sample_automatic(
         true,
         own(kind, status),
@@ -69,7 +68,7 @@ fn sample(
 }
 #[test]
 fn automatic_grabs_never_start_runs_or_unshielded_inputs_for_any_fighter() {
-    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         let mut tool = OutOfShield::new();
         for status in [0, 1, 3, 4] {
             for x in [10., 30.] {
@@ -89,16 +88,16 @@ fn automatic_grabs_never_start_runs_or_unshielded_inputs_for_any_fighter() {
 #[test]
 fn shield_grab_does_not_leave_run_input_after_native_catch_or_actor_replacement() {
     let mut tool = OutOfShield::new();
-    let guard = kirby_assist_core::native_states::GUARD;
+    let guard = kirby_assist_core::fighters::native_states::GUARD;
     let out = sample(&mut tool, 15, guard, 10.);
     assert_eq!(
         out.requested,
-        MAPPER_R | kirby_assist_core::native_input::MAPPER_ZR
+        MAPPER_R | kirby_assist_core::shared::native_input::MAPPER_ZR
     );
     assert_eq!(out.stick, Some([0.; 2]));
     tool.mapped_grab(0, 2);
     assert_eq!(
-        sample(&mut tool, 15, kirby_assist_core::native_states::CATCH, 10.),
+        sample(&mut tool, 15, kirby_assist_core::fighters::native_states::CATCH, 10.),
         Default::default()
     );
     assert_eq!(sample(&mut tool, 22, 0, 10.), Default::default());
@@ -106,21 +105,21 @@ fn shield_grab_does_not_leave_run_input_after_native_catch_or_actor_replacement(
 }
 #[test]
 fn default_grab_calculations_use_each_fighters_references_and_saved_reach() {
-    use kirby_assist_core::{
-        fighter_data, fighter_profiles::FighterProfiles, fighter_tuning::Tuning,
-    };
+    use kirby_assist_core::fighters::fighter_data;
+    use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+    use kirby_assist_core::fighters::fighter_tuning::Tuning;
     let profiles = FighterProfiles::default();
     let t = Tuning::default();
-    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         let Some(p) = profiles.profile(kind) else {
             continue;
         };
         let range = p.grab.grab.standing_range;
         let known_reaches =
-            fighter_data::ordinary_grab(kind, kirby_assist_core::native_states::CATCH)
+            fighter_data::ordinary_grab(kind, kirby_assist_core::fighters::native_states::CATCH)
                 .zip(fighter_data::ordinary_grab(
                     kind,
-                    kirby_assist_core::native_states::CATCH_DASH,
+                    kirby_assist_core::fighters::native_states::CATCH_DASH,
                 ))
                 .and_then(|(stand, dash)| Some((stand.reach?, dash.reach?)))
                 .filter(|(stand, dash)| *stand > 0.0 && *dash > 0.0);

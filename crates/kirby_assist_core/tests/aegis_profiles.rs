@@ -1,12 +1,12 @@
 //! Playable registrations are distinct from read-only DLC reference records.
-use kirby_assist_core::{
-    fighter_profiles::FighterProfiles,
-    ledge_trap::ResponseImplementation,
-    projectile_reflect,
-    sequence_config::{Action, Catalog, SequenceLibrary},
-    settings::AssistSettings,
-    settings_menu::MenuSelection,
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::policies::ledge_trap::ResponseImplementation;
+use kirby_assist_core::fighters::game_and_watch as projectile_reflect;
+use kirby_assist_core::sequence_config::Action;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::SequenceLibrary;
+use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::settings_menu::MenuSelection;
 
 #[test]
 fn both_native_aegis_identities_enable_their_own_editable_menus_without_inherited_attacks() {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::native_input::*;
+use crate::shared::native_input::*;
 /// Constructs a parsed input action from the supplied arguments.
 fn input(buttons: u32, stick: [f32; 2], frames: u8, relative: bool) -> Action {
     Action::Input {
@@ -30,7 +30,7 @@ fn sequence_auto_tilt_parses_and_round_trips() {
         .sequence;
     assert_eq!(
         sequence.auto_tilt,
-        Some(crate::posture::TiltSettings {
+        Some(crate::policies::posture::TiltSettings {
             down: true,
             forward: true,
             up: true
@@ -97,9 +97,9 @@ fn only_saved_ledge_geometry_directions_need_a_ledge() {
 }
 
 #[test]
-fn retired_universal_bindings_require_migration_and_fighter_bindings_stay_separate() {
+fn unsupported_universal_bindings_fail_and_fighter_bindings_stay_separate() {
     let error = Catalog::parse("# saved binding\n\n[universal.x.old]\nold invalid text ignored").unwrap_err();
-    assert_eq!(error, "line 3: retired configuration [universal.x.old]; remove it or migrate to a supported fighter-specific recipe");
+    assert_eq!(error, "line 3: unknown fighter universal");
     let source="[kirby.x.custom]\nstart_delay=0\nactions=short_hop\n[yoshi.x.custom]\nstart_delay=2\nactions=grab\n[kirby.y.custom]\nstart_delay=1\nactions=shield\n";
     let c = Catalog::parse(source).unwrap();
     assert_eq!(c.len(), 3);
@@ -108,7 +108,7 @@ fn retired_universal_bindings_require_migration_and_fighter_bindings_stay_separa
     assert!(Catalog::parse("[kirby.x.bad]\nstart_delay=oops\nactions=grab").is_err());
 }
 #[test]
-fn retired_button_headers_require_migration_before_their_bodies_are_read() {
+fn unsupported_button_headers_fail_before_their_bodies_are_read() {
     for header in [
         "universal.y.old", "universal.button_x.old", "universal.button-y.old",
         "universal.button x.old", "universal.BUTTON Y.old",
@@ -116,18 +116,18 @@ fn retired_button_headers_require_migration_before_their_bodies_are_read() {
         "kirby.lz.old", "kirby.rz.old",
     ] {
         let error = Catalog::parse(&format!("# saved binding\n\n[{header}]\ninvalid body")).unwrap_err();
-        assert_eq!(error, format!("line 3: retired configuration [{header}]; remove it or migrate to a supported fighter-specific recipe"));
+        assert!(error.starts_with("line 3: unknown fighter") || error.starts_with("line 3: unknown situation"), "{header}: {error}");
     }
 }
 
 #[test]
-fn retired_builtin_assignments_require_migration_but_short_hop_actions_remain_valid() {
+fn unsupported_builtin_assignments_fail_but_short_hop_actions_remain_valid() {
     for token in [
         "short_hop", "auto_defense_hold", "auto_defense_toggle",
         "auto_spacing", "auto_spacing_toggle",
     ] {
         let error = Catalog::parse(&format!("# saved binding\n[kirby.x.old]\nname=Old binding\nbuiltin={token}")).unwrap_err();
-        assert_eq!(error, format!("line 4: retired configuration {token}; remove it or migrate to a supported fighter-specific recipe"));
+        assert_eq!(error, "line 4: unknown built-in button action", "{token}");
     }
     assert_eq!(parse("short_hop").actions()[0], input(MAPPER_X, [0.0; 2], 1, true));
 }
@@ -174,7 +174,7 @@ fn timeline_raw_inputs_preserve_signed_axes_and_button_chords() {
 fn timeline_universal_actions_validate_for_every_configured_fighter_without_hitbox_data() {
     let profiles = FighterProfiles::default();
     let mut checked = 0;
-    for kind in 0..crate::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         if !profiles
             .profile(kind)
             .is_some_and(|p| p.fighter_kind == kind)
@@ -260,21 +260,21 @@ fn timeline_deployment_validates_all_recipes() {
         "/../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
     )))
     .unwrap();
-    let lucina = catalog.tuning.get(&crate::fighter_kinds::LUCINA).unwrap();
-    assert_eq!(lucina.0[crate::fighter_tuning::COUNTER_DEFAULT], Some(1.0));
+    let lucina = catalog.tuning.get(&crate::fighters::fighter_kinds::LUCINA).unwrap();
+    assert_eq!(lucina.0[crate::fighters::fighter_tuning::COUNTER_DEFAULT], Some(1.0));
     assert!(
-        crate::auto_counter::Config::for_fighter(crate::fighter_kinds::LUCINA, *lucina).is_some()
+        crate::fighters::auto_counter::Config::for_fighter(crate::fighters::fighter_kinds::LUCINA, *lucina).is_some()
     );
     let gamewatch = catalog
         .tuning
-        .get(&crate::fighter_kinds::MR_GAME_AND_WATCH)
+        .get(&crate::fighters::fighter_kinds::MR_GAME_AND_WATCH)
         .unwrap();
     assert_eq!(
-        gamewatch.0[crate::fighter_tuning::REFLECT_DEFAULT],
+        gamewatch.0[crate::fighters::fighter_tuning::REFLECT_DEFAULT],
         Some(1.0)
     );
-    assert!(crate::projectile_reflect::Config::for_fighter(
-        crate::fighter_kinds::MR_GAME_AND_WATCH,
+    assert!(crate::fighters::game_and_watch::Config::for_fighter(
+        crate::fighters::fighter_kinds::MR_GAME_AND_WATCH,
         *gamewatch
     )
     .is_some());
@@ -283,34 +283,13 @@ fn timeline_deployment_validates_all_recipes() {
 }
 
 #[test]
-fn mode_swap_migration_preserves_identity_order_and_other_choices() {
-    let source = "[kirby.dpad_up.swap]\nname=My swap\nbuiltin=l_mode_swap\ndefault=true\n[kirby.dpad_up.taunt]\nbuiltin=normal\n[bowser.y.keep]\nbuiltin=normal\n";
-    let mut catalog = Catalog::parse(source).unwrap();
-    let before = catalog.clone();
-    catalog.migrate_mode_swap().unwrap();
-    assert_eq!(catalog.entries()[0].slot, PresetSlot::R3);
+fn mode_swap_assignments_keep_authored_slots_and_independent_r3_choices() {
+    let source = "[kirby.dpad_up.swap]\nname=My swap\nbuiltin=l_mode_swap\ndefault=true\n[kirby.r3.explicit]\nname=My R3\nbuiltin=normal\n";
+    let catalog = Catalog::parse(source).unwrap();
+    assert_eq!(catalog.entries()[0].slot, PresetSlot::DpadUp);
     assert_eq!(catalog.entries()[0].choice, "swap");
     assert_eq!(catalog.entries()[0].name.as_deref(), Some("My swap"));
     assert!(catalog.entries()[0].default);
-    assert_eq!(catalog.entries()[0].sequence, before.entries()[0].sequence);
-    assert_eq!(&catalog.entries()[1..], &before.entries()[1..]);
-    let once = catalog.clone();
-    catalog.migrate_mode_swap().unwrap();
-    assert_eq!(catalog, once);
-}
-
-#[test]
-fn mode_swap_migration_reports_named_r3_conflicts_without_partial_changes() {
-    for assignment in ["normal", "l_mode_swap", "turbo_teabag"] {
-        let source = format!("[bowser.dpad_up.swap]\nbuiltin=l_mode_swap\n[kirby.dpad_up.swap]\nname=Old swap\nbuiltin=l_mode_swap\n[kirby.r3.explicit]\nname=My R3\nbuiltin={assignment}\n");
-        let mut catalog = Catalog::parse(&source).unwrap();
-        let before = catalog.clone();
-        let error = catalog.migrate_mode_swap().unwrap_err();
-        assert!(error.contains("kirby"));
-        assert!(error.contains("Old swap"));
-        assert!(error.contains("My R3"));
-        assert!(error.contains("confirmation"));
-        assert_eq!(catalog, before);
-        assert!(persist::migrate_mode_swap(&source).is_err());
-    }
+    assert_eq!(catalog.entries()[1].slot, PresetSlot::R3);
+    catalog.validate(&FighterProfiles::default()).unwrap();
 }

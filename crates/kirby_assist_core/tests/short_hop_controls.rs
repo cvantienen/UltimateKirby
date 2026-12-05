@@ -1,7 +1,12 @@
-use kirby_assist_core::native_input::{
-    mapped_automatic_actions, mapped_short_hop, MAPPER_R, MAPPER_X, MAPPED_ATTACK, MAPPED_JUMP,
-    MAPPED_ATTACK_RAW, MAPPED_CATCH, MAPPED_JUMP_MINI,
-};
+use kirby_assist_core::shared::native_input::mapped_automatic_actions;
+use kirby_assist_core::shared::native_input::mapped_short_hop;
+use kirby_assist_core::shared::native_input::MAPPER_R;
+use kirby_assist_core::shared::native_input::MAPPER_X;
+use kirby_assist_core::shared::native_input::MAPPED_ATTACK;
+use kirby_assist_core::shared::native_input::MAPPED_JUMP;
+use kirby_assist_core::shared::native_input::MAPPED_ATTACK_RAW;
+use kirby_assist_core::shared::native_input::MAPPED_CATCH;
+use kirby_assist_core::shared::native_input::MAPPED_JUMP_MINI;
 
 #[test]
 fn configured_short_hop_marks_only_an_existing_jump() {
@@ -24,8 +29,12 @@ fn explicit_sequence_jump_survives_a_one_frame_native_pulse() {
 
 #[test]
 fn controller_and_tap_jump_packets_preserve_short_hop_and_release_metadata() {
-    use kirby_assist_core::{gameplay::GameplayContext, ledge_trap::InputTimeline,
-        native_states::{situation, status}, sequence_config::Catalog, settings::AssistSettings};
+    use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+    use kirby_assist_core::policies::ledge_trap::InputTimeline;
+    use kirby_assist_core::fighters::native_states::situation;
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::sequence_config::Catalog;
+    use kirby_assist_core::config::settings::AssistSettings;
     for (actions, short) in [
         ("input:x:0:0:1,wait:2", true),
         ("controller_input:x:0:0:0:0:1,wait:2", true),
@@ -51,7 +60,8 @@ fn controller_and_tap_jump_packets_preserve_short_hop_and_release_metadata() {
 
 #[test]
 fn full_hop_does_not_inherit_native_mini_from_paired_buttons_or_history() {
-    use kirby_assist_core::native_input::{MAPPER_Y, MAPPER_ZL};
+    use kirby_assist_core::shared::native_input::MAPPER_Y;
+    use kirby_assist_core::shared::native_input::MAPPER_ZL;
     for requested in [MAPPER_X, MAPPER_Y, MAPPER_ZL, MAPPER_X | MAPPER_ZL] {
         let jump = mapped_automatic_actions(MAPPED_JUMP | MAPPED_JUMP_MINI, requested);
         assert_eq!(mapped_short_hop(jump, false), MAPPED_JUMP);
@@ -62,7 +72,9 @@ fn full_hop_does_not_inherit_native_mini_from_paired_buttons_or_history() {
 
 #[test]
 fn partial_owner_release_cannot_be_repressed_by_a_competing_request() {
-    use kirby_assist_core::native_input::{selected_requests, MAPPER_B, MAPPER_ZR};
+    use kirby_assist_core::shared::native_input::selected_requests;
+    use kirby_assist_core::shared::native_input::MAPPER_B;
+    use kirby_assist_core::shared::native_input::MAPPER_ZR;
     assert_eq!(selected_requests(MAPPER_X, 0, MAPPER_X | MAPPER_B), MAPPER_B);
     assert_eq!(selected_requests(MAPPER_X, MAPPER_X, MAPPER_B), MAPPER_X | MAPPER_B);
     assert_eq!(selected_requests(MAPPER_ZR, 0, MAPPER_ZR), 0);
@@ -70,10 +82,11 @@ fn partial_owner_release_cannot_be_repressed_by_a_competing_request() {
 
 #[test]
 fn consumed_vertical_stick_directions_stay_out_of_raw_mapper_history() {
-    use kirby_assist_core::{
-        manual_controls::{ManualOverlay, TurboOutput},
-        native_input::{ButtonTrace, MAPPER_LEFT_STICK_DOWN, MAPPER_LEFT_STICK_UP},
-    };
+    use kirby_assist_core::manual_controls::ManualOverlay;
+    use kirby_assist_core::manual_controls::TurboOutput;
+    use kirby_assist_core::shared::native_input::ButtonTrace;
+    use kirby_assist_core::shared::native_input::MAPPER_LEFT_STICK_DOWN;
+    use kirby_assist_core::shared::native_input::MAPPER_LEFT_STICK_UP;
     for (y, direction) in [(1., MAPPER_LEFT_STICK_UP), (-1., MAPPER_LEFT_STICK_DOWN)] {
         let human = ButtonTrace { held: direction, previous: direction, ..Default::default() };
         let frame = ManualOverlay::default().apply_controls(
@@ -91,7 +104,7 @@ fn consumed_vertical_stick_directions_stay_out_of_raw_mapper_history() {
 fn explicit_grab_clears_stale_attack_bits() {
     let stale = MAPPED_ATTACK | MAPPED_ATTACK_RAW;
     assert_eq!(
-        kirby_assist_core::native_input::mapped_literal_buttons(stale, MAPPER_R),
-        MAPPED_CATCH | kirby_assist_core::native_input::MAPPED_GUARD
+        kirby_assist_core::shared::native_input::mapped_literal_buttons(stale, MAPPER_R),
+        MAPPED_CATCH | kirby_assist_core::shared::native_input::MAPPED_GUARD
     );
 }

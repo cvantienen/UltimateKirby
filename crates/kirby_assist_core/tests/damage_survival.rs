@@ -1,12 +1,18 @@
-use kirby_assist_core::{
-    action_owner::safety_output,
-    auto_di::{
-        choose_trajectory, predicted_launch, AutoDi, BlastZone, Context, Settings, Trajectory,
-    },
-    combat_assist::{SdiContext, SdiState},
-    tech_input::{TechContext, TechInput, TechOutput},
-    tech_prediction::{first_contact_swept, Body},
-};
+use kirby_assist_core::shared::controller::action_owner::safety_output;
+use kirby_assist_core::shared::survival::auto_di::choose_trajectory;
+use kirby_assist_core::shared::survival::auto_di::predicted_launch;
+use kirby_assist_core::shared::survival::auto_di::AutoDi;
+use kirby_assist_core::shared::survival::auto_di::BlastZone;
+use kirby_assist_core::shared::survival::auto_di::Context;
+use kirby_assist_core::shared::survival::auto_di::Settings;
+use kirby_assist_core::shared::survival::auto_di::Trajectory;
+use kirby_assist_core::shared::survival::combat_assist::SdiContext;
+use kirby_assist_core::shared::survival::combat_assist::SdiState;
+use kirby_assist_core::shared::survival::tech_input::TechContext;
+use kirby_assist_core::shared::survival::tech_input::TechInput;
+use kirby_assist_core::shared::survival::tech_input::TechOutput;
+use kirby_assist_core::shared::survival::tech_prediction::first_contact_swept;
+use kirby_assist_core::shared::survival::tech_prediction::Body;
 fn bounds() -> BlastZone {
     BlastZone {
         left: -240.,
@@ -46,7 +52,7 @@ fn sdi_context(remaining: u64) -> SdiContext {
 fn tech_context() -> TechContext {
     TechContext {
         object: 1,
-        status: kirby_assist_core::native_states::status::DAMAGE_FLY,
+        status: kirby_assist_core::fighters::native_states::status::DAMAGE_FLY,
         motion: 1,
         frame: 0.,
         rate: 1.,
@@ -319,7 +325,7 @@ fn tech_window_and_lockout_follow_native_parameters_without_poll_or_transition_t
         28,
         TechContext {
             motion: 2,
-            status: kirby_assist_core::native_states::status::DAMAGE_FALL,
+            status: kirby_assist_core::fighters::native_states::status::DAMAGE_FALL,
             frame: 0.,
             ..c
         },
@@ -362,7 +368,7 @@ fn disabling_tech_releases_ownership_without_erasing_a_delivered_native_lockout(
 }
 #[test]
 fn tech_sweeps_cover_narrow_midflight_platforms_and_respect_surface_eligibility() {
-    let platform = |r: kirby_assist_core::tech_prediction::CollisionRay| {
+    let platform = |r: kirby_assist_core::shared::survival::tech_prediction::CollisionRay| {
         if !r.passable || r.delta[1] >= 0. {
             return false;
         }
@@ -453,7 +459,7 @@ fn live_damage_sticks_abstain_and_reset_when_environment_is_missing_or_invalid()
 
 #[test]
 fn final_di_preserves_additive_releases_but_yields_to_owned_tech_preparation() {
-    use kirby_assist_core::action_owner::safety_output_with_deadline;
+    use kirby_assist_core::shared::controller::action_owner::safety_output_with_deadline;
     let di = Some([0.5, -0.5]);
     for urgent in [false, true] {
         for owns_guard in [false, true] {

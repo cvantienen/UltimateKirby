@@ -1,7 +1,7 @@
 //! Input-policy overrides only. Never writes native fighter parameters.
 //! `schema` owns the stable menu/file fields; `Tuning` converts them into
 //! policy values with the shared `DEFAULTS` fallbacks.
-use crate::settings::AssistSettings;
+use crate::config::settings::AssistSettings;
 
 /// Default close/approach automatic-grab ranges: the standing range, and that
 /// range scaled by the fighter's dash-grab/standing-grab reach ratio.
@@ -13,10 +13,10 @@ fn default_auto_grab_ranges(kind: i32, standing: f32) -> (f32, f32) {
     if !standing.is_finite() || standing <= 0. {
         return (0., 0.);
     }
-    let Some((base, dash)) = crate::fighter_data::ordinary_grab(kind, crate::native_states::CATCH)
-        .zip(crate::fighter_data::ordinary_grab(
+    let Some((base, dash)) = crate::fighters::fighter_data::ordinary_grab(kind, crate::fighters::native_states::CATCH)
+        .zip(crate::fighters::fighter_data::ordinary_grab(
             kind,
-            crate::native_states::CATCH_DASH,
+            crate::fighters::native_states::CATCH_DASH,
         ))
         .and_then(|(base, dash)| Some((base.reach?, dash.reach?)))
         .filter(|(base, dash)| *base > 0. && *dash > 0.)
@@ -30,9 +30,9 @@ fn default_auto_grab_ranges(kind: i32, standing: f32) -> (f32, f32) {
 fn tilt_turn_down_default(kind: i32) -> bool {
     matches!(
         kind,
-        crate::fighter_kinds::KIRBY
-            | crate::fighter_kinds::YOSHI
-            | crate::fighter_kinds::LUCINA
+        crate::fighters::fighter_kinds::KIRBY
+            | crate::fighters::fighter_kinds::YOSHI
+            | crate::fighters::fighter_kinds::LUCINA
     )
 }
 
@@ -512,7 +512,7 @@ const DEFAULTS: [f32; COUNT] = {
     let mut d = [0.; COUNT];
     d[GRAB_DODGE_DEFAULT] = 1.;
     d[OUT_OF_SHIELD_DEFAULT] = 1.;
-    d[GRAB_DODGE_LOOKAHEAD] = crate::spot_dodge::LOOKAHEAD;
+    d[GRAB_DODGE_LOOKAHEAD] = crate::policies::spot_dodge::LOOKAHEAD;
     d[SHIELD_WARNING_X] = 24.;
     d[SHIELD_WARNING_Y] = 28.;
     d[SHIELD_BODY_HALF_WIDTH] = 6.;
@@ -644,20 +644,20 @@ impl Tuning {
     /// the legacy punish/roll rows are hidden, and crouch rows are Kirby-only.
     pub fn visible(kind: i32, i: usize) -> bool {
         match i {
-            REFLECT_DEFAULT..=REFLECT_HALF_DEPTH => crate::projectile_reflect::supports(kind),
-            COUNTER_DEFAULT..=COUNTER_HALF_DEPTH => crate::auto_counter::supports(kind),
-            COUNTER_AIM_AFTER_ACTIVATION => kind == crate::fighter_kinds::LUCINA,
+            REFLECT_DEFAULT..=REFLECT_HALF_DEPTH => crate::fighters::game_and_watch::supports(kind),
+            COUNTER_DEFAULT..=COUNTER_HALF_DEPTH => crate::fighters::auto_counter::supports(kind),
+            COUNTER_AIM_AFTER_ACTIVATION => kind == crate::fighters::fighter_kinds::LUCINA,
             PUNISH_DOWN_REACH..=ROLL_GRAB_WATCH => false,
             AUTO_SPACING_GROUND_SPEED..=AUTO_SPACING_BRAKING_DISTANCE
                 | AUTO_SPACING_GROUND_MOVE..=AUTO_SPACING_GROUND_COMMITMENT
                 | AUTO_SPACING_AERIAL_MOVE..=AUTO_SPACING_AERIAL_COMMITMENT => false,
             AUTO_SPACING_MINIMUM_DISTANCE | AUTO_SPACING_ENGAGEMENT_RANGE => true,
-            CROUCH_RANGE..=CROUCH_HEIGHT => kind == crate::fighter_kinds::KIRBY,
+            CROUCH_RANGE..=CROUCH_HEIGHT => kind == crate::fighters::fighter_kinds::KIRBY,
             TILT_TURN_DOWN..=TILT_TURN_UP => matches!(
                 kind,
-                crate::fighter_kinds::KIRBY
-                    | crate::fighter_kinds::YOSHI
-                    | crate::fighter_kinds::LUCINA
+                crate::fighters::fighter_kinds::KIRBY
+                    | crate::fighters::fighter_kinds::YOSHI
+                    | crate::fighters::fighter_kinds::LUCINA
             ),
             _ => i < COUNT,
         }
@@ -675,16 +675,16 @@ impl Tuning {
             || (TILT_TURN_DOWN..=TILT_TURN_UP).contains(&i)
     }
     /// Resolves which physical C-stick tilts should face the opponent.
-    pub fn tilt_turn(self, kind: i32) -> crate::posture::TiltSettings {
-        crate::posture::TiltSettings {
+    pub fn tilt_turn(self, kind: i32) -> crate::policies::posture::TiltSettings {
+        crate::policies::posture::TiltSettings {
             down: self.value(TILT_TURN_DOWN, f32::from(tilt_turn_down_default(kind))) == 1.0,
             forward: self.get(TILT_TURN_FORWARD) == 1.0,
             up: self.get(TILT_TURN_UP) == 1.0,
         }
     }
     /// Resolves universal hold-mode spacing and independent attack estimates.
-    pub fn auto_spacing(self, kind: i32) -> crate::auto_spacing::Config {
-        use crate::auto_spacing::Config;
+    pub fn auto_spacing(self, kind: i32) -> crate::policies::auto_spacing::Config {
+        use crate::policies::auto_spacing::Config;
         Config {
             minimum_distance: self.get(AUTO_SPACING_MINIMUM_DISTANCE),
             engagement_range: self.get(AUTO_SPACING_ENGAGEMENT_RANGE),
@@ -723,8 +723,8 @@ impl Tuning {
         (close, far.max(close))
     }
     /// Returns the shield observation used by the response.
-    pub fn shield(&self) -> crate::autopilot_guard::Envelope {
-        crate::autopilot_guard::Envelope {
+    pub fn shield(&self) -> crate::policies::autopilot_guard::Envelope {
+        crate::policies::autopilot_guard::Envelope {
             scan_x: self.get(SHIELD_SCAN_X),
             scan_y: self.get(SHIELD_SCAN_Y),
             warning_x: self.get(SHIELD_WARNING_X),
@@ -736,8 +736,8 @@ impl Tuning {
         }
     }
     /// Returns the body area used for tech prediction.
-    pub fn tech_body(&self) -> crate::tech_prediction::Body {
-        crate::tech_prediction::Body {
+    pub fn tech_body(&self) -> crate::shared::survival::tech_prediction::Body {
+        crate::shared::survival::tech_prediction::Body {
             half_width: self.get(TECH_HALF_WIDTH),
             floor_origin: self.get(TECH_FLOOR_ORIGIN),
             wall: [
@@ -814,12 +814,18 @@ impl Tuning {
     }
     /// Parses and saves one named per-fighter tuning override.
     pub fn set(&mut self, key: &str, text: &str) -> Result<(), String> {
-        if crate::retired_config::fighter_setting(key) {
-            return Err(format!("retired fighter setting {key}; remove it or migrate to an active setting or recipe"));
-        }
         let i = KEYS
             .iter()
-            .position(|k| *k == key)
+            .enumerate()
+            .find(|(i, name)| {
+                **name == key
+                    && !matches!(
+                        *i,
+                        AUTO_SPACING_GROUND_MOVE..=AUTO_SPACING_AERIAL_COMMITMENT
+                            | AUTO_SPACING_GROUND_SPEED..=AUTO_SPACING_BRAKING_DISTANCE
+                    )
+            })
+            .map(|(i, _)| i)
             .ok_or_else(|| format!("unknown fighter setting {key}"))?;
         if self.0[i].is_some() {
             return Err(format!("duplicate fighter setting {key}"));
@@ -858,8 +864,8 @@ impl Tuning {
         values[MANUAL_SPACING] = f32::from(s.manual_spacing);
         values[AUTO_POSITION] = f32::from(s.auto_position);
         values[USE_RANGE_LIMITS] = f32::from(!s.distance_agnostic);
-        let kirby = s.fighter_kind == crate::fighter_kinds::KIRBY;
-        let yoshi = s.fighter_kind == crate::fighter_kinds::YOSHI;
+        let kirby = s.fighter_kind == crate::fighters::fighter_kinds::KIRBY;
+        let yoshi = s.fighter_kind == crate::fighters::fighter_kinds::YOSHI;
         values[PUNISH_DOWN_REACH] = if kirby {
             14.0
         } else if yoshi {

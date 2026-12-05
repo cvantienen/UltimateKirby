@@ -1,5 +1,5 @@
 use super::*;
-use crate::button_bindings::Builtin;
+use crate::config::button_bindings::Builtin;
 
 fn menu_action(m: &mut MenuSelection, p: &MenuPresets, label: &str) -> u32 {
     super::select_menu_action(m, p, label, true)
@@ -181,16 +181,16 @@ fn opening_and_browsing_recipe_tools_does_not_cancel_held_ledge_or_spacing() {
 
 #[test]
 fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
-    use crate::{
-        fighter_profiles::FighterProfiles,
-        sequence_config::{persist, Catalog, Sequence},
-    };
+    use crate::fighters::fighter_profiles::FighterProfiles;
+    use crate::sequence_config::persist;
+    use crate::sequence_config::Catalog;
+    use crate::sequence_config::Sequence;
     let mut profiles = FighterProfiles::default();
     profiles
         .add_sequence_choices(&Catalog::parse("").unwrap())
         .unwrap();
     let presets = profiles
-        .profile(crate::fighter_kinds::KIRBY)
+        .profile(crate::fighters::fighter_kinds::KIRBY)
         .unwrap()
         .menu_options;
     let mut selection = MenuSelection::new(&presets);
@@ -216,7 +216,7 @@ fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
     }
     let saved = persist::update(
         "",
-        crate::fighter_kinds::KIRBY,
+        crate::fighters::fighter_kinds::KIRBY,
         PresetSlot::Y,
         "saved_spacing",
         Sequence {
@@ -229,11 +229,11 @@ fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
     let catalog = Catalog::parse(&saved).unwrap();
     profiles.add_sequence_choices(&catalog).unwrap();
     let startup = profiles
-        .profile(crate::fighter_kinds::KIRBY)
+        .profile(crate::fighters::fighter_kinds::KIRBY)
         .unwrap()
         .menu_options;
     let mut startup_selection = MenuSelection::new(&startup);
-    selection.load_saved_recipes(&presets, &catalog, crate::fighter_kinds::KIRBY);
+    selection.load_saved_recipes(&presets, &catalog, crate::fighters::fighter_kinds::KIRBY);
     for (menu, p) in [
         (&mut startup_selection, &startup),
         (&mut selection, &presets),
@@ -255,7 +255,7 @@ fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
 
 #[test]
 fn counter_suppresses_spacing_even_when_binding_starts_are_blocked() {
-    use crate::action_owner::Owner;
+    use crate::shared::controller::action_owner::Owner;
     let (mut selection, presets) = spacing_selection();
     selection.choices[PresetSlot::X as usize] = presets.list(PresetSlot::X).options.len()
         + Builtin::Counter.visible_template_offset().unwrap();
@@ -274,15 +274,15 @@ fn counter_suppresses_spacing_even_when_binding_starts_are_blocked() {
 
 #[test]
 fn fresh_defensive_defaults_preserve_saved_legacy_bindings() {
-    use crate::{
-        fighter_profiles::FighterProfiles,
-        sequence_config::{persist, Catalog, Sequence},
-    };
+    use crate::fighters::fighter_profiles::FighterProfiles;
+    use crate::sequence_config::persist;
+    use crate::sequence_config::Catalog;
+    use crate::sequence_config::Sequence;
     let mut profiles = FighterProfiles::default();
     profiles
         .add_sequence_choices(&Catalog::parse("").unwrap())
         .unwrap();
-    for kind in [crate::fighter_kinds::KIRBY, crate::fighter_kinds::LUCINA] {
+    for kind in [crate::fighters::fighter_kinds::KIRBY, crate::fighters::fighter_kinds::LUCINA] {
         let presets = profiles.profile(kind).unwrap().menu_options;
         let selection = MenuSelection::new(&presets);
         for (slot, expected) in [
@@ -301,7 +301,7 @@ fn fresh_defensive_defaults_preserve_saved_legacy_bindings() {
         }
         let mut fresh = MenuSelection::new(&presets);
         fresh.load_saved_recipes(&presets, &Catalog::parse("").unwrap(), kind);
-        let expected = if crate::auto_counter::supports(kind) {
+        let expected = if crate::fighters::auto_counter::supports(kind) {
             Builtin::Counter
         } else {
             Builtin::Normal
@@ -319,7 +319,7 @@ fn fresh_defensive_defaults_preserve_saved_legacy_bindings() {
         );
         fresh.menu_hidden = true;
         fresh.capture_binding_input(PresetSlot::Y.button(), &presets);
-        assert_eq!(fresh.counter_held(), crate::auto_counter::supports(kind));
+        assert_eq!(fresh.counter_held(), crate::fighters::auto_counter::supports(kind));
         let saved = persist::update(
             "",
             kind,
@@ -420,7 +420,8 @@ fn physical_l_swap_works_in_both_layouts_without_special_or_double_activation() 
 
 #[test]
 fn spacing_blocks_custom_buttons_until_l_release_and_swap_respects_press_edges() {
-    use crate::{fighter_profiles::FighterProfiles, sequence_config::Catalog};
+    use crate::fighters::fighter_profiles::FighterProfiles;
+    use crate::sequence_config::Catalog;
     let mut profiles = FighterProfiles::default();
     profiles
         .add_sequence_choices(
@@ -429,7 +430,7 @@ fn spacing_blocks_custom_buttons_until_l_release_and_swap_respects_press_edges()
         )
         .unwrap();
     let presets = profiles
-        .profile(crate::fighter_kinds::KIRBY)
+        .profile(crate::fighters::fighter_kinds::KIRBY)
         .unwrap()
         .menu_options;
     let mut menu = MenuSelection::new(&presets);
@@ -465,12 +466,13 @@ fn spacing_blocks_custom_buttons_until_l_release_and_swap_respects_press_edges()
 
 #[test]
 fn l_modes_reserve_custom_buttons_in_both_layouts_and_menu_states() {
-    use crate::{fighter_profiles::FighterProfiles, sequence_config::Catalog};
+    use crate::fighters::fighter_profiles::FighterProfiles;
+    use crate::sequence_config::Catalog;
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&Catalog::parse(
         "[kirby.y.manual]\nstart_delay=0\ndefault=true\nactions=fair:4\n",
     ).unwrap()).unwrap();
-    let presets = profiles.profile(crate::fighter_kinds::KIRBY).unwrap().menu_options;
+    let presets = profiles.profile(crate::fighters::fighter_kinds::KIRBY).unwrap().menu_options;
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         for hidden in [false, true] {
             for spacing in [false, true] {

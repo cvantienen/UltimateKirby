@@ -1,0 +1,158 @@
+//! Translating capsules against explicit estimated body envelopes, not native hurtboxes.
+use crate::policies::autopilot_guard::Hitbox;
+
+/// Earliest contact in [0, horizon], including initial overlap. Uses relative
+/// XY translation with fixed depth/orientation; does not predict attack expiry.
+/// A bounded numerical narrow phase rejects empty corners of capsule bounds.
+pub(crate) fn swept_capsule_aabb(
+    hit: Hitbox,
+    body_lo: [f32; 3],
+    body_hi: [f32; 3],
+    velocity: [f32; 2],
+    horizon: f32,
+) -> Option<f32> {
+    if !hit.start.iter().chain(hit.end.iter()).chain(hit.velocity.iter())
+        .chain(body_lo.iter()).chain(body_hi.iter()).chain(velocity.iter())
+        .chain([&hit.radius, &horizon]).all(|v| v.is_finite())
+        || hit.radius <= 0. || horizon < 0.
+        || (0..3).any(|i| body_lo[i] > body_hi[i])
+    {
+        return None;
+    }
+    let start = hit.start.map(f64::from);
+    let end = hit.end.map(f64::from);
+    let low = body_lo.map(f64::from);
+    let high = body_hi.map(f64::from);
+    let radius = f64::from(hit.radius);
+    let relative = [
+        f64::from(hit.velocity[0]) - f64::from(velocity[0]),
+        f64::from(hit.velocity[1]) - f64::from(velocity[1]),
+        0.,
+    ];
+    let mut enter = 0.0_f64;
+    let mut leave = f64::from(horizon);
+    for axis in 0..3 {
+        let lo = start[axis].min(end[axis]) - radius;
+        let hi = start[axis].max(end[axis]) + radius;
+        let speed = relative[axis];
+        if speed == 0. {
+            if hi < low[axis] || lo > high[axis] {
+                return None;
+            }
+        } else {
+            let a = (low[axis] - hi) / speed;
+            let b = (high[axis] - lo) / speed;
+            enter = enter.max(a.min(b));
+            leave = leave.min(a.max(b));
+            if enter > leave {
+                return None;
+            }
+        }
+    }
+    let distance = |time: f64| {
+        let a = std::array::from_fn(|i| start[i] + relative[i] * time);
+        let b = std::array::from_fn(|i| end[i] + relative[i] * time);
+        segment_box_distance_squared(a, b, low, high)
+    };
+    // Roundoff tolerance for tangency, not a configurable collision padding.
+    let contact = radius * radius * (1. + 1e-12);
+    if distance(enter) <= contact {
+        return Some(enter as f32);
+    }
+    if enter == leave || relative == [0.; 3] {
+        return None;
+    }
+    // Squared distance between convex sets under translation is convex.
+    // Locate its minimum before bisecting the decreasing side; unlike time
+    // sampling, this also finds fast crossings and single-instant tangency.
+    let (mut left, mut right) = (enter, leave);
+    const GOLDEN: f64 = 0.6180339887498949;
+    let mut a = right - GOLDEN * (right - left);
+    let mut b = left + GOLDEN * (right - left);
+    let (mut da, mut db) = (distance(a), distance(b));
+    // Forty golden-section steps preserve tangency precision while reusing
+    // one distance per step; 24 bisections then suffice for f32 frame times.
+    for _ in 0..40 {
+        if da <= db {
+            right = b;
+            b = a;
+            db = da;
+            a = right - GOLDEN * (right - left);
+            da = distance(a);
+        } else {
+            left = a;
+            a = b;
+            da = db;
+            b = left + GOLDEN * (right - left);
+            db = distance(b);
+        }
+    }
+    let mut first = (left + right) * 0.5;
+    if distance(leave) < distance(first) {
+        first = leave;
+    }
+    if distance(first) > contact {
+        return None;
+    }
+    for _ in 0..24 {
+        let middle = (enter + first) * 0.5;
+        if distance(middle) <= contact {
+            first = middle;
+        } else {
+            enter = middle;
+        }
+    }
+    Some(first as f32)
+}
+
+fn segment_box_distance_squared(
+    start: [f64; 3], end: [f64; 3], low: [f64; 3], high: [f64; 3],
+) -> f64 {
+    let delta: [f64; 3] = std::array::from_fn(|i| end[i] - start[i]);
+    let mut cuts = [0.; 8];
+    cuts[1] = 1.;
+    let mut count = 2;
+    for axis in 0..3 {
+        if delta[axis] != 0. {
+            for bound in [low[axis], high[axis]] {
+                let u = (bound - start[axis]) / delta[axis];
+                if u > 0. && u < 1. {
+                    cuts[count] = u;
+                    count += 1;
+                }
+            }
+        }
+    }
+    cuts[..count].sort_unstable_by(f64::total_cmp);
+    let mut best = f64::INFINITY;
+    // Between slab crossings the squared point/box distance is quadratic
+    // in the segment parameter; minimize it exactly on each interval.
+    for interval in cuts[..count].windows(2) {
+        let midpoint = (interval[0] + interval[1]) * 0.5;
+        let (mut quadratic, mut linear) = (0., 0.);
+        for axis in 0..3 {
+            let p = start[axis] + delta[axis] * midpoint;
+            let bound = p.clamp(low[axis], high[axis]);
+            if p != bound {
+                quadratic += delta[axis] * delta[axis];
+                linear += delta[axis] * (start[axis] - bound);
+            }
+        }
+        let u = if quadratic > 0. {
+            (-linear / quadratic).clamp(interval[0], interval[1])
+        } else {
+            midpoint
+        };
+        let mut squared = 0.;
+        for axis in 0..3 {
+            let p = start[axis] + delta[axis] * u;
+            let d = p - p.clamp(low[axis], high[axis]);
+            squared += d * d;
+        }
+        best = best.min(squared);
+    }
+    best
+}
+
+#[cfg(test)]
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/observations_projectile_geometry.rs"));

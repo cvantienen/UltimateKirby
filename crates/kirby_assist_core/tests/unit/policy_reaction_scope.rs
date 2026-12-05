@@ -1,5 +1,6 @@
 use super::*;
-use crate::native_states::{situation, status};
+use crate::fighters::native_states::situation;
+use crate::fighters::native_states::status;
 
 #[test]
 fn own_floor_recovery_blocks_follow_but_enemy_recovery_stays_observable() {
@@ -67,7 +68,7 @@ fn grounded_automatic_modes_recognize_transitions_without_admitting_lockouts() {
             automatic_start_allowed(status, situation::GROUND, false, false),
             "status {status}"
         );
-        assert!(crate::spot_dodge::ground_status(status), "status {status}");
+        assert!(crate::policies::spot_dodge::ground_status(status), "status {status}");
     }
     for status in [
         status::JUMP_SQUAT,
@@ -79,7 +80,7 @@ fn grounded_automatic_modes_recognize_transitions_without_admitting_lockouts() {
     ] {
         assert!(!automatic_start_status(status), "status {status}");
         assert_eq!(
-            crate::spot_dodge::ground_status(status),
+            crate::policies::spot_dodge::ground_status(status),
             status == status::JUMP_SQUAT,
             "spot dodge alone may observe grounded jumpsquat; status {status}"
         );

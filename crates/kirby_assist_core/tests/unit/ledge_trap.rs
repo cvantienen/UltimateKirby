@@ -1,6 +1,10 @@
 //! Host fixtures and regressions for file-only ledge recognition.
 use super::*;
-use crate::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_X, MAPPER_Y};
+use crate::shared::native_input::MAPPER_A;
+use crate::shared::native_input::MAPPER_B;
+use crate::shared::native_input::MAPPER_R;
+use crate::shared::native_input::MAPPER_X;
+use crate::shared::native_input::MAPPER_Y;
 pub(super) fn context() -> GameplayContext {
     GameplayContext {
         held: true,
@@ -9,17 +13,17 @@ pub(super) fn context() -> GameplayContext {
         can_act: true,
         can_control: true,
         stopped: false,
-        status: crate::native_states::status::WAIT,
-        situation: crate::native_states::situation::GROUND,
+        status: crate::fighters::native_states::status::WAIT,
+        situation: crate::fighters::native_states::situation::GROUND,
         motion_frame: 0.0,
-        motion_kind: crate::timing::NO_MOTION_KIND,
+        motion_kind: crate::shared::timing::NO_MOTION_KIND,
         motion_rate: 1.0,
         position: [0.0, 0.0],
         velocity: [0.0, 0.0],
         ground_brake: Some(0.1),
         walk_stick: None,
         facing: 1.0,
-        previous_status: crate::native_states::status::WAIT,
+        previous_status: crate::fighters::native_states::status::WAIT,
         can_grab: true,
         can_tilt: true,
         can_down_tilt: true,
@@ -44,8 +48,8 @@ pub(super) fn enemy(status: i32, vulnerable: bool) -> Opponent {
     Opponent {
         id: 2,
         status,
-        previous_status: crate::native_states::status::WAIT,
-        situation: crate::native_states::situation::GROUND,
+        previous_status: crate::fighters::native_states::status::WAIT,
+        situation: crate::fighters::native_states::situation::GROUND,
         vulnerable,
         position: [5.0, 0.0],
         velocity: [0.0, 0.0],
@@ -60,7 +64,7 @@ pub(super) fn enemy(status: i32, vulnerable: bool) -> Opponent {
 
 fn input_settings() -> AssistSettings {
     let catalog = crate::sequence_config::Catalog::parse("[kirby.neutral.n]\nstart_delay=0\nactions=a\n[kirby.jump.j]\nstart_delay=0\nactions=b\n[kirby.roll.r]\nstart_delay=0\nactions=x\n[kirby.attack.a]\nstart_delay=0\nactions=y\n[kirby.drop.d]\nstart_delay=0\nactions=r").unwrap();
-    let mut profiles = crate::fighter_profiles::FighterProfiles::default();
+    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
     let p = profiles.profile(6).unwrap();
     crate::settings_menu::MenuSelection::new(&p.menu_options).settings(
@@ -73,7 +77,7 @@ fn input_settings() -> AssistSettings {
 }
 fn frame(n: f32) -> GameplayContext {
     GameplayContext {
-        motion_kind: crate::timing::motion_hash("wait"),
+        motion_kind: crate::shared::timing::motion_hash("wait"),
         motion_frame: n,
         ..context()
     }
@@ -83,31 +87,31 @@ fn every_recognized_getup_selects_only_its_file_timeline() {
     for (status, situation, previous, expected) in [
         (
             CLIFF_CLIMB,
-            crate::native_states::situation::GROUND,
+            crate::fighters::native_states::situation::GROUND,
             CLIFF_WAIT,
             MAPPER_A,
         ),
         (
             CLIFF_JUMP1,
-            crate::native_states::situation::AIR,
+            crate::fighters::native_states::situation::AIR,
             CLIFF_WAIT,
             MAPPER_B,
         ),
         (
             CLIFF_ESCAPE,
-            crate::native_states::situation::GROUND,
+            crate::fighters::native_states::situation::GROUND,
             CLIFF_WAIT,
             MAPPER_X,
         ),
         (
             CLIFF_ATTACK,
-            crate::native_states::situation::GROUND,
+            crate::fighters::native_states::situation::GROUND,
             CLIFF_WAIT,
             MAPPER_Y,
         ),
         (
-            crate::native_states::status::FALL,
-            crate::native_states::situation::AIR,
+            crate::fighters::native_states::status::FALL,
+            crate::fighters::native_states::situation::AIR,
             CLIFF_WAIT,
             MAPPER_R,
         ),
@@ -131,10 +135,10 @@ fn hanging_and_ordinary_airborne_movement_do_not_start_an_option() {
     for target in [
         enemy(CLIFF_WAIT, false),
         Opponent {
-            situation: crate::native_states::situation::AIR,
-            ..enemy(crate::native_states::status::FALL, false)
+            situation: crate::fighters::native_states::situation::AIR,
+            ..enemy(crate::fighters::native_states::status::FALL, false)
         },
-        enemy(crate::native_states::status::DEAD, false),
+        enemy(crate::fighters::native_states::status::DEAD, false),
     ] {
         let mut trap = LedgeTrap::default();
         assert_eq!(
@@ -258,7 +262,7 @@ fn menu_preview_cancels_without_target_or_gameplay_and_on_damage() {
         ),
         (
             GameplayContext {
-                status: crate::native_states::status::DAMAGE,
+                status: crate::fighters::native_states::status::DAMAGE,
                 ..frame(0.0)
             },
             Some(enemy(0, true)),
@@ -274,7 +278,8 @@ fn menu_preview_cancels_without_target_or_gameplay_and_on_damage() {
 #[test]
 fn sequence_walk_input_preserves_sub_eighty_percent_strength_in_both_facing_directions() {
     use crate::manual_controls::{ManualOverlay, TurboOutput, LEFT_STICK_DIRECTIONS};
-    use crate::native_input::{mapped_stick_axis, ButtonTrace};
+    use crate::shared::native_input::mapped_stick_axis;
+    use crate::shared::native_input::ButtonTrace;
     use crate::sequence_config::Catalog;
     for facing in [-1.0, 1.0] {
         for strength in [0.3, 0.4, 0.5, 0.6, 0.79, 0.8] {
@@ -329,7 +334,7 @@ fn sequence_walk_input_preserves_sub_eighty_percent_strength_in_both_facing_dire
 
 #[test]
 fn walk_to_opponent_preserves_low_strength_until_its_explicit_frame_limit() {
-    use crate::native_input::mapped_stick_axis;
+    use crate::shared::native_input::mapped_stick_axis;
     use crate::sequence_config::Catalog;
     for direction in [-1.0, 1.0] {
         for strength in [0.3, 0.4, 0.5, 0.6, 0.79, 0.8] {
@@ -373,7 +378,7 @@ fn walk_to_opponent_preserves_low_strength_until_its_explicit_frame_limit() {
 #[test]
 fn button_slots_execute_authored_delays_and_holds_without_a_ledge_or_move_readiness() {
     let c = crate::sequence_config::Catalog::parse("[kirby.x.route]\ndefault=true\nstart_delay=2\nactions=hold:a:3\n[kirby.y.route]\ndefault=true\nstart_delay=0\nactions=hold:b:2\n").unwrap();
-    let mut profiles = crate::fighter_profiles::FighterProfiles::default();
+    let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     profiles.add_sequence_choices(&c).unwrap();
     let p = profiles.profile(6).unwrap();
     let s = crate::settings_menu::MenuSelection::new(&p.menu_options).settings(
@@ -389,17 +394,17 @@ fn button_slots_execute_authored_delays_and_holds_without_a_ledge_or_move_readin
             [
                 0,
                 0,
-                crate::native_input::MAPPER_A,
-                crate::native_input::MAPPER_A,
-                crate::native_input::MAPPER_A,
+                crate::shared::native_input::MAPPER_A,
+                crate::shared::native_input::MAPPER_A,
+                crate::shared::native_input::MAPPER_A,
                 0,
             ],
         ),
         (
             PresetSlot::Y,
             [
-                crate::native_input::MAPPER_B,
-                crate::native_input::MAPPER_B,
+                crate::shared::native_input::MAPPER_B,
+                crate::shared::native_input::MAPPER_B,
                 0,
                 0,
                 0,
@@ -413,7 +418,7 @@ fn button_slots_execute_authored_delays_and_holds_without_a_ledge_or_move_readin
             let ctx = GameplayContext {
                 can_act: false,
                 can_control: false,
-                situation: crate::native_states::situation::AIR,
+                situation: crate::fighters::native_states::situation::AIR,
                 motion_frame: n as f32,
                 motion_kind: 123,
                 ..context()
@@ -429,11 +434,9 @@ fn button_slots_execute_authored_delays_and_holds_without_a_ledge_or_move_readin
 
 #[test]
 fn ness_can_execute_first_neutral_recipe_without_other_ledge_entries() {
-    use crate::{
-        fighter_profiles::FighterProfiles,
-        native_input::*,
-        settings_menu::MenuSelection,
-    };
+    use crate::fighters::fighter_profiles::FighterProfiles;
+    use crate::shared::native_input::*;
+    use crate::settings_menu::MenuSelection;
     let mut profiles = FighterProfiles::default();
     let catalog = crate::sequence_config::Catalog::parse(
         "[ness.neutral.first]\ndefault=true\nstart_delay=0\nactions=x\n",

@@ -1,11 +1,13 @@
 //! File configuration over the existing grab/backup admission and delivery paths.
 use super::*;
-use crate::{
-    gameplay::{GameplayContext, Opponent},
-    native_input::{MAPPER_B, MAPPER_R, MAPPER_ZR},
-    sequence_config::{Action, Sequence},
-    settings::AssistSettings,
-};
+use crate::shared::observations::gameplay::GameplayContext;
+use crate::shared::observations::gameplay::Opponent;
+use crate::shared::native_input::MAPPER_B;
+use crate::shared::native_input::MAPPER_R;
+use crate::shared::native_input::MAPPER_ZR;
+use crate::sequence_config::Action;
+use crate::sequence_config::Sequence;
+use crate::config::settings::AssistSettings;
 
 /// Optional file-authored shield-grab and backup responses for one fighter.
 ///
@@ -113,7 +115,7 @@ struct Sample<'a> {
     /// Runtime context value used by Sample..
     context: GameplayContext,
     /// Runtime targets value used by Sample..
-    targets: [Option<crate::roll_read::Target>; 8],
+    targets: [Option<crate::policies::spot_dodge::roll_read::Target>; 8],
     /// Runtime follow value used by Sample..
     follow: Option<Opponent>,
     /// Runtime shielded value used by Sample..
@@ -141,7 +143,7 @@ impl OutOfShield {
         allowed: bool,
         c: Context,
         context: GameplayContext,
-        targets: [Option<crate::roll_read::Target>; 8],
+        targets: [Option<crate::policies::spot_dodge::roll_read::Target>; 8],
         follow: Option<Opponent>,
         shielded: bool,
         close: f32,
@@ -168,7 +170,7 @@ impl OutOfShield {
             shielded: shielded
                 || matches!(
                     c.status,
-                    crate::native_states::GUARD_ON..=crate::native_states::GUARD_DAMAGE
+                    crate::fighters::native_states::GUARD_ON..=crate::fighters::native_states::GUARD_DAMAGE
                 ),
             limits: config.limits(close),
             startup,
@@ -196,12 +198,12 @@ impl OutOfShield {
             && f.context.gameplay
             && matches!(
                 f.c.status,
-                crate::native_states::GUARD_ON
-                    | crate::native_states::GUARD
-                    | crate::native_states::GUARD_DAMAGE
+                crate::fighters::native_states::GUARD_ON
+                    | crate::fighters::native_states::GUARD
+                    | crate::fighters::native_states::GUARD_DAMAGE
             );
         if eligible
-            && (f.c.threatened || f.c.status == crate::native_states::GUARD_DAMAGE)
+            && (f.c.threatened || f.c.status == crate::fighters::native_states::GUARD_DAMAGE)
             && self.configured_response
             && !self.simple.delivery_pending()
             && !self.shield_up_b.receipt_pending()
@@ -215,7 +217,7 @@ impl OutOfShield {
                 e.motion.map(|m| {
                     (
                         e.id,
-                        crate::autopilot_guard::GuardClock {
+                        crate::policies::autopilot_guard::GuardClock {
                             status: e.status,
                             motion: m.kind,
                             frame: m.frame,
@@ -230,7 +232,7 @@ impl OutOfShield {
         let holding = self.guard_hold.sample_with_progress(
             eligible,
             f.c.threatened,
-            crate::autopilot_guard::GuardClock {
+            crate::policies::autopilot_guard::GuardClock {
                 status: f.c.status,
                 motion: f.c.motion,
                 frame: f.c.frame,
@@ -248,7 +250,7 @@ impl OutOfShield {
             self.simple.cancel();
             self.shield_up_b.cancel();
             return Some(ControllerOutput {
-                owned: crate::ledge_trap::SEQUENCE_BUTTONS,
+                owned: crate::policies::ledge_trap::SEQUENCE_BUTTONS,
                 requested: MAPPER_ZR,
                 stick: Some([0.; 2]),
                 ..Default::default()
@@ -326,7 +328,7 @@ impl OutOfShield {
         let valid = f.allowed
             && self.configured_shielded == f.shielded
             && f.c.grounded
-            && f.context.situation == crate::native_states::situation::GROUND
+            && f.context.situation == crate::fighters::native_states::situation::GROUND
             && super::ground_grab_state(f.c.status)
             && super::locked_enemy(self.response.target(), f.follow, &f.targets).is_some_and(|e| {
                 simple::target_valid(f.c, f.context, e, f.limits.reach(f.shielded, f.startup))
@@ -413,7 +415,7 @@ impl OutOfShield {
         let c = if f
             .config
             .backup
-            .is_some_and(|s| !crate::reaction_rules::starts_direct_up_b(s))
+            .is_some_and(|s| !crate::policies::reaction_rules::starts_direct_up_b(s))
         {
             Context {
                 can_up_special: f.c.shield_ready
@@ -451,7 +453,7 @@ impl OutOfShield {
         // Grab readiness already authorized an ordinary configured response;
         // direct Up-B additionally keeps its specific native readiness gate.
         let mut context = f.context;
-        if !crate::reaction_rules::starts_direct_up_b(&sequence) {
+        if !crate::policies::reaction_rules::starts_direct_up_b(&sequence) {
             context.can_act = true;
         }
         if !self.response.start_sequence(sequence, context, enemy) {

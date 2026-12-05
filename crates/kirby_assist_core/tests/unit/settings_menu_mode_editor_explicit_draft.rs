@@ -2,11 +2,11 @@ use super::*;
 /// Constructs the non grab events start blank for bowser yoshi and lucina.
 #[test]
 fn new_non_grab_events_start_blank_for_bowser_yoshi_and_lucina() {
-    let profiles = crate::fighter_profiles::FighterProfiles::default();
+    let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     for kind in [
-        crate::fighter_kinds::YOSHI,
-        crate::fighter_kinds::BOWSER,
-        crate::fighter_kinds::WARIO,
+        crate::fighters::fighter_kinds::YOSHI,
+        crate::fighters::fighter_kinds::BOWSER,
+        crate::fighters::fighter_kinds::WARIO,
     ] {
         let p = profiles.profile(kind).unwrap().menu_options;
         for event in 0..6 {
@@ -32,7 +32,7 @@ fn new_non_grab_events_start_blank_for_bowser_yoshi_and_lucina() {
                 assert!(matches!(
                     draft.actions(),
                     [crate::sequence_config::Action::Input {
-                        buttons: crate::native_input::MAPPER_R,
+                        buttons: crate::shared::native_input::MAPPER_R,
                         ..
                     }]
                 ));

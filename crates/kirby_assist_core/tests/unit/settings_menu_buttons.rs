@@ -1,5 +1,7 @@
 use super::*;
-use crate::{fighter_profiles::FighterProfiles, native_input::*, sequence_config::Catalog};
+use crate::fighters::fighter_profiles::FighterProfiles;
+use crate::shared::native_input::*;
+use crate::sequence_config::Catalog;
 fn presets(source: &str) -> MenuPresets {
     let mut profiles = FighterProfiles::default();
     profiles
@@ -168,7 +170,7 @@ fn fighter_setting_navigation_repeats_and_jumps_only_visible_rows() {
     m.show();
     m.input(0, &p);
     m.set_training_category(4);
-    let visible = (0..crate::fighter_tuning::COUNT)
+    let visible = (0..crate::fighters::fighter_tuning::COUNT)
         .filter(|i| m.tuning_group_visible(*i))
         .collect::<Vec<_>>();
     m.tuning_row = visible[0];
@@ -242,7 +244,7 @@ fn compact_selector_preserves_unassigned_manual_buttons() {
         m.input(0, &p);
         let consumed = m.input(button, &p);
         let frame = overlay.apply_controls(
-            crate::native_input::ButtonTrace {
+            crate::shared::native_input::ButtonTrace {
                 held: button,
                 pressed: button,
                 ..Default::default()
@@ -941,9 +943,9 @@ fn idle_match_polls_and_live_feedback_never_invalidate_selector_contents() {
     for n in 0..240 {
         m.record_rule_feedback(
             if n % 2 == 0 {
-                crate::reaction_rules::Feedback::Range
+                crate::policies::reaction_rules::Feedback::Range
             } else {
-                crate::reaction_rules::Feedback::Watching
+                crate::policies::reaction_rules::Feedback::Watching
             },
             Some(1),
         );
@@ -1125,7 +1127,7 @@ fn reload_button_selection_matches_cold_start_first_regular_policy() {
         let source = format!("[kirby.{token}.old]\nstart_delay=0\ndefault=true\nactions=b:4\n");
         let p = presets(&source);
         let reaction = format!("[kirby.{token}.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:menu\nactions=jab:4\n");
-        let fallback = crate::button_bindings::Builtin::default_for(slot).choice_id();
+        let fallback = crate::config::button_bindings::Builtin::default_for(slot).choice_id();
         for (text, expected) in [
             (String::new(), fallback),
             (reaction.clone(), fallback),
@@ -1361,7 +1363,7 @@ fn builtin_manage_add_opens_a_blank_button_editor() {
 
 #[test]
 fn saved_builtin_choices_are_not_duplicated_and_legacy_default_names_are_normalized() {
-    use crate::button_bindings::Builtin;
+    use crate::config::button_bindings::Builtin;
     let text = "[kirby.y.first]\nbuiltin=counter_hold\ndefault=true\n[kirby.y.second]\nbuiltin=counter_hold\n[kirby.x.normal]\nbuiltin=normal\nname=Short hop\ndefault=true\n";
     let p = presets(text);
     let mut m = MenuSelection::new(&p);

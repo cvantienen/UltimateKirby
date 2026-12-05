@@ -37,7 +37,7 @@ mod settings_menu {
 mod config;
 
 #[test]
-fn retired_auto_duck_setting_requires_migration_regardless_of_value() {
+fn retired_auto_duck_setting_is_rejected_regardless_of_value() {
     use kirby_assist_core::live_input::LiveConfig;
 
     assert!(!LiveConfig::parse("auto_tech = false").unwrap().controls.auto_tech);
@@ -45,6 +45,6 @@ fn retired_auto_duck_setting_requires_migration_regardless_of_value() {
         let error = LiveConfig::parse(&format!(
             "auto_tech = false\n\n# saved setting\nkirby_auto_duck = {value}"
         )).unwrap_err();
-        assert_eq!(error, "line 4: retired configuration kirby_auto_duck; remove it or migrate to a supported fighter-specific recipe");
+        assert_eq!(error, format!("invalid config line 4: kirby_auto_duck = {value}"));
     }
 }

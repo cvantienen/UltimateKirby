@@ -1,9 +1,10 @@
 use super::*;
-use crate::{
-    fighter_profiles::FighterProfiles,
-    native_input::{MAPPER_A as A, MAPPER_B as B, MAPPER_X, MAPPER_Y as Y},
-    sequence_config::Catalog as FileCatalog,
-};
+use crate::fighters::fighter_profiles::FighterProfiles;
+use crate::shared::native_input::MAPPER_A as A;
+use crate::shared::native_input::MAPPER_B as B;
+use crate::shared::native_input::MAPPER_X;
+use crate::shared::native_input::MAPPER_Y as Y;
+use crate::sequence_config::Catalog as FileCatalog;
 /// Returns the `presets` result.
 fn presets() -> MenuPresets {
     let file=FileCatalog::parse("[yoshi.neutral.alpha]\nname=Alpha\nstart_delay=0\nactions=a\n[yoshi.neutral.beta]\nname=Beta\nstart_delay=0\nactions=b\n").unwrap();
@@ -53,14 +54,14 @@ fn added_unsaved_recipes_can_be_switched_from_compact() {
     let base_count = m.choice_position(&p, PresetSlot::Neutral).1;
     m.manage_input(
         &p,
-        crate::native_input::MAPPER_B,
-        crate::native_input::MAPPER_B,
+        crate::shared::native_input::MAPPER_B,
+        crate::shared::native_input::MAPPER_B,
     );
     m.catalog.as_mut().unwrap().mode = Mode::Actions(1);
     m.manage_input(
         &p,
-        crate::native_input::MAPPER_A,
-        crate::native_input::MAPPER_A,
+        crate::shared::native_input::MAPPER_A,
+        crate::shared::native_input::MAPPER_A,
     );
     let added = m.choices[PresetSlot::Neutral as usize];
     assert!(m.choice(&p, PresetSlot::Neutral, added).unwrap().allow_new);
@@ -167,12 +168,11 @@ fn closing_or_match_reset_exits_manager_without_deleting_or_renaming() {
 /// Regression test for `empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe`.
 #[test]
 fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
-    use crate::{
-        gameplay::{GameplayContext, Opponent},
-        ledge_trap::LedgeTrap,
-    };
+    use crate::shared::observations::gameplay::GameplayContext;
+    use crate::shared::observations::gameplay::Opponent;
+    use crate::policies::ledge_trap::LedgeTrap;
     for kind in [10, 11] {
-        let profiles = crate::fighter_profiles::FighterProfiles::default();
+        let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
         let profile = profiles.profile(kind).unwrap();
         let presets = &profile.menu_options;
         assert!(presets.list(PresetSlot::Neutral).options.is_empty());
@@ -196,7 +196,7 @@ fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
             !m.ledge_mode(),
             "availability does not enable automatic mode"
         );
-        tap(&mut m, presets, crate::native_input::MAPPER_X); // explicit Test
+        tap(&mut m, presets, crate::shared::native_input::MAPPER_X); // explicit Test
         assert_eq!(m.preview_slot, Some(PresetSlot::Neutral));
         let settings = m.settings(presets, base);
         assert!(
@@ -213,7 +213,7 @@ fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
                 held: true,
                 facing: 1.,
                 motion_rate: 1.,
-                motion_kind: crate::timing::motion_hash("wait"),
+                motion_kind: crate::shared::timing::motion_hash("wait"),
                 ..GameplayContext::default()
             },
             Some(Opponent {
@@ -221,9 +221,9 @@ fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
                 ..Opponent::default()
             }),
         );
-        assert_ne!(out.requested & crate::native_input::MAPPER_X, 0);
+        assert_ne!(out.requested & crate::shared::native_input::MAPPER_X, 0);
         m.preview_slot = None;
-        tap(&mut m, presets, crate::native_input::MAPPER_Y);
+        tap(&mut m, presets, crate::shared::native_input::MAPPER_Y);
         assert!(m.save_requested);
         assert!(!m.sequence_enabled(false));
     }

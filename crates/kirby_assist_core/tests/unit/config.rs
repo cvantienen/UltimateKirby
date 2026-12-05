@@ -1,5 +1,5 @@
 use super::*;
-use crate::input::ButtonSet;
+use crate::shared::controller::input::ButtonSet;
 
 #[test]
 fn retired_builtin_tokens_are_not_selectable() {

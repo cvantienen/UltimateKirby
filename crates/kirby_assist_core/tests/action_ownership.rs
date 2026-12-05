@@ -1,9 +1,13 @@
-use kirby_assist_core::{
-    action_owner::{ActionOwnership, Intent, Owner},
-    kirby::{TripContext, TripFollowup, TripTarget},
-    manual_controls::{ManualOverlay, TurboOutput},
-    native_input::{ButtonTrace, MAPPER_A},
-};
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::fighters::kirby::TripContext;
+use kirby_assist_core::fighters::kirby::TripFollowup;
+use kirby_assist_core::fighters::kirby::TripTarget;
+use kirby_assist_core::manual_controls::ManualOverlay;
+use kirby_assist_core::manual_controls::TurboOutput;
+use kirby_assist_core::shared::native_input::ButtonTrace;
+use kirby_assist_core::shared::native_input::MAPPER_A;
 fn intent(owner: Owner, committed: bool) -> Intent {
     Intent {
         owner,
@@ -20,8 +24,17 @@ fn l_modes_preempt_scripts_switch_cleanly_and_preserve_safety() {
             Owner::Trump, Owner::Ledge, Owner::Spacing] {
             let mut control = ActionOwnership::new();
             control.select(true, &[intent(previous, true)]);
-            assert_eq!(control.set_l_mode_hold(Some(mode)), (previous != mode).then_some(previous));
+            let retained_dodge = mode == Owner::Spacing && previous == Owner::GrabDodge;
+            assert_eq!(control.set_l_mode_hold(Some(mode)),
+                (previous != mode && !retained_dodge).then_some(previous));
             control.set_automatic_suspended(true);
+            if retained_dodge {
+                assert_eq!(control.current_owner(), Some(Owner::GrabDodge));
+                assert!(!control.allows(mode));
+                assert_eq!(control.select(true, &[intent(mode, true), intent(previous, true)]),
+                    Some(Owner::GrabDodge));
+                control.release(Owner::GrabDodge);
+            }
             assert!(control.allows(mode), "{previous:?} blocked {mode:?}");
             assert_eq!(control.select(true, &[intent(mode, true)]), Some(mode));
         }
@@ -101,18 +114,25 @@ fn counter_requires_hold_then_preempts_sequences_and_keeps_release_reservation()
     );
 }
 #[test]
-fn counter_hold_displaces_safety_and_blocks_every_other_owner_until_release() {
+fn counter_hold_displaces_safety_and_admits_only_counter_and_grab_dodge() {
     let mut control = ActionOwnership::new();
     control.select(true, &[intent(Owner::Safety, true)]);
     assert_eq!(control.set_counter_hold(true), Some(Owner::Safety));
     for owner in [Owner::Safety, Owner::Defense, Owner::Spacing, Owner::Turbo,
         Owner::Posture, Owner::Trump, Owner::Ledge, Owner::Reflect, Owner::Trip,
-        Owner::Fair, Owner::RollRead, Owner::OptionRead, Owner::GrabDodge,
+        Owner::Fair, Owner::RollRead, Owner::OptionRead,
         Owner::OutOfShield] {
         assert!(!control.allows(owner));
         assert_eq!(control.select(true, &[intent(owner, true)]), None);
     }
     assert!(control.allows(Owner::Counter));
+    assert_eq!(control.select(true, &[intent(Owner::Counter, true)]), Some(Owner::Counter));
+    assert!(control.allows(Owner::GrabDodge));
+    assert_eq!(control.select(true, &[intent(Owner::Counter, true), intent(Owner::GrabDodge, true)]),
+        Some(Owner::GrabDodge));
+    assert!(!control.allows(Owner::Counter));
+    control.release(Owner::GrabDodge);
+    assert_eq!(control.select(true, &[intent(Owner::Counter, true)]), Some(Owner::Counter));
     control.set_counter_hold(false);
     assert_eq!(control.select(true, &[intent(Owner::Safety, true)]), Some(Owner::Safety));
 }
@@ -269,8 +289,8 @@ fn trip_fsmash_stick_and_a_remain_paired_when_no_timed_punish_is_present() {
         let mut targets = [None; 8];
         targets[0] = Some(TripTarget {
             id: 2,
-            status: kirby_assist_core::native_states::status::SLIP_WAIT,
-            previous_status: kirby_assist_core::native_states::status::SLIP,
+            status: kirby_assist_core::fighters::native_states::status::SLIP_WAIT,
+            previous_status: kirby_assist_core::fighters::native_states::status::SLIP,
         relative_position: [facing * 8.0, 0.0],
         grounded: true,
         hit_confirmed: true,
@@ -278,7 +298,7 @@ fn trip_fsmash_stick_and_a_remain_paired_when_no_timed_punish_is_present() {
         let base = TripContext {
             object: 1,
             kirby: true,
-            status: kirby_assist_core::native_states::status::ATTACK_LW3,
+            status: kirby_assist_core::fighters::native_states::status::ATTACK_LW3,
             motion: 1,
             frame: 10.0,
             grounded: true,
@@ -288,7 +308,7 @@ fn trip_fsmash_stick_and_a_remain_paired_when_no_timed_punish_is_present() {
         };
         let mut before = base;
         before.frame = 9.0;
-        before.targets[0].as_mut().unwrap().status = kirby_assist_core::native_states::status::WAIT;
+        before.targets[0].as_mut().unwrap().status = kirby_assist_core::fighters::native_states::status::WAIT;
         before.targets[0].as_mut().unwrap().hit_confirmed = false;
         trip.sample(true, before);
         for step in 0..6 {
@@ -458,7 +478,7 @@ fn incoming_grab_defense_waits_for_committed_work_and_yields_to_native_safety() 
 }
 
 #[test]
-fn committed_automatic_tapes_reject_competing_grab_and_punish_requests() {
+fn committed_automatic_tapes_reject_competitors_except_held_counter_grab_dodge() {
     for current in [
         Owner::RollRead,
         Owner::OptionRead,
@@ -481,11 +501,20 @@ fn committed_automatic_tapes_reject_competing_grab_and_punish_requests() {
             if other == current {
                 continue;
             }
-            assert!(!control.allows(other), "{other:?} interrupted {current:?}");
-            assert_eq!(
-                control.select(true, &[intent(current, true), intent(other, true)]),
-                Some(current)
-            );
+            if current == Owner::Counter && other == Owner::GrabDodge {
+                assert!(control.allows(other));
+                assert_eq!(control.select(true, &[intent(current, true), intent(other, true)]),
+                    Some(Owner::GrabDodge));
+                assert!(!control.allows(Owner::Counter));
+                control.release(Owner::GrabDodge);
+                assert_eq!(control.select(true, &[intent(current, true)]), Some(current));
+            } else {
+                assert!(!control.allows(other), "{other:?} interrupted {current:?}");
+                assert_eq!(
+                    control.select(true, &[intent(current, true), intent(other, true)]),
+                    Some(current)
+                );
+            }
         }
         assert_eq!(
             control.select(true, &[intent(current, true), intent(Owner::Safety, false)]),

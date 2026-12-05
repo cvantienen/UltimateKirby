@@ -115,7 +115,7 @@ fn first_recipe_and_tuning_save_create_a_missing_catalog() {
         let backup = directory.0.join("backup");
         let mut j = job();
         j.allow_new = true;
-        let mut tuning = kirby_assist_core::fighter_tuning::Tuning::default();
+        let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
         tuning.set("walk_strength", "0.28").unwrap();
         let (catalog, changed) = if tuning_only {
             write_tuning_paths(j.kind, tuning, &path, &temp, &backup)
@@ -191,10 +191,10 @@ fn pyra_and_mythra_edits_save_once_without_overwriting_the_other_form() {
         j.name = Some(format!("{name} saved once"));
         j.make_default = true;
         let before = Catalog::parse(&fs::read_to_string(&path).unwrap()).unwrap();
-        let other = if kind == kirby_assist_core::fighter_kinds::PYRA {
-            kirby_assist_core::fighter_kinds::MYTHRA
+        let other = if kind == kirby_assist_core::fighters::fighter_kinds::PYRA {
+            kirby_assist_core::fighters::fighter_kinds::MYTHRA
         } else {
-            kirby_assist_core::fighter_kinds::PYRA
+            kirby_assist_core::fighters::fighter_kinds::PYRA
         };
         let unchanged = before.find(other, PresetSlot::Neutral, "custom");
         drop(before);
@@ -277,7 +277,7 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
     let handle = std::thread::spawn(move || {
         publish(ResultMessage {
             choice: Some("grab".into()),
-            kind: kirby_assist_core::fighter_kinds::YOSHI,
+            kind: kirby_assist_core::fighters::fighter_kinds::YOSHI,
             slot: PresetSlot::Roll,
             index: 0,
             revision: 0,
@@ -360,7 +360,7 @@ fn default_save_publishes_latest_catalog_and_preserves_other_categories() {
             .entries()
             .iter()
             .find(
-                |e| e.fighter_kind == kirby_assist_core::fighter_kinds::YOSHI && e.choice == "grab"
+                |e| e.fighter_kind == kirby_assist_core::fighters::fighter_kinds::YOSHI && e.choice == "grab"
             )
             .unwrap()
             .default
@@ -370,7 +370,7 @@ fn default_save_publishes_latest_catalog_and_preserves_other_categories() {
             .entries()
             .iter()
             .find(
-                |e| e.fighter_kind == kirby_assist_core::fighter_kinds::YOSHI
+                |e| e.fighter_kind == kirby_assist_core::fighters::fighter_kinds::YOSHI
                     && e.choice == "other"
             )
             .unwrap()
@@ -609,11 +609,11 @@ fn saving_first_nondefault_y_recipe_remains_valid_on_restart() {
         .entries()
         .iter()
         .find(|e| {
-            e.fighter_kind == kirby_assist_core::fighter_kinds::YOSHI && e.slot == PresetSlot::Y
+            e.fighter_kind == kirby_assist_core::fighters::fighter_kinds::YOSHI && e.slot == PresetSlot::Y
         })
         .unwrap();
     assert!(!y.default);
-    let mut profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let mut profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
     profiles.validate().unwrap();
     assert_eq!(fs::read_to_string(&backup).unwrap(), SOURCE);
@@ -658,7 +658,7 @@ fn fighter_settings_share_verified_save_and_preserve_all_recipes() {
     let backup = directory.0.join("backup");
     fs::write(&path, SOURCE).unwrap();
     let job = job();
-    let mut tuning = kirby_assist_core::fighter_tuning::Tuning::default();
+    let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
     tuning.set("walk_strength", "0.28").unwrap();
     tuning.set("grab_range", "14").unwrap();
     tuning.set("auto_di_default", "false").unwrap();
@@ -678,7 +678,7 @@ fn unchanged_settings_save_reloads_disk_catalog_instead_of_stale_runtime_data() 
     let path = directory.0.join("sequences.txt");
     let temp = directory.0.join("temp");
     let backup = directory.0.join("backup");
-    let mut tuning = kirby_assist_core::fighter_tuning::Tuning::default();
+    let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
     tuning.set("stand_distance", "20").unwrap();
     let source = persist::update_tuning(SOURCE, 5, tuning).unwrap();
     fs::write(&path, &source).unwrap();
@@ -819,7 +819,7 @@ fn long_button_holds_and_until_takeover_save_without_expanding_actions() {
 /// Verifies a worker exit without publication synthesizes failure and releases the gate.
 fn exited_worker_without_a_result_releases_save_gate_and_reports_failure() {
     let _guard = WORKER_TEST.lock().unwrap();
-    let mut settings = kirby_assist_core::fighter_tuning::Tuning::default();
+    let mut settings = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
     settings.set("grab_range", "14").unwrap();
     // A recipe job and a fighter-settings job must each report as themselves,
     // so completion routing does not mistake a settings failure for a recipe.
@@ -910,9 +910,9 @@ fn repeated_boundary_value_saves_and_invalid_axes_preserve_the_file() {
 
 fn full_roster_fixture() -> String {
     // Keep stack and round-trip regressions independent of local deployment bundles.
-    let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     let sequence = job().sequence;
-    let fighters = (0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT)
+    let fighters = (0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT)
         .filter(|kind| profiles.profile(*kind).is_some())
         .map(|kind| {
             let seed = persist::update("", kind, PresetSlot::Neutral, "seed", sequence, true).unwrap();
@@ -1038,7 +1038,7 @@ fn current_full_roster_edits_defaults_copies_deletes_and_settings_round_trip() {
                 .is_none());
             drop(saved);
             assert_eq!(fs::read_to_string(&backup).unwrap(), before_delete);
-            let mut tuning = kirby_assist_core::fighter_tuning::Tuning::default();
+            let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
             tuning.set("walk_strength", "0.4").unwrap();
             let before_settings = fs::read_to_string(&path).unwrap();
             write_tuning_paths(j.kind, tuning, &path, &temp, &backup).unwrap();
@@ -1077,7 +1077,7 @@ fn button_default_save_keeps_latest_edited_actions_timing_name_and_loop() {
         .entries()
         .iter()
         .find(|e| {
-            e.fighter_kind == kirby_assist_core::fighter_kinds::YOSHI
+            e.fighter_kind == kirby_assist_core::fighters::fighter_kinds::YOSHI
                 && e.slot == PresetSlot::Y
                 && e.default
         })
@@ -1090,7 +1090,7 @@ fn button_default_save_keeps_latest_edited_actions_timing_name_and_loop() {
             .entries()
             .iter()
             .filter(
-                |e| e.fighter_kind == kirby_assist_core::fighter_kinds::YOSHI
+                |e| e.fighter_kind == kirby_assist_core::fighters::fighter_kinds::YOSHI
                     && e.slot == PresetSlot::Y
                     && e.default
             )

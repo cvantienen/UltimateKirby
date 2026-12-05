@@ -1,15 +1,21 @@
-use kirby_assist_core::{
-    fighter_profiles::presets::PresetSlot,
-    gameplay::{ControllerOutput, GameplayContext, Opponent},
-    ledge_trap::{
-        InputTimeline, LedgeTrap, LedgeVisits, CLIFF_CATCH_MOVE, CLIFF_CLIMB, CLIFF_WAIT,
-    },
-    manual_controls::ManualTakeover,
-    native_input::*,
-    reaction_rules::{Candidate, Resolved},
-    sequence_config::{persist, Action, Catalog},
-    settings::AssistSettings,
-};
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::policies::ledge_trap::LedgeTrap;
+use kirby_assist_core::policies::ledge_trap::LedgeVisits;
+use kirby_assist_core::policies::ledge_trap::CLIFF_CATCH_MOVE;
+use kirby_assist_core::policies::ledge_trap::CLIFF_CLIMB;
+use kirby_assist_core::policies::ledge_trap::CLIFF_WAIT;
+use kirby_assist_core::manual_controls::ManualTakeover;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::Action;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
 fn sequence(actions: &str) -> kirby_assist_core::sequence_config::Sequence {
     Catalog::parse(&format!(
         "[bowser.drop.test]\nstart_delay=0\ntimeout=10\nactions={actions}\n"
@@ -22,8 +28,8 @@ fn ctx(frame: f32) -> GameplayContext {
     GameplayContext {
         held: true,
         gameplay: true,
-        status: kirby_assist_core::native_states::status::WAIT,
-        situation: kirby_assist_core::native_states::situation::GROUND,
+        status: kirby_assist_core::fighters::native_states::status::WAIT,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         motion_kind: 1,
         motion_frame: frame,
         motion_rate: 1.,
@@ -37,7 +43,7 @@ fn enemy(status: i32) -> Opponent {
         id: 2,
         status,
         vulnerable: status == CLIFF_CATCH_MOVE,
-        situation: kirby_assist_core::native_states::situation::AIR,
+        situation: kirby_assist_core::fighters::native_states::situation::AIR,
         position: [6., -2.],
         cliff_position: Some([10., 0.]),
         ..Default::default()
@@ -70,7 +76,7 @@ fn shield_until_manual_ignores_duplicates_and_timeout_then_hands_back_without_ne
 #[test]
 fn until_manual_cannot_create_an_air_dodge_and_timed_shield_stays_timed() {
     let mut c = ctx(0.);
-    c.situation = kirby_assist_core::native_states::situation::AIR;
+    c.situation = kirby_assist_core::fighters::native_states::situation::AIR;
     let mut tape = InputTimeline::new(sequence("shield_until_manual"), enemy(CLIFF_WAIT));
     assert_eq!(
         tape.sample(AssistSettings::default(), c, None, None, 0.)
@@ -116,7 +122,7 @@ fn settings() -> AssistSettings {
 }
 fn drop() -> Opponent {
     Opponent {
-        status: kirby_assist_core::native_states::status::FALL,
+        status: kirby_assist_core::fighters::native_states::status::FALL,
         previous_status: CLIFF_WAIT,
         ..enemy(0xe)
     }
@@ -171,8 +177,8 @@ fn landing_between_visits_is_not_a_regrab_and_new_syntax_round_trips() {
         &mut v,
         2,
         Opponent {
-            situation: kirby_assist_core::native_states::situation::GROUND,
-            status: kirby_assist_core::native_states::status::WAIT,
+            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
+            status: kirby_assist_core::fighters::native_states::status::WAIT,
             ..enemy(0)
         },
         Some(&r),

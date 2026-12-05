@@ -6,21 +6,21 @@ fn retreat_stick_settings_round_trip_and_display_as_percentages() {
     tuning.set("auto_spacing_ground_retreat_stick", "0.35").unwrap();
     tuning.set("auto_spacing_air_retreat_stick", "0").unwrap();
     tuning.set("auto_spacing_engagement_height", "7.5").unwrap();
-    let saved = persist::update_tuning(SOURCE, crate::fighter_kinds::KIRBY, tuning).unwrap();
+    let saved = persist::update_tuning(SOURCE, crate::fighters::fighter_kinds::KIRBY, tuning).unwrap();
     let catalog = Catalog::parse(&saved).unwrap();
-    let loaded = catalog.tuning[&crate::fighter_kinds::KIRBY];
+    let loaded = catalog.tuning[&crate::fighters::fighter_kinds::KIRBY];
     assert_eq!(loaded, tuning);
-    let config = loaded.auto_spacing(crate::fighter_kinds::KIRBY);
+    let config = loaded.auto_spacing(crate::fighters::fighter_kinds::KIRBY);
     assert_eq!(config.ground_retreat_stick, 0.35);
     assert_eq!(config.air_retreat_stick, 0.);
     assert_eq!(config.engagement_height, 7.5);
-    assert_eq!(Tuning::default().auto_spacing(crate::fighter_kinds::YOSHI).air_retreat_stick, 1.);
+    assert_eq!(Tuning::default().auto_spacing(crate::fighters::fighter_kinds::YOSHI).air_retreat_stick, 1.);
     for key in ["auto_spacing_ground_retreat_stick", "auto_spacing_air_retreat_stick"] {
         for invalid in ["-0.01", "1.01", "NaN", "inf"] {
             assert!(Tuning::default().set(key, invalid).is_err());
         }
     }
-    let p = crate::fighter_profiles::presets::MenuPresets::default();
+    let p = crate::fighters::fighter_profiles::presets::MenuPresets::default();
     let mut menu = crate::settings_menu::MenuSelection::new(&p);
     menu.tuning = loaded;
     menu.set_training_category(4);
@@ -50,14 +50,14 @@ fn saved_overrides_are_per_fighter_and_preserve_recipes() {
     let recipe = catalog
         .find(
             5,
-            crate::fighter_profiles::presets::PresetSlot::Neutral,
+            crate::fighters::fighter_profiles::presets::PresetSlot::Neutral,
             "grab",
         )
         .unwrap();
     let renamed = persist::update_named(
         &output,
         5,
-        crate::fighter_profiles::presets::PresetSlot::Neutral,
+        crate::fighters::fighter_profiles::presets::PresetSlot::Neutral,
         "grab",
         recipe,
         false,
@@ -93,7 +93,7 @@ fn invalid_settings_reject_before_loading() {
     assert!(Catalog::parse("[yoshi.settings]\n[yoshi.settings]\n").is_err());
 }
 #[test]
-fn retired_auto_spacing_overrides_require_migration() {
+fn retired_auto_spacing_overrides_are_rejected() {
     for (key, value) in [
         ("auto_defense_lead_frames", "10"),
         ("auto_spacing_ground_speed", "1"),
@@ -116,7 +116,7 @@ fn retired_auto_spacing_overrides_require_migration() {
         ("auto_spacing_aerial_commitment", "31"),
     ] {
         for value in [value, "invalid"] {
-            let message = format!("retired fighter setting {key}; remove it or migrate to an active setting or recipe");
+            let message = format!("unknown fighter setting {key}");
             assert_eq!(Tuning::default().set(key, value).unwrap_err(), message);
             let source = format!("# saved tuning\n\n[yoshi.settings]\n{key}={value}");
             assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 4: {message}"));
@@ -129,10 +129,10 @@ fn active_auto_spacing_overrides_roundtrip_independently() {
     let mut tuning = Tuning::default();
     tuning.set("auto_spacing_minimum_distance", "14.5").unwrap();
     tuning.set("auto_spacing_engagement_range", "23.5").unwrap();
-    let output = persist::update_tuning(SOURCE, crate::fighter_kinds::YOSHI, tuning).unwrap();
-    let loaded = Catalog::parse(&output).unwrap().tuning[&crate::fighter_kinds::YOSHI];
+    let output = persist::update_tuning(SOURCE, crate::fighters::fighter_kinds::YOSHI, tuning).unwrap();
+    let loaded = Catalog::parse(&output).unwrap().tuning[&crate::fighters::fighter_kinds::YOSHI];
     assert_eq!(loaded, tuning);
-    let config = loaded.auto_spacing(crate::fighter_kinds::YOSHI);
+    let config = loaded.auto_spacing(crate::fighters::fighter_kinds::YOSHI);
     assert_eq!(config.minimum_distance, 14.5);
     assert_eq!(config.engagement_range, 23.5);
 }
@@ -173,28 +173,28 @@ fn active_auto_spacing_saved_lucina_values_survive_new_defaults() {
         ("auto_spacing_maximum_drift", "0.45"),
     ] {
         let source = format!("[lucina.settings]\nauto_spacing_minimum_distance=12\n{key}={value}");
-        assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 3: retired fighter setting {key}; remove it or migrate to an active setting or recipe"));
+        assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 3: unknown fighter setting {key}"));
     }
     let catalog = Catalog::parse("[lucina.settings]\nauto_spacing_minimum_distance=12\n").unwrap();
-    let tuning = catalog.tuning[&crate::fighter_kinds::LUCINA];
-    let config = tuning.auto_spacing(crate::fighter_kinds::LUCINA);
+    let tuning = catalog.tuning[&crate::fighters::fighter_kinds::LUCINA];
+    let config = tuning.auto_spacing(crate::fighters::fighter_kinds::LUCINA);
     assert_eq!(config.minimum_distance, 12.);
-    assert_eq!(config.fighter_kind, crate::fighter_kinds::LUCINA);
-    let source = persist::update_tuning("", crate::fighter_kinds::LUCINA, tuning).unwrap();
+    assert_eq!(config.fighter_kind, crate::fighters::fighter_kinds::LUCINA);
+    let source = persist::update_tuning("", crate::fighters::fighter_kinds::LUCINA, tuning).unwrap();
     assert!(!source.contains("reactive_retreat"));
     assert_eq!(
-        Catalog::parse(&source).unwrap().tuning[&crate::fighter_kinds::LUCINA],
+        Catalog::parse(&source).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA],
         tuning
     );
-    assert_eq!(Tuning::default().set("auto_defense_lead_frames", "10").unwrap_err(), "retired fighter setting auto_defense_lead_frames; remove it or migrate to an active setting or recipe");
+    assert_eq!(Tuning::default().set("auto_defense_lead_frames", "10").unwrap_err(), "unknown fighter setting auto_defense_lead_frames");
 }
 
 #[test]
 fn auto_spacing_defaults_resolve_by_fighter_and_match_menu() {
     for kind in [
-        crate::fighter_kinds::LUCINA,
-        crate::fighter_kinds::YOSHI,
-        crate::fighter_kinds::KIRBY,
+        crate::fighters::fighter_kinds::LUCINA,
+        crate::fighters::fighter_kinds::YOSHI,
+        crate::fighters::fighter_kinds::KIRBY,
     ] {
         let config = Tuning::default().auto_spacing(kind);
         let menu = Tuning::values(AssistSettings {

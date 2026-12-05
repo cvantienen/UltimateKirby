@@ -1,9 +1,9 @@
-use kirby_assist_core::{
-    fighter_profiles::FighterProfiles,
-    ledge_trap::DPAD_DOWN,
-    native_input::{MAPPER_L, MAPPER_MINUS},
-    settings_menu::{MenuRow, MenuSelection},
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
+use kirby_assist_core::shared::native_input::MAPPER_L;
+use kirby_assist_core::shared::native_input::MAPPER_MINUS;
+use kirby_assist_core::settings_menu::MenuRow;
+use kirby_assist_core::settings_menu::MenuSelection;
 
 #[test]
 fn physical_release_during_training_passthrough_rearms_autopilot() {

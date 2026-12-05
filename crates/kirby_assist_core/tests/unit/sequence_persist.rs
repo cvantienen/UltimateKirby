@@ -117,21 +117,21 @@ fn saving_rejects_invalid_tap_instead_of_silently_normalizing_it() {
             frames: 60,
         },
         Action::Tap {
-            buttons: crate::native_input::MAPPER_A,
+            buttons: crate::shared::native_input::MAPPER_A,
             stick: [0.; 2],
             hold: 0,
             gap: 1,
             frames: 60,
         },
         Action::Tap {
-            buttons: crate::native_input::MAPPER_A,
+            buttons: crate::shared::native_input::MAPPER_A,
             stick: [0.; 2],
             hold: 1,
             gap: 0,
             frames: 60,
         },
         Action::Tap {
-            buttons: crate::native_input::MAPPER_A,
+            buttons: crate::shared::native_input::MAPPER_A,
             stick: [0.; 2],
             hold: 1,
             gap: 1,
@@ -164,11 +164,11 @@ fn saved_range_and_condition_options_keep_immediate_defaults() {
 }
 
 #[test]
-fn saving_a_ledge_recipe_rejects_retired_button_sections_until_migrated() {
+fn saving_a_ledge_recipe_rejects_unsupported_button_sections() {
     let archived = "[universal.x.old]\nname=Archived\nstart_delay=0\nactions=old_syntax\n";
     let source = format!("{archived}[kirby.neutral.keep]\nstart_delay=0\nactions=grab\n");
     let error = update(&source, 6, PresetSlot::Neutral, "keep", sequence("hold:a:4"), false).unwrap_err();
-    assert_eq!(error, "line 1: retired configuration [universal.x.old]; remove it or migrate to a supported fighter-specific recipe");
+    assert_eq!(error, "line 1: unknown fighter universal");
     let migrated = "[kirby.neutral.keep]\nstart_delay=0\nactions=grab\n";
     let updated = update(migrated, 6, PresetSlot::Neutral, "keep", sequence("hold:a:4"), false).unwrap();
     let catalog = Catalog::parse(&updated).unwrap();
@@ -304,7 +304,9 @@ fn every_action_variant_and_direction_roundtrips_through_writer_and_parser() {
         frames,
         relative,
     };
-    use crate::native_input::{MAPPER_A as A, MAPPER_B as B, MAPPER_X as X};
+    use crate::shared::native_input::MAPPER_A as A;
+    use crate::shared::native_input::MAPPER_B as B;
+    use crate::shared::native_input::MAPPER_X as X;
     let mut groups: Vec<Vec<Action>> = vec![
         vec![
             input(A | X, [0.3, -0.5], 4, false),
@@ -452,10 +454,9 @@ fn every_action_variant_and_direction_roundtrips_through_writer_and_parser() {
 }
 
 #[test]
-fn mode_swap_text_migration_changes_only_legacy_headers() {
-    let source = "# authored\r\n  [kirby.dpad_up.My_Swap] # keep\r\nname = My swap\r\nbuiltin = l_mode_swap\r\ndefault = true\r\n[kirby.dpad_up.taunt]\r\nbuiltin=normal\r\n[bowser.y.keep]\nbuiltin=normal";
-    let expected = source.replace("[kirby.dpad_up.My_Swap]", "[kirby.r3.My_Swap]");
-    let migrated = migrate_mode_swap(source).unwrap();
-    assert_eq!(migrated, expected);
-    assert_eq!(migrate_mode_swap(&migrated).unwrap(), migrated);
+fn unrelated_save_preserves_authored_mode_swap_header() {
+    let source = "# authored\r\n  [kirby.dpad_up.My_Swap] # keep\r\nname = My swap\r\nbuiltin = l_mode_swap\r\ndefault = true\r\n[kirby.neutral.keep]\nstart_delay=0\nactions=grab\n";
+    let updated = update(source, crate::fighters::fighter_kinds::KIRBY, PresetSlot::Neutral, "keep", sequence("hold:a:4"), false).unwrap();
+    assert!(updated.starts_with(source.split("[kirby.neutral.keep]").next().unwrap()));
+    assert_eq!(Catalog::parse(&updated).unwrap().entries()[0].slot, PresetSlot::DpadUp);
 }

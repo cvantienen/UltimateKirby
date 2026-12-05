@@ -1,12 +1,18 @@
-use kirby_assist_core::{
-    fighter_profiles::FighterProfiles,
-    ledge_trap::DPAD_DOWN,
-    live_input::LiveConfig,
-    manual_controls::DPAD_UP,
-    native_input::{MAPPER_L, MAPPER_MINUS, MAPPER_PLUS, MAPPER_X, MAPPER_Y, MAPPER_ZL, MAPPER_ZR},
-    settings_menu::{MenuSelection, MENU_STICK_CLICK, MENU_TOGGLE_CHORD},
-    training_test,
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
+use kirby_assist_core::live_input::LiveConfig;
+use kirby_assist_core::manual_controls::DPAD_UP;
+use kirby_assist_core::shared::native_input::MAPPER_L;
+use kirby_assist_core::shared::native_input::MAPPER_MINUS;
+use kirby_assist_core::shared::native_input::MAPPER_PLUS;
+use kirby_assist_core::shared::native_input::MAPPER_X;
+use kirby_assist_core::shared::native_input::MAPPER_Y;
+use kirby_assist_core::shared::native_input::MAPPER_ZL;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::settings_menu::MenuSelection;
+use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
+use kirby_assist_core::settings_menu::MENU_TOGGLE_CHORD;
+use kirby_assist_core::runtime::training_test;
 
 #[test]
 fn compatibility_requires_installed_training_without_a_logging_dependency() {
@@ -25,18 +31,17 @@ fn compatibility_requires_installed_training_without_a_logging_dependency() {
 }
 
 #[test]
-fn retired_training_compatibility_settings_require_migration() {
+fn retired_training_compatibility_settings_are_rejected() {
     for key in ["r3_turbo", "dpad_slide", "kirby_auto_duck"] {
-        assert_eq!(LiveConfig::parse(&format!("auto_mash = true\n{key} = true")).unwrap_err(), format!("line 2: retired configuration {key}; remove it or migrate to a supported fighter-specific recipe"));
+        assert_eq!(LiveConfig::parse(&format!("auto_mash = true\n{key} = true")).unwrap_err(), format!("invalid config line 2: {key} = true"));
     }
 }
 
 #[test]
 fn minus_is_a_policy_menu_event_and_preserves_real_l_x_y_inputs() {
-    use kirby_assist_core::{
-        manual_controls::{ManualOverlay, TurboOutput},
-        native_input::ButtonTrace,
-    };
+    use kirby_assist_core::manual_controls::ManualOverlay;
+    use kirby_assist_core::manual_controls::TurboOutput;
+    use kirby_assist_core::shared::native_input::ButtonTrace;
     assert_eq!(
         training_test::policy_buttons(MENU_TOGGLE_CHORD | MAPPER_X | MAPPER_Y),
         MENU_TOGGLE_CHORD | MAPPER_X | MAPPER_Y

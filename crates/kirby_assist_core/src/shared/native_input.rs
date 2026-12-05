@@ -539,7 +539,7 @@ pub struct MapperOutputAdjustments {
     pub literal_request: Option<u32>,
     pub spacing_attack: Option<(bool, [f32; 2], [f32; 2])>,
     pub release_guard: bool,
-    pub tech_output: Option<crate::tech_input::TechOutput>,
+    pub tech_output: Option<crate::shared::survival::tech_input::TechOutput>,
 }
 
 impl MapperOutputAdjustments {
@@ -567,7 +567,7 @@ impl MapperOutputAdjustments {
             buttons = mapped_literal_buttons(buttons, requested);
         }
         if let Some(tech) = self.tech_output {
-            buttons = crate::tech_input::mapped_guard(buttons, tech);
+            buttons = crate::shared::survival::tech_input::mapped_guard(buttons, tech);
         }
         if let Some((attack, selected_left, selected_right)) = self.spacing_attack {
             let packet = mapped_spacing_input(buttons, attack, selected_left, selected_right);

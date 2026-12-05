@@ -1,21 +1,27 @@
 //! Authored Up-B sequences control follow-through without fighter-specific tracking.
-use kirby_assist_core::{
-    defense_response::Response,
-    gameplay::{GameplayContext, MotionTiming, Opponent},
-    ledge_trap::{InputTimeline, SEQUENCE_BUTTONS},
-    manual_controls::ManualTakeover,
-    native_input::*,
-    out_of_shield::{AutomaticConfig, Context as ShieldContext, OutOfShield},
-    reaction_rules::{Candidate, Engine, Resolved},
-    sequence_config::{Catalog, Sequence},
-    settings::AssistSettings,
-};
+use kirby_assist_core::policies::defense_response::Response;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+use kirby_assist_core::manual_controls::ManualTakeover;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
+use kirby_assist_core::policies::out_of_shield::Context as ShieldContext;
+use kirby_assist_core::policies::out_of_shield::OutOfShield;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::Sequence;
+use kirby_assist_core::config::settings::AssistSettings;
 fn recipe(event: &str) -> Sequence {
     Catalog::parse(&format!("[bowser.roll.test]\nstart_delay=0\ntimeout=240\nground_only=true\nreaction={event}:30:12\nactions=up_b:4,drift:opponent:1:69\n")).unwrap().entries()[0].sequence
 }
 fn settings() -> AssistSettings {
     AssistSettings {
-        fighter_kind: kirby_assist_core::fighter_kinds::BOWSER,
+        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         ..Default::default()
     }
 }
@@ -31,16 +37,16 @@ fn context(frame: u32, h: &ManualTakeover) -> GameplayContext {
         gameplay: true,
         can_act: frame == 0,
         status: if frame == 0 {
-            kirby_assist_core::native_states::status::GUARD
+            kirby_assist_core::fighters::native_states::status::GUARD
         } else if frame < 20 {
-            kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_G
+            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G
         } else {
-            kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_A
+            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A
         },
         situation: if frame < 20 {
-            kirby_assist_core::native_states::situation::GROUND
+            kirby_assist_core::fighters::native_states::situation::GROUND
         } else {
-            kirby_assist_core::native_states::situation::AIR
+            kirby_assist_core::fighters::native_states::situation::AIR
         },
         motion_kind: 1,
         motion_frame: frame as f32,
@@ -56,9 +62,9 @@ fn enemy(frame: u32) -> Opponent {
         status: if frame == 0 {
             0x20
         } else if frame < 4 {
-            kirby_assist_core::native_states::status::DAMAGE_FLY
+            kirby_assist_core::fighters::native_states::status::DAMAGE_FLY
         } else {
-            kirby_assist_core::native_states::status::CLIFF_WAIT
+            kirby_assist_core::fighters::native_states::status::CLIFF_WAIT
         },
         position: [
             if frame < 12 { -10. } else { 80. },
@@ -121,9 +127,9 @@ fn rules(event: &str) -> Resolved {
     .unwrap();
     r
 }
-fn target(e: Opponent) -> [Option<kirby_assist_core::roll_read::Target>; 8] {
+fn target(e: Opponent) -> [Option<kirby_assist_core::policies::spot_dodge::roll_read::Target>; 8] {
     let mut ts = [None; 8];
-    ts[0] = Some(kirby_assist_core::roll_read::Target {
+    ts[0] = Some(kirby_assist_core::policies::spot_dodge::roll_read::Target {
         id: e.id,
         status: e.status,
         motion: 2,
@@ -207,7 +213,7 @@ fn authored_dodge_followup_runs_its_configured_drift() {
     let mut r = Response::default();
     let h = history();
     let start = GameplayContext {
-        status: kirby_assist_core::native_states::ESCAPE,
+        status: kirby_assist_core::fighters::native_states::ESCAPE,
         ..context(0, &h)
     };
     assert!(r.start_sequence(recipe("auto_grab_dodged"), start, enemy(0)));
@@ -237,12 +243,12 @@ fn authored_dodge_followup_runs_its_configured_drift() {
 fn shield(c: GameplayContext) -> ShieldContext {
     ShieldContext {
         object: 1,
-        kind: kirby_assist_core::fighter_kinds::BOWSER,
+        kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         status: c.status,
         motion: 1,
         frame: c.motion_frame,
         rate: 1.,
-        grounded: c.situation == kirby_assist_core::native_states::situation::GROUND,
+        grounded: c.situation == kirby_assist_core::fighters::native_states::situation::GROUND,
         position: c.position,
         facing: 1.,
         shield_ready: c.can_act,
@@ -264,7 +270,7 @@ fn authored_shield_backup_runs_its_configured_drift() {
     let h = history();
     let c = context(0, &h);
     let mut e = enemy(0);
-    e.status = kirby_assist_core::native_states::status::WAIT;
+    e.status = kirby_assist_core::fighters::native_states::status::WAIT;
     e.vulnerable = true;
     assert_ne!(
         o.sample_automatic_configured(
@@ -351,19 +357,19 @@ fn other_fighters_keep_authored_drift_despite_manual_stick_changes() {
         r.sample(
             true,
             AssistSettings {
-                fighter_kind: kirby_assist_core::fighter_kinds::KIRBY,
+                fighter_kind: kirby_assist_core::fighters::fighter_kinds::KIRBY,
                 ..settings()
             },
             GameplayContext {
                 status: if frame == 0 {
-                    kirby_assist_core::native_states::GUARD
+                    kirby_assist_core::fighters::native_states::GUARD
                 } else {
-                    kirby_assist_core::native_states::status::SPECIAL_HI
+                    kirby_assist_core::fighters::native_states::status::SPECIAL_HI
                 },
                 ..context(frame, &h)
             },
             Some(Opponent {
-                status: kirby_assist_core::native_states::status::WAIT,
+                status: kirby_assist_core::fighters::native_states::status::WAIT,
                 ..enemy(frame)
             }),
         );
@@ -373,17 +379,17 @@ fn other_fighters_keep_authored_drift_despite_manual_stick_changes() {
         r.sample(
             true,
             AssistSettings {
-                fighter_kind: kirby_assist_core::fighter_kinds::KIRBY,
+                fighter_kind: kirby_assist_core::fighters::fighter_kinds::KIRBY,
                 ..settings()
             },
             GameplayContext {
-                status: kirby_assist_core::native_states::status::SPECIAL_HI,
+                status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
                 ..context(5, &h)
             },
             Some(enemy(1))
         )
         .owned,
-        kirby_assist_core::ledge_trap::SEQUENCE_BUTTONS
+        kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS
     );
 }
 #[test]
@@ -400,10 +406,10 @@ fn chasing_never_survives_target_loss_capture_death_damage_ledge_mode_or_native_
         let mut e = Some(enemy(5));
         match case {
             0 => e = None,
-            1 => e.as_mut().unwrap().status = kirby_assist_core::native_states::CAPTURE_PULLED,
-            2 => e.as_mut().unwrap().status = kirby_assist_core::native_states::status::DEAD,
-            3 => c.status = kirby_assist_core::native_states::status::DAMAGE_FLY,
-            5 => c.status = kirby_assist_core::native_states::status::WAIT,
+            1 => e.as_mut().unwrap().status = kirby_assist_core::fighters::native_states::CAPTURE_PULLED,
+            2 => e.as_mut().unwrap().status = kirby_assist_core::fighters::native_states::status::DEAD,
+            3 => c.status = kirby_assist_core::fighters::native_states::status::DAMAGE_FLY,
+            5 => c.status = kirby_assist_core::fighters::native_states::status::WAIT,
             _ => {}
         }
         assert_eq!(
@@ -429,7 +435,7 @@ fn chasing_never_survives_target_loss_capture_death_damage_ledge_mode_or_native_
     );
     move_stick(&mut h, 1);
     let c = GameplayContext {
-        status: kirby_assist_core::native_states::GUARD,
+        status: kirby_assist_core::fighters::native_states::GUARD,
         ..context(1, &h)
     };
     assert_eq!(t.sample(settings(), c, Some(enemy(1)), None, 0.).owned, 0);
@@ -447,7 +453,7 @@ fn noncanonical_configured_shield_backup_runs_its_authored_drift() {
     let h = history();
     let c = context(0, &h);
     let mut e = enemy(0);
-    e.status = kirby_assist_core::native_states::status::WAIT;
+    e.status = kirby_assist_core::fighters::native_states::status::WAIT;
     e.vulnerable = true;
     assert_ne!(
         o.sample_automatic_configured(
@@ -491,10 +497,9 @@ fn noncanonical_configured_shield_backup_runs_its_authored_drift() {
 
 #[test]
 fn authored_drift_owns_physical_buttons_and_sticks_in_both_layouts() {
-    use kirby_assist_core::{
-        manual_controls::{ManualOverlay, TurboOutput},
-        native_input::ButtonTrace,
-    };
+    use kirby_assist_core::manual_controls::ManualOverlay;
+    use kirby_assist_core::manual_controls::TurboOutput;
+    use kirby_assist_core::shared::native_input::ButtonTrace;
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let mut overlay = ManualOverlay::default();
         let mut r = Response::default();
@@ -545,14 +550,14 @@ fn fresh_startup_input_prevents_unrequested_follow_through() {
     };
     let mut o = OutOfShield::new();
     let mut e = enemy(0);
-    e.status = kirby_assist_core::native_states::status::WAIT;
+    e.status = kirby_assist_core::fighters::native_states::status::WAIT;
     e.vulnerable = true;
     for frame in 0..4 {
         if frame > 0 {
             fight_controls(&mut h, frame);
         }
         let c = GameplayContext {
-            status: kirby_assist_core::native_states::GUARD,
+            status: kirby_assist_core::fighters::native_states::GUARD,
             can_act: true,
             ..context(frame, &h)
         };
@@ -619,7 +624,7 @@ fn delivered_shield_up_b_receipt_survives_shield_hitstop_until_native_confirmati
     let h = history();
     let start = context(0, &h);
     let mut e = enemy(0);
-    e.status = kirby_assist_core::native_states::status::WAIT;
+    e.status = kirby_assist_core::fighters::native_states::status::WAIT;
     e.vulnerable = true;
     assert_ne!(
         o.sample_automatic_configured(
@@ -640,7 +645,7 @@ fn delivered_shield_up_b_receipt_survives_shield_hitstop_until_native_confirmati
     );
     o.mapped_up_special(0, e.id);
     let pause = GameplayContext {
-        status: kirby_assist_core::native_states::GUARD_DAMAGE,
+        status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
         stopped: true,
         can_act: false,
         ..context(1, &h)
@@ -701,7 +706,7 @@ fn delivered_roll_and_grab_dodge_receipts_survive_hitstop_without_resending_b() 
     engine.mapped_up_special(0, 2);
     response.mapped_up_special(0, 2);
     let pause = GameplayContext {
-        status: kirby_assist_core::native_states::GUARD_DAMAGE,
+        status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
         stopped: true,
         can_act: false,
         ..context(1, &h)
@@ -751,11 +756,11 @@ fn shielded_up_b_does_not_add_drift_when_the_recipe_has_no_drift_action() {
     let mut o = OutOfShield::new();
     let h = history();
     let mut e = enemy(0);
-    e.status = kirby_assist_core::native_states::status::WAIT;
+    e.status = kirby_assist_core::fighters::native_states::status::WAIT;
     e.vulnerable = true;
     for frame in 0..4 {
         let c = GameplayContext {
-            status: kirby_assist_core::native_states::GUARD,
+            status: kirby_assist_core::fighters::native_states::GUARD,
             can_act: true,
             ..context(frame, &h)
         };
@@ -779,7 +784,7 @@ fn shielded_up_b_does_not_add_drift_when_the_recipe_has_no_drift_action() {
         o.mapped_up_special(frame as i64, 2);
     }
     let c = GameplayContext {
-        status: kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+        status: kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
         can_act: false,
         ..context(4, &h)
     };
@@ -822,7 +827,7 @@ fn all_late_confirmed_sequence_tails_keep_their_full_budget_after_hitstop() {
         engine.delivery_tick(frame as i64);
         response.delivery_tick(frame as i64);
         let c = GameplayContext {
-            status: kirby_assist_core::native_states::GUARD_DAMAGE,
+            status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
             stopped: true,
             can_act: false,
             ..context(frame, &h)
@@ -875,7 +880,7 @@ fn pending_receipt_never_survives_ledge_stop_damage_capture_target_loss_or_airbo
         let h = history();
         let c = context(0, &h);
         let mut e = enemy(0);
-        e.status = kirby_assist_core::native_states::status::WAIT;
+        e.status = kirby_assist_core::fighters::native_states::status::WAIT;
         e.vulnerable = true;
         o.sample_automatic_configured(
             true,
@@ -891,7 +896,7 @@ fn pending_receipt_never_survives_ledge_stop_damage_capture_target_loss_or_airbo
         );
         o.mapped_up_special(0, 2);
         let mut c = GameplayContext {
-            status: kirby_assist_core::native_states::GUARD_DAMAGE,
+            status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
             stopped: true,
             can_act: false,
             ..context(1, &h)
@@ -899,11 +904,11 @@ fn pending_receipt_never_survives_ledge_stop_damage_capture_target_loss_or_airbo
         let mut e = Some(e);
         match case {
             0 => {}
-            1 => c.status = kirby_assist_core::native_states::status::DAMAGE_FLY,
-            2 => c.status = kirby_assist_core::native_states::CAPTURE_PULLED,
+            1 => c.status = kirby_assist_core::fighters::native_states::status::DAMAGE_FLY,
+            2 => c.status = kirby_assist_core::fighters::native_states::CAPTURE_PULLED,
             3 => e = None,
-            4 => c.situation = kirby_assist_core::native_states::situation::AIR,
-            _ => e.as_mut().unwrap().status = kirby_assist_core::native_states::CAPTURE_PULLED,
+            4 => c.situation = kirby_assist_core::fighters::native_states::situation::AIR,
+            _ => e.as_mut().unwrap().status = kirby_assist_core::fighters::native_states::CAPTURE_PULLED,
         }
         let out = o.sample_automatic_configured(
             case != 0,
@@ -941,20 +946,20 @@ fn pending_receipt_never_survives_ledge_stop_damage_capture_target_loss_or_airbo
 }
 #[test]
 fn passive_receipt_scope_does_not_acquire_and_reserves_priority_without_owning_inputs() {
-    use kirby_assist_core::{
-        action_owner::{ActionOwnership, Intent, Owner},
-        reaction_rules::AutomaticObservationScope,
-    };
+    use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::shared::controller::action_owner::Owner;
+    use kirby_assist_core::policies::reaction_rules::AutomaticObservationScope;
     for status in [
-        kirby_assist_core::native_states::GUARD_ON,
-        kirby_assist_core::native_states::GUARD,
-        kirby_assist_core::native_states::GUARD_OFF,
-        kirby_assist_core::native_states::GUARD_DAMAGE,
+        kirby_assist_core::fighters::native_states::GUARD_ON,
+        kirby_assist_core::fighters::native_states::GUARD,
+        kirby_assist_core::fighters::native_states::GUARD_OFF,
+        kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
     ] {
         let scope = AutomaticObservationScope::new(
             false,
             status,
-            kirby_assist_core::native_states::status::WAIT,
+            kirby_assist_core::fighters::native_states::status::WAIT,
             true,
             false,
             false,
@@ -965,7 +970,7 @@ fn passive_receipt_scope_does_not_acquire_and_reserves_priority_without_owning_i
             false,
             true,
             status,
-            kirby_assist_core::native_states::status::WAIT,
+            kirby_assist_core::fighters::native_states::status::WAIT,
             false,
         );
         assert!(!scope.acquire);
@@ -1036,7 +1041,7 @@ fn rejected_mapper_packets_never_arm_late_tracking_and_wrong_target_receipts_are
     };
     let mut o = OutOfShield::new();
     let mut e = enemy(0);
-    e.status = kirby_assist_core::native_states::status::WAIT;
+    e.status = kirby_assist_core::fighters::native_states::status::WAIT;
     e.vulnerable = true;
     o.sample_automatic_configured(
         true,
@@ -1062,7 +1067,7 @@ fn rejected_mapper_packets_never_arm_late_tracking_and_wrong_target_receipts_are
             && !o.up_b_receipt_pending()
     );
     let c = GameplayContext {
-        status: kirby_assist_core::native_states::GUARD_DAMAGE,
+        status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
         stopped: true,
         can_act: false,
         ..context(1, &h)
@@ -1111,7 +1116,7 @@ fn receipt_expiry_is_mapper_bounded_but_native_confirmation_wins_at_the_deadline
                 context(1, &h)
             } else {
                 GameplayContext {
-                    status: kirby_assist_core::native_states::GUARD_DAMAGE,
+                    status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
                     stopped: true,
                     can_act: false,
                     ..context(1, &h)
@@ -1154,7 +1159,7 @@ fn losing_the_locked_target_during_passive_receipt_releases_priority_immediately
     );
     engine.mapped_up_special(0, 2);
     let c = GameplayContext {
-        status: kirby_assist_core::native_states::GUARD_DAMAGE,
+        status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
         stopped: true,
         can_act: false,
         ..context(1, &h)
@@ -1171,7 +1176,7 @@ fn losing_the_locked_target_during_passive_receipt_releases_priority_immediately
 #[test]
 fn confirmed_spin_cannot_follow_into_an_unrelated_custom_move_or_final() {
     for status in [
-        kirby_assist_core::native_states::status::FINAL,
+        kirby_assist_core::fighters::native_states::status::FINAL,
         0x1e3,
         0x1e6,
     ] {
@@ -1188,7 +1193,7 @@ fn confirmed_spin_cannot_follow_into_an_unrelated_custom_move_or_final() {
         };
         let mut oos = OutOfShield::new();
         let shield_enemy = Opponent {
-            status: kirby_assist_core::native_states::status::WAIT,
+            status: kirby_assist_core::fighters::native_states::status::WAIT,
             vulnerable: true,
             ..enemy(0)
         };
@@ -1236,7 +1241,7 @@ fn confirmed_spin_cannot_follow_into_an_unrelated_custom_move_or_final() {
         );
         let changed = GameplayContext {
             status,
-            previous_status: kirby_assist_core::native_states::status::SPECIAL_HI,
+            previous_status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
             ..context(5, &h)
         };
         for output in [

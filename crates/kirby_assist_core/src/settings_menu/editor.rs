@@ -1,6 +1,6 @@
 //! Lazy, in-memory recipe edits. No parsing, I/O, or allocation in execution.
 use super::cycle;
-use crate::native_input::*;
+use crate::shared::native_input::*;
 use crate::sequence_config::{
     Action, Condition, Direction as D, InputReference as IR, RangeCheck, Sequence, MAX_ACTIONS,
 };

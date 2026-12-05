@@ -1,14 +1,16 @@
 //! Constant, input-only ordinary-grab defense. Root-space geometry is an
 //! approximation, not proof of collision or a guaranteed dodge online.
-use crate::fighter_tuning;
-use crate::{gameplay::ControllerOutput, native_input::MAPPER_ZR, timing::motion_elapsed};
+use crate::fighters::fighter_tuning;
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::native_input::MAPPER_ZR;
+use crate::shared::timing::motion_elapsed;
 // Spot dodge becomes intangible after startup; six native frames gives the
 // mapper/online queue margin without firing so early that normal dodge duration
 // ends before an ordinary grab's active window.
 /// `LOOKAHEAD` is a configuration value used by the Smash runtime.
 pub const LOOKAHEAD: f32 = 6.0;
 /// `ESCAPE` is a configuration value used by the Smash runtime.
-pub const ESCAPE: i32 = crate::native_states::ESCAPE;
+pub const ESCAPE: i32 = crate::fighters::native_states::ESCAPE;
 /// Runtime Smash data carried by `Context`.
 #[derive(Clone, Copy)]
 pub struct Context {
@@ -36,8 +38,8 @@ pub struct Context {
 /// Determines whether the `ground_status` condition holds.
 /// Checks whether ground status.
 pub fn ground_status(status: i32) -> bool {
-    crate::reaction_rules::automatic_start_status(status)
-        || status == crate::native_states::status::JUMP_SQUAT
+    crate::policies::reaction_rules::automatic_start_status(status)
+        || status == crate::fighters::native_states::status::JUMP_SQUAT
 }
 // Held shields may have a stationary animation. Only these guard states may
 // use a zero motion rate; native escape readiness still gates every new request.
@@ -46,7 +48,7 @@ pub fn ground_status(status: i32) -> bool {
 fn stationary_guard(c: Context) -> bool {
     matches!(
         c.status,
-        crate::native_states::GUARD_ON | crate::native_states::GUARD
+        crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
     ) && c.rate == 0.0
 }
 /// Determines whether the `valid_clock_rate` condition holds.
@@ -98,7 +100,7 @@ struct Track {
 }
 
 /// Type alias for the `Tracks` data used by this policy.
-type Tracks = [Option<Track>; crate::battle_objects::FIGHTER_CAPACITY];
+type Tracks = [Option<Track>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
 
 /// Runtime Smash data carried by `ThreatWindow`.
 #[derive(Clone, Copy)]
@@ -115,10 +117,10 @@ struct ThreatWindow {
 fn is_grab_target(target: Target) -> bool {
     matches!(
         target.status,
-        crate::native_states::CATCH
-            | crate::native_states::CATCH_DASH
-            | crate::native_states::CATCH_TURN
-    ) && target.motion != crate::timing::NO_MOTION_KIND
+        crate::fighters::native_states::CATCH
+            | crate::fighters::native_states::CATCH_DASH
+            | crate::fighters::native_states::CATCH_TURN
+    ) && target.motion != crate::shared::timing::NO_MOTION_KIND
         && target.frame.is_finite()
         && target.frame >= 0.0
 }
@@ -133,7 +135,7 @@ fn track_grabs(
     request_ready: bool,
     window: ThreatWindow,
 ) -> (Tracks, Option<(u32, f32)>) {
-    let mut tracks = [None; crate::battle_objects::FIGHTER_CAPACITY];
+    let mut tracks = [None; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
     let mut threat: Option<(u32, f32)> = None;
     for (slot, entry) in targets.iter().enumerate() {
         let Some(target) = *entry else {
@@ -233,10 +235,10 @@ pub fn contact_with_shape(
     }
     if !matches!(
         t.status,
-        crate::native_states::CATCH
-            | crate::native_states::CATCH_DASH
-            | crate::native_states::CATCH_TURN
-    ) || t.motion == crate::timing::NO_MOTION_KIND
+        crate::fighters::native_states::CATCH
+            | crate::fighters::native_states::CATCH_DASH
+            | crate::fighters::native_states::CATCH_TURN
+    ) || t.motion == crate::shared::timing::NO_MOTION_KIND
         || !t.frame.is_finite()
         || t.frame < 0.0
         || !t.rate.is_finite()
@@ -309,7 +311,7 @@ pub struct SpotDodge {
     /// Runtime previous value used by SpotDodge..
     previous: Option<(i32, u64, f32, f32)>,
     /// Runtime tracks value used by SpotDodge..
-    tracks: [Option<Track>; crate::battle_objects::FIGHTER_CAPACITY],
+    tracks: [Option<Track>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY],
     /// selected opponent/projectile target.
     target: Option<u32>,
     /// Runtime age value used by SpotDodge..
@@ -317,7 +319,7 @@ pub struct SpotDodge {
     /// controller input output.
     output: ControllerOutput,
     /// Runtime response value used by SpotDodge..
-    response: crate::defense_response::Response,
+    response: crate::policies::defense_response::Response,
     /// Runtime punish target value used by SpotDodge..
     punish_target: Option<u32>,
     /// Runtime mapped value used by SpotDodge..
@@ -327,7 +329,7 @@ pub struct SpotDodge {
     /// Runtime dodge delivered value used by SpotDodge..
     dodge_delivered: bool,
     /// Runtime punish clock value used by SpotDodge..
-    punish_clock: crate::ledge_trap::NativeAttempt,
+    punish_clock: crate::policies::ledge_trap::NativeAttempt,
 }
 impl SpotDodge {
     /// Updates the `suspend_response` state using the supplied inputs.
@@ -432,10 +434,10 @@ impl SpotDodge {
         &mut self,
         enabled: bool,
         can_act: bool,
-        rules: Option<&crate::reaction_rules::Resolved>,
-        settings: crate::settings::AssistSettings,
-        context: crate::gameplay::GameplayContext,
-        follow: Option<crate::gameplay::Opponent>,
+        rules: Option<&crate::policies::reaction_rules::Resolved>,
+        settings: crate::config::settings::AssistSettings,
+        context: crate::shared::observations::gameplay::GameplayContext,
+        follow: Option<crate::shared::observations::gameplay::Opponent>,
     ) -> ControllerOutput {
         if !enabled || rules.is_none() {
             self.response.cancel();
@@ -450,13 +452,13 @@ impl SpotDodge {
             return ControllerOutput::default();
         }
         if self.response.target().is_none() && self.punish_target.is_some() {
-            if context.situation != crate::native_states::situation::GROUND
+            if context.situation != crate::fighters::native_states::situation::GROUND
                 || matches!(
                     context.status,
-                    crate::native_states::THROW
-                        ..=crate::native_states::status::DAMAGE_FALL
-                            | crate::native_states::status::DEAD
-                            | crate::native_states::status::REBIRTH
+                    crate::fighters::native_states::THROW
+                        ..=crate::fighters::native_states::status::DAMAGE_FALL
+                            | crate::fighters::native_states::status::DEAD
+                            | crate::fighters::native_states::status::REBIRTH
                 )
             {
                 self.punish_target = None;
@@ -464,7 +466,7 @@ impl SpotDodge {
                 if let Some(enemy) = follow.filter(|e| Some(e.id) == self.punish_target) {
                     self.response.start(
                         rules.unwrap(),
-                        crate::reaction_rules::Trigger::GrabDodged,
+                        crate::policies::reaction_rules::Trigger::GrabDodged,
                         context,
                         enemy,
                     );
@@ -481,8 +483,8 @@ impl SpotDodge {
             self.dodge_delivered = true;
             self.mark_used(target);
             self.dodge_wait_tick(tick);
-            self.output = crate::move_input::output([0.; 2], 0);
-            self.output.owned = crate::ledge_trap::SEQUENCE_BUTTONS;
+            self.output = crate::policies::move_input::output([0.; 2], 0);
+            self.output.owned = crate::policies::ledge_trap::SEQUENCE_BUTTONS;
         }
     }
     /// Rejected mapped packets still spend the bounded attempt budget; they
@@ -506,14 +508,14 @@ impl SpotDodge {
         &mut self,
         allowed: bool,
         sequence: Option<&crate::sequence_config::Sequence>,
-        settings: crate::settings::AssistSettings,
-        context: crate::gameplay::GameplayContext,
-        follow: Option<crate::gameplay::Opponent>,
+        settings: crate::config::settings::AssistSettings,
+        context: crate::shared::observations::gameplay::GameplayContext,
+        follow: Option<crate::shared::observations::gameplay::Opponent>,
     ) -> ControllerOutput {
         if !allowed
             || sequence.is_none()
             || !context.gameplay
-            || crate::ledge_trap::sequence_interrupted(context.status)
+            || crate::policies::ledge_trap::sequence_interrupted(context.status)
         {
             self.suspend_response();
             return self.response.sample(false, settings, context, follow);
@@ -533,13 +535,13 @@ impl SpotDodge {
                     .iter()
                     .chain(context.position.iter())
                     .all(|v| v.is_finite())
-                && crate::reaction_rules::automatic_target_available(e.status)
+                && crate::policies::reaction_rules::automatic_target_available(e.status)
         }) else {
             self.cancel_response();
             return ControllerOutput::default();
         };
         self.punish_clock.advance_pause(context, Some(enemy), 60);
-        if context.situation != crate::native_states::situation::GROUND || self.punish_clock.expired
+        if context.situation != crate::fighters::native_states::situation::GROUND || self.punish_clock.expired
         {
             self.cancel_response();
             return ControllerOutput::default();
@@ -633,9 +635,9 @@ impl SpotDodge {
         }
         if enabled
             && c.stopped
-            && c.situation == crate::native_states::situation::GROUND
+            && c.situation == crate::fighters::native_states::situation::GROUND
             && ground_status(c.status)
-            && c.motion != crate::timing::NO_MOTION_KIND
+            && c.motion != crate::shared::timing::NO_MOTION_KIND
             && c.frame.is_finite()
             && c.frame >= 0.0
             && valid_clock_rate(c)
@@ -647,7 +649,7 @@ impl SpotDodge {
         // collision forecasts when this sample cannot request a dodge.
         let request_ready = enabled
             && !c.stopped
-            && c.situation == crate::native_states::situation::GROUND
+            && c.situation == crate::fighters::native_states::situation::GROUND
             && ground_status(c.status)
             && c.can_spot_dodge
             && self.punish_target.is_none()
@@ -678,8 +680,8 @@ impl SpotDodge {
             return self.output;
         }
         if !enabled
-            || c.situation != crate::native_states::situation::GROUND
-            || c.motion == crate::timing::NO_MOTION_KIND
+            || c.situation != crate::fighters::native_states::situation::GROUND
+            || c.motion == crate::shared::timing::NO_MOTION_KIND
             || !c.frame.is_finite()
             || c.frame < 0.0
             || !valid_clock_rate(c)
@@ -727,7 +729,7 @@ impl SpotDodge {
         }
         if let Some(id) = self.target {
             self.age += elapsed;
-            if self.age >= crate::move_input::ACCEPTANCE_TIMEOUT
+            if self.age >= crate::policies::move_input::ACCEPTANCE_TIMEOUT
                 || self.mapped >= 24
                 // A delivered packet awaits native confirmation, not another
                 // forecast. Target loss must not discard its bounded receipt.
@@ -739,19 +741,19 @@ impl SpotDodge {
                 // Only exhaust an attempt after its bounded delivery budget.
                 // A changed forecast may become threatening again before the
                 // grab ends; native ESCAPE is the actual acceptance signal.
-                if self.age >= crate::move_input::ACCEPTANCE_TIMEOUT || self.mapped >= 24 {
+                if self.age >= crate::policies::move_input::ACCEPTANCE_TIMEOUT || self.mapped >= 24 {
                     self.mark_used(id);
                 }
                 self.cancel_pending();
             } else if self.dodge_delivered {
-                self.output = crate::move_input::output([0.; 2], 0);
-                self.output.owned = crate::ledge_trap::SEQUENCE_BUTTONS;
+                self.output = crate::policies::move_input::output([0.; 2], 0);
+                self.output.owned = crate::policies::ledge_trap::SEQUENCE_BUTTONS;
             } else {
                 // One continuous Down+Guard request. Re-flicking Down every
                 // two frames can queue a second dodge behind the first online.
                 // Native ESCAPE confirmation releases both sources immediately.
-                self.output = crate::move_input::output([0.0, -1.0], MAPPER_ZR);
-                self.output.owned = crate::ledge_trap::SEQUENCE_BUTTONS;
+                self.output = crate::policies::move_input::output([0.0, -1.0], MAPPER_ZR);
+                self.output.owned = crate::policies::ledge_trap::SEQUENCE_BUTTONS;
             }
             return self.output;
         }
@@ -762,8 +764,8 @@ impl SpotDodge {
             self.mapped = 0;
             self.last_mapped = None;
             // Down+Guard requests spot dodge, with no horizontal roll input.
-            self.output = crate::move_input::output([0.0, -1.0], MAPPER_ZR);
-            self.output.owned = crate::ledge_trap::SEQUENCE_BUTTONS;
+            self.output = crate::policies::move_input::output([0.0, -1.0], MAPPER_ZR);
+            self.output.owned = crate::policies::ledge_trap::SEQUENCE_BUTTONS;
         }
         self.output
     }
@@ -772,9 +774,9 @@ pub mod roll_read {
     //! Shared copied opponent facts used by reaction and out-of-shield policies.
 
     /// `ESCAPE_F` is a configuration value used by the Smash runtime.
-    pub const ESCAPE_F: i32 = crate::native_states::ESCAPE_F;
+    pub const ESCAPE_F: i32 = crate::fighters::native_states::ESCAPE_F;
     /// `ESCAPE_B` is a configuration value used by the Smash runtime.
-    pub const ESCAPE_B: i32 = crate::native_states::ESCAPE_B;
+    pub const ESCAPE_B: i32 = crate::fighters::native_states::ESCAPE_B;
 
     /// Runtime Smash data carried by `Target`.
     #[derive(Clone, Copy)]
@@ -809,14 +811,14 @@ pub mod roll_read {
             &self,
             situation: i32,
             remaining: Option<f32>,
-        ) -> crate::gameplay::Opponent {
-            crate::gameplay::Opponent {
+        ) -> crate::shared::observations::gameplay::Opponent {
+            crate::shared::observations::gameplay::Opponent {
                 id: self.id,
                 status: self.status,
                 situation,
                 position: self.position,
                 velocity: [self.velocity_x, 0.],
-                motion: Some(crate::gameplay::MotionTiming {
+                motion: Some(crate::shared::observations::gameplay::MotionTiming {
                     kind: self.motion,
                     frame: self.frame,
                     rate: self.rate,

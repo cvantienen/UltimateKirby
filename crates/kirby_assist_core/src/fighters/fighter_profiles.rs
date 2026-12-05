@@ -66,12 +66,13 @@ pub mod presets {
         ];
         /// Returns the button associated with the binding.
         pub fn button(self) -> u32 {
-            use crate::{manual_controls::*, native_input::*};
+            use crate::manual_controls::*;
+            use crate::shared::native_input::*;
             match self {
                 Self::X => MAPPER_X,
                 Self::Y => MAPPER_Y,
                 Self::DpadUp => DPAD_UP,
-                Self::DpadDown => crate::ledge_trap::DPAD_DOWN,
+                Self::DpadDown => crate::policies::ledge_trap::DPAD_DOWN,
                 Self::DpadLeft => DPAD_LEFT,
                 Self::DpadRight => DPAD_RIGHT,
                 Self::L3 => 1 << 16,
@@ -87,7 +88,7 @@ pub mod presets {
         pub fn default_index(self, saved: usize) -> usize {
             saved
                 + if self.is_button() {
-                    crate::button_bindings::Builtin::default_for(self)
+                    crate::config::button_bindings::Builtin::default_for(self)
                         .visible_template_offset()
                         .unwrap()
                 } else {
@@ -107,7 +108,7 @@ pub mod presets {
         /// Returns the stored recipe templates.
         pub fn templates(self) -> usize {
             if self.is_button() {
-                crate::button_bindings::Builtin::MENU.len() + 2
+                crate::config::button_bindings::Builtin::MENU.len() + 2
             } else {
                 1
             }
@@ -186,7 +187,7 @@ pub mod spacing {
     //! maximum. Keep numerical distances out until measured in world coordinates.
     //! Nothing here gates an attack or reads live fighter/opponent state.
     use super::presets::PresetSlot;
-    use crate::fighter_kinds as kind;
+    use crate::fighters::fighter_kinds as kind;
 
     /// An empty hint deliberately leaves grabs, shield and automatic roll approaches
     /// alone: their starting distance is not the move's final striking distance.
@@ -405,11 +406,11 @@ macro_rules! fighter_profiles {
     ($( $module:ident: $kind:ident, $name:literal $(, $constant:ident)?; )*) => {
         $(
             pub mod $module {
-                $(pub const $constant: i32 = crate::fighter_kinds::$kind;)?
+                $(pub const $constant: i32 = crate::fighters::fighter_kinds::$kind;)?
 
                 /// Returns the profile associated with the fighter identity.
                 pub fn profile() -> super::FighterProfile {
-                    let kind = crate::fighter_kinds::$kind;
+                    let kind = crate::fighters::fighter_kinds::$kind;
                     super::FighterProfile {
                         name: $name,
                         fighter_kind: kind,
@@ -517,7 +518,7 @@ fighter_profiles! {
     sora: SORA, "sora";
 }
 
-use crate::settings::AssistSettings;
+use crate::config::settings::AssistSettings;
 use std::collections::BTreeMap;
 
 /// Startup and active-frame reference data for standing, dash, and pivot grabs.
@@ -546,9 +547,9 @@ pub struct FighterGrabData {
 impl FighterGrabData {
     /// Resolve simple grab facts from this fighter's canonical data row.
     pub fn from_kind(kind: i32) -> Self {
-        let grab = |status| crate::fighter_data::ordinary_grab(kind, status);
-        let standing = grab(crate::native_states::CATCH);
-        let shield = crate::fighter_data::fighter(kind)
+        let grab = |status| crate::fighters::fighter_data::ordinary_grab(kind, status);
+        let standing = grab(crate::fighters::native_states::CATCH);
+        let shield = crate::fighters::fighter_data::fighter(kind)
             .and_then(|fighter| fighter.stat("outofshield.grabpostshieldstun"))
             .and_then(|value| value.parse::<u8>().ok())
             .filter(|frame| (1..=120).contains(frame));
@@ -556,8 +557,8 @@ impl FighterGrabData {
             grab: GrabTiming {
                 standing_range: standing.and_then(|facts| facts.reach).unwrap_or(0.0),
                 standing_startup: standing.map_or(0, |facts| facts.first),
-                dash_startup: grab(crate::native_states::CATCH_DASH).map_or(0, |facts| facts.first),
-                pivot_startup: grab(crate::native_states::CATCH_TURN)
+                dash_startup: grab(crate::fighters::native_states::CATCH_DASH).map_or(0, |facts| facts.first),
+                pivot_startup: grab(crate::fighters::native_states::CATCH_TURN)
                     .map_or(0, |facts| facts.first),
                 shield_startup: shield.unwrap_or(0),
                 standing_active_frames: standing.map_or(0, |facts| facts.last - facts.first + 1),
@@ -607,13 +608,13 @@ pub struct FighterProfile {
 }
 impl FighterProfile {
     /// Full-roster facts are available regardless of this fighter's match role.
-    pub fn fighter_data(&self) -> Option<&'static crate::fighter_data::FighterData> {
-        crate::fighter_data::fighter(self.fighter_kind)
+    pub fn fighter_data(&self) -> Option<&'static crate::fighters::fighter_data::FighterData> {
+        crate::fighters::fighter_data::fighter(self.fighter_kind)
     }
     /// Applies this fighter's identity, grab data, and response implementation.
     pub fn apply(&self, mut settings: AssistSettings) -> AssistSettings {
         settings.implementation =
-            crate::ledge_trap::ResponseImplementation::for_kind(self.fighter_kind);
+            crate::policies::ledge_trap::ResponseImplementation::for_kind(self.fighter_kind);
         settings.fighter_kind = self.fighter_kind;
         // Identity/reference facts do not supply a ledge option fallback.
         // A startup-empty list may acquire a live menu recipe later. Keep the
@@ -735,7 +736,7 @@ impl FighterProfiles {
                     profile.name
                 ));
             }
-            if crate::ledge_trap::ResponseImplementation::for_kind(profile.fighter_kind).is_none() {
+            if crate::policies::ledge_trap::ResponseImplementation::for_kind(profile.fighter_kind).is_none() {
                 return Err(format!("unregistered compiled fighter {}", profile.name));
             }
             let data = profile.grab;
@@ -799,7 +800,7 @@ impl FighterProfiles {
         // Native playable kinds are 0..FIGHTER_KIND_TERM (0x5e), exclusive.
         // Missing/invalid identities are inert; never substitute another fighter's
         // option catalog.
-        if !(0..crate::fighter_kinds::PLAYABLE_KIND_COUNT).contains(&fighter_kind) {
+        if !(0..crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT).contains(&fighter_kind) {
             return None;
         }
         self.profiles.get(&fighter_kind)
@@ -823,8 +824,8 @@ impl FighterProfiles {
             None => AssistSettings {
                 enabled: false,
                 implementation: None,
-                response_choices: [None; crate::fighter_profiles::presets::PresetSlot::COUNT],
-                sequence_overrides: [None; crate::fighter_profiles::presets::PresetSlot::COUNT],
+                response_choices: [None; crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
+                sequence_overrides: [None; crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
                 ..base
             },
         }

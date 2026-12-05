@@ -1,10 +1,16 @@
 #![allow(dead_code)]
 
-use kirby_assist_core::{
-    fighter_profiles::{presets::PresetSlot, FighterProfiles},
-    sequence_config::Catalog,
-    settings_menu::{MenuRow, MenuSelection, RecipePanel},
-};
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+
+use kirby_assist_core::sequence_config::Catalog;
+
+use kirby_assist_core::settings_menu::MenuRow;
+
+use kirby_assist_core::settings_menu::MenuSelection;
+
+use kirby_assist_core::settings_menu::RecipePanel;
 
 // Keep the production view without rerunning live_menu's embedded suites.
 macro_rules! owned_menu_tests {
@@ -22,6 +28,38 @@ fn profiles() -> FighterProfiles {
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&source).unwrap();
     profiles
+}
+
+#[test]
+fn appearance_widgets_follow_ordered_fields_and_narrow_width_range() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.menu_hidden = false;
+    menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    menu.appearance.width = 240;
+    let snapshot = view::build(profile, &menu, false, 0).unwrap();
+    for (row, label) in [(1, "UI scale"), (2, "Text size"), (3, "Width"),
+        (4, "Height"), (6, "Position X"), (7, "Position Y"),
+        (8, "Horizontal inset"), (9, "Vertical inset"),
+        (10, "Corner rounding"), (11, "Background opacity")] {
+        match &snapshot.body_widgets[row] {
+            PanelWidget::Meter { label: actual, fraction, .. } => {
+                assert_eq!(actual.to_str().unwrap(), label);
+                assert!((0.0..=1.0).contains(fraction));
+                if row == 3 { assert_eq!(*fraction, 0.0); }
+            }
+            _ => panic!("appearance row {row} must be a meter"),
+        }
+    }
+    assert!(matches!(&snapshot.body_widgets[5], PanelWidget::Choice { .. }));
+    assert!(matches!(&snapshot.body_widgets[12], PanelWidget::Toggle { .. }));
+    for (row, expected) in [(13, "Restore defaults"), (14, "Save appearance")] {
+        match &snapshot.body_widgets[row] {
+            PanelWidget::Action { label } => assert_eq!(label.to_str().unwrap(), expected),
+            _ => panic!("appearance row {row} must be an action"),
+        }
+    }
 }
 
 #[test]
@@ -98,7 +136,8 @@ fn editor_choices_are_known_fields_not_slash_delimited_guesses() {
 
 #[test]
 fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
-    use kirby_assist_core::{native_input::MAPPER_L, settings_menu::MENU_STICK_CLICK};
+    use kirby_assist_core::shared::native_input::MAPPER_L;
+    use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
@@ -110,7 +149,8 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
     menu.lightweight = false;
     menu.row = MenuRow::Neutral;
     let command = |menu: &mut MenuSelection, label: &str| {
-        use kirby_assist_core::native_input::{MAPPER_A, MAPPER_B};
+        use kirby_assist_core::shared::native_input::MAPPER_A;
+        use kirby_assist_core::shared::native_input::MAPPER_B;
         let button = match label {
             "Manage recipe" => MAPPER_A,
             "Confirm selected item / erase character" => MENU_STICK_CLICK,
@@ -134,7 +174,7 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
     assert!(matches!(&snapshot.body_widgets[2], PanelWidget::Choice { value, .. } if value.to_str().unwrap() == picker));
     assert!(menu.delete_presentation(&profile.menu_options).is_none());
     command(&mut menu, "Back");
-    use kirby_assist_core::ledge_trap::DPAD_DOWN;
+    use kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
     for _ in 0..3 {
         menu.input_with_editing(MAPPER_L, &profile.menu_options, true);
         menu.input_with_editing(MAPPER_L | DPAD_DOWN, &profile.menu_options, true);

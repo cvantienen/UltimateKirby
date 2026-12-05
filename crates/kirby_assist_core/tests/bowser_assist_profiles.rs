@@ -1,9 +1,10 @@
 //! Stable fixtures for the current three-event system, independent of user recipes.
-use kirby_assist_core::{
-    fighter_profiles::{presets::PresetSlot, FighterProfiles},
-    reaction_rules::{Candidate, Resolved},
-    sequence_config::{persist, Catalog},
-};
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::Catalog;
 fn source() -> String {
     let mut s=String::from("[bowser.neutral.keep]\nstart_delay=7\ndefault=true\nactions=down_smash:4\n[bowser.y.keep]\nstart_delay=0\ndefault=true\nactions=grab:4\n");
     for event in ["auto_roll", "auto_spot_dodge", "auto_air_dodge"] {

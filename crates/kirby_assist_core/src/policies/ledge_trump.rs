@@ -1,10 +1,12 @@
 //! One-shot run-off ledge trump. Inputs only; native ledge catch ends ownership.
-use crate::{
-    gameplay::{ControllerOutput, GameplayContext},
-    ledge_trap::{finite2, CLIFF_CATCH_MOVE, CLIFF_WAIT},
-    native_input::ASSIST_BUTTONS,
-    native_states::{situation, status::FALL},
-};
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::observations::gameplay::GameplayContext;
+use crate::policies::ledge_trap::finite2;
+use crate::policies::ledge_trap::CLIFF_CATCH_MOVE;
+use crate::policies::ledge_trap::CLIFF_WAIT;
+use crate::shared::native_input::ASSIST_BUTTONS;
+use crate::fighters::native_states::situation;
+use crate::fighters::native_states::status::FALL;
 
 /// Sets the default value for trump edge scan limit.
 /// Holds the DEFAULT TRUMP EDGE SCAN LIMIT value.

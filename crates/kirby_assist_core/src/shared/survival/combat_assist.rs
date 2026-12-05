@@ -1,9 +1,6 @@
 //! Input-only damage-hitstop SDI. No status/physics writes.
 //! Native detection and tool priority live in the Switch adapter.
 
-// Preserve the original public paths for existing callers.
-pub use crate::kirby::{FairContext, FairFollowup, TripContext, TripFollowup, TripTarget};
-
 use super::{is_new_hit, stick_engaged, LAUNCH_DI_FRAMES, MAX_DAMAGE_STOP_DI_FRAMES};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,7 +29,7 @@ impl SdiState {
         &mut self,
         enabled: bool,
         ctx: SdiContext,
-        geometry: Option<([f32; 2], crate::auto_di::BlastZone)>,
+        geometry: Option<([f32; 2], crate::shared::survival::auto_di::BlastZone)>,
         previous: [f32; 2],
     ) -> Option<[f32; 2]> {
         if !previous.iter().all(|v| v.is_finite())
@@ -60,7 +57,7 @@ impl SdiState {
         &mut self,
         enabled: bool,
         ctx: SdiContext,
-        geometry: Option<([f32; 2], crate::auto_di::BlastZone)>,
+        geometry: Option<([f32; 2], crate::shared::survival::auto_di::BlastZone)>,
     ) -> Option<[f32; 2]> {
         let Some((position, blast)) = geometry.filter(|(p, b)| b.contains(*p)) else {
             *self = Self::default();
@@ -113,7 +110,7 @@ impl SdiState {
             || ctx.remaining as f32
                 <= ctx
                     .input_delay
-                    .clamp(0.0, crate::tech_input::MAX_INPUT_DELAY_FRAMES)
+                    .clamp(0.0, crate::shared::survival::tech_input::MAX_INPUT_DELAY_FRAMES)
                     .ceil()
             || !physical.iter().all(|axis| axis.is_finite())
         {

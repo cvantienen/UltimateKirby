@@ -2,10 +2,16 @@
 //! This desktop example prints logical decisions; it neither loads Skyline nor
 //! sends controller input. Change the presets/timing here to learn the engine
 //! before wiring a new tool into the real observer and native output layer.
-use kirby_assist_core::{
-    AssistConfig, AssistEngine, AutoMash, AutoTech, ControllerFrame, FighterKind,
-    FighterObservation, InputPermissions, RunContext, Scenario,
-};
+use kirby_assist_core::config::AssistConfig;
+use kirby_assist_core::policies::assist::AssistEngine;
+use kirby_assist_core::policies::tools::AutoMash;
+use kirby_assist_core::policies::tools::AutoTech;
+use kirby_assist_core::shared::controller::input::ControllerFrame;
+use kirby_assist_core::shared::observations::state::FighterKind;
+use kirby_assist_core::shared::observations::state::FighterObservation;
+use kirby_assist_core::shared::controller::input::InputPermissions;
+use kirby_assist_core::shared::observations::state::RunContext;
+use kirby_assist_core::shared::observations::state::Scenario;
 
 fn main() {
     // Struct update syntax fills unspecified fields using their defaults.

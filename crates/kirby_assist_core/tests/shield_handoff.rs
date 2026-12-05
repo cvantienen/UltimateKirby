@@ -1,19 +1,20 @@
 //! Shield release is shared by every file-authored sequence consumer.
-use kirby_assist_core::{
-    defense_response::Response,
-    gameplay::{GameplayContext, Opponent},
-    ledge_trap::InputTimeline,
-    native_input::*,
-    reaction_rules::{Candidate, Resolved, Trigger},
-    sequence_config::Catalog,
-    settings::AssistSettings,
-};
+use kirby_assist_core::policies::defense_response::Response;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::reaction_rules::Trigger;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
 fn context(status: i32, frame: f32) -> GameplayContext {
     GameplayContext {
         held: true,
         gameplay: true,
         status,
-        situation: kirby_assist_core::native_states::situation::GROUND,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         motion_kind: 1,
         motion_frame: frame,
         motion_rate: 1.,
@@ -45,22 +46,22 @@ fn block_to_down_smash_releases_shield_then_buffers_during_guard_off_with_full_d
         )
     };
     assert_eq!(
-        sample(&mut t, kirby_assist_core::native_states::GUARD, 0.).requested,
+        sample(&mut t, kirby_assist_core::fighters::native_states::GUARD, 0.).requested,
         MAPPER_ZR
     );
     assert_eq!(
-        sample(&mut t, kirby_assist_core::native_states::GUARD_DAMAGE, 1.).requested,
+        sample(&mut t, kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 1.).requested,
         MAPPER_ZR
     );
     for (status, frame) in [
-        (kirby_assist_core::native_states::GUARD, 2.),
-        (kirby_assist_core::native_states::GUARD_OFF, 3.),
-        (kirby_assist_core::native_states::GUARD_OFF, 4.),
+        (kirby_assist_core::fighters::native_states::GUARD, 2.),
+        (kirby_assist_core::fighters::native_states::GUARD_OFF, 3.),
+        (kirby_assist_core::fighters::native_states::GUARD_OFF, 4.),
     ] {
         let o = sample(&mut t, status, frame);
         assert_eq!(
             o.requested,
-            if status == kirby_assist_core::native_states::GUARD_OFF {
+            if status == kirby_assist_core::fighters::native_states::GUARD_OFF {
                 MAPPER_A
             } else {
                 0
@@ -68,7 +69,7 @@ fn block_to_down_smash_releases_shield_then_buffers_during_guard_off_with_full_d
         );
         assert_eq!(
             o.stick,
-            Some(if status == kirby_assist_core::native_states::GUARD_OFF {
+            Some(if status == kirby_assist_core::fighters::native_states::GUARD_OFF {
                 [0., -1.]
             } else {
                 [0.; 2]
@@ -101,7 +102,7 @@ fn direct_oos_inputs_do_not_gain_an_extra_release_frame() {
         assert_eq!(
             t.sample(
                 AssistSettings::default(),
-                context(kirby_assist_core::native_states::GUARD, 0.),
+                context(kirby_assist_core::fighters::native_states::GUARD, 0.),
                 None,
                 None,
                 0.,
@@ -113,7 +114,7 @@ fn direct_oos_inputs_do_not_gain_an_extra_release_frame() {
         assert_eq!(
             t.sample(
                 AssistSettings::default(),
-                context(kirby_assist_core::native_states::GUARD_DAMAGE, 1.),
+                context(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 1.),
                 None,
                 None,
                 0.,
@@ -124,7 +125,7 @@ fn direct_oos_inputs_do_not_gain_an_extra_release_frame() {
         );
         let o = t.sample(
             AssistSettings::default(),
-            context(kirby_assist_core::native_states::GUARD, 2.),
+            context(kirby_assist_core::fighters::native_states::GUARD, 2.),
             None,
             None,
             0.,
@@ -147,15 +148,15 @@ fn automatic_attacks_buffer_after_shield_release_without_spending_their_hold() {
                 0.,
             )
         };
-        let released = sample(&mut t, kirby_assist_core::native_states::GUARD, 0.);
+        let released = sample(&mut t, kirby_assist_core::fighters::native_states::GUARD, 0.);
         assert_eq!(released.requested, 0, "{action}");
         assert_eq!(released.stick, Some([0.; 2]));
-        let buffered = sample(&mut t, kirby_assist_core::native_states::GUARD_OFF, 1.);
+        let buffered = sample(&mut t, kirby_assist_core::fighters::native_states::GUARD_OFF, 1.);
         assert_ne!(buffered.requested, 0, "{action}");
         assert_eq!(buffered.requested & SEQUENCE_GUARD_INPUTS, 0, "{action}");
         for frame in [1., 2., 5., 10.] {
             assert_eq!(
-                sample(&mut t, kirby_assist_core::native_states::GUARD_OFF, frame),
+                sample(&mut t, kirby_assist_core::fighters::native_states::GUARD_OFF, frame),
                 buffered,
                 "{action}: recovery and duplicate polls preserve the buffered input"
             );
@@ -171,19 +172,20 @@ fn automatic_attacks_buffer_after_shield_release_without_spending_their_hold() {
 
 #[test]
 fn every_auto_react_event_buffers_down_smash_but_keeps_up_smash_immediate() {
-    use kirby_assist_core::{reaction_rules::Engine, roll_read::Target};
+    use kirby_assist_core::policies::reaction_rules::Engine;
+    use kirby_assist_core::policies::spot_dodge::roll_read::Target;
     for (event, status) in [
-        ("auto_roll", kirby_assist_core::native_states::ESCAPE_F),
-        ("auto_spot_dodge", kirby_assist_core::native_states::ESCAPE),
+        ("auto_roll", kirby_assist_core::fighters::native_states::ESCAPE_F),
+        ("auto_spot_dodge", kirby_assist_core::fighters::native_states::ESCAPE),
         (
             "auto_air_dodge",
-            kirby_assist_core::native_states::ESCAPE_AIR,
+            kirby_assist_core::fighters::native_states::ESCAPE_AIR,
         ),
     ] {
         for (action, first) in [("down_smash:1", 0), ("up_smash:1", MAPPER_A | MAPPER_ZR)] {
             let mut s = sequence(action);
             s.reaction =
-                kirby_assist_core::reaction_rules::Rule::parse(&format!("{event}:30:12")).unwrap();
+                kirby_assist_core::policies::reaction_rules::Rule::parse(&format!("{event}:30:12")).unwrap();
             let mut rules = Resolved::default();
             rules
                 .add(Candidate {
@@ -208,7 +210,7 @@ fn every_auto_react_event_buffers_down_smash_but_keeps_up_smash_immediate() {
                 true,
                 &rules,
                 AssistSettings::default(),
-                context(kirby_assist_core::native_states::GUARD, 0.),
+                context(kirby_assist_core::fighters::native_states::GUARD, 0.),
                 [Some(target), None, None, None, None, None, None, None],
                 None,
                 [true; 3],
@@ -219,7 +221,7 @@ fn every_auto_react_event_buffers_down_smash_but_keeps_up_smash_immediate() {
                     true,
                     &rules,
                     AssistSettings::default(),
-                    context(kirby_assist_core::native_states::GUARD_OFF, 1.),
+                    context(kirby_assist_core::fighters::native_states::GUARD_OFF, 1.),
                     [None; 8],
                     Some(Opponent {
                         id: 2,
@@ -242,11 +244,11 @@ fn automatic_buffer_does_not_feed_attacks_into_shieldstun_or_shield_hold() {
     let mut t = InputTimeline::new(sequence("down_smash:1"), Opponent::default());
     t.allow_continuous_progress();
     for (status, frame, requested) in [
-        (kirby_assist_core::native_states::GUARD, 0., 0),
-        (kirby_assist_core::native_states::GUARD_OFF, 1., MAPPER_A),
-        (kirby_assist_core::native_states::GUARD_DAMAGE, 2., 0),
-        (kirby_assist_core::native_states::GUARD, 3., 0),
-        (kirby_assist_core::native_states::GUARD_OFF, 4., MAPPER_A),
+        (kirby_assist_core::fighters::native_states::GUARD, 0., 0),
+        (kirby_assist_core::fighters::native_states::GUARD_OFF, 1., MAPPER_A),
+        (kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 2., 0),
+        (kirby_assist_core::fighters::native_states::GUARD, 3., 0),
+        (kirby_assist_core::fighters::native_states::GUARD_OFF, 4., MAPPER_A),
         (0, 5., MAPPER_A),
         (0, 6., 0),
     ] {
@@ -259,12 +261,12 @@ fn automatic_buffer_does_not_feed_attacks_into_shieldstun_or_shield_hold() {
         );
         assert_eq!(out.requested, requested, "status {status}, frame {frame}");
         assert_eq!(out.requested & SEQUENCE_GUARD_INPUTS, 0);
-        if status == kirby_assist_core::native_states::GUARD_OFF {
+        if status == kirby_assist_core::fighters::native_states::GUARD_OFF {
             let stopped = t.sample(
                 AssistSettings::default(),
                 GameplayContext {
                     stopped: true,
-                    status: kirby_assist_core::native_states::GUARD_DAMAGE,
+                    status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
                     ..context(status, frame)
                 },
                 None,
@@ -289,7 +291,7 @@ fn shared_response_and_movement_cannot_feed_directions_into_shield() {
     ] {
         let mut s = sequence(action);
         s.reaction =
-            kirby_assist_core::reaction_rules::Rule::parse("shield_hit:grounded:0:30:12:any:1")
+            kirby_assist_core::policies::reaction_rules::Rule::parse("shield_hit:grounded:0:30:12:any:1")
                 .unwrap();
         let mut rules = Resolved::default();
         rules
@@ -308,12 +310,12 @@ fn shared_response_and_movement_cannot_feed_directions_into_shield() {
         assert!(r.start(
             &rules,
             Trigger::ShieldHit,
-            context(kirby_assist_core::native_states::GUARD, 0.),
+            context(kirby_assist_core::fighters::native_states::GUARD, 0.),
             enemy
         ));
         for (status, frame) in [
-            (kirby_assist_core::native_states::GUARD, 0.),
-            (kirby_assist_core::native_states::GUARD_OFF, 1.),
+            (kirby_assist_core::fighters::native_states::GUARD, 0.),
+            (kirby_assist_core::fighters::native_states::GUARD_OFF, 1.),
         ] {
             let o = r.sample(
                 true,
@@ -321,7 +323,7 @@ fn shared_response_and_movement_cannot_feed_directions_into_shield() {
                 context(status, frame),
                 Some(enemy),
             );
-            let buffers = status == kirby_assist_core::native_states::GUARD_OFF
+            let buffers = status == kirby_assist_core::fighters::native_states::GUARD_OFF
                 && matches!(action, "down_smash:4" | "side_b:4" | "cstick:0:-1:4");
             assert_eq!(o.requested != 0, buffers, "{action}");
             assert_eq!(o.requested & SEQUENCE_GUARD_INPUTS, 0, "{action}");

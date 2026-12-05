@@ -1,6 +1,7 @@
 use super::*;
-use crate::tech_prediction::grounded_ganon_contact_in;
-use crate::tech_prediction::{CATCHED_AIR_END_GANON, CATCHED_GANON};
+use crate::fighters::ganondorf::grounded_ganon_contact_in;
+use crate::fighters::ganondorf::CATCHED_AIR_END_GANON;
+use crate::fighters::ganondorf::CATCHED_GANON;
 
 fn capture(frame: f32, delay: f32) -> TechContext {
     TechContext {
@@ -15,8 +16,8 @@ fn capture(frame: f32, delay: f32) -> TechContext {
         remaining_stop: 0,
         contact_in: grounded_ganon_contact_in(
             CATCHED_GANON,
-            crate::fighter_kinds::GANONDORF,
-            crate::native_states::fighter_status::GANON_SPECIAL_S_CATCH,
+            crate::fighters::fighter_kinds::GANONDORF,
+            crate::fighters::native_states::fighter_status::GANON_SPECIAL_S_CATCH,
             frame,
             1.0,
         ),
@@ -55,7 +56,11 @@ fn grounded_ganon_waits_for_tight_arrival_window_and_compensates_online_delay() 
 #[test]
 fn cooldown_keeps_held_shield_aliases_released_until_the_collision_ends() {
     use crate::manual_controls::{ManualOverlay, TurboOutput};
-    use crate::native_input::{ButtonTrace, MAPPER_L, MAPPER_R, MAPPER_ZL, MAPPER_ZR};
+    use crate::shared::native_input::ButtonTrace;
+    use crate::shared::native_input::MAPPER_L;
+    use crate::shared::native_input::MAPPER_R;
+    use crate::shared::native_input::MAPPER_ZL;
+    use crate::shared::native_input::MAPPER_ZR;
 
     let shoulders = MAPPER_L | MAPPER_R | MAPPER_ZL | MAPPER_ZR;
     let human = ButtonTrace {
@@ -103,7 +108,7 @@ fn cooldown_keeps_held_shield_aliases_released_until_the_collision_ends() {
         true,
         40,
         TechContext {
-            status: crate::native_states::status::PASSIVE,
+            status: crate::fighters::native_states::status::PASSIVE,
             contact_in: None,
             ..context
         },
@@ -114,7 +119,8 @@ fn cooldown_keeps_held_shield_aliases_released_until_the_collision_ends() {
 
 #[test]
 fn native_surface_contact_requests_a_fresh_guard_without_a_forecast_ray() {
-    use crate::native_states::{situation, status};
+    use crate::fighters::native_states::situation;
+    use crate::fighters::native_states::status;
     for (kind, location, floor, wall, ceiling) in [
         (status::DAMAGE_FLY, situation::GROUND, true, false, false),
         (status::STOP_WALL, situation::AIR, false, true, false),
@@ -139,7 +145,7 @@ fn native_surface_contact_requests_a_fresh_guard_without_a_forecast_ray() {
 fn ordinary_tumble_retains_its_existing_arrival_window_and_invalid_capture_never_presses() {
     let mut input = TechInput::default();
     let ordinary = TechContext {
-        status: crate::native_states::status::DAMAGE_FLY,
+        status: crate::fighters::native_states::status::DAMAGE_FLY,
         contact_in: Some(8.0),
         ..capture(20.0, 0.0)
     };
@@ -196,7 +202,7 @@ fn grounded_shared_release_can_deliver_unmapped_capture_request() {
 fn floor_tech_can_buffer_before_last_two_hitstop_frames() {
     let mut input = TechInput::default();
     let ctx = TechContext {
-        status: crate::native_states::status::DAMAGE_FLY_METEOR,
+        status: crate::fighters::native_states::status::DAMAGE_FLY_METEOR,
         stopped: true,
         remaining_stop: 5,
         contact_in: Some(6.0),

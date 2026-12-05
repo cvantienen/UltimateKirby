@@ -9,7 +9,9 @@
 //! around the native mapping call.
 //! Plain English: It temporarily applies assistance while keeping the player's
 //! actual controller state intact.
-use kirby_assist_core::native_input::{selected_controller_mapper, ButtonTrace, MAPPER_SLOT_COUNT};
+use kirby_assist_core::shared::native_input::selected_controller_mapper;
+use kirby_assist_core::shared::native_input::ButtonTrace;
+use kirby_assist_core::shared::native_input::MAPPER_SLOT_COUNT;
 use std::{
     ffi::c_void,
     sync::atomic::{AtomicBool, Ordering},
@@ -34,7 +36,7 @@ impl Drop for CallbackGuard<'_> {
 
 pub(super) fn apply_output_adjustments(
     mapped: &mut MappedInputs,
-    adjustments: &kirby_assist_core::native_input::MapperOutputAdjustments,
+    adjustments: &kirby_assist_core::shared::native_input::MapperOutputAdjustments,
 ) {
     let (buttons, left, right) = adjustments.apply(
         mapped.buttons,

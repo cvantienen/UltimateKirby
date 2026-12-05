@@ -1,10 +1,11 @@
 //! Typecheck the complete production observation/frame modules on the host.
 //! Execute copied-ID snapshots and native adapters against local read-only stubs.
 #![allow(dead_code, unexpected_cfgs, unused_imports)]
-use kirby_assist_core::{
-    battle_objects::FightersInGame, fighter_profiles::FighterProfiles,
-    ledge_position::LedgePosition, ledge_trap::LedgeTrap, sequence_config::SequenceLibrary,
-};
+use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::policies::ledge_position::LedgePosition;
+use kirby_assist_core::policies::ledge_trap::LedgeTrap;
+use kirby_assist_core::sequence_config::SequenceLibrary;
 use std::sync::{atomic::AtomicUsize, Mutex, OnceLock};
 #[path = "../../../src/game_ffi.rs"]
 mod native_abi;
@@ -52,14 +53,14 @@ impl Actor {
         let mut geometry: native_abi::AttackGeometry = unsafe { std::mem::zeroed() };
         geometry.y = 8.;
         geometry.size = 2.;
-        geometry.situation = kirby_assist_core::native_states::situation::ATTACK_GROUND_MASK;
+        geometry.situation = kirby_assist_core::fighters::native_states::situation::ATTACK_GROUND_MASK;
         Self {
             header: 0,
             id,
-            status: kirby_assist_core::native_states::status::WAIT,
-            situation: kirby_assist_core::native_states::situation::GROUND,
-            kind: kirby_assist_core::fighter_kinds::KIRBY,
-            previous_status: kirby_assist_core::native_states::status::WAIT,
+            status: kirby_assist_core::fighters::native_states::status::WAIT,
+            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
+            kind: kirby_assist_core::fighters::fighter_kinds::KIRBY,
+            previous_status: kirby_assist_core::fighters::native_states::status::WAIT,
             attacker_entry: -1,
             hit_now: false,
             captor: u64::MAX,
@@ -76,7 +77,7 @@ impl Actor {
             special_enabled: false,
             floor_enabled: true,
             active: true,
-            motion: kirby_assist_core::timing::motion_hash("attack_lw3"),
+            motion: kirby_assist_core::shared::timing::motion_hash("attack_lw3"),
             frame: 1.,
             geometry,
         }
@@ -132,7 +133,7 @@ mod game_ffi {
         actor(o).hit_now
     }
     pub unsafe fn work_int(o: *mut Object, key: i32) -> i32 {
-        assert_eq!(key, kirby_assist_core::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID);
+        assert_eq!(key, kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID);
         actor(o).attacker_entry
     }
     pub unsafe fn scale(o: *mut Object) -> f32 {
@@ -157,7 +158,7 @@ mod game_ffi {
     pub unsafe fn fighter_kind(id: u32) -> i32 {
         let object = module_accessor(id);
         if object.is_null() {
-            kirby_assist_core::fighter_kinds::KIRBY
+            kirby_assist_core::fighters::fighter_kinds::KIRBY
         } else {
             actor(object).kind
         }
@@ -206,7 +207,7 @@ mod game_ffi {
         actor(o).passive_disabled
     }
     pub unsafe fn transition_enabled(o: *mut Object, term: i32) -> bool {
-        use kirby_assist_core::native_states::transition_terms as t;
+        use kirby_assist_core::fighters::native_states::transition_terms as t;
         match term {
             t::CONT_ESCAPE_AIR => actor(o).air_escape,
             t::CONT_GUARD_ON => actor(o).guard_enabled,
@@ -224,7 +225,7 @@ mod game_ffi {
         }
     }
     pub unsafe fn work_float(o: *mut Object, key: i32) -> f32 {
-        use kirby_assist_core::native_states::work_ids as w;
+        use kirby_assist_core::fighters::native_states::work_ids as w;
         match key {
             w::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME => actor(o).reaction,
             w::FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLOAT_SPECIAL_LW_GAUGE => 0.0,
@@ -250,7 +251,7 @@ mod game_ffi {
 use game_ffi as game;
 struct Menu;
 impl Menu {
-    fn preview_slot(&self) -> Option<kirby_assist_core::fighter_profiles::presets::PresetSlot> {
+    fn preview_slot(&self) -> Option<kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot> {
         None
     }
 }
@@ -287,11 +288,11 @@ static SEQUENCES: OnceLock<Mutex<SequenceLibrary>> = OnceLock::new();
 static MANAGER_SLOT: AtomicUsize = AtomicUsize::new(0);
 mod attack_sources {
     use super::*;
-    pub fn projectiles() -> [Option<kirby_assist_core::projectile_reflect::ProjectileKey>; 32] {
+    pub fn projectiles() -> [Option<kirby_assist_core::fighters::game_and_watch::ProjectileKey>; 32] {
         let mut result = [None; 32];
         SOURCES.with(|sources| {
             for (slot, source) in sources.borrow().iter().filter(|a| matches!(a.id >> 28, 1 | 4)).enumerate().take(32) {
-                result[slot] = Some(kirby_assist_core::projectile_reflect::ProjectileKey {
+                result[slot] = Some(kirby_assist_core::fighters::game_and_watch::ProjectileKey {
                     id: source.id, generation: 1,
                 });
             }

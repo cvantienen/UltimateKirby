@@ -1,8 +1,7 @@
 use super::*;
-use crate::{
-    fighter_profiles::FighterProfiles,
-    sequence_config::{persist, Catalog},
-};
+use crate::fighters::fighter_profiles::FighterProfiles;
+use crate::sequence_config::persist;
+use crate::sequence_config::Catalog;
 /// Regression test for `vulnerable_and_any_variants_share_the_right_menu_and_save_roundtrip`.
 #[test]
 fn vulnerable_and_any_variants_share_the_right_menu_and_save_roundtrip() {

@@ -4,7 +4,7 @@ use super::{
     finite2, finite_opponent, is_hanging, is_ledge_option, AssistSettings, ControllerOutput,
     GameplayContext, LedgeTrap, Opponent,
 };
-use crate::ledge_position::LedgeSpot;
+use crate::policies::ledge_position::LedgeSpot;
 
 /// Runtime Smash data carried by `Visit`.
 #[derive(Clone, Copy)]
@@ -99,7 +99,7 @@ impl LedgeVisits {
             // available; a clock-only regrab observation supplies no new edge.
         } else if old.is_none()
             && is_hanging(e.previous_status)
-            && e.situation == crate::native_states::situation::AIR
+            && e.situation == crate::fighters::native_states::situation::AIR
         {
             visit.armed = true; // First observation of an actual ledge release/drop.
         }
@@ -155,10 +155,10 @@ impl LedgeTrap {
                 // A fresh grab or a landing ends a drop response, including a
                 // long shield hold. Other committed responses keep their inputs.
                 let drop_ended = self.file_timeline.is_some()
-                    && self.slot == Some(crate::fighter_profiles::presets::PresetSlot::Drop)
+                    && self.slot == Some(crate::fighters::fighter_profiles::presets::PresetSlot::Drop)
                     && self.target == Some(e.id)
                     && (visit.new_visit
-                        || (e.situation == crate::native_states::situation::GROUND
+                        || (e.situation == crate::fighters::native_states::situation::GROUND
                             && !is_ledge_option(e.status)));
                 if drop_ended
                     || (self.file_timeline.is_none()

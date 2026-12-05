@@ -1,13 +1,17 @@
-use kirby_assist_core::{
-    action_owner::{ActionOwnership, Intent, Owner},
-    autopilot_guard::Hitbox,
-    fighter_profiles::{presets::MenuPresets, FighterProfiles},
-    fighter_tuning::{self, Tuning},
-    native_input::{MAPPER_B, MAPPER_L},
-    projectile_reflect::*,
-    settings_menu::{MenuRow, MenuSelection},
-    timing::AnimationSample,
-};
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::policies::autopilot_guard::Hitbox;
+use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::fighters::fighter_tuning::self;
+use kirby_assist_core::fighters::fighter_tuning::Tuning;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_L;
+use kirby_assist_core::fighters::game_and_watch::*;
+use kirby_assist_core::settings_menu::MenuRow;
+use kirby_assist_core::settings_menu::MenuSelection;
+use kirby_assist_core::shared::timing::AnimationSample;
 fn values() -> Tuning {
     let mut t = Tuning::default();
     t.set("reflect_default", "true").unwrap();
@@ -19,7 +23,7 @@ fn config() -> Config {
 fn own(frame: f32, status: i32) -> Context {
     Context {
         kind: GAMEWATCH,
-        situation: kirby_assist_core::native_states::situation::GROUND,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         facing: 1.,
         can_special: true,
         gauge: 0.,
@@ -53,7 +57,7 @@ fn hit(x: f32, y: f32, vx: f32, vy: f32) -> Hitbox {
 #[test]
 fn only_explicit_supported_fighter_configuration_enables_projectile_defense() {
     let profiles = FighterProfiles::default();
-    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         if profiles.profile(kind).is_none() {
             continue;
         }
@@ -196,15 +200,15 @@ fn first_legal_observation_emits_down_b_without_waiting_and_busy_states_emit_not
         assert_eq!(output.stick, None);
     }
     for status in [
-        kirby_assist_core::native_states::status::WAIT,
-        kirby_assist_core::native_states::status::WALK,
-        kirby_assist_core::native_states::status::DASH,
-        kirby_assist_core::native_states::status::RUN,
-        kirby_assist_core::native_states::status::RUN_BRAKE,
-        kirby_assist_core::native_states::status::TURN_RUN_BRAKE,
-        kirby_assist_core::native_states::status::SQUAT,
-        kirby_assist_core::native_states::status::SQUAT_WAIT,
-        kirby_assist_core::native_states::status::OTTOTTO,
+        kirby_assist_core::fighters::native_states::status::WAIT,
+        kirby_assist_core::fighters::native_states::status::WALK,
+        kirby_assist_core::fighters::native_states::status::DASH,
+        kirby_assist_core::fighters::native_states::status::RUN,
+        kirby_assist_core::fighters::native_states::status::RUN_BRAKE,
+        kirby_assist_core::fighters::native_states::status::TURN_RUN_BRAKE,
+        kirby_assist_core::fighters::native_states::status::SQUAT,
+        kirby_assist_core::fighters::native_states::status::SQUAT_WAIT,
+        kirby_assist_core::fighters::native_states::status::OTTOTTO,
     ] {
         let mut engine = Reflector::new();
         let output = engine.sample(true, Some(config()), own(0., status), threat(2, 7., 1.));
@@ -212,22 +216,22 @@ fn first_legal_observation_emits_down_b_without_waiting_and_busy_states_emit_not
         assert_eq!(output.stick, Some([0., -1.]));
     }
     for status in [
-        kirby_assist_core::native_states::status::GUARD_ON,
-        kirby_assist_core::native_states::status::GUARD,
-        kirby_assist_core::native_states::status::GUARD_DAMAGE,
-        kirby_assist_core::native_states::status::ESCAPE,
-        kirby_assist_core::native_states::status::ESCAPE_F,
-        kirby_assist_core::native_states::status::ESCAPE_AIR,
-        kirby_assist_core::native_states::status::ATTACK,
-        kirby_assist_core::native_states::status::ATTACK_AIR,
-        kirby_assist_core::native_states::status::CATCH,
-        kirby_assist_core::native_states::status::CATCH_JUMP,
-        kirby_assist_core::native_states::status::DAMAGE,
-        kirby_assist_core::native_states::status::DOWN,
-        kirby_assist_core::native_states::status::CLIFF_CATCH_MOVE,
-        kirby_assist_core::native_states::status::DEAD,
-        kirby_assist_core::native_states::status::SPECIAL_HI,
-        kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_SHOOT,
+        kirby_assist_core::fighters::native_states::status::GUARD_ON,
+        kirby_assist_core::fighters::native_states::status::GUARD,
+        kirby_assist_core::fighters::native_states::status::GUARD_DAMAGE,
+        kirby_assist_core::fighters::native_states::status::ESCAPE,
+        kirby_assist_core::fighters::native_states::status::ESCAPE_F,
+        kirby_assist_core::fighters::native_states::status::ESCAPE_AIR,
+        kirby_assist_core::fighters::native_states::status::ATTACK,
+        kirby_assist_core::fighters::native_states::status::ATTACK_AIR,
+        kirby_assist_core::fighters::native_states::status::CATCH,
+        kirby_assist_core::fighters::native_states::status::CATCH_JUMP,
+        kirby_assist_core::fighters::native_states::status::DAMAGE,
+        kirby_assist_core::fighters::native_states::status::DOWN,
+        kirby_assist_core::fighters::native_states::status::CLIFF_CATCH_MOVE,
+        kirby_assist_core::fighters::native_states::status::DEAD,
+        kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
+        kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_SHOOT,
     ] {
         let output =
             Reflector::new().sample(true, Some(config()), own(0., status), threat(2, 7., 1.));
@@ -261,7 +265,7 @@ fn ground_turn_is_confirmed_before_bucket_and_air_does_not_fake_a_turn() {
         MAPPER_B
     );
     let air = Context {
-        situation: kirby_assist_core::native_states::situation::AIR,
+        situation: kirby_assist_core::fighters::native_states::situation::AIR,
         ..own(0., 0xe)
     };
     assert_eq!(
@@ -281,13 +285,13 @@ fn ground_turn_is_confirmed_before_bucket_and_air_does_not_fake_a_turn() {
 #[test]
 fn full_bucket_catch_reflect_and_changed_native_move_never_select_an_oil_attack() {
     for next in [
-        kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_CATCH,
-        kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_REFLECT,
-        kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_SHOOT,
-        kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_END,
-        kirby_assist_core::native_states::status::DAMAGE,
-        kirby_assist_core::native_states::status::CATCH,
-        kirby_assist_core::native_states::status::SPECIAL_HI,
+        kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_CATCH,
+        kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_REFLECT,
+        kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_SHOOT,
+        kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_END,
+        kirby_assist_core::fighters::native_states::status::DAMAGE,
+        kirby_assist_core::fighters::native_states::status::CATCH,
+        kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
     ] {
         let mut engine = Reflector::new();
         engine.sample(true, Some(config()), own(0., 0), threat(2, 7., 1.));
@@ -324,7 +328,7 @@ fn full_bucket_catch_reflect_and_changed_native_move_never_select_an_oil_attack(
                 Some(config()),
                 own(
                     1.,
-                    kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT,
+                    kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT,
                 ),
                 threat(2, 6., 1.),
             )
@@ -357,7 +361,7 @@ fn duplicated_polls_hitstop_failed_delivery_and_threat_loss_have_bounded_handoff
                 Some(config()),
                 own(
                     1.,
-                    kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START,
+                    kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START,
                 ),
                 threat(2, 6., 1.),
             )
@@ -371,7 +375,7 @@ fn duplicated_polls_hitstop_failed_delivery_and_threat_loss_have_bounded_handoff
                 Some(config()),
                 own(
                     2.,
-                    kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT,
+                    kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT,
                 ),
                 None,
             )
@@ -419,7 +423,7 @@ fn confirmed_bucket_releases_input_immediately_and_never_retries_the_same_projec
                     Some(config()),
                     own(
                         frame as f32,
-                        kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT,
+                        kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT,
                     ),
                     threat(2, 1., 1.)
                 )
@@ -435,7 +439,7 @@ fn confirmed_bucket_releases_input_immediately_and_never_retries_the_same_projec
                 Some(config()),
                 own(
                     46.,
-                    kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT,
+                    kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT,
                 ),
                 threat(2, 1., 1.),
             )
@@ -480,7 +484,7 @@ fn delayed_native_receipt_does_not_hold_movement_or_allow_a_competing_grab() {
         Some(config()),
         own(
             12.,
-            kirby_assist_core::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START,
+            kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START,
         ),
         threat(2, 1., 1.),
     );

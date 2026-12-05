@@ -1,9 +1,10 @@
 use super::*;
-use crate::{
-    config::{RuleTiming, ScenarioRule},
-    input::{ButtonSet, StickPosition},
-    state::{FighterKind, ScenarioSample},
-};
+use crate::config::RuleTiming;
+use crate::config::ScenarioRule;
+use crate::shared::controller::input::ButtonSet;
+use crate::shared::controller::input::StickPosition;
+use crate::shared::observations::state::FighterKind;
+use crate::shared::observations::state::ScenarioSample;
 
 /// `LOCAL_KIRBY` is a configuration value used by the Smash runtime.
 const LOCAL_KIRBY: RunContext = RunContext {
@@ -154,18 +155,18 @@ fn playback_rule_stays_inert_without_a_backend() {
 #[test]
 fn local_fighters_are_allowed_without_a_character_or_game_mode_requirement() {
     for fighter in [FighterKind::Kirby, FighterKind::Other, FighterKind::Unknown] {
-        assert!(crate::AssistScope::default().allows(RunContext {
+        assert!(crate::config::AssistScope::default().allows(RunContext {
             fighter,
             ..LOCAL_KIRBY
         }));
     }
-    assert!(!crate::AssistScope::default().allows(RunContext {
+    assert!(!crate::config::AssistScope::default().allows(RunContext {
         is_locally_human_controlled: false,
         ..LOCAL_KIRBY
     }));
-    assert!(!crate::AssistScope {
+    assert!(!crate::config::AssistScope {
         require_kirby: true,
-        ..crate::AssistScope::default()
+        ..crate::config::AssistScope::default()
     }
     .allows(RunContext {
         fighter: FighterKind::Other,

@@ -5,10 +5,14 @@
 //! a reason to press Guard.
 
 use crate::game_ffi as game;
-use kirby_assist_core::tech_prediction::{
-    first_contact_swept, grounded_ganon_contact_in, grounded_ganon_release,
-    late_damage_stop_prediction, prediction_velocity, tech_gate_with_floor, Body, TechGate,
-};
+use kirby_assist_core::shared::survival::tech_prediction::first_contact_swept;
+use kirby_assist_core::fighters::ganondorf::grounded_ganon_contact_in;
+use kirby_assist_core::fighters::ganondorf::grounded_ganon_release;
+use kirby_assist_core::shared::survival::tech_prediction::late_damage_stop_prediction;
+use kirby_assist_core::shared::survival::tech_prediction::prediction_velocity;
+use kirby_assist_core::shared::survival::tech_prediction::tech_gate_with_floor;
+use kirby_assist_core::shared::survival::tech_prediction::Body;
+use kirby_assist_core::shared::survival::tech_prediction::TechGate;
 
 /// One mapper/controller frame accounts for the live callback and overlay
 /// before the game consumes the Guard edge.
@@ -34,15 +38,15 @@ pub(super) struct TechAssessment {
 /// # Safety
 /// `object` must be a live fighter with the pinned native control/work modules.
 pub(super) unsafe fn input_feedback(object: *mut game::Object, status: i32) -> (bool, Option<f32>) {
-    if !kirby_assist_core::tech_prediction::is_tech_status(status) {
+    if !kirby_assist_core::shared::survival::tech_prediction::is_tech_status(status) {
         return (false, None);
     }
     // CONTROL_PAD_BUTTON_GUARD / GUARD_HOLD in the pinned skyline-smash constants.
     let guard = game::check_button_on(object, 0x3) || game::check_button_on(object, 0x10);
-    let reaction = kirby_assist_core::tech_prediction::is_tumble_status(status).then(|| {
+    let reaction = kirby_assist_core::shared::survival::tech_prediction::is_tumble_status(status).then(|| {
         game::work_float(
             object,
-            kirby_assist_core::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME,
+            kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME,
         )
     });
     (guard, reaction)
@@ -76,7 +80,7 @@ pub(super) unsafe fn assess_tech(
     // A collision forecast alone cannot make Guard safe during native air escape.
     if game::transition_enabled(
         object,
-        kirby_assist_core::native_states::transition_terms::CONT_ESCAPE_AIR,
+        kirby_assist_core::fighters::native_states::transition_terms::CONT_ESCAPE_AIR,
     ) {
         return TechAssessment {
             status,
@@ -89,22 +93,22 @@ pub(super) unsafe fn assess_tech(
     }
     let passive_disabled = game::is_flag(
         object,
-        kirby_assist_core::native_states::work_ids::FIGHTER_STATUS_DAMAGE_FLAG_FLY_DISABLE_PASSIVE,
+        kirby_assist_core::fighters::native_states::work_ids::FIGHTER_STATUS_DAMAGE_FLAG_FLY_DISABLE_PASSIVE,
     );
     let floor_enabled = game::transition_enabled(
         object,
-        kirby_assist_core::native_states::transition_terms::PASSIVE,
+        kirby_assist_core::fighters::native_states::transition_terms::PASSIVE,
     ) || game::transition_enabled(
         object,
-        kirby_assist_core::native_states::transition_terms::PASSIVE_FB,
+        kirby_assist_core::fighters::native_states::transition_terms::PASSIVE_FB,
     );
     let remaining_stop = if stopped && game::is_damage_stop(object) {
         game::hitstop_remaining(object)
     } else {
         0
     };
-    if (kirby_assist_core::native_states::status::PASSIVE
-        ..=kirby_assist_core::native_states::status::PASSIVE_CEIL)
+    if (kirby_assist_core::fighters::native_states::status::PASSIVE
+        ..=kirby_assist_core::fighters::native_states::status::PASSIVE_CEIL)
         .contains(&status)
     {
         return TechAssessment {
@@ -116,8 +120,8 @@ pub(super) unsafe fn assess_tech(
             reason: "tech_status_observed",
         };
     }
-    if status == kirby_assist_core::native_states::status::CATCHED_GANON {
-        let contact_in = if situation == kirby_assist_core::native_states::situation::GROUND
+    if status == kirby_assist_core::fighters::native_states::status::CATCHED_GANON {
+        let contact_in = if situation == kirby_assist_core::fighters::native_states::situation::GROUND
             && !stopped
             && game::is_link(object, 0)
         {
@@ -131,7 +135,7 @@ pub(super) unsafe fn assess_tech(
                     if captor.is_null()
                         || game::battle_object_id(captor) != id
                         || reads.situation_kind(captor)
-                            != kirby_assist_core::native_states::situation::GROUND
+                            != kirby_assist_core::fighters::native_states::situation::GROUND
                         || reads.is_stop(captor)
                     {
                         return None;
@@ -160,10 +164,10 @@ pub(super) unsafe fn assess_tech(
             },
         };
     }
-    if status == kirby_assist_core::native_states::status::CATCHED_AIR_END_GANON
+    if status == kirby_assist_core::fighters::native_states::status::CATCHED_AIR_END_GANON
         && grounded_ganon_release(status, game::previous_status(object, 0))
     {
-        let contact_in = (situation == kirby_assist_core::native_states::situation::GROUND
+        let contact_in = (situation == kirby_assist_core::fighters::native_states::situation::GROUND
             && floor_enabled
             && !passive_disabled
             && !stopped)
@@ -179,13 +183,13 @@ pub(super) unsafe fn assess_tech(
     }
     let wall_enabled = game::transition_enabled(
         object,
-        kirby_assist_core::native_states::transition_terms::PASSIVE_WALL,
+        kirby_assist_core::fighters::native_states::transition_terms::PASSIVE_WALL,
     );
     let ceiling_enabled = game::transition_enabled(
         object,
-        kirby_assist_core::native_states::transition_terms::PASSIVE_CEIL,
+        kirby_assist_core::fighters::native_states::transition_terms::PASSIVE_CEIL,
     );
-    let native_contact = kirby_assist_core::tech_input::native_contact_due(
+    let native_contact = kirby_assist_core::shared::survival::tech_input::native_contact_due(
         status,
         situation,
         passive_disabled,
@@ -221,7 +225,7 @@ pub(super) unsafe fn assess_tech(
     let current_velocity = [reads.speed_x(object), reads.speed_y(object)];
     let reserved_velocity = (stopped
         && remaining_stop > 0
-        && kirby_assist_core::tech_prediction::is_tumble_status(status))
+        && kirby_assist_core::shared::survival::tech_prediction::is_tumble_status(status))
     .then(|| reads.damage_launch(object));
     let [vx, vy] = prediction_velocity(current_velocity, reserved_velocity);
     let horizon = horizon.clamp(1.0, 20.0);

@@ -1,9 +1,9 @@
 //! Shared ledge recognition and routing. The sole option catalog and every
 //! fighter-specific input schedule live in startup-loaded sequences.txt.
 //! No fighter recipe, move-start delay, hitbox window or retry engine lives here.
-use crate::fighter_profiles::presets::PresetSlot;
-pub use crate::native_input::ASSIST_BUTTONS;
-use crate::native_input::MAPPER_L;
+use crate::fighters::fighter_profiles::presets::PresetSlot;
+pub use crate::shared::native_input::ASSIST_BUTTONS;
+use crate::shared::native_input::MAPPER_L;
 mod attempt {
     //! Read-only native-progress clock; no fighter timing, retries or wall-clock input scheduling.
     use super::{GameplayContext, Opponent};
@@ -54,7 +54,7 @@ mod attempt {
                 self.enemy_was_fresh = false;
                 return;
             }
-            if ctx.motion_kind == crate::timing::NO_MOTION_KIND
+            if ctx.motion_kind == crate::shared::timing::NO_MOTION_KIND
                 || !ctx.motion_frame.is_finite()
                 || ctx.motion_frame < 0.0
                 || !ctx.motion_rate.is_finite()
@@ -145,7 +145,7 @@ mod attempt {
         // Normalize only an exact single update; real gaps still abort.
         let advance = current.2 - p.2;
         if ((1..=8).contains(&current.0)
-            || current.0 >= crate::native_states::status::SPECIAL_N)
+            || current.0 >= crate::fighters::native_states::status::SPECIAL_N)
             && !super::sequence_interrupted(current.0)
             && p.3 > 0.0
             && current.3 > 0.0
@@ -370,11 +370,11 @@ mod identity {
                 6 => Some(Self::Kirby),
                 9 => Some(Self::Luigi),
                 11 => Some(Self::CaptainFalcon),
-                crate::fighter_profiles::sonic::FIGHTER_KIND => Some(Self::Sonic),
-                crate::fighter_profiles::krool::FIGHTER_KIND => Some(Self::KingKRool),
-                crate::fighter_profiles::isabelle::FIGHTER_KIND => Some(Self::Isabelle),
-                crate::fighter_profiles::pacman::FIGHTER_KIND => Some(Self::PacMan),
-                crate::fighter_profiles::littlemac::FIGHTER_KIND => Some(Self::LittleMac),
+                crate::fighters::fighter_profiles::sonic::FIGHTER_KIND => Some(Self::Sonic),
+                crate::fighters::fighter_profiles::krool::FIGHTER_KIND => Some(Self::KingKRool),
+                crate::fighters::fighter_profiles::isabelle::FIGHTER_KIND => Some(Self::Isabelle),
+                crate::fighters::fighter_profiles::pacman::FIGHTER_KIND => Some(Self::PacMan),
+                crate::fighters::fighter_profiles::littlemac::FIGHTER_KIND => Some(Self::LittleMac),
                 4 => Some(Self::DarkSamus),
                 10 => Some(Self::Ness),
                 12 => Some(Self::Jigglypuff),
@@ -456,51 +456,53 @@ mod identity {
     }
 }
 mod visits;
-use crate::gameplay::{ControllerOutput, GameplayContext, Opponent};
-use crate::settings::AssistSettings;
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::observations::gameplay::GameplayContext;
+use crate::shared::observations::gameplay::Opponent;
+use crate::config::settings::AssistSettings;
 pub use identity::ResponseImplementation;
 pub use visits::LedgeVisits;
 
 /// `DPAD_DOWN` is a configuration value used by the Smash runtime.
-pub const DPAD_DOWN: u32 = crate::native_input::MAPPER_DPAD_DOWN;
+pub const DPAD_DOWN: u32 = crate::shared::native_input::MAPPER_DPAD_DOWN;
 /// `LEDGE_TRIGGER` is a configuration value used by the Smash runtime.
 pub const LEDGE_TRIGGER: u32 = MAPPER_L;
 /// `CLIFF_CATCH_MOVE` is a configuration value used by the Smash runtime.
-pub const CLIFF_CATCH_MOVE: i32 = crate::native_states::status::CLIFF_CATCH_MOVE;
+pub const CLIFF_CATCH_MOVE: i32 = crate::fighters::native_states::status::CLIFF_CATCH_MOVE;
 /// `CLIFF_WAIT` is a configuration value used by the Smash runtime.
-pub const CLIFF_WAIT: i32 = crate::native_states::status::CLIFF_WAIT;
+pub const CLIFF_WAIT: i32 = crate::fighters::native_states::status::CLIFF_WAIT;
 /// `CLIFF_ATTACK` is a configuration value used by the Smash runtime.
-pub const CLIFF_ATTACK: i32 = crate::native_states::status::CLIFF_ATTACK;
+pub const CLIFF_ATTACK: i32 = crate::fighters::native_states::status::CLIFF_ATTACK;
 /// `CLIFF_CLIMB` is a configuration value used by the Smash runtime.
-pub const CLIFF_CLIMB: i32 = crate::native_states::status::CLIFF_CLIMB;
+pub const CLIFF_CLIMB: i32 = crate::fighters::native_states::status::CLIFF_CLIMB;
 /// `CLIFF_ESCAPE` is a configuration value used by the Smash runtime.
-pub const CLIFF_ESCAPE: i32 = crate::native_states::status::CLIFF_ESCAPE;
+pub const CLIFF_ESCAPE: i32 = crate::fighters::native_states::status::CLIFF_ESCAPE;
 /// `CLIFF_JUMP1` is a configuration value used by the Smash runtime.
-pub const CLIFF_JUMP1: i32 = crate::native_states::status::CLIFF_JUMP1;
+pub const CLIFF_JUMP1: i32 = crate::fighters::native_states::status::CLIFF_JUMP1;
 /// `CLIFF_JUMP3` is a configuration value used by the Smash runtime.
-pub const CLIFF_JUMP3: i32 = crate::native_states::status::CLIFF_JUMP3;
+pub const CLIFF_JUMP3: i32 = crate::fighters::native_states::status::CLIFF_JUMP3;
 /// Held shield/edge balancing can freeze a pose at a positive reported rate.
 /// Keep a read-only clock sample of the locked opponent in those states too.
 pub fn needs_opponent_clock(status: i32, motion_rate: f32) -> bool {
     motion_rate == 0.0
         || matches!(
             status,
-            crate::native_states::GUARD_ON
-                | crate::native_states::GUARD
-                | crate::native_states::status::OTTOTTO
-                | crate::native_states::status::OTTOTTO_WAIT
+            crate::fighters::native_states::GUARD_ON
+                | crate::fighters::native_states::GUARD
+                | crate::fighters::native_states::status::OTTOTTO
+                | crate::fighters::native_states::status::OTTOTTO_WAIT
         )
 }
 /// Exclusive literal-sequence ownership; pause/menu remain available.
 pub const SEQUENCE_BUTTONS: u32 = ASSIST_BUTTONS
-    | crate::native_input::MAPPER_DPAD_BUTTONS
+    | crate::shared::native_input::MAPPER_DPAD_BUTTONS
     | crate::manual_controls::LEFT_STICK_DIRECTIONS;
 /// Native incapacitation ends an input tape. Keep ordinary get-up, attack,
 /// shield, dodge and special recovery distinct from knockdown/damage.
 /// Verified against pinned skyline-smash d2ca90d9, src/lua_const.rs:
 /// CAPTURE_PULLED..DAMAGE_FALL, DOWN..DOWN_WAIT_CONTINUE, DOWN_DAMAGE/REFLECT_LR
 /// and DAMAGE_FLY_REFLECT_JUMP_BOARD. THROW (0x40) is our attack, THROWN (0x46) is the victim.
-pub use crate::native_states::sequence_interrupted;
+pub use crate::fighters::native_states::sequence_interrupted;
 /// Checks whether hanging.
 fn is_hanging(status: i32) -> bool {
     (CLIFF_CATCH_MOVE..=CLIFF_WAIT).contains(&status)
@@ -545,15 +547,15 @@ fn response_slot(enemy: Opponent, from_hang: bool) -> Option<PresetSlot> {
     option_slot(enemy.status)
         .or_else(|| option_slot(enemy.previous_status))
         .or_else(|| {
-            (enemy.situation == crate::native_states::situation::AIR
+            (enemy.situation == crate::fighters::native_states::situation::AIR
                 && from_hang
                 && !is_hanging(enemy.status)
                 && !matches!(
                     enemy.status,
-                    crate::native_states::THROW
-                        ..=crate::native_states::status::DAMAGE_FALL
-                            | crate::native_states::status::DEAD
-                            | crate::native_states::status::REBIRTH
+                    crate::fighters::native_states::THROW
+                        ..=crate::fighters::native_states::status::DAMAGE_FALL
+                            | crate::fighters::native_states::status::DEAD
+                            | crate::fighters::native_states::status::REBIRTH
                 ))
             .then_some(PresetSlot::Drop)
         })
@@ -840,10 +842,10 @@ impl LedgeTrap {
             self.complete = true;
             self.captured = matches!(
                 ctx.status,
-                crate::native_states::CATCH_PULL
-                    | crate::native_states::CATCH_DASH_PULL
-                    | crate::native_states::status::CATCH_WAIT
-                    | crate::native_states::status::CATCH_ATTACK
+                crate::fighters::native_states::CATCH_PULL
+                    | crate::fighters::native_states::CATCH_DASH_PULL
+                    | crate::fighters::native_states::status::CATCH_WAIT
+                    | crate::fighters::native_states::status::CATCH_ATTACK
             );
         }
         self.last_output = out;

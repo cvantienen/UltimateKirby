@@ -1,13 +1,23 @@
 #[path = "../../../src/live/kirby_followups.rs"]
 mod followups;
 
-use kirby_assist_core::{
-    fighter_kinds,
-    gameplay::ControllerOutput,
-    kirby::{FairContext, TripContext, TripTarget},
-    native_states::{situation, status},
-    timing::{motion_hash, MOTION_ATTACK_AIR_F},
-};
+use kirby_assist_core::fighters::fighter_kinds;
+
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+
+use kirby_assist_core::fighters::kirby::FairContext;
+
+use kirby_assist_core::fighters::kirby::TripContext;
+
+use kirby_assist_core::fighters::kirby::TripTarget;
+
+use kirby_assist_core::fighters::native_states::situation;
+
+use kirby_assist_core::fighters::native_states::status;
+
+use kirby_assist_core::shared::timing::motion_hash;
+
+use kirby_assist_core::shared::timing::MOTION_ATTACK_AIR_F;
 
 #[test]
 fn contexts_preserve_fighter_gates_and_only_query_hits_in_the_fair_window() {

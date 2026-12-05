@@ -1,15 +1,17 @@
 //! A missing fighter/event recipe is inert. Only ordinary grabs stay generic.
-use kirby_assist_core::{
-    fighter_profiles::FighterProfiles,
-    gameplay::GameplayContext,
-    native_input::*,
-    out_of_shield::{AutomaticConfig, Context, OutOfShield},
-    reaction_rules::{AutomaticEvent, Engine, Resolved},
-    roll_read::Target,
-    sequence_config::Catalog,
-    settings::AssistSettings,
-    settings_menu::MenuSelection,
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
+use kirby_assist_core::policies::out_of_shield::Context;
+use kirby_assist_core::policies::out_of_shield::OutOfShield;
+use kirby_assist_core::policies::reaction_rules::AutomaticEvent;
+use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::settings_menu::MenuSelection;
 fn own(kind: i32, status: i32) -> Context {
     Context {
         object: 1,
@@ -76,7 +78,7 @@ fn generic_templates_never_become_roll_dodge_or_grab_followups_and_fighter_grab_
     for c in [saved, templates_only] {
         let mut profiles = FighterProfiles::default();
         profiles.add_sequence_choices(&c).unwrap();
-        for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+        for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
             let Some(p) = profiles.profile(kind) else {
                 continue;
             };
@@ -96,8 +98,8 @@ fn generic_templates_never_become_roll_dodge_or_grab_followups_and_fighter_grab_
                 );
             }
             for (event, status) in [
-                (0, kirby_assist_core::native_states::ESCAPE_F),
-                (1, kirby_assist_core::native_states::ESCAPE),
+                (0, kirby_assist_core::fighters::native_states::ESCAPE_F),
+                (1, kirby_assist_core::fighters::native_states::ESCAPE),
                 (2, 0x22),
             ] {
                 if rules.simple_sequence(event).is_none() {
@@ -122,21 +124,21 @@ fn generic_templates_never_become_roll_dodge_or_grab_followups_and_fighter_grab_
 #[test]
 fn unconfigured_fighters_never_get_up_b_from_generic_grab_backup_even_with_empty_rules() {
     let profiles = FighterProfiles::default();
-    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         let Some(p) = profiles.profile(kind) else {
             continue;
         };
-        let (close, _far) = kirby_assist_core::fighter_tuning::Tuning::default()
+        let (close, _far) = kirby_assist_core::fighters::fighter_tuning::Tuning::default()
             .auto_grab_ranges(kind, p.grab.grab.standing_range);
         for enemy in [
             0,
-            kirby_assist_core::native_states::ESCAPE,
-            kirby_assist_core::native_states::ESCAPE_F,
-            kirby_assist_core::native_states::ESCAPE_AIR,
+            kirby_assist_core::fighters::native_states::ESCAPE,
+            kirby_assist_core::fighters::native_states::ESCAPE_F,
+            kirby_assist_core::fighters::native_states::ESCAPE_AIR,
         ] {
             for x in [-close * 0.5, 0., close + 1.] {
                 let mut o = OutOfShield::new();
-                let c = own(kind, kirby_assist_core::native_states::GUARD);
+                let c = own(kind, kirby_assist_core::fighters::native_states::GUARD);
                 let out = o.sample_automatic(
                     true,
                     c,
@@ -156,7 +158,7 @@ fn unconfigured_fighters_never_get_up_b_from_generic_grab_backup_even_with_empty
             }
         }
         let mut o = OutOfShield::new();
-        let c = own(kind, kirby_assist_core::native_states::GUARD);
+        let c = own(kind, kirby_assist_core::fighters::native_states::GUARD);
         let grab = o
             .sample_automatic(
                 true,
@@ -182,7 +184,7 @@ fn unconfigured_fighters_never_get_up_b_from_generic_grab_backup_even_with_empty
                 true,
                 c,
                 lc(c),
-                target(kirby_assist_core::native_states::GUARD, close * 0.5),
+                target(kirby_assist_core::fighters::native_states::GUARD, close * 0.5),
                 None,
                 false,
                 close,
@@ -228,14 +230,14 @@ fn yoshi_and_lucina_keep_saved_grab_limits_and_only_their_explicit_backup_metada
         let authored = file.entries().iter().find(|e| {
             e.fighter_kind == kind
                 && e.sequence.reaction.trigger
-                    == kirby_assist_core::reaction_rules::Trigger::AutoShieldBackup
+                    == kirby_assist_core::policies::reaction_rules::Trigger::AutoShieldBackup
         });
         assert_eq!(config.backup.copied(), authored.map(|e| e.sequence));
-        let (close, _far) = kirby_assist_core::fighter_tuning::Tuning::default()
+        let (close, _far) = kirby_assist_core::fighters::fighter_tuning::Tuning::default()
             .auto_grab_ranges(kind, p.grab.grab.standing_range);
         let range = config.limits(close).close;
         for (distance, want_grab) in [(range * 0.5, range > 0.), (range + 0.1, false)] {
-            let c = own(kind, kirby_assist_core::native_states::GUARD);
+            let c = own(kind, kirby_assist_core::fighters::native_states::GUARD);
             let out = OutOfShield::new().sample_automatic_configured(
                 true,
                 c,
@@ -261,7 +263,7 @@ fn yoshi_and_lucina_keep_saved_grab_limits_and_only_their_explicit_backup_metada
 fn deleting_a_configured_backup_stops_its_active_spin_without_another_attack_or_grab() {
     let b=Catalog::parse("[bowser.roll.backup]\nstart_delay=0\nreaction=auto_shield_backup:25:24\nactions=up_b:4,drift:opponent:1:69\n").unwrap().entries()[0].sequence;
     let mut o = OutOfShield::new();
-    let c = own(15, kirby_assist_core::native_states::GUARD);
+    let c = own(15, kirby_assist_core::fighters::native_states::GUARD);
     let ts = target(0, -5.);
     assert_ne!(
         o.sample_automatic_configured(
@@ -284,7 +286,7 @@ fn deleting_a_configured_backup_stops_its_active_spin_without_another_attack_or_
         0
     );
     let c = Context {
-        status: kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+        status: kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
         frame: 1.,
         ..c
     };

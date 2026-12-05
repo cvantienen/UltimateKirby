@@ -1,5 +1,6 @@
 use super::*;
-use crate::native_states::{situation, status};
+use crate::fighters::native_states::situation;
+use crate::fighters::native_states::status;
 
 #[test]
 fn ultimate_defense_regression_wall_terms_reject_nonplayable_situations() {
@@ -52,7 +53,8 @@ fn native_ground_wall_and_ceiling_states_are_classified() {
 
 #[test]
 fn native_surface_contact_can_trigger_without_a_ray_forecast() {
-    use crate::native_states::{situation, status};
+    use crate::fighters::native_states::situation;
+    use crate::fighters::native_states::status;
     assert!(native_contact_due(
         status::DAMAGE_FLY,
         situation::GROUND,

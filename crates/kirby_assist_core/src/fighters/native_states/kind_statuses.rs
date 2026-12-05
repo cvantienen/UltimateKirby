@@ -4,7 +4,7 @@
 //! large custom number or previous Up-B alone proves nothing: look a status up
 //! only for the native kind that owns it.
 use super::fighter_status as fs;
-use crate::fighter_kinds as kind;
+use crate::fighters::fighter_kinds as kind;
 
 /// Inactive swap forms and Final Smash phases; do not apply these numbers to
 /// another fighter where they may mean ordinary attacks or recovery.

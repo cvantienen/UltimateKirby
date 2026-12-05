@@ -1,15 +1,25 @@
 //! Configuration parity and safety for file-authored automatic responses.
-use kirby_assist_core::{
-    fighter_profiles::FighterProfiles,
-    gameplay::{GameplayContext, MotionTiming, Opponent},
-    native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_ZR},
-    out_of_shield::{AutomaticConfig, Context, OutOfShield},
-    reaction_rules::{Candidate, Resolved, Trigger},
-    roll_read::Target,
-    sequence_config::{Catalog, Sequence},
-    settings::AssistSettings,
-    spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget},
-};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::shared::native_input::MAPPER_A;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_R;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
+use kirby_assist_core::policies::out_of_shield::Context;
+use kirby_assist_core::policies::out_of_shield::OutOfShield;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::reaction_rules::Trigger;
+use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::Sequence;
+use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::policies::spot_dodge::Context as DodgeContext;
+use kirby_assist_core::policies::spot_dodge::SpotDodge;
+use kirby_assist_core::policies::spot_dodge::Target as GrabTarget;
 fn recipe(event: &str, x: f32, y: f32, actions: &str) -> Sequence {
     Catalog::parse(&format!("[bowser.roll.test]\nstart_delay=0\ntimeout=240\nreaction={event}:{x}:{y}\nactions={actions}\n")).unwrap().entries()[0].sequence
 }
@@ -43,9 +53,9 @@ fn lc(c: Context) -> GameplayContext {
         motion_rate: c.rate,
         stopped: c.stopped,
         situation: if c.grounded {
-            kirby_assist_core::native_states::situation::GROUND
+            kirby_assist_core::fighters::native_states::situation::GROUND
         } else {
-            kirby_assist_core::native_states::situation::AIR
+            kirby_assist_core::fighters::native_states::situation::AIR
         },
         position: c.position,
         facing: c.facing,
@@ -125,15 +135,15 @@ fn all_current_events_roundtrip_and_reject_duplicate_recipes_in_any_slot() {
 #[test]
 fn configured_shield_grabs_admit_immediately_and_keep_inert_delivery_receipts() {
     let profiles = FighterProfiles::default();
-    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         let Some(profile) = profiles.profile(kind) else {
             continue;
         };
         let close = profile.grab.grab.standing_range;
         let sequence = recipe("auto_shield_grab", close, 24., "input:r:0:0:4");
         for status in [
-            kirby_assist_core::native_states::GUARD_ON,
-            kirby_assist_core::native_states::GUARD,
+            kirby_assist_core::fighters::native_states::GUARD_ON,
+            kirby_assist_core::fighters::native_states::GUARD,
         ] {
             let mut tool = OutOfShield::new();
             let c = own(kind, status, 0.);
@@ -186,7 +196,7 @@ fn configured_shield_grabs_admit_immediately_and_keep_inert_delivery_receipts() 
                 assert!(tool.grab_delivery_pending());
                 tool.delivery_tick(frame);
             }
-            let caught = own(kind, kirby_assist_core::native_states::CATCH, 6.);
+            let caught = own(kind, kirby_assist_core::fighters::native_states::CATCH, 6.);
             assert_eq!(
                 tool.sample_automatic_configured(
                     true,
@@ -215,12 +225,12 @@ fn edited_grab_inputs_cannot_fall_through_to_a_throw_producing_follow_up() {
         shield_grab: Some(&s),
         ..Default::default()
     };
-    let c = own(15, kirby_assist_core::native_states::GUARD, 0.);
+    let c = own(15, kirby_assist_core::fighters::native_states::GUARD, 0.);
     let out = o.sample_automatic_configured(
         true,
         c,
         lc(c),
-        targets(kirby_assist_core::native_states::GUARD, 10., 0.),
+        targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.),
         None,
         true,
         20.,
@@ -232,12 +242,12 @@ fn edited_grab_inputs_cannot_fall_through_to_a_throw_producing_follow_up() {
     o.mapped_grab(0, 2);
     o.delivery_tick(0);
     for tick in 1..24 {
-        let c = own(15, kirby_assist_core::native_states::GUARD, tick as f32);
+        let c = own(15, kirby_assist_core::fighters::native_states::GUARD, tick as f32);
         let out = o.sample_automatic_configured(
             true,
             c,
             lc(c),
-            targets(kirby_assist_core::native_states::GUARD, 10., 0.),
+            targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.),
             None,
             true,
             20.,
@@ -252,13 +262,13 @@ fn edited_grab_inputs_cannot_fall_through_to_a_throw_producing_follow_up() {
         assert!(o.grab_delivery_pending());
         o.delivery_tick(tick);
     }
-    let c = own(15, kirby_assist_core::native_states::CATCH, 24.);
+    let c = own(15, kirby_assist_core::fighters::native_states::CATCH, 24.);
     assert_eq!(
         o.sample_automatic_configured(
             true,
             c,
             lc(c),
-            targets(kirby_assist_core::native_states::CAPTURE_PULLED, 10., 0.),
+            targets(kirby_assist_core::fighters::native_states::CAPTURE_PULLED, 10., 0.),
             None,
             true,
             20.,
@@ -291,7 +301,7 @@ fn configurable_grab_and_backup_heights_keep_front_shield_and_vulnerability_gate
         let c = own(
             15,
             if shield {
-                kirby_assist_core::native_states::GUARD
+                kirby_assist_core::fighters::native_states::GUARD
             } else {
                 3
             },
@@ -320,8 +330,8 @@ fn dodged() -> SpotDodge {
     let mut d = SpotDodge::default();
     let c = DodgeContext {
         object: 1,
-        status: kirby_assist_core::native_states::status::WAIT,
-        situation: kirby_assist_core::native_states::situation::GROUND,
+        status: kirby_assist_core::fighters::native_states::status::WAIT,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         motion: 1,
         frame: 0.,
         rate: 1.,
@@ -333,7 +343,7 @@ fn dodged() -> SpotDodge {
     let mut ts = [None; 8];
     ts[0] = Some(GrabTarget {
         id: 2,
-        status: kirby_assist_core::native_states::CATCH,
+        status: kirby_assist_core::fighters::native_states::CATCH,
         motion: 2,
         frame: 2.,
         rate: 1.,
@@ -349,7 +359,7 @@ fn dodged() -> SpotDodge {
         d.sample(
             true,
             DodgeContext {
-                status: kirby_assist_core::native_states::ESCAPE,
+                status: kirby_assist_core::fighters::native_states::ESCAPE,
                 ..c
             },
             ts
@@ -362,7 +372,7 @@ fn dodged() -> SpotDodge {
 fn follow(frame: f32, x: f32) -> Opponent {
     Opponent {
         id: 2,
-        status: kirby_assist_core::native_states::CATCH,
+        status: kirby_assist_core::fighters::native_states::CATCH,
         position: [x, 0.],
         motion: Some(MotionTiming {
             kind: 2,
@@ -433,7 +443,7 @@ fn configured_grab_dodge_grab_keeps_a_zero_input_receipt_until_native_catch() {
             true,
             Some(&s),
             settings(15),
-            lc(own(15, kirby_assist_core::native_states::CATCH, 2.)),
+            lc(own(15, kirby_assist_core::fighters::native_states::CATCH, 2.)),
             Some(follow(2., 10.))
         )
         .owned,
@@ -451,14 +461,14 @@ fn supplied_catalog_exposes_native_grab_modes_and_configured_entries() {
     .unwrap();
     let p = FighterProfiles::default();
     c.validate(&p).unwrap();
-    for kind in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
+    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         // Min Min has a shield backup but no auto-grab recipes; editable-only
         // Aegis profiles have neither. Native admission needs no text recipe.
         if matches!(
             kind,
-            kirby_assist_core::fighter_kinds::MIN_MIN
-                | kirby_assist_core::fighter_kinds::PYRA
-                | kirby_assist_core::fighter_kinds::MYTHRA
+            kirby_assist_core::fighters::fighter_kinds::MIN_MIN
+                | kirby_assist_core::fighters::fighter_kinds::PYRA
+                | kirby_assist_core::fighters::fighter_kinds::MYTHRA
         ) {
             assert!(c
                 .entries()
@@ -466,7 +476,7 @@ fn supplied_catalog_exposes_native_grab_modes_and_configured_entries() {
                 .filter(|e| e.fighter_kind == kind)
                 .all(
                     |e| !matches!(e.sequence.reaction.trigger, Trigger::AutoShieldGrab)
-                        && (kind == kirby_assist_core::fighter_kinds::MIN_MIN
+                        && (kind == kirby_assist_core::fighters::fighter_kinds::MIN_MIN
                             || e.sequence.reaction.trigger != Trigger::AutoShieldBackup)
                 ));
             continue;
@@ -506,7 +516,7 @@ fn editing_backup_drift_keeps_native_startup_handoff_and_uses_the_new_duration_a
         ..Default::default()
     };
     let mut o = OutOfShield::new();
-    let c = own(15, kirby_assist_core::native_states::GUARD, 0.);
+    let c = own(15, kirby_assist_core::fighters::native_states::GUARD, 0.);
     assert_eq!(
         o.sample_automatic_configured(
             true,
@@ -526,7 +536,7 @@ fn editing_backup_drift_keeps_native_startup_handoff_and_uses_the_new_duration_a
     o.mapped_up_special(0, 2);
     for frame in 1..6 {
         let c = Context {
-            status: kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+            status: kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
             frame: frame as f32,
             ..c
         };
@@ -549,7 +559,7 @@ fn editing_backup_drift_keeps_native_startup_handoff_and_uses_the_new_duration_a
     let mut owned = u32::MAX;
     for frame in 6..=12 {
         let c = Context {
-            status: kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+            status: kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
             frame: frame as f32,
             ..c
         };
@@ -593,9 +603,9 @@ fn editing_only_backup_timeout_still_bounds_the_authored_sequence_path() {
         let c = own(
             15,
             if frame == 0 {
-                kirby_assist_core::native_states::GUARD
+                kirby_assist_core::fighters::native_states::GUARD
             } else {
-                kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_G
+                kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G
             },
             frame as f32,
         );
@@ -620,7 +630,7 @@ fn editing_only_backup_timeout_still_bounds_the_authored_sequence_path() {
     for frame in 30..=35 {
         let c = own(
             15,
-            kirby_assist_core::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
             frame as f32,
         );
         owned = o
@@ -646,7 +656,10 @@ fn editing_only_backup_timeout_still_bounds_the_authored_sequence_path() {
 
 #[test]
 fn confirmed_dodge_followup_keeps_ownership_through_recovery_and_ignores_manual_churn() {
-    use kirby_assist_core::action_owner::{exclusive_output, ActionOwnership, Intent, Owner};
+    use kirby_assist_core::shared::controller::action_owner::exclusive_output;
+    use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::shared::controller::action_owner::Owner;
     let s = recipe("auto_grab_dodged", 20., 12., "input:a:0:0:2");
     let mut d = dodged();
     let mut owners = ActionOwnership::new();
@@ -663,7 +676,7 @@ fn confirmed_dodge_followup_keeps_ownership_through_recovery_and_ignores_manual_
         );
         let mut c = lc(own(
             15,
-            kirby_assist_core::native_states::ESCAPE,
+            kirby_assist_core::fighters::native_states::ESCAPE,
             frame as f32,
         ));
         c.can_act = false;
@@ -729,7 +742,7 @@ fn configured_shield_recipes_cannot_enable_unshielded_native_automatic_inputs() 
                 true,
                 c,
                 lc(c),
-                targets(kirby_assist_core::native_states::GUARD, 10., 0.),
+                targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.),
                 None,
                 false,
                 20.,

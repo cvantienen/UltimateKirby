@@ -12,7 +12,8 @@
 //! The private parser and editor helpers remain implementation details. The
 //! separate [`sequence`] samplers are experimental building blocks, not the
 //! live SD-file executor.
-use crate::fighter_profiles::{presets::PresetSlot, FighterProfiles};
+use crate::fighters::fighter_profiles::presets::PresetSlot;
+use crate::fighters::fighter_profiles::FighterProfiles;
 pub mod layout {
     //! Bounded, save-time presentation only. Never used by input/frame processing.
     use super::MAX_FILE_BYTES;
@@ -205,12 +206,11 @@ mod library {
     //! Compact dormant recipe definitions. Only the selected fighter is expanded
     //! into owned live menus; no per-fighter static timeline allocations are leaked.
     use super::{Action, Catalog, Entry, Sequence, Template};
-    use crate::{
-        button_bindings::{Builtin, ModeBinding},
-        fighter_profiles::presets::PresetSlot,
-        fighter_tuning::Tuning,
-        reaction_rules::Rule,
-    };
+    use crate::config::button_bindings::Builtin;
+    use crate::config::button_bindings::ModeBinding;
+    use crate::fighters::fighter_profiles::presets::PresetSlot;
+    use crate::fighters::fighter_tuning::Tuning;
+    use crate::policies::reaction_rules::Rule;
     use std::collections::BTreeMap;
 
     /// Runtime Smash data carried by `PackedSequence`.
@@ -233,7 +233,7 @@ mod library {
         /// Runtime ground only value used by PackedSequence..
         ground_only: bool,
         /// Runtime reaction value used by PackedSequence..
-        auto_tilt: Option<crate::posture::TiltSettings>,
+        auto_tilt: Option<crate::policies::posture::TiltSettings>,
         reaction: Rule,
     }
     impl PackedSequence {
@@ -613,14 +613,14 @@ impl InputReference {
 }
 /// Canonical button spellings, in the order saves list chords.
 const BUTTON_TOKENS: [(u32, &str); 8] = [
-    (crate::native_input::MAPPER_A, "a"),
-    (crate::native_input::MAPPER_B, "b"),
-    (crate::native_input::MAPPER_X, "x"),
-    (crate::native_input::MAPPER_Y, "y"),
-    (crate::native_input::MAPPER_L, "l"),
-    (crate::native_input::MAPPER_R, "r"),
-    (crate::native_input::MAPPER_ZL, "zl"),
-    (crate::native_input::MAPPER_ZR, "zr"),
+    (crate::shared::native_input::MAPPER_A, "a"),
+    (crate::shared::native_input::MAPPER_B, "b"),
+    (crate::shared::native_input::MAPPER_X, "x"),
+    (crate::shared::native_input::MAPPER_Y, "y"),
+    (crate::shared::native_input::MAPPER_L, "l"),
+    (crate::shared::native_input::MAPPER_R, "r"),
+    (crate::shared::native_input::MAPPER_ZL, "zl"),
+    (crate::shared::native_input::MAPPER_ZR, "zr"),
 ];
 
 /// Represents a single action that can be performed by a fighter.
@@ -824,17 +824,17 @@ pub struct Sequence {
     /// Budget for supported observation-dependent steps; default 60 frames.
     pub spatial_timeout: u16,
     /// Runtime mode value used by Sequence..
-    pub mode: Option<crate::button_bindings::ModeBinding>,
+    pub mode: Option<crate::config::button_bindings::ModeBinding>,
     /// Runtime builtin value used by Sequence..
-    pub builtin: Option<crate::button_bindings::Builtin>,
+    pub builtin: Option<crate::config::button_bindings::Builtin>,
     /// Runtime while held value used by Sequence..
     pub while_held: bool,
     /// Opt-in: stop this tape if the fighter becomes airborne.
     pub ground_only: bool,
     /// Retired recipe field accepted for compatibility; fighter tilt directions use `[fighter.settings]`.
-    pub auto_tilt: Option<crate::posture::TiltSettings>,
+    pub auto_tilt: Option<crate::policies::posture::TiltSettings>,
     /// Runtime reaction value used by Sequence..
-    pub reaction: crate::reaction_rules::Rule,
+    pub reaction: crate::policies::reaction_rules::Rule,
 }
 impl Default for Sequence {
     /// Returns the default value for this type.
@@ -850,7 +850,7 @@ impl Default for Sequence {
             while_held: false,
             ground_only: false,
             auto_tilt: None,
-            reaction: crate::reaction_rules::Rule::default(),
+            reaction: crate::policies::reaction_rules::Rule::default(),
         }
     }
 }
@@ -905,44 +905,7 @@ pub struct Catalog {
     /// Runtime universal value used by Catalog..
     pub universal: Option<String>,
     /// Runtime tuning value used by Catalog..
-    pub tuning: std::collections::BTreeMap<i32, crate::fighter_tuning::Tuning>,
-}
-impl Catalog {
-    /// Moves legacy Up mode-swap choices at load time without writing the source file.
-    /// Any occupied R3 slot is reported before changing any entry.
-    pub fn migrate_mode_swap(&mut self) -> Result<(), String> {
-        use crate::button_bindings::Builtin;
-        let legacy = |entry: &Entry| {
-            entry.slot == PresetSlot::DpadUp && entry.sequence.builtin == Some(Builtin::LModeSwap)
-        };
-        let mut conflicts = Vec::new();
-        for entry in self.entries.iter().filter(|entry| legacy(entry)) {
-            for assigned in self.entries.iter().filter(|assigned| {
-                assigned.fighter_kind == entry.fighter_kind && assigned.slot == PresetSlot::R3
-            }) {
-                conflicts.push(format!(
-                    "{}: Up '{}' [{}] -> R3 conflicts with '{}' [{}]",
-                    entry.fighter,
-                    entry.name.as_deref().unwrap_or(&entry.choice),
-                    entry.choice,
-                    assigned.name.as_deref().unwrap_or(&assigned.choice),
-                    assigned.choice
-                ));
-            }
-        }
-        if !conflicts.is_empty() {
-            return Err(format!(
-                "Mode-swap migration needs confirmation; no assignments changed: {}",
-                conflicts.join("; ")
-            ));
-        }
-        for entry in &mut self.entries {
-            if legacy(entry) {
-                entry.slot = PresetSlot::R3;
-            }
-        }
-        Ok(())
-    }
+    pub tuning: std::collections::BTreeMap<i32, crate::fighters::fighter_tuning::Tuning>,
 }
 #[cfg(test)]
 #[path = "../tests/unit/sequence_config.rs"]
@@ -961,7 +924,7 @@ pub mod sequence {
     //! This sampler is used by examples. Recorded-slot playback is not connected
     //! to the live plugin, and adding steps here does not automatically run a combo.
     //! `InputSequence<'a>` borrows a slice; the steps must outlive the sequence.
-    use crate::InputRecipe;
+    use crate::shared::controller::input::InputRecipe;
 
     /// Hold a recipe for this many simulation frames. An empty recipe is a wait.
     #[derive(Clone, Copy, Debug)]
@@ -1007,161 +970,6 @@ pub mod sequence {
                 frame -= u32::from(step.frames);
             }
             None
-        }
-    }
-
-    /// A reactive combo step: send one input, then wait for the requested native
-    /// action (and optionally its hit). A rejected input or whiff cannot advance it.
-    #[derive(Clone, Copy, Debug)]
-    pub struct ConfirmedStep {
-        /// Runtime recipe value used by ConfirmedStep..
-        pub recipe: InputRecipe,
-        /// Runtime accepted status value used by ConfirmedStep..
-        pub accepted_status: i32,
-        /// Runtime require hit value used by ConfirmedStep..
-        pub require_hit: bool,
-        /// Runtime timeout frames value used by ConfirmedStep..
-        pub timeout_frames: u16,
-    }
-
-    /// Runtime Smash data carried by `SequenceObservation`.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct SequenceObservation {
-        /// A real simulation-frame ID supplied by the adapter, never a hook count.
-        pub frame: u64,
-        /// selected opponent/projectile target.
-        pub target: u32,
-        /// native fighter status.
-        pub status: i32,
-        /// Runtime can act value used by SequenceObservation..
-        pub can_act: bool,
-        /// Runtime hit confirmed value used by SequenceObservation..
-        pub hit_confirmed: bool,
-        /// Runtime stopped value used by SequenceObservation..
-        pub stopped: bool,
-        /// Runtime interrupted value used by SequenceObservation..
-        pub interrupted: bool,
-    }
-
-    /// Available `SequenceState` choices for the Smash assistance menu.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum SequenceState {
-        /// `Ready` option in the `SequenceState` Smash policy state.
-        Ready,
-        /// `WaitingForConfirmation` option in the `SequenceState` Smash policy state.
-        WaitingForConfirmation,
-        /// `Complete` option in the `SequenceState` Smash policy state.
-        Complete,
-        /// `Cancelled` option in the `SequenceState` Smash policy state.
-        Cancelled,
-    }
-
-    /// Building block for measured combos. Not wired to live playback slots: each
-    /// combo still needs a verified trigger, simulation clock and move/hit evidence.
-    pub struct ConfirmedSequence<'a> {
-        /// Runtime steps value used by ConfirmedSequence..
-        steps: &'a [ConfirmedStep],
-        /// selected opponent/projectile target.
-        target: u32,
-        /// Runtime index value used by ConfirmedSequence..
-        index: usize,
-        /// Runtime issued value used by ConfirmedSequence..
-        issued: bool,
-        /// Runtime age value used by ConfirmedSequence..
-        age: u64,
-        /// Runtime last frame value used by ConfirmedSequence..
-        last_frame: Option<u64>,
-        /// Runtime state value used by ConfirmedSequence..
-        state: SequenceState,
-        /// controller input output.
-        output: InputRecipe,
-    }
-
-    impl<'a> ConfirmedSequence<'a> {
-        /// Constructs a new value with the type’s initial state.
-        pub fn new(steps: &'a [ConfirmedStep], target: u32) -> Self {
-            Self {
-                steps,
-                target,
-                index: 0,
-                issued: false,
-                age: 0,
-                last_frame: None,
-                state: if steps.is_empty() {
-                    SequenceState::Complete
-                } else {
-                    SequenceState::Ready
-                },
-                output: InputRecipe::NONE,
-            }
-        }
-
-        /// Returns the current state value.
-        pub fn state(&self) -> SequenceState {
-            self.state
-        }
-
-        /// Updates the toggle state from the current button sample and match state.
-        pub fn sample(&mut self, observation: SequenceObservation) -> InputRecipe {
-            // Cancellation wins over the duplicate-frame cache, including damage
-            // or target reassignment between callbacks in the same simulation frame.
-            if observation.interrupted
-                || observation.target != self.target
-                || self.last_frame.is_some_and(|last| observation.frame < last)
-            {
-                self.state = SequenceState::Cancelled;
-            }
-            if matches!(
-                self.state,
-                SequenceState::Complete | SequenceState::Cancelled
-            ) {
-                return InputRecipe::NONE;
-            }
-            if observation.stopped {
-                self.last_frame = Some(observation.frame);
-                self.output = InputRecipe::NONE;
-                return self.output;
-            }
-            if self.last_frame == Some(observation.frame) {
-                return self.output;
-            }
-            // Backward frames already cancel above; duplicate frames already return.
-            let elapsed =
-                crate::timing::simulation_elapsed(self.last_frame, observation.frame).unwrap_or(0);
-            self.last_frame = Some(observation.frame);
-            self.output = InputRecipe::NONE;
-            let step = self.steps[self.index];
-            self.age = self.age.saturating_add(elapsed);
-            if self.issued {
-                if self.age > u64::from(step.timeout_frames.max(1)) {
-                    self.state = SequenceState::Cancelled;
-                    return self.output;
-                }
-                if observation.status == step.accepted_status
-                    && (!step.require_hit || observation.hit_confirmed)
-                {
-                    self.index += 1;
-                    self.issued = false;
-                    self.age = 0;
-                    self.state = if self.index == self.steps.len() {
-                        SequenceState::Complete
-                    } else {
-                        SequenceState::Ready
-                    };
-                    // Separate confirmation and the next request by a release frame.
-                    return self.output;
-                }
-                if self.age >= u64::from(step.timeout_frames.max(1)) {
-                    self.state = SequenceState::Cancelled;
-                }
-            } else if self.age >= u64::from(step.timeout_frames.max(1)) {
-                self.state = SequenceState::Cancelled;
-            } else if observation.can_act && observation.status != step.accepted_status {
-                self.output = step.recipe;
-                self.issued = true;
-                self.state = SequenceState::WaitingForConfirmation;
-            }
-            self.output
         }
     }
 

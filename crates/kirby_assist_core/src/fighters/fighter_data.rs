@@ -15,25 +15,25 @@ const EXPECTED_FIGHTER_COUNT: usize = 90;
 const MAX_VALID_MOVE_FRAME: u16 = 120;
 
 /// Native status used to recognize dash attack frame data.
-const STATUS_DASH_ATTACK: i32 = crate::native_states::status::ATTACK_DASH;
+const STATUS_DASH_ATTACK: i32 = crate::fighters::native_states::status::ATTACK_DASH;
 /// Native status used to recognize forward tilt frame data.
-const STATUS_FORWARD_TILT: i32 = crate::native_states::status::ATTACK_S3;
+const STATUS_FORWARD_TILT: i32 = crate::fighters::native_states::status::ATTACK_S3;
 /// Native status used to recognize up tilt frame data.
-const STATUS_UP_TILT: i32 = crate::native_states::status::ATTACK_HI3;
+const STATUS_UP_TILT: i32 = crate::fighters::native_states::status::ATTACK_HI3;
 /// Native status used to recognize down tilt frame data.
-const STATUS_DOWN_TILT: i32 = crate::native_states::status::ATTACK_LW3;
+const STATUS_DOWN_TILT: i32 = crate::fighters::native_states::status::ATTACK_LW3;
 /// Native status used to recognize forward smash frame data.
-const STATUS_FORWARD_SMASH: i32 = crate::native_states::status::ATTACK_S4;
+const STATUS_FORWARD_SMASH: i32 = crate::fighters::native_states::status::ATTACK_S4;
 /// Native status used to recognize down smash frame data.
-const STATUS_DOWN_SMASH: i32 = crate::native_states::status::ATTACK_LW4;
+const STATUS_DOWN_SMASH: i32 = crate::fighters::native_states::status::ATTACK_LW4;
 /// Native status used to recognize up smash frame data.
-const STATUS_UP_SMASH: i32 = crate::native_states::status::ATTACK_HI4;
+const STATUS_UP_SMASH: i32 = crate::fighters::native_states::status::ATTACK_HI4;
 /// Native status used to recognize grab frame data.
-const STATUS_GRAB: i32 = crate::native_states::CATCH;
+const STATUS_GRAB: i32 = crate::fighters::native_states::CATCH;
 /// Native status used to recognize dash grab frame data.
-const STATUS_DASH_GRAB: i32 = crate::native_states::CATCH_DASH;
+const STATUS_DASH_GRAB: i32 = crate::fighters::native_states::CATCH_DASH;
 /// Native status used to recognize pivot grab frame data.
-const STATUS_PIVOT_GRAB: i32 = crate::native_states::CATCH_TURN;
+const STATUS_PIVOT_GRAB: i32 = crate::fighters::native_states::CATCH_TURN;
 /// Standing, dash, and pivot-grab statuses used for grab-data lookup.
 const GRAB_STATUSES: [i32; 3] = [STATUS_GRAB, STATUS_DASH_GRAB, STATUS_PIVOT_GRAB];
 
@@ -124,7 +124,7 @@ impl MoveData {
             return None;
         }
 
-        crate::gameplay::recovery_frames(
+        crate::shared::observations::gameplay::recovery_frames(
             observation.frame,
             observation.end.min(f32::from(total)),
             observation.cancel,
@@ -354,7 +354,7 @@ fn parse_move(fighter_name: &str, record: MoveRecord) -> Result<MoveData, String
     let motions = record
         .motions
         .iter()
-        .map(|name| crate::timing::motion_hash(name))
+        .map(|name| crate::shared::timing::motion_hash(name))
         .collect();
     let raw = record
         .raw

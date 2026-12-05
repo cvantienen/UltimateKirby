@@ -13,7 +13,7 @@ mod tests {
         assert!(!tool.queued);
         let landing = FairContext {
             grounded: true,
-            status: crate::native_states::status::LANDING_ATTACK_AIR,
+            status: crate::fighters::native_states::status::LANDING_ATTACK_AIR,
             motion: 4,
             frame: 0.0,
             hit_now: false,
@@ -26,7 +26,7 @@ mod tests {
         FairContext {
             object: 1,
             kirby: true,
-            status: crate::native_states::status::ATTACK_AIR,
+            status: crate::fighters::native_states::status::ATTACK_AIR,
             motion: FAIR,
             frame,
             rate: 1.0,
@@ -63,7 +63,7 @@ mod tests {
             }
             for frame in [0.0, 2.0, 0.0] {
                 let c = FairContext {
-                    status: crate::native_states::status::FALL,
+                    status: crate::fighters::native_states::status::FALL,
                     motion: 3,
                     frame,
                     facing,
@@ -75,7 +75,7 @@ mod tests {
             }
             let landing = FairContext {
                 grounded: true,
-                status: crate::native_states::status::LANDING_ATTACK_AIR,
+                status: crate::fighters::native_states::status::LANDING_ATTACK_AIR,
                 motion: 4,
                 frame: 0.0,
                 facing,
@@ -100,7 +100,7 @@ mod tests {
             let accepted = tool.sample(
                 true,
                 FairContext {
-                    status: crate::native_states::status::ATTACK_S4_START,
+                    status: crate::fighters::native_states::status::ATTACK_S4_START,
                     motion: 5,
                     ..landing
                 },
@@ -120,7 +120,7 @@ mod tests {
         assert_eq!(tool.sample(true, contact).requested, 0);
         assert!(tool.queued);
         let landing = FairContext {
-            status: crate::native_states::status::LANDING_ATTACK_AIR,
+            status: crate::fighters::native_states::status::LANDING_ATTACK_AIR,
             motion: 2,
             frame: 0.0,
             hit_now: false,
@@ -152,8 +152,8 @@ mod tests {
                 },
             );
             let landing = FairContext {
-                status: crate::native_states::status::LANDING_ATTACK_AIR,
-                motion: crate::timing::motion_hash("landing_air_f"),
+                status: crate::fighters::native_states::status::LANDING_ATTACK_AIR,
+                motion: crate::shared::timing::motion_hash("landing_air_f"),
                 frame: 0.0,
                 grounded: true,
                 ..fair(10.0)
@@ -180,7 +180,7 @@ mod tests {
         tool.sample(true, fair(10.0));
         let landing = FairContext {
             grounded: true,
-            status: crate::native_states::status::LANDING_ATTACK_AIR,
+            status: crate::fighters::native_states::status::LANDING_ATTACK_AIR,
             motion: 2,
             frame: 0.0,
             hit_now: false,
@@ -231,7 +231,7 @@ mod tests {
             );
             let landing = FairContext {
                 grounded: true,
-                status: crate::native_states::status::LANDING_ATTACK_AIR,
+                status: crate::fighters::native_states::status::LANDING_ATTACK_AIR,
                 motion: 2,
                 frame: 0.0,
                 hit_now: false,
@@ -264,7 +264,7 @@ mod tests {
                 MAPPER_A
             );
             let startup = FairContext {
-                status: crate::native_states::status::ATTACK_S4_START,
+                status: crate::fighters::native_states::status::ATTACK_S4_START,
                 motion: 3,
                 frame: 0.0,
                 ..landing
@@ -273,7 +273,7 @@ mod tests {
             assert_eq!(accepted.requested, 0);
             assert_eq!(accepted.stick, Some([facing, UP_ANGLE]));
             let attack = FairContext {
-                status: crate::native_states::status::ATTACK_S4,
+                status: crate::fighters::native_states::status::ATTACK_S4,
                 motion: 4,
                 frame: 0.0,
                 ..landing
@@ -322,7 +322,7 @@ mod tests {
     #[test]
     fn damage_still_cancels_the_confirm() {
         for changed in [FairContext {
-            status: crate::native_states::status::DAMAGE_FLY,
+            status: crate::fighters::native_states::status::DAMAGE_FLY,
             motion: 5,
             frame: 0.0,
             ..fair(10.0)
@@ -333,7 +333,7 @@ mod tests {
             assert!(!tool.queued);
             let ground = FairContext {
                 grounded: true,
-                status: crate::native_states::status::WAIT,
+                status: crate::fighters::native_states::status::WAIT,
                 motion: 6,
                 frame: 1.0,
                 hit_now: false,
