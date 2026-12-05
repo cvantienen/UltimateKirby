@@ -47,6 +47,7 @@ struct ObservationNeeds {
     /// Whether to observe the ledge-trump helper.
     observe_trump: bool,
     observe_spacing: bool,
+    observe_guard: bool,
 }
 /// Captures a snapshot of the observation policy for the current state.
 /// Copied policy decisions and thresholds shared with one observation pass.
@@ -60,6 +61,7 @@ struct ObservationPolicySnapshot {
     counter_enabled: bool,
     /// Physical spacing hold captured before native queries.
     spacing_held: bool,
+    counter_held: bool,
     /// Whether a trip follow-up is queued.
     trip_queued: bool,
     /// Whether grab dodge is enabled.
@@ -191,6 +193,9 @@ fn observation_needs(state: &State, config: &Config) -> ObservationNeeds {
             .settings_menu
             .as_ref()
             .is_some_and(|m| m.auto_spacing_held()),
+        observe_guard: state.settings_menu.as_ref().is_some_and(|m| {
+            m.auto_shield_active(state.ledge_active, config.autopilot_shield)
+        }),
     }
 }
 
@@ -239,14 +244,17 @@ fn snapshot_observation_policy(
                 .and_then(|menu| menu.for_fighter(fighter_kind));
             let counter_config = menu.and_then(|menu| menu.counter_config(fighter_kind));
             let spacing_held = menu.is_some_and(|menu| menu.auto_spacing_held());
+            let counter_held = menu.is_some_and(|menu| menu.counter_held());
             let automatic_suspended = state.fighter_kind != Some(fighter_kind)
                 || state.ledge_active
                 || menu.is_some_and(|menu| menu.reserves_automatic_modes());
             let rules = (!automatic_suspended)
                 .then(|| menu.and_then(|menu| menu.rule_config()))
                 .flatten();
-            let dodge_enabled =
-                !automatic_suspended && menu.is_some_and(|menu| menu.grab_dodge_enabled());
+            let dodge_enabled = menu.is_some_and(|menu| menu.grab_dodge_enabled())
+                && (!automatic_suspended
+                    || (spacing_held || counter_held) && state.fighter_kind == Some(fighter_kind)
+                        && !state.ledge_active);
             let grabs_enabled =
                 !automatic_suspended && menu.is_some_and(|menu| menu.out_of_shield_enabled());
             let event_mask = kirby_assist_core::reaction_rules::AutomaticEvent::enabled_mask(
@@ -275,7 +283,16 @@ fn snapshot_observation_policy(
                 });
             let (rule_target, dodge_follow, automatic_sequence_committed, up_b_receipt) =
                 if automatic_suspended {
-                    (None, None, false, false)
+                    (
+                        None,
+                        if dodge_enabled {
+                            state.spot_dodge.as_ref().and_then(|dodge| dodge.target())
+                        } else {
+                            None
+                        },
+                        false,
+                        false,
+                    )
                 } else {
                     (
                         state
@@ -342,6 +359,7 @@ fn snapshot_observation_policy(
                     .is_none_or(|(_, observed_tick)| observed_tick != state.raw_tick),
                 counter_config,
                 counter_enabled: counter_config.is_some(),
+                counter_held,
                 spacing_held,
                 oos_enabled: grabs_enabled,
                 oos_target: if automatic_suspended {
@@ -911,7 +929,7 @@ unsafe fn derive_automatic_flags(
         automatic_limits,
         ..
     } = *policy;
-    let own_capture_link = if !automatic_suspended
+    let own_capture_link = if (!automatic_suspended || grab_dodge_enabled)
         && (rules_on
             || oos_enabled
             || grab_dodge_enabled
@@ -1251,7 +1269,11 @@ fn sample_spacing(state: &mut State, p: &Pass, c: &Collected, tick: i64) {
             .get_or_insert_with(Default::default)
             .sample(tick, true, config, context, target);
     } else {
-        state.spacing = None;
+        let dodge_interrupt = state.settings_menu.as_ref().is_some_and(|m| m.auto_spacing_held())
+            && state.action_owner.current_owner() == Some(Owner::GrabDodge);
+        if !dodge_interrupt {
+            state.spacing = None;
+        }
         state.spacing_output = Default::default();
         state.action_owner.release(Owner::Spacing);
     }
@@ -1502,6 +1524,7 @@ struct LedgeFacts {
     guard_ready: bool,
     /// Whether an incoming threat requires defensive guard.
     guard_threat: bool,
+    guard_context: Option<GameplayContext>,
 }
 /// Own context, the ledge opponent, the trump edge and the locked ground spot.
 /// Tuple of ledge gameplay context, followed actor, edge, and ground spot.
@@ -1537,6 +1560,7 @@ unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
                 file_ledge_timeline,
                 ground_ledge_timeline,
                 observe_trump,
+                observe_guard,
                 ..
             },
         policy:
@@ -1583,19 +1607,17 @@ unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
         && config.assist.auto_position
         && !config.assist.manual_spacing
         && !config.assist.distance_agnostic;
-    let ledge_observation = if observe_ledge || observe_trump {
+    let ledge_observation = if observe_ledge || observe_trump || observe_guard {
         let position = [reads.pos_x(object), reads.pos_y(object)];
         let velocity = [reads.speed_x(object), reads.speed_y(object)];
-        let guard_armed = observe_ledge
+        let guard_armed = observe_guard
             && !file_ledge_timeline
-            && config.autopilot_shield
             && assessment.situation == kirby_assist_core::native_states::situation::GROUND
             && !kirby_assist_core::native_states::fighter_sequence_interrupted(
                 fighter_kind,
                 assessment.status,
             )
-            && !clatter
-            && STATE.lock().ok().is_some_and(|s| s.ledge_active);
+            && !clatter;
         if guard_armed {
             // CONT_GUARD_ON, verified in pinned skyline-smash lua_const.rs.
             // Existing guard/shieldstun can retain ZR even during hitstop.
@@ -1611,16 +1633,14 @@ unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
                 ));
             guard_ready &= !kirby_assist_core::action_owner::native_grab_active(assessment.status)
                 && !reads.capture_link(object);
-            if guard_ready {
-                guard_threat = observations::incoming_fighter_attack(
-                    reads,
-                    object,
-                    object_id,
-                    position,
-                    velocity,
-                    analysis_settings.shield(),
-                );
-            }
+            guard_threat = observations::incoming_fighter_attack(
+                reads,
+                object,
+                object_id,
+                position,
+                velocity,
+                analysis_settings.shield(),
+            );
         }
         // File actions are literal inputs; do not query move startup/readiness.
         let context = GameplayContext {
@@ -1691,9 +1711,10 @@ unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
     };
     LedgeFacts {
         opponent: ledge_opponent,
-        observation: ledge_observation,
+        observation: ledge_observation.filter(|_| observe_ledge || observe_trump),
         guard_ready,
         guard_threat,
+        guard_context: ledge_observation.map(|(context, _, _, _)| context),
     }
 }
 
@@ -1879,6 +1900,8 @@ unsafe fn collect_spot_dodge(
         policy:
             ObservationPolicySnapshot {
                 grab_dodge_enabled,
+                spacing_held,
+                counter_held,
                 dodge_follow,
                 ..
             },
@@ -1904,6 +1927,19 @@ unsafe fn collect_spot_dodge(
             },
         ..
     } = *p;
+    let automatic_scope = if (spacing_held || counter_held) && grab_dodge_enabled {
+        kirby_assist_core::reaction_rules::AutomaticObservationScope::new(
+            false,
+            assessment.status,
+            assessment.situation,
+            stopped,
+            own_capture_link,
+            dodge_follow.is_some(),
+            false,
+        )
+    } else {
+        automatic_scope
+    };
     if grab_dodge_enabled
         && !own_capture_link
         && assessment.situation == kirby_assist_core::native_states::situation::GROUND
@@ -2247,6 +2283,14 @@ fn publish_observation(
     let policy_tick = sample_tech_and_mash(state, p, tick);
     publish_manual_context(state, p, c);
     sample_ledge(state, p, c, tick);
+    if let Some(context) = c.ledge.guard_context {
+        let ledge_active = state.ledge_active;
+        sample_defensive_guard(state, p, c, &context, ledge_active);
+    } else {
+        state.autopilot_guarding = false;
+        state.guard_output = ControllerOutput::default();
+        state.guard_hold = None;
+    }
     sample_spacing(state, p, c, tick);
     sample_reflect(state, p, c);
     sample_counter(state, p, c);
@@ -2451,6 +2495,8 @@ fn sample_spot_dodge(state: &mut State, p: &Pass, c: &Collected, a: &Admission) 
         policy:
             ObservationPolicySnapshot {
                 grab_dodge_enabled,
+                spacing_held,
+                counter_held,
                 dodge_lookahead,
                 analysis_settings,
                 ..
@@ -2468,7 +2514,8 @@ fn sample_spot_dodge(state: &mut State, p: &Pass, c: &Collected, a: &Admission) 
         ..
     } = *a;
     state.spot_output = if let Some((context, targets)) = spot_observation {
-        let allowed = !automatic_suspended
+        let allowed = grab_dodge_enabled
+            && (!automatic_suspended || spacing_held || counter_held)
             && !clatter
             && !own_capture_link
             && state.action_owner.allows(Owner::GrabDodge);
@@ -2491,6 +2538,9 @@ fn sample_spot_dodge(state: &mut State, p: &Pass, c: &Collected, a: &Admission) 
 
             // Native dodge startup or a cancelled warning releases its
             // defense-only lock before the ordinary follow-up is sampled.
+            if spacing_held || counter_held {
+                spot.suspend_response();
+            }
             if spot.target().is_none() {
                 if spot.punish_pending() {
                     action_owner.handoff(Owner::GrabDodge, Owner::OptionRead);
@@ -3026,13 +3076,10 @@ fn sample_ledge(state: &mut State, p: &Pass, c: &Collected, tick: i64) {
     sample_trump(state, p, context, edge, tick);
     let held = sample_ledge_response(state, p, &mut context, opponent, spot, previewing, tick);
     sample_ledge_positioning(state, p, &context, opponent, held, previewing, tick);
-    sample_defensive_guard(state, p, c, &context, held);
 }
 
 /// Without a ledge observation the ledge/trump/guard policies release their history.
 fn reset_ledge_outputs(state: &mut State) {
-    state.autopilot_guarding = false;
-    state.guard_hold = None;
     state.ledge_output = ControllerOutput::default();
     state.trump_output = ControllerOutput::default();
     state.trump = None; // Clear released Down history without native reads.
@@ -3281,9 +3328,10 @@ fn sample_defensive_guard(
         .ledge
         .as_ref()
         .is_none_or(|trap| !trap.committed_input_pending());
-    let defense_eligible = state.action_owner.allows(Owner::Defense)
-        && held
-        && config.autopilot_shield
+    let defense_eligible = state.action_owner.allows_after_release(Owner::Defense, Owner::Ledge)
+        && state.settings_menu.as_ref().is_some_and(|m| {
+            m.auto_shield_active(held, config.autopilot_shield)
+        })
         && passive_plan
         && context.situation == kirby_assist_core::native_states::situation::GROUND
         && !clatter
@@ -3294,7 +3342,8 @@ fn sample_defensive_guard(
     let defensive_guard = state
         .guard_hold
         .get_or_insert_with(kirby_assist_core::autopilot_guard::GuardHold::default)
-        .sample_with_progress(
+        .sample_when_ready(
+            defense_eligible,
             guard_eligible,
             guard_threat,
             kirby_assist_core::autopilot_guard::GuardClock {
@@ -3318,20 +3367,28 @@ fn sample_defensive_guard(
             },
         );
     state.autopilot_guarding = defensive_guard;
-    if defensive_guard {
-        state.ledge_output = ControllerOutput {
+    state.guard_output = if state.autopilot_guarding {
+        ControllerOutput {
             consume_trigger: true,
             requested: MAPPER_ZR,
-            owned: kirby_assist_core::native_input::ASSIST_BUTTONS,
+            owned: kirby_assist_core::native_input::ASSIST_BUTTONS
+                | kirby_assist_core::native_input::MAPPER_LEFT_STICK_DIRECTIONS
+                | kirby_assist_core::native_input::MAPPER_RIGHT_STICK_DIRECTIONS,
             stick: Some([0.0, 0.0]),
             native_short_hop: false,
-        };
-    }
+        }
+    } else {
+        ControllerOutput::default()
+    };
 }
 
 ///
 
 fn sample_counter(state: &mut State, p: &Pass, c: &Collected) {
+    if p.policy.counter_held && state.action_owner.current_owner() == Some(Owner::GrabDodge) {
+        state.counter_output = ControllerOutput::default();
+        return;
+    }
     for pose in c.counter_attacker_poses.into_iter().flatten() {
         state.counter.observe_attacker_pose(pose);
     }

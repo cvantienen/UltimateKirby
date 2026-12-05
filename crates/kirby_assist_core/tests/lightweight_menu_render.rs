@@ -871,7 +871,8 @@ fn categories_fit_content_and_highlighting_settings_does_not_expand_panel() {
         TRACE.with(|t| {
             let t = t.borrow();
             sizes.push(t.window_size);
-            assert!(t.window_size[1] <= 720.0 * 0.72);
+            assert!(t.window_size[1] <= 720.0 * 0.40,
+                "category picker reserves empty space: {:?}", t.window_size);
             assert!(t.window_size[0] <= 1280.0 * 0.38, "category picker is unnecessarily wide");
             for category in &snapshot.categories {
                 assert!(t.text.iter().any(|text| text == category.to_str().unwrap()));
@@ -890,6 +891,36 @@ fn categories_fit_content_and_highlighting_settings_does_not_expand_panel() {
         assert!(t.window_size[1] <= 720.0 * 0.85);
         assert!(t.smallest_font >= 15.0);
     });
+}
+
+#[test]
+fn category_picker_fits_rows_at_handheld_and_docked_sizes_without_shrinking_text() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    input(&mut menu, p, 0, true);
+    menu.set_training_category(0);
+    menu.training_tab_focus = true;
+    for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0)] {
+        for text_size in [15, 24] {
+            menu.appearance.text_size = text_size;
+            let snapshot = view::build(p, &menu, false, 0).unwrap();
+            TRACE.with(|t| *t.borrow_mut() = Trace::default());
+            unsafe { full::render(&snapshot, width, height); }
+            TRACE.with(|t| {
+                let t = t.borrow();
+                let category_region = t.finished.iter().find(|r| r.name == "##categories").unwrap();
+                let font = menu.appearance.font_size(height);
+                assert!(t.window_size[1] < font * 13.0 + 50.0 * menu.appearance.ui_scale(height),
+                    "category panel has excessive spare height: {:?}", t.window_size);
+                assert!(category_region.content_max_y <= category_region.height,
+                    "category labels overflow the compact viewport");
+                assert!((t.smallest_font - font).abs() < 0.001);
+                assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
+            });
+        }
+    }
 }
 
 #[test]
@@ -948,6 +979,30 @@ fn refreshed_action_cards_keep_labels_and_one_context_hint() {
         assert!(!t.text.iter().any(|text| text.contains("[L + R3] Save") || text.contains("[L + R3] Restore")));
         assert!(t.rectangles > snapshot.body.len() * 2, "icons were not drawn");
         assert_eq!(t.text.iter().filter(|text| text.starts_with("Hold L:") || text.starts_with("Hold L |")).count(), 1);
+        assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
+    });
+}
+
+#[test]
+fn short_toggle_page_does_not_reserve_an_eight_line_workspace() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    menu.appearance.show_help = false;
+    menu.set_training_category(3);
+    let mut snapshot = view::build(p, &menu, false, 0).unwrap();
+    snapshot.values.retain(|value| value.row == MenuRow::AutoTech);
+    snapshot.row = MenuRow::AutoTech;
+    snapshot.body.clear();
+    snapshot.body_widgets.clear();
+    TRACE.with(|t| *t.borrow_mut() = Trace::default());
+    unsafe { full::render(&snapshot, 1280.0, 720.0); }
+    TRACE.with(|t| {
+        let t = t.borrow();
+        assert!(t.window_size[1] < 180.0, "short page has excess height: {:?}", t.window_size);
+        assert!(t.text.iter().any(|text| text == "Auto tech" || text.contains("tech")));
+        assert!(t.smallest_font >= 15.0);
         assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
     });
 }

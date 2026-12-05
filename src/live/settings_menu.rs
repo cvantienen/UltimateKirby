@@ -408,6 +408,9 @@ impl SettingsMenu {
     pub fn auto_spacing_held(&self) -> bool {
         self.scoped().is_some_and(MenuSelection::auto_spacing_held)
     }
+    pub fn auto_shield_active(&self, ledge_active: bool, ledge_shield: bool) -> bool {
+        self.scoped().is_some_and(|m| m.auto_shield_active(ledge_active, ledge_shield))
+    }
     pub fn defensive_owner(&self) -> Option<kirby_assist_core::action_owner::Owner> {
         self.scoped().and_then(MenuSelection::defensive_owner)
     }

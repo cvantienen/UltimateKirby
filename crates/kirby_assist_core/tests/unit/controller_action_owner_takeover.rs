@@ -3,6 +3,64 @@ mod takeover_tests {
     use crate::{gameplay::ControllerOutput, native_input::GAMEPLAY_BUTTONS};
 
     #[test]
+    fn spacing_allows_grab_dodge_preemption_and_resumes_without_other_automatic_modes() {
+        let mut ownership = ActionOwnership::new();
+        let spacing = Intent { owner: Owner::Spacing, present: true, committed: true };
+        let dodge = Intent { owner: Owner::GrabDodge, present: true, committed: true };
+        ownership.set_l_mode_hold(Some(Owner::Spacing));
+        ownership.set_automatic_suspended(true);
+        assert_eq!(ownership.select(true, &[spacing]), Some(Owner::Spacing));
+        assert!(ownership.allows(Owner::GrabDodge));
+        assert_eq!(ownership.select(true, &[spacing, dodge]), Some(Owner::GrabDodge));
+        assert_eq!(ownership.set_l_mode_hold(Some(Owner::Spacing)), None);
+        assert_eq!(ownership.select(true, &[spacing, dodge]), Some(Owner::GrabDodge));
+        assert!(!ownership.allows(Owner::OptionRead));
+        assert!(!ownership.allows(Owner::OutOfShield));
+        ownership.release(Owner::GrabDodge);
+        assert_eq!(ownership.select(true, &[spacing]), Some(Owner::Spacing));
+        ownership.set_counter_hold(true);
+        assert!(ownership.allows(Owner::GrabDodge));
+        ownership.set_counter_hold(false);
+        ownership.set_l_mode_hold(Some(Owner::Ledge));
+        assert!(!ownership.allows(Owner::GrabDodge));
+    }
+
+    #[test]
+    fn spacing_grab_dodge_never_preempts_native_safety() {
+        let mut ownership = ActionOwnership::new();
+        ownership.set_l_mode_hold(Some(Owner::Spacing));
+        ownership.set_automatic_suspended(true);
+        let intent = |owner| Intent { owner, present: true, committed: true };
+        assert_eq!(ownership.select(true, &[intent(Owner::Spacing), intent(Owner::GrabDodge),
+            intent(Owner::Safety)]), Some(Owner::Safety));
+        assert!(!ownership.allows(Owner::GrabDodge));
+    }
+
+    #[test]
+    fn counter_hold_yields_to_grab_dodge_and_resumes_without_enabling_other_modes() {
+        let mut ownership = ActionOwnership::new();
+        let intent = |owner| Intent { owner, present: true, committed: true };
+        ownership.set_counter_hold(true);
+        ownership.set_automatic_suspended(true);
+        assert_eq!(ownership.select(true, &[intent(Owner::Counter)]), Some(Owner::Counter));
+        assert!(ownership.allows(Owner::GrabDodge));
+        assert_eq!(ownership.select(true, &[intent(Owner::Counter), intent(Owner::GrabDodge)]),
+            Some(Owner::GrabDodge));
+        assert_eq!(ownership.set_counter_hold(true), None);
+        ownership.set_l_mode_hold(None);
+        assert_eq!(ownership.select(true, &[intent(Owner::Counter), intent(Owner::GrabDodge)]),
+            Some(Owner::GrabDodge));
+        for owner in [Owner::Spacing, Owner::Defense, Owner::OptionRead, Owner::Safety] {
+            assert!(!ownership.allows(owner));
+        }
+        ownership.release(Owner::GrabDodge);
+        assert_eq!(ownership.select(true, &[intent(Owner::Counter)]), Some(Owner::Counter));
+        ownership.set_counter_hold(false);
+        ownership.set_automatic_suspended(true);
+        assert!(!ownership.allows(Owner::GrabDodge));
+    }
+
+    #[test]
     fn held_counter_preempts_all_assists_without_restoring_old_owner() {
         let mut ownership = ActionOwnership::new();
         let intent = |owner| Intent {

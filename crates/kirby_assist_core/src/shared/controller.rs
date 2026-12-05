@@ -197,6 +197,7 @@ pub mod action_owner {
         /// Runtime automatic suspended value used by ActionOwnership..
         automatic_suspended: bool,
         held_counter: Option<Owner>,
+        spacing_held: bool,
         /// Runtime manual value used by ActionOwnership..
         manual: crate::manual_controls::ManualTakeover,
         /// Runtime locked manual value used by ActionOwnership..
@@ -210,6 +211,7 @@ pub mod action_owner {
                 ledge_priority: false,
                 automatic_suspended: false,
                 held_counter: None,
+                spacing_held: false,
                 manual: crate::manual_controls::ManualTakeover::new(),
                 locked_manual: None,
             }
@@ -225,8 +227,10 @@ pub mod action_owner {
         /// A held L mode displaces active scripts, but never passive safety input.
         pub fn set_l_mode_hold(&mut self, mode: Option<Owner>) -> Option<Owner> {
             self.ledge_priority = mode == Some(Owner::Ledge);
+            self.spacing_held = mode == Some(Owner::Spacing);
             let displaced = self.locked.filter(|owner| {
                 mode.is_some() && Some(*owner) != mode && *owner != Owner::Safety
+                    && !(self.spacing_held && *owner == Owner::GrabDodge)
             });
             if displaced.is_some() {
                 self.unlock();
@@ -316,7 +320,8 @@ pub mod action_owner {
             let previous_hold = self.held_counter;
             self.held_counter = requested_hold;
             let displaced = self.locked.filter(|owner| {
-                let preempted_by_hold = requested_hold.is_some() && Some(*owner) != requested_hold;
+                let preempted_by_hold = requested_hold.is_some() && Some(*owner) != requested_hold
+                    && *owner != Owner::GrabDodge;
                 preempted_by_hold
                     || previous_hold.is_some()
                         && Some(*owner) == previous_hold
@@ -330,12 +335,13 @@ pub mod action_owner {
         /// Scope-independent admission gates shared by every owner.
         fn admissible(&self, owner: Owner) -> bool {
             if let Some(held) = self.held_counter {
-                return owner == held;
+                return owner == held || owner == Owner::GrabDodge;
             }
             if matches!(owner, Owner::Counter) {
                 return false;
             }
-            (!self.automatic_suspended || !Self::automatic(owner))
+            (!self.automatic_suspended || !Self::automatic(owner)
+                || self.spacing_held && owner == Owner::GrabDodge)
                 && (!self.ledge_priority || Self::ledge_compatible(owner))
         }
         /// Safety assists preempt committed work except during counter-only hold.
@@ -343,9 +349,13 @@ pub mod action_owner {
         pub fn allows(&self, owner: Owner) -> bool {
             if self.held_counter.is_some() {
                 return self.admissible(owner)
-                    && (self.locked.is_none() || self.locked == Some(owner));
+                    && (self.locked.is_none() || self.locked == Some(owner)
+                        || owner == Owner::GrabDodge && self.locked == Some(Owner::Counter));
             }
             owner == Owner::Safety
+                || self.spacing_held && owner == Owner::GrabDodge
+                    && self.admissible(owner)
+                    && matches!(self.locked, None | Some(Owner::Spacing))
                 || self.locked == Some(owner)
                 || self.admissible(owner) && self.locked.is_none()
         }
@@ -365,6 +375,7 @@ pub mod action_owner {
                 self.ledge_priority = false;
                 self.automatic_suspended = false;
                 self.held_counter = None;
+                self.spacing_held = false;
                 return None;
             }
             if self.locked.is_some_and(|owner| {
@@ -377,7 +388,15 @@ pub mod action_owner {
             let winning_intent = intents
                 .iter()
                 .filter(|intent| intent.present && self.allows(intent.owner))
-                .max_by_key(|intent| intent.owner.priority());
+                .max_by_key(|intent| {
+                    if (self.spacing_held || self.held_counter.is_some())
+                        && intent.owner == Owner::GrabDodge
+                    {
+                        102
+                    } else {
+                        intent.owner.priority()
+                    }
+                });
             let committed_owner = winning_intent
                 .filter(|intent| intent.committed)
                 .map(|intent| intent.owner);

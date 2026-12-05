@@ -268,9 +268,22 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
         },
     );
     lightweight::design::push_theme(accent(view), scale);
-    if !view.training_tab_focus {
-        let content_width = (width - 12.0 * scale).max(1.0);
-        let line = igGetTextLineHeightWithSpacing();
+    let content_width = (width - 12.0 * scale).max(1.0);
+    let line = igGetTextLineHeightWithSpacing();
+    let footer_height = view.direct_controls.as_ref().map_or(line, |controls| {
+        igCalcTextSize(controls.as_ptr(), std::ptr::null(), false, content_width).y
+    });
+    let status_height = view.status.as_ref().map_or(0.0, |status| {
+        igCalcTextSize(status.as_ptr(), std::ptr::null(), false,
+            (content_width - line * 0.9).max(1.0)).y + 2.0 * scale
+    });
+    if view.training_tab_focus {
+        let rows = view.categories.iter().map(|label| {
+            igCalcTextSize(label.as_ptr(), std::ptr::null(), false,
+                (content_width - line).max(1.0)).y + 4.0 * scale
+        }).sum::<f32>();
+        height = height.min(rows + line * 2.0 + footer_height + status_height + 32.0 * scale);
+    } else {
         let content = {
             let (start, end, _) = view.row_window();
             let rows = view.values[start..end]
@@ -319,10 +332,10 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
                     0.0
                 }
         };
-        let chrome = line * 6.0 + 24.0 * scale;
+        let chrome = line * 2.5 + footer_height + status_height + 28.0 * scale;
         height = height
             .min(content + chrome)
-            .max((line * 8.0 + 20.0 * scale).min(display.y * 0.85));
+            .max((line * 4.0 + footer_height + status_height + 20.0 * scale).min(display.y * 0.85));
     }
     let (mut position, pivot) = view.appearance.placement(display.x, display.y);
     position[0] = position[0].clamp(width * pivot[0], display.x - width * (1.0 - pivot[0]));

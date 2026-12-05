@@ -20,6 +20,8 @@ fn settings_for_fighter(_: Option<i32>, base: AssistSettings) -> AssistSettings 
 }
 #[path = "../../../src/live/settings_menu.rs"]
 mod live_menu;
+#[path = "../../../src/live/settings_menu/view.rs"]
+mod menu_view;
 
 #[test]
 fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_scope() {

@@ -453,7 +453,7 @@ fn training_category_rows_keep_all_existing_training_options() {
         (0, MenuRow::Neutral),
         (1, MenuRow::XSequence),
         (2, MenuRow::RollRules),
-        (3, MenuRow::AutoReflect),
+        (3, MenuRow::AutoShield),
         (4, MenuRow::FighterSettings),
     ] {
         m.set_training_category(category);
@@ -540,6 +540,9 @@ fn training_category_navigation_uses_visible_rows_and_horizontal_value_edits() {
     m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.row, MenuRow::Jump);
     m.set_training_category(3);
+    assert_eq!(m.row, MenuRow::AutoShield);
+    m.input(0, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.row, MenuRow::AutoLedge, "Kirby has no reflect option");
     assert!(!m.row_visible(MenuRow::AutoReflect));
     assert!(!m.row_visible(MenuRow::XSequence));
@@ -555,6 +558,27 @@ fn training_category_navigation_uses_visible_rows_and_horizontal_value_edits() {
     m.input(0, &p);
     action(&mut m, &p, "Open rule list", true);
     assert!(m.assist_rule_page(), "reaction editing remains accessible");
+}
+
+#[test]
+fn standalone_auto_shield_toggle_does_not_disable_ledge_defense() {
+    let p = configured();
+    let mut m = MenuSelection::new(&p);
+    m.show();
+    m.set_training_category(3);
+    m.row = MenuRow::AutoShield;
+    assert!(m.row_visible(MenuRow::AutoShield));
+    assert!(!m.auto_shield_active(false, true));
+    assert!(m.auto_shield_active(true, true));
+    m.input(0, &p);
+    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    assert!(m.auto_shield);
+    assert!(m.auto_shield_active(false, true));
+    m.input(0, &p);
+    m.input(MAPPER_L | DPAD_LEFT, &p);
+    assert!(!m.auto_shield);
+    assert!(m.auto_shield_active(true, true));
+    assert!(!m.auto_shield_active(true, false));
 }
 
 #[test]

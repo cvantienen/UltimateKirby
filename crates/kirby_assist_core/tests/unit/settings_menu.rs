@@ -422,7 +422,7 @@ fn direct_save_navigation_conflict_preserves_ledge_and_releases_y_to_gameplay() 
     menu.input(0, presets);
     menu.input(MAPPER_Y, presets);
     assert!(!menu.ledge_held(MAPPER_Y));
-    assert_eq!(MenuRow::ALL.len(), 32);
+    assert_eq!(MenuRow::ALL.len(), 33);
 }
 
 #[test]

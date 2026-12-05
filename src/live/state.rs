@@ -134,6 +134,7 @@ pub(super) struct State {
     pub(super) oos_output: ControllerOutput,
     /// Whether automatic defense currently owns a guard hold.
     pub(super) autopilot_guarding: bool,
+    pub(super) guard_output: ControllerOutput,
     /// Persistent guard-hold scheduler for a defended threat.
     pub(super) guard_hold: Option<kirby_assist_core::autopilot_guard::GuardHold>,
     /// Projectile-reflector policy state, including receipts.
@@ -206,11 +207,18 @@ impl State {
         self.roll_read_output = ControllerOutput::default();
         self.oos.suspend_automatic();
         self.oos_output = ControllerOutput::default();
+        let held_mode_dodge = self.settings_menu.as_ref().is_some_and(|m| {
+            (m.auto_spacing_held() || m.counter_held()) && m.grab_dodge_enabled()
+        });
         if let Some(spot) = self.spot_dodge.as_mut() {
-            spot.cancel_pending();
+            if !held_mode_dodge {
+                spot.cancel_pending();
+            }
             spot.suspend_response();
         }
-        self.spot_output = ControllerOutput::default();
+        if !held_mode_dodge {
+            self.spot_output = ControllerOutput::default();
+        }
         if let Some(tool) = self.trip_followup.as_mut() {
             tool.cancel_pending();
         }
@@ -226,7 +234,10 @@ impl State {
             self.reflector.cancel();
             self.reflect_output = ControllerOutput::default();
         }
-        if keep != Some(Owner::Counter) {
+        if keep != Some(Owner::Counter)
+            && !(keep == Some(Owner::GrabDodge)
+                && self.settings_menu.as_ref().is_some_and(|m| m.counter_held()))
+        {
             self.counter.cancel();
             self.counter_output = ControllerOutput::default();
         }
@@ -280,6 +291,7 @@ impl State {
             }
             self.ledge_output = ControllerOutput::default();
             self.autopilot_guarding = false;
+            self.guard_output = ControllerOutput::default();
             self.guard_hold = None;
         }
         if keep != Some(Owner::OutOfShield)
@@ -288,20 +300,25 @@ impl State {
             self.oos.cancel_pending();
             self.oos_output = ControllerOutput::default();
         }
+        let held_mode_dodge = matches!(keep, Some(Owner::Spacing | Owner::Counter))
+            && self.settings_menu.as_ref().is_some_and(|m| m.grab_dodge_enabled());
         if keep != Some(Owner::OptionRead) {
             if let Some(spot) = self.spot_dodge.as_mut() {
-                if keep != Some(Owner::GrabDodge) {
+                if keep != Some(Owner::GrabDodge) && !held_mode_dodge {
                     spot.cancel_pending();
                 }
                 if self.spot_output.owned != 0 || spot.punish_pending() {
                     spot.cancel_response();
                 }
             }
-            if keep != Some(Owner::GrabDodge) {
+            if keep != Some(Owner::GrabDodge) && !held_mode_dodge {
                 self.spot_output = ControllerOutput::default();
             }
         }
-        if keep != Some(Owner::Spacing) {
+        if keep != Some(Owner::Spacing)
+            && !(keep == Some(Owner::GrabDodge)
+                && self.settings_menu.as_ref().is_some_and(|m| m.auto_spacing_held()))
+        {
             self.spacing = None;
             self.spacing_output = Default::default();
         }
@@ -387,6 +404,7 @@ impl State {
             oos: kirby_assist_core::out_of_shield::OutOfShield::new(),
             oos_output: ControllerOutput::NONE,
             autopilot_guarding: false,
+            guard_output: ControllerOutput::NONE,
             guard_hold: None,
             spot_dodge: None,
             spot_output: ControllerOutput::NONE,
@@ -432,6 +450,7 @@ impl State {
         self.rule_engine = None;
         self.roll_read_output = ControllerOutput::default();
         self.autopilot_guarding = false;
+        self.guard_output = ControllerOutput::default();
         self.ledge = None;
         self.ledge_output = ControllerOutput::default();
         self.ledge_position = None;

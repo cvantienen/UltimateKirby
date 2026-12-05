@@ -1,6 +1,20 @@
 use super::*;
 
 #[test]
+fn auto_shield_row_displays_its_independent_toggle() {
+    let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let profile = profiles.profile(6).unwrap();
+    let mut selection = MenuSelection::new(&profile.menu_options);
+    selection.set_training_category(3);
+    assert_eq!(row_value(profile, &selection, MenuRow::AutoShield, false),
+        Some(toggle_value(false)));
+    selection.auto_shield = true;
+    assert_eq!(row_value(profile, &selection, MenuRow::AutoShield, false),
+        Some(toggle_value(true)));
+}
+
+
+#[test]
 fn direct_menu_keeps_contextual_controls_and_appearance_actions() {
     let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
     let profile = profiles.profile(6).unwrap();

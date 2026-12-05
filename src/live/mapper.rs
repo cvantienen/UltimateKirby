@@ -677,7 +677,7 @@ fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Option<i32>) 
     let ledge_held = (!spacing_held || custom_button)
         && menu.is_some_and(|p| p.sequence_enabled(config.assist.enabled) && p.ledge_held);
     attack_sources::tracking(
-        config.autopilot_shield && ledge_held
+        menu.is_some_and(|m| m.auto_shield_active(ledge_held, config.autopilot_shield))
             || menu.is_some_and(|m| {
                 m.counter_config(kind.unwrap_or(-1)).is_some()
                     || !ledge_held && m.reflect_config(kind.unwrap_or(-1)).is_some()
@@ -748,6 +748,7 @@ fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Option<i32>) 
         state.ledge_active = ledge_held;
         state.ledge_walk_motion = None;
         state.autopilot_guarding = false;
+        state.guard_output = ControllerOutput::default();
         state.guard_hold = None;
         state.ledge = None;
         state.ledge_position = None;
@@ -939,7 +940,7 @@ fn mapper_action_intents(state: &mut State, inputs: MapperIntentInputs) -> [Inte
         ),
         passive_intent(
             Owner::Defense,
-            state.autopilot_guarding && state.ledge_output.owned != 0,
+            state.autopilot_guarding && state.guard_output.owned != 0,
         ),
         passive_intent(Owner::Turbo, inputs.turbo_active || inputs.pivot_active),
         passive_intent(Owner::Posture, inputs.posture_active),
@@ -978,7 +979,9 @@ fn selected_owner_output(
         Some(Owner::Spacing) => state.spacing_output.controller,
         Some(Owner::OutOfShield) => state.oos_output,
         Some(Owner::Posture) => posture,
-        Some(Owner::Ledge | Owner::Defense) => state.ledge_output,
+        Some(Owner::Ledge) if state.autopilot_guarding => state.guard_output,
+        Some(Owner::Ledge) => state.ledge_output,
+        Some(Owner::Defense) => state.guard_output,
         Some(Owner::RollRead) => state.roll_read_output,
         Some(Owner::GrabDodge | Owner::OptionRead) => state.spot_output,
         _ => ControllerOutput::default(),
@@ -1002,6 +1005,7 @@ fn owner_right_stick(state: &State, winner: Option<Owner>) -> Option<[f32; 2]> {
         Some(Owner::Spacing) => {
             (state.spacing_output.controller.owned != 0).then_some(state.spacing_output.right_stick)
         }
+        Some(Owner::Ledge | Owner::Defense) if state.autopilot_guarding => Some([0.; 2]),
         Some(Owner::Ledge) => state
             .ledge
             .as_ref()
@@ -1824,7 +1828,7 @@ fn cancel_right_stick(
         && match winner {
             Some(Owner::RollRead | Owner::OptionRead) => selected.owned != 0,
             Some(Owner::OutOfShield) => state.oos_output.owned != 0,
-            Some(Owner::Ledge | Owner::Spacing) => true,
+            Some(Owner::Ledge | Owner::Spacing | Owner::Defense) => true,
             _ => false,
         };
     current.then(|| owner_right_stick(state, winner)).flatten()
@@ -1994,6 +1998,7 @@ fn apply_manual_overlay(
                         | Owner::Trip
                         | Owner::Fair
                         | Owner::Ledge
+                        | Owner::Defense
                         | Owner::Trump
                         | Owner::Spacing
                 )

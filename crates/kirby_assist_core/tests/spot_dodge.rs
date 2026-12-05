@@ -39,6 +39,70 @@ fn roster(t: Target) -> [Option<Target>; 8] {
     out
 }
 #[test]
+fn spacing_yields_to_delivered_grab_dodge_then_resumes_retreat_without_punish() {
+    use kirby_assist_core::{action_owner::{ActionOwnership, Intent, Owner}, auto_spacing::{Config, Spacing},
+        gameplay::{GameplayContext, Opponent}, native_states::{situation, status}};
+    let mut ownership = ActionOwnership::new();
+    ownership.set_l_mode_hold(Some(Owner::Spacing));
+    ownership.set_automatic_suspended(true);
+    let intent = |owner| Intent { owner, present: true, committed: true };
+    assert_eq!(ownership.select(true, &[intent(Owner::Spacing)]), Some(Owner::Spacing));
+    let mut spacing = Spacing::default();
+    let own = GameplayContext { gameplay: true, situation: situation::AIR, status: status::FALL,
+        facing: 1., can_air_attack: true, can_control: true, ..Default::default() };
+    let enemy = Some(Opponent { id: 2, position: [10., 0.], ..Default::default() });
+    assert!(spacing.sample(1, true, Config::default(), own, enemy).attack);
+    spacing.mapped(1);
+    let mut dodge = SpotDodge::default();
+    let out = dodge.sample(ownership.allows(Owner::GrabDodge), context(2.), roster(target()));
+    assert_eq!(out.requested, MAPPER_ZR);
+    assert_eq!(out.stick, Some([0., -1.]));
+    assert_eq!(ownership.select(true, &[intent(Owner::Spacing), intent(Owner::GrabDodge)]),
+        Some(Owner::GrabDodge));
+    ownership.set_l_mode_hold(Some(Owner::Spacing));
+    dodge.suspend_response();
+    assert!(dodge.target().is_some(), "suspending punishes must retain the defensive request");
+    assert_eq!(dodge.sample(true, Context { status: ESCAPE, ..context(3.) }, roster(target())),
+        ControllerOutput::default());
+    dodge.suspend_response();
+    assert!(!dodge.punish_pending());
+    ownership.release(Owner::GrabDodge);
+    assert_eq!(ownership.select(true, &[intent(Owner::Spacing)]), Some(Owner::Spacing));
+    let resumed = spacing.sample(4, true, Config::default(), GameplayContext {
+        situation: situation::GROUND, status: status::WAIT, can_tilt: true,
+        safe_ground: [true; 2], ..own }, enemy);
+    assert!(!resumed.attack);
+    assert_eq!(resumed.controller.stick, Some([-1., 0.]));
+}
+
+#[test]
+fn held_counter_grab_defense_requires_native_readiness_and_returns_to_counter() {
+    use kirby_assist_core::action_owner::{ActionOwnership, Intent, Owner};
+    let mut ownership = ActionOwnership::new();
+    let intent = |owner| Intent { owner, present: true, committed: true };
+    ownership.set_counter_hold(true);
+    ownership.set_automatic_suspended(true);
+    ownership.select(true, &[intent(Owner::Counter)]);
+    let mut dodge = SpotDodge::default();
+    assert_eq!(dodge.sample(ownership.allows(Owner::GrabDodge), Context {
+        status: kirby_assist_core::native_states::status::SPECIAL_LW,
+        can_spot_dodge: false, ..context(1.) }, roster(target())), ControllerOutput::default());
+    let output = dodge.sample(ownership.allows(Owner::GrabDodge), context(2.), roster(target()));
+    assert_eq!(output.requested, MAPPER_ZR);
+    assert_eq!(output.stick, Some([0., -1.]));
+    assert_eq!(ownership.select(true, &[intent(Owner::Counter), intent(Owner::GrabDodge)]),
+        Some(Owner::GrabDodge));
+    ownership.set_counter_hold(true);
+    dodge.suspend_response();
+    assert!(dodge.target().is_some());
+    dodge.sample(true, Context { status: ESCAPE, ..context(3.) }, roster(target()));
+    dodge.suspend_response();
+    assert!(!dodge.punish_pending());
+    ownership.release(Owner::GrabDodge);
+    assert_eq!(ownership.select(true, &[intent(Owner::Counter)]), Some(Owner::Counter));
+}
+
+#[test]
 fn grounded_jumpsquat_requires_native_spot_dodge_readiness() {
     for ready in [false, true] {
         let mut tool = SpotDodge::default();

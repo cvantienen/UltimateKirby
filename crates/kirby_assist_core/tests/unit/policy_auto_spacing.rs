@@ -91,7 +91,7 @@ fn attack_rectangle_is_inclusive_but_native_readiness_is_required() {
         }
         for status in [status::DAMAGE_AIR, status::GUARD, status::LANDING_ATTACK_AIR, status::ATTACK_AIR] {
             let blocked = GameplayContext { status, can_tilt: false, can_down_tilt: false,
-                can_air_attack: false, ..c };
+                can_air_attack: false, can_control: false, ..c };
             assert_eq!(Spacing::default().sample(1, true, config(), blocked, enemy(18., 0.)),
                 Output::default());
         }
@@ -101,21 +101,42 @@ fn attack_rectangle_is_inclusive_but_native_readiness_is_required() {
 }
 
 #[test]
-fn delivered_attacks_alternate_with_releases_without_poll_or_state_delays() {
+fn delivered_attack_requires_retreat_before_another_engagement() {
     for airborne in [false, true] {
-        let mut spacing = Spacing::default();
-        let c = context(airborne);
-        for tick in 1..=60 {
-            let out = spacing.sample(tick, true, config(), c, enemy(18., 0.));
-            assert_eq!(out.attack, if airborne { tick % 2 == 1 } else { tick % 2 == 0 });
-            for _ in 0..3 {
-                assert_eq!(spacing.sample(tick, true, config(), c, enemy(18., 0.)), out);
+        for side in [-1., 1.] {
+            let mut spacing = Spacing::default();
+            let c = GameplayContext { facing: side, ..context(airborne) };
+            let target = enemy(side * 18., 0.);
+            let first = spacing.sample(1, true, config(), c, target);
+            spacing.mapped(1);
+            if !airborne {
+                assert!(spacing.sample(2, true, config(), c, target).attack);
+                spacing.mapped(2);
+            } else {
+                assert!(first.attack);
             }
-            spacing.mapped(tick);
-            spacing.mapped(tick);
+            for tick in 3..=10 {
+                let out = spacing.sample(tick, true, config(), c, target);
+                assert!(!out.attack);
+                assert_eq!(out.controller.requested, 0);
+                assert_eq!(out.controller.stick, Some([-side, 0.]));
+                assert_ne!(out.controller.owned & MAPPER_A, 0);
+                assert_eq!(spacing.sample(tick, true, config(), c, target), out);
+                spacing.mapped(tick);
+            }
+            assert_eq!(spacing.sample(11, true, config(), c, enemy(side * 21., 0.))
+                .controller.stick, Some([-side, 0.]));
+            assert_eq!(spacing.sample(12, true, config(), c, enemy(side * 22., 0.)),
+                Output::default());
+            let next = spacing.sample(13, true, config(), c, target);
+            assert_eq!(next.attack, airborne);
+            spacing.mapped(13);
+            if !airborne {
+                assert!(spacing.sample(14, true, config(), c, target).attack);
+            }
+            assert_eq!(spacing.sample(15, false, config(), c, target), Output::default());
+            assert_eq!(spacing.sample(16, true, config(), c, target).attack, airborne);
         }
-        assert_eq!(spacing.sample(61, false, config(), c, enemy(18., 0.)), Output::default());
-        assert_eq!(spacing.sample(62, true, config(), c, enemy(18., 0.)).attack, airborne);
     }
 }
 
@@ -131,7 +152,9 @@ fn undelivered_presses_are_not_spent_and_hitstop_does_not_consume_release() {
     assert!(!spacing.sample(4, true, config(), c, enemy(18., 0.)).attack);
     assert!(!spacing.sample(5, true, config(), c, enemy(18., 0.)).attack);
     spacing.mapped(5);
-    assert!(spacing.sample(6, true, config(), c, enemy(18., 0.)).attack);
+    assert!(!spacing.sample(6, true, config(), c, enemy(18., 0.)).attack);
+    assert_eq!(spacing.sample(7, true, config(), c, enemy(22., 0.)), Output::default());
+    assert!(spacing.sample(8, true, config(), c, enemy(18., 0.)).attack);
 }
 
 #[test]
@@ -200,7 +223,7 @@ fn retreat_is_immediate_direct_percentage_and_has_no_hysteresis_or_threat_gate()
 }
 
 #[test]
-fn attack_priority_holds_during_release_but_vertical_miss_or_zero_range_retreats() {
+fn retreat_overrides_attack_range_after_delivery_even_with_vertical_miss() {
     let cfg = Config { minimum_distance: 30., ..config() };
     let mut spacing = Spacing::default();
     let c = context(false);
@@ -210,7 +233,7 @@ fn attack_priority_holds_during_release_but_vertical_miss_or_zero_range_retreats
     spacing.mapped(2);
     let release = spacing.sample(3, true, cfg, c, enemy(10., 0.));
     assert!(!release.attack);
-    assert_eq!(release.controller.stick, Some([0.5, 0.]));
+    assert_eq!(release.controller.stick, Some([-1., 0.]));
     assert_eq!(spacing.sample(4, true, cfg, c, enemy(10., 12.01)).controller.stick, Some([-1., 0.]));
     let disabled = Config { engagement_range: 0., ..cfg };
     assert_eq!(spacing.sample(5, true, disabled, c, enemy(10., 0.)).controller.stick, Some([-1., 0.]));
@@ -254,7 +277,55 @@ fn ground_direction_requires_mapped_preparation_and_observed_facing() {
     let release = spacing.sample(5, true, config(), turned, enemy(-18., 0.));
     spacing.mapped(5);
     assert_eq!(spacing.sample(5, true, config(), turned, enemy(-18., 0.)), release);
-    assert!(spacing.sample(6, true, config(), turned, enemy(-18., 0.)).attack);
+    assert!(!spacing.sample(6, true, config(), turned, enemy(-18., 0.)).attack);
+    assert_eq!(spacing.sample(7, true, config(), turned, enemy(-22., 0.)), Output::default());
+    assert!(!spacing.sample(8, true, config(), turned, enemy(-18., 0.)).attack);
+    spacing.mapped(8);
+    assert!(spacing.sample(9, true, config(), turned, enemy(-18., 0.)).attack);
+}
+
+#[test]
+fn retreat_waits_for_native_recovery_without_buffering_another_attack() {
+    for airborne in [false, true] {
+        let mut spacing = Spacing::default();
+        let c = context(airborne);
+        spacing.sample(1, true, config(), c, enemy(18., 0.));
+        spacing.mapped(1);
+        if !airborne {
+            assert!(spacing.sample(2, true, config(), c, enemy(18., 0.)).attack);
+            spacing.mapped(2);
+        }
+        let recovery = GameplayContext { can_control: false, can_tilt: false,
+            can_down_tilt: false, can_air_attack: false,
+            status: if airborne { status::ATTACK_AIR } else { status::ATTACK_S3 }, ..c };
+        let release = spacing.sample(3, true, config(), recovery, enemy(18., 0.));
+        assert!(!release.attack);
+        assert_eq!(release.controller.requested, 0);
+        assert_eq!(release.controller.stick, Some([0.; 2]));
+        assert_ne!(release.controller.owned & MAPPER_A, 0);
+        assert_eq!(spacing.sample(3, true, config(), recovery, enemy(18., 0.)), release);
+        spacing.mapped(3);
+        assert_eq!(spacing.sample(4, true, config(), c, enemy(18., 0.))
+            .controller.stick, Some([-1., 0.]));
+        assert_eq!(spacing.sample(5, true, config(), c, None), Output::default());
+        assert!(!spacing.sample(6, true, config(), c, enemy(18., 0.)).attack);
+        let edge = GameplayContext { safe_ground: [false; 2], ..c };
+        assert_eq!(spacing.sample(7, true, config(), edge, enemy(18., 0.))
+            .controller.stick, Some(if airborne { [-1., 0.] } else { [0.; 2] }));
+    }
+}
+
+#[test]
+fn unavailable_attack_escapes_inside_engagement_range_without_prior_attack() {
+    for airborne in [false, true] {
+        let c = GameplayContext { can_tilt: false, can_down_tilt: false,
+            can_air_attack: false, ..context(airborne) };
+        let mut spacing = Spacing::default();
+        let out = spacing.sample(1, true, config(), c, enemy(18., 0.));
+        assert!(!out.attack);
+        assert_eq!(out.controller.stick, Some([-1., 0.]));
+        assert_eq!(spacing.sample(1, true, config(), c, enemy(18., 0.)), out);
+    }
 }
 
 #[test]

@@ -245,7 +245,7 @@ pub(crate) unsafe fn choice(
         let width = (igGetContentRegionAvail().x - 4.0 * scale).max(1.0);
         let columns = layout::row_columns(width, igGetTextLineHeight(), 8.0 * scale);
         let x = igGetCursorPosX();
-        let (label_width, value_width) = columns.unwrap_or((width, width));
+        let (label_width, _) = columns.unwrap_or((width, width));
         igPushTextWrapPos(x + label_width);
         igPushStyleColor_Vec4(ImGuiCol_Text as _, if selected { accent } else { palette::text() });
         igTextUnformatted(label.as_ptr(), std::ptr::null());
@@ -253,8 +253,7 @@ pub(crate) unsafe fn choice(
         igPopTextWrapPos();
         let label_end = igGetCursorPosY();
         if columns.is_some() {
-            let natural = igCalcTextSize(value.as_ptr(), std::ptr::null(), false, f32::MAX).x;
-            igSameLine(x + label_width + 8.0 * scale + (value_width - natural).max(0.0), 0.0);
+            igSameLine(x + label_width + 8.0 * scale, 0.0);
         }
         igPushTextWrapPos(x + width);
         igPushStyleColor_Vec4(ImGuiCol_Text as _, value_tint(None, action));

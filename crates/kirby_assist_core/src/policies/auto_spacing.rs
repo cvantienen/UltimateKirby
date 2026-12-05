@@ -44,6 +44,8 @@ pub struct Spacing {
     release_tick: Option<i64>,
     aim: Option<(u32, i32, [f32; 2])>,
     prepared_tick: Option<i64>,
+    retreating: bool,
+    output_retreat: bool,
     stopped: bool,
 }
 
@@ -73,13 +75,15 @@ impl Spacing {
         {
             if self.output.attack {
                 self.delivered_tick = Some(tick);
+                self.retreating = true;
             } else {
                 self.release_tick = Some(tick);
-                if self
-                    .output
-                    .controller
-                    .stick
-                    .is_some_and(|stick| stick != [0.; 2])
+                if !self.output_retreat
+                    && self
+                        .output
+                        .controller
+                        .stick
+                        .is_some_and(|stick| stick != [0.; 2])
                 {
                     self.prepared_tick = Some(tick);
                 }
@@ -103,7 +107,7 @@ impl Spacing {
             self.reset();
         }
         if self.tick == Some(tick) {
-            let attack_owned = self.output.controller.owned & MAPPER_A != 0;
+            let attack_owned = self.output.controller.owned & MAPPER_A != 0 && !self.output_retreat;
             let attack_ready = self.aim.is_some_and(|(id, situation, direction)| {
                 situation == c.situation
                     && ready(c, direction)
@@ -118,17 +122,17 @@ impl Spacing {
             let retreat_ready = target.filter(valid_target).is_some_and(|enemy| {
                 let dx = enemy.position[0] - c.position[0];
                 let side = if dx < 0. { -1. } else { 1. };
-                dx.abs() < config.minimum_distance
-                    && (c.situation == situation::AIR || c.safe_ground[usize::from(side < 0.)])
+                (self.retreating && !c.can_control
+                    || c.can_control
+                        && dx.abs() < retreat_distance(config, self.retreating)
+                        && (c.situation == situation::AIR || c.safe_ground[usize::from(side < 0.)]))
                     && self
                         .output
                         .controller
                         .stick
                         .is_none_or(|stick| stick[0] == 0. || stick[0].signum() == -side)
             });
-            if attack_owned && !attack_ready
-                || !attack_owned && (c.stopped || !c.can_control || !retreat_ready)
-            {
+            if attack_owned && !attack_ready || !attack_owned && (c.stopped || !retreat_ready) {
                 self.output = Output::default();
                 self.prepared_tick = None;
             } else if !attack_owned && self.output.controller.owned != 0 {
@@ -143,7 +147,8 @@ impl Spacing {
                     } else {
                         config.ground_retreat_stick
                     };
-                    self.output.controller.stick = Some([-side * strength, 0.]);
+                    self.output.controller.stick =
+                        Some([if c.can_control { -side * strength } else { 0. }, 0.]);
                 }
             }
             self.stopped = c.stopped;
@@ -151,6 +156,7 @@ impl Spacing {
         }
         self.tick = Some(tick);
         self.stopped = c.stopped;
+        self.output_retreat = false;
         let Some(enemy) = target.filter(valid_target) else {
             self.aim = None;
             self.prepared_tick = None;
@@ -181,21 +187,23 @@ impl Spacing {
             self.prepared_tick = None;
         }
         let attack_range = attack_in_range(config, c, enemy, direction);
+        let released = self.delivered_tick.map_or(true, |press| {
+            self.release_tick
+                .is_some_and(|release| release > press && tick > release)
+        });
+        if self.retreating
+            && !c.stopped
+            && c.can_control
+            && released
+            && dx.abs() >= retreat_distance(config, true)
+        {
+            self.retreating = false;
+        }
         let mut out = Output::default();
-        if attack_range {
+        if !self.retreating && attack_range && ready(c, direction) {
             out.controller.owned = GAMEPLAY_BUTTONS & !SEQUENCE_JUMP_BUTTONS
                 | crate::native_input::MAPPER_LEFT_STICK_DIRECTIONS
                 | crate::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
-            let ready = ready(c, direction);
-            if !ready {
-                self.prepared_tick = None;
-                self.output = Output::default();
-                return self.output;
-            }
-            let released = self.delivered_tick.map_or(true, |press| {
-                self.release_tick
-                    .is_some_and(|release| release > press && tick > release)
-            });
             let prepared = airborne || self.prepared_tick.is_some_and(|prepared| tick > prepared);
             let facing_ready = airborne || direction[0] == 0. || c.facing.signum() == direction[0];
             // Stage grounded direction before A to avoid a smash flick. Air
@@ -208,19 +216,36 @@ impl Spacing {
             }
         } else {
             self.prepared_tick = None;
-            if !c.stopped && c.can_control && dx.abs() < config.minimum_distance {
+            if !c.stopped
+                && (self.retreating || c.can_control && dx.abs() < retreat_distance(config, false))
+            {
+                self.output_retreat = true;
                 let strength = if airborne {
                     config.air_retreat_stick
                 } else {
                     config.ground_retreat_stick
                 };
-                out.controller.owned = crate::native_input::MAPPER_LEFT_STICK_DIRECTIONS;
+                out.controller.owned = crate::native_input::MAPPER_LEFT_STICK_DIRECTIONS
+                    | MAPPER_A
+                    | crate::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
                 let safe = airborne || c.safe_ground[usize::from(side < 0.)];
-                out.controller.stick = Some([if safe { -side * strength } else { 0. }, 0.]);
+                let retreat =
+                    c.can_control && dx.abs() < retreat_distance(config, self.retreating) && safe;
+                out.controller.stick = Some([if retreat { -side * strength } else { 0. }, 0.]);
             }
         }
         self.output = out;
         out
+    }
+}
+
+fn retreat_distance(config: Config, after_attack: bool) -> f32 {
+    if after_attack {
+        // Clear the inclusive attack boundary before rearming, even when the
+        // configured minimum gap is smaller than the attack range.
+        config.minimum_distance.max(config.engagement_range + 2.)
+    } else {
+        config.minimum_distance.max(config.engagement_range)
     }
 }
 

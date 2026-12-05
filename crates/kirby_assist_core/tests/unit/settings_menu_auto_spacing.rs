@@ -20,6 +20,17 @@ fn spacing_selection() -> (MenuSelection, MenuPresets) {
 }
 
 #[test]
+fn spacing_suppresses_standalone_and_ledge_shield_activation() {
+    let (mut m, p) = spacing_selection();
+    m.auto_shield = true;
+    assert!(m.auto_spacing_held());
+    assert!(!m.auto_shield_active(false, true));
+    assert!(!m.auto_shield_active(true, true));
+    m.capture_binding_input(0, &p);
+    assert!(m.auto_shield_active(false, true));
+}
+
+#[test]
 fn unified_l_modifier_restores_gameplay_dpad_and_preserves_spacing_swap() {
     let presets = MenuPresets::default();
     let mut m = MenuSelection::new(&presets);

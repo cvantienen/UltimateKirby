@@ -533,6 +533,7 @@ fn row_value(
         MenuRow::IdleCrouch if selection.y_fighter_kind == KIRBY => selection.idle_crouch,
         MenuRow::TiltTurn => selection.tilt_turn,
         MenuRow::AutoReflect => selection.auto_reflect,
+        MenuRow::AutoShield => selection.auto_shield,
         MenuRow::AutoCounter => selection.auto_counter,
         MenuRow::OutOfShield => selection.out_of_shield,
         MenuRow::ShieldPressure => selection.shield_pressure,

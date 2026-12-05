@@ -160,8 +160,12 @@ pub fn referenced_imminent_attack_with(
     rate: f32,
     forecast: f32,
 ) -> bool {
-    if !frame.is_finite() || frame < 0.0 || !rate.is_finite() || rate <= 0.0
-        || !forecast.is_finite() || forecast < 0.0
+    if !frame.is_finite()
+        || frame < 0.0
+        || !rate.is_finite()
+        || rate <= 0.0
+        || !forecast.is_finite()
+        || forecast < 0.0
     {
         return false;
     }
@@ -200,16 +204,28 @@ pub fn active_hitbox_threat_with(
     {
         return false;
     }
-    if ![e.half_width, e.height, e.half_depth].iter().all(|v| v.is_finite() && *v > 0.) {
+    if ![e.half_width, e.height, e.half_depth]
+        .iter()
+        .all(|v| v.is_finite() && *v > 0.)
+    {
         return false;
     }
     crate::projectile_geometry::swept_capsule_aabb(
         h,
-        [position[0] - e.half_width, position[1], position[2] - e.half_depth],
-        [position[0] + e.half_width, position[1] + e.height, position[2] + e.half_depth],
+        [
+            position[0] - e.half_width,
+            position[1],
+            position[2] - e.half_depth,
+        ],
+        [
+            position[0] + e.half_width,
+            position[1] + e.height,
+            position[2] + e.half_depth,
+        ],
         velocity,
         e.forecast,
-    ).is_some()
+    )
+    .is_some()
 }
 
 /// Runtime Smash data carried by `GuardClock`.
@@ -235,6 +251,7 @@ pub struct GuardHold {
     previous_enemy: Option<(u32, GuardClock)>,
     /// Remaining native-frame shield tail after a threat ends.
     remaining: f32,
+    ready: bool,
 }
 impl GuardHold {
     pub const fn new() -> Self {
@@ -242,6 +259,7 @@ impl GuardHold {
             previous: None,
             previous_enemy: None,
             remaining: 0.,
+            ready: false,
         }
     }
     /// Samples the default four-frame shield tail after an approaching threat.
@@ -269,6 +287,28 @@ impl GuardHold {
     ) -> bool {
         self.sample_inner(eligible, threat, c, hold, enemy, true)
     }
+    /// Remember observed threats during temporary native guard lockout, but
+    /// emit shield input only once guarding is available.
+    pub fn sample_when_ready(
+        &mut self,
+        eligible: bool,
+        ready: bool,
+        threat: bool,
+        c: GuardClock,
+        hold: f32,
+        enemy: Option<(u32, GuardClock)>,
+    ) -> bool {
+        if ready && !self.ready {
+            // Readiness often returns on a status/motion transition. Do not
+            // treat that transition as expiry of an undelivered shield tail.
+            self.previous = None;
+            self.previous_enemy = None;
+        }
+        let guarding = self.sample_with_progress(eligible, threat, c, hold, enemy);
+        self.ready = eligible && ready;
+        guarding && ready
+    }
+
     /// Performs the shared guard-tail state update.
     fn sample_inner(
         &mut self,

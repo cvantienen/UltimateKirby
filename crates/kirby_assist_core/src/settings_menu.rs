@@ -183,10 +183,11 @@ pub enum MenuRow {
     AutoDi,
     /// Experimental hitstop SDI.
     AutoSdi,
+    AutoShield,
 }
 impl MenuRow {
     /// `ALL` is a configuration value used by the Smash runtime.
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::Neutral,
         Self::Jump,
         Self::Roll,
@@ -219,6 +220,7 @@ impl MenuRow {
         Self::AutoCounter,
         Self::AutoDi,
         Self::AutoSdi,
+        Self::AutoShield,
     ];
     /// Returns the selected recipe slot.
     pub fn slot(self) -> Option<PresetSlot> {
@@ -246,6 +248,7 @@ impl MenuRow {
             | Self::AutoLedge
             | Self::OutOfShield
             | Self::AutoReflect
+            | Self::AutoShield
             | Self::AutoCounter
             | Self::AutoDi
             | Self::AutoSdi
@@ -286,6 +289,7 @@ impl MenuRow {
             Self::AutoLedge => "Ledge trap mode",
             Self::OutOfShield => "Automatic grabs",
             Self::AutoReflect => "Auto-reflect",
+            Self::AutoShield => "Auto-shield",
             Self::AutoCounter => "Auto-counter",
             Self::AutoDi => "Auto DI (experimental)",
             Self::AutoSdi => "Auto SDI (experimental)",
@@ -488,6 +492,7 @@ pub struct MenuSelection {
     pub auto_reflect: bool,
     /// Runtime auto-counter toggle.
     pub auto_counter: bool,
+    pub auto_shield: bool,
     /// Runtime previous value used by MenuSelection..
     previous: Option<u32>,
     // Menu-held directions must be released before becoming gameplay triggers.
@@ -570,7 +575,8 @@ impl MenuSelection {
         MenuRow::AutoCounter,
     ];
     /// Rows shown in Training's assist-toggle and advanced category.
-    pub const TOGGLE_ROWS: [MenuRow; 9] = [
+    pub const TOGGLE_ROWS: [MenuRow; 10] = [
+        MenuRow::AutoShield,
         MenuRow::AutoReflect,
         MenuRow::AutoLedge,
         MenuRow::AutoTech,
@@ -593,7 +599,8 @@ impl MenuSelection {
     /// Numeric settings available on the final Training category.
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];
     /// `ASSIST_ROWS` is a configuration value used by the Smash runtime.
-    pub const ASSIST_ROWS: [MenuRow; 19] = [
+    pub const ASSIST_ROWS: [MenuRow; 20] = [
+        MenuRow::AutoShield,
         MenuRow::RollRules,
         MenuRow::ShieldPressure,
         MenuRow::SpotPunish,
@@ -823,6 +830,7 @@ impl MenuSelection {
             MenuRow::RollRules => &mut self.roll_rules,
             MenuRow::AutoTech => &mut self.auto_tech,
             MenuRow::AutoReflect => &mut self.auto_reflect,
+            MenuRow::AutoShield => &mut self.auto_shield,
             MenuRow::AutoCounter => &mut self.auto_counter,
             MenuRow::AutoLedge => &mut self.auto_ledge,
             MenuRow::IdleCrouch => &mut self.idle_crouch,
@@ -833,6 +841,10 @@ impl MenuSelection {
             _ => return None,
         })
     }
+    pub fn auto_shield_active(&self, ledge_active: bool, ledge_shield: bool) -> bool {
+        !self.auto_spacing_held() && (self.auto_shield || ledge_active && ledge_shield)
+    }
+
     /// Uses the same persisted preference for both menu rendering and live input.
     pub fn damage_sticks(&self) -> [bool; 2] {
         [
