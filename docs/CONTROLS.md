@@ -16,8 +16,9 @@ OFF in both. Fighter overrides and current menu switches can differ again.
 Always check your actual active file and menu.
 
 Ledge trump is an assignable **Built-in: Ledge trump**, not the retired standalone
-ledge-trump mode. Auto-Spacing & Attack, Counter and Auto Defense are distinct
-assignable helpers with hold/toggle variants. Their detailed guides explain
+ledge-trump mode. Spacing uses the L mode swap; Counter is selectable for
+Lucina. The former universal Auto Defense policy and retired helper bindings
+are not live features. Their detailed guides explain
 support, prediction and interruption limits.
 
 These bindings describe the current source with the supplied configuration.
@@ -44,33 +45,33 @@ controls responses to ledge roll get-ups.
 | Hold R + Up/Down, fighter settings | Jump eight visible settings, stopping at the beginning/end; ordinary Up/Down still wraps |
 | ZL/ZR or hold R + Up/Down, Training rule list | Jump eight rules, stopping at the beginning/end; hold ordinary Up/Down to scroll |
 | D-pad, recipe editor | Up/Down selects a field; Left/Right adjusts its value. Choose a different recipe in compact |
-| D-pad, menu hidden | Current fighter's saved recipe/helper; D-pad Down fallback is Turbo, other empty slots use Short hop |
+| D-pad, menu hidden | Current fighter's saved recipe/helper; empty ordinary slots use Default |
 | Minus | Open the ledge home from hidden; close from any page |
 | Hold Plus+Minus outside battle (~0.35 seconds) | Toggle the entire mod ON/OFF; works on Arena character select/results |
-| Hold the button assigned to Built-in: Turbo t-bag (D-pad Down fallback; saved choices can differ) | Fast crouch/creep; release to stop |
+| Hold a retained supported Turbo t-bag assignment (not a fresh picker/default) | Fast crouch/creep; release to stop |
 | Auto-mash row, Left/Right | Toggle mash ON/OFF |
-| Press X | Current fighter's saved X binding; empty-slot helper fallback is Short hop |
+| Press X | Current fighter's saved X binding; empty-slot fallback is Default |
 | Press Y | Current fighter's saved Y recipe/helper; inspect its row rather than assuming passthrough |
-| L3/R3 on a sequence-driven assist in Training | Open its separate priority-ordered rule list |
+| L3/R3 on a sequence-driven assist in Training | Open its simple event list (one recipe per event) |
 
 The A+B jab-to-grab shortcut and old Y Finisher binding are removed. X/Y/D-pad
 and L3/R3 bindings are fighter specific. L/R/ZL/ZR are not custom binding slots.
 L retains its legacy fixed walk/ledge role on the default layout; R/ZL/ZR retain
 the game's normal configured actions. Old saved trigger-binding sections are
-ignored at startup and cannot consume or remap triggers. The internal built-in
-`normal` token is displayed as **Short hop**; it is not a separate physical
-passthrough choice. Configure an explicit tape when you need different input
+rejected at startup and cannot consume or remap triggers. The internal built-in
+`normal` token displays **Default**; literal `short_hop:1` is a separate tape. Configure an explicit tape when you need different input
 behavior, and verify the current slot's displayed helper or saved recipe. Recipes run
 once per fresh press or loop while held, according to the recipe setting.
 Generic button-to-mode assignments are removed;
-legacy reaction-rule toggle groups remain supported separately. Hard-coded
+legacy rich reaction toggle metadata is dormant, not a current runtime workflow. Hard-coded
 D-pad slide, B-reverse and Down-trump bindings are removed.
 
 Sequence-based assists have separate lists; their rules never appear as normal
 ledge/button choices. In Training highlight Roll reactions, Out of shield,
 Grab dodge + punish and press L3/R3. Up/Down selects,
 A/R3 edits, X adds, Y manages and B/L3 returns. In the editor Y saves and R3/L3
-returns to the list. Each assist permits eight priority-ordered rules.
+returns to the list. The current simple catalog has one recipe per event;
+legacy numeric priority lists do not govern live Auto react.
 
 With **Modes → Grab dodge** ON, ordinary standing, dash and pivot grabs are
 forecast from that opponent fighter's compiled grab startup and reach. The
@@ -78,14 +79,15 @@ assist requests Down+Guard up to six advancing native frames before contact
 whenever the game reports that a grounded spot dodge can start. A proposal
 suppressed by a higher-priority owner remains eligible during the same grab;
 the attempt is consumed only after native spot-dodge startup or a terminal
-loss of the threat/readiness window. It does not automatically punish afterward.
+loss of the threat/readiness window. A configured `auto_grab_dodged` follow-up
+requires observed assisted-dodge acceptance and recovery.
 Command grabs are not modeled. See [Grab dodge](GRAB_DODGE.md).
 
 Effective ledge autopilot activation (fixed L or another assigned ledge binding, or its ON toggle) also enables the [grounded defensive shield](LEDGE_TRAP.md#held-l-defensive-shield)
 when nearby active or known imminent fighter attacks enter an approximate danger envelope. This
 works without a ledge grab. Releasing the ledge binding disengages it when the toggle is OFF; committed punishes retain
 priority. Tracked weapon/item hitboxes may also be checked; grabs are not detected.
-Auto-duck has been removed; an older `kirby_auto_duck` setting has no effect.
+Auto-duck has been removed; the retired `kirby_auto_duck` saved key is rejected.
 The old Y Finisher binding is retired; Y uses its selected saved recipe or
 current helper fallback. See [sequence files](SEQUENCE_FILES.md).
 
@@ -150,45 +152,23 @@ short hop; Minus remains the menu control.
 
 ## Remap built-in button actions
 
-Open **Minus → Button configs**, highlight a button and cycle its choices.
-Alongside saved recipes, the current selectable built-in list offers:
+Current selectable built-ins are **Default**, **Ledge trump**, **L mode swap
+(ledge / spacing)** and **Counter**. Counter admission remains Lucina-only.
+`builtin = normal` now labels Default; `__normal_button` is its stable ID,
+not an authored short-hop tape. Use `actions = short_hop:1` for explicit jump
+input instead of the rejected `builtin = short_hop` name.
 
-| Built-in choice | Existing behavior |
-| --- | --- |
-| Short hop | One jump pulse then release; fresh airborne presses remain eligible for ordinary jump handling |
-| Turbo t-bag | Hold its assigned button to alternate crouch and slight facing creep; release to stop |
-| Ledge trump | Assigned-button activation of the supported ledge-trump input helper |
-| Auto-Spacing & Attack (hold / toggle) | Enables the current fighter's spacing/attack helper through the selected activation style |
-| Counter (hold / toggle) | Activates the supported counter predictor; currently Lucina-only counter facts |
-| Auto Defense (hold / toggle) | Activates incoming-attack defensive input; distinct from Counter and OOS |
+An explicit saved default wins, then a manual recipe, then the supported slot
+fallback. R3 defaults to L mode swap; other slots default to Default. Fixed L
+keeps the existing walking/ledge or selected spacing behavior. The old empty
+L3 Auto-defense, D-pad Down Turbo and R3 Counter fallback claims are obsolete.
 
-Legacy **Ledge assist / walk** remains loadable for old files but is not in the
-current selectable built-in list. Fixed L retains its default-layout role.
-There is no separate **Normal button** passthrough variant in the current
-built-in picker: the serialized token `normal` selects **Short hop**. Older
-documentation that described it as passthrough does not match the current code.
-
-On the default layout, **L is fixed Ledge assist / walk**. Saved explicit
-startup defaults and the first available manual recipe are resolved before
-fallback helpers. The built-in fallback uses **D-pad Down = Turbo t-bag** and
-**L3 = Auto Defense**; other slots use the short-hop built-in fallback, with a
-supported Counter fallback for R3 where the selector applies it. Your supplied
-fighter recipe lists can select different actual choices. Read the visible
-button row rather than assuming a fallback is your installed default.
-The Turbo helper can be assigned to any supported custom slot; it does not
-replace fixed L's role. Select a different saved recipe/helper on the old slot
-when moving an assignment; selecting the internal Normal helper means Short
-hop, not physical passthrough. Multiple sources share one helper, never multiple executions.
-
-In Training, press R3 on the selected built-in to open its information page,
-then **Y** to save it as that fighter/button's startup default. Built-in actions
-have no editable attack tape; custom recipes retain the ordinary editor and loop
-settings. R3/L3 remain menu controls while the menu is visible. Plus/Minus are
-not assignable gameplay bindings. Master enable and native safety still apply.
-An assigned held ledge/turbo helper enables its own action while held, so a legacy
-ledge/turbo enable flag cannot silently disable the selected binding.
-The Brother layout uses the same new physical helper defaults. Its ordinary
-game-action translation is unchanged; button labels refer to physical buttons.
+Saved `auto_defense_hold`/`auto_defense_toggle` and
+`auto_spacing`/`auto_spacing_toggle` helper names are rejected. Use the L
+mode swap for spacing; universal held-defense is dormant, distinct from active
+ledge guard and OOS. Legacy turbo/ledge/counter-toggle identities retained in
+source are not all offered by `Builtin::MENU`. Check the selected row and
+[retired-name migration](SETTINGS_REFERENCE.md#retired-saved-names-require-migration).
 
 ## Runtime master switch
 
@@ -277,16 +257,15 @@ See [input recipes and posture](INPUT_RECIPES.md). For overlay shortcut conflict
 and stats setup, see [Training and monitoring](TRAINING_MONITOR.md). Minus
 replaces the old two-stick chord and no longer runs turbo teabag.
 
-Yoshi: enable the separate **Jab lock** row (initially OFF) for automatic
-nearby tumble/knockdown/tech chases, including late Nair setups. Techs get grab
-attempts.
+Do not infer active Yoshi jab-lock/tech-chase behavior from retained dormant
+helpers or old row names; current file-authored responses need explicit admission.
 
 
 The current **Auto-Spacing & Attack** built-in is active code, distinct from
 manual held-L walking and explicit Walk/Run/Drift recipe steps. It has
-fighter-specific settings and hold/toggle activation; see
-[Auto-Spacing & Attack](AUTO_SPACING.md). Counter and Auto Defense are separate
-helpers, not alternative names for that spacing policy. See
+fighter-specific engagement/retreat settings and L mode-swap activation; see
+[Auto-Spacing & Attack](AUTO_SPACING.md). Counter is Lucina-only; the former
+universal Auto Defense policy is dormant, not another active spacing helper. See
 [Counter](AUTO_COUNTER.md) and [Auto Defense](AUTO_DEFENSE.md).
 
 ## Menu availability and saves

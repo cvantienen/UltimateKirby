@@ -63,7 +63,7 @@ readiness, not placeholder Up-B permission. Root distances are estimates;
 neither range nor vulnerability guarantees the move will connect.
 
 Active ledge hold/toggle disables new automatic-group acquisition. Safety and
-committed owners retain priority, with explicit Held Defense/Counter preemption.
+committed owners retain priority, with explicit Counter preemption.
 A new eligible immediate Auto-react Up-B can replace an **undelivered** grab in
 the same observation; after delivery a receipt protects Grab from competing
 Special/throw-producing inputs. Physical Grab also retains manual priority
@@ -96,7 +96,8 @@ response waits; it does not make a fresh attack legal in shieldstun.
 ## Legacy compatibility, not current default behavior
 
 Detailed `shield_hit` / `shield_hit_vulnerable` recipes and their portable
-confirmed-contact helper remain readable for compatibility. They mean a reported
+confirmed-contact helper are dormant model references, not live simple-event
+triggers. They mean a reported
 attacker hit **your** shield and have detailed conditions. Do not confuse them
 with `auto_shield_grab` / `auto_shield_backup`, which can act without a prior
 block. Consult [Reaction rules](REACTION_RULES.md) for retained control support.
@@ -111,7 +112,8 @@ shield-only policy. Editing an old chase range does not restore chase.
 `AutomaticConfig` in `policies/out_of_shield/automatic.rs` borrows optional
 sequences. `simple.rs` acquires/revalidates the front target and tracks mapped
 Grab packets. `shield_up_b.rs` handles bounded direct backup delivery;
-`defense_response.rs` plays edited responses and resumes late native receipts.
+`defense_response.rs::Response` plays edited responses and resumes late native
+receipts. Its separate `Defense` type has no production caller.
 `Option<&Sequence>` means a borrowed recipe or no recipe; never replace absence
 with another fighter's move. A **receipt** remembers delivery without owning
 buttons, whereas a **proposal** still asks for input.

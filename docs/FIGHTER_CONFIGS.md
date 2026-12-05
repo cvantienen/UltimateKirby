@@ -62,10 +62,9 @@ button slots append built-in/custom templates separately. Do not count those
 appended templates as file-authored ledge choices.
 
 For button defaults, an explicit saved selection wins, then the first manual
-recipe, then the builtin fallback. An empty L3 falls back to Auto Defense;
-D-pad Down to Turbo; other empty buttons to Short hop, except supported empty
-R3 uses Counter. The legacy serialized builtin value `normal` displays **Short
-hop**; it is not a separate passthrough option. Builtin roles and current bindings
+recipe, then the builtin fallback. Empty R3 uses L mode swap; other empty
+buttons use Default. Serialized builtin `normal` displays **Default**;
+use literal `short_hop:1` in a recipe for explicit short-hop input. Builtin roles and current bindings
 are documented in [Controls](CONTROLS.md) and the settings reference.
 
 A bare move/button input lasts one frame; `wait:N` releases N frames. Adjacent
@@ -137,7 +136,7 @@ saved indices; see the schema extension checklist in Fighter settings.
 
 ## Validation boundaries
 
-With authorized asset access, `python3 tools/update_fighter_docs.py` refreshes
+With authorized asset access, `python3 tools/maintenance/update_fighter_docs.py` refreshes
 all generated snapshots and `--check` detects drift;
 `python3 tools/validate_fighter_data.py` checks the canonical data schema.
 The generator is static, does not execute Rust and is not a native-match validator.

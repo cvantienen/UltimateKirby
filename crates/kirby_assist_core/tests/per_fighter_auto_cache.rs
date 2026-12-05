@@ -10,16 +10,26 @@ static SEQUENCES: OnceLock<Mutex<kirby_assist_core::sequence_config::SequenceLib
 static SEQUENCES_UPDATED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static MASTER_IN_MATCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 struct HostState {
+    presentation: PresentationState,
+}
+struct PresentationState {
     menu_battle_active: bool,
     settings_menu: Option<live_menu::SettingsMenu>,
 }
 static STATE: Mutex<HostState> = Mutex::new(HostState {
-    menu_battle_active: false,
-    settings_menu: None,
+    presentation: PresentationState {
+        menu_battle_active: false,
+        settings_menu: None,
+    },
 });
 fn settings_for_fighter(_: Option<i32>, base: AssistSettings) -> AssistSettings {
     base
 }
+// Embedded menu suites run in live_menu and menu_save_io, not this cache harness.
+macro_rules! owned_menu_tests {
+    ($suite:ident; $($items:item)*) => {};
+}
+
 #[path = "../../../src/live/settings_menu.rs"]
 mod live_menu;
 

@@ -3,27 +3,28 @@
 The current counter engine supports **Lucina only**. This is verified by
 `auto_counter::supports`, `Config::for_fighter`, `Counter::sample` and the live
 adapter's support filter. A general-looking counter setting or a new fighter
-name does not enable another fighter. **Universal Auto defense is separate**:
-it shares contact geometry but does not inherit Lucina-only counter admission.
+name does not enable another fighter. The separate universal `Defense` model
+is dormant; its geometry helpers may be reused without running that policy.
+Active ledge guard/OOS do not inherit Lucina-only counter admission.
 
 ## Activate and configure
 
-Assign the Counter hold or Counter toggle built-in through
+Select the current Counter built-in through
 [Controls](CONTROLS.md). A hold releases admission when released; toggle retains
 selection until changed/reset. Supported fighter, global/mode/session gates and
 native down-Special readiness still apply. Counter/Held Defense have explicit
 priority over nonsafety committed owners; native safety wins over them.
 
 Rust fighter fallback `counter_default` is false. The supplied Lucina file
-explicitly enables it and tunes startup7, margin3 and body half-width9/height17/
+explicitly enables it and tunes startup6, margin10 and body half-width10/height17/
 half-depth6. These are **supplied tuning**, not universal schema defaults:
 
 ```ini
 [lucina.settings]
 counter_default = true
-counter_startup = 7
-counter_margin = 3
-counter_half_width = 9
+counter_startup = 6
+counter_margin = 10
+counter_half_width = 10
 counter_height = 17
 counter_half_depth = 6
 ```
@@ -70,9 +71,8 @@ A **threat** is copied evidence; an **output proposal** asks the overlay for inp
 a **receipt** says the mapper delivered it; **native confirmation** says the move
 started. None proves retaliation hit. `Option<Threat>` means contact or absence,
 not permission to guess. Start at `fighters/auto_counter.rs` and
-`src/live/counter.rs` when reading Rust. The same adapter's `observe_defense`
-handles universal shield/air dodge and must not be confused with `observe`'s
-counter support gate.
+`src/live/counter.rs` when reading Rust. The live adapter's `observe` path enforces counter support; it has no current
+`observe_defense` entry point for universal held shield/air dodge.
 
 Players tune estimates/activation, not counter physics. Adding another fighter
 requires verified native readiness, special status/startup/confirmation, safe

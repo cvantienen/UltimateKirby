@@ -62,7 +62,11 @@ fn startup_builds_every_fighter_and_five_menus_from_the_file_only() {
 }
 #[test]
 fn non_ledge_numeric_settings_cannot_override_selected_file_scheduling() {
-    let config = LiveConfig::parse("ledge_trap=true\nledge_nair_hit_lead_frames=19\nledge_stone_startup_frames=13\nledge_stone_hit_lead_frames=1").unwrap();
+    for (key, value) in [("ledge_nair_hit_lead_frames", "19"), ("ledge_stone_startup_frames", "13"), ("ledge_stone_hit_lead_frames", "1")] {
+        let source = format!("ledge_trap=true\n{key}={value}");
+        assert_eq!(LiveConfig::parse(&source).unwrap_err(), format!("line 2: retired configuration {key}; remove it or migrate to a supported fighter-specific recipe"));
+    }
+    let config = LiveConfig::parse("ledge_trap=true").unwrap();
     let profiles = FighterProfiles::from_test_file();
     let profile = profiles.profile(crate::fighter_kinds::KIRBY).unwrap();
     let menu = MenuSelection::new(&profile.menu_options);
@@ -96,7 +100,7 @@ fn file_menu_rebuild_replaces_removed_sections_instead_of_retaining_choices() {
         .all(|list| list.options.is_empty()));
 }
 #[test]
-fn retired_ledge_timing_keys_are_ignored_in_older_config_files() {
+fn retired_ledge_timing_keys_require_migration_in_older_config_files() {
     for key in [
         "ledge_nair_hit_lead_frames",
         "ledge_stone_hit_lead_frames",
@@ -106,7 +110,7 @@ fn retired_ledge_timing_keys_are_ignored_in_older_config_files() {
         "ledge_grab_buffer_frames",
         "ledge_getup_attack",
     ] {
-        assert!(LiveConfig::parse(&format!("{key}=retired")).is_ok());
+        assert_eq!(LiveConfig::parse(&format!("# saved setting\n{key}=retired")).unwrap_err(), format!("line 2: retired configuration {key}; remove it or migrate to a supported fighter-specific recipe"));
     }
 }
 

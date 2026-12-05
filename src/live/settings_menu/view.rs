@@ -50,6 +50,8 @@ impl BattleHud {
     }
 }
 
+// The test path is used only when this harness owns the nested text-copy suite.
+#[allow(unused_attributes)]
 #[cfg_attr(test, path = "../../../tests/unit/live/settings_menu/view")]
 mod text_cache {
     //! Explicit owned C-string copies for cached UI. Never reuse a Vec<String>
@@ -106,9 +108,11 @@ mod text_cache {
     }
 
     #[cfg(test)]
-    /// Ownership and text-validity regressions for native display copies.
-    #[path = "text_cache_tests.rs"]
-    mod tests;
+    owned_menu_tests! { view;
+        /// Ownership and text-validity regressions for native display copies.
+        #[path = "text_cache_tests.rs"]
+        mod tests;
+    }
 }
 
 #[path = "presentation_cache.rs"]
@@ -484,9 +488,11 @@ fn toggle_value(enabled: bool) -> (String, usize, usize) {
 }
 
 #[cfg(test)]
-/// Regressions for cached menu row labels and choice positions.
-#[path = "../../../tests/unit/live/settings_menu/view/row_tests.rs"]
-mod row_tests;
+owned_menu_tests! { view;
+    /// Regressions for cached menu row labels and choice positions.
+    #[path = "../../../tests/unit/live/settings_menu/view/row_tests.rs"]
+    mod row_tests;
+}
 
 /// Formats the selected preset display name and its one-based position.
 fn slot_value(

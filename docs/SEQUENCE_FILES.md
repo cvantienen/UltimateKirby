@@ -51,7 +51,7 @@ Use `press:r:4` for that hold.
 | Editor action preset | Starting values on a new action; most literal holds start at 4 frames, Short hop at 1 |
 
 The supplied universal section currently enables Auto-tech, DI and SDI, while
-Rust fallback defaults for those three are OFF. It sets takeover/tech debug ON,
+Rust fallback defaults for those three are OFF. It sets takeover ON,
 tech lookahead 5, mash OFF, ledge trapping/manual spacing/distance-agnostic
 tracking ON and automatic stance positioning OFF. This is a source snapshot,
 not a promise about a user's SD file or per-fighter overrides. The absent
@@ -145,8 +145,7 @@ Bucket starts absorbing/reflecting on native frame 6; the configuration cannot
 make that earlier. See [Fighter Data](FIGHTER_DATA.md) for the canonical
 fighter-specific move facts.
 `reflect_margin` adds an early activation allowance to the current straight-line
-contact prediction. It inserts no wait. `reflect_max_hold` bounds a confirmed
-response using observed native/projectile progress. The three body values are
+contact prediction. It inserts no wait. `reflect_max_hold` bounds the pre-delivery attempt, not a confirmed bucket hold. The three body values are
 prediction estimates, not changes to the native hitbox. Exact setting bounds
 are listed in the [syntax cheat sheet](SEQUENCE_SYNTAX_CHEATSHEET.md).
 
@@ -219,10 +218,10 @@ See [current versus legacy reactions](REACTION_RULES.md).
 
 Button section rows are `x`, `y`, `dpad_up`, `dpad_down`, `dpad_left`,
 `dpad_right`, `l3`, and `r3`. Trigger rows `l`/`r`/`zl`/`zr` (including
-`lz`/`rz`) are retired and ignored, so old files remain loadable but cannot remap
-triggers. Literal trigger inputs inside an action remain supported normally.
+`lz`/`rz`) are retired and rejected. Migrate to supported fighter-specific rows;
+they cannot remap triggers. Literal trigger inputs inside an action remain supported normally.
 The eight customizable rows use the same recipe syntax as other input sequences.
-`builtin = normal` is the current **Short hop** helper, not physical passthrough.
+`builtin = normal` is the current **Default** choice, not an authored short-hop tape.
 Its stable internal ID remains `__normal_button`; that legacy name is not another
 Normal choice. A literal `short_hop:1` action is a separate timed X tape.
 
@@ -249,9 +248,7 @@ default = true
 Keep only one `default = true` per fighter/button row. The Training editor's
 save-as-default action handles this automatically. R3/L3 are reserved for menu
 navigation while visible; their gameplay assignments work when the menu is hidden.
-Current empty-slot helper defaults are L3 **Auto-defense**, D-pad Down **Turbo
-t-bag**, and **Short hop** for other button slots; supported Counter additionally
-provides the empty R3 fallback on saved-catalog reload. An explicit saved manual
+Current empty-slot defaults are **L mode swap** for R3 and **Default** elsewhere. An explicit saved manual
 default or first available manual recipe can replace that fallback. These helpers
 are not passthrough. See [current controls](CONTROLS.md).
 Do not confuse the menu's built-in fallback with an explicit saved default;
@@ -425,16 +422,16 @@ actions = short_hop, wait:3, hold:a:4
 Use `[yoshi.x.ID]`, `[kirby.y.ID]`, `[kirby.dpad_up.ID]`,
 `[kirby.dpad_down.ID]`, `[yoshi.dpad_left.ID]` and `[yoshi.dpad_right.ID]` for the other lists. Nothing is shared or
 copied between fighters. With no explicit saved default, the permanent fallback remains available.
-Startup validation accepts this permanent Short hop built-in selection even after a non-default recipe has been saved; a default is not required for button lists.
+Startup validation accepts this permanent Default built-in selection even after a non-default recipe has been saved; a default is not required for button lists.
 With the menu hidden, a fresh single-button press runs the selected recipe once.
 Simultaneous binding buttons do not launch multiple timelines; chords inside a
 sequence remain supported. Holding the
 button does not repeat it or leak a jump after completion. In the menu, X remains
-Test and Y remains Save in the editor. R3 on Short hop built-in opens a separate
-Custom template; Short hop built-in remains permanently available.
+Test and Y remains Save in the editor. R3 on Default built-in opens a separate
+Custom template; Default built-in remains permanently available.
 
-Old `[universal.x.ID]` and `[universal.y.ID]` sections remain ignored and are
-preserved during saves. They never populate fighter lists. Fighter-specific X/Y
+Old `[universal.x.ID]` and `[universal.y.ID]` sections are rejected; migrate
+needed actions to fighter-specific binding rows. Fighter-specific X/Y
 sections validate normally. Literal X/Y inputs inside any recipe remain valid.
 
 ## Editor frame summary
@@ -460,30 +457,23 @@ promises. Existing maximum duration/spatial timeout fields still apply. Empty
 unused slots do not add time. No native reads, rendering-time calculation or
 execution/timing change was added; the summary rebuilds with the cached editor.
 
-## Mode bindings
+## Mode bindings and migration
 
-The Button configs page selects saved/custom input sequences and
-supported built-in roles. Legacy `mode`/`activation` recipe fields are not
-current mode-binding controls; a current native-helper built-in is different. In Training, R3 edits action slots and Y starts saving immediately.
-Minus opens the ledge home or closes any page. Use the Button recipes / Assist
-modes / Ledge traps rows with Left/Right to switch pages directly. Mode switches
-and native-helper button roles are separate from an ordinary action tape.
+Current Button configs choose a saved tape or supported built-in. The visible
+picker has Default (`normal`), Ledge trump, L mode swap and Counter. R3's
+fallback is L mode swap; other slots use Default. Literal short-hop input remains
+`actions = short_hop:1`; the retired built-in name `short_hop` is rejected.
 
-For backward compatibility, known older `mode = ...` / `activation = ...`
-sections still parse, but are excluded from the loaded button choices. An old
-mode selected as a default cannot activate that legacy mode; saved input
-sequences and the slot's supported fallback remain available. The original file is not rewritten or deleted. Buttons cannot
-activate, hold, toggle, or override any mode through these legacy entries.
-Unknown/malformed sections still fail ordinary validation. The legacy mode
-identity registry remains for compatibility, not a selectable live binding API.
+Old `mode`/`activation` binding sections require explicit migration rather
+than silently loading excluded entries. Retired trigger-binding and universal
+X/Y sections are rejected, as are known retired settings/helper names. Preserve
+meaningful actions in supported fighter-specific X/Y/D-pad/L3/R3 recipes, then
+validate. The loader does not rewrite or discard your saved file automatically.
+See [the migration list](SETTINGS_REFERENCE.md#retired-saved-names-require-migration).
 
-Unsaved edits/selections last only for the match. Explicit Training Save uses
-the same immediate worker, backups and validation as input sequences.
-
-Consumed menu navigation never runs a D-pad binding; held navigation keys need
-release before gameplay. Lightweight D-pad without L remains gameplay input.
-Empty lists remain valid and use the slot's supported fallback. No universal
-button lists are created or migrated.
+Unsaved edits/selections last only for the match. Training saves remain explicit,
+serialized, backed up and verified. Navigation inputs remain owned through
+release so closing a menu cannot start a gameplay tape.
 
 ## Editing button holds and checks
 
@@ -682,7 +672,7 @@ guard confirms the battle has ended, preserving them through death and respawn.
 
 **Step tools → Recipe options → Save as startup default** saves the current recipe and selects it for the
 next match in its ledge/button category. Other defaults in that same category
-are cleared; other fighters/categories and actions are preserved. Short hop built-in
+are cleared; other fighters/categories and actions are preserved. Default built-in
 and empty templates are not saved recipes. The default save includes the current
 edited actions, delays, hold durations, name and loop setting. Wait for **Saved as
 startup default** before leaving Training. Online has no save controls.
@@ -712,7 +702,7 @@ In either build, **Step tools → Recipe options** opens list management for the
 Duplicate, Delete or Save as startup default. Accepting a name returns to the
 editor; press **Y** to save it with the current actions. Confirmed Delete starts
 an immediate write. Wait for each result before saving another recipe. A saved
-Custom can be renamed/edited/deleted; blank templates and Short hop built-in remain
+Custom can be renamed/edited/deleted; blank templates and Default built-in remain
 permanent.
 
 
@@ -1031,7 +1021,7 @@ private; do not expose them merely to write tests.
    payload/duration even when spelling changes.
 4. Add a focused accepted-alias test and malformed/edge case to the existing
    parser suite. Update the syntax reference and regenerate paired HTML with
-   `tools/update_cheatsheets.py`.
+   `tools/maintenance/update_cheatsheets.py`.
 
 ### Add a genuinely new observation/input action
 

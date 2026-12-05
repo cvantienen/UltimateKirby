@@ -1,9 +1,16 @@
 # Enemy Spot punish
 
+> **Live versus dormant.** The live enemy spot-dodge response is
+> `auto_spot_dodge:MAX_X:MAX_Y` under Auto react. The detailed `spot_dodge` /
+> `spot_dodge_any` priority-policy examples below are dormant source references,
+> not a second active menu workflow. Use [simple reactions](REACTION_RULES.md)
+> for current setup; grammar retention alone does not wire a policy to runtime.
+
+
 Spot punish responds to the opponent's ordinary grounded spot dodge. It does
 not dodge an incoming grab: that is [Grab avoidance](GRAB_DODGE.md). The detailed
 Spot punish family and simplified **Auto react → Enemy spot dodge** are also
-different configuration paths; select the one exposed in your current menu.
+different configuration paths; use the simple event for current runtime behavior.
 
 ## Detailed example and simple counterpart
 
@@ -27,7 +34,7 @@ X and height. The supplied Bowser automatic event currently has X25/Y10, but its
 full saved action tape should be inspected in the fighter guide, not inferred
 from this example. The simple event does not wait for vulnerability or apply
 detailed priority/side metadata. Its switch is Auto react; retained detailed
-Spot punish has its own family. No compiled smash fallback is supplied when a
+Spot punish has a dormant source family. No compiled smash fallback is supplied when a
 matching configured response is absent.
 
 ## What recognition means
@@ -49,7 +56,7 @@ These differences are intentional, not alternative descriptions of one scheduler
 
 Own native readiness, mode admission, controller scope and nonstopped play still
 apply. Grounded is not permission to cancel arbitrary recovery. Protected ledge
-and committed/safety owners can prevent selection; Held Defense/Counter explicitly
+and committed/safety owners can prevent selection; Counter explicitly
 preempt nonsafety owners. Authored playback masks competing gameplay input;
 stop pauses its native-progress clock and duplicate mapper polls do not spend
 holds. Target-dependent steps need a fresh valid locked target, not a substitute
@@ -65,7 +72,7 @@ its presence does not establish a live hard-coded smash fallback. Players edit
 rule conditions and actions; developers must update event parsing/observation/
 selection and focused tests when adding behavior.
 
-Test vulnerable and any-dodge rules separately, both sides and just outside range,
+For portable policy tests, test vulnerable and any-dodge rules separately, both sides and just outside range,
 then interrupt playback with damage and manual capture. A detected recovery
 window or mapped Grab is not proof of a guaranteed hit. Native invulnerability,
 move startup, spacing and online queues remain limits; no physics/status writes

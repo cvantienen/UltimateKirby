@@ -82,8 +82,9 @@ recipes. Add them separately using [Sequence files](SEQUENCE_FILES.md).
   every frame.
 - **Ownership:** a selected input request can reserve specific controls or a
   release frame. Other tools do not simply add all their buttons together.
-- **Legacy/retired:** accepted for old-file compatibility. A parsed key or token
-  can exist without activating a current gameplay feature.
+- **Dormant:** retained source/model logic without a production caller.
+- **Retired saved name:** rejected with an actionable migration error. Source
+  re-exports and retained metadata are not blanket saved-file compatibility.
 
 ## 4. Shared settings reference
 
@@ -111,7 +112,6 @@ configuration cannot verify that the game's C-stick is set to Tilt Attack.
 | --- | --- | --- | --- |
 | `auto_mash` | `false` | `false` | Boolean. Enables analog-direction requests in supported native clatter states; not ordinary attack-button spam |
 | `auto_tech` | `false` | `true` | Boolean. Enables collision prediction and eligible Guard-edge scheduling; does not force a tech |
-| `tech_debug` | `false` | `true` | Boolean. Extra diagnostic evidence in the Standard build; runtime log delivery still requires activation |
 | `tech_cooldown_frames` | `40` | `40` | Unsigned 16-bit integer `0..65535`. Parser storage limit, not the game's native lockout; lowering it cannot bypass eligibility |
 | `tech_lookahead_frames` | `3` | `5` | Finite number `1..5`. Prediction horizon used by native collision queries, not a guaranteed successful-tech window |
 | `auto_di` | `false` | `true` | Boolean. Enables automatic DI preference; fighter `auto_di_default` can override it |
@@ -129,7 +129,7 @@ value is not evidence that every extreme is useful.
 
 | Key | Rust fallback | Supplied | Accepted value / meaning |
 | --- | --- | --- | --- |
-| `auto_turn_tilts_active` | `false` | omitted → `false` | Boolean for the shared physical-tilt correction path. Historical misspelling `auto_turn_tilit_active` is accepted |
+| `auto_turn_tilts_active` | `false` | omitted → `false` | Boolean for the shared physical-tilt correction path. Historical misspelling `auto_turn_tilit_active` is rejected; migrate to this key |
 | `auto_turn_tilts` | all directions OFF | omitted → all OFF | Directions separated by commas, spaces or `\|`: `down`/`d`/`dtilt`, `forward`/`side`/`f`/`ftilt`, `up`/`u`/`utilt`; `none` or `off` disables. Empty or unknown selections are errors. Distinct from fighter `tilt_turn_*` settings |
 | `down_tilt_trip_smash` | `true` | `true` | Boolean. Permits the supported confirmed-trip follow-up path, not a guaranteed trip or hit |
 | `kirby_fair1_smash` | `true` | `true` | Boolean. Permits Kirby's first-Fair-hit follow-up logic; later Fair hits are not equivalent triggers |
@@ -160,43 +160,67 @@ saved response choices remain separate. There is no shared `actions` field.
 | `ledge_stand_distance` | `8` | `10` | Finite `2..15` world units from the known ledge stance |
 | `ledge_move_strength` | `1` | `0.65` | Finite `0.1..1` positioning stick strength |
 | `ledge_grab_button` | `R` | `R` | `R`, `L`, or `ZL`, case-insensitive. Canonical grab mask for supported older helper callers; explicit tapes have their own button masks |
-| `ledge_throw_outward` | `false` | `false` | Legacy accepted preference; capture hands control back rather than executing a universal auto-throw |
 | `turbo_walk_strength` | `0.45` | `0.35` | Finite `0.05..0.6` facing creep strength for the assigned Turbo t-bag helper |
 
 Acquisition means finding an opponent; following means retaining that opponent.
 Neither changes the range in an explicit `range:...` recipe step. See
 [Ledge trap](LEDGE_TRAP.md) and [Turbo controls](TURBO_CONTROLS.md).
 
-### Compatibility-only keys: do not tune these for new behavior
+### Retired saved names require migration
 
-Accepted, type-validated but retired switches include `kirby_auto_duck`,
-`dpad_b_reverse`, `dpad_slide`, `r3_turbo`, `l3_turbo`, and `dpad_turbo`. Turbo is
-activated through its selected button built-in, not those old switches.
+Known retired saved names are **rejected with a line/name migration error**,
+not accepted/ignored or silently rewritten. Remove obsolete tuning; re-author
+needed actions as supported fighter-specific recipes. Unknown keys also fail.
+A single invalid section prevents loading the catalog, so migrate before restart.
 
-The legacy numeric parser also validates these ignored values:
+Rejected shared names include:
 
-| Key | Accepted compatibility value |
-| --- | --- |
-| `ledge_roll_dash_range`, `ledge_roll_smash_range` | finite `1..20` |
-| `ledge_tilt_range`, `ledge_grab_range` | finite `1..20` |
-| `ledge_roll_distance` | `auto` (case-insensitive) or finite `2..100` |
-| `ledge_anti_air_range` | finite `1..20` |
-| `ledge_anti_air_height` | finite `1..40` |
-| `turbo_phase_frames` | unsigned integer `1..10` |
+- `tech_debug`, `auto_turn_tilit_active` (use `auto_turn_tilts_active`),
+  `kirby_auto_duck`, `combo_enabled`, `combo_starter`,
+  `combo_max_start_percent`, `combo_grab_range`, `combo_fair_range`.
+- `mash_interval_frames`, `alternate_mash`, `mash_buttons_per_frame`;
+  `dpad_b_reverse`, `dpad_slide`, `r3_turbo`, `l3_turbo`, `dpad_turbo`,
+  `turbo_phase_frames`.
+- Retired compiled ledge timing/range/throw selectors:
+  `ledge_nair_hit_lead_frames`, `ledge_stone_hit_lead_frames`,
+  `ledge_stone_startup_frames`, `ledge_drop_request_timeout_frames`,
+  `ledge_roll_hit_window_frames`, `ledge_grab_buffer_frames`,
+  `ledge_getup_attack`, `ledge_tilt_range`, `ledge_grab_range`,
+  `ledge_roll_dash_range`, `ledge_roll_smash_range`, `ledge_roll_distance`,
+  `ledge_throw_outward`, `ledge_jump_response`, `ledge_fair_range`,
+  `ledge_fair_vertical_range`, `ledge_fair_delay_frames`,
+  `ledge_fair_lead_frames`, `ledge_fair_jump_squat_buffer`,
+  `ledge_fair_buffer_frame`, `ledge_anti_air_range`, `ledge_anti_air_height`.
 
-Other retired families are accepted and ignored: `combo_enabled`,
-`combo_starter`, `combo_max_start_percent`, `combo_grab_range`,
-`combo_fair_range`; `mash_interval_frames`, `alternate_mash`,
-`mash_buttons_per_frame`; `ledge_nair_hit_lead_frames`,
-`ledge_stone_hit_lead_frames`, `ledge_stone_startup_frames`,
-`ledge_drop_request_timeout_frames`, `ledge_roll_hit_window_frames`,
-`ledge_grab_buffer_frames`, `ledge_getup_attack`; `ledge_jump_response`,
-`ledge_fair_range`, `ledge_fair_vertical_range`, `ledge_fair_delay_frames`,
-`ledge_fair_lead_frames`, `ledge_fair_jump_squat_buffer`,
-`ledge_fair_buffer_frame`.
+Rejected fighter tuning names include `auto_defense_lead_frames`;
+`auto_spacing_ground_move`, `auto_spacing_ground_startup`,
+`auto_spacing_ground_active_frames`, `auto_spacing_ground_reach`,
+`auto_spacing_ground_height`, `auto_spacing_ground_commitment`;
+`auto_spacing_aerial_move`, `auto_spacing_aerial_startup`,
+`auto_spacing_aerial_active_frames`, `auto_spacing_aerial_reach`,
+`auto_spacing_aerial_height`, `auto_spacing_aerial_commitment`;
+`auto_spacing_ground_speed`, `auto_spacing_maximum_drift`,
+`auto_spacing_minimum_drift`, `auto_spacing_ground_braking`,
+`auto_spacing_air_braking`, `auto_spacing_braking_distance`.
+Constants remain reserved schema positions; these names no longer roundtrip.
+Current spacing uses engagement X/Y and ground/air retreat-stick limits;
+manual walking behavior is unchanged. `Builtin::AutoSpacing` and
+`Builtin::AutoSpacingToggle` variants were removed, not merely hidden or rejected;
+active L-mode spacing remains. Saved-name rejection is not blanket API removal:
+implementation tags and direct `throw_outward` fields can still exist in source
+while saved `ledge_throw_outward` is rejected.
 
-Accepted does not mean active. For new files, use explicit recipes and current
-fighter settings rather than copying obsolete tuning blocks.
+Rejected helper names: `short_hop`, `auto_defense_hold`,
+`auto_defense_toggle`, `auto_spacing`, `auto_spacing_toggle` when used as
+built-in bindings. Literal `short_hop:1` recipe input remains supported.
+Current picker roles are Default, Ledge trump, L mode swap and Counter.
+
+Retired L/R/ZL/ZR (including lz/rz) custom binding headers and universal X/Y
+binding headers are rejected. Use fighter-specific X/Y/D-pad/L3/R3 rows.
+Legacy `mode`/`activation` binding sections must be migrated, not relied on
+for silent compatibility. Source APIs/re-exports and dormant rich reaction
+metadata are separate from saved-file acceptance. The `config.txt` fallback
+when universal settings are absent remains; it does not bypass rejection.
 
 ## 5. Which guide covers each mode?
 
@@ -207,21 +231,22 @@ fighter settings rather than copying obsolete tuning blocks.
 | Auto-mash | Shared preference and current mode; takeover affects physical inputs | [Analog mash](ANALOG_MASH.md) |
 | DI / SDI | Shared preferences and fighter startup overrides | [DI/SDI](DI_SDI.md) |
 | Idle crouch / Tilt face | Supported posture mode and fighter directional settings | [Input recipes](INPUT_RECIPES.md) |
-| Roll reactions / Spot punish / Shield pressure | Enabled assist families and saved reaction sequences | [Reaction rules](REACTION_RULES.md) and feature guides |
+| Simple roll/spot/air-dodge reactions | Auto react and saved simple event recipes; rich shield-pressure/priority policies are dormant | [Reaction rules](REACTION_RULES.md) and feature guides |
 | Grab dodge + punish | Startup/current switch, incoming-grab estimates and optional after-dodge recipe | [Grab dodge](GRAB_DODGE.md) |
 | Out of shield | Startup/current switch and supported saved shield responses | [Out of shield](OUT_OF_SHIELD.md) |
-| Auto-Spacing & Attack | Assign hold/toggle built-in and tune fighter settings | [Auto-spacing](AUTO_SPACING.md) |
-| Counter | Assign hold/toggle built-in; supported fighter counter facts and tuning | [Auto-counter](AUTO_COUNTER.md) |
-| Auto Defense | Assign hold/toggle built-in; incoming-attack defense tuning | [Auto Defense](AUTO_DEFENSE.md) |
+| Auto-Spacing & Attack | L mode swap + hold L; tune engagement/retreat settings | [Auto-spacing](AUTO_SPACING.md) |
+| Counter | Select current Counter built-in; Lucina-only readiness and tuning | [Auto-counter](AUTO_COUNTER.md) |
+| Auto Defense (dormant) | Former held-defense policy has no production caller; migrate retired bindings | [Auto Defense](AUTO_DEFENSE.md) |
 | Projectile reflect | Supported fighter switch/reflect settings; no generic universal counter recipe | [Projectile reflect](PROJECTILE_REFLECT.md) |
 | Ledge trump | Assign its button built-in; not the retired ledge-trump mode | [Ledge trump](LEDGE_TRUMP.md) |
 | Turbo t-bag | Assign its button built-in and set creep strength | [Turbo controls](TURBO_CONTROLS.md) |
 | Training test / diagnostics | Training editor controls; diagnostic evidence where indicated | [Training monitor](TRAINING_MONITOR.md), [Calibration](CALIBRATION_CARD.md) |
 
-The built-in token `normal` means **Short hop**, not a separate physical
-passthrough entry. Empty slot fallbacks use L3 Auto Defense, D-pad Down Turbo,
-other slots Short hop, and a supported Counter fallback for empty R3; saved
-explicit defaults and the first manual recipe take precedence.
+The built-in token `normal` labels **Default**. Empty R3 uses L mode swap;
+other empty slots use Default. Saved explicit defaults and manual recipes take
+precedence. Use literal `short_hop:1` for explicit short-hop input. Supplied
+Bowser/Yoshi/Lucina retired helper entries were migrated to `normal`, preserving
+their prior inert Normal parser semantics rather than adding jump/spacing inputs.
 
 The menu can contain compatibility identities that are no longer offered as
 normal configurable button modes. Do not infer support merely from an enum or

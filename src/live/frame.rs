@@ -90,7 +90,7 @@ impl FrameReads {
             super::STATE
                 .lock()
                 .ok()
-                .and_then(|s| s.ledge_roster.map(|r| r.0))
+                .and_then(|s| s.session_route.ledge_roster.map(|r| r.0))
         })
     }
     /// Both sequence entry points use the same fighter braking parameter.

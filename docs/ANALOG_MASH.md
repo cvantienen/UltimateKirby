@@ -49,8 +49,8 @@ after its call; generated input is an overlay, not permanent controller mutation
 
 ## Legacy and extension
 
-`alternate_mash`, `mash_buttons_per_frame` and `mash_interval_frames` remain old
-compatibility settings, not live cadence controls. `policies/tools.rs::AutoMash`
+`alternate_mash`, `mash_buttons_per_frame` and `mash_interval_frames` are retired
+saved keys and are rejected. Remove them; they are not live cadence controls. `policies/tools.rs::AutoMash`
 is a generic button-pulse preset whose minimum interval leaves a release gap.
 The live adapter translates clatter to analog mash instead: changing that preset's
 button interval cannot speed up the live stick cycle.

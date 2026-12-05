@@ -93,11 +93,9 @@ fn invalid_settings_reject_before_loading() {
     assert!(Catalog::parse("[yoshi.settings]\n[yoshi.settings]\n").is_err());
 }
 #[test]
-fn auto_spacing_overrides_roundtrip_independently() {
-    let mut tuning = Tuning::default();
+fn retired_auto_spacing_overrides_require_migration() {
     for (key, value) in [
-        ("auto_spacing_minimum_distance", "14.5"),
-        ("auto_spacing_engagement_range", "23.5"),
+        ("auto_defense_lead_frames", "10"),
         ("auto_spacing_ground_speed", "1"),
         ("auto_spacing_maximum_drift", "0.6"),
         ("auto_spacing_minimum_drift", "0.15"),
@@ -117,24 +115,26 @@ fn auto_spacing_overrides_roundtrip_independently() {
         ("auto_spacing_aerial_height", "13.5"),
         ("auto_spacing_aerial_commitment", "31"),
     ] {
-        tuning.set(key, value).unwrap();
+        for value in [value, "invalid"] {
+            let message = format!("retired fighter setting {key}; remove it or migrate to an active setting or recipe");
+            assert_eq!(Tuning::default().set(key, value).unwrap_err(), message);
+            let source = format!("# saved tuning\n\n[yoshi.settings]\n{key}={value}");
+            assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 4: {message}"));
+        }
     }
+}
+
+#[test]
+fn active_auto_spacing_overrides_roundtrip_independently() {
+    let mut tuning = Tuning::default();
+    tuning.set("auto_spacing_minimum_distance", "14.5").unwrap();
+    tuning.set("auto_spacing_engagement_range", "23.5").unwrap();
     let output = persist::update_tuning(SOURCE, crate::fighter_kinds::YOSHI, tuning).unwrap();
     let loaded = Catalog::parse(&output).unwrap().tuning[&crate::fighter_kinds::YOSHI];
     assert_eq!(loaded, tuning);
     let config = loaded.auto_spacing(crate::fighter_kinds::YOSHI);
     assert_eq!(config.minimum_distance, 14.5);
     assert_eq!(config.engagement_range, 23.5);
-    assert_eq!(loaded.get(AUTO_SPACING_GROUND_SPEED), 1.);
-    assert_eq!(loaded.get(AUTO_SPACING_MAXIMUM_DRIFT), 0.6);
-    assert_eq!(loaded.get(AUTO_SPACING_MINIMUM_DRIFT), 0.15);
-    assert_eq!(loaded.get(AUTO_SPACING_GROUND_BRAKING), 0.);
-    assert_eq!(loaded.get(AUTO_SPACING_AIR_BRAKING), 1.);
-    assert_eq!(loaded.get(AUTO_SPACING_BRAKING_DISTANCE), 3.5);
-    assert_eq!(loaded.get(AUTO_SPACING_GROUND_MOVE), 3.);
-    assert_eq!(loaded.get(AUTO_SPACING_AERIAL_MOVE), 5.);
-    assert!(!Tuning::visible(crate::fighter_kinds::LUCINA, AUTO_SPACING_GROUND_MOVE));
-    assert!(!Tuning::visible(crate::fighter_kinds::LUCINA, AUTO_SPACING_AERIAL_MOVE));
 }
 #[test]
 fn auto_spacing_rejects_invalid_fields() {
@@ -165,15 +165,20 @@ fn auto_spacing_rejects_invalid_fields() {
     }
 }
 #[test]
-fn auto_spacing_saved_lucina_values_survive_new_defaults() {
-    let catalog = Catalog::parse("[lucina.settings]\nauto_spacing_ground_move=2\nauto_spacing_aerial_move=2\nauto_spacing_minimum_distance=12\nauto_spacing_ground_speed=0\nauto_spacing_maximum_drift=0.45\n").unwrap();
+fn active_auto_spacing_saved_lucina_values_survive_new_defaults() {
+    for (key, value) in [
+        ("auto_spacing_ground_move", "2"),
+        ("auto_spacing_aerial_move", "2"),
+        ("auto_spacing_ground_speed", "0"),
+        ("auto_spacing_maximum_drift", "0.45"),
+    ] {
+        let source = format!("[lucina.settings]\nauto_spacing_minimum_distance=12\n{key}={value}");
+        assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 3: retired fighter setting {key}; remove it or migrate to an active setting or recipe"));
+    }
+    let catalog = Catalog::parse("[lucina.settings]\nauto_spacing_minimum_distance=12\n").unwrap();
     let tuning = catalog.tuning[&crate::fighter_kinds::LUCINA];
     let config = tuning.auto_spacing(crate::fighter_kinds::LUCINA);
-    assert_eq!(tuning.get(AUTO_SPACING_GROUND_MOVE), 2.);
-    assert_eq!(tuning.get(AUTO_SPACING_AERIAL_MOVE), 2.);
     assert_eq!(config.minimum_distance, 12.);
-    assert_eq!(tuning.get(AUTO_SPACING_GROUND_SPEED), 0.);
-    assert_eq!(tuning.get(AUTO_SPACING_MAXIMUM_DRIFT), 0.45);
     assert_eq!(config.fighter_kind, crate::fighter_kinds::LUCINA);
     let source = persist::update_tuning("", crate::fighter_kinds::LUCINA, tuning).unwrap();
     assert!(!source.contains("reactive_retreat"));
@@ -181,7 +186,7 @@ fn auto_spacing_saved_lucina_values_survive_new_defaults() {
         Catalog::parse(&source).unwrap().tuning[&crate::fighter_kinds::LUCINA],
         tuning
     );
-    assert!(Tuning::default().set("auto_defense_lead_frames", "10").is_ok());
+    assert_eq!(Tuning::default().set("auto_defense_lead_frames", "10").unwrap_err(), "retired fighter setting auto_defense_lead_frames; remove it or migrate to an active setting or recipe");
 }
 
 #[test]

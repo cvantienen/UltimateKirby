@@ -17,8 +17,6 @@ enum SectionHeader<'a> {
     UniversalSettings,
     /// `Template` option in the `SectionHeader` Smash policy state.
     Template { id: &'a str, countable: bool },
-    /// `RetiredButtons` option in the `SectionHeader` Smash policy state.
-    RetiredButtons,
     /// `Settings` option in the `SectionHeader` Smash policy state.
     Settings,
     /// `Entry` option in the `SectionHeader` Smash policy state.
@@ -39,11 +37,8 @@ fn classify_section_header(line: &str) -> Option<SectionHeader<'_>> {
     {
         return Some(SectionHeader::Template {
             id,
-            countable: !retired_button_header(line) && !settings_header(line),
+            countable: !settings_header(line),
         });
-    }
-    if retired_button_header(line) {
-        return Some(SectionHeader::RetiredButtons);
     }
     if settings_header(line) {
         return Some(SectionHeader::Settings);
@@ -102,8 +97,6 @@ fn count_sections(source: &str) -> Result<usize, String> {
 enum Body {
     /// Recipe keys for `Parser::current`; before any header there is none.
     Recipe,
-    /// `Retired` option in the `Body` Smash policy state.
-    Retired,
     /// `Universal` option in the `Body` Smash policy state.
     Universal,
     /// `Tuning` option in the `Body` Smash policy state.
@@ -257,6 +250,9 @@ impl Parser {
         line: &str,
         line_number: usize,
     ) -> Result<(), String> {
+        if crate::retired_config::button_header(line) {
+            return Err(crate::retired_config::error(line_number, line));
+        }
         finish_entry(&mut self.current, &mut self.entries)?;
         self.body = match header {
             SectionHeader::UniversalSettings => {
@@ -270,7 +266,6 @@ impl Parser {
                 self.open_template(id, line_number)?;
                 Body::Recipe
             }
-            SectionHeader::RetiredButtons => Body::Retired,
             SectionHeader::Settings | SectionHeader::Entry => {
                 self.open_fighter_section(line, line_number)?
             }
@@ -356,14 +351,10 @@ impl Parser {
 
     /// Returns the `property` result.
     fn property(&mut self, line: &str, line_number: usize) -> Result<(), String> {
-        if matches!(self.body, Body::Retired) {
-            return Ok(());
-        }
         let Some((key, value)) = line.split_once('=') else {
             return Err(format!("line {line_number}: expected key = value"));
         };
         match self.body {
-            Body::Retired => Ok(()),
             Body::Universal => self.universal_property(key, value, line_number),
             Body::Tuning(kind) => self
                 .tuning
@@ -464,6 +455,9 @@ fn apply_recipe_key(
     match key {
         RecipeKey::Name => entry.name = Some(parse_name(value, line_number)?),
         RecipeKey::Builtin => {
+            if crate::retired_config::builtin(value) {
+                return Err(crate::retired_config::error(line_number, value));
+            }
             sequence.builtin =
                 Some(Builtin::parse(value).ok_or_else(|| {
                     format!("line {line_number}: unknown built-in button action")
@@ -719,30 +713,6 @@ fn settings_header(line: &str) -> bool {
             .next()
             .is_some_and(|s| s.trim().eq_ignore_ascii_case("settings"))
         && parts.next().is_none()
-}
-
-/// Old universal bindings remain inert; never migrate them into fighter lists.
-fn retired_button_header(line: &str) -> bool {
-    let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
-        return false;
-    };
-    let mut parts = header.split('.');
-    let fighter = parts.next().unwrap_or("").trim();
-    let slot = parts.next().unwrap_or("").trim();
-    // Compatibility only: retired trigger sections never enter the catalog,
-    // menu, ownership masks or playback. Keep installed saved files loadable.
-    if ["l", "r", "zl", "zr", "lz", "rz"]
-        .iter()
-        .any(|s| slot.eq_ignore_ascii_case(s))
-    {
-        return true;
-    }
-    fighter.eq_ignore_ascii_case("universal")
-        && [
-            "x", "y", "button_x", "button_y", "button-x", "button-y", "button x", "button y",
-        ]
-        .iter()
-        .any(|s| slot.eq_ignore_ascii_case(s))
 }
 
 /// Cross-key rules that can only be judged once the whole section is read.

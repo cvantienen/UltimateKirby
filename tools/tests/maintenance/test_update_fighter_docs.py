@@ -91,10 +91,24 @@ class FighterDocsTests(unittest.TestCase):
                 docs.file_assists("bowser")
 
     def test_generated_reference_distinguishes_supplied_defaults_and_live_state(self):
-        text, _ = docs.render("kirby")
+        menu = [{"selected": 0, "options": [{
+            "id": "manual", "name": "Manual", "start_delay": "0",
+            "actions": "input:a:0:0:1",
+        }]} for _ in docs.ROWS]
+        with patch.object(docs, "profile_catalog", return_value={"kirby": ("kirby", 6)}), \
+                patch.object(docs, "file_menu", return_value=menu), \
+                patch.object(docs, "file_assists", return_value=[]), \
+                patch.object(docs, "fighter_data_snapshot", return_value={6: {"moves": [], "stats": []}}):
+            text, _ = docs.render("kirby")
         self.assertIn("supplied file defaults, not Rust defaults", text)
         self.assertIn("not your installed or unsaved menu state", text)
+        self.assertIn("runtime guarantees", text)
         self.assertIn("current automatic grabs require your shield", text)
+        self.assertIn("dormant legacy rule lists, not live arbitration", text)
+        self.assertIn("universal held Defense policies are dormant", text)
+        self.assertIn("rejected and require explicit migration", text)
+        self.assertIn("retired tuning names loadable or roundtrippable", text)
+        self.assertIn("only when deployment text and canonical data asset reads are authorized", text)
 
 if __name__ == "__main__":
     unittest.main()

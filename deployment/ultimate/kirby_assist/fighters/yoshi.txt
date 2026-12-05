@@ -140,8 +140,7 @@ name = B-Reverse
 [yoshi.x.__builtin_short_hop]
 default = true
 name = Built-in: Short hop
-builtin = short_hop
-
+builtin = normal
 [yoshi.attack.auto_oos_grab]
 name = AUTO OOS Front grab
 start_delay = 0

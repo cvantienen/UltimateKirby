@@ -18,6 +18,7 @@
 // so `kirby_assist_core::native_input` and similar callers are unaffected.
 
 pub mod config;
+mod retired_config;
 /// Fighter reference facts, profiles, native state tables and fighter-specific policies.
 pub mod fighters {
     pub mod auto_counter;

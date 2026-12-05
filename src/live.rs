@@ -204,7 +204,7 @@ fn settings_for_fighter(kind: Option<i32>, base: AssistSettings) -> AssistSettin
 unsafe fn live_match_ticket() -> Option<SessionTicket> {
     let mut state = STATE.lock().ok()?;
     if state
-        .request_seen
+        .delivery.request_seen
         .is_some_and(|seen| seen.elapsed() >= SESSION_OBSERVATION_GAP)
     {
         state.update_match(false);

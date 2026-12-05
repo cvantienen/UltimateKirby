@@ -12,6 +12,12 @@
 // `mod name;` includes name.rs in this crate; it does not start a thread or tool.
 //! Technical: Declares the plugin modules and exposes Skyline's load entry point.
 //! Plain English: This file wires the plugin together and starts it when Smash loads it.
+// Embedded menu suites belong to the host integration harnesses, not the plugin.
+#[cfg(test)]
+macro_rules! owned_menu_tests {
+    ($suite:ident; $($items:item)*) => {};
+}
+
 /// Declares the narrow native ABI boundary used by the live integration.
 mod game_ffi;
 /// Declares the Switch runtime integration and hook orchestration.

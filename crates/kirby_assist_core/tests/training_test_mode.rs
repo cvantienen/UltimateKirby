@@ -14,13 +14,20 @@ fn compatibility_requires_installed_training_without_a_logging_dependency() {
         for training in [false, true] {
             let active = training_test::active(installed, training);
             assert_eq!(active, installed && training);
-            let original=LiveConfig::parse("auto_mash = true\nauto_tech = true\nauto_sdi = true\nr3_turbo = true\ndpad_slide = true\nkirby_auto_duck = true").unwrap();
+            let original=LiveConfig::parse("auto_mash = true\nauto_tech = true\nauto_sdi = true\nturbo_walk_strength = 0.4\nledge_trap = true\nauto_turn_tilts_active = true").unwrap();
             assert_eq!(
                 format!("{original:?}"),
                 format!("{:?}", training_test::settings(original, active)),
                 "compatibility must not silently disable gameplay features"
             );
         }
+    }
+}
+
+#[test]
+fn retired_training_compatibility_settings_require_migration() {
+    for key in ["r3_turbo", "dpad_slide", "kirby_auto_duck"] {
+        assert_eq!(LiveConfig::parse(&format!("auto_mash = true\n{key} = true")).unwrap_err(), format!("line 2: retired configuration {key}; remove it or migrate to a supported fighter-specific recipe"));
     }
 }
 

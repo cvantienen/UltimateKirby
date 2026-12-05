@@ -350,42 +350,24 @@ actions = short_hop:1
 default = true
 ```
 
-Current menu has nine built-in choices: Short hop, Turbo t-bag, Ledge trump,
-Auto-spacing, Counter, Auto-defense and the three helpers' Toggle variants.
-`normal` means **Short hop**, not passthrough; `__normal_button` is its stable
-internal ID. Legacy `ledge_assist` is accepted but not offered in the current
-nine-choice picker.
+Current visible built-ins are **Default**, **Ledge trump**, **L mode swap** and
+**Counter** (Lucina-only admission). Serialized tokens are `normal`,
+`ledge_trump`, `l_mode_swap` and `counter_hold`; `__normal_button` is the
+stable Default identity, not a short-hop tape. R3 defaults to L mode swap and
+other empty slots to Default, after saved defaults/manual recipes resolve.
 
-| Built-in menu choice | Meaning / activation distinction |
-| --- | --- |
-| Short hop (`normal`) | Current short-hop helper, not physical passthrough; stable ID remains `__normal_button` |
-| Turbo t-bag (`turbo_teabag`) | Held input helper; its crouching is controller input, not animation-rate editing |
-| Ledge trump (`ledge_trump`) | Explicit button-started ledge attempt, not an always-ON mode or automatic attack |
-| Auto-spacing | Held spacing helper; uses its own fighter settings and native admission, not an authored action tape |
-| Counter | Held counter helper for a supported fighter; selecting a label cannot supply missing native move support |
-| Auto-defense | Held defensive helper, separate from ordinary recipe playback and fixed OOS grabs |
-| Auto-spacing Toggle | Fresh press toggles spacing activation; holding is not repeated toggle presses |
-| Counter Toggle | Toggle activation variant of the counter helper, still subject to fighter/native support |
-| Auto-defense Toggle | Toggle activation variant of the defense helper, not a legacy `mode = ...` section |
+Known retired built-ins `short_hop`, `auto_defense_hold`,
+`auto_defense_toggle`, `auto_spacing` and `auto_spacing_toggle` are
+rejected. Use `actions = short_hop:1` for literal jump input and L mode swap
+for spacing. Universal held-defense is dormant; active ledge guard/OOS are
+separate. `Builtin::AutoSpacing` and `AutoSpacingToggle` variants were removed;
+active L-selected spacing is unchanged. Other retained source enum identities
+are not all selectable menu choices. Saved-name rejection does not imply all
+corresponding direct API fields were removed.
 
-The editor writes canonical built-in tokens for these choices; use
-[current controls](CONTROLS.md) and the individual feature guides for admission,
-cancellation and exact helper configuration. A helper choice does not embed or
-inherit another fighter's action tape. Source `Builtin::MENU` defines visible
-choices; `Builtin::ALL` also retains legacy parsing identities.
-
-Use a recipe action such as `short_hop:1` for explicit short-hop input. Ledge trump starts only when
-assigned to and pressed from a button slot.
-Use only button slots X/Y/D-pad/L3/R3. Do not combine builtin with actions.
-
-Compatibility-only mode values: `ledge_trap`, `auto_tech`,
-`auto_mash`, `idle_crouch`, `tilt_turn`, `spot_punish`, `out_of_shield`.
-The parser accepts `mode = VALUE` followed by `activation = hold` or
-`activation = toggle`, with no actions/nonzero delay, only on supported fighter
-button rows. Idle crouch is Kirby-only; other retained Mode values report general support.
-That compatibility support does not make them current live button choices.
-These legacy bindings are not the current assist ON/OFF controls. Use the
-`builtin = ledge_trump` button action for a button-mapped ledge trump.
+Retired `mode`/`activation` sections and trigger/universal X/Y bindings
+require explicit migration. See [saved-name rejection](SETTINGS_REFERENCE.md#retired-saved-names-require-migration).
+Do not combine builtins with actions or infer native move acceptance from a label.
 
 ## Fighter-setting keys
 
@@ -465,31 +447,12 @@ out_of_shield_default = true
 | `counter_half_depth` | 1–30 | Body half-depth for melee prediction |
 | `counter_aim_after_activation` | `true` / `false` | While Lucina's counter is held and active, aim controller input toward the validated target; does not change native facing or status |
 | `auto_spacing_minimum_distance` | 0–150 | Compatibility minimum-spacing distance |
-| `auto_spacing_ground_move` | 0–5 | Integer ground move selector |
-| `auto_spacing_ground_startup` | 1–300 | Ground move startup in frames |
-| `auto_spacing_ground_active_frames` | 1–300 | Ground move active duration in frames |
-| `auto_spacing_ground_reach` | 0–150 | Ground move reach estimate |
-| `auto_spacing_ground_height` | 0–100 | Ground move height tolerance |
-| `auto_spacing_ground_commitment` | 1–300 | Ground move commitment in frames |
-| `auto_spacing_aerial_move` | 0–5 | Integer aerial move selector |
-| `auto_spacing_aerial_startup` | 1–300 | Aerial move startup in frames |
-| `auto_spacing_aerial_active_frames` | 1–300 | Aerial move active duration in frames |
-| `auto_spacing_aerial_reach` | 0–150 | Aerial move reach estimate |
-| `auto_spacing_aerial_height` | 0–100 | Aerial move height tolerance |
-| `auto_spacing_aerial_commitment` | 1–300 | Aerial move commitment in frames |
 | `auto_di_default` | `true` / `false` | Auto-DI at startup |
 | `auto_sdi_default` | `true` / `false` | Auto-SDI at startup |
-| `auto_spacing_engagement_range` | 0–150 | Compatibility engagement-range setting |
-| `auto_spacing_engagement_height` | 0–100 | Maximum vertical target separation for spacing engagement; projected through startup/input delay when move timing is available |
+| `auto_spacing_engagement_range` | 0–150 | Current horizontal root-distance engagement gate |
+| `auto_spacing_engagement_height` | 0–100 | Current vertical root-distance engagement gate; no retired move-timing projection |
 | `auto_spacing_ground_retreat_stick` | 0–1 | Automatic ground retreat stick strength; 0 emits neutral retreat input without disabling spacing ownership |
 | `auto_spacing_air_retreat_stick` | 0–1 | Automatic air retreat stick strength; 0 emits neutral retreat input without disabling spacing ownership |
-| `auto_spacing_ground_speed` | 0–1 | Retained, ignored compatibility key |
-| `auto_spacing_maximum_drift` | 0–1 | Retained, ignored compatibility key |
-| `auto_spacing_minimum_drift` | 0–1 | Retained, ignored compatibility key |
-| `auto_spacing_ground_braking` | `true` / `false` | Retained, ignored compatibility key |
-| `auto_spacing_air_braking` | `true` / `false` | Retained, ignored compatibility key |
-| `auto_spacing_braking_distance` | 0–150 | Retained, ignored compatibility key |
-| `auto_defense_lead_frames` | 0–30 | Defensive input lead time in frames |
 
 Put tilt directions in the fighter's settings section, independently of the selected
 ledge response. The existing Tilt Turn menu toggle still controls activation:
@@ -517,7 +480,7 @@ auto_tech = true
 
 | Key(s) | Value syntax / accepted bounds |
 | --- | --- |
-| `enabled`, `auto_mash`, `auto_tech`, `takeover`, `tech_debug` | `true` / `false` |
+| `enabled`, `auto_mash`, `auto_tech`, `takeover | `true` / `false` |
 | `autopilot_shield`, `down_tilt_trip_smash`, `kirby_fair1_smash` | `true` / `false`; helpers retain their fighter/scope restrictions |
 | `auto_sdi`, `auto_spot_dodge`, `auto_di` | `true` / `false` |
 | `control_layout` | `default` / `brother` |
@@ -527,9 +490,9 @@ auto_tech = true
 | `tech_lookahead_frames` | Finite 1–5 |
 | `tech_cooldown_frames` | Integer 0–65535 |
 | `sequence_input_delay_frames` | Integer 0–120; subtract from sequence acquisition delay without shortening input holds |
-| `auto_turn_tilts_active`, `auto_turn_tilit_active` | `true` / `false`; second spelling is a compatibility alias |
+| `auto_turn_tilts_active | `true` / `false`; retired misspelling is rejected |
 | `auto_turn_tilts` | Comma-separated `down`, `forward`, `up` (or `none`); selects active tilt directions |
-| `ledge_trap`, `ledge_drop_defense`, `ledge_distance_agnostic`, `ledge_manual_spacing`, `ledge_auto_position`, `ledge_throw_outward` | `true` / `false` |
+| `ledge_trap`, `ledge_drop_defense`, `ledge_distance_agnostic`, `ledge_manual_spacing`, `ledge_auto_position | `true` / `false` |
 | `ledge_trap_range`, `ledge_trap_vertical_range` | Finite 1–20 |
 | `ledge_follow_range`, `ledge_follow_vertical_range` | Finite 1–100 |
 | `ledge_walk_strength` | Finite 0.1–0.45 |
@@ -537,26 +500,14 @@ auto_tech = true
 | `ledge_move_strength` | Finite 0.1–1 |
 | `ledge_grab_button` | `R`, `L`, `ZL` |
 | `turbo_walk_strength` | Finite 0.05–0.6; horizontal creep amount for the selected Turbo t-bag built-in |
-| `dpad_b_reverse`, `dpad_slide` | `true` / `false`; accepted for old-file compatibility but have no effect |
-| `kirby_auto_duck` | `true` / `false`; accepted for old-file compatibility but has no effect |
 
-Accepted legacy no-effect Turbo keys: `r3_turbo`, `l3_turbo`, `dpad_turbo` and
-`turbo_phase_frames`. Boolean values are validated but cannot activate the
-helper; `turbo_phase_frames` is range-checked to 1–10 but no longer changes its
-cadence.
-
-Other accepted **ignored** compatibility keys: `combo_enabled`, `combo_starter`,
-`combo_max_start_percent`, `combo_grab_range`, `combo_fair_range`, `mash_interval_frames`, `alternate_mash`,
-`mash_buttons_per_frame`, `ledge_nair_hit_lead_frames`,
-`ledge_stone_hit_lead_frames`, `ledge_stone_startup_frames`,
-`ledge_drop_request_timeout_frames`, `ledge_roll_hit_window_frames`,
-`ledge_grab_buffer_frames`, `ledge_getup_attack`, `ledge_jump_response`,
-`ledge_fair_range`, `ledge_fair_vertical_range`, `ledge_fair_delay_frames`,
-`ledge_fair_lead_frames`, `ledge_fair_jump_squat_buffer`, `ledge_fair_buffer_frame`,
-`ledge_roll_dash_range`, `ledge_roll_smash_range`, `ledge_roll_distance`,
-`ledge_tilt_range`, `ledge_grab_range`, `ledge_anti_air_range`,
-`ledge_anti_air_height`.
-They do not configure a current automatic response. Unknown keys are rejected.
+Known retired shared settings are rejected rather than ignored. This includes
+old mash cadence, combo, duck, D-pad/turbo switches, compiled ledge timing/range
+selectors, `ledge_throw_outward`, `tech_debug` and the misspelled
+`auto_turn_tilit_active`. Use the canonical `auto_turn_tilts_active` key.
+The exact [migration list](SETTINGS_REFERENCE.md#retired-saved-names-require-migration)
+separates retired saved names from retained dormant model metadata. Unknown
+keys also fail. A config.txt fallback does not bypass this validation.
 
 ## Validate before uploading
 

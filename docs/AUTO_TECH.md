@@ -19,13 +19,12 @@ auto_tech = true
 tech_lookahead_frames = 5
 tech_cooldown_frames = 40
 takeover = true
-tech_debug = true
 ```
 
 This is a focused configuration example, not an instruction to overwrite the
 whole section. Rust fallback lookahead is 3 (accepted 1–5), cooldown 40 and
-takeover/debug false. Supplied universal lookahead is 5 and takeover/debug true.
-`tech_debug` controls extra diagnostic evidence in the Standard build. See [Fighter settings](FIGHTER_SETTINGS.md) for body-probe estimates and
+takeover false. Previously documented universal lookahead is 5 and takeover true.
+The retired saved key `tech_debug` is rejected; remove it before loading. See [Fighter settings](FIGHTER_SETTINGS.md) for body-probe estimates and
 startup preferences and [Sequence files](SEQUENCE_FILES.md) for settings precedence.
 The guard button in the selected game mapping must really be Shield.
 
@@ -88,7 +87,7 @@ exclusive authored tape during incapacitation.
 
 ## Diagnose before changing timing
 
-With `tech_debug`, distinguish a collision forecast,
+Using available diagnostic observations, distinguish a collision forecast,
 requested Shield, mapped fresh Guard edge and actual native tech status. Those
 are four different observations. Check controller mapping and takeover first,
 then contact/stop/eligibility and the probe estimates. Do not interpret a proposal
@@ -96,7 +95,8 @@ or mapper receipt as a successful tech. Runtime logging is independent of assist
 
 For Rust readers, `src/live/tech.rs::assess_tech` reads eligibility/contact and
 `input_feedback` reads consumed Guard and damage reaction time. The live scheduler
-uses `tech_input.rs`; `policies/tools.rs::AutoTech` is a generic scenario preset,
+uses `shared/survival/tech_input.rs::TechInput`, not the unused
+`FrameTechInput` model; `policies/tools.rs::AutoTech` is a generic scenario preset,
 not the native scheduler. `Option<f32>` contact means either a finite estimate or
 no contact evidence. Adding a state requires verified native safety and focused
 contact/acknowledgment/cooldown regressions, not simply extending a status range.

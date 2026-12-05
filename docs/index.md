@@ -28,11 +28,12 @@ change native moves, hitboxes, physics, or fighter status.
 ### Understand a feature
 
 Use [Auto-Spacing & Attack](AUTO_SPACING.md), [Counter](AUTO_COUNTER.md),
-[Auto Defense](AUTO_DEFENSE.md), and [projectile reflection](PROJECTILE_REFLECT.md)
-for the supported built-in helpers and their fighter-specific limits.
+[projectile reflection](PROJECTILE_REFLECT.md) for active helper limits.
+[Auto Defense](AUTO_DEFENSE.md) documents the dormant universal held policy,
+not an active helper.
 Start with [assist rules](REACTION_RULES.md) for automatic reactions, or use the
 specific guides for [ledge autopilot](LEDGE_TRAP.md),
-[shield pressure](SHIELD_PRESSURE.md), [out of shield](OUT_OF_SHIELD.md),
+[dormant shield pressure](SHIELD_PRESSURE.md), [active out of shield](OUT_OF_SHIELD.md),
 [grab dodge](GRAB_DODGE.md), [automatic tech](AUTO_TECH.md),
 [DI/SDI](DI_SDI.md), and
 [training/monitoring](TRAINING_MONITOR.md). The assist guides distinguish

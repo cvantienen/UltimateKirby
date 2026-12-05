@@ -18,6 +18,11 @@ use std::{
     cell::RefCell,
     ffi::{c_char, c_void, CStr},
 };
+// Keep the production view without rerunning live_menu's embedded suites.
+macro_rules! owned_menu_tests {
+    ($suite:ident; $($items:item)*) => {};
+}
+
 #[path = "../../../src/live/settings_menu/view.rs"]
 mod view;
 use view::Snapshot;

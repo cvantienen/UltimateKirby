@@ -74,6 +74,10 @@ timing, menu text caching and health counters are grouped with their parents.
 | `deployment/ultimate/kirby_assist/sequences.txt` | Canonical user-authored sequence and settings configuration. |
 | `docs/DEVELOPMENT.md` / `docs/ARCHITECTURE.md` | Beginner change/debug workflow / runtime data flow and synchronization boundaries. |
 
+`State` uses explicit `session_route`, `delivery`, `combat`, `survival` and
+`presentation` groups; see [architecture](ARCHITECTURE.md#3-publish-through-the-shared-state-boundary).
+The groups retain one shared lock and the existing reset/cancellation fences.
+
 Separate test-named modules live under each package's `tests/unit/` directory,
 with subdirectories mirroring their implementations. The implementations
 include them with `#[cfg(test)]` and `#[path = "..."]`, preserving access to
@@ -141,8 +145,9 @@ cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline
 For documentation changes, check generated pages and build the site:
 
 ```sh
-python3 tools/update_fighter_docs.py --check
-.venv-docs/bin/python tools/update_cheatsheets.py --check
+# Reads deployment/data assets; run only with explicit asset-read approval:
+python3 tools/maintenance/update_fighter_docs.py --check
+.venv-docs/bin/python tools/maintenance/update_cheatsheets.py --check
 .venv-docs/bin/python -m mkdocs build --strict
 ```
 
@@ -163,8 +168,10 @@ remain available for supported ledge and button responses. See
 
 ## File-authored defensive responses
 
-`policies/defense_response.rs` in the core crate reuses `InputTimeline` for
-`shield_hit` and `grab_dodged` recipes. `policies/out_of_shield.rs` gates a
+`policies/defense_response.rs::Response` reuses `InputTimeline` for configured
+responses and shared Up-B receipts. Its separate `Defense` type has no production
+caller; nor does `shield_pressure::Pressure`. Rich `shield_hit`/`grab_dodged`
+metadata is dormant, not the live simple `auto_*` event path. `policies/out_of_shield.rs` gates a
 confirmed shield-contact response; `policies/spot_dodge.rs` records native dodge
 acceptance before an optional follow-up. `policies/reaction_rules.rs` caches
 trigger/range metadata on recipe edits.
@@ -176,7 +183,9 @@ The live adapter follows one confirmed identity without adding a global object
 scan, hook or live file read. See [OOS](OUT_OF_SHIELD.md) and
 [Grab dodge](GRAB_DODGE.md).
 
-`crates/kirby_assist_core/src/policies/spot_punish.rs` owns configured spot-dodge responses; it reuses the recovery targets and shared input timeline. [Spot punish](SPOT_PUNISH.md) documents its separate list.
+`policies/spot_punish.rs` retains the dormant detailed spot-dodge policy. Live
+`auto_spot_dodge` uses the simple automatic watcher instead;
+[Spot punish](SPOT_PUNISH.md) explains that distinction.
 
 ### Loader stack headroom
 

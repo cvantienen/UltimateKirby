@@ -10,7 +10,7 @@ fighter status. A recipe requesting Down+B still asks Smash to accept Down+B.
    config fallback when that section is absent; see [configuration](SEQUENCE_FILES.md).
 2. The exact native fighter profile supplies grab reference facts. Missing facts
    stay unknown; another fighter is never substituted.
-3. `[fighter.settings]` overrides individual policy values. The complete 83-key
+3. `[fighter.settings]` overrides individual policy values. The stable tuning
    schema below comes from `fighters/fighter_tuning.rs`: `KEYS`, `DEFAULTS`,
    `Tuning::values`, `bounds`, `set` and `visible`.
 4. A recipe's explicit ranges, delays and inputs are separate. Editing a tuning
@@ -40,8 +40,8 @@ In the text file use the registered profile name, e.g.:
 [lucina.settings]
 grab_dodge_lookahead = 7
 counter_default = true
-counter_startup = 7
-counter_margin = 3
+counter_startup = 6
+counter_margin = 10
 ```
 
 This estimates incoming-grab contact seven frames ahead and saves Lucina's
@@ -80,7 +80,7 @@ valid override. Omit the key to keep reference-derived behavior.
   all three. The current Tilt face switch must be enabled; side/up C-stick aiming
   requires the game's **Tilt Attack** mapping, which the mod cannot verify.
 - Reflect rows are Game & Watch-only; counter rows are Lucina-only for the
-  standalone auto-counter path. A universal held Counter/Auto Defense binding
+  standalone auto-counter path. A current Counter binding
   is a different tool; see [Counter](AUTO_COUNTER.md), [Defense](AUTO_DEFENSE.md).
 - Auto Space is a held/bound tool, not enabled by choosing a move selector alone.
   Ground selectors: 0 disabled, 1 jab, 2 forward tilt, 3 up tilt, 4 down tilt,
@@ -89,7 +89,13 @@ valid override. Omit the key to keep reference-derived behavior.
 - DI/SDI preferences are experimental; they are not terrain-aware guarantees.
   [Damage response](TRIP_AND_SDI.md) explains their live gates.
 
-## All 83 accepted keys
+## Tuning schema and accepted keys
+
+The storage schema reserves 86 positions; that is not 86 accepted saved names.
+Retired positions remain reserved to avoid index reuse, but their saved keys are
+rejected. The table below lists accepted active or retained model fields.
+See [explicit migration](SETTINGS_REFERENCE.md#retired-saved-names-require-migration)
+for rejected fighter spacing/defense names.
 
 `startup` = saved preference; current switch is separate. `current` = policy
 value/estimate available to current decisions, subject to the prerequisites above.
@@ -142,7 +148,7 @@ The min/max columns are inclusive; the menu increment does not constrain file de
 | `shield_scan_x` | Shield: scan X cutoff; all fighters | 96 | 1–300; 1 | world units | current |
 | `shield_scan_y` | Shield: scan Y cutoff; all fighters | 96 | 1–300; 1 | world units | current |
 | `auto_grab_close_range` | Automatic grab: shielded range; all fighters | standing override/reference if standing and dash references are valid; otherwise 0 | 0–150; 0.5 | world units | current |
-| `auto_grab_dash_range` | Automatic grab: approach range; all fighters | max(close, standing × dash reach / standing reference reach); otherwise 0 | 0–150; 0.5 | world units | current |
+| `auto_grab_dash_range` | Dormant approach range | max(close, standing × dash reach / standing reference reach); otherwise 0 | 0–150; 0.5 | world units | ignored by live shield-only grabs |
 | `reflect_default` | Auto-reflect at startup; Game & Watch only | false | true / false; toggle | boolean | startup |
 | `reflect_startup` | Reflect: startup frames; Game & Watch only | 6 | 6–30; 1 | frames | current |
 | `reflect_margin` | Reflect: early margin; Game & Watch only | 2 | 0–8; 1 | frames | current |
@@ -160,30 +166,12 @@ The min/max columns are inclusive; the menu increment does not constrain file de
 | `counter_height` | Counter: body height; Lucina only | 16 | 1–60; 0.5 | world units | current |
 | `counter_half_depth` | Counter: body half-depth; Lucina only | 5 | 1–30; 0.5 | world units | current |
 | `auto_spacing_minimum_distance` | Auto-spacing: minimum distance; hidden in Fighter Settings | 15 | 0–150; 0.5 | world units | current |
-| `auto_spacing_ground_move` | Spacing ground move (0-5); all fighters | 0 | 0–5; 1 | selector | current |
-| `auto_spacing_ground_startup` | Spacing ground: startup frames; all fighters | 8 | 1–300; 1 | frames | current |
-| `auto_spacing_ground_active_frames` | Spacing ground: active frames; all fighters | 5 | 1–300; 1 | frames | current |
-| `auto_spacing_ground_reach` | Spacing ground: reach estimate; all fighters | 20 | 0–150; 0.5 | world units | current |
-| `auto_spacing_ground_height` | Spacing ground: height tolerance; all fighters | 9 | 0–100; 0.5 | world units | current |
-| `auto_spacing_ground_commitment` | Spacing ground: commitment frames; all fighters | 33 | 1–300; 1 | frames | current |
-| `auto_spacing_aerial_move` | Spacing aerial move (0-5); all fighters | 0 | 0–5; 1 | selector | current |
-| `auto_spacing_aerial_startup` | Spacing aerial: startup frames; all fighters | 6 | 1–300; 1 | frames | current |
-| `auto_spacing_aerial_active_frames` | Spacing aerial: active frames; all fighters | 3 | 1–300; 1 | frames | current |
-| `auto_spacing_aerial_reach` | Spacing aerial: reach estimate; all fighters | 20 | 0–150; 0.5 | world units | current |
-| `auto_spacing_aerial_height` | Spacing aerial: height tolerance; all fighters | 12 | 0–100; 0.5 | world units | current |
-| `auto_spacing_aerial_commitment` | Spacing aerial: commitment frames; all fighters | 30 | 1–300; 1 | frames | current |
 | `auto_di_default` | Auto DI (experimental); all fighters | false | true / false; toggle | boolean | startup |
 | `auto_sdi_default` | Auto SDI (experimental); all fighters | false | true / false; toggle | boolean | startup |
+| `auto_spacing_engagement_height` | Spacing: attack engagement height | 12 | 0–100; 0.5 | world units | current vertical root-distance gate |
 | `auto_spacing_engagement_range` | Spacing: attack engagement range; hidden in Fighter Settings | 20 | 0–150; 0.5 | world units | current |
-| `auto_spacing_ground_speed` | Spacing: manual ground walk cap; all fighters | 0.49 | 0–1; 0.01 | stick fraction | current; native non-dash limit also applies |
 | `auto_spacing_ground_retreat_stick` | Spacing: max ground retreat stick %; all fighters | 1 (100%) | 0–1; 0.01 (menu: 0–100%; 1%) | stick fraction | automatic retreat only; 100% permits full native stick |
 | `auto_spacing_air_retreat_stick` | Spacing: max air retreat stick %; all fighters | 1 (100%) | 0–1; 0.01 (menu: 0–100%; 1%) | stick fraction | automatic retreat only; aerial selection/manual drift unchanged |
-| `auto_spacing_maximum_drift` | Spacing: maximum approach drift; all fighters | 1 | 0–1; 0.01 | stick fraction | ignored |
-| `auto_spacing_minimum_drift` | Spacing: minimum approach strength; all fighters | 0.1 | 0–1; 0.01 | stick fraction | ignored |
-| `auto_spacing_ground_braking` | Spacing: Ground Braking; all fighters | true | true / false; toggle | boolean | ignored |
-| `auto_spacing_air_braking` | Spacing: Air Braking; all fighters | true | true / false; toggle | boolean | ignored |
-| `auto_spacing_braking_distance` | Spacing: braking activation distance; all fighters | 10 | 0–150; 0.5 | world units | ignored |
-| `auto_defense_lead_frames` | Auto Defense lead (frames); all fighters | 4 | 0–30; 1 | frames | current |
 
 ## What each value changes
 
@@ -238,7 +226,7 @@ The min/max columns are inclusive; the menu increment does not constrain file de
 - **`reflect_half_width`:** Estimated body half-width for incoming projectile prediction; does not change native geometry.
 - **`reflect_height`:** Estimated body height above the root for incoming projectile prediction.
 - **`reflect_half_depth`:** Estimated depth allowance for incoming projectile prediction; off-plane attacks are ignored.
-- **`tilt_turn_down`:** Prepare down tilt toward the opponent. Schema fallback is ON for Kirby, Yoshi and Lucina; supplied Lucina overrides it OFF.
+- **`tilt_turn_down`:** Prepare down tilt toward the opponent. Schema fallback is ON for Kirby, Yoshi and Lucina; supplied Lucina enables up tilt and disables down/forward.
 - **`tilt_turn_forward`:** Aim physical forward C-stick tilts toward the opponent. Requires Tilt Attack C-stick mapping.
 - **`tilt_turn_up`:** Aim physical up C-stick tilts toward the opponent. Requires Tilt Attack C-stick mapping.
 - **`counter_default`:** Explicit fighter counter configuration; only verified down-special counters are supported.
@@ -247,29 +235,10 @@ The min/max columns are inclusive; the menu increment does not constrain file de
 - **`counter_half_width`:** Estimated horizontal body half-width for active melee hitbox prediction.
 - **`counter_height`:** Estimated body height above root for active melee hitbox prediction.
 - **`counter_half_depth`:** Estimated body half-depth for active melee hitbox prediction.
-- **`auto_spacing_minimum_distance`:** Minimum root-to-root spacing while the assigned Auto-Spacing & Attack button is held. Universal input assistance, never a toggle.
-- **`auto_spacing_ground_move`:** 0 disabled (default for every fighter); 1 jab; 2 forward tilt; 3 up tilt; 4 down tilt; 5 back (invalid, disabled). Ground tilts use directional tilt inputs, never move or status edits.
-- **`auto_spacing_ground_startup`:** Estimated frames before the configured ground attack becomes active; does not change native startup.
-- **`auto_spacing_ground_active_frames`:** Estimated active duration of the configured ground attack; never changes native hitboxes.
-- **`auto_spacing_ground_reach`:** Tunable ground reach estimate, not an exact hitbox or hit guarantee.
-- **`auto_spacing_ground_height`:** Tunable ground root-height tolerance, not an exact hitbox or hit guarantee.
-- **`auto_spacing_ground_commitment`:** Estimated total ground attack commitment in frames; independent of startup and active duration.
-- **`auto_spacing_aerial_move`:** 0 disabled (default for every fighter); 1 neutral air; 2 forward air; 3 up air; 4 down air; 5 back air. Already airborne only; never jumps or consumes manual jump.
-- **`auto_spacing_aerial_startup`:** Estimated frames before the configured aerial becomes active; does not change native startup.
-- **`auto_spacing_aerial_active_frames`:** Estimated active duration of the configured aerial; never changes native hitboxes.
-- **`auto_spacing_aerial_reach`:** Tunable aerial reach estimate, not an exact hitbox or hit guarantee.
-- **`auto_spacing_aerial_height`:** Tunable aerial root-height tolerance, not an exact hitbox or hit guarantee.
-- **`auto_spacing_aerial_commitment`:** Estimated total aerial commitment in frames; independent of startup and active duration.
+- **`auto_spacing_minimum_distance`:** Minimum root-to-root retreat distance while Spacing is selected and L held. No native movement edits.
 - **`auto_di_default`:** Experimental input-only DI with observed blast bounds; not terrain-aware or guaranteed survival. Default OFF.
 - **`auto_sdi_default`:** Experimental input-only SDI with observed blast bounds and attacker direction. Default OFF.
-- **`auto_spacing_engagement_range`:** Attack only inside this horizontal distance. Ground approach walks toward the target even outside attack range; aerial direction stays manual outside range. Independent of minimum retreat spacing; holding blocks other automatic modes.
-- **`auto_spacing_ground_speed`:** Legacy ground-cap value retained for saved configurations. Live manual Auto Space uses the maximum native non-dash stick value; assisted retreat uses full strength and may dash.
-- **`auto_spacing_maximum_drift`:** Legacy drift value retained for saved configurations. Auto Space now leaves manual aerial drift unrestricted and uses full drift for retreat.
-- **`auto_spacing_minimum_drift`:** Legacy minimum-drift value retained for saved configurations; Auto Space no longer tapers movement.
-- **`auto_spacing_ground_braking`:** Legacy ground-braking setting; ignored because Auto Space braking has been removed.
-- **`auto_spacing_air_braking`:** Legacy air-braking setting; ignored because Auto Space braking has been removed.
-- **`auto_spacing_braking_distance`:** Legacy braking-distance setting; ignored because Auto Space braking has been removed.
-- **`auto_defense_lead_frames`:** Frames ahead of predicted contact to begin Auto Defense (0-30, default 4). Input-only timing, not native move startup.
+- **`auto_spacing_engagement_range`:** Attack only inside this horizontal distance. No inward approach is added outside this range; eligible retreat uses minimum distance and separate ground/air stick caps.
 
 ## Worked changes and troubleshooting
 
@@ -287,7 +256,7 @@ Larger envelopes can create false early warnings and waste inputs.
 **Counter does nothing:** check Lucina identity, current enable/binding state,
 explicit fighter configuration, special readiness, incoming melee evidence and
 ownership first. Never lower a startup estimate to pretend the native counter
-starts sooner. Supplied Lucina uses startup 7, margin 3, half-width 9, height 17,
+starts sooner. Supplied Lucina uses startup 6, margin 10, half-width 10, height 17,
 depth 6; generic schema fallbacks are 6,2,5,16,5.
 
 **Bucket does nothing:** Game & Watch requires explicit `reflect_default`, native
@@ -302,7 +271,7 @@ See [projectile defense](PROJECTILE_REFLECT.md).
 Choose a supported move and realistic startup/active/commitment/reach estimates;
 ensure the mode has a binding and valid opponent/state. Ground move 5 is accepted
 but intentionally disabled. Increasing commitment holds the policy's commitment
-budget, not the move's animation. The six legacy speed/drift/braking fields
+budget, not the move's animation. Retired speed/drift/braking and move-timing fields
 76–81 are ignored; changing them cannot restore removed braking/tapering.
 
 ## Expand the Rust schema safely

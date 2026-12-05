@@ -48,7 +48,7 @@ A committed response owns authored inputs, including neutral waits. Native
 progress, not repeated mapper polls, spends duration; stop pauses it. Automatic
 tapes can finish a previously delivered hold across a bounded observation gap
 without bursting unseen actions. Safety, ledge admission and protected owners
-can prevent a new response; Held Defense/Counter can explicitly replace a
+can prevent a new response; Counter can explicitly replace a
 nonsafety committed owner. Delivered Grab receipts cannot become Special;
 immediate Up-B may replace only an undelivered automatic grab. Damage/capture,
 mode/scope loss, invalid clocks/timeouts and invalid locked target cancel. Inputs

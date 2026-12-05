@@ -34,7 +34,7 @@ snapshots, not your installed file or unsaved Training draft. Follow
 [the full configuration walkthrough](FIGHTER_CONFIGS.md) to choose/edit the exact
 fighter row, set explicit start delay/actions, save with Y alone and wait for
 success. External file edits require restart; current mode activation is separate
-from saved startup preference. Use [all 83 tuning keys](FIGHTER_SETTINGS.md) for
+from saved startup preference. Use [the fighter tuning reference](FIGHTER_SETTINGS.md) for
 valid ranges, units, menu visibility and active/legacy effects.
 
 New choices should reuse existing input primitives under the exact profile prefix.

@@ -654,15 +654,20 @@ fn auto_react_rebases_a_crossed_one_frame_step_without_shortening_the_next_input
 }
 
 #[test]
-fn a_saved_y_dash_grab_uses_native_r_even_when_r_has_a_custom_binding() {
+fn a_saved_y_dash_grab_uses_native_r_without_running_a_custom_r3_binding() {
     use kirby_assist_core::{
         button_bindings::Builtin,
         fighter_profiles::{presets::PresetSlot, FighterProfiles},
         settings_menu::MenuSelection,
     };
+    assert_eq!(Catalog::parse("[bowser.r.rebound]\ndefault=true\nbuiltin=normal\n").unwrap_err(), "line 1: retired configuration [bowser.r.rebound]; remove it or migrate to a supported fighter-specific recipe");
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
-        for builtin in Builtin::ALL {
-            let source=format!("[bowser.y.grab]\ndefault=true\nstart_delay=0\nactions=check:enemy_within:45:0,drift:opponent:1:1,opponent_input:r:0:0:1\n[bowser.r.rebound]\ndefault=true\nbuiltin={}\n",builtin.token());
+        for builtin in [
+            Builtin::Normal, Builtin::LedgeAssist, Builtin::TurboTeabag,
+            Builtin::LedgeTrump, Builtin::Counter, Builtin::CounterToggle,
+            Builtin::LModeSwap,
+        ] {
+            let source=format!("[bowser.y.grab]\ndefault=true\nstart_delay=0\nactions=check:enemy_within:45:0,drift:opponent:1:1,opponent_input:r:0:0:1\n[bowser.r3.rebound]\ndefault=true\nbuiltin={}\n",builtin.token());
             let cat = Catalog::parse(&source).unwrap();
             let mut profiles = FighterProfiles::default();
             profiles.add_sequence_choices(&cat).unwrap();
@@ -727,7 +732,7 @@ fn a_saved_y_dash_grab_uses_native_r_even_when_r_has_a_custom_binding() {
             assert_eq!(
                 menu.preview_slot,
                 Some(PresetSlot::Y),
-                "generated R never runs its physical binding"
+                "generated native R never starts the custom R3 binding"
             );
             assert_eq!(
                 mapped_sequence_cstick(0x219, [0.; 2]),

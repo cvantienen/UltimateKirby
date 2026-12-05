@@ -391,6 +391,7 @@ fn read_updated(
     temp: &Path,
     update: impl FnOnce(&str) -> Result<String, String>,
 ) -> Result<(Option<String>, String), String> {
+    ensure_parent_directory(path)?;
     recover_paths(path, temp)?;
     let original = if exists(path)? {
         Some(String::from_utf8(read_bounded(path)?).map_err(|e| e.to_string())?)
@@ -503,8 +504,13 @@ fn write_verified(
     bytes: &[u8],
     verify_error: &str,
 ) -> Result<(), String> {
-    file.write_all(bytes).map_err(|e| e.to_string())?;
-    file.sync_all().map_err(|e| e.to_string())?;
+    // Skyline rejects writes past EOF; allocate the complete replacement first.
+    file.set_len(bytes.len() as u64)
+        .map_err(|e| format!("Cannot allocate {}: {e}", path.display()))?;
+    file.write_all(bytes)
+        .map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
+    file.sync_all()
+        .map_err(|e| format!("Cannot flush {}: {e}", path.display()))?;
     drop(file);
     if read_bounded(path)? == bytes {
         Ok(())
@@ -596,11 +602,25 @@ fn recovery_path(path: &Path) -> std::path::PathBuf {
         path.file_name().unwrap_or_default().to_string_lossy()
     ))
 }
+pub(super) fn ensure_parent_directory(path: &Path) -> Result<(), String> {
+    if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Cannot create save directory {}: {e}", parent.display()))?;
+    }
+    Ok(())
+}
+
+pub(super) fn is_not_found(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::NotFound
+        || error.raw_os_error() == Some(0x202)
+        || error.kind() == io::ErrorKind::Other && error.to_string() == "Result code: 514"
+}
+
 /// Checks path existence while distinguishing absence from filesystem errors.
 fn exists(path: &Path) -> Result<bool, String> {
     match fs::metadata(path) {
         Ok(_) => Ok(true),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) if is_not_found(&e) => Ok(false),
         Err(e) => Err(format!("Cannot inspect {}: {e}", path.display())),
     }
 }
@@ -689,6 +709,8 @@ where
 }
 
 #[cfg(test)]
-/// Filesystem-independent host regressions for save and recovery invariants.
-#[path = "../../../tests/unit/live/settings_menu/save.rs"]
-mod tests;
+owned_menu_tests! { save;
+    /// Filesystem-independent host regressions for save and recovery invariants.
+    #[path = "../../../tests/unit/live/settings_menu/save.rs"]
+    mod tests;
+}

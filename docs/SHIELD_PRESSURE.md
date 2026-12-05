@@ -1,14 +1,23 @@
 # Shield pressure: enemy shield history, not your shield hit
 
+> **Dormant policy reference.** `policies/shield_pressure.rs::Pressure` has
+> no production caller. The rich events and priority-builder examples below
+> describe retained core/editor logic, not an active Shield pressure mode.
+> They do not enable a live response by parsing successfully. For active
+> shield defense use [ledge guard](LEDGE_TRAP.md#held-l-defensive-shield)
+> and [OOS](OUT_OF_SHIELD.md); for live roll/dodge events use
+> [simple Auto react](REACTION_RULES.md).
+
+
 Shield pressure tracks **the opponent's shield**, then can recognize a roll
 originating from that shield. Out of shield instead operates from your shielding
 state; [Spot punish](SPOT_PUNISH.md) observes enemy spot dodges. These are distinct
-rule families, not interchangeable event names.
+source concepts, not interchangeable live event names.
 
-## Configure a detailed rule
+## Dormant detailed rule model
 
-Use the Shield pressure Training list in [Controls](CONTROLS.md). The portable
-menu starts its switch ON, but a matching saved rule is required. Detailed rules
+The retained Shield pressure list/model can represent these rules, but the live
+plugin does not call the policy. A menu flag or saved rule cannot activate it. Detailed rules
 have own-state, minimum/maximum X, height, side and priority; simple Auto react
 rules do not acquire these fields. Save via [Sequence files](SEQUENCE_FILES.md).
 

@@ -20,14 +20,15 @@ pub(super) fn mapper_candidate(index: i32) -> Option<u32> {
         return None;
     }
     let mut state = STATE.lock().ok()?;
-    if state.mapping_index != Some(index) {
+    if state.session_route.mapping_index != Some(index) {
         state.cancel();
-        state.associated_object = None;
-        state.mapping_index = Some(index);
+        state.session_route.associated_object = None;
+        state.session_route.mapping_index = Some(index);
     }
-    state.human_routes[index as usize]
+    state.session_route.human_routes[index as usize]
         .filter(|(id, seen)| {
-            Some(*id) == state.associated_object && seen.elapsed() < SESSION_OBSERVATION_GAP
+            Some(*id) == state.session_route.associated_object
+                && seen.elapsed() < SESSION_OBSERVATION_GAP
         })
         .map(|(id, _)| id)
 }
@@ -50,25 +51,25 @@ pub(super) unsafe fn admit_selected_route(index: i32) -> bool {
 /// Reset runtime policy while retaining session identity, observation sequence,
 /// and the settings menu's presentation/selection state.
 pub(super) fn reset_state(state: &mut State, retain_battle_presentation: bool) {
-    let mut session = state.session;
+    let mut session = state.session_route.session;
     session.update(false);
-    let sequence = state.observation_sequence.wrapping_add(1);
-    let settings_menu = state.settings_menu.take();
+    let sequence = state.session_route.observation_sequence.wrapping_add(1);
+    let settings_menu = state.presentation.settings_menu.take();
     let menu_fighter_kind = retain_battle_presentation
-        .then_some(state.menu_fighter_kind)
+        .then_some(state.presentation.menu_fighter_kind)
         .flatten();
-    let menu_battle_active = retain_battle_presentation && state.menu_battle_active;
+    let menu_battle_active = retain_battle_presentation && state.presentation.menu_battle_active;
     // Reset every policy, latch, handoff, pending input and discovered route.
     // Preserve monotonic fences so an in-flight old observation cannot publish
     // into a later enabled session with a coincidentally reused object ID.
     *state = State::new();
-    state.session = session;
-    state.observation_sequence = sequence;
-    state.settings_menu = settings_menu;
-    state.menu_fighter_kind = menu_fighter_kind;
-    state.menu_battle_active = menu_battle_active;
+    state.session_route.session = session;
+    state.session_route.observation_sequence = sequence;
+    state.presentation.settings_menu = settings_menu;
+    state.presentation.menu_fighter_kind = menu_fighter_kind;
+    state.presentation.menu_battle_active = menu_battle_active;
     if !retain_battle_presentation {
-        if let Some(menu) = state.settings_menu.as_mut() {
+        if let Some(menu) = state.presentation.settings_menu.as_mut() {
             menu.end_match();
         }
     }
@@ -83,12 +84,12 @@ pub(super) fn mapper_output_current(
 ) -> bool {
     publication.is_some_and(|(sequence, tick, object)| {
         feature_activity_allowed()
-            && state.session.accepts(ticket)
-            && state.mapping_index == Some(index)
-            && state.observation_sequence == sequence
-            && state.raw_tick == tick
-            && state.associated_object == Some(object)
-            && state.observed_object == Some(object)
+            && state.session_route.session.accepts(ticket)
+            && state.session_route.mapping_index == Some(index)
+            && state.session_route.observation_sequence == sequence
+            && state.delivery.raw_tick == tick
+            && state.session_route.associated_object == Some(object)
+            && state.session_route.observed_object == Some(object)
     })
 }
 /// Suspend local participation in the runtime, clearing any active state and resetting relevant flags.
@@ -108,13 +109,16 @@ pub(super) fn suspend_selected_route(index: i32) {
 fn suspend_route(selected_index: Option<i32>, retain_battle_presentation: bool) {
     let was_active = LOCAL_PARTICIPANT.swap(false, Ordering::AcqRel);
     if let Ok(mut state) = STATE.lock() {
-        if was_active || state.associated_object.is_some() || state.menu_battle_active {
+        if was_active
+            || state.session_route.associated_object.is_some()
+            || state.presentation.menu_battle_active
+        {
             attack_sources::clear();
             reset_state(&mut state, retain_battle_presentation);
             TRAINING_PASSTHROUGH.store(false, Ordering::Relaxed);
             TRAINING_MODAL_HANDOFF.store(false, Ordering::Relaxed);
         }
-        state.mapping_index = selected_index;
+        state.session_route.mapping_index = selected_index;
     }
 }
 /// Enable or disable the runtime, resetting state and clearing relevant flags as necessary.

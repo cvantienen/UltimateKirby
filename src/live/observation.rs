@@ -139,62 +139,73 @@ fn rule_needs_ground_observation(
 /// Determines the observation needs based on the current state and configuration.
 fn observation_needs(state: &State, config: &Config) -> ObservationNeeds {
     let trump_held = state
+        .presentation
         .settings_menu
         .as_ref()
         .is_some_and(|menu| menu.ledge_trump_held());
     let preview_selected = state
+        .presentation
         .settings_menu
         .as_ref()
         .is_some_and(|m| m.preview_slot().is_some());
     let file_ledge_timeline = state
+        .combat
         .ledge
         .as_ref()
         .is_some_and(LedgeTrap::file_timeline_active);
 
     ObservationNeeds {
         find_trump_edge: state
+            .combat
             .trump
             .as_ref()
             .is_none_or(|trump| trump.needs_edge(trump_held))
             && state
+                .combat
                 .trump_seek_tick
-                .is_none_or(|last| state.raw_tick.wrapping_sub(last) >= 30)
+                .is_none_or(|last| state.delivery.raw_tick.wrapping_sub(last) >= 30)
             && trump_held,
         find_trap_edge: config.assist.enabled
             && config.assist.auto_position
             && !config.assist.manual_spacing
             && !config.assist.distance_agnostic
-            && state.ledge_active
+            && state.combat.ledge_active
             && !preview_selected
             && state
+                .combat
                 .ledge_seek_tick
-                .is_none_or(|last| state.raw_tick.wrapping_sub(last) >= 30)
+                .is_none_or(|last| state.delivery.raw_tick.wrapping_sub(last) >= 30)
             && state
+                .combat
                 .ledge_position
                 .as_ref()
                 .is_none_or(|p| p.spot().is_none()),
-        observe_ledge: config.assist.enabled && state.ledge_active,
+        observe_ledge: config.assist.enabled && state.combat.ledge_active,
         preview_start: preview_selected && !file_ledge_timeline,
         continue_ledge_response: state
+            .combat
             .ledge
             .as_ref()
             .is_some_and(LedgeTrap::needs_response_observation),
         literal_ledge_timeline: state
+            .combat
             .ledge
             .as_ref()
             .is_some_and(LedgeTrap::file_inputs_only),
         file_ledge_timeline,
         ground_ledge_timeline: state
+            .combat
             .ledge
             .as_ref()
             .is_some_and(LedgeTrap::file_needs_ground),
-        observe_trump: trump_held || state.trump.as_ref().is_some_and(LedgeTrump::active),
+        observe_trump: trump_held || state.combat.trump.as_ref().is_some_and(LedgeTrump::active),
         observe_spacing: state
+            .presentation
             .settings_menu
             .as_ref()
             .is_some_and(|m| m.auto_spacing_held()),
-        observe_guard: state.settings_menu.as_ref().is_some_and(|m| {
-            m.auto_shield_active(state.ledge_active, config.autopilot_shield)
+        observe_guard: state.presentation.settings_menu.as_ref().is_some_and(|m| {
+            m.auto_shield_active(state.combat.ledge_active, config.autopilot_shield)
         }),
     }
 }
@@ -208,23 +219,26 @@ fn resolve_observation_setup(
 ) -> Option<(Config, u64, ObservationNeeds)> {
     let (config, setup_sequence, needs) = {
         let state = STATE.lock().ok()?;
-        if !state.session.accepts(session_ticket) || state.mapping_index != Some(index) {
+        if !state.session_route.session.accepts(session_ticket)
+            || state.session_route.mapping_index != Some(index)
+        {
             return None;
         }
         let assist = state
+            .presentation
             .settings_menu
             .as_ref()
             .map(|menu| menu.settings(Some(fighter_kind), &config.assist))
             .unwrap_or_else(|| settings_for_fighter(Some(fighter_kind), config.assist));
         let mut config = Config { assist, ..config };
-        if let Some(menu) = state.settings_menu.as_ref() {
+        if let Some(menu) = state.presentation.settings_menu.as_ref() {
             let [di, sdi] =
                 menu.damage_sticks(fighter_kind, [config.auto_di.enabled, config.auto_sdi]);
             config.auto_di.enabled = di;
             config.auto_sdi = sdi;
         }
         let needs = observation_needs(&state, &config);
-        (config, state.observation_sequence, needs)
+        (config, state.session_route.observation_sequence, needs)
     };
     Some((config, setup_sequence, needs))
 }
@@ -239,22 +253,24 @@ fn snapshot_observation_policy(
         .ok()
         .map_or_else(ObservationPolicySnapshot::default, |state| {
             let menu = state
+                .presentation
                 .settings_menu
                 .as_ref()
                 .and_then(|menu| menu.for_fighter(fighter_kind));
             let counter_config = menu.and_then(|menu| menu.counter_config(fighter_kind));
             let spacing_held = menu.is_some_and(|menu| menu.auto_spacing_held());
             let counter_held = menu.is_some_and(|menu| menu.counter_held());
-            let automatic_suspended = state.fighter_kind != Some(fighter_kind)
-                || state.ledge_active
+            let automatic_suspended = state.session_route.fighter_kind != Some(fighter_kind)
+                || state.combat.ledge_active
                 || menu.is_some_and(|menu| menu.reserves_automatic_modes());
             let rules = (!automatic_suspended)
                 .then(|| menu.and_then(|menu| menu.rule_config()))
                 .flatten();
             let dodge_enabled = menu.is_some_and(|menu| menu.grab_dodge_enabled())
                 && (!automatic_suspended
-                    || (spacing_held || counter_held) && state.fighter_kind == Some(fighter_kind)
-                        && !state.ledge_active);
+                    || (spacing_held || counter_held)
+                        && state.session_route.fighter_kind == Some(fighter_kind)
+                        && !state.combat.ledge_active);
             let grabs_enabled =
                 !automatic_suspended && menu.is_some_and(|menu| menu.out_of_shield_enabled());
             let event_mask = kirby_assist_core::reaction_rules::AutomaticEvent::enabled_mask(
@@ -286,7 +302,11 @@ fn snapshot_observation_policy(
                     (
                         None,
                         if dodge_enabled {
-                            state.spot_dodge.as_ref().and_then(|dodge| dodge.target())
+                            state
+                                .survival
+                                .spot_dodge
+                                .as_ref()
+                                .and_then(|dodge| dodge.target())
                         } else {
                             None
                         },
@@ -296,28 +316,33 @@ fn snapshot_observation_policy(
                 } else {
                     (
                         state
+                            .combat
                             .rule_engine
                             .as_ref()
                             .and_then(|engine| engine.target()),
                         state
+                            .survival
                             .spot_dodge
                             .as_ref()
                             .and_then(|dodge| dodge.follow_target()),
                         state
+                            .combat
                             .rule_engine
                             .as_ref()
                             .is_some_and(|engine| engine.committed())
-                            || state.oos.configured_committed()
-                                && !state.oos.grab_delivery_pending()
-                            || state.spot_dodge.as_ref().is_some_and(|dodge| {
+                            || state.survival.oos.configured_committed()
+                                && !state.survival.oos.grab_delivery_pending()
+                            || state.survival.spot_dodge.as_ref().is_some_and(|dodge| {
                                 dodge.punish_pending() && !dodge.grab_delivery_pending()
                             }),
-                        state.oos.up_b_receipt_pending()
+                        state.survival.oos.up_b_receipt_pending()
                             || state
+                                .combat
                                 .rule_engine
                                 .as_ref()
                                 .is_some_and(|engine| engine.up_b_receipt_pending())
                             || state
+                                .survival
                                 .spot_dodge
                                 .as_ref()
                                 .is_some_and(|dodge| dodge.up_b_receipt_pending()),
@@ -328,11 +353,13 @@ fn snapshot_observation_policy(
                     distance,
                     height,
                     state
+                        .combat
                         .rule_engine
                         .as_ref()
                         .is_some_and(|engine| engine.needs_ground())
-                        || state.oos.needs_ground()
+                        || state.survival.oos.needs_ground()
                         || state
+                            .survival
                             .spot_dodge
                             .as_ref()
                             .is_some_and(|dodge| dodge.needs_ground()),
@@ -342,7 +369,7 @@ fn snapshot_observation_policy(
             ObservationPolicySnapshot {
                 automatic_suspended,
                 trip_queued: !automatic_suspended
-                    && kirby_followups::watching(&state.trip_followup),
+                    && kirby_followups::watching(&state.combat.trip_followup),
                 grab_dodge_enabled: dodge_enabled,
                 posture_modes: if !automatic_suspended {
                     let (crouch, menu_turn) =
@@ -355,8 +382,9 @@ fn snapshot_observation_policy(
                     (false, false)
                 },
                 roster_missing: state
+                    .session_route
                     .ledge_roster
-                    .is_none_or(|(_, observed_tick)| observed_tick != state.raw_tick),
+                    .is_none_or(|(_, observed_tick)| observed_tick != state.delivery.raw_tick),
                 counter_config,
                 counter_enabled: counter_config.is_some(),
                 counter_held,
@@ -365,7 +393,7 @@ fn snapshot_observation_policy(
                 oos_target: if automatic_suspended {
                     None
                 } else {
-                    state.oos.target()
+                    state.survival.oos.target()
                 },
                 rules_on: rules.is_some(),
                 rule_target,
@@ -377,7 +405,7 @@ fn snapshot_observation_policy(
                 dodge_lookahead: menu.map_or(kirby_assist_core::spot_dodge::LOOKAHEAD, |menu| {
                     menu.dodge_lookahead()
                 }),
-                manual_input_epoch: state.action_owner.physical_inputs().epoch(),
+                manual_input_epoch: state.delivery.action_owner.physical_inputs().epoch(),
                 analysis_settings: menu
                     .map_or(Default::default(), |menu| menu.fighter_tuning(fighter_kind)),
                 automatic_limits: menu.map_or([None; 3], |menu| menu.automatic_limits()),
@@ -386,7 +414,7 @@ fn snapshot_observation_policy(
                     .is_none_or(kirby_assist_core::reaction_rules::starts_direct_up_b),
                 want_up_special,
                 ordinary_backup,
-                self_shielded: state.action_owner.policy_inputs().shield_held()
+                self_shielded: state.delivery.action_owner.policy_inputs().shield_held()
                     || matches!(
                         native_status,
                         kirby_assist_core::native_states::GUARD_ON
@@ -431,13 +459,13 @@ impl ObservationPublication {
     }
     /// Validates the session plus observation-sequence fence before publication.
     fn accepts_at(&self, state: &State, sequence: u64) -> bool {
-        state.session.accepts(self.session_ticket)
-            && state.mapping_index == Some(self.index)
+        state.session_route.session.accepts(self.session_ticket)
+            && state.session_route.mapping_index == Some(self.index)
             && kirby_assist_core::observation::observation_inputs_current(
                 sequence,
-                state.observation_sequence,
+                state.session_route.observation_sequence,
                 self.tick,
-                state.raw_tick,
+                state.delivery.raw_tick,
             )
             && RUNTIME_ENABLED.load(Ordering::Acquire)
     }
@@ -474,6 +502,7 @@ unsafe fn refresh_observation_roster(
     }
     let needs_roster = STATE.lock().ok().is_some_and(|state| {
         state
+            .session_route
             .ledge_roster
             .is_none_or(|(_, observed_tick)| observed_tick != publication.tick)
     });
@@ -483,7 +512,7 @@ unsafe fn refresh_observation_roster(
     let roster = fighter_ids();
     if let Ok(mut state) = STATE.lock() {
         if publication.is_current(&state) {
-            state.ledge_roster = roster.map(|ids| (ids, publication.tick));
+            state.session_route.ledge_roster = roster.map(|ids| (ids, publication.tick));
         }
     }
 }
@@ -500,30 +529,37 @@ fn begin_full_observation(
         return None;
     }
     if state
+        .session_route
         .associated_object
         .is_some_and(|previous| previous != object_id)
         || state
+            .session_route
             .fighter_kind
             .is_some_and(|previous| previous != fighter_kind)
     {
         state.cancel();
     }
-    state.ledge_visits.set_owner(object_id, fighter_kind);
-    state.associated_object = Some(object_id);
-    state.fighter_kind = Some(fighter_kind);
-    state.menu_fighter_kind = Some(fighter_kind);
-    if native_status == kirby_assist_core::native_states::status::ENTRY && !state.menu_battle_active
+    state.combat.ledge_visits.set_owner(object_id, fighter_kind);
+    state.session_route.associated_object = Some(object_id);
+    state.session_route.fighter_kind = Some(fighter_kind);
+    state.presentation.menu_fighter_kind = Some(fighter_kind);
+    if native_status == kirby_assist_core::native_states::status::ENTRY
+        && !state.presentation.menu_battle_active
     {
-        state.menu_intro_object = Some(object_id);
+        state.presentation.menu_intro_object = Some(object_id);
     }
     state
+        .session_route
         .observation_setup
         .complete(publication.tick, discover_roster);
-    if state.evaluated_tick == Some(publication.tick) && state.observed_object == Some(object_id) {
+    if state.delivery.evaluated_tick == Some(publication.tick)
+        && state.session_route.observed_object == Some(object_id)
+    {
         return None;
     }
-    state.observation_sequence = state.observation_sequence.wrapping_add(1);
-    Some(state.observation_sequence)
+    state.session_route.observation_sequence =
+        state.session_route.observation_sequence.wrapping_add(1);
+    Some(state.session_route.observation_sequence)
 }
 /// Admits a fighter observation, validating the object and controller index, and updating the state with the observation if successful. Returns the fighter observation if applicable.
 unsafe fn admit_fighter_observation(
@@ -552,7 +588,7 @@ unsafe fn admit_fighter_observation(
     if STATE
         .lock()
         .ok()
-        .is_none_or(|state| state.mapping_index != Some(index))
+        .is_none_or(|state| state.session_route.mapping_index != Some(index))
     {
         return None;
     }
@@ -565,25 +601,28 @@ unsafe fn admit_fighter_observation(
     let fighter_kind = game::fighter_kind(object_id);
     let (tick, target) = {
         let mut state = STATE.lock().ok()?;
-        if !state.session.accepts(session_ticket) {
+        if !state.session_route.session.accepts(session_ticket) {
             return None;
         }
         let now = Instant::now();
-        state.human_routes[index as usize] = Some((object_id, now));
-        let tick = state.raw_tick;
+        state.session_route.human_routes[index as usize] = Some((object_id, now));
+        let tick = state.delivery.raw_tick;
         // Keep controller discovery fresh, but skip setup already rejected by
         // the publication guard below. A callback must still refresh the roster
         // after a mapper-only observation, so do not skip that discovery pass.
-        if state.mapping_index == Some(index)
-            && state.evaluated_tick == Some(tick)
-            && state.observed_object == Some(object_id)
-            && state.associated_object == Some(object_id)
-            && state.fighter_kind == Some(fighter_kind)
-            && !state.observation_setup.needed(tick, true, discover_roster)
+        if state.session_route.mapping_index == Some(index)
+            && state.delivery.evaluated_tick == Some(tick)
+            && state.session_route.observed_object == Some(object_id)
+            && state.session_route.associated_object == Some(object_id)
+            && state.session_route.fighter_kind == Some(fighter_kind)
+            && !state
+                .session_route
+                .observation_setup
+                .needed(tick, true, discover_roster)
         {
             return None;
         }
-        (tick, state.mapping_index)
+        (tick, state.session_route.mapping_index)
     };
     if target != Some(index) {
         return None;
@@ -704,6 +743,7 @@ unsafe fn observe_tech_state(
     let clatter = !stopped && clatter_remaining.is_finite() && clatter_remaining > 0.0;
     let auto_tech_enabled = STATE.lock().ok().is_some_and(|state| {
         state
+            .presentation
             .settings_menu
             .as_ref()
             .map_or(config.controls.auto_tech, |menu| {
@@ -1258,24 +1298,30 @@ unsafe fn collect_spacing(
 
 fn sample_spacing(state: &mut State, p: &Pass, c: &Collected, tick: i64) {
     let held = state
+        .presentation
         .settings_menu
         .as_ref()
         .is_some_and(|m| m.auto_spacing_held())
-        && state.action_owner.allows(Owner::Spacing);
+        && state.delivery.action_owner.allows(Owner::Spacing);
     if let Some((context, target)) = c.spacing_observation.filter(|_| held) {
         let config = p.policy.analysis_settings.auto_spacing(p.fighter_kind);
-        state.spacing_output = state
+        state.combat.spacing_output = state
+            .combat
             .spacing
             .get_or_insert_with(Default::default)
             .sample(tick, true, config, context, target);
     } else {
-        let dodge_interrupt = state.settings_menu.as_ref().is_some_and(|m| m.auto_spacing_held())
-            && state.action_owner.current_owner() == Some(Owner::GrabDodge);
+        let dodge_interrupt = state
+            .presentation
+            .settings_menu
+            .as_ref()
+            .is_some_and(|m| m.auto_spacing_held())
+            && state.delivery.action_owner.current_owner() == Some(Owner::GrabDodge);
         if !dodge_interrupt {
-            state.spacing = None;
+            state.combat.spacing = None;
         }
-        state.spacing_output = Default::default();
-        state.action_owner.release(Owner::Spacing);
+        state.combat.spacing_output = Default::default();
+        state.delivery.action_owner.release(Owner::Spacing);
     }
 }
 
@@ -1789,7 +1835,7 @@ unsafe fn collect_combat(p: &Pass) -> CombatFacts {
         && STATE
             .lock()
             .ok()
-            .is_some_and(|s| kirby_followups::fair_active(&s.fair_followup));
+            .is_some_and(|s| kirby_followups::fair_active(&s.combat.fair_followup));
     // Only the still-supported Kirby automatic fair-one follow-up needs hit
     // evidence. Retired manually bound finishers do not widen this window.
     let fair_hit_window = kirby_followups::fair_hit_window(
@@ -2044,7 +2090,7 @@ unsafe fn collect_damage(p: &Pass, outward: f32) -> DamageFacts {
         launch: reads.damage_launch(object),
         outward,
     });
-    let cached_geometry = STATE.lock().ok().and_then(|s| s.damage_geometry);
+    let cached_geometry = STATE.lock().ok().and_then(|s| s.survival.damage_geometry);
     let (damage_geometry, damage_trajectory) = damage::observe(
         reads,
         object,
@@ -2155,11 +2201,12 @@ unsafe fn collect_reflect(p: &Pass) -> Option<ReflectObservation> {
     } = *p;
     let (configured, target, allowed) = STATE.lock().ok().map_or((None, None, false), |s| {
         (
-            s.settings_menu
+            s.presentation
+                .settings_menu
                 .as_ref()
                 .and_then(|m| m.reflect_config(fighter_kind)),
-            s.reflector.target_key(),
-            !automatic_suspended && !clatter && s.action_owner.allows(Owner::Reflect),
+            s.combat.reflector.target_key(),
+            !automatic_suspended && !clatter && s.delivery.action_owner.allows(Owner::Reflect),
         )
     });
     reflect::observe(
@@ -2182,7 +2229,7 @@ unsafe fn collect_counter_aim(p: &Pass) -> Option<f32> {
     }
     let mut id = {
         let state = STATE.lock().ok()?;
-        let menu = state.settings_menu.as_ref()?;
+        let menu = state.presentation.settings_menu.as_ref()?;
         if !menu.counter_held()
             || menu
                 .fighter_tuning(p.fighter_kind)
@@ -2191,7 +2238,7 @@ unsafe fn collect_counter_aim(p: &Pass) -> Option<f32> {
         {
             return None;
         }
-        state.counter.aim_target()?
+        state.combat.counter.aim_target()?
     };
     if !game::is_active(id) {
         return None;
@@ -2222,9 +2269,12 @@ unsafe fn collect_counter(p: &Pass) -> Option<CounterObservation> {
     let (configured, allowed) = STATE.lock().ok().map_or((None, false), |s| {
         (
             p.policy.counter_config,
-            s.settings_menu.as_ref().is_some_and(|m| m.counter_held())
+            s.presentation
+                .settings_menu
+                .as_ref()
+                .is_some_and(|m| m.counter_held())
                 && !p.tech_obs.clatter
-                && s.action_owner.allows(Owner::Counter),
+                && s.delivery.action_owner.allows(Owner::Counter),
         )
     });
     counter::observe(
@@ -2256,21 +2306,24 @@ fn publish_observation(
     // and native eligibility may have changed while those reads ran.
     // The mapper also refreshes synchronously before selecting its packet.
     if !publication.accepts_at(state, observation_sequence)
-        || state.associated_object != Some(object_id)
+        || state.session_route.associated_object != Some(object_id)
     {
         return;
     }
-    if state.evaluated_tick == Some(tick) && state.observed_object == Some(object_id) {
+    if state.delivery.evaluated_tick == Some(tick)
+        && state.session_route.observed_object == Some(object_id)
+    {
         return;
     }
     observe_grab_handoff_clock(state, p, c);
     observe_known_statuses(state, p);
     let now = Instant::now();
-    if !state.raw_connected
+    if !state.delivery.raw_connected
         || state
+            .delivery
             .raw_seen
             .is_none_or(|seen| now.duration_since(seen) >= CONTROLLER_SAMPLE_LIFETIME)
-        || state.raw_buttons & MAPPER_PLUS != 0
+        || state.delivery.raw_buttons & MAPPER_PLUS != 0
     {
         state.cancel();
         return;
@@ -2284,46 +2337,56 @@ fn publish_observation(
     publish_manual_context(state, p, c);
     sample_ledge(state, p, c, tick);
     if let Some(context) = c.ledge.guard_context {
-        let ledge_active = state.ledge_active;
+        let ledge_active = state.combat.ledge_active;
         sample_defensive_guard(state, p, c, &context, ledge_active);
     } else {
-        state.autopilot_guarding = false;
-        state.guard_output = ControllerOutput::default();
-        state.guard_hold = None;
+        state.survival.autopilot_guarding = false;
+        state.survival.guard_output = ControllerOutput::default();
+        state.survival.guard_hold = None;
     }
     sample_spacing(state, p, c, tick);
     sample_reflect(state, p, c);
     sample_counter(state, p, c);
-    state.mash_stick = if policy_tick.is_none() {
+    state.delivery.mash_stick = if policy_tick.is_none() {
         None
     } else {
-        state.policy.as_ref().and_then(RawAutoControls::mash_stick)
+        state
+            .delivery
+            .policy
+            .as_ref()
+            .and_then(RawAutoControls::mash_stick)
     };
-    state.request_seen = Some(now);
+    state.delivery.request_seen = Some(now);
 }
 
 // Release completed reservations before sampling new candidates, so a finished
 // tape cannot reject the next legal action or add an unnecessary release frame.
 fn release_completed_owners(state: &mut State, p: &Pass) {
-    if !state.rule_engine.as_ref().is_some_and(|e| e.committed()) {
-        state.action_owner.release(Owner::RollRead);
+    if !state
+        .combat
+        .rule_engine
+        .as_ref()
+        .is_some_and(|e| e.committed())
+    {
+        state.delivery.action_owner.release(Owner::RollRead);
     }
-    if state.oos.target().is_none() {
-        state.action_owner.release(Owner::OutOfShield);
+    if state.survival.oos.target().is_none() {
+        state.delivery.action_owner.release(Owner::OutOfShield);
     }
     if state
+        .combat
         .counter
         .finished(p.tech_obs.assessment.status, p.own.motion_frame)
     {
-        state.counter_output = ControllerOutput::default();
-        state.action_owner.release(Owner::Counter);
+        state.combat.counter_output = ControllerOutput::default();
+        state.delivery.action_owner.release(Owner::Counter);
     }
 }
 
 /// A pending grab hand-off tracks the opponent's native clock for as long as it lasts.
 fn observe_grab_handoff_clock(state: &mut State, p: &Pass, c: &Collected) {
     let rule_observation = c.rule_observation;
-    if state.grab_handoff.pending() {
+    if state.combat.grab_handoff.pending() {
         let clock_context =
             rule_observation.map_or(p.own.gameplay_context(), |(context, _, _)| context);
         let clock_enemy = rule_observation.and_then(|(_, targets, follow)| {
@@ -2346,6 +2409,7 @@ fn observe_grab_handoff_clock(state: &mut State, p: &Pass, c: &Collected) {
             })
         });
         state
+            .combat
             .grab_handoff
             .observe_enemy_progress(clock_context, clock_enemy);
     }
@@ -2361,12 +2425,12 @@ fn observe_known_statuses(state: &mut State, p: &Pass) {
         policy: ObservationPolicySnapshot { oos_enabled, .. },
         ..
     } = *p;
-    if state.spot_dodge.is_some() || state.rule_engine.is_some() || oos_enabled {
+    if state.survival.spot_dodge.is_some() || state.combat.rule_engine.is_some() || oos_enabled {
         let known_statuses = reads.known_statuses();
-        if let Some(spot) = state.spot_dodge.as_mut() {
+        if let Some(spot) = state.survival.spot_dodge.as_mut() {
             spot.observe_statuses(&known_statuses);
         }
-        if let Some(engine) = state.rule_engine.as_mut() {
+        if let Some(engine) = state.combat.rule_engine.as_mut() {
             engine.observe_statuses(&known_statuses);
         }
     }
@@ -2404,26 +2468,32 @@ fn admit_automatic(state: &mut State, p: &Pass, c: &Collected) -> Admission {
     // Continuation uses the committed snapshot. Once a completed owner is
     // released above, new admission must see the current physical intent.
     let admission_suspended = automatic_suspended
-        || state.ledge_active
+        || state.combat.ledge_active
         || state
+            .presentation
             .settings_menu
             .as_ref()
             .is_some_and(|m| m.reserves_automatic_modes());
     state
+        .delivery
         .action_owner
         .set_automatic_suspended(admission_suspended);
-    let receipt_blocked =
-        state.grab_handoff.pending() && state.action_owner.current_owner().is_none();
+    let receipt_blocked = state.combat.grab_handoff.pending()
+        && state.delivery.action_owner.current_owner().is_none();
     let automatic_suspended = automatic_suspended || receipt_blocked;
-    let ledge_priority = state.ledge_active
+    let ledge_priority = state.combat.ledge_active
         && observe_ledge
         && state
+            .combat
             .ledge
             .as_ref()
             .map_or(ledge_opponent.is_some(), |trap| {
                 trap.reserves_response(ledge_opponent)
             });
-    state.action_owner.set_ledge_priority(ledge_priority);
+    state
+        .delivery
+        .action_owner
+        .set_ledge_priority(ledge_priority);
     Admission {
         automatic_suspended,
         ledge_priority,
@@ -2439,20 +2509,20 @@ fn sample_reactions(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
     preempt_grab(state, p, c, a);
     // Sample remaining pending grabs once so accepted/failed attempts
     // release before fallback. New reactions precede NEW grabs.
-    let shield_fallback_pending = state.oos.shield_up_b_pending();
-    let grab_pending = state.oos.target().is_some();
+    let shield_fallback_pending = state.survival.oos.shield_up_b_pending();
+    let grab_pending = state.survival.oos.target().is_some();
     if grab_pending {
         sample_grab(state, p, c, a);
     }
     // A cancelled shield fallback may have selected a fresh front grab.
     // Apply the same roll priority before either new packet is emitted.
     if shield_fallback_pending
-        && !state.oos.shield_up_b_pending()
-        && state.oos.automatic_grab_pending()
+        && !state.survival.oos.shield_up_b_pending()
+        && state.survival.oos.automatic_grab_pending()
     {
         // The old fallback ended; the replacement is a new proposal and
         // must compete under current admission priority, not inherit a lock.
-        state.action_owner.release(Owner::OutOfShield);
+        state.delivery.action_owner.release(Owner::OutOfShield);
         preempt_grab(state, p, c, a);
     }
     sample_roll_read(state, p, c, a);
@@ -2478,9 +2548,9 @@ fn sample_fair(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
         automatic_suspended,
         ..
     } = *a;
-    let fair_allowed = state.action_owner.allows(Owner::Fair);
-    state.fair_output = kirby_followups::fair(
-        &mut state.fair_followup,
+    let fair_allowed = state.delivery.action_owner.allows(Owner::Fair);
+    state.combat.fair_output = kirby_followups::fair(
+        &mut state.combat.fair_followup,
         kirby_followups::is_kirby(fighter_kind) && config.kirby_fair1_smash,
         !automatic_suspended && !clatter && fair_allowed,
         fair_context,
@@ -2513,12 +2583,12 @@ fn sample_spot_dodge(state: &mut State, p: &Pass, c: &Collected, a: &Admission) 
         automatic_suspended,
         ..
     } = *a;
-    state.spot_output = if let Some((context, targets)) = spot_observation {
+    state.survival.spot_output = if let Some((context, targets)) = spot_observation {
         let allowed = grab_dodge_enabled
             && (!automatic_suspended || spacing_held || counter_held)
             && !clatter
             && !own_capture_link
-            && state.action_owner.allows(Owner::GrabDodge);
+            && state.delivery.action_owner.allows(Owner::GrabDodge);
         let (_previous_target, output, _current_target) = {
             let State {
                 spot_dodge,
@@ -2560,7 +2630,7 @@ fn sample_spot_dodge(state: &mut State, p: &Pass, c: &Collected, a: &Admission) 
         }
         output
     } else {
-        if let Some(spot) = state.spot_dodge.as_mut() {
+        if let Some(spot) = state.survival.spot_dodge.as_mut() {
             spot.cancel_pending();
             if !grab_dodge_enabled || automatic_suspended || clatter || tech {
                 spot.suspend_response();
@@ -2603,8 +2673,8 @@ fn sample_spot_punish(state: &mut State, p: &Pass, c: &Collected, a: &Admission)
         && !automatic_suspended
         && !own_capture_link
         && !clatter
-        && !state.oos.grab_delivery_pending()
-        && state.action_owner.allows(Owner::OptionRead);
+        && !state.survival.oos.grab_delivery_pending()
+        && state.delivery.action_owner.allows(Owner::OptionRead);
     if let Some((context, _, follow)) = rule_observation {
         let State {
             spot_dodge,
@@ -2632,7 +2702,7 @@ fn sample_spot_punish(state: &mut State, p: &Pass, c: &Collected, a: &Admission)
                 action_owner.release(Owner::OptionRead);
             }
         }
-    } else if let Some(spot) = state.spot_dodge.as_mut() {
+    } else if let Some(spot) = state.survival.spot_dodge.as_mut() {
         spot.suspend_response();
     }
 }
@@ -2657,14 +2727,17 @@ fn preempt_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
         ledge_priority,
         ..
     } = *a;
-    let prioritize_up_b = state.action_owner.allows(Owner::RollRead)
+    let prioritize_up_b = state.delivery.action_owner.allows(Owner::RollRead)
         && rules_on
         && !automatic_suspended
         && !clatter
         && !file_ledge_timeline
         && !ledge_priority
-        && state.spot_output.owned == 0;
-    if prioritize_up_b && state.oos.automatic_grab_pending() && !state.oos.grab_delivery_pending() {
+        && state.survival.spot_output.owned == 0;
+    if prioritize_up_b
+        && state.survival.oos.automatic_grab_pending()
+        && !state.survival.oos.grab_delivery_pending()
+    {
         if let Some((context, targets, follow)) = rule_observation {
             let yielded = {
                 let State {
@@ -2690,7 +2763,7 @@ fn preempt_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
                 }
             };
             if yielded {
-                state.oos_output = ControllerOutput::default();
+                state.survival.oos_output = ControllerOutput::default();
             }
         }
     }
@@ -2736,13 +2809,13 @@ fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
         ..
     } = *a;
     let oos_reserved = automatic_suspended
-        || state.action_owner.current_owner() != Some(Owner::OutOfShield)
+        || state.delivery.action_owner.current_owner() != Some(Owner::OutOfShield)
             && (ledge_priority || file_ledge_timeline);
     let oos_allowed = oos_enabled
         && !own_capture_link
         && (automatic_scope.acquire
             || automatic_scope.follow
-            || state.oos.configured_committed()
+            || state.survival.oos.configured_committed()
             || self_shielded
                 && matches!(
                     p.tech_obs.assessment.status,
@@ -2751,12 +2824,16 @@ fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
                         | kirby_assist_core::native_states::GUARD_DAMAGE
                 ))
         && !oos_reserved
-        && state.spot_output.owned == 0
-        && state.roll_read_output.owned == 0
+        && state.survival.spot_output.owned == 0
+        && state.combat.roll_read_output.owned == 0
         && !clatter
-        && state.action_owner.allows(Owner::OutOfShield)
-        && !state.rule_engine.as_ref().is_some_and(|r| r.committed());
-    state.oos_output = if let Some(context) = oos_context {
+        && state.delivery.action_owner.allows(Owner::OutOfShield)
+        && !state
+            .combat
+            .rule_engine
+            .as_ref()
+            .is_some_and(|r| r.committed());
+    state.survival.oos_output = if let Some(context) = oos_context {
         let (lc, targets) = rule_observation
             .map(|(c, t, _)| (c, t))
             .unwrap_or((GameplayContext::default(), [None; 8]));
@@ -2783,11 +2860,11 @@ fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
             sequences,
         )
     } else {
-        state.oos = Default::default();
+        state.survival.oos = Default::default();
         ControllerOutput::default()
     };
-    if state.oos.target().is_none() && state.oos_output.owned == 0 {
-        state.action_owner.release(Owner::OutOfShield);
+    if state.survival.oos.target().is_none() && state.survival.oos_output.owned == 0 {
+        state.delivery.action_owner.release(Owner::OutOfShield);
     }
 }
 
@@ -2819,29 +2896,35 @@ fn sample_roll_read(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
     } = *a;
     if !rules_on {
         if automatic_suspended {
-            if let Some(e) = state.rule_engine.as_mut() {
+            if let Some(e) = state.combat.rule_engine.as_mut() {
                 e.cancel();
             }
         } else {
-            state.rule_engine = None;
+            state.combat.rule_engine = None;
         }
     }
-    state.roll_read_output = if let Some((context, targets, follow)) = rule_observation {
+    state.combat.roll_read_output = if let Some((context, targets, follow)) = rule_observation {
         let allowed = rules_on
             && !automatic_suspended
             && !own_capture_link
             && !clatter
-            && (state.action_owner.current_owner() == Some(Owner::RollRead)
+            && (state.delivery.action_owner.current_owner() == Some(Owner::RollRead)
                 || !file_ledge_timeline && !ledge_priority)
-            && state.spot_output.owned == 0
-            && !state.oos.grab_delivery_pending()
-            && state.action_owner.allows(Owner::RollRead);
+            && state.survival.spot_output.owned == 0
+            && !state.survival.oos.grab_delivery_pending()
+            && state.delivery.action_owner.allows(Owner::RollRead);
         let state = &mut *state;
         let rules = rules_on
-            .then(|| state.settings_menu.as_ref().and_then(|m| m.rule_config()))
+            .then(|| {
+                state
+                    .presentation
+                    .settings_menu
+                    .as_ref()
+                    .and_then(|m| m.rule_config())
+            })
             .flatten();
         kirby_assist_core::reaction_rules::sample_optional_simple(
-            &mut state.rule_engine,
+            &mut state.combat.rule_engine,
             allowed,
             rules,
             config.assist,
@@ -2851,7 +2934,7 @@ fn sample_roll_read(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
             simple_readiness,
         )
     } else {
-        if let Some(e) = state.rule_engine.as_mut() {
+        if let Some(e) = state.combat.rule_engine.as_mut() {
             e.cancel();
         }
         ControllerOutput::default()
@@ -2869,9 +2952,9 @@ fn sample_trip(state: &mut State, p: &Pass, c: &Collected) {
         combat: CombatFacts { trip_context, .. },
         ..
     } = *c;
-    let trip_allowed = state.action_owner.allows(Owner::Trip);
-    state.trip_output = kirby_followups::trip(
-        &mut state.trip_followup,
+    let trip_allowed = state.delivery.action_owner.allows(Owner::Trip);
+    state.combat.trip_output = kirby_followups::trip(
+        &mut state.combat.trip_followup,
         trip_kirby,
         !clatter && trip_allowed,
         trip_context,
@@ -2887,27 +2970,28 @@ fn publish_damage_contexts(state: &mut State, p: &Pass, c: &Collected, tick: i64
         geometry: damage_geometry,
         trajectory: damage_trajectory,
     } = c.damage;
-    state.sdi_context = Some(sdi_context);
-    state.di_context = di_context;
-    state.damage_geometry = damage_geometry;
-    state.damage_trajectory = damage_trajectory;
-    state.observed_object = Some(object_id);
-    state.evaluated_tick = Some(tick);
+    state.survival.sdi_context = Some(sdi_context);
+    state.survival.di_context = di_context;
+    state.survival.damage_geometry = damage_geometry;
+    state.survival.damage_trajectory = damage_trajectory;
+    state.session_route.observed_object = Some(object_id);
+    state.delivery.evaluated_tick = Some(tick);
 }
 
 /// Mash and tech sampling. Returns the policy tick, absent during hitstop.
 ///
 fn sample_tech_and_mash(state: &mut State, p: &Pass, _tick: i64) -> Option<i64> {
     if state
+        .presentation
         .settings_menu
         .as_ref()
         .is_some_and(|menu| menu.counter_held())
     {
-        state.tech_input = None;
-        state.tech_output = Default::default();
-        state.policy = None;
-        state.policy_tick = None;
-        state.mash_stick = None;
+        state.survival.tech_input = None;
+        state.survival.tech_output = Default::default();
+        state.delivery.policy = None;
+        state.delivery.policy_tick = None;
+        state.delivery.mash_stick = None;
         return None;
     }
     let Pass {
@@ -2935,16 +3019,19 @@ fn sample_tech_and_mash(state: &mut State, p: &Pass, _tick: i64) -> Option<i64> 
     } = *p;
     // Tech needs the last GAME-visible ZR to decide whether a release is
     // required. The restored physical trace may differ from that last output.
-    let previous_buttons =
-        if state.last_output_buttons & config.control_layout.physical_buttons(MAPPER_ZR) != 0 {
-            HID_ZR
-        } else {
-            0
-        };
+    let previous_buttons = if state.delivery.last_output_buttons
+        & config.control_layout.physical_buttons(MAPPER_ZR)
+        != 0
+    {
+        HID_ZR
+    } else {
+        0
+    };
 
     // During hitstop, publish neutral mash input. Tech retains native delivery
     // receipts and advances cooldown only from native reaction/motion progress.
     let policy_tick = state
+        .delivery
         .animation_clock
         .get_or_insert_with(AnimationClock::default)
         .observe(
@@ -2957,13 +3044,14 @@ fn sample_tech_and_mash(state: &mut State, p: &Pass, _tick: i64) -> Option<i64> 
             },
             stopped,
         );
-    state.policy_tick = policy_tick;
+    state.delivery.policy_tick = policy_tick;
     if policy_tick.is_none() {
-        if let Some(policy) = state.policy.as_mut() {
+        if let Some(policy) = state.delivery.policy.as_mut() {
             policy.pause_inputs();
         }
     }
     let auto_mash = state
+        .presentation
         .settings_menu
         .as_ref()
         .map_or(config.controls.auto_mash, |menu| {
@@ -2971,6 +3059,7 @@ fn sample_tech_and_mash(state: &mut State, p: &Pass, _tick: i64) -> Option<i64> 
         });
     if let Some(policy_tick) = policy_tick {
         state
+            .delivery
             .policy
             .get_or_insert_with(RawAutoControls::default)
             .update_with_buttons(
@@ -2988,9 +3077,10 @@ fn sample_tech_and_mash(state: &mut State, p: &Pass, _tick: i64) -> Option<i64> 
     } else {
         0
     };
-    let guard_held = state.last_mapped_guard;
+    let guard_held = state.delivery.last_mapped_guard;
     let prepare_guard = !clatter && tech;
-    state.tech_output = state
+    state.survival.tech_output = state
+        .survival
         .tech_input
         .get_or_insert_with(TechInput::default)
         .sample_with_native_delivery(
@@ -3047,14 +3137,14 @@ fn publish_manual_context(state: &mut State, p: &Pass, c: &Collected) {
     // Cap grounded physical inputs during recovery too, preventing a held
     // full stick from buffering a dash as the attack finishes. Damage/air
     // movement and higher-priority mash/tech keep their physical inputs.
-    state.ledge_walk_ready = !clatter
+    state.combat.ledge_walk_ready = !clatter
         && assessment.situation == kirby_assist_core::native_states::situation::GROUND
         && (0..=kirby_assist_core::native_states::THROW).contains(&assessment.status);
 
-    state.manual_context = Some(manual_context);
-    state.posture_target = posture_target;
-    state.posture_floor_safe = posture_floor_safe;
-    state.turbo_ready =
+    state.combat.manual_context = Some(manual_context);
+    state.combat.posture_target = posture_target;
+    state.combat.posture_floor_safe = posture_floor_safe;
+    state.combat.turbo_ready =
         !clatter && turbo_movement_allowed(assessment.status, assessment.situation, stopped);
 }
 
@@ -3065,14 +3155,16 @@ fn sample_ledge(state: &mut State, p: &Pass, c: &Collected, tick: i64) {
         reset_ledge_outputs(state);
         return;
     };
-    state.ledge_walk_motion = state
+    state.combat.ledge_walk_motion = state
+        .combat
         .ledge_walk_ready
         .then_some((context.position, context.velocity));
     let previewing = state
+        .presentation
         .settings_menu
         .as_ref()
         .is_some_and(|m| m.preview_slot().is_some());
-    context.can_act = state.turbo_ready;
+    context.can_act = state.combat.turbo_ready;
     sample_trump(state, p, context, edge, tick);
     let held = sample_ledge_response(state, p, &mut context, opponent, spot, previewing, tick);
     sample_ledge_positioning(state, p, &context, opponent, held, previewing, tick);
@@ -3080,10 +3172,10 @@ fn sample_ledge(state: &mut State, p: &Pass, c: &Collected, tick: i64) {
 
 /// Without a ledge observation the ledge/trump/guard policies release their history.
 fn reset_ledge_outputs(state: &mut State) {
-    state.ledge_output = ControllerOutput::default();
-    state.trump_output = ControllerOutput::default();
-    state.trump = None; // Clear released Down history without native reads.
-    state.trump_seek_tick = None;
+    state.combat.ledge_output = ControllerOutput::default();
+    state.combat.trump_output = ControllerOutput::default();
+    state.combat.trump = None; // Clear released Down history without native reads.
+    state.combat.trump_seek_tick = None;
 }
 
 /// Updates ledge-trump timing from the current ledge and edge observations.
@@ -3103,30 +3195,35 @@ fn sample_trump(
         ..
     } = *p;
     let trump_held = state
+        .presentation
         .settings_menu
         .as_ref()
         .is_some_and(|menu| menu.ledge_trump_held());
     if !trump_held {
-        state.trump_seek_tick = None;
+        state.combat.trump_seek_tick = None;
     } else if find_trump_edge
         && turbo_movement_allowed(context.status, context.situation, stopped)
         && !clatter
     {
         // A failed geometry search must not repeat hundreds of rays
         // on every held-button poll. A new press still searches now.
-        state.trump_seek_tick = Some(tick);
+        state.combat.trump_seek_tick = Some(tick);
     }
-    let trump_allowed = state.action_owner.allows(Owner::Trump);
-    state.trump_output = state.trump.get_or_insert_with(LedgeTrump::default).sample(
-        trump_allowed,
-        tick,
-        trump_held,
-        GameplayContext {
-            gameplay: !clatter,
-            ..context
-        },
-        edge,
-    );
+    let trump_allowed = state.delivery.action_owner.allows(Owner::Trump);
+    state.combat.trump_output = state
+        .combat
+        .trump
+        .get_or_insert_with(LedgeTrump::default)
+        .sample(
+            trump_allowed,
+            tick,
+            trump_held,
+            GameplayContext {
+                gameplay: !clatter,
+                ..context
+            },
+            edge,
+        );
 }
 
 /// Samples the ledge-trap policy and returns whether it holds the ledge input.
@@ -3151,14 +3248,15 @@ fn sample_ledge_response(
             },
         ..
     } = *p;
-    let held = state.ledge_active && state.action_owner.allows(Owner::Ledge);
+    let held = state.combat.ledge_active && state.delivery.action_owner.allows(Owner::Ledge);
     // Preparation stays grounded. Continue only a policy-started hop and
     // keep ownership through attack/shield/grab animations; mash/tech keep their existing priority.
     // The policy can preserve ZR during native guard hitstop.
     let grounded = assessment.situation == kirby_assist_core::native_states::situation::GROUND
-        && (state.turbo_ready
+        && (state.combat.turbo_ready
             || matches!(assessment.status, kirby_assist_core::native_states::status::GUARD_ON..=kirby_assist_core::native_states::status::GUARD_DAMAGE | kirby_assist_core::native_states::status::ATTACK_DASH..=kirby_assist_core::native_states::status::ATTACK_LW4 | kirby_assist_core::native_states::status::CATCH..=kirby_assist_core::native_states::status::CATCH_ATTACK));
     let owned_jump = state
+        .combat
         .ledge
         .as_ref()
         .is_some_and(|trap| trap.owns_jump_state(assessment.status));
@@ -3169,8 +3267,8 @@ fn sample_ledge_response(
     context.held = held;
     context.can_control = can_control;
     if context.situation != kirby_assist_core::native_states::situation::GROUND {
-        state.ledge_position = None;
-        state.ledge_seek_tick = None;
+        state.combat.ledge_position = None;
+        state.combat.ledge_seek_tick = None;
     }
     if held
         && !previewing
@@ -3179,59 +3277,67 @@ fn sample_ledge_response(
         && !config.assist.manual_spacing
         && !config.assist.distance_agnostic
     {
-        if find_trap_edge && state.turbo_ready && !stopped && !clatter {
-            state.ledge_seek_tick = Some(tick);
+        if find_trap_edge && state.combat.turbo_ready && !stopped && !clatter {
+            state.combat.ledge_seek_tick = Some(tick);
         }
         state
+            .combat
             .ledge_position
             .get_or_insert_with(LedgePosition::default)
             .lock(spot);
-        if let Some(spot) = state.ledge_position.as_ref().and_then(LedgePosition::spot) {
+        if let Some(spot) = state
+            .combat
+            .ledge_position
+            .as_ref()
+            .and_then(LedgePosition::spot)
+        {
             state
+                .combat
                 .ledge
                 .get_or_insert_with(LedgeTrap::default)
                 .prepare_stance(spot.edge, spot.inward);
         }
     }
-    state.ledge_output = {
+    state.combat.ledge_output = {
         let state = &mut *state;
-        let before = state.ledge_visits.visit_epoch();
+        let before = state.combat.ledge_visits.visit_epoch();
         let output = state
+            .combat
             .ledge
             .get_or_insert_with(LedgeTrap::default)
             .sample_with_visits(
-                &mut state.ledge_visits,
+                &mut state.combat.ledge_visits,
                 config.assist,
                 tick,
                 *context,
                 opponent,
             );
-        if state.ledge_visits.visit_epoch() != before {
+        if state.combat.ledge_visits.visit_epoch() != before {
             // A new ledge visit invalidates the previous approach shield
             // tail, even when our stationary guard clock cannot advance.
-            state.guard_hold = None;
-            state.autopilot_guarding = false;
+            state.survival.guard_hold = None;
+            state.survival.autopilot_guarding = false;
         }
         output
     };
     // Completion hands ownership back before the general reaction pass.
     // Keep the final emitted input protected until its frame is delivered.
-    let reserve = state.ledge_active
-        && state
-            .ledge
-            .as_ref()
-            .is_some_and(|trap| trap.needs_response_observation() || state.ledge_output.owned != 0);
-    state.action_owner.set_ledge_priority(reserve);
+    let reserve = state.combat.ledge_active
+        && state.combat.ledge.as_ref().is_some_and(|trap| {
+            trap.needs_response_observation() || state.combat.ledge_output.owned != 0
+        });
+    state.delivery.action_owner.set_ledge_priority(reserve);
     if !reserve {
-        state.action_owner.release(Owner::Ledge);
+        state.delivery.action_owner.release(Owner::Ledge);
     }
     if previewing
         && state
+            .combat
             .ledge
             .as_ref()
             .is_some_and(LedgeTrap::manual_after_response)
     {
-        if let Some(menu) = state.settings_menu.as_mut() {
+        if let Some(menu) = state.presentation.settings_menu.as_mut() {
             menu.finish_preview();
         }
     }
@@ -3259,10 +3365,12 @@ fn sample_ledge_positioning(
     if held
         && !previewing
         && !state
+            .combat
             .ledge
             .as_ref()
             .is_some_and(LedgeTrap::file_timeline_active)
         && !state
+            .combat
             .ledge
             .as_ref()
             .is_some_and(LedgeTrap::manual_after_response)
@@ -3272,11 +3380,12 @@ fn sample_ledge_positioning(
         && !clatter
     {
         let preparing = !state
+            .combat
             .ledge
             .as_ref()
             .is_some_and(LedgeTrap::owns_roll_navigation)
-            && (state.ledge_output.owned == 0
-                || state.ledge.as_ref().is_some_and(|trap| {
+            && (state.combat.ledge_output.owned == 0
+                || state.combat.ledge.as_ref().is_some_and(|trap| {
                     matches!(trap.action_name(), "finished" | "return_to_ledge")
                 })
                 || opponent.is_some_and(|e| {
@@ -3285,12 +3394,13 @@ fn sample_ledge_positioning(
                 }));
         if preparing {
             let movement = state
+                .combat
                 .ledge_position
                 .get_or_insert_with(LedgePosition::default)
                 .sample(tick, *context, config.assist);
 
             if movement.owned != 0 {
-                state.ledge_output = movement;
+                state.combat.ledge_output = movement;
             }
         }
     }
@@ -3325,21 +3435,28 @@ fn sample_defensive_guard(
     // Never replace a requested punish input, committed move, capture
     // handback, trump, or a higher-priority mash/tech response.
     let passive_plan = state
+        .combat
         .ledge
         .as_ref()
         .is_none_or(|trap| !trap.committed_input_pending());
-    let defense_eligible = state.action_owner.allows_after_release(Owner::Defense, Owner::Ledge)
-        && state.settings_menu.as_ref().is_some_and(|m| {
-            m.auto_shield_active(held, config.autopilot_shield)
-        })
+    let defense_eligible = state
+        .delivery
+        .action_owner
+        .allows_after_release(Owner::Defense, Owner::Ledge)
+        && state
+            .presentation
+            .settings_menu
+            .as_ref()
+            .is_some_and(|m| m.auto_shield_active(held, config.autopilot_shield))
         && passive_plan
         && context.situation == kirby_assist_core::native_states::situation::GROUND
         && !clatter
-        && state.ledge_output.requested == 0
-        && state.roll_read_output.owned == 0
-        && state.trump_output.owned == 0;
+        && state.combat.ledge_output.requested == 0
+        && state.combat.roll_read_output.owned == 0
+        && state.combat.trump_output.owned == 0;
     let guard_eligible = defense_eligible && guard_ready;
     let defensive_guard = state
+        .survival
         .guard_hold
         .get_or_insert_with(kirby_assist_core::autopilot_guard::GuardHold::default)
         .sample_when_ready(
@@ -3366,8 +3483,8 @@ fn sample_defensive_guard(
                 None
             },
         );
-    state.autopilot_guarding = defensive_guard;
-    state.guard_output = if state.autopilot_guarding {
+    state.survival.autopilot_guarding = defensive_guard;
+    state.survival.guard_output = if state.survival.autopilot_guarding {
         ControllerOutput {
             consume_trigger: true,
             requested: MAPPER_ZR,
@@ -3385,21 +3502,27 @@ fn sample_defensive_guard(
 ///
 
 fn sample_counter(state: &mut State, p: &Pass, c: &Collected) {
-    if p.policy.counter_held && state.action_owner.current_owner() == Some(Owner::GrabDodge) {
-        state.counter_output = ControllerOutput::default();
+    if p.policy.counter_held
+        && state.delivery.action_owner.current_owner() == Some(Owner::GrabDodge)
+    {
+        state.combat.counter_output = ControllerOutput::default();
         return;
     }
     for pose in c.counter_attacker_poses.into_iter().flatten() {
-        state.counter.observe_attacker_pose(pose);
+        state.combat.counter.observe_attacker_pose(pose);
     }
     let allowed = state
+        .presentation
         .settings_menu
         .as_ref()
         .is_some_and(|m| m.counter_held())
-        && state.action_owner.allows(Owner::Counter)
+        && state.delivery.action_owner.allows(Owner::Counter)
         && !p.tech_obs.clatter;
-    state.counter_output = if let Some((config, context, threat)) = c.counter_observation {
-        let output = state.counter.sample(allowed, Some(config), context, threat);
+    state.combat.counter_output = if let Some((config, context, threat)) = c.counter_observation {
+        let output = state
+            .combat
+            .counter
+            .sample(allowed, Some(config), context, threat);
         let aim = c
             .counter_aim_direction
             .map_or(ControllerOutput::NONE, |direction| {
@@ -3407,7 +3530,7 @@ fn sample_counter(state: &mut State, p: &Pass, c: &Collected) {
                     p.fighter_kind,
                     context.animation.status,
                     context.animation.kind,
-                    state.counter.confirmed_target().is_some(),
+                    state.combat.counter.confirmed_target().is_some(),
                     direction,
                 )
             });
@@ -3417,7 +3540,7 @@ fn sample_counter(state: &mut State, p: &Pass, c: &Collected) {
             output
         }
     } else {
-        state.counter.cancel();
+        state.combat.counter.cancel();
         ControllerOutput::default()
     };
 }
@@ -3429,27 +3552,28 @@ fn sample_reflect(state: &mut State, p: &Pass, c: &Collected) {
         ..
     } = *p;
     let reflect_observation = c.reflect_observation;
-    state.reflect_output = if let Some((configured, context, threat)) = reflect_observation {
+    state.combat.reflect_output = if let Some((configured, context, threat)) = reflect_observation {
         // Preparation happens after existing modes. Never admit two new
         // punish inputs on the same observation, nor steal their receipt.
-        let allowed = (!state.ledge_active
-            || state.action_owner.current_owner() == Some(Owner::Reflect))
-            && state.action_owner.allows(Owner::Reflect)
+        let allowed = (!state.combat.ledge_active
+            || state.delivery.action_owner.current_owner() == Some(Owner::Reflect))
+            && state.delivery.action_owner.allows(Owner::Reflect)
             && !clatter
-            && state.oos_output.owned == 0
-            && !state.oos.grab_delivery_pending()
-            && state.roll_read_output.owned == 0
-            && state.spot_output.owned == 0
-            && state.trip_output.owned == 0
-            && state.fair_output.owned == 0
-            && state.trump_output.owned == 0
-            && state.counter_output.owned == 0;
+            && state.survival.oos_output.owned == 0
+            && !state.survival.oos.grab_delivery_pending()
+            && state.combat.roll_read_output.owned == 0
+            && state.survival.spot_output.owned == 0
+            && state.combat.trip_output.owned == 0
+            && state.combat.fair_output.owned == 0
+            && state.combat.trump_output.owned == 0
+            && state.combat.counter_output.owned == 0;
         state
+            .combat
             .reflector
             .sample(allowed, Some(configured), context, threat)
     } else {
-        if !state.reflector.awaiting_receipt() {
-            state.reflector.cancel();
+        if !state.combat.reflector.awaiting_receipt() {
+            state.combat.reflector.cancel();
         }
         ControllerOutput::default()
     };

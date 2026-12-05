@@ -10,9 +10,9 @@
 use super::{MANAGER_SLOT, STATE};
 use crate::game_ffi::{self as game};
 /// Maximum number of attack-geometry entries scanned in one frame.
-const ATTACK_GEOMETRY_SCAN_BUDGET: usize =
-    (kirby_assist_core::battle_objects::FIGHTER_CAPACITY
-        + kirby_assist_core::projectile_reflect::SOURCE_CAPACITY) * 8;
+const ATTACK_GEOMETRY_SCAN_BUDGET: usize = (kirby_assist_core::battle_objects::FIGHTER_CAPACITY
+    + kirby_assist_core::projectile_reflect::SOURCE_CAPACITY)
+    * 8;
 use kirby_assist_core::gameplay::{frames_until, MotionTiming, Opponent};
 use kirby_assist_core::kirby::TripTarget;
 use kirby_assist_core::ledge_position::LedgePosition;
@@ -140,12 +140,17 @@ unsafe fn object_has_active_hitbox_threat(
             return true;
         }
         let scale = *scale.get_or_insert_with(|| game::scale(enemy));
-        let Some(hitbox) = super::hitboxes::world_geometry(enemy, data, scale, target_velocity) else {
+        let Some(hitbox) = super::hitboxes::world_geometry(enemy, data, scale, target_velocity)
+        else {
             return true;
         };
         let z = *scan.own_z.get_or_insert_with(|| game::pos_z(scan.own));
         if !z.is_finite()
-            || !scan.position.iter().chain(scan.velocity.iter()).all(|v| v.is_finite())
+            || !scan
+                .position
+                .iter()
+                .chain(scan.velocity.iter())
+                .all(|v| v.is_finite())
         {
             return true;
         }
@@ -171,11 +176,14 @@ pub(super) unsafe fn incoming_fighter_attack(
     velocity: [f32; 2],
     envelope: kirby_assist_core::autopilot_guard::Envelope,
 ) -> bool {
-
     let roster = reads.roster();
     let roster = roster.unwrap_or([None; kirby_assist_core::battle_objects::FIGHTER_CAPACITY]);
     let team = reads.team(own);
-    let velocity = if reads.is_stop(own) { [0.; 2] } else { velocity };
+    let velocity = if reads.is_stop(own) {
+        [0.; 2]
+    } else {
+        velocity
+    };
     let mut geometry_budget = ATTACK_GEOMETRY_SCAN_BUDGET;
     let mut own_z = None;
     let mut own_scale = None;
@@ -391,19 +399,29 @@ pub(super) unsafe fn spacing_opponent(
         }
         let status = reads.status_kind(enemy);
         let situation = reads.situation_kind(enemy);
-        if !matches!(situation, kirby_assist_core::native_states::situation::GROUND
-            | kirby_assist_core::native_states::situation::AIR
-            | kirby_assist_core::native_states::situation::CLIFF)
-            || (!kirby_assist_core::reaction_rules::automatic_target_available(status)
-                && !matches!(status, kirby_assist_core::native_states::status::CLIFF_CATCH_MOVE
-                    ..=kirby_assist_core::native_states::status::CLIFF_JUMP3))
-            || kirby_assist_core::native_states::fighter_noncombat(reads.fighter_kind(enemy), status)
+        if !matches!(
+            situation,
+            kirby_assist_core::native_states::situation::GROUND
+                | kirby_assist_core::native_states::situation::AIR
+                | kirby_assist_core::native_states::situation::CLIFF
+        ) || (!kirby_assist_core::reaction_rules::automatic_target_available(status)
+            && !matches!(
+                status,
+                kirby_assist_core::native_states::status::CLIFF_CATCH_MOVE
+                    ..=kirby_assist_core::native_states::status::CLIFF_JUMP3
+            ))
+            || kirby_assist_core::native_states::fighter_noncombat(
+                reads.fighter_kind(enemy),
+                status,
+            )
             || reads.capture_link(enemy)
         {
             continue;
         }
         let target = Opponent {
-            id, status, situation,
+            id,
+            status,
+            situation,
             position: [reads.pos_x(enemy), reads.pos_y(enemy)],
             velocity: if reads.is_stop(enemy) {
                 [0.; 2]
@@ -414,7 +432,11 @@ pub(super) unsafe fn spacing_opponent(
         };
         let distance = (target.position[0] - position[0]).abs();
         if distance.is_finite()
-            && target.position.iter().chain(target.velocity.iter()).all(|v| v.is_finite())
+            && target
+                .position
+                .iter()
+                .chain(target.velocity.iter())
+                .all(|v| v.is_finite())
             && nearest.is_none_or(|(old, _)| distance < old)
         {
             nearest = Some((distance, target));
@@ -436,7 +458,11 @@ pub(super) unsafe fn combat_targets(
     let roster = reads.roster();
     let own_x = reads.pos_x(own);
     let own_y = reads.pos_y(own);
-    let own_entry = if watch_trip { game_entry_id(own_id) } else { -1 };
+    let own_entry = if watch_trip {
+        game_entry_id(own_id)
+    } else {
+        -1
+    };
     let trip_hit = watch_trip && game::attack_infliction_now(own, game::COLLISION_KIND_MASK_HIT);
     let mut outward = 0.0;
     let mut opposing_count = 0;
@@ -762,7 +788,13 @@ pub(super) use fighter_roster::{fighter_ids, human_fighter, valid_local_route};
 /// lookup, ray query or action-readiness query. Never retain its native pointer.
 /// Reads animation timing for an already selected ledge target without rescanning the roster.
 pub(super) unsafe fn tracked_ledge_clock(reads: &super::frame::FrameReads) -> Option<Opponent> {
-    let id = STATE.lock().ok()?.ledge.as_ref()?.observation_target()?;
+    let id = STATE
+        .lock()
+        .ok()?
+        .combat
+        .ledge
+        .as_ref()?
+        .observation_target()?;
     if !game::is_active(id) {
         return None;
     }
@@ -822,10 +854,19 @@ pub(super) unsafe fn nearest_ledge_opponent(
     let (tracked, locked_spot, roster, preview) = {
         let state = STATE.lock().ok()?;
         (
-            state.ledge.as_ref().and_then(LedgeTrap::observation_target),
-            state.ledge_position.as_ref().and_then(LedgePosition::spot),
-            state.ledge_roster.map(|(ids, _)| ids)?,
             state
+                .combat
+                .ledge
+                .as_ref()
+                .and_then(LedgeTrap::observation_target),
+            state
+                .combat
+                .ledge_position
+                .as_ref()
+                .and_then(LedgePosition::spot),
+            state.session_route.ledge_roster.map(|(ids, _)| ids)?,
+            state
+                .presentation
                 .settings_menu
                 .as_ref()
                 .is_some_and(|m| m.preview_slot().is_some()),
@@ -880,9 +921,12 @@ pub(super) unsafe fn nearest_ledge_opponent(
         let cancel = if ((kirby_assist_core::native_states::status::CLIFF_ATTACK
             ..=kirby_assist_core::native_states::status::CLIFF_JUMP3)
             .contains(&status)
-            || matches!(status, kirby_assist_core::native_states::status::ATTACK_AIR
-                | kirby_assist_core::native_states::ESCAPE_AIR
-                    ..=kirby_assist_core::native_states::ESCAPE_AIR_SLIDE))
+            || matches!(
+                status,
+                kirby_assist_core::native_states::status::ATTACK_AIR
+                    | kirby_assist_core::native_states::ESCAPE_AIR
+                    ..=kirby_assist_core::native_states::ESCAPE_AIR_SLIDE
+            ))
             && kind != 0
         {
             game::cancel_frame(enemy, kind, false)
@@ -965,10 +1009,12 @@ pub(super) unsafe fn nearest_ledge_opponent(
                 motion.and_then(|motion| motion.remaining)
             } else if kirby_assist_core::native_states::jump_or_fall(status) {
                 Some(0.0)
-            } else if matches!(status, kirby_assist_core::native_states::status::ATTACK_AIR
-                | kirby_assist_core::native_states::ESCAPE_AIR
-                    ..=kirby_assist_core::native_states::ESCAPE_AIR_SLIDE)
-            {
+            } else if matches!(
+                status,
+                kirby_assist_core::native_states::status::ATTACK_AIR
+                    | kirby_assist_core::native_states::ESCAPE_AIR
+                    ..=kirby_assist_core::native_states::ESCAPE_AIR_SLIDE
+            ) {
                 if game::cancel_enabled(enemy) {
                     Some(0.0)
                 } else {

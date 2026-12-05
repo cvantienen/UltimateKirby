@@ -141,3 +141,12 @@ plugin compilation does not establish that a specific input is accepted by the
 game on a Switch, nor does it certify online compatibility, crash behavior,
 frame time, or temperature. Report measured device results separately from
 source-level or host-test evidence.
+
+## Held Counter and Spacing exception
+
+The selector intentionally admits native-ready `GrabDodge` under held Counter
+and Spacing. It can displace their current commitment within that explicit
+gate; this is not permission to interrupt arbitrary committed ledge/OOS/roll
+tapes. Counter-only hold restricts admission to Counter/GrabDodge rather than
+the ordinary Safety-first selector view. Describe this actual contract, not a
+blanket claim that every held mode excludes all other owners.

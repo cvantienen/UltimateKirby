@@ -21,14 +21,15 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
 #[test]
 fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
     use crate::button_bindings::Builtin;
+    assert_eq!(Catalog::parse("[kirby.y.spacing]\nbuiltin=auto_spacing_toggle\ndefault=true\n").unwrap_err(), "line 2: retired configuration auto_spacing_toggle; remove it or migrate to a supported fighter-specific recipe");
     let (p, mut m) = setup(
-        "[kirby.y.spacing]\nbuiltin=auto_spacing_toggle\ndefault=true\n[kirby.x.counter]\nbuiltin=counter_toggle\ndefault=true\n",
+        "[kirby.x.counter]\nbuiltin=counter_toggle\ndefault=true\n",
         6,
     );
     m.menu_hidden = true;
     m.input(0, &p);
     m.input(MAPPER_Y, &p);
-    assert!(!m.auto_spacing_held(), "retired saved toggles must not reactivate spacing");
+    assert!(!m.auto_spacing_held(), "unassigned Y must not reactivate spacing");
     for (slot, mode_index) in [(PresetSlot::X, 1)] {
         m.input(0, &p);
         let button = slot.button();
@@ -521,23 +522,10 @@ fn removing_a_reaction_binding_clears_its_toggle_and_restores_normal_x_passthrou
 }
 
 #[test]
-fn obsolete_defense_builtins_reload_as_normal_and_do_not_consume_the_button() {
-    use crate::button_bindings::Builtin;
+fn obsolete_defense_builtins_require_migration_before_reload() {
     for token in ["auto_defense_hold", "auto_defense_toggle", "auto_spacing", "auto_spacing_toggle"] {
         let text = format!("[kirby.y.retired]\nbuiltin={token}\ndefault=true\n");
-        let catalog = Catalog::parse(&text).unwrap();
-        assert_eq!(catalog.entries()[0].sequence.builtin, Some(Builtin::Normal));
-        let (p, mut m) = setup(&text, crate::fighter_kinds::KIRBY);
-        m.load_saved_recipes(&p, &catalog, crate::fighter_kinds::KIRBY);
-        m.input(0, &p);
-        assert_eq!(m.input(MAPPER_Y, &p) & MAPPER_Y, 0);
-        assert!(!m.counter_held());
-        assert!(!m.auto_spacing_held());
-        assert_eq!(catalog.entries()[0].sequence.builtin, Some(Builtin::Normal));
-        assert!(
-            text.contains(token),
-            "loading does not rewrite the saved file"
-        );
+        assert_eq!(Catalog::parse(&text).unwrap_err(), format!("line 2: retired configuration {token}; remove it or migrate to a supported fighter-specific recipe"));
     }
 }
 

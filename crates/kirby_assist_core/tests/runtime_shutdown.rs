@@ -1,7 +1,21 @@
 //! Execute the production teardown and route validator with local native stubs.
 //! No Switch calls, hooks, SD/network access or synthetic controller injection.
 #![allow(dead_code, unexpected_cfgs)]
-use kirby_assist_core::session::{MatchSession, SessionTicket};
+use kirby_assist_core::{
+    action_owner::{ActionOwnership, Owner},
+    combat_assist::{SdiContext, SdiState},
+    gameplay::ControllerOutput,
+    ledge_position::LedgePosition,
+    ledge_trap::LedgeTrap,
+    ledge_trump::LedgeTrump,
+    live_input::RawAutoControls,
+    manual_controls::{DashPivotAssist, ManualContext, ManualOverlay, TurboState},
+    session::{MatchSession, SessionTicket},
+    tech_input::{TechInput, TechOutput},
+    timing::AnimationClock,
+};
+#[path = "../../../src/live/state.rs"]
+mod callback_state;
 use std::time::{Duration, Instant};
 const SESSION_OBSERVATION_GAP: Duration = Duration::from_millis(250);
 use std::sync::{
@@ -27,6 +41,20 @@ struct Menu {
     selection_state: usize,
 }
 impl Menu {
+    fn counter_held(&self) -> bool {
+        false
+    }
+    fn auto_spacing_held(&self) -> bool {
+        false
+    }
+    fn grab_dodge_enabled(&self) -> bool {
+        false
+    }
+    fn preview_slot(&self) -> Option<kirby_assist_core::fighter_profiles::presets::PresetSlot> {
+        None
+    }
+    fn finish_preview(&mut self) {}
+    fn invalidate(&mut self) {}
     fn display_battle(&self, active: bool) {
         assert!(!active);
         MENU_PRESENTATIONS.fetch_add(1, Ordering::Relaxed);
@@ -38,20 +66,29 @@ impl Menu {
     }
 }
 struct State {
-    session: MatchSession,
-    observation_sequence: u64,
-    settings_menu: Option<Menu>,
-    menu_fighter_kind: Option<i32>,
-    fighter_kind: Option<i32>,
-    associated_object: Option<u32>,
-    observed_object: Option<u32>,
-    raw_tick: i64,
-    menu_battle_active: bool,
-    mapping_index: Option<i32>,
-    human_routes: [Option<(u32, Instant)>; 8],
+    session_route: SessionRouteState,
+    delivery: DeliveryState,
+    presentation: PresentationState,
     requested: u32,
     owned: u32,
     pending_track: Option<u32>,
+}
+struct SessionRouteState {
+    session: MatchSession,
+    mapping_index: Option<i32>,
+    human_routes: [Option<(u32, Instant)>; 8],
+    observed_object: Option<u32>,
+    associated_object: Option<u32>,
+    fighter_kind: Option<i32>,
+    observation_sequence: u64,
+}
+struct DeliveryState {
+    raw_tick: i64,
+}
+struct PresentationState {
+    settings_menu: Option<Menu>,
+    menu_fighter_kind: Option<i32>,
+    menu_battle_active: bool,
 }
 impl State {
     fn cancel(&mut self) {
@@ -61,17 +98,21 @@ impl State {
     }
     const fn new() -> Self {
         Self {
-            session: MatchSession::new(),
-            observation_sequence: 0,
-            settings_menu: None,
-            menu_fighter_kind: None,
-            fighter_kind: None,
-            associated_object: None,
-            observed_object: None,
-            raw_tick: 0,
-            menu_battle_active: false,
-            mapping_index: None,
-            human_routes: [None; 8],
+            session_route: SessionRouteState {
+                session: MatchSession::new(),
+                mapping_index: None,
+                human_routes: [None; 8],
+                observed_object: None,
+                associated_object: None,
+                fighter_kind: None,
+                observation_sequence: 0,
+            },
+            delivery: DeliveryState { raw_tick: 0 },
+            presentation: PresentationState {
+                settings_menu: None,
+                menu_fighter_kind: None,
+                menu_battle_active: false,
+            },
             requested: 0,
             owned: 0,
             pending_track: None,
@@ -85,6 +126,7 @@ mod attack_sources {
     }
 }
 mod settings_menu {
+    pub type SettingsMenu = super::Menu;
     pub fn clear_master_presentation() {
         super::TOAST.store(false, super::Ordering::Relaxed);
     }
@@ -105,40 +147,44 @@ fn seed() -> kirby_assist_core::session::SessionTicket {
     MENU_ENDS.store(0, Ordering::Relaxed);
     let mut state = STATE.lock().unwrap();
     *state = State::new();
-    state.session.update(true);
-    state.observation_sequence = 90;
-    state.settings_menu = Some(Menu {
+    state.session_route.session.update(true);
+    state.session_route.observation_sequence = 90;
+    state.presentation.settings_menu = Some(Menu {
         selection_state: 42,
     });
-    state.menu_fighter_kind = Some(15);
-    state.fighter_kind = Some(15);
-    state.associated_object = Some(7);
-    state.menu_battle_active = true;
-    state.mapping_index = Some(0);
-    state.human_routes[0] = Some((7, Instant::now()));
+    state.presentation.menu_fighter_kind = Some(15);
+    state.session_route.fighter_kind = Some(15);
+    state.session_route.associated_object = Some(7);
+    state.presentation.menu_battle_active = true;
+    state.session_route.mapping_index = Some(0);
+    state.session_route.human_routes[0] = Some((7, Instant::now()));
     state.requested = u32::MAX;
     state.owned = u32::MAX;
     state.pending_track = Some(7);
-    state.session.ticket().unwrap()
+    state.session_route.session.ticket().unwrap()
 }
 
 fn assert_clean(old: kirby_assist_core::session::SessionTicket) {
     let mut state = STATE.lock().unwrap();
-    assert!(!state.session.accepts(old));
-    state.session.update(true);
+    assert!(!state.session_route.session.accepts(old));
+    state.session_route.session.update(true);
     assert!(
-        !state.session.accepts(old),
+        !state.session_route.session.accepts(old),
         "old observations cannot rejoin a fresh session"
     );
-    assert!(state.observation_sequence > 90);
+    assert!(state.session_route.observation_sequence > 90);
     assert!(state
+        .presentation
         .settings_menu
         .as_ref()
         .is_some_and(|menu| menu.selection_state == 0));
-    assert!(state.menu_fighter_kind.is_none() && state.fighter_kind.is_none());
-    assert!(state.associated_object.is_none());
-    assert!(!state.menu_battle_active && state.mapping_index.is_none());
-    assert_eq!(state.human_routes, [None; 8]);
+    assert!(
+        state.presentation.menu_fighter_kind.is_none()
+            && state.session_route.fighter_kind.is_none()
+    );
+    assert!(state.session_route.associated_object.is_none());
+    assert!(!state.presentation.menu_battle_active && state.session_route.mapping_index.is_none());
+    assert_eq!(state.session_route.human_routes, [None; 8]);
     assert_eq!((state.requested, state.owned), (0, 0));
     assert!(state.pending_track.is_none());
 }
@@ -171,11 +217,12 @@ fn stale_route_retains_menu_identity_but_explicit_shutdown_clears_it() {
     MENU_PRESENTATIONS.store(0, Ordering::Relaxed);
     {
         let state = STATE.lock().unwrap();
-        assert!(state.menu_battle_active);
-        assert_eq!(state.menu_fighter_kind, Some(15));
-        assert!(state.fighter_kind.is_none());
-        assert!(state.associated_object.is_none());
+        assert!(state.presentation.menu_battle_active);
+        assert_eq!(state.presentation.menu_fighter_kind, Some(15));
+        assert!(state.session_route.fighter_kind.is_none());
+        assert!(state.session_route.associated_object.is_none());
         assert!(state
+            .presentation
             .settings_menu
             .as_ref()
             .is_some_and(|menu| menu.selection_state == 42));
@@ -183,9 +230,10 @@ fn stale_route_retains_menu_identity_but_explicit_shutdown_clears_it() {
     }
     runtime::set_runtime_enabled(false);
     let state = STATE.lock().unwrap();
-    assert!(!state.menu_battle_active);
-    assert!(state.menu_fighter_kind.is_none());
+    assert!(!state.presentation.menu_battle_active);
+    assert!(state.presentation.menu_fighter_kind.is_none());
     assert!(state
+        .presentation
         .settings_menu
         .as_ref()
         .is_some_and(|menu| menu.selection_state == 0));
@@ -219,15 +267,15 @@ fn disconnect_and_master_off_clear_even_an_awaiting_discovery_selection() {
     LOCAL_PARTICIPANT.store(false, Ordering::Release);
     *STATE.lock().unwrap() = State::new();
     assert!(!unsafe { runtime::admit_selected_route(2) });
-    assert_eq!(STATE.lock().unwrap().mapping_index, Some(2));
+    assert_eq!(STATE.lock().unwrap().session_route.mapping_index, Some(2));
     // The disconnected-wrapper path calls the full suspension, not the
     // connected selected-route suspension used while waiting for callbacks.
     runtime::suspend_participation();
-    assert!(STATE.lock().unwrap().mapping_index.is_none());
+    assert!(STATE.lock().unwrap().session_route.mapping_index.is_none());
     assert!(!runtime::feature_activity_allowed());
     assert!(!unsafe { runtime::admit_selected_route(2) });
     runtime::set_runtime_enabled(false);
-    assert!(STATE.lock().unwrap().mapping_index.is_none());
+    assert!(STATE.lock().unwrap().session_route.mapping_index.is_none());
     assert!(!runtime::feature_activity_allowed());
 }
 
@@ -235,22 +283,27 @@ fn disconnect_and_master_off_clear_even_an_awaiting_discovery_selection() {
 fn stale_established_route_retains_discovery_but_revokes_old_policy_and_session() {
     let _guard = SERIAL.lock().unwrap();
     let old = seed();
-    STATE.lock().unwrap().human_routes[0] = Some((7, Instant::now() - Duration::from_secs(1)));
+    STATE.lock().unwrap().session_route.human_routes[0] =
+        Some((7, Instant::now() - Duration::from_secs(1)));
     assert!(!unsafe { runtime::admit_selected_route(0) });
     let state = STATE.lock().unwrap();
-    assert_eq!(state.mapping_index, Some(0));
-    assert!(!state.session.accepts(old));
-    assert!(state.associated_object.is_none());
-    assert_eq!(state.human_routes, [None; 8]);
+    assert_eq!(state.session_route.mapping_index, Some(0));
+    assert!(!state.session_route.session.accepts(old));
+    assert!(state.session_route.associated_object.is_none());
+    assert_eq!(state.session_route.human_routes, [None; 8]);
     assert_eq!((state.requested, state.owned), (0, 0));
     assert!(state.pending_track.is_none());
     assert!(state
+        .presentation
         .settings_menu
         .as_ref()
         .is_some_and(|menu| menu.selection_state == 42));
-    assert!(state.menu_battle_active);
-    assert_eq!(state.menu_fighter_kind, Some(15));
-    assert!(state.fighter_kind.is_none() && state.associated_object.is_none());
+    assert!(state.presentation.menu_battle_active);
+    assert_eq!(state.presentation.menu_fighter_kind, Some(15));
+    assert!(
+        state.session_route.fighter_kind.is_none()
+            && state.session_route.associated_object.is_none()
+    );
     assert!(!runtime::feature_activity_allowed());
 }
 
@@ -259,32 +312,32 @@ fn post_map_fence_rejects_cancelled_replaced_or_newer_packets() {
     let _guard = SERIAL.lock().unwrap();
     let ticket = seed();
     let mut state = STATE.lock().unwrap();
-    state.observed_object = Some(7);
-    state.raw_tick = 12;
+    state.session_route.observed_object = Some(7);
+    state.delivery.raw_tick = 12;
     let packet = Some((90, 12, 7));
     assert!(runtime::mapper_output_current(&state, 0, ticket, packet));
     assert!(!runtime::mapper_output_current(&state, 0, ticket, None));
     assert!(!runtime::mapper_output_current(&state, 1, ticket, packet));
-    state.observation_sequence += 1;
+    state.session_route.observation_sequence += 1;
     assert!(!runtime::mapper_output_current(&state, 0, ticket, packet));
-    state.observation_sequence = 90;
-    state.raw_tick += 1;
+    state.session_route.observation_sequence = 90;
+    state.delivery.raw_tick += 1;
     assert!(!runtime::mapper_output_current(&state, 0, ticket, packet));
-    state.raw_tick = 12;
-    state.associated_object = Some(8);
+    state.delivery.raw_tick = 12;
+    state.session_route.associated_object = Some(8);
     assert!(!runtime::mapper_output_current(&state, 0, ticket, packet));
-    state.associated_object = Some(7);
-    state.observed_object = Some(8);
+    state.session_route.associated_object = Some(7);
+    state.session_route.observed_object = Some(8);
     assert!(!runtime::mapper_output_current(&state, 0, ticket, packet));
-    state.observed_object = Some(7);
+    state.session_route.observed_object = Some(7);
     LOCAL_PARTICIPANT.store(false, Ordering::Release);
     assert!(!runtime::mapper_output_current(&state, 0, ticket, packet));
     LOCAL_PARTICIPANT.store(true, Ordering::Release);
     RUNTIME_ENABLED.store(false, Ordering::Release);
     assert!(!runtime::mapper_output_current(&state, 0, ticket, packet));
     RUNTIME_ENABLED.store(true, Ordering::Release);
-    state.session.update(false);
-    state.session.update(true);
+    state.session_route.session.update(false);
+    state.session_route.session.update(true);
     assert!(!runtime::mapper_output_current(&state, 0, ticket, packet));
 }
 
@@ -299,12 +352,12 @@ fn cancelled_respawn_observation_leaves_physical_input_unmodified() {
         .next()
         .unwrap();
     let route = compose
-        .find(".filter(|object| state.observed_object == Some(*object))")
+        .find(".filter(|object| state.session_route.observed_object == Some(*object))")
         .unwrap();
     let passthrough = compose.find("return;").unwrap();
-    let publication = compose
-        .find("prep.publication = Some((state.observation_sequence, state.raw_tick, object));")
-        .unwrap();
+    let compact: String = compose.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(compact.contains("prep.publication=Some((state.session_route.observation_sequence,state.delivery.raw_tick,object,));"));
+    let publication = compose.find("prep.publication = Some((").unwrap();
     let sample = compose.find("sample_tools(").unwrap();
     let commit = compose.find("commit_overlay(").unwrap();
     assert!(route < passthrough && passthrough < publication);
@@ -356,15 +409,58 @@ fn match_lock_rejects_master_activation_without_resetting_play_or_input_state() 
 }
 
 #[test]
+fn grouped_callback_state_preserves_session_discovery_and_cancellation_fences() {
+    const INITIAL: callback_state::State = callback_state::State::new();
+    let mut state = INITIAL;
+    state.session_route.mapping_index = Some(2);
+    let ticket = state.update_match(true).unwrap();
+    state.session_route.associated_object = Some(7);
+    state.session_route.human_routes[2] = Some((7, Instant::now()));
+    state.session_route.observation_sequence = 90;
+    state.delivery.raw_tick = 12;
+    state.delivery.raw_buttons = 3;
+    state.delivery.last_output_buttons = 4;
+    state.presentation.menu_fighter_kind = Some(15);
+    state.presentation.menu_battle_active = true;
+    state.combat.counter_output = ControllerOutput {
+        requested: 1,
+        owned: 1,
+        ..ControllerOutput::NONE
+    };
+    state.cancel_non_owner(Some(Owner::Counter));
+    assert_eq!(state.combat.counter_output.owned, 1);
+    state.cancel();
+    assert_eq!(state.combat.counter_output.owned, 0);
+    assert_eq!(state.session_route.observation_sequence, 91);
+    assert_eq!(state.session_route.associated_object, Some(7));
+    assert!(state.session_route.session.accepts(ticket));
+    assert_eq!(state.delivery.raw_tick, 12);
+    assert_eq!(state.delivery.raw_buttons, 3);
+    assert_eq!(state.delivery.last_output_buttons, 0);
+    assert_eq!(state.presentation.menu_fighter_kind, Some(15));
+    assert!(state.presentation.menu_battle_active);
+    assert!(state.update_match(false).is_none());
+    assert_eq!(state.session_route.mapping_index, Some(2));
+    assert_eq!(state.session_route.human_routes, [None; 8]);
+    assert!(state.session_route.associated_object.is_none());
+    assert!(!state.session_route.session.accepts(ticket));
+}
+
+#[test]
 fn match_session_replacement_preserves_only_mapper_discovery_not_fighter_routes() {
     let source = include_str!("../../../src/live/state.rs");
     let update = source.split("pub(super) fn update_match(").nth(1).unwrap();
-    let update = update.split("self.session.ticket()").next().unwrap();
+    let update = update
+        .split("self.session_route.session.ticket()")
+        .next()
+        .unwrap();
     let copy = update
-        .find("let mapping_index = self.mapping_index;")
+        .find("let mapping_index = self.session_route.mapping_index;")
         .unwrap();
     let reset = update.find("*self = Self::new();").unwrap();
-    let restore = update.find("self.mapping_index = mapping_index;").unwrap();
+    let restore = update
+        .find("self.session_route.mapping_index = mapping_index;")
+        .unwrap();
     assert!(copy < reset && reset < restore);
     assert!(!update.contains("let human_routes"));
     assert!(!update.contains("let associated_object"));
@@ -376,13 +472,13 @@ fn startup_and_reconnect_require_fresh_matching_ownership_without_allocating_a_m
     RUNTIME_ENABLED.store(true, Ordering::Release);
     *STATE.lock().unwrap() = State::new();
     assert_eq!(runtime::mapper_candidate(0), None);
-    assert_eq!(STATE.lock().unwrap().mapping_index, Some(0));
-    assert!(STATE.lock().unwrap().settings_menu.is_none());
+    assert_eq!(STATE.lock().unwrap().session_route.mapping_index, Some(0));
+    assert!(STATE.lock().unwrap().presentation.settings_menu.is_none());
     // Native callbacks establish identity; no artificial wait or second press.
     {
         let mut state = STATE.lock().unwrap();
-        state.associated_object = Some(7);
-        state.human_routes[0] = Some((7, Instant::now()));
+        state.session_route.associated_object = Some(7);
+        state.session_route.human_routes[0] = Some((7, Instant::now()));
     }
     assert_eq!(runtime::mapper_candidate(0), Some(7));
     assert_eq!(
@@ -392,8 +488,8 @@ fn startup_and_reconnect_require_fresh_matching_ownership_without_allocating_a_m
     );
     {
         let mut state = STATE.lock().unwrap();
-        state.associated_object = Some(8);
-        state.human_routes[1] = Some((8, Instant::now() - Duration::from_secs(1)));
+        state.session_route.associated_object = Some(8);
+        state.session_route.human_routes[1] = Some((8, Instant::now() - Duration::from_secs(1)));
     }
     assert_eq!(
         runtime::mapper_candidate(1),
@@ -403,7 +499,7 @@ fn startup_and_reconnect_require_fresh_matching_ownership_without_allocating_a_m
     RUNTIME_ENABLED.store(false, Ordering::Release);
     assert_eq!(runtime::mapper_candidate(2), None);
     assert_eq!(
-        STATE.lock().unwrap().mapping_index,
+        STATE.lock().unwrap().session_route.mapping_index,
         Some(1),
         "OFF never changes input ownership"
     );
@@ -495,28 +591,31 @@ fn route_checks_reject_missing_inactive_recycled_cpu_and_other_controller_fighte
         for _ in 0..3 {
             assert!(!runtime::admit_selected_route(0));
             let state = STATE.lock().unwrap();
-            assert_eq!(state.mapping_index, Some(0));
-            assert!(state.associated_object.is_none());
-            assert!(state.settings_menu.is_none());
+            assert_eq!(state.session_route.mapping_index, Some(0));
+            assert!(state.session_route.associated_object.is_none());
+            assert!(state.presentation.settings_menu.is_none());
             assert!(!runtime::feature_activity_allowed());
         }
         // A selected human callback can now publish its identity because the
         // passthrough mapper retained discovery, not permission to assist.
         {
             let mut state = STATE.lock().unwrap();
-            assert_eq!(state.mapping_index, Some(0));
-            state.session.update(true);
-            state.associated_object = Some(7);
-            state.human_routes[0] = Some((7, Instant::now()));
+            assert_eq!(state.session_route.mapping_index, Some(0));
+            state.session_route.session.update(true);
+            state.session_route.associated_object = Some(7);
+            state.session_route.human_routes[0] = Some((7, Instant::now()));
         }
         READY_GO.store(false, Ordering::Relaxed);
-        assert!(!runtime::admit_selected_route(0), "a retained fighter route before GO must not authorize assistance");
+        assert!(
+            !runtime::admit_selected_route(0),
+            "a retained fighter route before GO must not authorize assistance"
+        );
         assert!(!runtime::feature_activity_allowed());
         READY_GO.store(true, Ordering::Relaxed);
         {
             let mut state = STATE.lock().unwrap();
-            state.associated_object = Some(7);
-            state.human_routes[0] = Some((7, Instant::now()));
+            state.session_route.associated_object = Some(7);
+            state.session_route.human_routes[0] = Some((7, Instant::now()));
         }
         assert!(runtime::admit_selected_route(0));
         assert!(runtime::feature_activity_allowed());
@@ -529,21 +628,21 @@ fn route_checks_reject_missing_inactive_recycled_cpu_and_other_controller_fighte
         assert!(!runtime::admit_selected_route(0));
         {
             let state = STATE.lock().unwrap();
-            assert_eq!(state.mapping_index, Some(0));
-            assert!(state.associated_object.is_none());
-            assert_eq!(state.human_routes, [None; 8]);
+            assert_eq!(state.session_route.mapping_index, Some(0));
+            assert!(state.session_route.associated_object.is_none());
+            assert_eq!(state.session_route.human_routes, [None; 8]);
             assert!(!runtime::feature_activity_allowed());
         }
         HUMAN.store(true, Ordering::Relaxed);
         {
             let mut state = STATE.lock().unwrap();
-            state.session.update(true);
-            state.associated_object = Some(7);
-            state.human_routes[0] = Some((7, Instant::now()));
+            state.session_route.session.update(true);
+            state.session_route.associated_object = Some(7);
+            state.session_route.human_routes[0] = Some((7, Instant::now()));
         }
         assert!(runtime::admit_selected_route(0));
         assert!(!runtime::admit_selected_route(1));
-        assert_eq!(STATE.lock().unwrap().mapping_index, Some(1));
+        assert_eq!(STATE.lock().unwrap().session_route.mapping_index, Some(1));
         assert!(!runtime::feature_activity_allowed());
         accessor[1] = 8;
         assert!(!local_fighter::valid_local_route(7, 0));

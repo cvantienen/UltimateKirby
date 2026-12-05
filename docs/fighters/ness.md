@@ -5,11 +5,12 @@
 This page belongs to profile **`ness`** (`fighter_kinds::NESS`), not a
 roster-position index. Use `[ness.settings]` for overrides and
 `[ness.neutral.my_response]` (or jump/roll/attack/drop) for an authored option.
-Existing choices, supplied defaults and literal inputs are shown in the generated
-snapshot below. Your installed file and unsaved Training draft may differ.
+The generated snapshot below preserves previously documented choices, defaults
+and literal inputs. Recipe text was cross-checked in this audit, but canonical data assets were
+not re-read. Check your active file; listed inputs are not runtime guarantees.
 
 Start with [the complete fighter configuration walkthrough](../FIGHTER_CONFIGS.md),
-then use [all 83 tuning keys](../FIGHTER_SETTINGS.md) and
+then use [the fighter tuning reference](../FIGHTER_SETTINGS.md) and
 [execution/calibration](../FIGHTER_EXECUTION.md). These shared guides explain
 units, ranges, current versus startup effects, save/restart, and cancellation.
 Choose or edit this fighter's row in Training; activate its configured Ledge
@@ -17,7 +18,7 @@ Assist binding to run it. A missing selected timeline produces no fallback move.
 
 ### Supplied fighter overrides
 
-No `[fighter.settings]` overrides are supplied in this fighter file. Shared
+This snapshot lists no `[fighter.settings]` overrides. Shared
 settings and exact-kind reference facts remain the baseline; this does not mean
 every assist is active or every recipe is populated.
 
@@ -38,7 +39,8 @@ explain registration, `Option`, validation and focused tests.
 [All fighters](../FIGHTERS.md) · [Controls](../CONTROLS.md)
 
 Native fighter kind **10** (`ness`). This reference follows the canonical fighter data;
-it is not a device-calibration result. The tables are a generated snapshot of repository assets, not your installed or unsaved menu state. No fighter-specific file loads during a match.
+it is not a device-calibration result. Recipe text was cross-checked against approved source files; native data tables
+remain a historical snapshot, not newly verified assets or your installed/menu state. No fighter-specific file loads during a match.
 
 ## Saved ledge responses
 
@@ -62,7 +64,7 @@ Selecting a choice never changes native moves, hitboxes, physics or animation sp
 
 These are saved configuration records, not proof that a trigger is currently admitted.
 they are not selected ledge/button recipes. Auto react has one sequence per event;
-priority numbers apply only to legacy rule lists. `auto_grab` is rejected by the current parser; current automatic grabs require your shield. Vulnerable-ledge punishment is retired.
+priority numbers describe dormant legacy rule lists, not live arbitration. `auto_grab` is rejected by the current parser; current automatic grabs require your shield. Vulnerable-ledge punishment is retired.
 
 | Assist trigger | Priority | Saved rule | Section |
 | --- | --- | --- | --- |
@@ -176,6 +178,8 @@ Paths are relative to the repository root:
 [Adding a response](../FIGHTER_CONFIGS.md) explains registration and shared helpers.
 Recipes are saved file configuration. External file edits need a Smash restart;
 Rust/reference-data changes need a separately authorized build/install.
-Refresh this reference with `python3 tools/update_fighter_docs.py` after catalog edits.
+Regenerate from authorized catalog sources after catalog edits; do not treat this
+snapshot as a runtime guarantee. The generator reads the data and deployment
+assets, so do not run it under a documentation-only scope excluding those paths.
 
 <!-- END GENERATED FIGHTER REFERENCE -->

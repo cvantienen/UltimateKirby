@@ -93,9 +93,9 @@ unsafe fn poll_scene_menu() {
         return;
     }
     // A background presentation poll must never clear fighter routes or input owners.
-    let battle = state.menu_battle_active && ready == Some(true);
+    let battle = state.presentation.menu_battle_active && ready == Some(true);
     let menu = state
-        .settings_menu
+        .presentation.settings_menu
         .get_or_insert_with(super::SettingsMenu::default);
     let input = super::MenuInput {
         available: true,

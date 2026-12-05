@@ -21,7 +21,7 @@ details see [action ownership](ACTION_OWNERSHIP.md).
 | Portable core | Platform-independent observations, configuration, policy/state machines, and controller decisions | `crates/kirby_assist_core/src/` |
 | Fighter data | Native fighter identifiers, profile tuning, and roster facts | `crates/kirby_assist_core/src/fighters/fighter_profiles.rs`, `fighter_kinds.rs`, `fighter_data.rs`, and `data/Ultimate_stats.json` |
 | Recipe configuration | Startup settings and user-authored sequence/action definitions | `deployment/ultimate/kirby_assist/sequences.txt` |
-| Documentation generation | Fighter references and standalone HTML cheat sheets derived from maintained sources | `tools/update_fighter_docs.py` and `tools/update_cheatsheets.py` |
+| Documentation generation | Fighter references and standalone HTML cheat sheets derived from maintained sources | `tools/maintenance/update_fighter_docs.py` and `tools/maintenance/update_cheatsheets.py` |
 
 The core crate deliberately has no dependency on Skyline, Smash memory, or HID
 access. It can therefore be tested on a host machine. The plugin is the adapter
@@ -119,6 +119,20 @@ instances, outputs, pending requests, and observation/evaluation fences.
 inputs when a session is reset. Runtime disable clears participation and pending
 work before changing the master gate; it is guarded against unsafe active-match
 transitions.
+
+`State` now groups ownership explicitly rather than exposing one flat field set:
+
+| Group | Retained responsibility |
+| --- | --- |
+| `session_route: SessionRouteState` | Match/session tickets, controller and actor routes, roster and observation fences |
+| `delivery: DeliveryState` | Raw samples/ticks, policy and animation clock, mapped edge history, owner and pending overlays |
+| `combat: CombatState` | Manual controls, movement/posture, ledge, follow-ups, spacing, reflection, counter and reactions |
+| `survival: SurvivalState` | Tech, DI/SDI, damage facts, OOS/guard and grab avoidance |
+| `presentation: PresentationState` | Menu state, identity and copied presentation context |
+
+These are explicit fields, without `Deref` flattening. Grouping preserves
+constructors and lifecycle methods; it does not create independent locks,
+reorder native input, remove session fences or change walking behavior.
 
 The synchronization mechanisms have separate purposes:
 
@@ -225,7 +239,8 @@ the live callback.
 | Configuration and saved responses | Parse startup settings and per-fighter input recipes; select and edit responses | [Controls](CONTROLS.md), [ledge menu](LEDGE_MENU.md), [sequence files](SEQUENCE_FILES.md) |
 | Reaction assists | Evaluate situational rules separately from manually selected recipes | [Reaction rules](REACTION_RULES.md), [Roll read](ROLL_READ.md), [Spot punish](SPOT_PUNISH.md), [Out of shield](OUT_OF_SHIELD.md), [Grab dodge](GRAB_DODGE.md) |
 | Ledge and recovery | Track ledge context and run configured/manual controller responses | [Ledge autopilot](LEDGE_TRAP.md), [ledge trump](LEDGE_TRUMP.md), [vulnerable ledge](TWO_FRAME.md) |
-| Defense and hitstun | Use controller-only defense, tech, mash, and directional influence policies | [Shield pressure](SHIELD_PRESSURE.md), [automatic tech](AUTO_TECH.md), [analog mash](ANALOG_MASH.md), [DI/SDI](DI_SDI.md), [trip follow-up](TRIP_AND_SDI.md) |
+| Defense and hitstun | Active ledge guard/OOS defense, tech, mash, and directional influence | [automatic tech](AUTO_TECH.md), [analog mash](ANALOG_MASH.md), [DI/SDI](DI_SDI.md), [trip follow-up](TRIP_AND_SDI.md) |
+| Dormant policy reference | Rich shield-pressure/reaction rules and universal held-defense state machine are not wired into production | [Shield pressure](SHIELD_PRESSURE.md), [Auto defense status](AUTO_DEFENSE.md) |
 | Combat and training | Run input recipes and training observations without changing native moves | [Input recipes](INPUT_RECIPES.md), [training monitor](TRAINING_MONITOR.md) |
 | Roster behavior | Choose fighter profiles and inspect generated references and authored notes | [Fighter overview](FIGHTERS.md) |
 

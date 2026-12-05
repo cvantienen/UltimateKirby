@@ -148,7 +148,8 @@ def render(module):
     lines = ["# " + title(module), "", BEGIN, "",
              "[All fighters](../FIGHTERS.md) · [Controls](../CONTROLS.md)", "",
              "Native fighter kind **%s** (`%s`). This reference follows the canonical fighter data;" % (kind, module),
-             "it is not a device-calibration result. The tables are a generated snapshot of repository assets, not your installed or unsaved menu state. No fighter-specific file loads during a match.", "",
+             "it is not a device-calibration result. Recipe text and native data are source snapshots,",
+             "not your installed or unsaved menu state, native acceptance or runtime guarantees. No fighter-specific file loads during a match.", "",
              "## Saved ledge responses", "",
              "Training starts with the menu hidden; **Minus** opens it. Outside Training the lightweight selector starts visible.",
              "Up/Down selects a row; Left/Right cycles its",
@@ -171,7 +172,10 @@ def render(module):
     assists = ["## Saved assist rules", "",
                "These are saved configuration records, not proof that a trigger is currently admitted.",
                "they are not selected ledge/button recipes. Auto react has one sequence per event;",
-               "priority numbers apply only to legacy rule lists. `auto_grab` is rejected by the current parser; current automatic grabs require your shield. Vulnerable-ledge punishment is retired.", "",
+               "priority numbers describe dormant legacy rule lists, not live arbitration. `auto_grab` is rejected by the current parser; current automatic grabs require your shield. Vulnerable-ledge punishment is retired.", "",
+               "Rich shield-pressure and universal held Defense policies are dormant, unlike active ledge guard/OOS.",
+               "Known retired saved settings and helper bindings are rejected and require explicit migration;",
+               "reserved schema positions do not make retired tuning names loadable or roundtrippable.", "",
                "| Assist trigger | Priority | Saved rule | Section |", "| --- | --- | --- | --- |"]
     rules = file_assists(module)
     for trigger, priority, label, section in rules:
@@ -266,7 +270,9 @@ def render(module):
               "", "[Adding a response](../FIGHTER_CONFIGS.md) explains registration and shared helpers.",
               "Recipes are saved file configuration. External file edits need a Smash restart;",
               "Rust/reference-data changes need a separately authorized build/install.",
-              "Refresh this reference with `python3 tools/maintenance/update_fighter_docs.py` after catalog edits.", "", END]
+              "Refresh this reference with `python3 tools/maintenance/update_fighter_docs.py` after catalog edits,",
+              "only when deployment text and canonical data asset reads are authorized. Generation reads",
+              "`data/Ultimate_stats.json`; it is not a documentation-only runtime check or device certification.", "", END]
     return "\n".join(lines) + "\n", int(kind)
 
 

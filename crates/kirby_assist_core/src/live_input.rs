@@ -571,12 +571,6 @@ impl Setting<'_> {
         Ok(())
     }
 
-    /// Older SD files carry values that no longer do anything; keep rejecting
-    /// malformed ones so a typo is still reported.
-    fn accept<T: FromStr>(&self) -> Result<(), String> {
-        self.parse::<T>().map(drop)
-    }
-
     /// Returns the `choice` result.
     fn choice<T: Copy>(&self, options: &[(&str, T)], ignore_case: bool) -> Result<T, String> {
         options
@@ -593,26 +587,6 @@ impl Setting<'_> {
     }
 }
 
-/// Retired controls are still parsed and validated so older SD config files
-/// remain loadable, but they no longer affect live policy.
-#[derive(Default)]
-struct RetiredSettings {
-    /// Runtime roll range value used by RetiredSettings..
-    roll_range: Option<f32>,
-    /// Outer `None`: key absent. Inner `None`: the literal `auto`.
-    roll_distance: Option<Option<f32>>,
-    /// Runtime tilt range value used by RetiredSettings..
-    tilt_range: Option<f32>,
-    /// Runtime grab range value used by RetiredSettings..
-    grab_range: Option<f32>,
-    /// Runtime anti air range value used by RetiredSettings..
-    anti_air_range: Option<f32>,
-    /// Runtime anti air height value used by RetiredSettings..
-    anti_air_height: Option<f32>,
-    /// Runtime turbo phase frames value used by RetiredSettings..
-    turbo_phase_frames: Option<u16>,
-}
-
 // Validate after parsing so all paths share the same bounds. Floating point
 // parsing accepts NaN/infinity, hence is_finite in addition to range checks.
 // To expose a wider range, verify the consuming policy first.
@@ -620,12 +594,6 @@ struct RetiredSettings {
 /// Checks whether finite in.
 fn finite_in(value: f32, min: f32, max: f32) -> bool {
     value.is_finite() && (min..=max).contains(&value)
-}
-
-/// Determines whether the `retired_in` condition holds.
-/// Checks whether retired in.
-fn retired_in(value: Option<f32>, min: f32, max: f32) -> bool {
-    value.is_none_or(|value| finite_in(value, min, max))
 }
 
 impl LiveConfig {
@@ -639,8 +607,7 @@ impl LiveConfig {
     ///
     /// ### Errors
     /// Returns a line-numbered error for unknown keys or malformed values, or a
-    /// bounds error after parsing. Retired keys are accepted only under their
-    /// compatibility rules and do not reactivate removed gameplay behavior.
+    /// bounds error after parsing. Retired keys are rejected with a migration error.
     /// `Result` lets the startup loader refuse the whole configuration on failure.
     ///
     /// ### Extending
@@ -651,7 +618,6 @@ impl LiveConfig {
         // Start from Rust defaults, then replace only keys present in the file.
         // `?` propagates Err immediately: no partially parsed config is installed.
         let mut config = Self::default();
-        let mut retired = RetiredSettings::default();
         for (index, line) in contents.lines().enumerate() {
             let line = line.split('#').next().unwrap_or("").trim();
             if line.is_empty() {
@@ -666,9 +632,12 @@ impl LiveConfig {
                 line,
                 value: value.trim(),
             };
-            config.apply(&mut retired, key.trim(), &setting)?;
+            if crate::retired_config::setting(key.trim()) {
+                return Err(crate::retired_config::error(line_number, key.trim()));
+            }
+            config.apply(key.trim(), &setting)?;
         }
-        config.validate(&retired)?;
+        config.validate()?;
         Ok(config)
     }
 
@@ -677,16 +646,14 @@ impl LiveConfig {
     /// Applies the supplied configuration or action.
     fn apply(
         &mut self,
-        retired: &mut RetiredSettings,
         key: &str,
         setting: &Setting,
     ) -> Result<(), String> {
         match key {
             "autopilot_shield" => setting.set(&mut self.autopilot_shield)?,
             "sequence_input_delay_frames" => setting.set(&mut self.sequence_input_delay_frames)?,
-            "kirby_auto_duck" => setting.accept::<bool>()?,
             "down_tilt_trip_smash" => setting.set(&mut self.down_tilt_trip_smash)?,
-            "auto_turn_tilts_active" | "auto_turn_tilit_active" => {
+            "auto_turn_tilts_active" => {
                 setting.set(&mut self.auto_turn_tilts_active)?
             },
             "auto_turn_tilts" => {
@@ -709,12 +676,6 @@ impl LiveConfig {
                 )?
             }
             "auto_di_survival_speed" => setting.set(&mut self.auto_di.survival_speed)?,
-            // Old SD files remain usable; removed combo keys do nothing.
-            "combo_enabled"
-            | "combo_starter"
-            | "combo_max_start_percent"
-            | "combo_grab_range"
-            | "combo_fair_range" => {}
             "enabled" => setting.set(&mut self.controls.enabled)?,
             "control_layout" => {
                 self.control_layout = setting.choice(
@@ -727,61 +688,20 @@ impl LiveConfig {
             }
             "auto_mash" => setting.set(&mut self.controls.auto_mash)?,
             "auto_tech" => setting.set(&mut self.controls.auto_tech)?,
-            "tech_debug" => setting.accept::<bool>()?,
             "tech_cooldown_frames" => setting.set(&mut self.controls.tech_cooldown)?,
-            // Removed button-mash settings are ignored so an older SD
-            // config still loads. Analog mashing advances every update.
-            "mash_interval_frames" | "alternate_mash" | "mash_buttons_per_frame" => {}
             "takeover" => setting.set(&mut self.controls.takeover)?,
-            // Legacy hard-coded D-pad shortcuts are accepted but never enabled.
-            "dpad_b_reverse" | "dpad_slide" => setting.accept::<bool>()?,
-            // Validate legacy switches, but only the selected button built-in activates Turbo.
-            "r3_turbo" | "l3_turbo" | "dpad_turbo" => setting.accept::<bool>()?,
-            // Compatibility only: all ledge move selection/timing lives in sequences.txt.
-            "ledge_nair_hit_lead_frames"
-            | "ledge_stone_hit_lead_frames"
-            | "ledge_stone_startup_frames"
-            | "ledge_drop_request_timeout_frames"
-            | "ledge_roll_hit_window_frames"
-            | "ledge_grab_buffer_frames"
-            | "ledge_getup_attack" => {}
             "ledge_trap" => setting.set(&mut self.assist.enabled)?,
             "ledge_drop_defense" => setting.set(&mut self.assist.drop_defense)?,
             "ledge_trap_range" => setting.set(&mut self.assist.horizontal_range)?,
             "ledge_trap_vertical_range" => setting.set(&mut self.assist.vertical_range)?,
-            "ledge_tilt_range" => retired.tilt_range = Some(setting.parse()?),
-            "ledge_grab_range" => retired.grab_range = Some(setting.parse()?),
             "ledge_follow_range" => setting.set(&mut self.assist.follow_range)?,
             "ledge_follow_vertical_range" => setting.set(&mut self.assist.follow_vertical_range)?,
             "ledge_distance_agnostic" => setting.set(&mut self.assist.distance_agnostic)?,
             "ledge_manual_spacing" => setting.set(&mut self.assist.manual_spacing)?,
             "ledge_walk_strength" => setting.set(&mut self.assist.walk_strength)?,
-            "ledge_roll_dash_range" | "ledge_roll_smash_range" => {
-                retired.roll_range = Some(setting.parse()?)
-            }
             "ledge_auto_position" => setting.set(&mut self.assist.auto_position)?,
             "ledge_stand_distance" => setting.set(&mut self.assist.stand_distance)?,
-            "ledge_roll_distance" => {
-                retired.roll_distance = Some(if setting.value.eq_ignore_ascii_case("auto") {
-                    None
-                } else {
-                    Some(setting.parse()?)
-                })
-            }
             "ledge_move_strength" => setting.set(&mut self.assist.move_strength)?,
-            "ledge_throw_outward" => setting.set(&mut self.assist.throw_outward)?,
-            // Compatibility only: ignore removed aerial settings in old SD
-            // configs so their presence cannot disable mash/tech/ledge tools.
-            // Ledge jumps use the paired neutral jump+A response.
-            "ledge_jump_response"
-            | "ledge_fair_range"
-            | "ledge_fair_vertical_range"
-            | "ledge_fair_delay_frames"
-            | "ledge_fair_lead_frames"
-            | "ledge_fair_jump_squat_buffer"
-            | "ledge_fair_buffer_frame" => {}
-            "ledge_anti_air_range" => retired.anti_air_range = Some(setting.parse()?),
-            "ledge_anti_air_height" => retired.anti_air_height = Some(setting.parse()?),
             "ledge_grab_button" => {
                 self.assist.grab_button = setting.choice(
                     &[
@@ -792,7 +712,6 @@ impl LiveConfig {
                     true,
                 )?
             }
-            "turbo_phase_frames" => retired.turbo_phase_frames = Some(setting.parse()?),
             "turbo_walk_strength" => setting.set(&mut self.turbo.walk_strength)?,
             "player_index" | "npad_id" => setting.set(&mut self.player_index)?,
             "tech_lookahead_frames" => setting.set(&mut self.lookahead)?,
@@ -802,25 +721,18 @@ impl LiveConfig {
     }
 
     /// Returns the `validate` result.
-    fn validate(&self, retired: &RetiredSettings) -> Result<(), String> {
+    fn validate(&self) -> Result<(), String> {
         if self.sequence_input_delay_frames > 120 {
             return Err("sequence_input_delay_frames must be 0..120".into());
         }
         let assist = &self.assist;
-        if !finite_in(assist.walk_strength, 0.1, 0.45) || !retired_in(retired.roll_range, 1.0, 20.0)
-        {
-            return Err(
-                "ledge walk strength must be finite 0.1..0.45; roll smash range 1..20".into(),
-            );
+        if !finite_in(assist.walk_strength, 0.1, 0.45) {
+            return Err("ledge walk strength must be finite 0.1..0.45".into());
         }
         if !finite_in(assist.horizontal_range, 1.0, 20.0)
             || !finite_in(assist.vertical_range, 1.0, 20.0)
         {
             return Err("ledge trap ranges must be finite and 1..20".into());
-        }
-        if !retired_in(retired.tilt_range, 1.0, 20.0) || !retired_in(retired.grab_range, 1.0, 20.0)
-        {
-            return Err("ledge attack ranges must be finite 1..20".into());
         }
         if !finite_in(assist.follow_range, 1.0, 100.0)
             || !finite_in(assist.follow_vertical_range, 1.0, 100.0)
@@ -828,20 +740,6 @@ impl LiveConfig {
             || !finite_in(assist.move_strength, 0.1, 1.0)
         {
             return Err("invalid ledge follow, position, or grab buffer settings".into());
-        }
-        if !retired_in(retired.roll_distance.flatten(), 2.0, 100.0) {
-            return Err("ledge_roll_distance must be auto or finite 2..100".into());
-        }
-        if !retired_in(retired.anti_air_range, 1.0, 20.0)
-            || !retired_in(retired.anti_air_height, 1.0, 40.0)
-        {
-            return Err("anti-air range must be 1..20 and height 1..40".into());
-        }
-        if retired
-            .turbo_phase_frames
-            .is_some_and(|frames| !(1..=10).contains(&frames))
-        {
-            return Err("turbo_phase_frames must be 1..10".into());
         }
         if !finite_in(self.turbo.walk_strength, 0.05, 0.6) {
             return Err("turbo_walk_strength must be 0.05..0.6".into());

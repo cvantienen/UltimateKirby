@@ -59,6 +59,54 @@ fn retired_library_maintenance_does_not_wait_for_the_save_worker() {
 }
 
 #[test]
+fn verified_writer_allocates_exact_length_before_writing_and_readback() {
+    let directory = Directory::new();
+    let path = directory.0.join("temp");
+    fs::write(&path, b"old contents longer than replacement").unwrap();
+    let file = OpenOptions::new().write(true).open(&path).unwrap();
+    write_verified(file, &path, b"new", "Verification failed").unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"new");
+    let file = OpenOptions::new().write(true).open(&path).unwrap();
+    write_verified(file, &path, SOURCE.as_bytes(), "Verification failed").unwrap();
+    assert_eq!(fs::read(&path).unwrap(), SOURCE.as_bytes());
+}
+
+#[test]
+fn switch_missing_file_errors_do_not_hide_other_failures() {
+    assert!(is_not_found(&io::Error::from(io::ErrorKind::NotFound)));
+    assert!(is_not_found(&io::Error::from_raw_os_error(0x202)));
+    assert!(is_not_found(&io::Error::new(io::ErrorKind::Other, "Result code: 514")));
+    for error in [
+        io::Error::from(io::ErrorKind::PermissionDenied),
+        io::Error::from_raw_os_error(0x402),
+        io::Error::new(io::ErrorKind::Other, "Result code: 1026"),
+    ] {
+        assert!(!is_not_found(&error));
+    }
+}
+
+#[test]
+fn recipe_and_tuning_saves_create_missing_parent_directories() {
+    for tuning_only in [false, true] {
+        let directory = Directory::new();
+        let parent = directory.0.join("ultimate/kirby_assist");
+        let path = parent.join("sequences.txt");
+        let temp = parent.join("sequences.txt.menu.tmp");
+        let backup = parent.join("sequences.txt.menu.bak");
+        let mut j = job();
+        j.allow_new = true;
+        if tuning_only {
+            write_tuning_paths(j.kind, Default::default(), &path, &temp, &backup).unwrap();
+        } else {
+            write_recipe_paths(&j, &path, &temp, &backup).unwrap();
+        }
+        validate_file(&path).unwrap();
+        assert!(!temp.exists());
+        assert!(!backup.exists());
+    }
+}
+
+#[test]
 fn first_recipe_and_tuning_save_create_a_missing_catalog() {
     for tuning_only in [false, true] {
         let directory = Directory::new();

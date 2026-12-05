@@ -84,7 +84,7 @@ New records need coordination with profile validation; the count constant alone
 cannot register a fighter.
 
 Authorized offline commands are `python3 tools/validate_fighter_data.py` and
-`python3 tools/update_fighter_docs.py --check`. Generator tests verify tables
+`python3 tools/maintenance/update_fighter_docs.py --check`. Generator tests verify tables
 against the canonical asset. Host checks establish schema/reference consistency,
 not Switch input delivery, hitboxes or online contact. This documentation update
 reads assets only; it neither edits them nor builds/deploys a new embedded catalog.

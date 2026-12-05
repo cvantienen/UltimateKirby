@@ -83,7 +83,7 @@ steps run—no Bowser spin/drift tail is invented.
 ## Cancellation and extension
 
 Airborne start/unconfirmed takeoff, damage/capture, lost target, disabled mode,
-invalid scope/clock/timeout and competing safety cancel. Held Defense/Counter
+invalid scope/clock/timeout and competing safety cancel. Counter
 can explicitly preempt a nonsafety committed response. A new warning cannot
 resume an old hidden punish after cancellation. Physical Grab and native
 catch/pull/hold/pummel/throw hand control back so throw choice remains manual.

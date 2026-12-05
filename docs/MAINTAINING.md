@@ -61,13 +61,19 @@ Each registered fighter has a page under `docs/fighters/`, linked from the
 file menus/schedules and reference data after changing `sequences.txt` or fighter reference declarations:
 
 ```sh
-python3 tools/update_fighter_docs.py
-python3 tools/update_fighter_docs.py --check
+python3 tools/maintenance/update_fighter_docs.py
+python3 tools/maintenance/update_fighter_docs.py --check
 ```
 
-This reads static Rust declarations without compiling the mod. It rejects
+This reads static Rust declarations, deployment text **and data/Ultimate_stats.json**
+without compiling the mod. Do not run it when data assets are outside the approved
+read scope. It rejects
 unrecognized catalog syntax before writing pages. Keep authored notes outside
-the generated markers; the updater preserves them. Add new guides below the
+the generated markers; the updater preserves them. Runtime-accuracy corrections
+may be applied to snapshots when asset reads are disallowed. The generator
+now preserves dormant-policy, retired-name migration and runtime-guarantee
+caveats; it still refreshes source-dependent tables only with asset-read approval.
+Authored overrides and support notes outside generated markers remain untouched. Add new guides below the
 overview rather than putting every fighter in the sidebar.
 
 ## Release documentation
@@ -96,9 +102,17 @@ The Markdown sequence-syntax, editor/action and reaction-rule references are the
 source for their styled searchable HTML copies. After changing a reference, run:
 
 ```sh
-.venv-docs/bin/python tools/update_cheatsheets.py
-.venv-docs/bin/python tools/update_cheatsheets.py --check
+.venv-docs/bin/python tools/maintenance/update_cheatsheets.py
+.venv-docs/bin/python tools/maintenance/update_cheatsheets.py --check
 ```
 
 Then validate navigation and links with `.venv-docs/bin/python -m mkdocs build --strict`.
 Start the local site with `.venv-docs/bin/python -m mkdocs serve`.
+
+## Runtime-accuracy audit evidence
+
+This audit cross-checked documented recipe timelines and accepted override rows
+against approved fighter text sources. Canonical data assets were not read, and
+`update_fighter_docs.py` was not run because it reads those assets. Native stats
+remain explicitly labeled snapshots, not newly certified values. Standalone
+cheat sheets and strict MkDocs validation cover presentation/links only.

@@ -10,11 +10,10 @@ rather than secretly running gameplay automation.
 ## Configure without confusing a role and a tape
 
 Use [Controls](CONTROLS.md) for the current bindings/layout and Buttons editor.
-Fresh role defaults are **L3 Auto Defense**, **D-pad Down Turbo t-bag**, and
-**Short hop** on other ordinary slots; an empty supported-fighter R3 list can
-fall back to Counter. Saved explicit-default/first-entry selection overrides
-fresh defaults. The legacy `normal` token is the built-in labelled **Short hop**,
-not a separate plain-input passthrough entry.
+The current picker does not offer Turbo as a fresh default. Retained Turbo
+source/bindings are separate from the visible Default/Ledge trump/L mode swap/
+Counter picker. R3 defaults to L mode swap; other empty slots use Default after
+saved defaults/manual recipes resolve. `normal` labels Default, not Short hop.
 
 A **role** starts an implemented helper; a **saved tape** plays literal inputs.
 Both use the shared overlay but differ in admission/cancellation. Moving a
@@ -33,10 +32,10 @@ into your actual settings section; saving/reloading is documented in
 [Sequence files](SEQUENCE_FILES.md). Changing it does not change native crouch
 animation rate or introduce a physics speed multiplier.
 
-Legacy `r3_turbo`, `l3_turbo`, `dpad_turbo` and `turbo_phase_frames` remain old
-compatibility fields, not selectors/cadence controls for this role. D-pad slots
+Legacy `r3_turbo`, `l3_turbo`, `dpad_turbo` and `turbo_phase_frames` are rejected
+saved names; remove them rather than expecting no-effect compatibility. D-pad slots
 are ordinary configurable bindings. Ledge trump is a separate one-shot role;
-Counter/Spacing/Auto defense have distinct hold/toggle behavior. Do not infer
+Spacing uses L mode swap; the old saved spacing/Auto-defense helper names are rejected. Do not infer
 role assignment from the button name or old hard-coded D-pad descriptions.
 
 ## Timing and handback

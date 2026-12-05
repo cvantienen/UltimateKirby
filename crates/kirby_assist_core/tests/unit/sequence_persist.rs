@@ -163,22 +163,17 @@ fn saved_range_and_condition_options_keep_immediate_defaults() {
     );
 }
 
-/// Regression test for `saving_a_ledge_recipe_preserves_ignored_retired_button_sections`.
 #[test]
-fn saving_a_ledge_recipe_preserves_ignored_retired_button_sections() {
+fn saving_a_ledge_recipe_rejects_retired_button_sections_until_migrated() {
     let archived = "[universal.x.old]\nname=Archived\nstart_delay=0\nactions=old_syntax\n";
     let source = format!("{archived}[kirby.neutral.keep]\nstart_delay=0\nactions=grab\n");
-    let updated = update(
-        &source,
-        6,
-        PresetSlot::Neutral,
-        "keep",
-        sequence("hold:a:4"),
-        false,
-    )
-    .unwrap();
-    assert!(updated.starts_with(archived));
-    assert_eq!(Catalog::parse(&updated).unwrap().len(), 1);
+    let error = update(&source, 6, PresetSlot::Neutral, "keep", sequence("hold:a:4"), false).unwrap_err();
+    assert_eq!(error, "line 1: retired configuration [universal.x.old]; remove it or migrate to a supported fighter-specific recipe");
+    let migrated = "[kirby.neutral.keep]\nstart_delay=0\nactions=grab\n";
+    let updated = update(migrated, 6, PresetSlot::Neutral, "keep", sequence("hold:a:4"), false).unwrap();
+    let catalog = Catalog::parse(&updated).unwrap();
+    assert_eq!(catalog.len(), 1);
+    assert_eq!(catalog.entries()[0].sequence, sequence("hold:a:4"));
 }
 /// Regression test for `diagnostic_rename_delete_and_add_preserve_other_sections_and_validate`.
 #[test]

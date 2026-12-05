@@ -37,7 +37,7 @@ python3 tools/release/build.py
 The helper builds Standard once, validates the NRO header, snapshots binary/config
 and verifies ZIP contents. Before compilation it assembles universal and fighter
 sequence sources into the Switch's single `sequences.txt`; see
-[source layout](SEQUENCE_FILES.md). It does not change `tech_debug`.
+[source layout](SEQUENCE_FILES.md). Retired `tech_debug` must be removed from saved configuration.
 **Default building does not upload.** Explicit `-upload` / `--upload` invokes the
 multi-Switch uploader after successful packaging; this is a device-write option,
 not a validation flag. There is no variant selector.
@@ -168,12 +168,12 @@ python3 -m unittest discover -s tools -p 'test_*.py' -v
 
 Standard supports configured ledge-assist bindings, fighter-specific button
 sequences/builtins, and battle-only menu pages for ledge traps, button configs
-and mode settings. `Builtin::Normal` serializes as `normal` but displays **Short
-hop**; there is no separate Normal passthrough builtin. A slot resolves its saved
-explicit default, then its first manual recipe, then its builtin fallback. Empty
-fallbacks are L3 AutoDefense, Down Turbo, and Short hop elsewhere, except supported
-empty R3 uses Counter. These are fallback rules, not proof of the supplied fighter
-choices; see the verified [controls reference](CONTROLS.md).
+and mode settings. `Builtin::Normal` serializes as `normal` and displays
+**Default**. Saved explicit default, then manual recipe, then slot fallback
+resolve selection. Empty R3 uses L mode swap and other slots use Default;
+old L3 AutoDefense/Down Turbo/Short-hop fallback claims are obsolete.
+Known retired saved names fail validation and require migration before install.
+See [current controls](CONTROLS.md) and the [migration reference](SETTINGS_REFERENCE.md#retired-saved-names-require-migration).
 Hard-coded D-pad B-reverse/Down-trump triggers are removed;
 ledge trump is available as a button built-in and is unassigned by default.
 Grab dodge is included; the current supplied universal section

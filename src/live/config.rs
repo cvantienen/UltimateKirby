@@ -69,7 +69,7 @@ fn load_on_worker() -> Result<LoadedConfig, String> {
     };
     if let Ok(mut state) = super::STATE.lock() {
         state
-            .settings_menu
+            .presentation.settings_menu
             .get_or_insert_with(Default::default)
             .load_appearance();
     }
@@ -79,7 +79,7 @@ fn load_on_worker() -> Result<LoadedConfig, String> {
 fn read_optional_text(path: &str) -> Result<Option<String>, String> {
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if super::settings_menu::missing_saved_file(&error) => return Ok(None),
         Err(error) => return Err(format!("{path}: {error}")),
     };
     read_bounded_text(file)

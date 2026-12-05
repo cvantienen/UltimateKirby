@@ -54,7 +54,7 @@ pub(super) fn load() -> (Appearance, Option<String>) {
             Appearance::default(),
             Some("Invalid or oversized appearance file; using safe defaults".into()),
         ),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Appearance::default(), None),
+        Err(error) if super::save::is_not_found(&error) => (Appearance::default(), None),
         Err(error) => (
             Appearance::default(),
             Some(format!("Cannot load appearance: {error}")),
@@ -145,11 +145,18 @@ fn write_atomic(path: &str, text: &str) -> Result<(), String> {
     if text.len() > MAX_BYTES {
         return Err("Appearance file too large".into());
     }
+    super::save::ensure_parent_directory(std::path::Path::new(path))?;
     let temporary = format!("{path}.tmp");
     let result = (|| {
-        let mut file = std::fs::File::create(&temporary).map_err(|e| e.to_string())?;
-        file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
-        file.sync_all().map_err(|e| e.to_string())?;
+        let mut file = std::fs::File::create(&temporary)
+            .map_err(|e| format!("Cannot create {temporary}: {e}"))?;
+        // Skyline does not grow ordinary writes beyond the allocated file size.
+        file.set_len(text.len() as u64)
+            .map_err(|e| format!("Cannot allocate {temporary}: {e}"))?;
+        file.write_all(text.as_bytes())
+            .map_err(|e| format!("Cannot write {temporary}: {e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("Cannot flush {temporary}: {e}"))?;
         drop(file);
         let saved = read_bounded(&temporary).map_err(|e| e.to_string())?;
         if saved != text {
@@ -157,7 +164,7 @@ fn write_atomic(path: &str, text: &str) -> Result<(), String> {
         }
         let original = match read_bounded(path) {
             Ok(source) => Some(source),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) if super::save::is_not_found(&error) => None,
             Err(error) => return Err(error.to_string()),
         };
         let rollback = format!("{path}.menu.rollback");
@@ -182,6 +189,7 @@ fn write_atomic(path: &str, text: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
+owned_menu_tests! { adapter;
 mod tests {
     use super::*;
     #[test]
@@ -239,8 +247,10 @@ mod tests {
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(format!("kirby-appearance-error-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
-        let path = directory
-            .join("missing/menu.json")
+        let blocker = directory.join("not-a-directory");
+        std::fs::write(&blocker, b"keep").unwrap();
+        let path = blocker
+            .join("menu.json")
             .to_str()
             .unwrap()
             .to_owned();
@@ -304,6 +314,22 @@ mod tests {
     }
 
     #[test]
+    fn appearance_save_creates_missing_directory_and_replaces_shorter_file_exactly() {
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("kirby-appearance-first-{}", std::process::id()));
+        let path = directory.join("ultimate/kirby_assist/menu.json");
+        let name = path.to_str().unwrap();
+        let first = Appearance { width: 1200, ..Appearance::default() };
+        save_value(name, first).unwrap();
+        assert_eq!(Appearance::parse(&read_bounded(name).unwrap()).unwrap(), first);
+        let next = Appearance::default();
+        save_value(name, next).unwrap();
+        assert_eq!(read_bounded(name).unwrap(), next.to_json().unwrap());
+        assert!(!path.with_file_name("menu.json.tmp").exists());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn atomic_preferences_replace_previous_settings_and_round_trip() {
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(format!("kirby-menu-{}", std::process::id()));
@@ -324,4 +350,5 @@ mod tests {
         assert!(!directory.join("menu.json.tmp").exists());
         std::fs::remove_dir_all(directory).unwrap();
     }
+}
 }

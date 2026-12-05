@@ -185,7 +185,23 @@ fn saved_values_round_trip_per_fighter_and_leave_recipe_inputs_unchanged() {
         } else {
             defaults[i].to_string()
         };
-        t.set(key, &text).unwrap();
+        match *key {
+            "auto_defense_lead_frames"
+            | "auto_spacing_ground_move" | "auto_spacing_ground_startup"
+            | "auto_spacing_ground_active_frames" | "auto_spacing_ground_reach"
+            | "auto_spacing_ground_height" | "auto_spacing_ground_commitment"
+            | "auto_spacing_aerial_move" | "auto_spacing_aerial_startup"
+            | "auto_spacing_aerial_active_frames" | "auto_spacing_aerial_reach"
+            | "auto_spacing_aerial_height" | "auto_spacing_aerial_commitment"
+            | "auto_spacing_ground_speed" | "auto_spacing_maximum_drift"
+            | "auto_spacing_minimum_drift" | "auto_spacing_ground_braking"
+            | "auto_spacing_air_braking" | "auto_spacing_braking_distance" => {
+                let message = format!("retired fighter setting {key}; remove it or migrate to an active setting or recipe");
+                assert_eq!(t.set(key, &text).unwrap_err(), message);
+                assert_eq!(Catalog::parse(&format!("[yoshi.settings]\n{key}={text}")).unwrap_err(), format!("line 2: {message}"));
+            }
+            _ => t.set(key, &text).unwrap(),
+        }
     }
     let source = "[yoshi.roll.grab]\nstart_delay=0\nactions=grab:4\n";
     let updated = persist::update_tuning(source, 5, t).unwrap();

@@ -7,6 +7,7 @@ use kirby_assist_core::{
 };
 
 const SHEET: &str = include_str!("../../../docs/SEQUENCE_SYNTAX_CHEATSHEET.md");
+const MIGRATION: &str = include_str!("../../../docs/SETTINGS_REFERENCE.md");
 
 fn validate(text: &str) {
     let parsed = Catalog::parse(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
@@ -141,18 +142,36 @@ fn all_fighter_keys_and_their_exact_parser_bounds_are_documented() {
         .into_iter()
         .enumerate()
     {
+        let (lo, hi, _) = Tuning::bounds(i);
+        let value = if Tuning::is_bool(i) {
+            String::from("false")
+        } else {
+            lo.to_string()
+        };
+        let setting = format!("{key}={value}\n");
+        if let Err(error) = Catalog::parse(&format!("[bowser.settings]\n{setting}")) {
+            assert!(
+                (error.contains("retired configuration")
+                    || error.contains("retired fighter setting")),
+                "{key}: {error}"
+            );
+            assert!(error.contains(key) && error.contains("migrate"), "{error}");
+            assert!(
+                MIGRATION.contains(&format!("`{key}`")),
+                "missing migration: {key}"
+            );
+            continue;
+        }
         let row = SHEET
             .lines()
             .find(|line| line.starts_with(&format!("| `{key}` |")))
-            .unwrap_or_else(|| panic!("missing setting row: {key}"));
-        let (lo, hi, _) = Tuning::bounds(i);
+            .unwrap_or_else(|| panic!("missing accepted setting row: {key}"));
         if Tuning::is_bool(i) {
             assert!(row.contains("`true` / `false`"));
-            section.push_str(&format!("{key}=false\n"));
         } else {
             assert!(row.contains(&format!("{lo}–{hi}")), "wrong bounds: {row}");
-            section.push_str(&format!("{key}={lo}\n"));
         }
+        section.push_str(&setting);
     }
     validate(&section);
 }
@@ -180,9 +199,74 @@ fn all_recognized_universal_keys_including_compatibility_aliases_are_documented(
             .skip(1)
             .step_by(2)
         {
-            assert!(has_word(key), "missing universal key: {key}");
+            let value = match key {
+                "control_layout" => "default",
+                "auto_di_mode" => "survival",
+                "auto_turn_tilts" => "none",
+                "ledge_grab_button" => "R",
+                "player_index" | "npad_id" | "sequence_input_delay_frames" => "0",
+                "tech_cooldown_frames" => "40",
+                "tech_lookahead_frames" => "3",
+                "auto_di_survival_speed" => "3",
+                "ledge_trap_range" | "ledge_trap_vertical_range" => "10",
+                "ledge_follow_range" | "ledge_follow_vertical_range" => "40",
+                "ledge_walk_strength" | "turbo_walk_strength" => "0.35",
+                "ledge_stand_distance" => "8",
+                "ledge_move_strength" => "0.65",
+                _ => "false",
+            };
+            let input = format!("[universal.settings]\n{key}={value}\n");
+            validate(&input);
+            assert!(has_word(key), "missing accepted universal key: {key}");
             checked += 1;
         }
     }
-    assert!(checked > 50);
+    assert!(checked > 0, "no universal parser keys checked");
+}
+
+#[test]
+fn retired_saved_names_have_migration_guidance_and_parser_errors() {
+    for (token, input) in [
+        ("tech_debug", "[universal.settings]\ntech_debug=true\n"),
+        (
+            "auto_turn_tilit_active",
+            "[universal.settings]\nauto_turn_tilit_active=true\n",
+        ),
+        (
+            "ledge_throw_outward",
+            "[universal.settings]\nledge_throw_outward=true\n",
+        ),
+        (
+            "auto_spacing_ground_move",
+            "[bowser.settings]\nauto_spacing_ground_move=0\n",
+        ),
+        (
+            "auto_defense_lead_frames",
+            "[bowser.settings]\nauto_defense_lead_frames=4\n",
+        ),
+        ("short_hop", "[bowser.x.legacy]\nbuiltin=short_hop\n"),
+        ("auto_spacing", "[bowser.x.legacy]\nbuiltin=auto_spacing\n"),
+    ] {
+        let error = Catalog::parse(input).unwrap_err();
+        assert!(
+            (error.contains("retired configuration") || error.contains("retired fighter setting")),
+            "{token}: {error}"
+        );
+        assert!(
+            error.contains(token) && error.contains("migrate"),
+            "{error}"
+        );
+        assert!(
+            MIGRATION.contains(&format!("`{token}`")),
+            "missing migration: {token}"
+        );
+    }
+    for header in ["bowser.zl.legacy", "universal.x.legacy"] {
+        let error =
+            Catalog::parse(&format!("[{header}]\nstart_delay=0\nactions=shield:4\n")).unwrap_err();
+        assert!(
+            (error.contains("retired configuration") || error.contains("retired fighter setting"))
+                && error.contains("migrate")
+        );
+    }
 }

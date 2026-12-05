@@ -54,6 +54,10 @@ pub(super) fn recover_saved_file() -> Result<(), String> {
     save::recover()
 }
 
+pub(super) fn missing_saved_file(error: &std::io::Error) -> bool {
+    save::is_not_found(error)
+}
+
 /// Refreshes local controller presence for menu rendering.
 pub(super) fn observe_menu_controller(now: std::time::Instant) {
     #[cfg(not(test))]
@@ -101,8 +105,8 @@ pub(super) fn poll_maintenance() {
         return;
     };
     let cleanup =
-        cleanup && !state.menu_battle_active && !super::MASTER_IN_MATCH.load(Ordering::Acquire);
-    if let Some(menu) = state.settings_menu.as_mut() {
+        cleanup && !state.presentation.menu_battle_active && !super::MASTER_IN_MATCH.load(Ordering::Acquire);
+    if let Some(menu) = state.presentation.settings_menu.as_mut() {
         if cleanup {
             menu.end_match();
         }
@@ -1029,6 +1033,8 @@ pub(super) fn install() {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/live/settings_menu/save_completion_tests.rs"]
-/// Host regressions for save-result reconciliation and completion behavior.
-mod save_completion_tests;
+owned_menu_tests! { adapter;
+    #[path = "../../tests/unit/live/settings_menu/save_completion_tests.rs"]
+    /// Host regressions for save-result reconciliation and completion behavior.
+    mod save_completion_tests;
+}

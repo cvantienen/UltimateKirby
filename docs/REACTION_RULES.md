@@ -9,8 +9,8 @@ All behavior remains input-only: no native physics, hitboxes, animation rates or
 fighter statuses are edited.
 
 The live unified controller uses **six** simple `auto_*` events. Older seven/eight-
-field priority rules still parse and have retained core/editor support, but they
-are not the live unified Auto react event list. `auto_grab` is retired and rejected;
+field priority metadata has retained parser/core/editor support, but the rich
+policy paths are dormant, not a second live reaction workflow. `auto_grab` is retired and rejected;
 `ledge_regrab` is readable legacy metadata with no live punish path. Do not turn
 an old example into a live rule just by changing its label or category.
 
@@ -31,9 +31,9 @@ admission limits, not hitbox/reach changes or guaranteed punish windows.
 | `auto_grab_dodged` | Grab avoidance | Recovery after your assisted grab dodge was natively accepted; not an arbitrary enemy spot dodge |
 | `auto_shield_backup` | Automatic grabs | A configured shield response when no legal automatic grab wins |
 
-The currently supplied Bowser source has maximum X/Y pairs: roll 25/12,
+A previously documented Bowser source snapshot has maximum X/Y pairs: roll 25/12,
 spot dodge 25/10, air dodge 25/19, shield Grab 22/10, assisted-grab-dodge
-follow-up 25/10, shield backup 20/12. These are verified authoring-file values,
+follow-up 25/10, shield backup 20/12. These are source-dependent example values,
 not Rust defaults or a guarantee about a user's active SD file. They are not
 shared implicitly with another fighter.
 
@@ -161,147 +161,27 @@ installed plugin version, native acceptance, hit coverage or console performance
 See [sequence file lifecycle](SEQUENCE_FILES.md#in-game-save-safety) and
 [all editor actions](EDITOR_ACTION_CHEATSHEET.md).
 
-## Legacy priority builder: read this only for an existing legacy rule
+## Dormant rich-rule reference and migration
 
-The remainder explains retained grammar/core consumers, not the current unified
-live event list. Legacy rules may appear in old catalogs and test/editor consumers;
-parsing does not wire them into a live feature. Keep saved IDs when migrating.
-Replace the relevant event with one simple `auto_*` recipe if you want current
-unified behavior, and validate before saving. `ledge_regrab` remains inert.
-A `mode = ...` button section is a separate retired binding mechanism; it is not
-reaction activation and does not enable current helpers.
+Long-form roll/cross/vulnerability, shield-pressure, confirmed-shield-hit and
+legacy grab-dodge conditions remain source-level grammar/model concepts. The
+live unified watcher does not execute their numeric priority, state/side or
+shield-history policies. `shield_pressure::Pressure` and the universal
+`defense_response::Defense` type have no production callers. Active ledge guard,
+OOS and configured `defense_response::Response` playback are different paths.
 
-## Legacy conditions (compatibility reference only)
+Do not follow the old priority-list/button-toggle setup as a live instruction.
+See the [dormant grammar reference](REACTION_RULE_CHEATSHEET.md) if maintaining
+portable policy tests. Use one supported simple `auto_*:MAX_X:MAX_Y` recipe per
+fighter/event for current behavior; manually preserve any meaningful actions and
+range checks. This is a migration, not an automatic lossless conversion of
+crossing/vulnerability semantics. Retired names and binding sections fail with
+an actionable migration error rather than silently loading inert entries.
 
-| Setting | Values and meaning |
-| --- | --- |
-| Auto reaction | `off`; `roll` = any eligible point during an ordinary forward/back roll; `roll_cross` = relative X position crossed during that roll; `roll_vulnerable` = native forecast says roll intangibility has ended; `roll_cross_vulnerable` requires both crossing and vulnerability; `shield_hit` = confirmed hit after native shieldstun; `grab_dodged` = native assisted spot dodge followed by actionable recovery |
-| My state | `any`, `grounded`, `airborne`, `standing`, `walking`, `running`, `shielding` |
-| Min / max X distance | Inclusive horizontal distance bounds, 0–100 units |
-| Max height difference | Absolute vertical separation, 0–100 units |
-| Enemy side | `any`, `front`, `behind` |
-| Priority | 1–8, lower first among enabled groups |
-| Mode control | `menu` (default), `toggle_x`, `toggle_y`, `toggle_up`, `toggle_down`, `toggle_left`, `toggle_right` |
-
-Crossing uses relative positions, so your own movement also affects it. Rules
-can wait for their conditions to become true while a roll is still observed;
-`roll` does not mean only the exact first animation frame. Once a response starts,
-conditions are not reevaluated to switch to a different rule halfway through it.
-Priority is applied to conditions that match **now**, not predicted future
-conditions. A plain `roll` response can fire before a later crossing. Use
-`roll_vulnerable` and `roll_cross_vulnerable` together when you want to compare
-those outcomes at vulnerability rather than respond at the start.
-There is one attempt per enemy roll within a monitoring session;
-preemption/cancellation does not rearm the same roll. New rolls rearm it. Turning
-all groups OFF then back ON starts a fresh monitoring session. At most one response plays at once.
-
-## Legacy text syntax and example
-
-```ini
-# reaction = TRIGGER:MY_STATE:MIN_X:MAX_X:MAX_HEIGHT:ENEMY_SIDE:PRIORITY[:CONTROL]
-[yoshi.roll.near_grab_rule]
-name = Near roll grab
-start_delay = 0
-timeout = 180
-spatial_timeout = 30
-default = false
-reaction = roll_vulnerable:grounded:0:12:10:front:2
-actions = face:opponent, grab
-
-[yoshi.roll.cross_smash_rule]
-name = Cross roll down smash
-start_delay = 0
-timeout = 180
-spatial_timeout = 30
-default = false
-reaction = roll_cross_vulnerable:grounded:0:14:10:any:1
-actions = down_smash:4
-
-[yoshi.roll.far_smash_rule]
-name = Far roll forward smash
-start_delay = 0
-timeout = 180
-spatial_timeout = 30
-default = false
-reaction = roll_vulnerable:grounded:14:28:10:front:3
-actions = face:opponent, forward_smash:4
-```
-
-These ranges/delays are examples to tune, not calibrated guarantees. Save each
-recipe after editing. Active reaction recipes cannot be saved as manual startup
-defaults. `default` belongs to manual selection, not automatic enablement.
-A button's `while_held` affects its manual activation;
-automatic reaction playback always runs one pass.
-
-## Menu versus button activation
-
-Mode control is saved with each recipe's conditions. Seven-field lines retain
-Menu behavior. An optional eighth field selects activation, for example:
-
-```ini
-[yoshi.roll.button_cross_rule]
-name = X toggle cross response
-start_delay = 0
-timeout = 180
-spatial_timeout = 30
-reaction = roll_cross_vulnerable:grounded:0:14:10:any:1:toggle_x
-actions = down_smash:4
-```
-
-X controls every active-tag recipe assigned `toggle_x`, regardless of which X
-recipe is selected. The assigned button is reserved while those rules are
-configured, even when their group is OFF: it toggles the group instead of jumping
-or running the ordinary button sequence. That sequence is preserved, not deleted.
-The compact button row says **Toggle rules / saved: ...** to show the override.
-Use an otherwise unused button if you want to preserve manual jump access.
-
-A fresh, unchorded press toggles once; holding does not repeat. Only X, Y and the
-four D-pad directions are offered. The menu must be closed; L/Minus/Plus chords,
-simultaneous sequence buttons and menu navigation do not activate groups. After
-assignment/spawn, release a held button before toggling. Removing the last rule
-for a button clears its toggle and restores that button after release.
-
-The Roll rules menu switch controls only **Menu** recipes. It is not the master
-switch for button groups. Group states are shown together; use each button again
-to switch its group OFF. Enabled groups share priorities and one response engine.
-Changing controls/mode state cancels pending response ownership safely. Automatic
-helpers such as auto-tech, mash and down-tilt facing remain menu-only; this feature
-does not expose legacy helper-mode bindings. Activation adds no polling hook, worker, SD file or opponent-scan path; small
-per-fighter button masks use existing controller samples. Ground-watch settings refresh only on configuration or
-activation changes and ignore disabled groups.
-
-## Bounds, safety and performance
-
-- Eight rules maximum per assist (six families, at most 48 per fighter). Parsing and
-  saving reject invalid bounds, unknown tokens, duplicates and excessive rules.
-- With every group OFF there is no additional opponent scan or collision ray. ON reuses the existing bounded
-  eight-fighter roster and a single roll/follow scan. It does not enumerate
-  projectiles, hitboxes or the scene.
-- Recipes are resolved only when enabled or when their configuration changes.
-  Matching has no per-frame allocations, file reads or formatting. A runtime
-  plan is lazily allocated and reused; visible UI remains the cached selector.
-- Ground-support rays are used only for ground-movement recipes near a relevant
-  roll or while their remaining movement needs support. Simple attacks add no
-  such rays. Spatial steps require a fresh locked target; missing targets cancel.
-- Onstage rules have no verified ledge anchor. Tagged recipes cannot use ledge,
-  inward or outward directions; use opponent/away/facing/backward instead.
-- Tech/mash safety, damage, native stop clocks and input ownership retain their
-  existing priority. Active ledge trapping/defense cancels custom roll playback.
-  Turning all custom roll groups OFF leaves roll reactions inactive. No fixed
-  Kirby/Yoshi helper or generic far-roll smash fallback resumes.
-- Rendering never evaluates rules, applies saves or frees fighter rosters. Match
-  cleanup releases the rule cache with the other transient menu data. SD saves
-  stay on the single immediate Training worker with verified backups/recovery.
-
-No physics, hitboxes, move definitions, animation rates or fighter statuses are
-modified. Host tests and compile checks do not establish on-device performance
-or prove that the previous GPU crash is resolved. Build/upload remain separate.
-
-This syntax requires the updated mod on every Switch that loads the file.
-Older builds cannot parse `reaction` metadata; update their plugins before
-transferring tagged sequences. The implementation does not rewrite or upload
-your existing configurations automatically.
-
+`auto_grab` is rejected. Retained `ledge_regrab` metadata is inert and does not
+restore vulnerable-ledge punishment. Old `mode`/`activation` bindings are not
+current helper choices. Missing recipes mean no custom response, not a compiled
+fallback. Consult [saved-name migration](SETTINGS_REFERENCE.md#retired-saved-names-require-migration).
 
 ## Ledge handoff
 

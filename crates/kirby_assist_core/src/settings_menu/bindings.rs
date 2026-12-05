@@ -354,7 +354,6 @@ impl MenuSelection {
                 Some(Builtin::LedgeAssist) => &mut self.ledge_assist_sources,
                 Some(Builtin::TurboTeabag) => &mut self.turbo_sources,
                 Some(Builtin::LedgeTrump) => &mut self.trump_sources,
-                Some(Builtin::AutoSpacing | Builtin::AutoSpacingToggle) => continue,
                 Some(Builtin::LModeSwap) => &mut self.l_swap_sources,
                 Some(Builtin::Counter) => &mut self.counter_sources,
                 Some(Builtin::CounterToggle) => &mut self.counter_toggle_sources,

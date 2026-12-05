@@ -584,7 +584,8 @@ fn visible_lightweight_dpad_remaps_work_without_the_menu_modifier() {
 }
 #[test]
 fn assigned_l_remains_active_while_browsing_the_compact_selector() {
-    let p = presets("[bowser.l.ledge]\nbuiltin=ledge_assist\ndefault=true\n");
+    assert_eq!(Catalog::parse("[bowser.l.ledge]\nbuiltin=ledge_assist\ndefault=true\n").unwrap_err(), "line 1: retired configuration [bowser.l.ledge]; remove it or migrate to a supported fighter-specific recipe");
+    let p = presets("");
     let layout = ControlLayout::Default;
     let mut m = MenuSelection::new(&p);
     let poll = |m: &mut MenuSelection, raw| {
@@ -611,7 +612,8 @@ fn simulated_sequences_use_default_button_meanings_without_running_custom_bindin
         ledge_trap::SEQUENCE_BUTTONS,
         manual_controls::{ManualOverlay, TurboOutput},
     };
-    let p=presets("[bowser.l.jump]\nbuiltin=normal\ndefault=true\n[bowser.x.ledge]\nbuiltin=ledge_assist\ndefault=true\n[bowser.dpad_down.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
+    assert_eq!(Catalog::parse("[bowser.l.jump]\nbuiltin=normal\ndefault=true\n").unwrap_err(), "line 1: retired configuration [bowser.l.jump]; remove it or migrate to a supported fighter-specific recipe");
+    let p=presets("[bowser.x.ledge]\nbuiltin=ledge_assist\ndefault=true\n[bowser.dpad_down.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let mut m = MenuSelection::new(&p);
         let consumed = input(&mut m, &p, 0, layout);
@@ -863,7 +865,16 @@ fn safety_does_not_run_attacks_or_conditioned_or_delayed_jump_tapes() {
 #[test]
 fn retired_trigger_bindings_cannot_consume_jump_guard_or_grab_in_either_layout() {
     use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
-    let source="[bowser.l.saved]\nbuiltin=short_hop\ndefault=true\n[bowser.r.saved]\nactions=not_an_action\n[bowser.zl.saved]\nbuiltin=turbo_teabag\n[bowser.zr.saved]\nbuiltin=ledge_assist\n[bowser.y.grab]\nstart_delay=0\nactions=grab:4\ndefault=true\n";
+    for (slot, body) in [
+        ("l", "builtin=short_hop\ndefault=true"),
+        ("r", "actions=not_an_action"),
+        ("zl", "builtin=turbo_teabag"),
+        ("zr", "builtin=ledge_assist"),
+    ] {
+        let source = format!("[bowser.{slot}.saved]\n{body}\n");
+        assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 1: retired configuration [bowser.{slot}.saved]; remove it or migrate to a supported fighter-specific recipe"));
+    }
+    let source="[bowser.y.grab]\nstart_delay=0\nactions=grab:4\ndefault=true\n";
     let cat = Catalog::parse(source).unwrap();
     assert_eq!(cat.entries().len(), 1);
     let p = presets(source);
@@ -908,14 +919,18 @@ fn retired_trigger_bindings_cannot_consume_jump_guard_or_grab_in_either_layout()
     assert_eq!(
         m.native_buttons(MAPPER_L) & MAPPER_X,
         0,
-        "old saved L short hop is inert"
+        "fixed L does not inject short hop"
     );
 }
 
 #[test]
 fn native_triggers_are_identical_with_selector_hidden_open_and_closed_again() {
     use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
-    let p=presets("[bowser.zl.jump]\nbuiltin=normal\ndefault=true\n[bowser.r.bad]\nbuiltin=short_hop\ndefault=true\n[bowser.zr.bad]\nbuiltin=turbo_teabag\ndefault=true\n");
+    for (slot, id, builtin) in [("zl", "jump", "normal"), ("r", "bad", "short_hop"), ("zr", "bad", "turbo_teabag")] {
+        let source = format!("[bowser.{slot}.{id}]\nbuiltin={builtin}\ndefault=true\n");
+        assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 1: retired configuration [bowser.{slot}.{id}]; remove it or migrate to a supported fighter-specific recipe"));
+    }
+    let p=presets("");
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         for source in [MAPPER_R, MAPPER_ZL, MAPPER_ZR] {
             let mut m = MenuSelection::new(&p);

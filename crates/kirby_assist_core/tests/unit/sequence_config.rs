@@ -96,16 +96,42 @@ fn only_saved_ledge_geometry_directions_need_a_ledge() {
     assert!(!Action::Wait(1).needs_ledge());
 }
 
-/// Regression test for `only_universal_bindings_are_ignored_and_fighter_bindings_stay_separate`.
 #[test]
-fn only_universal_bindings_are_ignored_and_fighter_bindings_stay_separate() {
-    let source="[universal.x.old]\nold invalid text ignored\n[kirby.x.custom]\nstart_delay=0\nactions=short_hop\n[yoshi.x.custom]\nstart_delay=2\nactions=grab\n[kirby.y.custom]\nstart_delay=1\nactions=shield\n";
+fn retired_universal_bindings_require_migration_and_fighter_bindings_stay_separate() {
+    let error = Catalog::parse("# saved binding\n\n[universal.x.old]\nold invalid text ignored").unwrap_err();
+    assert_eq!(error, "line 3: retired configuration [universal.x.old]; remove it or migrate to a supported fighter-specific recipe");
+    let source="[kirby.x.custom]\nstart_delay=0\nactions=short_hop\n[yoshi.x.custom]\nstart_delay=2\nactions=grab\n[kirby.y.custom]\nstart_delay=1\nactions=shield\n";
     let c = Catalog::parse(source).unwrap();
     assert_eq!(c.len(), 3);
     assert_ne!(c.entries()[0].fighter_kind, c.entries()[1].fighter_kind);
     assert_ne!(c.entries()[0].sequence, c.entries()[1].sequence);
     assert!(Catalog::parse("[kirby.x.bad]\nstart_delay=oops\nactions=grab").is_err());
 }
+#[test]
+fn retired_button_headers_require_migration_before_their_bodies_are_read() {
+    for header in [
+        "universal.y.old", "universal.button_x.old", "universal.button-y.old",
+        "universal.button x.old", "universal.BUTTON Y.old",
+        "kirby.l.old", "kirby.R.old", "kirby.zl.old", "kirby.ZR.old",
+        "kirby.lz.old", "kirby.rz.old",
+    ] {
+        let error = Catalog::parse(&format!("# saved binding\n\n[{header}]\ninvalid body")).unwrap_err();
+        assert_eq!(error, format!("line 3: retired configuration [{header}]; remove it or migrate to a supported fighter-specific recipe"));
+    }
+}
+
+#[test]
+fn retired_builtin_assignments_require_migration_but_short_hop_actions_remain_valid() {
+    for token in [
+        "short_hop", "auto_defense_hold", "auto_defense_toggle",
+        "auto_spacing", "auto_spacing_toggle",
+    ] {
+        let error = Catalog::parse(&format!("# saved binding\n[kirby.x.old]\nname=Old binding\nbuiltin={token}")).unwrap_err();
+        assert_eq!(error, format!("line 4: retired configuration {token}; remove it or migrate to a supported fighter-specific recipe"));
+    }
+    assert_eq!(parse("short_hop").actions()[0], input(MAPPER_X, [0.0; 2], 1, true));
+}
+
 /// Regression test for `file_facing_inputs_and_special_strength_are_explicit_and_bounded`.
 #[test]
 fn file_facing_inputs_and_special_strength_are_explicit_and_bounded() {

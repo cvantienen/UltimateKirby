@@ -1,170 +1,94 @@
-# Legacy fallback only: [universal.settings] in sequences.txt takes priority.
-# Fighter responses, menu choices are compiled Rust functions/data.
-# This file supplies shared settings and supported numeric timing adjustments only.
-# Global enable flags, controls and shared settings still come from this file.
-# This file changes startup settings without recompiling Rust. Restart Smash.
-# Accepted keys and ranges are defined in LiveConfig::parse in live_input.rs.
-# To add a new setting, extend the Rust field/default/parser and its tests first;
-# adding an arbitrary key here makes config parsing fail rather than adding a tool.
-# Kirby Assist: direct raw controller-memory button input build.
-# Read once when Smash starts. Restart the game after editing.
-# Editing workflow: change one value, save, copy this file to the Switch at
-# SD:/ultimate/kirby_assist/config.txt, fully close Smash, then reopen to reload.
-# Rust edits require a rebuild and copying the new NRO; this file needs no build.
-# Values below override Rust defaults. Deleting a key restores its Rust default,
-# which may differ from this supplied file (especially turbo/ledge/takeover).
+# Startup fallback only: [universal.settings] in sequences.txt replaces this source.
+# Read once at startup; restart Smash after text edits. Missing keys use Rust defaults.
+# Recipes and menu choices are file-authored, not compiled fighter response functions.
+# Known retired keys/bindings are rejected with migration errors; remove obsolete names.
+# With enabled=true, Plus+Minus outside battle toggles the temporary master.
+# Match/session/controller fences still apply; enabled=false requires restart to install.
 enabled = true
-# With enabled=true, hold Plus+Minus for 0.35 seconds outside battle (Arena
-# character select/results) to toggle the master switch. Release both for 0.15s
-# before toggling again. ON restores configured features; OFF bypasses all assists.
-# In-match toggling is blocked even while OFF. A small ON/OFF confirmation shows
-# for 1.8 seconds rather than remaining on unrelated screens. enabled=false stays
-# off until restart/config edit.
-# Physical control preset. Use brother for: R/ZR Jump, ZL Shield, L Special,
-# X Grab, A Attack. Turbo t-bag remains an independent configurable button role.
+# default/brother translate canonical requested inputs; do not alter Smash mapping.
+# Brother: R/ZR Jump, ZL Shield, L Special, X Grab, A Attack.
 control_layout = default
-# Initial mash state; change ON/OFF from the Auto-mash menu row mid-match.
+# Optional live analog clatter mash; startup OFF here. No native timer changes.
 auto_mash = false
-# Initial Auto-tech menu setting; toggle in game. OFF skips prediction rays.
+# Collision-timed TechInput scheduler; native permission/lockout remain authoritative.
 auto_tech = true
-# Hold L: approximate grounded defense against nearby active fighter attacks.
-# Uses a short root-position/velocity envelope, not exact hitbox collision.
-# Tracked weapon/item hitboxes may also warn; grabs are not detected.
-# Restart after changing this value.
+# Active ledge guard uses copied bounded attack geometry and body estimates.
+# No universal held-defense/air-dodge engine is connected; grabs use separate avoidance.
+# Diagnostic streams start OFF and require explicit runtime activation. Standard has no Silent variant.
+# Available bounded UDP evidence is not a successful tech/hit or native ABI certification.
 autopilot_shield = true
-# Diagnostic: extra tech details plus ledge wait snapshots at most twice/second.
-# Action changes and attack edges remain logged when false. Background I/O is buffered.
-# Silent compiles the logger out regardless of this setting.
-tech_debug = true
-
-# Local physical controller: 0 = Player 1, 1 = Player 2, etc. No style filter.
-# Follows that controller's actual mapper slot; this is not your Arena battle position.
-# All human-controlled fighters use the same inputs in every battle mode.
-# Move timing/range defaults are still tuned for Kirby.
+# Selected physical local human controller, not Arena roster position.
+# Exact fighter identity/profile and fresh observations gate requests; no Kirby stat fallback.
 player_index = 0
-
-# Auto mash uses the left stick: Right -> Up -> Left -> Down, one full-strength
-# direction per distinct mashable mapper update. It generates no mash buttons.
-# takeover suppresses competing physical action buttons and C-stick while mashing;
-# during tech it releases shoulder buttons as needed, then requests ZR.
-# Physical control returns when the tool ends.
+# Mash owns its stick and can suppress competing buttons/C-stick during clatter.
+# Tech takeover owns the mapped Shield/Grab family, not all movement/attack controls.
+# Every overlay is temporary: original mapper runs, then physical controller storage restores.
+# Retired mash interval/alternate/button-count keys are rejected, not cadence controls.
 takeover = true
-# Old alternate_mash / mash_buttons_per_frame / mash_interval_frames entries are
-# ignored for compatibility. Stick mashing has no added interval/release gap.
-
-# Base stage-contact lookahead (1 to 5 game frames); no learned-delay adjustment.
+# Bounded contact lookahead, 1-5 native progress frames; no learned online delay.
 tech_lookahead_frames = 5
-
-# Cooldown starts only after a fresh mapped shield press, excluding hitstop.
-# An observed successful tech clears our cooldown; native lockout is unchanged.
-# Grounded Ganon Side B uses its linked capture clock; the aerial slam is untechable.
+# Starts on fresh mapped Guard edge, excluding hitstop; native lockout is unchanged.
+# Grounded linked Ganondorf Flame Choke timing remains; aerial/unknown-origin slam excluded.
 tech_cooldown_frames = 40
-
-# Menu starts hidden each match; Minus cycles compact selector, modes, closed.
-# Training ZL save/load keeps menu visibility and resumes on release; menus/recording resume with Minus.
-# Entry/countdown editing is available once the local fighter is known.
-# R3 on compact opens the highlighted recipe editor; R3 or Minus returns to compact.
-# Quick selector shows five ledge responses plus X/Y bindings; X tests/stops the selected recipe.
-# Held L still runs ledge trapping in compact view; D-pad release resumes held-L assistance.
-# Ordinary A/B gameplay buttons pass through; manual actions cancel a running compact test.
-# Sequence editor contains only ledge/X/Y recipes; Modes shows all available mode states.
-# Compact/Modes: Up/Down selects a row; Left/Right changes its value.
-# Choose recipes in compact; R3 edits the highlighted recipe.
-# Action editing: Up/Down selects a field; Left/Right adjusts it.
-# Hidden X/Y/D-pad use fighter-specific sequences or Hold/Toggle modes.
-# Minus pages: ledge traps, button configs, modes, closed. L runs autopilot.
-# Legacy hard-coded D-pad B-reverse key is accepted for compatibility and has no effect.
-# Directions held while closing must be released before starting a tool.
-dpad_b_reverse = false
-# Hold the assigned Turbo t-bag button (L3 by default): alternate crouch/creep.
-# Auto-mash has an ON/OFF menu row.
-# Press X: X short-hop tap on the ground (both mapped to Jump).
-# Hold L as Kirby: includes in-range down-tilt recovery cover, with no R3 binding.
-# Gentle facing-direction creep used by the Turbo t-bag button helper.
+# Training starts with menu hidden; non-Training lightweight ledge selector starts visible.
+# Minus opens ledge home from hidden or closes any page; L+R3 changes lightweight pages.
+# R3 defaults to L mode swap when gameplay bindings apply. Other empty slots use Default.
+# Default builtin is not an authored short-hop tape; use actions=short_hop:1 explicitly.
+# Current picker: Default, Ledge trump, L mode swap, Counter (Lucina only).
+# Training R3 edits, compact L3 tests, editor X tests and Y alone saves; wait for result.
+# Outside Training there is no editor/test/save. Session drafts reset at confirmed match end.
+# Saved X/Y/D-pad/L3/R3 recipes remain fighter-specific; retired trigger bindings error.
+# Retained Turbo helper creep strength; not a fresh D-pad/L3 default or native speed change.
 turbo_walk_strength = 0.35
-
-# Hold L for timed responses; you space normal/jump/grab. Roll approaches automatically.
-# Requires A=Attack, B=Special, X/ZL=Jump, R=Grab, ZR=Shield, Tap Jump OFF.
-# Grounded physical input during L assist is capped for fine spacing.
-# Directional attack recipes temporarily override the cap only when eligible.
-# Only its own jump punish retains aerial input ownership.
-# Release L to disengage ledge assist. Press Y for its selected Finisher attempt.
+# Held/toggled ledge assistance runs only the selected file timeline.
+# Each move/jump/wait/turn/range check comes from actions; no compiled roll chase/fallback.
+# Release ends admission, not a native move already accepted. Y uses its saved binding.
 ledge_trap = true
+# Manual walking retains its existing curve; this refactor does not change walking.
 ledge_manual_spacing = true
-# Ignore attack/acquisition distances for normal, jump and grab responses.
+# Base acquire/follow distance policy; does not bypass explicit in-tape range checks.
 ledge_distance_agnostic = true
-# Baseline: normal horizontal cap 0.33; nearly full horizontal cap 0.50 with dash aliases suppressed.
-# Fast cap requires abs(X) >= 0.95 and abs(Y) <= 0.15; vertical input is preserved.
+# Default normal horizontal cap about 0.33, nearly full input 0.50.
+# Fast cap requires abs(X)>=0.95 and abs(Y)<=0.15; native movement still decides outcome.
 ledge_walk_strength = 0.35
-# Previous roll hit-window timing is retired; author the active response in sequences.txt.
-# Unrecognized ledge drops hold shield; recognized get-up attacks retain a grab after a confirmed block, regardless of distance.
+# Enables configured drop response; no compiled shield/grab fallback is invented.
+# Getup-attack response is also file-authored; native block/grab acceptance is separate.
 ledge_drop_defense = true
-# Assign Built-in: Ledge trump to a button in Button configs to run the input-only sequence.
-# No button is assigned by default; D-pad Down remains ordinary input unless mapped.
-# The old ledge_getup_attack selector is ignored; the menu selects the saved response.
-
-# Initial opponent acquisition limits (world units, finite 1..20).
+# Base initial opponent acquisition X/Y in world units; fighter overrides remain separate.
 ledge_trap_range = 20.0
 ledge_trap_vertical_range = 10.0
-
-# Continue following acquired opponents outside the initial box (1..100).
+# Base retained-opponent X/Y limits, not grab/hitbox reach.
 ledge_follow_range = 40.0
 ledge_follow_vertical_range = 48.0
-# Legacy navigation settings below are ignored while manual spacing is on.
-# Your stick determines spacing; directional punishes aim automatically.
+# Optional ledge stance positioning, subject to manual-spacing and native support gates.
 ledge_auto_position = false
 ledge_stand_distance = 10.0
 ledge_move_strength = 0.65
-
-# One early Grab pulse near shieldstun end when close (0..6).
-# Retired (configure sequences.txt): ledge_grab_buffer_frames = 3
-# Button actually mapped to Grab: R/L/ZL. ZR remains Shield.
-# Retries require a release; native startup pauses them and capture ends them.
-# Shield stays held through block hitstop. Manual mode never pursues pushback.
+# Canonical Grab selection for retained helper callers: R/L/ZL. Explicit tapes own inputs.
+# Delivered Grab receipts cannot become Special or automatic throw; pummels/throws manual.
 ledge_grab_button = R
-# A successful grab ends ledge autopilot immediately; you choose pummels/throws.
-# Release and hold L again to rearm. Legacy key is parsed but no longer acts.
-ledge_throw_outward = false
-
-# Kirby down/forward tilt + trip/re-hit: buffer forward smash in current facing.
-# Independent of held Y. No attribution, range, or smash-readiness gates.
+# Kirby-only confirmed tilt-trip/re-hit follow-up with attribution, range and readiness gates.
+# Bounded forward-smash input attempt; no trip/status writes or guaranteed punish.
 down_tilt_trip_smash = true
-# Kirby fair first-hit landing confirm -> upward-angled forward smash.
-# Automatically turn physical forward, up, and down tilts toward the opponent.
-# This is immediate input correction; it adds no action, delay, or wait.
+# Physical tilt direction correction only; never manufactures Attack.
+# Canonical spelling only: retired auto_turn_tilit_active is rejected.
 auto_turn_tilts_active = true
 auto_turn_tilts = f,u,d
+# Kirby first-Fair-hit landing confirmation path, separately gated; not later-hit combo guarantee.
 kirby_fair1_smash = true
-
-# During damage hitstop, alternate neutral/full stick at native hitstop cadence.
-# Auto-SDI goes away from a known attacker only while the stick is neutral.
-# A held/moved stick outside 20% immediately keeps manual DI/SDI for that hit.
-# SDI stops for the final 3 hitstop frames, including when launch DI is unavailable.
-# Unknown attacker direction: no automatic SDI. No stage-center guess.
+# Victim damage hitstop only, damage <=60%, known attacker/environment evidence.
+# At least four native hitstop frames between flicks with neutral rearm; duplicate polls reuse output.
+# Stops for final three hitstop frames. Selected stick includes neutral gaps; not neutral-stick-only admission.
 auto_sdi = true
-
-# Hold launch DI during the final 3 observed victim-hitstop frames; SDI owns earlier frames.
-# Survival is the default. Legacy adaptive also uses survival behavior now.
-# Escape remains an explicit aggressive option; it can worsen survival.
-# This is a launch-axis heuristic, not a blast-zone or guaranteed combo-escape solver.
-# A physical direction held before or during the hit takes control immediately.
-# No buttons, native status, recovery, physics or hitbox changes.
+# Late launch DI uses finite copied trajectory/blast bounds and native movement parameters.
+# Invalid/missing evidence abstains; no cached pointer, stage-collision or survival guarantee.
+# Safety ownership applies; physical movement does not silently cancel selected DI/SDI.
 auto_di = true
 auto_di_mode = survival
-# Legacy threshold retained for config compatibility; Adaptive no longer selects escape.
+# Retained threshold: Adaptive uses Survival rather than switching to Escape.
 auto_di_survival_speed = 3.0
-
-# Constant grab defense, no held trigger: ordinary standing/dash/pivot grabs.
-# Six-frame timing/root-reach forecast; special command grabs are not modeled.
-# Requires native grounded dodge readiness; ledge/roll and punish modes win priority.
-# Both builds: Modes > Grab dodge + punish; this key is the startup fallback.
-# [fighter.settings] grab_dodge_default overrides it; grab_dodged recipes configure follow-ups.
+# Ordinary standing/dash/pivot grab forecast and native-ready Down+Guard request.
+# Command grabs excluded; ledge/safety/ownership admission remains.
+# Optional auto_grab_dodged recipe runs only after observed assisted-dodge acceptance/recovery.
+# Fighter grab_dodge_default overrides startup; missing custom follow-up means dodge only.
 auto_spot_dodge = true
-
-# Numeric-only adjustments to compiled response functions (read once at startup).
-# These keys cannot define functions, sequences, menu entries or new fighters.
-# Retired (configure sequences.txt): ledge_nair_hit_lead_frames = 8
-# Retired (configure sequences.txt): ledge_stone_hit_lead_frames = 0
-# Actual grounded Stone startup used by the timing model, not an animation edit.
-# Retired (configure sequences.txt): ledge_stone_startup_frames = 11
-# Retired (configure sequences.txt): ledge_drop_request_timeout_frames = 30

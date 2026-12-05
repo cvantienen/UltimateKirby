@@ -38,21 +38,23 @@ pub(super) fn enter_passthrough(physical: ButtonTrace, index: i32, layout: Contr
             state.cancel();
         }
         state
+            .presentation
             .settings_menu
             .get_or_insert_with(settings_menu::SettingsMenu::default)
             .observe_passthrough(training_test::policy_buttons(physical.held), layout);
-        if let Some(menu) = state.settings_menu.as_ref() {
+        if let Some(menu) = state.presentation.settings_menu.as_ref() {
             menu.display_battle(
-                state.menu_battle_active && !TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed),
+                state.presentation.menu_battle_active
+                    && !TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed),
             );
         }
         // Keep the controller session alive during a long Training handoff.
-        state.mapping_index = Some(index);
-        state.raw_tick = state.raw_tick.wrapping_add(1);
-        state.raw_buttons = training_test::policy_buttons(physical.held);
-        state.raw_seen = Some(Instant::now());
-        state.request_seen = state.raw_seen;
-        state.raw_connected = true;
+        state.session_route.mapping_index = Some(index);
+        state.delivery.raw_tick = state.delivery.raw_tick.wrapping_add(1);
+        state.delivery.raw_buttons = training_test::policy_buttons(physical.held);
+        state.delivery.raw_seen = Some(Instant::now());
+        state.delivery.request_seen = state.delivery.raw_seen;
+        state.delivery.raw_connected = true;
     }
     if entering_passthrough {}
     true
@@ -69,6 +71,7 @@ pub(super) fn finish_passthrough(training_test_mode: bool) {
         if training_test_mode && !was_modal {
             if let Ok(mut state) = STATE.lock() {
                 state
+                    .presentation
                     .settings_menu
                     .get_or_insert_with(Default::default)
                     .resume_saved_state();
@@ -77,6 +80,7 @@ pub(super) fn finish_passthrough(training_test_mode: bool) {
         if training_test_mode && was_modal {
             if let Ok(mut state) = STATE.lock() {
                 state
+                    .presentation
                     .settings_menu
                     .get_or_insert_with(settings_menu::SettingsMenu::default)
                     .request_open();

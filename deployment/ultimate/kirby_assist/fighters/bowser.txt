@@ -174,8 +174,7 @@ builtin = ledge_assist
 [bowser.x.__builtin_short_hop]
 default = true
 name = Built-in: Short hop
-builtin = short_hop
-
+builtin = normal
 [bowser.y.airdodge]
 start_delay = 0
 timeout = 3600
@@ -217,11 +216,6 @@ spatial_timeout = 60
 actions = drift:away_from_opponent:1:3, opponent_input:b:1:0:1, opponent_input:none:1:0:2
 name = Flying Slam reverse toward enemy
 default = true
-
-[bowser.l.__builtin_short_hop]
-default = false
-name = Built-in: Short hop
-builtin = short_hop
 
 [bowser.l3.__builtin_turbo_teabag]
 default = false

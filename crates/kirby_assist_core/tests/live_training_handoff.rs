@@ -45,28 +45,43 @@ mod settings_menu {
 }
 
 struct State {
-    settings_menu: Option<settings_menu::SettingsMenu>,
-    menu_battle_active: bool,
+    session_route: SessionRouteState,
+    delivery: DeliveryState,
+    presentation: PresentationState,
+    cancellations: usize,
+}
+struct SessionRouteState {
     mapping_index: Option<i32>,
+}
+struct DeliveryState {
     raw_tick: i64,
     raw_buttons: u32,
     raw_seen: Option<Instant>,
     request_seen: Option<Instant>,
     raw_connected: bool,
-    cancellations: usize,
+}
+struct PresentationState {
+    settings_menu: Option<settings_menu::SettingsMenu>,
+    menu_battle_active: bool,
 }
 
 impl State {
     const fn new() -> Self {
         Self {
-            settings_menu: None,
-            menu_battle_active: true,
-            mapping_index: None,
-            raw_tick: 0,
-            raw_buttons: 0,
-            raw_seen: None,
-            request_seen: None,
-            raw_connected: false,
+            session_route: SessionRouteState {
+                mapping_index: None,
+            },
+            delivery: DeliveryState {
+                raw_tick: 0,
+                raw_buttons: 0,
+                raw_seen: None,
+                request_seen: None,
+                raw_connected: false,
+            },
+            presentation: PresentationState {
+                settings_menu: None,
+                menu_battle_active: true,
+            },
             cancellations: 0,
         }
     }
@@ -96,9 +111,9 @@ fn ordinary_inputs_do_not_start_or_mutate_a_handoff() {
         ControlLayout::Default
     ));
     let state = STATE.lock().unwrap();
-    assert!(state.settings_menu.is_none());
+    assert!(state.presentation.settings_menu.is_none());
     assert_eq!(state.cancellations, 0);
-    assert_eq!(state.raw_tick, 0);
+    assert_eq!(state.delivery.raw_tick, 0);
     assert!(!TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
 }
 
@@ -121,14 +136,14 @@ fn momentary_handoff_cancels_once_refreshes_route_and_resumes_saved_menu() {
     }
     {
         let state = STATE.lock().unwrap();
-        let menu = state.settings_menu.as_ref().unwrap();
+        let menu = state.presentation.settings_menu.as_ref().unwrap();
         assert_eq!(state.cancellations, 1);
-        assert_eq!(state.raw_tick, 2);
-        assert_eq!(state.mapping_index, Some(2));
-        assert_eq!(state.raw_buttons, held);
-        assert!(state.raw_connected);
-        assert!(state.raw_seen.is_some());
-        assert_eq!(state.request_seen, state.raw_seen);
+        assert_eq!(state.delivery.raw_tick, 2);
+        assert_eq!(state.session_route.mapping_index, Some(2));
+        assert_eq!(state.delivery.raw_buttons, held);
+        assert!(state.delivery.raw_connected);
+        assert!(state.delivery.raw_seen.is_some());
+        assert_eq!(state.delivery.request_seen, state.delivery.raw_seen);
         assert_eq!(menu.observations.len(), 2);
         assert_eq!(menu.observations[0].0, held);
         assert_eq!(menu.displayed.get(), Some(true));
@@ -137,7 +152,7 @@ fn momentary_handoff_cancels_once_refreshes_route_and_resumes_saved_menu() {
     training::finish_passthrough(true);
     training::finish_passthrough(true);
     let state = STATE.lock().unwrap();
-    let menu = state.settings_menu.as_ref().unwrap();
+    let menu = state.presentation.settings_menu.as_ref().unwrap();
     assert_eq!((menu.resumed, menu.opened), (1, 0));
     assert!(!TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
 }
@@ -172,7 +187,7 @@ fn modal_handoff_hides_menu_until_minus_then_reopens_it() {
         STATE
             .lock()
             .unwrap()
-            .settings_menu
+            .presentation.settings_menu
             .as_ref()
             .unwrap()
             .displayed
@@ -181,7 +196,7 @@ fn modal_handoff_hides_menu_until_minus_then_reopens_it() {
     );
     training::finish_passthrough(true);
     let state = STATE.lock().unwrap();
-    let menu = state.settings_menu.as_ref().unwrap();
+    let menu = state.presentation.settings_menu.as_ref().unwrap();
     assert_eq!((menu.resumed, menu.opened), (0, 1));
     assert!(!TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed));
 }
@@ -200,7 +215,7 @@ fn leaving_training_clears_handoff_without_resuming_or_opening_menu() {
     ));
     training::finish_passthrough(false);
     let state = STATE.lock().unwrap();
-    let menu = state.settings_menu.as_ref().unwrap();
+    let menu = state.presentation.settings_menu.as_ref().unwrap();
     assert_eq!((menu.resumed, menu.opened), (0, 0));
     assert!(!TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
     assert!(!TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed));

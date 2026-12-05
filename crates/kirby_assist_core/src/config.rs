@@ -435,23 +435,18 @@ pub mod button_bindings {
         TurboTeabag,
         /// `LedgeTrump` option in the `Builtin` Smash policy state.
         LedgeTrump,
-        /// Hold-only universal spacing and configured attack assistance.
-        AutoSpacing,
         Counter,
-        AutoSpacingToggle,
         CounterToggle,
         LModeSwap,
     }
     impl Builtin {
-        /// Native helpers retained for loading existing saved configurations.
-        pub const ALL: [Self; 9] = [
+        /// Supported native helpers, including non-menu assignable helpers.
+        pub const ALL: [Self; 7] = [
             Self::Normal,
             Self::LedgeAssist,
             Self::TurboTeabag,
             Self::LedgeTrump,
-            Self::AutoSpacing,
             Self::Counter,
-            Self::AutoSpacingToggle,
             Self::CounterToggle,
             Self::LModeSwap,
         ];
@@ -469,9 +464,7 @@ pub mod button_bindings {
                 Self::LedgeAssist => "ledge_assist",
                 Self::TurboTeabag => "turbo_teabag",
                 Self::LedgeTrump => "ledge_trump",
-                Self::AutoSpacing => "auto_spacing",
                 Self::Counter => "counter_hold",
-                Self::AutoSpacingToggle => "auto_spacing_toggle",
                 Self::CounterToggle => "counter_toggle",
                 Self::LModeSwap => "l_mode_swap",
             }
@@ -483,9 +476,7 @@ pub mod button_bindings {
                 Self::LedgeAssist => "Built-in: Ledge assist / walk",
                 Self::TurboTeabag => "Built-in: Turbo t-bag",
                 Self::LedgeTrump => "Built-in: Ledge trump",
-                Self::AutoSpacing => "Built-in: Auto-spacing (hold)",
                 Self::Counter => "Built-in: Auto-counter (hold)",
-                Self::AutoSpacingToggle => "Built-in: Auto-Spacing & Attack (toggle)",
                 Self::CounterToggle => "Built-in: Counter (toggle)",
                 Self::LModeSwap => "Built-in: L mode swap (ledge / spacing)",
             }
@@ -497,9 +488,7 @@ pub mod button_bindings {
                 Self::LedgeAssist => "__builtin_ledge_assist",
                 Self::TurboTeabag => "__builtin_turbo_teabag",
                 Self::LedgeTrump => "__builtin_ledge_trump",
-                Self::AutoSpacing => "__builtin_auto_spacing",
                 Self::Counter => "__builtin_counter_hold",
-                Self::AutoSpacingToggle => "__builtin_auto_spacing_toggle",
                 Self::CounterToggle => "__builtin_counter_toggle",
                 Self::LModeSwap => "__builtin_l_mode_swap",
             }
@@ -507,12 +496,7 @@ pub mod button_bindings {
         /// Parses the supplied source into the module’s validated representation.
         pub fn parse(value: &str) -> Option<Self> {
             match value {
-                // Retired saved helpers must not reactivate or invalidate the catalog.
-                "short_hop"
-                | "auto_defense_hold"
-                | "auto_defense_toggle"
-                | "auto_spacing"
-                | "auto_spacing_toggle" => Some(Self::Normal),
+                value if crate::retired_config::builtin(value) => None,
                 _ => Self::ALL.into_iter().find(|b| b.token() == value),
             }
         }
@@ -530,9 +514,7 @@ pub mod button_bindings {
                 Self::LedgeAssist => 2,
                 Self::TurboTeabag => 3,
                 Self::LedgeTrump => 4,
-                Self::AutoSpacing => 5,
                 Self::Counter => 6,
-                Self::AutoSpacingToggle => 7,
                 Self::CounterToggle => 8,
                 Self::LModeSwap => 5,
             }
@@ -552,8 +534,6 @@ pub mod button_bindings {
                 }
                 Self::LedgeAssist
                 | Self::TurboTeabag
-                | Self::AutoSpacing
-                | Self::AutoSpacingToggle
                 | Self::CounterToggle => None,
             }
         }

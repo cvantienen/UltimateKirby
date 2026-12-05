@@ -137,18 +137,48 @@ fn bundled_config_keeps_analog_mash_and_extended_prediction() {
     assert_eq!(config.lookahead, 5.0);
 }
 
-#[test]
-fn legacy_dpad_shortcut_flags_are_accepted_but_never_configure_a_shortcut() {
-    LiveConfig::parse("dpad_b_reverse = true\ndpad_slide = true\n").unwrap();
+fn assert_retired_setting(key: &str, value: &str) {
+    let source = format!("auto_tech = true\n\n# saved setting\n {key} = {value} # migrate");
+    assert_eq!(
+        LiveConfig::parse(&source).unwrap_err(),
+        format!("line 4: retired configuration {key}; remove it or migrate to a supported fighter-specific recipe")
+    );
 }
 
 #[test]
-fn retired_tech_debug_preserves_boolean_sd_config_validation() {
-    for value in ["true", "false"] {
-        let config = LiveConfig::parse(&format!("tech_debug={value}\nauto_tech=true")).unwrap();
-        assert!(config.controls.auto_tech);
+fn retired_dpad_shortcut_flags_require_migration() {
+    for key in ["dpad_b_reverse", "dpad_slide"] {
+        for value in ["true", "false", "invalid"] {
+            assert_retired_setting(key, value);
+        }
     }
-    assert!(LiveConfig::parse("tech_debug=invalid").is_err());
+}
+
+#[test]
+fn retired_combo_and_ledge_timing_settings_require_migration() {
+    for (key, value) in [
+        ("combo_enabled", "true"),
+        ("combo_starter", "grab"),
+        ("combo_max_start_percent", "30"),
+        ("combo_grab_range", "8"),
+        ("combo_fair_range", "12"),
+        ("ledge_nair_hit_lead_frames", "3"),
+        ("ledge_stone_hit_lead_frames", "4"),
+        ("ledge_stone_startup_frames", "5"),
+        ("ledge_drop_request_timeout_frames", "6"),
+        ("turbo_phase_frames", "2"),
+        ("ledge_throw_outward", "false"),
+    ] {
+        assert_retired_setting(key, value);
+        assert_retired_setting(key, "invalid");
+    }
+}
+
+#[test]
+fn retired_tech_debug_requires_migration_regardless_of_value() {
+    for value in ["true", "false", "invalid"] {
+        assert_retired_setting("tech_debug", value);
+    }
 }
 
 #[test]
@@ -193,25 +223,18 @@ fn one_update_tech_opportunity_is_not_delayed_when_zr_is_released() {
 }
 
 #[test]
-fn config_cannot_select_a_ledge_move_or_override_file_timing() {
-    let base = LiveConfig::parse("ledge_trap = true").unwrap();
-    let old = LiveConfig::parse(
-        "ledge_trap=true\nledge_getup_attack=FORWARD_TILT\nledge_grab_buffer_frames=99",
-    )
-    .unwrap();
-    assert_eq!(base.assist, old.assist);
+fn retired_ledge_move_and_timing_settings_require_migration() {
+    assert!(LiveConfig::parse("ledge_trap = true").unwrap().assist.enabled);
+    assert_retired_setting("ledge_getup_attack", "FORWARD_TILT");
+    assert_retired_setting("ledge_grab_buffer_frames", "99");
 }
 
 #[test]
-fn legacy_throw_setting_stays_parseable_and_bundled_capture_is_manual() {
+fn retired_throw_setting_requires_migration_and_bundled_capture_is_manual() {
     assert!(!LiveConfig::default().assist.throw_outward);
-    assert!(
-        !LiveConfig::parse("ledge_throw_outward = false")
-            .unwrap()
-            .assist
-            .throw_outward
-    );
-    assert!(LiveConfig::parse("ledge_throw_outward = maybe").is_err());
+    for value in ["true", "false", "maybe"] {
+        assert_retired_setting("ledge_throw_outward", value);
+    }
     let supplied = LiveConfig::parse(include_str!(
         "../../../../deployment/ultimate/kirby_assist/config.txt"
     ))
@@ -220,16 +243,34 @@ fn legacy_throw_setting_stays_parseable_and_bundled_capture_is_manual() {
 }
 
 #[test]
-fn removed_aerial_settings_do_not_disable_existing_sd_configs() {
-    let config = LiveConfig::parse("ledge_trap = true\nledge_grab_button = l\nledge_jump_response = fair\nledge_fair_range = 11.0\nledge_fair_vertical_range = 10.0\nledge_fair_delay_frames = 0.0\nledge_fair_lead_frames = 4.0\nledge_fair_jump_squat_buffer = true\nledge_fair_buffer_frame = 1.0")    .unwrap();
+fn retired_aerial_settings_require_migration_and_active_ledge_settings_remain_valid() {
+    for (key, value) in [
+        ("ledge_jump_response", "fair"),
+        ("ledge_fair_range", "11.0"),
+        ("ledge_fair_vertical_range", "10.0"),
+        ("ledge_fair_delay_frames", "0.0"),
+        ("ledge_fair_lead_frames", "4.0"),
+        ("ledge_fair_jump_squat_buffer", "true"),
+        ("ledge_fair_buffer_frame", "1.0"),
+    ] {
+        assert_retired_setting(key, value);
+    }
+    let config = LiveConfig::parse("ledge_trap = true\nledge_grab_button = l").unwrap();
     assert!(config.assist.enabled);
     assert_eq!(config.assist.grab_button, crate::native_input::MAPPER_L);
     assert!(!config.controls.auto_mash);
     assert!(!config.controls.auto_tech);
 }
 #[test]
-fn old_button_mash_settings_are_ignored_without_disabling_other_tools() {
-    let config = LiveConfig::parse("auto_mash = true\nalternate_mash = true\nmash_buttons_per_frame = 4\nmash_interval_frames = 3\ntakeover = true").unwrap();
+fn retired_button_mash_settings_require_migration_and_analog_mash_remains_active() {
+    for (key, value) in [
+        ("alternate_mash", "true"),
+        ("mash_buttons_per_frame", "4"),
+        ("mash_interval_frames", "3"),
+    ] {
+        assert_retired_setting(key, value);
+    }
+    let config = LiveConfig::parse("auto_mash = true\ntakeover = true").unwrap();
     let mut controls = RawAutoControls::default();
     for tick in 0..4 {
         assert_eq!(controls.update(config.controls, tick, 1, true, false), 0);
@@ -421,8 +462,7 @@ fn instruction_scan_requires_a_single_aligned_match() {
     assert_eq!(unique_instruction_offset(&[], &pattern), None);
 }
 #[test]
-fn legacy_ledge_measurements_are_validated_but_ignored() {
-    let defaults = LiveConfig::default().assist;
+fn retired_ledge_measurements_require_migration() {
     for source in [
         "ledge_roll_dash_range = 10.0",
         "ledge_roll_smash_range = 10.0",
@@ -433,11 +473,8 @@ fn legacy_ledge_measurements_are_validated_but_ignored() {
         "ledge_anti_air_range = 12.0",
         "ledge_anti_air_height = 18.0",
     ] {
-        assert_eq!(
-            LiveConfig::parse(source).unwrap().assist,
-            defaults,
-            "{source}"
-        );
+        let (key, value) = source.split_once(" = ").unwrap();
+        assert_retired_setting(key, value);
     }
 
     for source in [
@@ -453,7 +490,8 @@ fn legacy_ledge_measurements_are_validated_but_ignored() {
         "ledge_anti_air_range = inf",
         "ledge_anti_air_height = 41",
     ] {
-        assert!(LiveConfig::parse(source).is_err(), "{source}");
+        let (key, value) = source.split_once(" = ").unwrap();
+        assert_retired_setting(key, value);
     }
 }
 #[test]
@@ -468,7 +506,7 @@ fn manual_spacing_config_rejects_nonfinite_and_dash_strength_settings() {
         assert!(LiveConfig::parse(source).is_err(), "{source}");
     }
     let config = LiveConfig::parse(
-        "ledge_manual_spacing = true\nledge_walk_strength = 0.4\nledge_roll_smash_range = 8.5",
+        "ledge_manual_spacing = true\nledge_walk_strength = 0.4",
     )
     .unwrap();
     assert!(config.assist.manual_spacing);
@@ -492,14 +530,11 @@ fn player_slot_defaults_to_player_one_and_accepts_legacy_config_key() {
 }
 
 #[test]
-fn legacy_turbo_switches_are_accepted_but_do_not_override_button_bindings() {
-    let base = LiveConfig::default();
+fn retired_turbo_switches_require_migration() {
     for key in ["r3_turbo", "l3_turbo", "dpad_turbo"] {
-        for value in ["true", "false"] {
-            let parsed = LiveConfig::parse(&format!("{key} = {value}")).unwrap();
-            assert_eq!(parsed.turbo.walk_strength, base.turbo.walk_strength);
+        for value in ["true", "false", "maybe"] {
+            assert_retired_setting(key, value);
         }
-        assert!(LiveConfig::parse(&format!("{key} = maybe")).is_err());
     }
 }
 
@@ -537,14 +572,14 @@ fn standalone_turn_tilts_parse_selected_directions_without_a_recipe() {
         assert_eq!([config.auto_turn_tilts.down, config.auto_turn_tilts.forward, config.auto_turn_tilts.up], expected);
     }
     assert!(!LiveConfig::default().auto_turn_tilts_active);
-    assert!(LiveConfig::parse("auto_turn_tilit_active = true").unwrap().auto_turn_tilts_active);
+    assert_retired_setting("auto_turn_tilit_active", "true");
     assert!(LiveConfig::parse("auto_turn_tilts_active = true\nauto_turn_tilts = sideways").is_err());
 }
 
 #[test]
-fn legacy_roll_window_is_not_a_move_scheduler_anymore() {
+fn retired_roll_window_requires_migration_regardless_of_value() {
     for value in ["0", "1", "13", "99", "retired"] {
-        assert!(LiveConfig::parse(&format!("ledge_roll_hit_window_frames={value}")).is_ok());
+        assert_retired_setting("ledge_roll_hit_window_frames", value);
     }
 }
 
@@ -558,14 +593,14 @@ fn config_errors_name_the_offending_line_and_validation_group() {
     assert_eq!(error("auto_tech"), "invalid config line 1: auto_tech");
     assert_eq!(error("nope = 1"), "invalid config line 1: nope = 1");
     for (source, message) in [
-        ("ledge_walk_strength = 0.5", "ledge walk strength must be finite 0.1..0.45; roll smash range 1..20"),
-        ("ledge_roll_smash_range = 21", "ledge walk strength must be finite 0.1..0.45; roll smash range 1..20"),
+        ("ledge_walk_strength = 0.5", "ledge walk strength must be finite 0.1..0.45"),
+        ("ledge_roll_smash_range = 21", "line 1: retired configuration ledge_roll_smash_range; remove it or migrate to a supported fighter-specific recipe"),
         ("ledge_trap_vertical_range = 21", "ledge trap ranges must be finite and 1..20"),
-        ("ledge_grab_range = 0.5", "ledge attack ranges must be finite 1..20"),
+        ("ledge_grab_range = 0.5", "line 1: retired configuration ledge_grab_range; remove it or migrate to a supported fighter-specific recipe"),
         ("ledge_move_strength = 0", "invalid ledge follow, position, or grab buffer settings"),
-        ("ledge_roll_distance = 1", "ledge_roll_distance must be auto or finite 2..100"),
-        ("ledge_anti_air_height = 0", "anti-air range must be 1..20 and height 1..40"),
-        ("turbo_phase_frames = 11", "turbo_phase_frames must be 1..10"),
+        ("ledge_roll_distance = 1", "line 1: retired configuration ledge_roll_distance; remove it or migrate to a supported fighter-specific recipe"),
+        ("ledge_anti_air_height = 0", "line 1: retired configuration ledge_anti_air_height; remove it or migrate to a supported fighter-specific recipe"),
+        ("turbo_phase_frames = 11", "line 1: retired configuration turbo_phase_frames; remove it or migrate to a supported fighter-specific recipe"),
         ("turbo_walk_strength = 0.7", "turbo_walk_strength must be 0.05..0.6"),
         ("player_index = 8", "player_index must be 0..7; tech_lookahead_frames must be 1..5"),
         ("auto_di_survival_speed = 31", "auto_di_survival_speed must be finite and 0.1..30"),
@@ -586,9 +621,9 @@ fn config_choices_keep_their_original_case_rules_and_later_keys_win() {
         let config = LiveConfig::parse(&format!("ledge_grab_button = {value}")).unwrap();
         assert_eq!(config.assist.grab_button, button);
     }
-    assert!(LiveConfig::parse("ledge_roll_distance = AUTO").is_ok());
+    assert_retired_setting("ledge_roll_distance", "AUTO");
     let config = LiveConfig::parse(
-        "ledge_roll_dash_range = 50\nledge_roll_dash_range = 5\ntech_cooldown_frames = 9\ntech_cooldown_frames = 12",
+        "tech_cooldown_frames = 9\ntech_cooldown_frames = 12",
     )
     .unwrap();
     assert_eq!(config.controls.tech_cooldown, 12);

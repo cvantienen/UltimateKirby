@@ -16,10 +16,10 @@ are preserved; see [shared observations and timing](OBSERVATIONS_AND_TIMING.md).
 This build contains actual Switch hooks and raw controller-memory stick/button writes. It is no longer the empty plugin shell described in the project's first version.
 
 **Read the current package version from Cargo.toml; source edits can be newer than a same-version artifact.**
-The recent readability/test-organization refactor passed the core default and
-all-feature host suites and all-target lint. Those checks validate portable
-logic and the existing exact-source native host harnesses, not current Switch
-runtime behavior. A successful host or plugin build cannot verify the installed
+Historical host-suite/lint results are not a current all-green certification.
+The runtime/state and saved-name rejection refactors require focused checks
+against the current source and migrated fixtures. Host checks validate portable
+logic and exact-source native harnesses, not current Switch runtime behavior. A successful host or plugin build cannot verify the installed
 executable's internal layouts, controller routing, collision timing or online
 compatibility. Use diagnostic evidence and a repeatable device test when runtime
 verification is needed. Standard delivers bounded live logs only when runtime streams are enabled.
@@ -44,7 +44,9 @@ The controller prefix and mapper hook are checked against the [Training Modpack 
 
 The old observer treated `ControlModule + 8` as a controller index. The upstream accessor instead follows `ModuleAccessor + 0x48 → ControlModule + 0x118 → +0x58 → +8 → index at +8`. Reading the wrong field prevented the selected fighter from publishing mash/tech requests. A regression test now constructs the ownership chain with a deliberately different value at the former address.
 
-The old live path also required a particular single-state SDK HID hook to run; output now happens directly at the mapper. The tech policy no longer adds a release delay when the previous game-visible ZR state was already released. There is no game-mode or Ready/Go restriction; active selected local-human fighter, pause/stop handling, and legal scenario detection still apply.
+The old live path also required a particular single-state SDK HID hook to run; output now happens directly at the mapper. The tech policy no longer adds a release delay when the previous game-visible ZR state was already released. There is no Training-only assist restriction. Match readiness/session fences,
+active selected local-human fighter admission, pause/stop handling and legal
+scenario detection still apply.
 
 ## Installation with an existing compatible Skyline setup
 
@@ -151,7 +153,6 @@ compatibility-only key, unit, range and editing workflow.
 | `tech_cooldown_frames` | `40` | Shared retry limit; never changes native tech lockout. |
 | `autopilot_shield` | `true` | Ledge approach defense; distinct from the OOS follow-up mode. |
 | `auto_spot_dodge` | `true` | Startup grab-dodge setting; fighter settings can override it. |
-| `tech_debug` | `true` | Extra diagnostic evidence; runtime log delivery must be enabled. |
 
 Unknown keys or invalid values reject configuration. See
 [master-file syntax](SEQUENCE_FILES.md), [fighter settings](LEDGE_MENU.md#fighter-settings-in-training)
@@ -164,7 +165,7 @@ separate from move data and input timings.
 
 Hold the button currently assigned to Built-in: Turbo t-bag for crouching with
 slight facing creep; D-pad Down is the built-in fallback, not a guarantee about
-saved fighter choices. Use the current Short hop binding or explicit short-hop
+saved fighter choices. Use Default or an explicit short-hop
 recipe for that input. Releasing the assigned turbo button stops the helper. Turbo runs only during supported grounded movement for the selected fighter;
 controller association, manual input and competing ownership checks still apply. See [settings, implementation, and device checks](TURBO_CONTROLS.md). Standard includes it.
 
@@ -316,7 +317,7 @@ Source edits do not update an installed NRO. Build and install Standard only whe
 
 A spike is not automatically a legal tech opportunity. In Ultimate, a meteor hit on an already-grounded standing opponent cannot be floor-teched. An airborne hit into the floor is a different case and can still be untechable depending on the native collision/knockback rules. Compare a manually successful ZR tech in the exact same setup before treating the failed automation as a timing failure. [SmashWiki tech mechanics](https://www.ssbwiki.com/Tech)
 
-With `tech_debug = true`, distinguish state-change diagnostic evidence after
+Using available diagnostic observations, distinguish state-change evidence after
 mapping from actual native acceptance. Bounded live log delivery is runtime
 opt-in and does not write plugin SD/console logs.
 
@@ -332,7 +333,8 @@ opt-in and does not write plugin SD/console logs.
 | `tech mapped: fresh GUARD edge confirmed` | The original mapper produced a fresh shield press. Our cooldown starts here; native tech acceptance remains separate. |
 | `tech_status_observed` | The fighter entered a native tech status. This does not establish whether the mod or a human caused it. |
 
-If an airborne collision that you can tech manually still fails, provide the full log plus the stage, percent, attack, and whether Kirby was grounded or airborne when hit. Do not shorten the cooldown blindly: additional shield presses can interact with native lockouts. To stop the extra logging after testing, set `tech_debug = false` and restart.
+If an airborne collision that you can tech manually still fails, provide the full log plus the stage, percent, attack, and whether Kirby was grounded or airborne when hit. Do not shorten the cooldown blindly: additional shield presses can interact with native lockouts. Disable runtime diagnostic streams when finished. The retired `tech_debug`
+saved key is rejected; remove it rather than toggling it.
 
 ## A beginner's configuration verification checklist
 

@@ -24,7 +24,12 @@ shows how observations become controller requests.
 Dedicated guides explain [Auto-Spacing & Attack](docs/AUTO_SPACING.md),
 [Counter](docs/AUTO_COUNTER.md), [Auto Defense](docs/AUTO_DEFENSE.md),
 [projectile reflection](docs/PROJECTILE_REFLECT.md), and the other
-[assist features](docs/index.md#understand-a-feature). Text configuration edits
+[assist features](docs/index.md#understand-a-feature). The live path is native observation → ownership arbitration → temporary physical
+input overlay → original mapper → physical storage restoration, fenced by session
+and observation identity. Active simple reactions, TechInput collision scheduling
+and DI/SDI are distinct from dormant rich shield-pressure/universal Defense models.
+Known retired saved names require [explicit migration](docs/SETTINGS_REFERENCE.md#retired-saved-names-require-migration);
+the config.txt fallback still exists. Text configuration edits
 and Rust implementation edits are different workflows: the former can be
 loaded after a restart; the latter require a separately built/installed plugin.
 

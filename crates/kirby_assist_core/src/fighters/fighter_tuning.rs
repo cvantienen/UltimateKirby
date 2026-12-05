@@ -814,13 +814,8 @@ impl Tuning {
     }
     /// Parses and saves one named per-fighter tuning override.
     pub fn set(&mut self, key: &str, text: &str) -> Result<(), String> {
-        if key == "auto_defense_lead_frames" {
-            let value = text.parse::<f32>().map_err(|_| format!("{key}: expected a number"))?;
-            return if value.is_finite() && (0. ..=30.).contains(&value) {
-                Ok(())
-            } else {
-                Err(format!("{key}: must be 0..30"))
-            };
+        if crate::retired_config::fighter_setting(key) {
+            return Err(format!("retired fighter setting {key}; remove it or migrate to an active setting or recipe"));
         }
         let i = KEYS
             .iter()

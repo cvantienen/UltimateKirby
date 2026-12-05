@@ -148,15 +148,15 @@ pub(super) unsafe fn prepare_standalone_menu(
             return None;
         }
         track_menu_battle(&mut state, index, true, menu_ready_go);
-        let battle_active = state.menu_battle_active;
+        let battle_active = state.presentation.menu_battle_active;
         let local_fighter_current = local_route_current(&state, index);
         let fighter_kind = local_fighter_current
-            .then_some(state.menu_fighter_kind)
+            .then_some(state.presentation.menu_fighter_kind)
             .flatten();
         let gameplay = battle_active
             && local_fighter_current
-            && state.fighter_kind.is_some()
-            && state.observed_object == state.associated_object;
+            && state.session_route.fighter_kind.is_some()
+            && state.session_route.observed_object == state.session_route.associated_object;
         let input = settings_menu::MenuInput {
             available: true,
             gameplay,
@@ -177,8 +177,10 @@ pub(super) unsafe fn prepare_standalone_menu(
             damage_defaults: [config.auto_di.enabled, config.auto_sdi],
             training,
         };
-        let local_fighter_available = local_fighter_current && state.fighter_kind.is_some();
+        let local_fighter_available =
+            local_fighter_current && state.session_route.fighter_kind.is_some();
         let menu = state
+            .presentation
             .settings_menu
             .get_or_insert_with(settings_menu::SettingsMenu::default);
         let menu_consumed = if battle_active && !local_fighter_available {
@@ -227,11 +229,11 @@ fn record_mapped_manual_jump(state: &mut State, mapped: &MappedInputs, manual_ju
             != 0
     {
         if let (Some(object), Some(kind), Some(context)) = (
-            state.associated_object,
-            state.fighter_kind,
-            state.manual_context,
+            state.session_route.associated_object,
+            state.session_route.fighter_kind,
+            state.combat.manual_context,
         ) {
-            state.manual_jump_fence.sample(
+            state.combat.manual_jump_fence.sample(
                 object,
                 kind,
                 true,
@@ -261,14 +263,14 @@ fn record_mapped_reflector(
         && mapped.buttons & kirby_assist_core::native_input::MAPPED_SPECIAL != 0
         && mapped.left_y < -63
     {
-        let tick = state.raw_tick;
-        state.reflector.mapped(tick);
+        let tick = state.delivery.raw_tick;
+        state.combat.reflector.mapped(tick);
     }
     if let Some(tick) = reflector_tick {
-        state.reflector.poll_receipt(tick);
-        if !state.reflector.active() {
-            state.reflect_output = ControllerOutput::default();
-            state.action_owner.release(Owner::Reflect);
+        state.combat.reflector.poll_receipt(tick);
+        if !state.combat.reflector.active() {
+            state.combat.reflect_output = ControllerOutput::default();
+            state.delivery.action_owner.release(Owner::Reflect);
         }
     }
 }
@@ -280,10 +282,10 @@ fn record_mapped_grabs(
     grab_handoff: Option<(i64, Option<Owner>, bool, bool)>,
 ) {
     if let Some((tick, target)) = auto_grab {
-        state.oos.mapped_grab(tick, target);
+        state.survival.oos.mapped_grab(tick, target);
     }
     if let Some((tick, owner, grab, eligible)) = grab_handoff {
-        state.grab_handoff.mapped(
+        state.combat.grab_handoff.mapped(
             tick,
             owner,
             grab,
@@ -300,8 +302,8 @@ fn record_mapped_dodges(
     punish_grab: Option<(i64, u32)>,
     auto_dodge: Option<(i64, u32)>,
 ) {
-    let delivery_tick = state.raw_tick;
-    if let Some(spot) = state.spot_dodge.as_mut() {
+    let delivery_tick = state.delivery.raw_tick;
+    if let Some(spot) = state.survival.spot_dodge.as_mut() {
         if let Some((tick, target)) = punish_grab {
             spot.mapped_grab(tick, target);
         }
@@ -332,13 +334,13 @@ fn record_mapped_up_special(
         kirby_assist_core::native_input::mapped_up_special_delivered(mapped.buttons, mapped.left_y);
     match owner {
         Owner::OutOfShield => {
-            state.oos.attempted_up_special(tick, target);
+            state.survival.oos.attempted_up_special(tick, target);
             if delivered {
-                state.oos.mapped_up_special(tick, target);
+                state.survival.oos.mapped_up_special(tick, target);
             }
         }
         Owner::RollRead => {
-            if let Some(engine) = state.rule_engine.as_mut() {
+            if let Some(engine) = state.combat.rule_engine.as_mut() {
                 engine.attempted_up_special(tick, target);
                 if delivered {
                     engine.mapped_up_special(tick, target);
@@ -346,7 +348,7 @@ fn record_mapped_up_special(
             }
         }
         Owner::OptionRead => {
-            if let Some(spot) = state.spot_dodge.as_mut() {
+            if let Some(spot) = state.survival.spot_dodge.as_mut() {
                 spot.attempted_up_special(tick, target);
                 if delivered {
                     spot.mapped_up_special(tick, target);
@@ -379,10 +381,10 @@ unsafe fn record_mapped_delivery(
     }
 
     if let Some(tick) = feedback.spacing_tick {
-        if !state.spacing_output.attack
+        if !state.combat.spacing_output.attack
             || mapped.buttons & kirby_assist_core::native_input::MAPPED_ATTACK != 0
         {
-            if let Some(spacing) = state.spacing.as_mut() {
+            if let Some(spacing) = state.combat.spacing.as_mut() {
                 spacing.mapped(tick);
             }
         }
@@ -398,20 +400,21 @@ unsafe fn record_mapped_delivery(
         && mapped.buttons & kirby_assist_core::native_input::MAPPED_SPECIAL != 0
         && mapped.left_y < -63
     {
-        state.counter.mapped();
-        state.counter_output = ControllerOutput::default();
+        state.combat.counter.mapped();
+        state.combat.counter_output = ControllerOutput::default();
     }
-    if state.action_owner.current_owner() == Some(Owner::Counter) {
+    if state.delivery.action_owner.current_owner() == Some(Owner::Counter) {
         if mapped.buttons & kirby_assist_core::native_input::MAPPED_SPECIAL == 0 {
-            state.counter.mapped_release();
+            state.combat.counter.mapped_release();
         }
-        let tick = state.raw_tick;
-        state.counter.poll_receipt(tick);
-        if !state.counter.active()
-            && !(state.counter.confirmed_target().is_some() && state.counter_output.owned != 0)
+        let tick = state.delivery.raw_tick;
+        state.combat.counter.poll_receipt(tick);
+        if !state.combat.counter.active()
+            && !(state.combat.counter.confirmed_target().is_some()
+                && state.combat.counter_output.owned != 0)
         {
-            state.counter_output = ControllerOutput::default();
-            state.action_owner.release(Owner::Counter);
+            state.combat.counter_output = ControllerOutput::default();
+            state.delivery.action_owner.release(Owner::Counter);
         }
     }
     record_mapped_grabs(
@@ -420,9 +423,9 @@ unsafe fn record_mapped_delivery(
         feedback.auto_grab,
         feedback.grab_handoff,
     );
-    let delivery_tick = state.raw_tick;
-    state.oos.delivery_tick(delivery_tick);
-    if let Some(engine) = state.rule_engine.as_mut() {
+    let delivery_tick = state.delivery.raw_tick;
+    state.survival.oos.delivery_tick(delivery_tick);
+    if let Some(engine) = state.combat.rule_engine.as_mut() {
         engine.delivery_tick(delivery_tick);
     }
     record_mapped_dodges(
@@ -433,8 +436,8 @@ unsafe fn record_mapped_delivery(
         feedback.auto_dodge,
     );
     record_mapped_up_special(&mut state, mapped, feedback.auto_up_special);
-    if guard && !state.last_mapped_guard {
-        if let Some(tech) = state.tech_input.as_mut() {
+    if guard && !state.delivery.last_mapped_guard {
+        if let Some(tech) = state.survival.tech_input.as_mut() {
             if feedback.tech_applied {
                 tech.mapped_press();
             } else {
@@ -442,8 +445,9 @@ unsafe fn record_mapped_delivery(
             }
         }
     }
-    state.last_mapped_guard = guard;
-    state.last_mapped_stick = Some([mapped.left_x as f32 / 127., mapped.left_y as f32 / 127.]);
+    state.delivery.last_mapped_guard = guard;
+    state.delivery.last_mapped_stick =
+        Some([mapped.left_x as f32 / 127., mapped.left_y as f32 / 127.]);
 }
 /// The selected controller's physical input, read before any assist is applied,
 /// plus the static settings every overlay stage consults.
@@ -472,8 +476,9 @@ struct OverlayFrame {
 
 /// Whether this mapper slot's human fighter was observed recently and is the associated object.
 fn local_route_current(state: &State, index: i32) -> bool {
-    state.human_routes[index as usize].is_some_and(|(id, seen)| {
-        Some(id) == state.associated_object && seen.elapsed() < SESSION_OBSERVATION_GAP
+    state.session_route.human_routes[index as usize].is_some_and(|(id, seen)| {
+        Some(id) == state.session_route.associated_object
+            && seen.elapsed() < SESSION_OBSERVATION_GAP
     })
 }
 
@@ -484,27 +489,28 @@ fn track_menu_battle(state: &mut State, index: i32, connected: bool, menu_ready_
     // end presentation while the selected controller remains connected in an
     // already-established Ready-Go match.
     if menu_ready_go != Some(false) {
-        state.menu_intro_object = None;
+        state.presentation.menu_intro_object = None;
     }
     let menu_battle_active = kirby_assist_core::session::battle_scope_active(
         connected,
         menu_ready_go,
-        state.menu_battle_active,
+        state.presentation.menu_battle_active,
         local_fighter_current,
     );
-    if state.menu_battle_active != menu_battle_active {
-        state.menu_battle_active = menu_battle_active;
+    if state.presentation.menu_battle_active != menu_battle_active {
+        state.presentation.menu_battle_active = menu_battle_active;
         if menu_battle_active {
             state
+                .presentation
                 .settings_menu
                 .get_or_insert_with(settings_menu::SettingsMenu::default)
                 .begin_match();
         } else {
             attack_sources::clear();
-            state.menu_fighter_kind = None;
-            state.fighter_kind = None;
-            state.associated_object = None;
-            if let Some(settings_menu) = state.settings_menu.as_mut() {
+            state.presentation.menu_fighter_kind = None;
+            state.session_route.fighter_kind = None;
+            state.session_route.associated_object = None;
+            if let Some(settings_menu) = state.presentation.settings_menu.as_mut() {
                 settings_menu.end_match();
             }
         }
@@ -513,10 +519,10 @@ fn track_menu_battle(state: &mut State, index: i32, connected: bool, menu_ready_
 
 /// Binds mapper state to this slot, discarding anything learned from a previously selected slot.
 unsafe fn bind_mapper_index(state: &mut State, frame: &OverlayFrame) {
-    if state.mapping_index != Some(frame.index) {
+    if state.session_route.mapping_index != Some(frame.index) {
         state.cancel();
-        state.associated_object = None;
-        state.mapping_index = Some(frame.index);
+        state.session_route.associated_object = None;
+        state.session_route.mapping_index = Some(frame.index);
     }
 }
 
@@ -532,18 +538,18 @@ unsafe fn update_mapper_menu_and_input(
     track_menu_battle(&mut state, frame.index, connected, menu_ready_go);
     if !connected {
         state.cancel();
-        state.associated_object = None;
-        state.fighter_kind = None;
-        state.menu_fighter_kind = None;
-        state.mapping_index = None;
+        state.session_route.associated_object = None;
+        state.session_route.fighter_kind = None;
+        state.presentation.menu_fighter_kind = None;
+        state.session_route.mapping_index = None;
         return;
     }
     bind_mapper_index(&mut state, frame);
     let policy_buttons = observe_raw_input(&mut state, frame);
-    let kind = state.menu_fighter_kind;
+    let kind = state.presentation.menu_fighter_kind;
     run_settings_menu(&mut state, frame, policy_buttons, menu_training_mode, kind);
-    if state.menu_battle_active
-        && state.fighter_kind.is_some()
+    if state.presentation.menu_battle_active
+        && state.session_route.fighter_kind.is_some()
         && local_route_current(&state, frame.index)
     {
         apply_menu_modes(&mut state, frame, kind);
@@ -565,13 +571,13 @@ fn observe_raw_input(state: &mut State, frame: &OverlayFrame) -> u32 {
     // Other hooks can run several times within this tick;
     // evaluated_tick prevents them consuming extra pulses.
     let now = Instant::now();
-    state.raw_tick = state.raw_tick.wrapping_add(1);
-    state.raw_seen = Some(now);
-    state.raw_connected = true;
+    state.delivery.raw_tick = state.delivery.raw_tick.wrapping_add(1);
+    state.delivery.raw_seen = Some(now);
+    state.delivery.raw_connected = true;
     let takeover_buttons = config.control_layout.takeover_buttons(tested_held);
     let policy_buttons = config.control_layout.policy_buttons(tested_held);
-    state.raw_buttons = policy_buttons;
-    state.action_owner.observe_manual(
+    state.delivery.raw_buttons = policy_buttons;
+    state.delivery.action_owner.observe_manual(
         takeover_buttons,
         [
             physical_stick[0],
@@ -580,7 +586,7 @@ fn observe_raw_input(state: &mut State, frame: &OverlayFrame) -> u32 {
             physical_right_stick[1],
         ],
     );
-    state.posture_down = kirby_assist_core::posture::Posture::any_tilt_intent(
+    state.combat.posture_down = kirby_assist_core::posture::Posture::any_tilt_intent(
         policy_buttons,
         physical_stick,
         physical_right_stick,
@@ -607,20 +613,24 @@ fn run_settings_menu(
     } = *frame;
     settings_menu::observe_menu_controller(Instant::now());
     let menu_available = true;
-    let has_fighter = local_route_current(state, frame.index) && state.fighter_kind.is_some();
-    let gameplay = state.menu_battle_active && has_fighter && physical.held & MAPPER_PLUS == 0;
+    let has_fighter =
+        local_route_current(state, frame.index) && state.session_route.fighter_kind.is_some();
+    let gameplay =
+        state.presentation.menu_battle_active && has_fighter && physical.held & MAPPER_PLUS == 0;
     // Raw button/menu observations still run, but a committed
     // input owner cannot be replaced by a queued button tape.
     let damage_recovery = state
+        .combat
         .manual_context
         .is_some_and(|c| kirby_assist_core::ledge_trap::sequence_interrupted(c.status));
     let committed_inputs = state
+        .delivery
         .action_owner
         .current_owner()
         .is_some_and(|owner| !matches!(owner, Owner::Spacing | Owner::Counter))
-        || state.tech_output.press
-        || state.tech_output.owns_guard
-        || state.mash_stick.is_some();
+        || state.survival.tech_output.press
+        || state.survival.tech_output.owns_guard
+        || state.delivery.mash_stick.is_some();
     let bindings_blocked = committed_inputs || damage_recovery;
     let safety_jump = !committed_inputs && damage_recovery;
     let menu_input = settings_menu::MenuInput {
@@ -640,28 +650,29 @@ fn run_settings_menu(
         training: menu_training_mode,
     };
     let menu = state
+        .presentation
         .settings_menu
         .get_or_insert_with(settings_menu::SettingsMenu::default);
-    let changed = if state.menu_battle_active && !has_fighter {
+    let changed = if state.presentation.menu_battle_active && !has_fighter {
         menu.input_retained_presentation(menu_input) != 0
     } else {
         menu.input(menu_input)
     };
-    if changed && state.menu_battle_active && has_fighter && !bindings_blocked {
+    if changed && state.presentation.menu_battle_active && has_fighter && !bindings_blocked {
         state.cancel_manual_tools();
     }
     // L remains an assist trigger; Up remains available to bindings
     // diagonals. Menu-consumed sides/Down never reach tools.
     // Preserve Y for the first native-readiness check;
     // the later overlay still consumes its mapped action.
-    let (policy_buttons, helper_consumed) = match state.settings_menu.as_ref() {
+    let (policy_buttons, helper_consumed) = match state.presentation.settings_menu.as_ref() {
         Some(menu) => {
-            menu.display_battle(state.menu_battle_active);
+            menu.display_battle(state.presentation.menu_battle_active);
             (menu.native_buttons, menu.consumed & !menu.builtin_consumed)
         }
         None => (policy_buttons, 0),
     };
-    state.raw_buttons =
+    state.delivery.raw_buttons =
         kirby_assist_core::settings_menu::observation_buttons(policy_buttons, helper_consumed);
 }
 
@@ -669,7 +680,7 @@ fn run_settings_menu(
 /// suspension and the ledge-assist lifecycle.
 fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Option<i32>) {
     let OverlayFrame { config, .. } = *frame;
-    let menu = state.settings_menu.as_ref();
+    let menu = state.presentation.settings_menu.as_ref();
     let spacing_held = menu.is_some_and(|m| m.auto_spacing_held());
     let custom_button = menu
         .and_then(|m| m.preview_slot())
@@ -689,21 +700,22 @@ fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Option<i32>) 
         || spacing_held
         || menu.is_some_and(|m| m.reserves_automatic_modes());
     state
+        .delivery
         .action_owner
         .set_counter_hold(defensive_owner == Some(Owner::Counter));
     if defensive_owner.is_some() {
         state.cancel_non_owner(defensive_owner);
-        state.tech_input = None;
-        state.tech_output = Default::default();
-        state.policy = None;
-        state.mash_stick = None;
-        state.di = None;
-        state.sdi = None;
+        state.survival.tech_input = None;
+        state.survival.tech_output = Default::default();
+        state.delivery.policy = None;
+        state.delivery.mash_stick = None;
+        state.survival.di = None;
+        state.survival.sdi = None;
     }
     if defensive_owner != Some(Owner::Counter) {
-        state.counter.cancel();
-        state.counter_output = ControllerOutput::default();
-        state.action_owner.release(Owner::Counter);
+        state.combat.counter.cancel();
+        state.combat.counter_output = ControllerOutput::default();
+        state.delivery.action_owner.release(Owner::Counter);
     }
     let l_mode_owner = if defensive_owner.is_some() || custom_button {
         None
@@ -714,52 +726,60 @@ fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Option<i32>) 
     } else {
         None
     };
-    state.action_owner.set_l_mode_hold(l_mode_owner);
+    state.delivery.action_owner.set_l_mode_hold(l_mode_owner);
     if let Some(owner) = l_mode_owner {
         state.cancel_non_owner(Some(owner));
     }
     if !spacing_held || custom_button {
-        state.spacing = None;
-        state.spacing_output = Default::default();
-        state.action_owner.release(Owner::Spacing);
+        state.combat.spacing = None;
+        state.combat.spacing_output = Default::default();
+        state.delivery.action_owner.release(Owner::Spacing);
     }
     // Other mode buttons block acquisition; spacing explicitly takes over above.
     let suspend_auto = ledge_inputs_reserved;
-    state.action_owner.set_automatic_suspended(suspend_auto);
+    state
+        .delivery
+        .action_owner
+        .set_automatic_suspended(suspend_auto);
     if suspend_auto {
         state.suspend_automatic_punishes();
     }
     if ledge_inputs_reserved
-        && state.action_owner.current_owner().is_none()
-        && state.grab_handoff.reserve_ledge_inputs()
+        && state.delivery.action_owner.current_owner().is_none()
+        && state.combat.grab_handoff.reserve_ledge_inputs()
     {
         // A queued Grab must settle before unrelated playback;
         // only native confirmation/expiry can release its receipt.
-        state.oos.cancel_pending();
-        if let Some(spot) = state.spot_dodge.as_mut() {
+        state.survival.oos.cancel_pending();
+        if let Some(spot) = state.survival.spot_dodge.as_mut() {
             spot.cancel_response();
         }
     }
-    if state.ledge_active != ledge_held {
+    if state.combat.ledge_active != ledge_held {
         if !ledge_held {
-            state.action_owner.release(Owner::Ledge);
+            state.delivery.action_owner.release(Owner::Ledge);
         }
 
-        state.ledge_active = ledge_held;
-        state.ledge_walk_motion = None;
-        state.autopilot_guarding = false;
-        state.guard_output = ControllerOutput::default();
-        state.guard_hold = None;
-        state.ledge = None;
-        state.ledge_position = None;
-        state.ledge_seek_tick = None;
-        state.ledge_output = ControllerOutput::default();
+        state.combat.ledge_active = ledge_held;
+        state.combat.ledge_walk_motion = None;
+        state.survival.autopilot_guarding = false;
+        state.survival.guard_output = ControllerOutput::default();
+        state.survival.guard_hold = None;
+        state.combat.ledge = None;
+        state.combat.ledge_position = None;
+        state.combat.ledge_seek_tick = None;
+        state.combat.ledge_output = ControllerOutput::default();
     }
-    if state.ledge_active && state.ledge.is_none() {
-        if let Some(slot) = state.settings_menu.as_ref().and_then(|m| m.preview_slot()) {
+    if state.combat.ledge_active && state.combat.ledge.is_none() {
+        if let Some(slot) = state
+            .presentation
+            .settings_menu
+            .as_ref()
+            .and_then(|m| m.preview_slot())
+        {
             let mut preview = LedgeTrap::default();
             preview.request_preview(slot);
-            state.ledge = Some(preview);
+            state.combat.ledge = Some(preview);
         }
     }
 }
@@ -767,8 +787,8 @@ fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Option<i32>) 
 /// Refreshes the selected fighter for the specified controller index, observing the fighter if valid or clearing the state if not.
 unsafe fn refresh_selected_fighter(index: i32) {
     let candidate = STATE.lock().ok().and_then(|state| {
-        (state.mapping_index == Some(index))
-            .then_some(state.human_routes[index as usize])
+        (state.session_route.mapping_index == Some(index))
+            .then_some(state.session_route.human_routes[index as usize])
             .flatten()
             .filter(|(_, seen)| seen.elapsed() < SESSION_OBSERVATION_GAP)
             .map(|(id, _)| id)
@@ -788,12 +808,12 @@ unsafe fn refresh_selected_fighter(index: i32) {
     if valid_route {
         observation::observe_fighter(object, false);
     } else if let Ok(mut state) = STATE.lock() {
-        if state.mapping_index == Some(index) {
+        if state.session_route.mapping_index == Some(index) {
             LOCAL_PARTICIPANT.store(false, Ordering::Release);
             attack_sources::clear();
             state.cancel();
-            state.associated_object = None;
-            state.human_routes[index as usize] = None;
+            state.session_route.associated_object = None;
+            state.session_route.human_routes[index as usize] = None;
         }
     }
 }
@@ -839,69 +859,74 @@ struct MapperIntentInputs {
 }
 /// Computes the action intents for the mapper based on the current state and input flags. Returns an array of `Intent` for each possible action.
 fn mapper_action_intents(state: &mut State, inputs: MapperIntentInputs) -> [Intent; 15] {
-    let ledge_priority = state.action_owner.ledge_priority()
+    let ledge_priority = state.delivery.action_owner.ledge_priority()
         && !state
+            .presentation
             .settings_menu
             .as_ref()
             .is_some_and(|m| m.auto_spacing_held())
-        && state.ledge_active
+        && state.combat.ledge_active
         && inputs.fresh
         && inputs.manual_scope
-        && state
-            .ledge
-            .as_ref()
-            .is_some_and(|trap| trap.needs_response_observation() || state.ledge_output.owned != 0);
-    state.action_owner.set_ledge_priority(ledge_priority);
+        && state.combat.ledge.as_ref().is_some_and(|trap| {
+            trap.needs_response_observation() || state.combat.ledge_output.owned != 0
+        });
+    state
+        .delivery
+        .action_owner
+        .set_ledge_priority(ledge_priority);
     let ledge_committed = state
+        .combat
         .ledge
         .as_ref()
         .is_some_and(LedgeTrap::committed_input_pending)
-        || state.ledge_output.owned != 0 && !state.autopilot_guarding;
+        || state.combat.ledge_output.owned != 0 && !state.survival.autopilot_guarding;
     let ledge_acquired = ledge_priority || ledge_committed;
     // An idle always-on watch must not swallow Turbo movement. Acquired ledge
     // visits/tapes keep priority.
-    let ledge_present = state.ledge_active
+    let ledge_present = state.combat.ledge_active
         && (ledge_committed
-            || state.action_owner.current_owner() == Some(Owner::Ledge)
-            || !state.autopilot_guarding
+            || state.delivery.action_owner.current_owner() == Some(Owner::Ledge)
+            || !state.survival.autopilot_guarding
                 && (!inputs.turbo_active || ledge_acquired)
-                && (state.oos_output.owned == 0 || ledge_acquired))
-        && (state.ledge_output.owned != 0
-            || state.ledge_output.stick.is_some()
+                && (state.survival.oos_output.owned == 0 || ledge_acquired))
+        && (state.combat.ledge_output.owned != 0
+            || state.combat.ledge_output.stick.is_some()
             || state
+                .combat
                 .ledge
                 .as_ref()
                 .is_none_or(|trap| !trap.manual_after_response()));
     [
         committed_intent(
             Owner::Reflect,
-            state.reflect_output.owned != 0 || state.reflector.active(),
+            state.combat.reflect_output.owned != 0 || state.combat.reflector.active(),
         ),
         committed_intent(
             Owner::Counter,
-            state.counter_output.owned != 0 || state.counter.active(),
+            state.combat.counter_output.owned != 0 || state.combat.counter.active(),
         ),
         // Preserve the automation reservation while R may be queued; a
         // neutral output still leaves movement manual.
         committed_intent(
             Owner::OutOfShield,
-            state.oos_output.owned != 0
-                || state.oos.grab_delivery_pending()
-                || state.oos.awaiting_up_b(),
+            state.survival.oos_output.owned != 0
+                || state.survival.oos.grab_delivery_pending()
+                || state.survival.oos.awaiting_up_b(),
         ),
         passive_intent(
             Owner::Safety,
-            state.tech_output.press
-                || state.tech_output.owns_guard
+            state.survival.tech_output.press
+                || state.survival.tech_output.owns_guard
                 || inputs.mash_active
                 || inputs.damage_active,
         ),
-        committed_intent(Owner::Trip, state.trip_output.owned != 0),
-        committed_intent(Owner::Fair, state.fair_output.owned != 0),
-        committed_intent(Owner::Trump, state.trump_output.owned != 0),
+        committed_intent(Owner::Trip, state.combat.trip_output.owned != 0),
+        committed_intent(Owner::Fair, state.combat.fair_output.owned != 0),
+        committed_intent(Owner::Trump, state.combat.trump_output.owned != 0),
         committed_intent(
             Owner::Spacing,
-            state.settings_menu.as_ref().is_some_and(|m| {
+            state.presentation.settings_menu.as_ref().is_some_and(|m| {
                 m.auto_spacing_held() && !m.preview_slot().is_some_and(|slot| slot.is_button())
             }),
         ),
@@ -912,35 +937,39 @@ fn mapper_action_intents(state: &mut State, inputs: MapperIntentInputs) -> [Inte
         },
         Intent::sequence_receipt(
             Owner::RollRead,
-            state.roll_read_output.owned,
+            state.combat.roll_read_output.owned,
             state
+                .combat
                 .rule_engine
                 .as_ref()
                 .is_some_and(|e| e.committed() || e.awaiting_up_b()),
         ),
         committed_intent(
             Owner::GrabDodge,
-            state.spot_output.owned != 0
+            state.survival.spot_output.owned != 0
                 && state
+                    .survival
                     .spot_dodge
                     .as_ref()
                     .is_some_and(|s| s.target().is_some()),
         ),
         committed_intent(
             Owner::OptionRead,
-            (state.spot_output.owned != 0
+            (state.survival.spot_output.owned != 0
                 || state
+                    .survival
                     .spot_dodge
                     .as_ref()
                     .is_some_and(|s| s.punish_pending()))
                 && state
+                    .survival
                     .spot_dodge
                     .as_ref()
                     .is_none_or(|s| s.target().is_none()),
         ),
         passive_intent(
             Owner::Defense,
-            state.autopilot_guarding && state.guard_output.owned != 0,
+            state.survival.autopilot_guarding && state.survival.guard_output.owned != 0,
         ),
         passive_intent(Owner::Turbo, inputs.turbo_active || inputs.pivot_active),
         passive_intent(Owner::Posture, inputs.posture_active),
@@ -971,19 +1000,19 @@ fn selected_owner_output(
     situation: i32,
 ) -> ControllerOutput {
     let mut selected = match winner {
-        Some(Owner::Reflect) => state.reflect_output,
-        Some(Owner::Counter) => state.counter_output,
-        Some(Owner::Trip) => state.trip_output,
-        Some(Owner::Fair) => state.fair_output,
-        Some(Owner::Trump) => state.trump_output,
-        Some(Owner::Spacing) => state.spacing_output.controller,
-        Some(Owner::OutOfShield) => state.oos_output,
+        Some(Owner::Reflect) => state.combat.reflect_output,
+        Some(Owner::Counter) => state.combat.counter_output,
+        Some(Owner::Trip) => state.combat.trip_output,
+        Some(Owner::Fair) => state.combat.fair_output,
+        Some(Owner::Trump) => state.combat.trump_output,
+        Some(Owner::Spacing) => state.combat.spacing_output.controller,
+        Some(Owner::OutOfShield) => state.survival.oos_output,
         Some(Owner::Posture) => posture,
-        Some(Owner::Ledge) if state.autopilot_guarding => state.guard_output,
-        Some(Owner::Ledge) => state.ledge_output,
-        Some(Owner::Defense) => state.guard_output,
-        Some(Owner::RollRead) => state.roll_read_output,
-        Some(Owner::GrabDodge | Owner::OptionRead) => state.spot_output,
+        Some(Owner::Ledge) if state.survival.autopilot_guarding => state.survival.guard_output,
+        Some(Owner::Ledge) => state.combat.ledge_output,
+        Some(Owner::Defense) => state.survival.guard_output,
+        Some(Owner::RollRead) => state.combat.roll_read_output,
+        Some(Owner::GrabDodge | Owner::OptionRead) => state.survival.spot_output,
         _ => ControllerOutput::default(),
     };
     if situation == kirby_assist_core::native_states::situation::GROUND {
@@ -1002,20 +1031,22 @@ fn grab_release_right_stick(selected: ControllerOutput, situation: i32) -> Optio
 /// The C-stick packet the winning script requests, for the owners that supply one.
 fn owner_right_stick(state: &State, winner: Option<Owner>) -> Option<[f32; 2]> {
     match winner {
-        Some(Owner::Spacing) => {
-            (state.spacing_output.controller.owned != 0).then_some(state.spacing_output.right_stick)
-        }
-        Some(Owner::Ledge | Owner::Defense) if state.autopilot_guarding => Some([0.; 2]),
+        Some(Owner::Spacing) => (state.combat.spacing_output.controller.owned != 0)
+            .then_some(state.combat.spacing_output.right_stick),
+        Some(Owner::Ledge | Owner::Defense) if state.survival.autopilot_guarding => Some([0.; 2]),
         Some(Owner::Ledge) => state
+            .combat
             .ledge
             .as_ref()
             .and_then(LedgeTrap::requested_right_stick),
         Some(Owner::RollRead) => state
+            .combat
             .rule_engine
             .as_ref()
             .and_then(|rule| rule.right_stick()),
-        Some(Owner::OutOfShield) => state.oos.right_stick(),
+        Some(Owner::OutOfShield) => state.survival.oos.right_stick(),
         Some(Owner::OptionRead) => state
+            .survival
             .spot_dodge
             .as_ref()
             .and_then(|dodge| dodge.right_stick()),
@@ -1065,6 +1096,7 @@ fn sample_mapper_posture(
         ..
     } = *gate;
     let (idle_crouch, menu_tilt_turn) = state
+        .presentation
         .settings_menu
         .as_ref()
         .map_or((false, false), |m| m.posture_modes());
@@ -1073,17 +1105,21 @@ fn sample_mapper_posture(
     let tilt_settings = if configured_turn {
         frame.config.auto_turn_tilts
     } else {
-        state.fighter_kind.map_or(Default::default(), |kind| {
-            state
-                .settings_menu
-                .as_ref()
-                .map_or(Default::default(), |menu| {
-                    menu.fighter_tuning(kind).tilt_turn(kind)
-                })
-        })
+        state
+            .session_route
+            .fighter_kind
+            .map_or(Default::default(), |kind| {
+                state
+                    .presentation
+                    .settings_menu
+                    .as_ref()
+                    .map_or(Default::default(), |menu| {
+                        menu.fighter_tuning(kind).tilt_turn(kind)
+                    })
+            })
     };
-    let posture_target = state.posture_target;
-    let posture_floor_safe = state.posture_floor_safe;
+    let posture_target = state.combat.posture_target;
+    let posture_floor_safe = state.combat.posture_floor_safe;
     let configured_c_stick = manual_context.and_then(|context| {
         (manual_scope && fresh && tilt_turn)
             .then(|| {
@@ -1099,7 +1135,7 @@ fn sample_mapper_posture(
             .flatten()
     });
     let posture = manual_context.map_or_else(ControllerOutput::default, |context| {
-        let tool = state.posture.get_or_insert_with(Default::default);
+        let tool = state.combat.posture.get_or_insert_with(Default::default);
         tool.sample_configured(
             manual_scope && fresh,
             idle_crouch
@@ -1162,25 +1198,26 @@ fn manual_ledge_walk(
     } = *gate;
     if !manual_scope
         || policy_buttons & MAPPER_L == 0
-        || !state.ledge_active
+        || !state.combat.ledge_active
         || state
+            .presentation
             .settings_menu
             .as_ref()
             .is_some_and(|menu| menu.preview_slot().is_some())
     {
         return None;
     }
-    let settings = state.settings_menu.as_ref().map_or_else(
-        || settings_for_fighter(state.fighter_kind, config.assist),
-        |p| p.settings(state.fighter_kind, &config.assist),
+    let settings = state.presentation.settings_menu.as_ref().map_or_else(
+        || settings_for_fighter(state.session_route.fighter_kind, config.assist),
+        |p| p.settings(state.session_route.fighter_kind, &config.assist),
     );
     if !settings.enabled {
         return None;
     }
 
-    let walking = if fresh && settings.manual_spacing && state.ledge_walk_ready {
+    let walking = if fresh && settings.manual_spacing && state.combat.ledge_walk_ready {
         let stick = ledge_walk_stick(physical_stick, settings.walk_strength);
-        let spot = state.ledge_visits.walking_ledge();
+        let spot = state.combat.ledge_visits.walking_ledge();
         let manual_attack = policy_buttons
             & (kirby_assist_core::native_input::MAPPER_A
                 | kirby_assist_core::native_input::MAPPER_B
@@ -1190,7 +1227,7 @@ fn manual_ledge_walk(
         if manual_attack {
             return None;
         }
-        Some(match (state.ledge_walk_motion, spot) {
+        Some(match (state.combat.ledge_walk_motion, spot) {
             (Some((position, velocity)), Some(spot)) if !manual_attack => {
                 kirby_assist_core::manual_controls::stop_walk_at_ledge(
                     stick,
@@ -1205,7 +1242,7 @@ fn manual_ledge_walk(
     } else {
         None
     };
-    if state.ledge_output.stick.is_none() && turbo.stick.is_none() {
+    if state.combat.ledge_output.stick.is_none() && turbo.stick.is_none() {
         walking
     } else {
         None
@@ -1222,21 +1259,24 @@ fn sample_damage_sticks(
 ) -> DamageStickSample {
     let defaults = [config.auto_di.enabled, config.auto_sdi];
     let [di_enabled, sdi_enabled] = state
+        .presentation
         .settings_menu
         .as_ref()
-        .zip(state.fighter_kind)
+        .zip(state.session_route.fighter_kind)
         .map_or(defaults, |(menu, kind)| menu.damage_sticks(kind, defaults));
-    let sdi_context = state.sdi_context;
+    let sdi_context = state.survival.sdi_context;
     let damage_enabled = kirby_assist_core::config::AUTO_DAMAGE_STICK_ENABLED
         && !state
+            .presentation
             .settings_menu
             .as_ref()
             .is_some_and(|menu| menu.counter_held());
     let sdi_enabled = damage_enabled && sdi_enabled && manual_scope && fresh;
-    let di_context = state.di_context;
-    let damage_trajectory = state.damage_trajectory;
+    let di_context = state.survival.di_context;
+    let damage_trajectory = state.survival.damage_trajectory;
     let di_stick = di_context.and_then(|context| {
         state
+            .survival
             .di
             .get_or_insert_with(Default::default)
             .sample_exclusive_with_trajectory(
@@ -1249,17 +1289,18 @@ fn sample_damage_sticks(
             )
     });
     if !damage_enabled || !di_enabled || di_context.is_none() || !manual_scope || !fresh {
-        state.di = None;
+        state.survival.di = None;
     }
 
     // A tech deadline can precede DI; ordinary tech/release
     // yields to launch DI. Losing modes cannot emit inputs
     // or consume a flick as though it had been delivered.
-    let tech_owns = state.tech_output.press || state.tech_output.owns_guard;
+    let tech_owns = state.survival.tech_output.press || state.survival.tech_output.owns_guard;
     let sdi_stick = if sdi_enabled && di_stick.is_none() && !tech_owns && mash_stick.is_none() {
-        let previous = state.last_mapped_stick.unwrap_or(physical_stick);
+        let previous = state.delivery.last_mapped_stick.unwrap_or(physical_stick);
         sdi_context.and_then(|context| {
             state
+                .survival
                 .sdi
                 .get_or_insert_with(SdiState::default)
                 .sample_exclusive_with_previous(
@@ -1272,12 +1313,12 @@ fn sample_damage_sticks(
                 )
         })
     } else {
-        state.sdi = None;
+        state.survival.sdi = None;
         None
     };
     let damage_stick = damage_enabled.then(|| di_stick.or(sdi_stick)).flatten();
     if !sdi_enabled || sdi_context.is_none() {
-        state.sdi = None;
+        state.survival.sdi = None;
     }
     DamageStickSample {
         di_stick,
@@ -1298,6 +1339,7 @@ fn pass_monitor_chord(config: &Config, physical: ButtonTrace) -> bool {
     if let Ok(mut state) = STATE.lock() {
         state.cancel();
         state
+            .presentation
             .settings_menu
             .get_or_insert_with(Default::default)
             .observe_passthrough(physical.held, config.control_layout);
@@ -1358,8 +1400,8 @@ pub(super) unsafe fn prepare_mapper_overlay(
     // Revalidate identity on every refresh; never retain a pointer.
     refresh_selected_fighter(index);
     if let Ok(mut state) = STATE.lock() {
-        if state.session.accepts(session_ticket)
-            && state.mapping_index == Some(index)
+        if state.session_route.session.accepts(session_ticket)
+            && state.session_route.mapping_index == Some(index)
             && (*controller).connected != 0
         {
             compose_overlay(&mut state, &frame, &mut prep);
@@ -1371,14 +1413,19 @@ pub(super) unsafe fn prepare_mapper_overlay(
 /// Runs every overlay stage for one admitted poll while holding the state lock.
 unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut MapperPreparation) {
     let Some(object) = state
+        .session_route
         .associated_object
-        .filter(|object| state.observed_object == Some(*object))
+        .filter(|object| state.session_route.observed_object == Some(*object))
     else {
         // Respawn cancels observation; do not stage an overlay that the
         // post-map fence would reject by erasing fresh physical input.
         return;
     };
-    prep.publication = Some((state.observation_sequence, state.raw_tick, object));
+    prep.publication = Some((
+        state.session_route.observation_sequence,
+        state.delivery.raw_tick,
+        object,
+    ));
     let gate = poll_gate(state, frame);
     let mut samples = sample_tools(state, frame, &gate, prep);
     let arbitration = arbitrate_owner(state, &gate, &samples, prep);
@@ -1442,24 +1489,29 @@ fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
     // is intentionally scoped to that mapper-state update.
     let policy_buttons = config.control_layout.policy_buttons(tested_held);
     let policy_buttons = state
+        .presentation
         .settings_menu
         .as_ref()
         .map_or(policy_buttons, |m| m.native_buttons);
     let now = Instant::now();
-    let fresh =
-        kirby_assist_core::observation::input_update_current(state.evaluated_tick, state.raw_tick)
-            && state
-                .request_seen
-                .is_some_and(|seen| now.duration_since(seen) < REQUEST_LIFETIME);
+    let fresh = kirby_assist_core::observation::input_update_current(
+        state.delivery.evaluated_tick,
+        state.delivery.raw_tick,
+    ) && state
+        .delivery
+        .request_seen
+        .is_some_and(|seen| now.duration_since(seen) < REQUEST_LIFETIME);
     let manual_scope = local_route_current(state, index)
-        && state.associated_object == state.observed_object
+        && state.session_route.associated_object == state.session_route.observed_object
         && physical.held & MAPPER_PLUS == 0;
     // Expired requests become neutral. The overlay still
     // knows the previous assisted output, allowing a release.
     let native_grab = state
+        .combat
         .manual_context
         .is_some_and(|c| kirby_assist_core::action_owner::native_grab_active(c.status));
     let auto_mash = state
+        .presentation
         .settings_menu
         .as_ref()
         .map_or(config.controls.auto_mash, |menu| {
@@ -1468,11 +1520,12 @@ fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
     let mash_stick = if fresh
         && auto_mash
         && !state
+            .presentation
             .settings_menu
             .as_ref()
             .is_some_and(|menu| menu.counter_held())
     {
-        state.mash_stick
+        state.delivery.mash_stick
     } else {
         None
     };
@@ -1531,14 +1584,18 @@ fn sample_turbo_and_pivot(
     // Read the trigger from PHYSICAL buttons, then consume
     // its taunt bits. Releasing returns the fresh physical
     // stick immediately, rather than forcing neutral.
-    let tick = state.policy_tick.unwrap_or(state.raw_tick);
-    let can_move = fresh && state.policy_tick.is_some() && state.turbo_ready;
+    let tick = state
+        .delivery
+        .policy_tick
+        .unwrap_or(state.delivery.raw_tick);
+    let can_move = fresh && state.delivery.policy_tick.is_some() && state.combat.turbo_ready;
     // The selected button binding alone activates Turbo t-bag.
     // L3 is not remapped to the L ledge-assist role.
     let turbo_held = policy_buttons & TURBO_TRIGGER != 0;
-    let turbo_facing = state.manual_context.map_or(1.0, |ctx| ctx.facing);
-    let turbo_input_tick = state.raw_tick;
+    let turbo_facing = state.combat.manual_context.map_or(1.0, |ctx| ctx.facing);
+    let turbo_input_tick = state.delivery.raw_tick;
     let turbo_output = state
+        .combat
         .turbo
         .get_or_insert_with(TurboState::default)
         .sample_teabag(
@@ -1557,10 +1614,10 @@ fn sample_turbo_and_pivot(
     // Changing tools releases the previous policy.
     // Stale observations still release automation ownership.
     let turbo_stick = turbo_output.stick;
-    let pivot_context = state.manual_context.filter(|_| {
+    let pivot_context = state.combat.manual_context.filter(|_| {
         fresh
             && manual_scope
-            && state.policy_tick.is_some()
+            && state.delivery.policy_tick.is_some()
             && turbo_stick.is_none()
             && physical.held & !kirby_assist_core::manual_controls::LEFT_STICK_DIRECTIONS == 0
             && physical_right_stick
@@ -1568,10 +1625,11 @@ fn sample_turbo_and_pivot(
                 .all(|v| v.is_finite() && v.abs() <= 0.1)
     });
     if pivot_context.is_none() {
-        state.dash_pivot = None;
+        state.combat.dash_pivot = None;
     }
     let pivot_stick = pivot_context.and_then(|context| {
         state
+            .combat
             .dash_pivot
             .get_or_insert_with(Default::default)
             .sample(
@@ -1607,11 +1665,17 @@ fn sample_tools(
     let (turbo_output, pivot_stick) = sample_turbo_and_pivot(state, frame, gate);
     let turbo_stick = turbo_output.stick;
     let manual_walk_stick = manual_ledge_walk(state, frame, gate, turbo_output);
-    let manual_context = state.manual_context;
+    let manual_context = state.combat.manual_context;
     let posture = sample_mapper_posture(state, frame, gate, manual_context);
     // Menu input is reserved during entry/respawn too.
-    let menu_consumed = if state.menu_battle_active && state.menu_fighter_kind.is_some() {
-        state.settings_menu.as_ref().map_or(0, |menu| menu.consumed)
+    let menu_consumed = if state.presentation.menu_battle_active
+        && state.presentation.menu_fighter_kind.is_some()
+    {
+        state
+            .presentation
+            .settings_menu
+            .as_ref()
+            .map_or(0, |menu| menu.consumed)
     } else {
         0
     };
@@ -1698,19 +1762,25 @@ fn arbitrate_owner(
         ..GameplayContext::default()
     });
     state
+        .combat
         .grab_handoff
         .observe_native(manual_scope, handoff_context);
-    state.grab_handoff.restrict(&mut intents);
+    state.combat.grab_handoff.restrict(&mut intents);
     let mut winner = state
+        .delivery
         .action_owner
         .select(fresh && manual_scope && !native_grab, &intents);
     let mut selected = selected_owner_output(state, winner, posture, handoff_situation);
     let selected_right = selected_owner_right_stick(state, winner, selected, handoff_situation);
-    if !state.grab_handoff.permits(winner, selected, selected_right) {
+    if !state
+        .combat
+        .grab_handoff
+        .permits(winner, selected, selected_right)
+    {
         // Stop the old script, not just this packet; otherwise its
         // delayed B/Up step could resume after receipt expiry.
         if let Some(owner) = winner {
-            state.action_owner.release(owner);
+            state.delivery.action_owner.release(owner);
         }
         winner = None;
         selected = ControllerOutput::default();
@@ -1720,11 +1790,12 @@ fn arbitrate_owner(
     if winner == Some(Owner::Safety) {
         (selected, mapped_tech_output) =
             kirby_assist_core::action_owner::safety_output_with_deadline(
-                state.tech_output,
+                state.survival.tech_output,
                 mash_stick,
                 di_stick,
                 sdi_stick,
                 state
+                    .survival
                     .tech_input
                     .as_ref()
                     .is_some_and(TechInput::urgent_press),
@@ -1732,13 +1803,13 @@ fn arbitrate_owner(
     }
     selected = kirby_assist_core::action_owner::exclusive_output(
         winner,
-        state.action_owner.current_owner() == winner && winner.is_some(),
+        state.delivery.action_owner.current_owner() == winner && winner.is_some(),
         selected,
     );
     let tech_takeover = winner == Some(Owner::Safety) && mapped_tech_output.is_some();
     let mash_takeover = winner == Some(Owner::Safety) && mash_stick.is_some();
     prep.feedback.grab_handoff = Some((
-        state.raw_tick,
+        state.delivery.raw_tick,
         winner,
         selected.requested & kirby_assist_core::native_input::MAPPER_R != 0,
         fresh
@@ -1827,7 +1898,7 @@ fn cancel_right_stick(
     let current = fresh
         && match winner {
             Some(Owner::RollRead | Owner::OptionRead) => selected.owned != 0,
-            Some(Owner::OutOfShield) => state.oos_output.owned != 0,
+            Some(Owner::OutOfShield) => state.survival.oos_output.owned != 0,
             Some(Owner::Ledge | Owner::Spacing | Owner::Defense) => true,
             _ => false,
         };
@@ -1874,14 +1945,23 @@ fn compose_native_request(
     // another independent A/R/ZR history after this point.
     let sequence_walking = match winner {
         Some(Owner::Ledge) => state
+            .combat
             .ledge
             .as_ref()
             .and_then(LedgeTrap::requested_walk_stick)
             .is_some(),
-        Some(Owner::RollRead) => state.rule_engine.as_ref().is_some_and(|r| r.walking()),
+        Some(Owner::RollRead) => state
+            .combat
+            .rule_engine
+            .as_ref()
+            .is_some_and(|r| r.walking()),
         // A moving grab retains raw horizontal input; it is not a file Walk.
         Some(Owner::OutOfShield) => false,
-        Some(Owner::OptionRead) => state.spot_dodge.as_ref().is_some_and(|s| s.walking()),
+        Some(Owner::OptionRead) => state
+            .survival
+            .spot_dodge
+            .as_ref()
+            .is_some_and(|s| s.walking()),
         Some(Owner::Spacing) => false,
         _ => false,
     };
@@ -1920,7 +2000,7 @@ fn compose_native_request(
     prep.feedback.manual_jump = winner == Some(Owner::Ledge)
         && requested & kirby_assist_core::native_input::SEQUENCE_JUMP_BUTTONS != 0;
     let owned = selected.owned
-        | mask_if(tech_takeover, state.tech_output.owned_buttons())
+        | mask_if(tech_takeover, state.survival.tech_output.owned_buttons())
         | mask_if(tech_press, MAPPER_ZR)
         | mask_if(
             cancel_stick.is_some(),
@@ -1968,13 +2048,15 @@ fn apply_manual_overlay(
         owned: canonical_owned,
         ..
     } = *request;
-    if tech_press && !state.last_mapped_guard {
+    if tech_press && !state.delivery.last_mapped_guard {
         state
+            .delivery
             .manual_overlay
             .get_or_insert_with(ManualOverlay::default)
             .rearm_tech_guard(config.control_layout.physical_buttons(MAPPER_ZR), physical);
     }
     let manual = state
+        .delivery
         .manual_overlay
         .get_or_insert_with(ManualOverlay::default)
         .apply_reaction_controls(
@@ -2170,13 +2252,17 @@ fn plan_delivery_feedback(
     let vertical_tilt = winner == Some(Owner::Posture)
         && configured_c_stick.is_some_and(|(_, right)| right[1].abs() > right[0].abs());
     let modified = if vertical_tilt {
-        state.posture_side_aliases.apply_vertical(manual.buttons)
+        state
+            .combat
+            .posture_side_aliases
+            .apply_vertical(manual.buttons)
     } else if winner.is_none() || winner == Some(Owner::Posture) {
         state
+            .combat
             .posture_side_aliases
             .apply(manual.buttons, posture_side)
     } else {
-        state.posture_side_aliases = Default::default();
+        state.combat.posture_side_aliases = Default::default();
         manual.buttons
     };
     let r_delivered = selected.requested & kirby_assist_core::native_input::MAPPER_R != 0
@@ -2184,47 +2270,57 @@ fn plan_delivery_feedback(
     let b_delivered = selected.requested & kirby_assist_core::native_input::MAPPER_B != 0
         && physical_held(config, modified, kirby_assist_core::native_input::MAPPER_B);
     if winner == Some(Owner::Reflect) {
-        feedback.reflector_tick = Some(state.raw_tick);
+        feedback.reflector_tick = Some(state.delivery.raw_tick);
     }
     feedback.reflect = winner == Some(Owner::Reflect) && b_delivered;
     feedback.counter = winner == Some(Owner::Counter)
         && selected.requested & kirby_assist_core::native_input::MAPPER_B != 0;
     feedback.spacing_tick = (winner == Some(Owner::Spacing)
         && selected.owned & kirby_assist_core::native_input::MAPPER_A != 0)
-        .then_some(state.raw_tick);
+        .then_some(state.delivery.raw_tick);
     if winner == Some(Owner::OutOfShield) && r_delivered {
-        feedback.auto_grab = state.oos.target().map(|target| (state.raw_tick, target));
+        feedback.auto_grab = state
+            .survival
+            .oos
+            .target()
+            .map(|target| (state.delivery.raw_tick, target));
     }
     if winner == Some(Owner::OptionRead) && r_delivered {
         feedback.dodge_punish_grab = state
+            .survival
             .spot_dodge
             .as_ref()
             .and_then(|s| s.follow_target())
-            .map(|id| (state.raw_tick, id));
+            .map(|id| (state.delivery.raw_tick, id));
     }
     if winner == Some(Owner::GrabDodge)
         && selected.requested & MAPPER_ZR != 0
         && selected.stick.is_some_and(|s| s[1] < -0.5)
     {
         feedback.auto_dodge = state
+            .survival
             .spot_dodge
             .as_ref()
             .and_then(|s| s.target())
-            .map(|target| (state.raw_tick, target));
+            .map(|target| (state.delivery.raw_tick, target));
     }
-    if winner == Some(Owner::OutOfShield) && state.oos.shield_up_b_pending() && b_delivered {
+    if winner == Some(Owner::OutOfShield) && state.survival.oos.shield_up_b_pending() && b_delivered
+    {
         feedback.auto_up_special = state
+            .survival
             .oos
             .target()
-            .map(|target| (state.raw_tick, target, Owner::OutOfShield));
+            .map(|target| (state.delivery.raw_tick, target, Owner::OutOfShield));
     } else if b_delivered {
         let target = match winner {
             Some(Owner::RollRead) => state
+                .combat
                 .rule_engine
                 .as_ref()
                 .filter(|e| e.direct_up_b())
                 .and_then(|e| e.target()),
             Some(Owner::OptionRead) => state
+                .survival
                 .spot_dodge
                 .as_ref()
                 .filter(|s| s.direct_up_b())
@@ -2233,7 +2329,7 @@ fn plan_delivery_feedback(
         };
         feedback.auto_up_special = target
             .zip(winner)
-            .map(|(target, owner)| (state.raw_tick, target, owner));
+            .map(|(target, owner)| (state.delivery.raw_tick, target, owner));
     }
     modified
 }
@@ -2259,9 +2355,13 @@ unsafe fn commit_overlay(
         physical_triggers,
         ..
     } = *frame;
-    prep.publication = state
-        .associated_object
-        .map(|object| (state.observation_sequence, state.raw_tick, object));
+    prep.publication = state.session_route.associated_object.map(|object| {
+        (
+            state.session_route.observation_sequence,
+            state.delivery.raw_tick,
+            object,
+        )
+    });
     let PostureSample {
         configured_c_stick, ..
     } = samples.posture;
@@ -2272,7 +2372,7 @@ unsafe fn commit_overlay(
         ..
     } = *arbitration;
     let cancel_stick = request.cancel_stick;
-    state.last_output_buttons = modified.held;
+    state.delivery.last_output_buttons = modified.held;
 
     // Mutation is confined to the verified controller
     // fields, after policy evaluation. This is software

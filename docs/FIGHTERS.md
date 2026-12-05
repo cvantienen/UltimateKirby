@@ -17,8 +17,9 @@ support also includes configured hold/toggle tools; see [controls](CONTROLS.md).
 
 Standalone auto-counter currently supports Lucina; standalone projectile defense
 supports Game & Watch; Kirby-specific trip/fair follow-ups stay Kirby-only.
-Universal held tools use separate gates and do not imply those adapters exist
-for every fighter. Tilt-facing schema rows are shown for Kirby/Yoshi/Lucina.
+Shared active tools use separate gates and do not imply those adapters exist
+for every fighter. Universal held Defense and rich shield-pressure policies are
+dormant; old helper names/tuning require migration, not silent compatibility. Tilt-facing schema rows are shown for Kirby/Yoshi/Lucina.
 [All settings and prerequisites](FIGHTER_SETTINGS.md) separate capability from
 saved preference and current activation.
 

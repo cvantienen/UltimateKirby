@@ -249,8 +249,8 @@ technique/calibration notes outside generated markers. The generator rejects
 unknown profile syntax and supports a check-only mode.
 
 ```sh
-python3 tools/update_fighter_docs.py
-python3 tools/update_fighter_docs.py --check
+python3 tools/maintenance/update_fighter_docs.py
+python3 tools/maintenance/update_fighter_docs.py --check
 ```
 
 The roster overview is [FIGHTERS.md](FIGHTERS.md), and generation rules are in
@@ -306,8 +306,8 @@ Build the documentation site and verify its links/navigation with:
 Check generated pages and standalone cheat sheets for drift:
 
 ```sh
-python3 tools/update_fighter_docs.py --check
-.venv-docs/bin/python tools/update_cheatsheets.py --check
+python3 tools/maintenance/update_fighter_docs.py --check
+.venv-docs/bin/python tools/maintenance/update_cheatsheets.py --check
 ```
 
 These checks do not prove Switch callback timing, online compatibility, crash
@@ -326,3 +326,22 @@ substitute for a measured device result.
 
 Do not build the Switch plugin or upload to a console unless that work is
 explicitly requested.
+
+## Embedded native menu test ownership
+
+Exact-source host harnesses retain private access without running the same
+embedded suites in every target. A harness-local `owned_menu_tests!` macro
+selects suites before native modules are included:
+
+- `live_menu` owns save-completion, preferences, view row and text-cache suites.
+- `menu_save_io` owns save I/O tests and no longer includes unrelated view code.
+- `per_fighter_auto_cache`, `structured_menu_presentation` and
+  `lightweight_menu_render` retain required production modules/helpers but
+  suppress those duplicate embedded suites; their own tests remain.
+- The native library's `cfg(test)` fallback suppresses host-owned suites.
+
+No Cargo features or test targets were added/removed. New path-inclusion
+harnesses must declare ownership before including modules. Focused results
+reported by the test worker are not an all-suite or hardware certification;
+bundled files using rejected saved names must be migrated rather than loosening
+parser rejection to make those fixtures pass.

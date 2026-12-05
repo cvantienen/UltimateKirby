@@ -5,11 +5,12 @@
 This page belongs to profile **`lucina`** (`fighter_kinds::LUCINA`), not a
 roster-position index. Use `[lucina.settings]` for overrides and
 `[lucina.neutral.my_response]` (or jump/roll/attack/drop) for an authored option.
-Existing choices, supplied defaults and literal inputs are shown in the generated
-snapshot below. Your installed file and unsaved Training draft may differ.
+The generated snapshot below preserves previously documented choices, defaults
+and literal inputs. Recipe text was cross-checked in this audit, but canonical data assets were
+not re-read. Check your active file; listed inputs are not runtime guarantees.
 
 Start with [the complete fighter configuration walkthrough](../FIGHTER_CONFIGS.md),
-then use [all 83 tuning keys](../FIGHTER_SETTINGS.md) and
+then use [the fighter tuning reference](../FIGHTER_SETTINGS.md) and
 [execution/calibration](../FIGHTER_EXECUTION.md). These shared guides explain
 units, ranges, current versus startup effects, save/restart, and cancellation.
 Choose or edit this fighter's row in Training; activate its configured Ledge
@@ -17,46 +18,34 @@ Assist binding to run it. A missing selected timeline produces no fallback move.
 
 ### Supplied fighter overrides
 
-These are the current repository file values, **not schema fallbacks**.
-Omitted keys retain resolved shared/reference defaults; retired fields remain
-parseable but do not restore removed behavior.
+These accepted override rows were cross-checked against the approved fighter
+text source; they are **not schema fallbacks or installed runtime state**. Omitted keys retain resolved defaults.
+Known retired saved names are rejected and require migration; dormant tuning
+fields do not restore removed behavior.
 
 | Key | Supplied value |
 | --- | --- |
-| `walk_strength` | `0.48999986` |
+| `walk_strength` | `0.5` |
 | `grab_dodge_padding` | `10` |
 | `tilt_turn_down` | `false` |
 | `tilt_turn_forward` | `false` |
-| `tilt_turn_up` | `false` |
+| `tilt_turn_up` | `true` |
 | `counter_default` | `true` |
-| `counter_startup` | `7` |
-| `counter_margin` | `3` |
-| `counter_half_width` | `9` |
+| `counter_startup` | `6` |
+| `counter_margin` | `10` |
+| `counter_half_width` | `10` |
 | `counter_height` | `17` |
 | `counter_half_depth` | `6` |
-| `auto_spacing_minimum_distance` | `24` |
-| `auto_spacing_ground_move` | `2` |
-| `auto_spacing_ground_startup` | `10` |
-| `auto_spacing_ground_active_frames` | `5` |
-| `auto_spacing_ground_reach` | `28` |
-| `auto_spacing_ground_height` | `10` |
-| `auto_spacing_aerial_move` | `2` |
-| `auto_spacing_aerial_startup` | `5` |
-| `auto_spacing_aerial_active_frames` | `5` |
-| `auto_spacing_aerial_reach` | `28` |
-| `auto_spacing_aerial_height` | `20.5` |
+| `auto_spacing_minimum_distance` | `25` |
 | `auto_di_default` | `false` |
 | `auto_sdi_default` | `false` |
-| `auto_spacing_ground_speed` | `0.49` |
-| `auto_spacing_maximum_drift` | `1` |
-| `auto_spacing_minimum_drift` | `0.11` |
-| `auto_spacing_ground_braking` | `false` |
-| `auto_spacing_braking_distance` | `10` |
-| `auto_defense_lead_frames` | `10` |
 
 ### Support and extension boundary
 
-Standalone auto-counter and tilt-facing tuning rows are available for Lucina. The supplied file enables counter and disables all three tilt-facing flags; a live mode/binding still needs admission. Counter estimates never shorten native startup.
+Standalone auto-counter supports Lucina only; tilt-facing tuning rows are also
+available. The checked source enables counter and up-tilt facing, disabling down/forward,
+but current settings and native admission must be checked. Counter estimates
+never shorten native startup.
 
 To expand this fighter, add a uniquely named option under **`lucina`** using
 existing actions first. Keep all waits, directional inputs, range checks and
@@ -71,7 +60,8 @@ explain registration, `Option`, validation and focused tests.
 [All fighters](../FIGHTERS.md) · [Controls](../CONTROLS.md)
 
 Native fighter kind **22** (`lucina`). This reference follows the canonical fighter data;
-it is not a device-calibration result. The tables are a generated snapshot of repository assets, not your installed or unsaved menu state. No fighter-specific file loads during a match.
+it is not a device-calibration result. Recipe text was cross-checked against approved source files; native data tables
+remain a historical snapshot, not newly verified assets or your installed/menu state. No fighter-specific file loads during a match.
 
 ## Saved ledge responses
 
@@ -95,7 +85,7 @@ Selecting a choice never changes native moves, hitboxes, physics or animation sp
 
 These are saved configuration records, not proof that a trigger is currently admitted.
 they are not selected ledge/button recipes. Auto react has one sequence per event;
-priority numbers apply only to legacy rule lists. `auto_grab` is rejected by the current parser; current automatic grabs require your shield. Vulnerable-ledge punishment is retired.
+priority numbers describe dormant legacy rule lists, not live arbitration. `auto_grab` is rejected by the current parser; current automatic grabs require your shield. Vulnerable-ledge punishment is retired.
 
 | Assist trigger | Priority | Saved rule | Section |
 | --- | --- | --- | --- |
@@ -209,6 +199,8 @@ Paths are relative to the repository root:
 [Adding a response](../FIGHTER_CONFIGS.md) explains registration and shared helpers.
 Recipes are saved file configuration. External file edits need a Smash restart;
 Rust/reference-data changes need a separately authorized build/install.
-Refresh this reference with `python3 tools/update_fighter_docs.py` after catalog edits.
+Regenerate from authorized catalog sources after catalog edits; do not treat this
+snapshot as a runtime guarantee. The generator reads the data and deployment
+assets, so do not run it under a documentation-only scope excluding those paths.
 
 <!-- END GENERATED FIGHTER REFERENCE -->

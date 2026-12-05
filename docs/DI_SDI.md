@@ -59,7 +59,7 @@ hitstun, shield freeze or global stop. Remaining native hitstop distinguishes
 updates while animation is frozen; repeated polls reuse the same decision.
 A game-visible held stick gets neutral release before the first flick. Flicks
 have neutral rearm gaps and at least four native hitstop frames between them.
-SDI abstains above 60% damage and stops for the final three hitstop frames,
+SDI is eligible at damage **≤60%** and abstains above 60% damage and stops for the final three hitstop frames,
 leaving launch input to DI or manual input when no other owner is active.
 
 Known attacker direction and valid environment evidence are required. Geometry

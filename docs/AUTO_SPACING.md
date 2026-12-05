@@ -14,8 +14,11 @@ The current policy uses `auto_spacing_minimum_distance` (fallback 15),
 `auto_spacing_engagement_range` (20), `auto_spacing_engagement_height` (12),
 and the ground/air retreat-stick settings. Per-fighter overrides can differ.
 Set engagement range to **0** to disable attacks while testing retreat.
-Legacy ground/aerial move selectors and startup/reach/braking estimates remain
-stored for compatibility but **do not select attacks in the current policy**.
+Retired ground/aerial move selectors, startup/reach/commitment and old
+speed/drift/braking keys are **rejected**. Reserved schema constants do not
+make saved names compatible. Use engagement X/Y and retreat-stick caps;
+manual walking is unchanged. The `Builtin::AutoSpacing`/`AutoSpacingToggle`
+variants were removed; the active L-selected spacing policy remains unchanged.
 
 ## Attack selection and state gates
 
@@ -40,9 +43,9 @@ If a mapped physical Jump coincides with its attack, the final spacing packet
 preserves Jump and suppresses Attack to avoid the jump+attack short-hop macro.
 Tap Jump and other user control settings still need in-game verification.
 
-Each delivered attack requires a **delivered non-stopped release frame** before
-another press. Duplicate polls reuse the same packet and cannot spend that
-release. A mapper receipt means delivery, not proof the native move started or
+Each delivered attack requires a **delivered non-stopped retreat/release frame**
+before another press. Duplicate polls cannot spend that rearm; staying in the
+engagement box does not authorize repeated attacks without retreat. A mapper receipt means delivery, not proof the native move started or
 hit. Losing readiness invalidates grounded preparation. Target/axis/situation
 changes require fresh grounded preparation; missing targets clear it.
 

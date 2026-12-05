@@ -11,14 +11,13 @@ not add a hook, force an animation, cancel native move recovery or change physic
 `action_owner.rs` file. Selection filters present, admissible intents and then
 compares priorities. A committed owner retains its lock while a present committed
 intent still exists. Higher priority alone cannot steal that lock: native safety
-can preempt it, and explicit held-defense/counter activation can displace a
-non-safety owner through `set_defensive_hold`. The caller must discard displaced
+ordinarily can preempt it. Counter-only hold has a narrower admission contract,
+and native-ready GrabDodge is an intentional exception under held Counter/Spacing. The caller must discard displaced
 pending output; the selector does not deliver or cancel every policy by itself.
 
 | Owner | Priority | Exclusive committed packet? |
 | --- | ---: | --- |
 | Safety | 103 | Yes |
-| HeldDefense | 102 | No |
 | Counter | 101 | Yes |
 | Spacing | 100 | No |
 | GrabDodge | 99 | Yes |
@@ -36,7 +35,7 @@ pending output; the selector does not deliver or cancel every policy by itself.
 
 These values explain new-work arbitration, not the order native actions occur.
 Ledge reservation permits only Ledge/Safety/Defense/Turbo/Posture admission;
-explicit held-defense gating is checked first. Automatic suspension prevents new
+held Counter admission is checked first; GrabDodge remains an explicit exception. Automatic suspension prevents new
 automatic work but does not implicitly cancel a committed tape. Physical input
 continues to update while the policy's automatic admission view is frozen at
 commitment; authored until-manual steps can read the fresh physical epoch.
@@ -59,11 +58,11 @@ and may spend its delivery/lockout accounting. This precedence comes from
 | Ledge response waits, release frames and final input | Remain protected until delivered or cancelled. |
 | Response completes or is cancelled | Its committed reservation can release; enabled tools then recheck current state only if the remaining binding/scope gates admit them. Completion does not override an actively suppressing ledge or defensive binding. |
 | Tech, DI/SDI or mash safety | Retains its safety priority when hit/captured or a native tech is needed. |
-| Native-ready incoming-grab dodge | Sampled ahead of new offense. Cannot interrupt committed roll/OOS/ledge/safety input; native dodge startup releases Down/Guard; the saved spot-dodge Up-B recipe may run at first native-ready recovery, within its range. |
+| Native-ready incoming-grab dodge | Sampled ahead of new offense. Can preempt held Counter/Spacing within their explicit GrabDodge gates, but not unrelated committed roll/OOS/ledge/safety input; native dodge startup releases Down/Guard; the saved spot-dodge Up-B recipe may run at first native-ready recovery, within its range. |
 | Ready Auto react Up-B versus an unmapped automatic grab | Clears an uncommitted grab or a committed grab approach and its cached output before emitting Up-B in the same observation. Already-delivered R, a committed non-approach grab, native grabs, ledge reservations and other committed modes keep their protection. |
 | Shield-grab backup | A legal front grab wins; otherwise a close vulnerable target on either side can receive direct shield Up-B. The short B attempt is exclusive and bounded. Any follow-through is controlled by the edited sequence; there is no implicit drift tail. |
 | Manual input during confirmed Up-B drift | Releases the optional sequence drift tail in that observation. The initial B pulse and literal ledge/button tapes retain their protection. |
-| Grounded moving grab | May acquire a front shielding, vulnerable target while walking/running/turning or normally landing when native catch readiness is present. Grab requests use neutral stick; acquired ledge, safety and roll Up-B keep their priority. Shield grabs keep neutral axes and roll-safe intent gates. |
+| New automatic grab | Shield-only admission; native grounded GUARD_ON/ GUARD, legal front target and mapped neutral-axis Grab. No unshielded walking/running chase is started. |
 | Native grab/catch/hold/pummel/throw | All automatic ownership and ledge/button tapes release. Physical throw selection remains manual; no Up-B or follow-up is mixed into the grab. |
 | Delivered automatic R awaiting acceptance | Cannot be replaced by Up-B. After the four-packet input budget, bounded settling owns no movement/buttons. Native grab startup or expiry clears it. |
 | Fresh shield/jump during automatic Up-B | All three automatic Up-B owners share manual escape gates. The initial grounded B pulse stays protected; fresh airborne shield may hand back for a manual dodge. |
@@ -74,8 +73,8 @@ and may spend its delivery/lockout accounting. This precedence comes from
 
 The ledge reservation gates all configured action owners, including future ones
 unless explicitly classified as safety/passive. It protects ledge setup from
-ordinary roll, OOS, grab-dodge/punish and button sequences. Regrab/vulnerable-hang
-responses are part of ledge handling and can replace its drop defense.
+ordinary roll, OOS, grab-dodge/punish and button sequences. Retired
+regrab/vulnerable-hang punishment does not replace drop defense.
 
 Cancellation retains physical button-edge history so holding a button cannot
 silently restart a cancelled recipe. Roll rules retain their used-roll marker.
@@ -92,6 +91,11 @@ fighter scans, ray queries, logging, network changes or delay estimation.
 The canonical Rust/API tutorial and worked safe extension are in
 `crates/kirby_assist_core/docs/DEVELOPER_GUIDE.md`; see the
 [development reading path](DEVELOPMENT.md#beginner-guide-follow-the-code-before-changing-it).
+The old three exclusive-owner failures were stale expectations against intentional
+GrabDodge exceptions, not evidence that every held mode must be exclusive.
+Spacing repeat-without-retreat and unsafe-floor fixtures likewise require current
+policy expectations; do not report unreviewed historical failures as certification.
+
 Private selector regressions now live in
 `crates/kirby_assist_core/tests/unit/controller_action_owner_takeover.rs`, gated
 into the original module. Use a library test filter for those tests, or the
@@ -310,3 +314,12 @@ trip follow-up is the template for a character-specific *automatic sequence*.
 - Per-observation configuration is copied/fenced; explicit save updates keep serialized schema order.
 - Core logic has host-testable unit tests, including interruption regressions.
 - Live integration scans only what the mode's active gate requires.
+
+## Held Counter and Spacing exception
+
+The selector intentionally admits native-ready `GrabDodge` under held Counter
+and Spacing. It can displace their current commitment within that explicit
+gate; this is not permission to interrupt arbitrary committed ledge/OOS/roll
+tapes. Counter-only hold restricts admission to Counter/GrabDodge rather than
+the ordinary Safety-first selector view. Describe this actual contract, not a
+blanket claim that every held mode excludes all other owners.

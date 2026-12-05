@@ -83,7 +83,6 @@ impl MenuSelection {
                 body: vec![
                     match builtin {
                         crate::button_bindings::Builtin::LModeSwap => "Press to switch L between ledge trap and auto spacing. Hold L to run the selected mode; release to stop. Switching while held cancels the old mode immediately.",
-                        crate::button_bindings::Builtin::AutoSpacing | crate::button_bindings::Builtin::AutoSpacingToggle => "Retired spacing assignment. Use L mode swap, then hold L for spacing.",
                         crate::button_bindings::Builtin::Counter => "Hold to request a counter against a detected threat; release to stop. Lucina only; unavailable or unobserved threats cannot be countered.",
                         crate::button_bindings::Builtin::CounterToggle => "Press to enable threat-based counter requests; press again to stop. Lucina only; no guaranteed counter against every attack.",
                         crate::button_bindings::Builtin::Normal => "Uses this button's normal game action; no standalone assist or recipe runs.",

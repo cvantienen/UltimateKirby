@@ -26,7 +26,7 @@ not the same thing as a button recipe's `while_held` loop.
 Active ledge admission excludes new automatic roll/spot/air, shield-grab/backup
 and incoming-grab follow-up searches. A delivered Grab can retain its input-free
 receipt; ledge activation cannot replace that queued Grab with Special or a throw.
-Other committed/safety owners retain their protections. Held Defense/Counter can
+Other committed/safety owners retain their protections. Counter can
 explicitly displace a nonsafety committed owner. See [Controls](CONTROLS.md)
 for actual role bindings rather than assuming L or X in every saved profile.
 

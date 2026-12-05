@@ -255,16 +255,32 @@ impl Menu {
     }
 }
 struct State {
+    session_route: SessionRouteState,
+    combat: CombatState,
+    presentation: PresentationState,
+}
+struct SessionRouteState {
+    ledge_roster: Option<(FightersInGame, i64)>,
+}
+struct CombatState {
     ledge: Option<LedgeTrap>,
     ledge_position: Option<LedgePosition>,
-    ledge_roster: Option<(FightersInGame, i64)>,
+}
+struct PresentationState {
     settings_menu: Option<Menu>,
 }
 static STATE: Mutex<State> = Mutex::new(State {
-    ledge: None,
-    ledge_position: None,
-    ledge_roster: None,
-    settings_menu: None,
+    session_route: SessionRouteState {
+        ledge_roster: None,
+    },
+    combat: CombatState {
+        ledge: None,
+        ledge_position: None,
+    },
+    presentation: PresentationState {
+        settings_menu: None,
+    },
+
 });
 static PROFILES: OnceLock<FighterProfiles> = OnceLock::new();
 static SEQUENCES: OnceLock<Mutex<SequenceLibrary>> = OnceLock::new();
@@ -310,9 +326,9 @@ fn source_reads() -> frame::FrameReads {
                 roster[slot] = Some(source.id);
             }
         });
-        STATE.lock().unwrap().ledge_roster = Some((roster, 0));
+        STATE.lock().unwrap().session_route.ledge_roster = Some((roster, 0));
         assert_eq!(reads.roster(), Some(roster));
-        STATE.lock().unwrap().ledge_roster = None;
+        STATE.lock().unwrap().session_route.ledge_roster = None;
     }
     reads
 }

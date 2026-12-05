@@ -42,6 +42,29 @@ Use Save appearance (or Y) to persist changes to `sd:/ultimate/kirby_assist/menu
 Legacy appearance files remain readable. Gameplay options, recipes, controller
 arbitration, and the separate player-icon mode HUD are unchanged.
 
+## SD-card saving
+
+Explicit recipe and fighter-setting saves remain Training-only and update
+`sd:/ultimate/kirby_assist/sequences.txt`; appearance saves update
+`sd:/ultimate/kirby_assist/menu.json`. Missing save directories are created by
+the save worker, not the input or rendering callbacks.
+
+Skyline's filesystem does not extend ordinary writes beyond EOF. Each temporary
+file and recipe backup is allocated to its complete byte length before writing,
+then flushed, closed, and read back for verification. Verified replacements retain
+the existing rollback/backup protection. Missing-file detection also recognizes
+Skyline's `Result code: 514`, without treating permission or other errors as absence.
+Allocation, write, and flush failures identify the affected file in menu status.
+
+Focused host checks (no Switch build or upload):
+
+```sh
+cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --test menu_save_io --test live_menu --test startup_configuration
+```
+
+Host tests validate save routing, backups, recovery, round trips, and error handling;
+SD-card behavior still requires confirmation on the Switch after deploying the fix.
+
 ## Rust vocabulary, using this project
 
 ### Package, crate, module, and re-export
@@ -56,8 +79,7 @@ that is a language edition, not the plugin version or a minimum compiler claim.
 
 A **module** is a namespace and visibility boundary inside a crate. In core
 `lib.rs`, `pub mod shared { pub mod timing; ... }` loads
-`src/shared/timing.rs`; inline modules such as `runtime::session` remain inside
-their parent source file. `mod` does not run a file or create a thread.
+`src/shared/timing.rs`; nested modules may be inline or explicitly included from child source files. `mod` does not run a file or create a thread.
 `pub use shared::timing` exposes the same module as `kirby_assist_core::timing`;
 it does not copy state or create a second implementation. Root re-exports keep
 existing callers working after organization changes. `crate::` starts at the
@@ -135,7 +157,7 @@ snapshot. `OnceLock` publishes one initialized value, but a value containing a
 or `include!` keeps test bodies under the implementation's private scope while
 storing them in `tests/unit/`. Diagnostic code is part of the Standard build. No Cargo feature selection is
 required for core diagnostic tests; release optimization and runtime settings
-such as `tech_debug` are separate concerns.
+are separate concerns. Retired saved `tech_debug` is rejected.
 
 `unsafe` identifies operations whose preconditions Rust cannot prove. It does
 not validate a pointer, establish a correct ABI, or grant permission to alter
@@ -288,13 +310,13 @@ These terms describe different things:
 - **Fighter entries** use `[fighter.slot.choice]`, for example
   `[kirby.roll.safe]`. They hold a `Sequence` and appear only in that fighter's
   preset slot. `PresetSlot` lists ledge-response slots and button slots.
-- **Mode bindings** are `ModeBinding` values: Ledge trap, Auto-tech, Auto-mash,
-  Idle crouch, Tilt face, Spot punish, and Out of shield, each as Hold or
-  Toggle. A sequence may carry a mode binding; a `Builtin` is instead a native
-  helper selected without running a sequence tape.
+- **Mode bindings** are retained `ModeBinding` source values, not current live
+  helper choices. Retired saved binding names/sections require migration.
+  Current picker builtins are Default, Ledge trump, L mode swap and Counter.
 - **Automatic reaction rules** are file-authored `reaction` values interpreted
-  by `policies/reaction_rules.rs`, then played by the relevant policy such as
-  `out_of_shield` or `defense_response`. They are separate from a physical
+  by the live simple watcher for six `auto_*` events. `defense_response::Response`
+  is shared playback; the separate `Defense` type and `shield_pressure::Pressure`
+  have no production callers. Rich metadata is dormant, not another live list. They are separate from a physical
   button binding.
 
 The catalog parser and its action-token parsing both live in
@@ -441,3 +463,34 @@ check to report, not a reason to silently fetch it.
 - Add a focused test and run it before broader checks.
 - Update this guide when a module's responsibility, execution flow, or
   extension point changes.
+
+## Embedded native menu test ownership
+
+Exact-source host harnesses retain private access without running the same
+embedded suites in every target. A harness-local `owned_menu_tests!` macro
+selects suites before native modules are included:
+
+- `live_menu` owns save-completion, preferences, view row and text-cache suites.
+- `menu_save_io` owns save I/O tests and no longer includes unrelated view code.
+- `per_fighter_auto_cache`, `structured_menu_presentation` and
+  `lightweight_menu_render` retain required production modules/helpers but
+  suppress those duplicate embedded suites; their own tests remain.
+- The native library's `cfg(test)` fallback suppresses host-owned suites.
+
+No Cargo features or test targets were added/removed. New path-inclusion
+harnesses must declare ownership before including modules. Focused results
+reported by the test worker are not an all-suite or hardware certification;
+bundled files using rejected saved names must be migrated rather than loosening
+parser rejection to make those fixtures pass.
+
+## Native State grouping
+
+Root `src/live/state.rs` now stores explicit `session_route`, `delivery`,
+`combat`, `survival` and `presentation` groups (77 fields across their
+structs). No `Deref` flattening or independent locks were introduced. State
+constructors/lifecycle methods preserve cancellation, observation fencing and
+input-only mapper behavior; grouping does not change walking or gameplay.
+
+The live tech scheduler is `shared/survival/tech_input.rs::TechInput`, not the
+unused `FrameTechInput` model. Rich shield pressure and universal held Defense
+are dormant even though shared geometry/playback helpers remain active.

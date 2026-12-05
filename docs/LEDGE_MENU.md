@@ -100,10 +100,9 @@ leaves the catalog's saved slots unchanged, and neither config loading nor norma
 saves are blocked. Resolve the conflicting assignment before expecting the saved
 Up mode-swap entry to move; the new R3 default does not override explicit recipes.
 Other button slots can select a saved recipe or supported built-in role.
-`builtin = normal` is labeled **Short hop**, not passthrough; `__normal_button`
-is its legacy internal ID, not a separate menu choice. Empty helper defaults are
-L3 Auto-defense, D-pad Down Turbo t-bag, other slots Short hop; supported Counter
-provides an empty R3 fallback on saved reload. Saved manual defaults/recipes can
+`builtin = normal` is labeled **Default**; `__normal_button` is its stable
+internal ID, not a literal short-hop tape. Empty R3 defaults to L mode swap and
+other empty slots to Default. Saved manual defaults/recipes can
 replace those fallback selections. A `short_hop:1` tape is a separate timed input. Release a navigation key
 before using it for gameplay. Minus is reserved for menu visibility.
 
@@ -227,7 +226,7 @@ would exceed 512 KiB; formatting does not reject an otherwise valid edit.
 
 In **Step tools → Recipe options → Save as startup default**, the current recipe is saved and its category
 gets exactly one `default = true`; other choices in that fighter/category become
-nondefault. This works for ledge and button recipes. The permanent Short hop built-in
+nondefault. This works for ledge and button recipes. The permanent Default built-in
 and untouched empty Custom template cannot be saved this way. See
 [save safety](SEQUENCE_FILES.md#in-game-save-safety).
 
@@ -379,7 +378,7 @@ Copies include all actions, before-delays, sequence start delay, timeout and
 spatial timeout. Unsaved source edits are used. The source recipe is untouched;
 the destination keeps its name, identity/default selection and independent Run
 once / Loop while held setting. A ledge destination never gains button looping.
-Short hop built-in, empty templates, deleted entries and the destination itself are
+Default built-in, empty templates, deleted entries and the destination itself are
 excluded. Sources are limited to this fighter; no cross-fighter lookup occurs.
 
 Only source identities/names are collected when explicitly opening the chooser.
@@ -671,8 +670,9 @@ See [every Fighter Settings option explained in simple terms](FIGHTER_SETTINGS.m
 including what increasing each value does and how acquire/follow differ.
 
 The fixed legacy Roll read row and its seven punish/roll estimate settings are
-retired and hidden. Old keys still parse; they cannot activate automation or
-affect custom rule timings. See the [accepted-key reference and compatibility status](FIGHTER_SETTINGS.md#all-83-accepted-keys).
+retired and hidden. Those seven reserved model fields cannot activate automation
+or affect simple event timings; separately rejected fighter spacing/defense names
+must be removed. See the [accepted-key reference and compatibility status](FIGHTER_SETTINGS.md#tuning-schema-and-accepted-keys).
 
 ## Non-Training selector refresh and switching
 
@@ -700,7 +700,7 @@ FPS or temperature improvement on hardware.
 In the Training compact selector, L3 tests/stops the hovered recipe and R3
 opens editing. X retains its saved selection; do not infer its role from the editor Test key. L is the fixed
 walk/ledge trigger and has no editable binding row. Full-editor
-X Test is unchanged. Hidden-menu L3 defaults to Auto-defense unless a saved selection replaces it; D-pad Down falls back to Turbo t-bag.
+X Test is unchanged. Hidden-menu R3 defaults to L mode swap; other empty slots use Default after saved selection/manual recipes resolve.
 
 
 ## Menu maintenance checks
