@@ -32,6 +32,33 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
     }
 }
 #[test]
+fn leaving_rule_editor_for_categories_restores_bindings_and_releases_rule_context() {
+    let presets = MenuPresets::default();
+    let mut menu = MenuSelection::new(&presets);
+    menu.unified = true;
+    menu.input(0, &presets);
+    menu.set_training_category(2);
+    menu.menu_hidden = false;
+    let choices = menu.choices;
+    menu.open_mode_list(&presets, MenuRow::RollRules);
+    menu.add_mode_rule(&presets, MenuRow::RollRules);
+    assert!(menu.recipe_editing && menu.assist_rule_page());
+    assert_ne!(menu.choices, choices);
+    let slot = menu.row.slot().unwrap();
+    let index = menu.choices[slot as usize];
+    let draft = menu.recipe_snapshot(&presets, slot, index);
+    super::super::select_menu_action(&mut menu, &presets, "Categories", true);
+    assert!(menu.training_tab_focus);
+    assert!(!menu.assist_rule_page() && !menu.mode_rule_list);
+    assert_eq!(menu.choices, choices);
+    assert_eq!(menu.recipe_snapshot(&presets, slot, index), draft);
+    assert!(!menu.recipe_editing);
+    menu.set_training_category(1);
+    assert!(!menu.assist_rule_page());
+    assert!(!menu.display_rows().is_empty());
+}
+
+#[test]
 fn rule_list_repeats_and_page_jumps_stop_at_bounds_without_editing() {
     let source = (0..8).map(|i| format!("[bowser.roll.r{i}]\nstart_delay=0\nreaction=roll:grounded:0:20:18:any:1\nactions=grab:4\n")).collect::<String>();
     let catalog = crate::sequence_config::Catalog::parse(&source).unwrap();

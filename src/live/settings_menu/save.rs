@@ -140,11 +140,14 @@ static RETIRED_LIBRARIES: Mutex<Vec<kirby_assist_core::sequence_config::Sequence
     Mutex::new(Vec::new());
 /// Drops replaced catalogs outside the save worker.
 pub(super) fn reap_retired_libraries() {
-    let retired = std::mem::take(
-        &mut *RETIRED_LIBRARIES
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()),
-    );
+    let retired = {
+        let mut libraries = match RETIRED_LIBRARIES.try_lock() {
+            Ok(libraries) => libraries,
+            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return,
+        };
+        std::mem::take(&mut *libraries)
+    };
     drop(retired);
 }
 // Only explicit saves and cached-text replacement use this gate; never inputs,

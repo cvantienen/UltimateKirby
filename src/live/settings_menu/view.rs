@@ -117,12 +117,7 @@ pub(super) use presentation_cache::Detail;
 
 /// Fully owned, revision-tagged presentation data consumed by the draw callback.
 pub(super) struct Snapshot {
-    pub(super) details_open: bool,
-    pub(super) details_scroll: i32,
-    pub(super) details_session: u64,
-    #[cfg(test)]
-    pub(super) details_document: Vec<CString>,
-    pub(super) details_reader: Vec<CString>,
+    pub(super) direct_controls: Option<CString>,
     #[cfg(test)]
     pub(super) details: Vec<Detail>,
     #[cfg(test)]
@@ -135,8 +130,6 @@ pub(super) struct Snapshot {
     pub(super) appearance: kirby_assist_core::settings_menu::Appearance,
     #[cfg(test)]
     pub(super) editing_allowed: bool,
-    #[cfg(test)]
-    pub(super) browsing_without_fighter: bool,
     /// General menu revision represented by this presentation.
     pub(super) revision: u64,
     /// Lifecycle generation used to reject snapshots from prior sessions.
@@ -159,7 +152,6 @@ pub(super) struct Snapshot {
     pub(super) modes: bool,
     /// Whether the Training category strip has focus.
     pub(super) training_tab_focus: bool,
-    pub(super) navigation_focus: Option<usize>,
     /// Whether the Training categories have replaced the legacy all-rows view.
     #[cfg(test)]
     pub(super) training_categories_active: bool,
@@ -233,51 +225,49 @@ fn panel_widgets(
     body.iter()
         .enumerate()
         .map(|(index, line)| {
-            if selection.menu_actions.is_none() {
-                if let Some((name, cursor, picker)) = selection.rename_presentation() {
-                    match index {
-                        0 => {
-                            return PanelWidget::Field {
-                                label: c"Name".to_owned(),
-                                value: CString::new(name).unwrap_or_default(),
-                            }
-                        }
-                        1 => {
-                            return PanelWidget::Field {
-                                label: c"Character".to_owned(),
-                                value: CString::new(format!(
-                                    "{} of {}: {}\n{}",
-                                    name[..cursor].chars().count() + 1,
-                                    name.chars().count(),
-                                    name[cursor..].chars().next().unwrap_or(' '),
-                                    line.to_string_lossy()
-                                ))
-                                .unwrap_or_default(),
-                            }
-                        }
-                        2 => {
-                            return PanelWidget::Choice {
-                                label: c"Name picker".to_owned(),
-                                value: CString::new(picker).unwrap_or_default(),
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                if index == 0 {
-                    if let Some(name) = selection.delete_presentation(&profile.menu_options) {
+            if let Some((name, cursor, picker)) = selection.rename_presentation() {
+                match index {
+                    0 => {
                         return PanelWidget::Field {
-                            label: c"Delete option".to_owned(),
+                            label: c"Name".to_owned(),
+                            value: CString::new(name).unwrap_or_default(),
+                        }
+                    }
+                    1 => {
+                        return PanelWidget::Field {
+                            label: c"Character".to_owned(),
                             value: CString::new(format!(
-                                "{name}\n{}",
-                                line.to_str().unwrap_or_default()
+                                "{} of {}: {}\n{}",
+                                name[..cursor].chars().count() + 1,
+                                name.chars().count(),
+                                name[cursor..].chars().next().unwrap_or(' '),
+                                line.to_string_lossy()
                             ))
                             .unwrap_or_default(),
-                        };
+                        }
                     }
+                    2 => {
+                        return PanelWidget::Choice {
+                            label: c"Name picker".to_owned(),
+                            value: CString::new(picker).unwrap_or_default(),
+                        }
+                    }
+                    _ => {}
                 }
             }
-            if selection.menu_actions.is_some() || selection.training_tab_focus {
+            if index == 0 {
+                if let Some(name) = selection.delete_presentation(&profile.menu_options) {
+                    return PanelWidget::Field {
+                        label: c"Delete option".to_owned(),
+                        value: CString::new(format!(
+                            "{name}\n{}",
+                            line.to_str().unwrap_or_default()
+                        ))
+                        .unwrap_or_default(),
+                    };
+                }
+            }
+            if selection.training_tab_focus {
                 return presentation_cache::form_widget(
                     selection,
                     panel,
@@ -345,12 +335,12 @@ fn panel_widgets(
                     enabled: appearance.show_help,
                 };
             }
-            if index == 9 {
+            if index == 8 {
                 return PanelWidget::Action {
                     label: c"Restore defaults".to_owned(),
                 };
             }
-            if index == 10 {
+            if index == 9 {
                 return PanelWidget::Action {
                     label: c"Save appearance".to_owned(),
                 };
@@ -413,9 +403,6 @@ impl Snapshot {
     ) -> bool {
         self.lightweight
             && selection.lightweight
-            && selection.menu_actions.is_none()
-            && self.details_open == selection.details_open
-            && self.details_session == selection.details_session
             && self.generation == generation
             && self.fighter == profile.fighter_kind
             && self.content_revision == selection.content_revision
@@ -451,8 +438,6 @@ impl Snapshot {
             .row
             .slot()
             .map_or(0, |slot| selection.choices[slot as usize]);
-        self.details_scroll = selection.details_scroll;
-        self.navigation_focus = selection.navigation_focus;
         if self.row != selection.row {
             self.contextual_help = presentation_cache::contextual_help(
                 selection,
@@ -675,9 +660,7 @@ fn navigation_text(
 
 /// Selects or constructs the panel content appropriate to the active editor page.
 fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePanel {
-    if selection.menu_actions.is_some() {
-        selection.recipe_panel(&profile.menu_options)
-    } else if selection.lightweight {
+    if selection.lightweight {
         RecipePanel::default()
     } else if selection.tuning_page || selection.training_tab_focus {
         selection.recipe_panel(&profile.menu_options)
@@ -754,7 +737,6 @@ pub(super) fn build(
         .flatten();
     let timing = if !selection.lightweight
         && !selection.training_tab_focus
-        && selection.menu_actions.is_none()
         && !selection.managing()
         && !selection.tuning_page
     {
@@ -786,45 +768,7 @@ pub(super) fn build(
             }
         ))?
     };
-    // Preserve the complete selected page independently of collapsed chrome/help.
-    // The read-only document deliberately retains source text byte-for-byte.
-    let complete_panel = selection.recipe_panel(&profile.menu_options);
-    let mut document = Vec::new();
-    document.extend(complete_panel.header.iter().cloned());
-    document.extend(
-        values
-            .iter()
-            .map(|value| value.line.to_string_lossy().into_owned()),
-    );
-    document.extend(complete_panel.body.iter().cloned());
-    document.extend(complete_panel.footer.iter().cloned());
-    #[cfg(test)]
-    let details_document = text_cache::copy_lines(&document)?;
-    let contextual_help = presentation_cache::contextual_help(selection, &complete_panel);
-    let mut details_reader = Vec::new();
-    for (index, source) in document.iter().enumerate() {
-        let body_start = complete_panel.header.len() + values.len();
-        let body_end = body_start + complete_panel.body.len();
-        let source_owned_body = (body_start..body_end).contains(&index)
-            && (selection.managing() && index == body_start && complete_panel.focus.is_none()
-                || complete_panel
-                    .header
-                    .iter()
-                    .any(|line| line.starts_with("COPY RECIPE"))
-                || selection.assist_rule_page());
-        let source_owned_value = (complete_panel.header.len()..body_start).contains(&index);
-        if !source_owned_body && !source_owned_value && presentation_cache::is_control_line(source)
-        {
-            for detail in presentation_cache::details(source, true) {
-                if let Some(label) = detail.label {
-                    details_reader.push(label);
-                }
-                details_reader.push(detail.value);
-            }
-        } else if let Some(line) = text_cache::copy_text(source)? {
-            details_reader.push(line);
-        }
-    }
+    let contextual_help = presentation_cache::contextual_help(selection, &panel);
     // Some help panels repeat the same paragraph in the heading and body.
     // Keep its body copy without hiding status or editor instructions.
     #[cfg(test)]
@@ -841,7 +785,6 @@ pub(super) fn build(
     #[cfg(test)]
     let header = text_cache::copy_lines(&header_lines)?;
     let show_details = selection.training_tab_focus
-        || selection.menu_actions.is_some()
         || selection.row.slot().is_some()
         || selection.appearance.show_help
         || selection.recipe_editing
@@ -960,13 +903,28 @@ pub(super) fn build(
             })
             .collect::<Vec<_>>(),
     )?;
+    let direct_controls = Some({
+        let controls = if selection.training_tab_focus {
+            "Hold L | D-pad category | R3 open | Minus hide"
+        } else if selection.appearance_page() {
+            "Hold L | D-pad adjust | R3 toggle/select | X defaults | Y save | B back"
+        } else if selection.tuning_page {
+            "Hold L | D-pad adjust | R3 toggle | ZL/ZR group | X default | Y save | B back"
+        } else if selection.managing() {
+            "Hold L | D-pad move | R3 select/erase | X insert | Y name | ZL picker | B back"
+        } else if selection.recipe_editing {
+            "Hold L | D-pad edit | R3 select | A manage | X test | Y save | ZL/ZR step | B back"
+        } else if selection.assist_rule_page() {
+            "Hold L | D-pad rule | R3 edit/add | A manage | B back"
+        } else if selection.editing_allowed() && selection.row.slot().is_some() {
+            "Hold L | D-pad choice | R3 edit | A manage | X test | Y save | ZL/ZR page | B back"
+        } else {
+            "Hold L | D-pad move/adjust | R3 select | ZL/ZR page | B back | Minus hide"
+        };
+        CString::new(controls).unwrap()
+    });
     Ok(Snapshot {
-        details_open: selection.details_open,
-        details_scroll: selection.details_scroll,
-        details_session: selection.details_session,
-        #[cfg(test)]
-        details_document,
-        details_reader,
+        direct_controls,
         #[cfg(test)]
         details,
         #[cfg(test)]
@@ -979,8 +937,6 @@ pub(super) fn build(
         appearance: selection.appearance.validated(),
         #[cfg(test)]
         editing_allowed: selection.editing_allowed(),
-        #[cfg(test)]
-        browsing_without_fighter: selection.browsing_without_fighter,
         revision: selection.revision,
         generation,
         content_revision: selection.content_revision,
@@ -991,11 +947,9 @@ pub(super) fn build(
         lightweight: selection.lightweight,
         buttons: selection.button_menu,
         modes: selection.modes_menu,
-        training_tab_focus: selection.training_tab_focus && selection.menu_actions.is_none(),
-        navigation_focus: selection.navigation_focus,
+        training_tab_focus: selection.training_tab_focus,
         #[cfg(test)]
-        training_categories_active: selection.training_categories_active
-            && selection.menu_actions.is_none(),
+        training_categories_active: selection.training_categories_active,
         training_category: selection.training_category,
         #[cfg(test)]
         category_controls: !selection.lightweight
@@ -1021,9 +975,7 @@ pub(super) fn build(
             .row
             .slot()
             .map_or(0, |s| selection.choices[s as usize]),
-        mode: if selection.menu_actions.is_some() {
-            5
-        } else if selection.managing() {
+        mode: if selection.managing() {
             2
         } else if selection.tuning_page {
             3

@@ -1,14 +1,16 @@
 //! Shared in-memory menu state for manual recipes, assist switches and bindings.
 //!
 //! Minus opens ledge home or closes the current page. Actual Training scenes
-//! permit editing/testing and explicit save requests; other battle scenes use
-//! a three-page selector without editor or persistence controls. Navigation returns
+//! permit editing/testing and explicit save requests; other battle scenes keep
+//! selection and assist controls without recipe editing or persistence. Navigation returns
 //! a consumed-button mask so menu commands do not leak into gameplay.
 //!
 //! A selection, edit or mode toggle is session state, not an automatic disk
 //! write. The live adapter consumes explicit save requests and owns the worker,
 //! backups and catalog publication. Private editor/catalog modules remain private;
 //! tests are included from `tests/unit` under their owning modules.
+#[path = "settings_menu/appearance.rs"]
+mod appearance;
 #[cfg(test)]
 #[path = "../tests/unit/settings_menu_bindings.rs"]
 mod binding_tests;
@@ -29,11 +31,6 @@ mod input;
 mod mode_editor;
 #[path = "settings_menu/panel.rs"]
 mod panel;
-#[path = "settings_menu/appearance.rs"]
-mod appearance;
-pub use appearance::Appearance;
-#[path = "settings_menu/reference.rs"]
-mod reference;
 use crate::fighter_profiles::presets::{MenuPresets, PresetSlot};
 use crate::ledge_trap::DPAD_DOWN;
 use crate::manual_controls::{DPAD_LEFT, DPAD_RIGHT, DPAD_SIDES, DPAD_UP};
@@ -42,6 +39,7 @@ use crate::native_input::{
     MAPPER_R, MAPPER_X, MAPPER_Y, MAPPER_ZL, MAPPER_ZR,
 };
 use crate::settings::AssistSettings;
+pub use appearance::Appearance;
 pub use choices::Choice;
 
 /// `MENU_STICK_CLICK` is a configuration value used by the Smash runtime.
@@ -326,7 +324,6 @@ pub struct MenuSelection {
     pub appearance_row: usize,
     pub appearance_status: Option<String>,
     pub appearance_save_requested: bool,
-    pub browse_fighter_requested: Option<bool>,
     pub browsing_without_fighter: bool,
     /// Runtime binding input value used by MenuSelection..
     binding_input: Option<(u32, ControlLayout)>,
@@ -443,10 +440,6 @@ pub struct MenuSelection {
     hold: HoldRepeat,
     /// Minus hides/shows the panel and never starts a gameplay tool.
     pub menu_hidden: bool,
-    pub details_open: bool,
-    pub details_scroll: i32,
-    pub details_session: u64,
-    pub menu_actions: Option<usize>,
     /// First Minus page: saved recipe selection and Training L3 test, without editing.
     pub quick_menu: bool,
     /// Third page groups existing non-sequence modes and toggles.
@@ -475,7 +468,6 @@ pub struct MenuSelection {
     pub saved_tuning: crate::fighter_tuning::Tuning,
     /// Training category tabs have focus instead of the selected page.
     pub training_tab_focus: bool,
-    pub navigation_focus: Option<usize>,
 
     /// Runtime out of shield value used by MenuSelection..
     pub out_of_shield: bool,
@@ -590,8 +582,14 @@ impl MenuSelection {
         MenuRow::RollRead,
     ];
     /// Category names shown by the Training menu's tab strip.
-    pub const TRAINING_CATEGORIES: [&'static str; 6] =
-        ["Ledge", "Buttons", "Reactions", "Assists", "Fighter", "Settings"];
+    pub const TRAINING_CATEGORIES: [&'static str; 6] = [
+        "Ledge",
+        "Buttons",
+        "Reactions",
+        "Assists",
+        "Fighter",
+        "Settings",
+    ];
     /// Numeric settings available on the final Training category.
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];
     /// `ASSIST_ROWS` is a configuration value used by the Smash runtime.
@@ -648,7 +646,8 @@ impl MenuSelection {
                 &Self::LEDGE_ROWS
             }
         } else if self.training_categories_active && self.training_tab_focus
-            || self.appearance_page() {
+            || self.appearance_page()
+        {
             &[]
         } else if self.training_categories_active && self.training_category == 4 && self.tuning_page
         {
@@ -678,8 +677,10 @@ impl MenuSelection {
 
     /// Selects one of Training's navigation categories.
     pub fn set_training_category(&mut self, category: u8) {
-        self.details_open = false;
-        self.menu_actions = None;
+        if self.restore_mode_choices().is_some() {
+            self.binding_roles_stamp = None;
+        }
+        self.close_tools();
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;
         self.button_menu = self.training_category == 1;
@@ -990,7 +991,11 @@ impl MenuSelection {
     /// Checks whether ledge assistance is currently held.
     pub fn ledge_held(&self, buttons: u32) -> bool {
         let buttons = self.native_buttons(buttons)
-            & if self.menu_navigation() { !MAPPER_DPAD_BUTTONS } else { u32::MAX };
+            & if self.menu_navigation() {
+                !MAPPER_DPAD_BUTTONS
+            } else {
+                u32::MAX
+            };
         let blocked = if self.menu_hidden {
             MAPPER_DPAD_BUTTONS | MAPPER_Y
         } else if self.menu_navigation() {
@@ -1019,7 +1024,9 @@ impl MenuSelection {
         self.ledge_mode()
             && !self.cancel_pending
             && (buttons & MAPPER_DPAD_BUTTONS == 0
-                || (self.lightweight || self.unified) && !self.menu_hidden && self.lightweight_navigation())
+                || (self.lightweight || self.unified)
+                    && !self.menu_hidden
+                    && self.lightweight_navigation())
     }
     /// Telemetry is not selector content; updating it must not rebuild menu text.
     pub fn record_rule_feedback(
@@ -1224,8 +1231,6 @@ impl MenuSelection {
     /// Resolve the new battle's visibility on its first scene-aware input.
     /// Lightweight starts visible; Training starts hidden.
     pub fn begin_match(&mut self) {
-        self.menu_actions = None;
-        self.details_open = false;
         self.training_category = u8::MAX;
         self.training_categories_active = false;
         self.training_tab_focus = false;
@@ -1260,23 +1265,7 @@ fn select_menu_action(
     label: &str,
     allow_editing: bool,
 ) -> u32 {
-    let tap = |menu: &mut MenuSelection, buttons| {
-        menu.input_with_editing(0, presets, allow_editing);
-        menu.input_with_editing(MAPPER_L | buttons, presets, allow_editing)
-    };
-    menu.training_tab_focus = false;
-    menu.details_open = false;
-    menu.navigation_focus = None;
-    let actions = menu.menu_action_labels();
-    let index = actions
-        .iter()
-        .position(|value| *value == label)
-        .unwrap_or_else(|| panic!("missing {label}: {actions:?}"));
-    menu.menu_actions = Some(0);
-    for _ in 0..index {
-        tap(menu, DPAD_DOWN);
-    }
-    tap(menu, MENU_STICK_CLICK)
+    menu.dispatch_test_command(presets, label, allow_editing)
 }
 
 #[cfg(test)]
@@ -1286,7 +1275,6 @@ mod auto_spacing_tests;
 #[cfg(test)]
 #[path = "../tests/unit/settings_menu.rs"]
 mod tests;
-
 
 #[cfg(test)]
 #[path = "../tests/unit/settings_menu_maintenance.rs"]

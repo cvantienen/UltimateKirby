@@ -201,15 +201,14 @@ fn editor_tools_consume_controls_cancel_safely_and_do_not_rebuild_while_idle() {
     assert!(menu.recipe_panel(&p).header.join(" ").contains("STEP 1 /"));
     menu.input(MAPPER_ZR | MAPPER_MINUS, &p);
     assert!(menu.menu_hidden);
-    assert_eq!(menu.input(MAPPER_ZR, &p) & MAPPER_ZR, 0,
-        "gameplay shoulder is not quarantined by an action-menu confirmation");
+    assert_ne!(menu.input(MAPPER_ZR, &p) & MAPPER_ZR, 0,
+        "held direct editor shoulder remains quarantined until release");
     menu.input(0, &p);
     assert_eq!(menu.input(MAPPER_ZR, &p) & MAPPER_ZR, 0);
 }
 
-/// Regression test for `modified_save_explains_rejection_in_editor_and_tools_without_losing_edits`.
 #[test]
-fn gameplay_save_chord_cannot_write_in_editor_or_tools_and_keeps_edits() {
+fn direct_save_command_writes_in_editor_and_tools_without_changing_edits() {
     let p = presets();
     for tools in [false, true] {
         let mut menu = MenuSelection::new(&p);
@@ -223,9 +222,9 @@ fn gameplay_save_chord_cannot_write_in_editor_or_tools_and_keeps_edits() {
             tap(&mut menu, &p, MAPPER_A);
         }
         tap(&mut menu, &p, crate::native_input::MAPPER_L | MAPPER_Y);
-        assert!(!menu.save_requested);
-        assert_eq!(menu.input(crate::native_input::MAPPER_L | MAPPER_Y, &p) & MAPPER_Y, 0,
-            "face-button chord remains gameplay rather than a save command");
+        assert!(menu.save_requested);
+        assert_ne!(menu.input(crate::native_input::MAPPER_L | MAPPER_Y, &p) & MAPPER_Y, 0,
+            "held direct save command remains owned");
         assert_eq!(
             menu.recipe_snapshot(&p, crate::fighter_profiles::presets::PresetSlot::Neutral, 0),
             Some(before)
@@ -576,76 +575,7 @@ fn numbered_slot_overview_keeps_hidden_edits_visible_and_marks_saved_state() {
     assert!(!e.edited(key));
     assert!(!e.lines(key).join("\n").contains("01  Short hop *"));
 }
-/// Regression test for `training_reference_tracks_focused_move_and_picker_without_changing_recipe`.
-#[test]
-fn training_reference_tracks_focused_move_and_picker_without_changing_recipe() {
-    let p = presets();
-    let mut menu = MenuSelection::new(&p);
-    menu.show();
-    menu.input(0, &p);
-    tap(&mut menu, &p, MENU_STICK_CLICK);
-    let recipe_key = (
-        PresetSlot::Neutral as usize,
-        menu.choices[PresetSlot::Neutral as usize],
-    );
-    let editor = menu.editor.as_mut().unwrap();
-    let kind = PRESETS
-        .iter()
-        .position(|(label, _)| *label == "Dtilt")
-        .unwrap();
-    let r = editor.recipes.get_mut(&recipe_key).unwrap();
-    r.kinds[0] = kind;
-    r.sequence.actions[0] = PRESETS[kind].1;
-    editor.cursor = fields(r)
-        .iter()
-        .position(|f| matches!(f, Field::Kind(0)))
-        .unwrap();
-    let original = editor.compiled(recipe_key).unwrap();
-    let hint = menu.recipe_panel(&p).header.join(" ");
-    assert!(hint.contains("kirby / Down Tilt"));
-    assert!(hint.contains("roster avg"));
-    assert_eq!(
-        menu.editor.as_ref().unwrap().compiled(recipe_key).unwrap(),
-        original
-    );
-    menu.y_fighter_kind = 5;
-    assert!(menu
-        .recipe_panel(&p)
-        .header
-        .join(" ")
-        .contains("yoshi / Down Tilt"));
-    let editor = menu.editor.as_mut().unwrap();
-    let r = editor.recipes.get(&recipe_key).unwrap();
-    let fair = PRESETS
-        .iter()
-        .position(|(label, _)| *label == "Short hop Fair")
-        .unwrap();
-    let item = commands::candidates(r, 1)
-        .iter()
-        .position(|i| *i == fair)
-        .unwrap();
-    editor.modal = Some(commands::Modal::Picker {
-        slot: 0,
-        group: 1,
-        item,
-    });
-    assert!(menu
-        .recipe_panel(&p)
-        .header
-        .join(" ")
-        .contains("yoshi / Forward Air"));
-    assert_eq!(
-        menu.editor.as_ref().unwrap().compiled(recipe_key).unwrap(),
-        original
-    );
-    menu.lightweight = true;
-    let hint = menu.recipe_panel(&p).header.join(" ");
-    assert!(!hint.contains("REF "));
-    assert!(!hint.contains("roster avg"));
-    menu.lightweight = false;
-    menu.recipe_editing = false;
-    assert!(!menu.recipe_panel(&p).header.join(" ").contains("REF "));
-}
+
 
 /// Saves the wait consumes inputs without hidden edits or held save replay.
 #[test]
@@ -708,11 +638,11 @@ fn menu_preview_button_is_one_shot_consumed_and_menu_changes_cancel() {
     let mut menu = MenuSelection::new(&p);
     menu.show();
     menu.input(0, &p);
-    assert_ne!(tap(&mut menu, &p, MAPPER_X) & MENU_STICK_CLICK, 0);
+    assert_ne!(menu.input(crate::native_input::MAPPER_L | MAPPER_X, &p) & MAPPER_X, 0);
     assert_eq!(menu.preview_slot, Some(PresetSlot::Neutral));
     let revision = menu.revision;
     for _ in 0..10 {
-        menu.input(crate::native_input::MAPPER_L | MENU_STICK_CLICK, &p);
+        menu.input(crate::native_input::MAPPER_L | MAPPER_X, &p);
     }
     assert_eq!(menu.revision, revision);
     menu.input(0, &p);

@@ -277,9 +277,6 @@ unsafe extern "C" fn draw() {
 
     // Profile/editor cleanup and save completion run on the existing mapper
     // callback. Rendering never applies edits or destroys the fighter roster.
-    let Some(display) = display_size() else {
-        return;
-    };
     let toast = current_master_status(now);
     // There is no dependable character-select-only scene signal in this lightweight UI
     // callback. Show confirmation only after the chord instead of leaving a
@@ -300,6 +297,9 @@ unsafe extern "C" fn draw() {
             return;
         }
     }
+    let Some(display) = display_size() else {
+        return;
+    };
     let scale = (display.y / 720.0).clamp(0.65, 3.0);
     if let Some(enabled) = status {
         draw_master_toast(scale, enabled, display);
@@ -341,10 +341,14 @@ pub(super) fn install() {
     let _ = std::thread::Builder::new()
         .name("kirby-menu-input".into())
         .stack_size(2 * 1024 * 1024)
-        .spawn(|| loop {
-            std::thread::sleep(Duration::from_millis(16));
-            unsafe {
-                poll_scene_menu();
+        .spawn(|| {
+            super::preferences::worker_available();
+            loop {
+                std::thread::sleep(Duration::from_millis(16));
+                super::preferences::process_pending();
+                unsafe {
+                    poll_scene_menu();
+                }
             }
         });
 }

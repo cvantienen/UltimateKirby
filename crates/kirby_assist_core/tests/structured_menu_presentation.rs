@@ -105,12 +105,15 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
     menu.lightweight = false;
     menu.row = MenuRow::Neutral;
     let command = |menu: &mut MenuSelection, label: &str| {
+        use kirby_assist_core::native_input::{MAPPER_A, MAPPER_B};
+        let button = match label {
+            "Manage recipe" => MAPPER_A,
+            "Confirm selected item / erase character" => MENU_STICK_CLICK,
+            "Back" => MAPPER_B,
+            _ => panic!("unsupported direct command: {label}"),
+        };
         menu.input_with_editing(0, &profile.menu_options, true);
-        menu.menu_actions = Some(0);
-        let panel = menu.recipe_panel(&profile.menu_options);
-        let index = panel.body.iter().position(|line| line.trim().trim_start_matches("> ") == label).unwrap();
-        menu.menu_actions = Some(index);
-        menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &profile.menu_options, true);
+        menu.input_with_editing(MAPPER_L | button, &profile.menu_options, true);
     };
     command(&mut menu, "Manage recipe");
     command(&mut menu, "Confirm selected item / erase character");

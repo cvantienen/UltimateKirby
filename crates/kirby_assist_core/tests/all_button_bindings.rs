@@ -11,20 +11,14 @@ use kirby_assist_core::{
     settings_menu::{MenuRow, MenuSelection, MENU_STICK_CLICK},
 };
 fn menu_action(m: &mut MenuSelection, p: &MenuPresets, label: &str) {
-    use kirby_assist_core::native_input::MAPPER_DPAD_DOWN as DPAD_DOWN;
-    m.menu_actions = Some(0);
-    m.navigation_focus = None;
-    m.input(MAPPER_L, p);
-    for _ in 0..20 {
-        let panel = m.recipe_panel(p);
-        if panel.focus.and_then(|focus| panel.body.get(focus)).is_some_and(|line| line == &format!("> {label}")) {
-            m.input(MAPPER_L | MENU_STICK_CLICK, p);
-            return;
-        }
-        m.input(MAPPER_L | DPAD_DOWN, p);
-        m.input(MAPPER_L, p);
-    }
-    panic!("unavailable action: {label}");
+    let button = match label {
+        "Edit sequence" => MENU_STICK_CLICK,
+        "Save sequence" => MAPPER_Y,
+        "Test / stop sequence" => MAPPER_X,
+        _ => panic!("unsupported contextual command: {label}"),
+    };
+    m.input(0, p);
+    m.input(MAPPER_L | button, p);
 }
 fn token(slot: PresetSlot) -> &'static str {
     match slot {
@@ -228,12 +222,11 @@ fn stick_click_menu_controls_win_only_when_menu_is_visible() {
         input(&mut m, &p, 0, ControlLayout::Default);
         input(&mut m, &p, slot.button(), ControlLayout::Default);
         assert_eq!(m.preview_slot, Some(slot), "bare stick clicks keep gameplay bindings");
-        assert!(m.menu_actions.is_none());
         m.preview_slot = None;
         input(&mut m, &p, 0, ControlLayout::Default);
         input(&mut m, &p, MAPPER_L | MENU_STICK_CLICK, ControlLayout::Default);
         assert!(m.preview_slot.is_none());
-        assert!(m.menu_actions.is_some());
+        assert!(m.recipe_editing, "modified R3 opens the focused recipe editor");
     }
 }
 #[test]
@@ -1070,8 +1063,9 @@ fn r3_default_swaps_visible_lightweight_but_l_r3_only_navigates() {
         light_input(&mut menu, &p, r3, layout);
         assert!(menu.l_spacing_selected(), "held R3 is one edge");
         light_input(&mut menu, &p, 0, layout);
-        light_input(&mut menu, &p, modifier | r3, layout);
-        assert!(menu.menu_actions.is_some());
+        let consumed = light_input(&mut menu, &p, modifier | r3, layout);
+        assert_ne!(layout.physical_buttons(consumed) & r3, 0);
+        assert!(!menu.recipe_editing, "outside Training modified R3 must not open an editor");
         assert!(menu.l_spacing_selected(), "menu gesture cannot double-swap");
         light_input(&mut menu, &p, r3, layout);
         assert!(menu.l_spacing_selected(), "page press remains quarantined");
@@ -1100,9 +1094,10 @@ fn lightweight_explicit_r3_recipe_keeps_its_role_and_page_chord_never_starts_it(
         assert!(!menu.l_spacing_selected());
         menu.preview_slot = None;
         light_input(&mut menu, &p, 0, layout);
-        light_input(&mut menu, &p, modifier | r3, layout);
+        let consumed = light_input(&mut menu, &p, modifier | r3, layout);
         assert!(menu.preview_slot.is_none());
-        assert!(menu.menu_actions.is_some());
+        assert_ne!(layout.physical_buttons(consumed) & r3, 0);
+        assert!(!menu.recipe_editing, "outside Training modified R3 must not open an editor");
         assert!(!menu.l_spacing_selected());
     }
 }

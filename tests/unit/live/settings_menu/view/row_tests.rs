@@ -1,6 +1,20 @@
 use super::*;
 
 #[test]
+fn direct_menu_keeps_contextual_controls_and_appearance_actions() {
+    let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
+    let profile = profiles.profile(6).unwrap();
+    let mut selection = MenuSelection::new(&profile.menu_options);
+    selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    selection.menu_hidden = false;
+    let snapshot = build(profile, &selection, false, 0).unwrap();
+    assert!(snapshot.direct_controls.as_ref().unwrap().to_str().unwrap().contains("Y save"));
+    assert_eq!(snapshot.body.len(), 10);
+    assert!(matches!(snapshot.body_widgets[8], PanelWidget::Action { .. }));
+    assert!(matches!(snapshot.body_widgets[9], PanelWidget::Action { .. }));
+}
+
+#[test]
 fn compact_status_is_cached_without_help() {
     let profiles = kirby_assist_core::fighter_profiles::FighterProfiles::default();
     let profile = profiles.profile(0).unwrap();

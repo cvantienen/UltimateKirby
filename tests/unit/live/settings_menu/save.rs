@@ -43,6 +43,22 @@ fn job() -> Job {
 }
 
 #[test]
+fn retired_library_maintenance_does_not_wait_for_the_save_worker() {
+    let _serial = WORKER_TEST.lock().unwrap();
+    let libraries = RETIRED_LIBRARIES.lock().unwrap();
+    let (done, completion) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        reap_retired_libraries();
+        done.send(()).unwrap();
+    });
+    let completed = completion.recv_timeout(std::time::Duration::from_secs(2));
+    drop(libraries);
+    worker.join().unwrap();
+    assert!(completed.is_ok(), "maintenance waited for the catalog lock");
+    reap_retired_libraries();
+}
+
+#[test]
 fn first_recipe_and_tuning_save_create_a_missing_catalog() {
     for tuning_only in [false, true] {
         let directory = Directory::new();

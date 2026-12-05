@@ -154,7 +154,7 @@ pub(super) fn form_widget(
     let action = |label: &str| PanelWidget::Action {
         label: CString::new(label).unwrap_or_default(),
     };
-    if selection.menu_actions.is_some() || selection.managing() && panel.focus.is_some() {
+    if selection.managing() && panel.focus.is_some() {
         return action(text);
     }
     if selection.managing() || selection.training_tab_focus {
@@ -326,7 +326,6 @@ pub(super) fn contextual_help(
 ) -> Option<CString> {
     if !selection.appearance.show_help
         || selection.training_tab_focus
-        || selection.menu_actions.is_some()
         || selection.managing()
     {
         return None;

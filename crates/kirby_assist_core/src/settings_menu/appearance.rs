@@ -109,7 +109,7 @@ impl Appearance {
 
 impl MenuSelection {
     pub const APPEARANCE_CATEGORY: u8 = 5;
-    pub const APPEARANCE_ROWS: usize = 11;
+    pub const APPEARANCE_ROWS: usize = 10;
 
     pub fn appearance_page(&self) -> bool {
         !self.lightweight
@@ -119,7 +119,13 @@ impl MenuSelection {
 
     pub fn appearance_panel(&self) -> RecipePanel {
         let v = self.appearance.validated();
-        let themes = ["Charcoal · Rose", "Ocean", "Mint", "Violet", "High contrast"];
+        let themes = [
+            "Charcoal · Rose",
+            "Ocean",
+            "Mint",
+            "Violet",
+            "High contrast",
+        ];
         let anchors = [
             "Top left",
             "Top right",
@@ -138,67 +144,51 @@ impl MenuSelection {
                 format!("Vertical inset: {}%", v.offset_y),
                 format!("Background opacity: {}%", v.opacity),
                 format!("Show help: {}", if v.show_help { "ON" } else { "OFF" }),
-                "Browse fighter: Left/Right to select a profile".into(),
                 "Restore defaults: R3".into(),
                 "Save appearance: R3".into(),
             ],
             footer: vec![self.appearance_status.clone().unwrap_or_else(|| {
-                "Hold L + D-pad: adjust | L + Y: save | Release L: gameplay".into()
+                "Hold L + D-pad: adjust | Select Save appearance to save | Release L: gameplay"
+                    .into()
             })],
             focus: Some(self.appearance_row),
         }
     }
 
     pub(super) fn appearance_input(&mut self, buttons: u32, pressed: u32, pad: u32) -> Option<u32> {
-        if self.menu_hidden || !self.appearance_page() || self.training_tab_focus || !self.menu_navigation() {
+        if self.menu_hidden
+            || !self.appearance_page()
+            || self.training_tab_focus
+            || !self.menu_navigation()
+        {
             return None;
         }
+        let row_count = Self::APPEARANCE_ROWS;
         let repeat = pad.count_ones() == 1 && self.hold.step(pad);
         if pad.count_ones() == 1 && (pressed & pad != 0 || repeat) {
             if pad & (DPAD_UP | DPAD_DOWN) != 0 {
-                self.appearance_row =
-                    cycle(self.appearance_row, Self::APPEARANCE_ROWS, pad == DPAD_DOWN);
+                self.appearance_row = cycle(self.appearance_row, row_count, pad == DPAD_DOWN);
             } else {
-                let forward = pad == DPAD_RIGHT;
-                let adjust = |value: u16, step: u16, min: u16, max: u16| {
-                    if forward {
-                        value.saturating_add(step).min(max)
-                    } else {
-                        value.saturating_sub(step).max(min)
-                    }
-                };
-                let v = &mut self.appearance;
-                match self.appearance_row {
-                    0 => v.theme = cycle(v.theme as usize, 5, forward) as u8,
-                    1 => v.scale = adjust(v.scale, 5, 50, 200),
-                    2 => v.text_size = adjust(v.text_size, 1, 12, 24),
-                    3 => v.anchor = cycle(v.anchor as usize, 5, forward) as u8,
-                    4 => v.offset_x = adjust(v.offset_x, 1, 0, 40),
-                    5 => v.offset_y = adjust(v.offset_y, 1, 0, 40),
-                    6 => v.opacity = adjust(v.opacity, 5, 60, 100),
-                    7 => {},
-                    8 => self.browse_fighter_requested = Some(forward),
-                    _ => {}
-                }
-                if self.appearance_row < 8 {
-                    self.appearance_status = Some("Unsaved appearance — L + Y: Save".into());
-                }
+                self.adjust_appearance(pad == DPAD_RIGHT);
             }
             self.view_changed();
         } else if pad == 0 {
             self.hold.reset();
         }
+        let defaults_row = 8;
+        let save_row = defaults_row + 1;
         if pressed & MAPPER_A != 0 && self.appearance_row == 7 {
             self.appearance.show_help = !self.appearance.show_help;
             self.appearance_status = Some("Unsaved appearance — select Save appearance".into());
             self.view_changed();
         }
-        if pressed & MAPPER_A != 0 && self.appearance_row == 9 || pressed & MAPPER_X != 0 {
+        if pressed & MAPPER_A != 0 && self.appearance_row == defaults_row || pressed & MAPPER_X != 0
+        {
             self.appearance = Appearance::default();
-            self.appearance_status = Some("Defaults restored — L + Y: Save".into());
+            self.appearance_status = Some("Defaults restored — select Save appearance".into());
             self.view_changed();
         }
-        if pressed & MAPPER_Y != 0 || pressed & MAPPER_A != 0 && self.appearance_row == 10 {
+        if pressed & MAPPER_Y != 0 || pressed & MAPPER_A != 0 && self.appearance_row == save_row {
             self.appearance_save_requested = true;
             self.view_changed();
         }
@@ -221,6 +211,30 @@ impl MenuSelection {
                 | MAPPER_ZL
                 | MAPPER_ZR,
         )
+    }
+
+    fn adjust_appearance(&mut self, forward: bool) {
+        let adjust = |value: u16, step: u16, min: u16, max: u16| {
+            if forward {
+                value.saturating_add(step).min(max)
+            } else {
+                value.saturating_sub(step).max(min)
+            }
+        };
+        let v = &mut self.appearance;
+        match self.appearance_row {
+            0 => v.theme = cycle(v.theme as usize, 5, forward) as u8,
+            1 => v.scale = adjust(v.scale, 5, 50, 200),
+            2 => v.text_size = adjust(v.text_size, 1, 12, 24),
+            3 => v.anchor = cycle(v.anchor as usize, 5, forward) as u8,
+            4 => v.offset_x = adjust(v.offset_x, 1, 0, 40),
+            5 => v.offset_y = adjust(v.offset_y, 1, 0, 40),
+            6 => v.opacity = adjust(v.opacity, 5, 60, 100),
+            _ => {}
+        }
+        if self.appearance_row < 7 {
+            self.appearance_status = Some("Unsaved appearance — select Save appearance".into());
+        }
     }
 }
 
@@ -263,20 +277,18 @@ mod tests {
         tap(&mut m, DPAD_RIGHT);
         assert_eq!(m.appearance.scale, 105);
         let consumed = tap(&mut m, MAPPER_Y);
-        assert_eq!(consumed & MAPPER_Y, 0);
-        assert!(!m.appearance_save_requested);
-        m.appearance_row = 10;
+        assert_ne!(consumed & MAPPER_Y, 0);
+        assert!(m.appearance_save_requested);
+        m.appearance_row = 9;
         tap(&mut m, MENU_STICK_CLICK);
         assert!(m.appearance_save_requested);
         assert!(!m.save_requested && m.preview_slot.is_none());
-        m.appearance_row = 9;
+        m.appearance_row = 8;
         tap(&mut m, MENU_STICK_CLICK);
         assert_eq!(m.appearance, Appearance::default());
         m.appearance_row = 0;
         tap(&mut m, DPAD_UP);
-        assert_eq!(m.navigation_focus, Some(0));
-        tap(&mut m, DPAD_RIGHT);
-        tap(&mut m, MENU_STICK_CLICK);
+        tap(&mut m, MAPPER_B);
         assert!(m.training_tab_focus);
     }
 
@@ -295,14 +307,17 @@ mod tests {
         assert_eq!(m.input_with_editing(MAPPER_Y, &p, false) & MAPPER_Y, 0);
         assert!(!m.appearance_save_requested);
         m.input_with_editing(0, &p, false);
-        m.appearance_row = 10;
+        m.appearance_row = 9;
         m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
         assert!(m.appearance_save_requested);
         assert!(!m.save_requested && m.preview_slot.is_none());
         m.input_with_editing(0, &p, false);
         m.appearance_row = MenuSelection::APPEARANCE_ROWS - 1;
         m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
-        assert!(m.appearance_save_requested, "the selected Save row must work too");
+        assert!(
+            m.appearance_save_requested,
+            "the selected Save row must work too"
+        );
         assert!(!m.save_requested && m.preview_slot.is_none());
         assert_eq!(m.appearance.theme, 2, "Save must not reset appearance");
     }

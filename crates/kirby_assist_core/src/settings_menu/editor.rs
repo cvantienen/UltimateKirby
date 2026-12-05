@@ -1171,6 +1171,12 @@ impl RecipeEditor {
             self.cursor = cycle(self.cursor, fields(r).len(), down);
         }
     }
+    pub fn picker_field(&self, key: (usize, usize)) -> bool {
+        self.recipes.get(&key).is_some_and(|recipe| {
+            matches!(focus(&fields(recipe), self.cursor), Field::Kind(_) | Field::Buttons(_))
+        })
+    }
+
     /// Determines whether the `repeatable` condition holds.
     pub fn repeatable(&self, key: (usize, usize)) -> bool {
         self.recipes.get(&key).is_some_and(|r| {
@@ -1227,35 +1233,6 @@ impl RecipeEditor {
             self.cursor = self.cursor.min(fields(r).len() - 1);
         }
         changed
-    }
-    /// Determines whether the `reference_visible` condition holds.
-    pub(super) fn reference_visible(&self) -> bool {
-        matches!(self.modal, None | Some(commands::Modal::Picker { .. }))
-    }
-    /// Returns an optional `reference_label` value.
-    pub(super) fn reference_label(&self, key: (usize, usize)) -> Option<&'static str> {
-        let r = self.recipes.get(&key)?;
-        if let Some(commands::Modal::Picker { group, item, .. }) = self.modal {
-            let kind = *commands::candidates(r, group).get(item)?;
-            return PRESETS.get(kind).map(|(label, _)| *label);
-        }
-        if self.modal.is_some() {
-            return None;
-        }
-        let slot = field_slot(focus(&fields(r), self.cursor))?;
-        let (label, preset) = PRESETS.get(r.kinds[slot])?;
-        match (r.sequence.actions[slot], *preset) {
-            (
-                Action::Input { buttons, stick, .. },
-                Action::Input {
-                    buttons: b,
-                    stick: s,
-                    ..
-                },
-            ) if buttons == b && stick == s => Some(*label),
-            (Action::Tap { .. }, Action::Tap { .. }) => Some("Repeated taps"),
-            _ => None,
-        }
     }
     /// Returns the `panel` result.
     pub fn panel(&self, key: (usize, usize), editing: bool) -> super::RecipePanel {

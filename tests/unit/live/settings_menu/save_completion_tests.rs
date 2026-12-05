@@ -81,20 +81,13 @@ fn tap(selection: &mut MenuSelection, profiles: &FighterProfiles, buttons: u32) 
 }
 
 fn select_action(selection: &mut MenuSelection, profiles: &FighterProfiles, label: &str) {
-    use kirby_assist_core::native_input::MAPPER_DPAD_DOWN;
-    selection.menu_actions = Some(0);
-    selection.navigation_focus = None;
-    let presets = &profiles.profile(15).unwrap().menu_options;
-    for _ in 0..32 {
-        let panel = selection.recipe_panel(presets);
-        if panel.focus.and_then(|focus| panel.body.get(focus))
-            .is_some_and(|line| line == &format!("> {label}")) {
-            tap(selection, profiles, MAPPER_L | MENU_STICK_CLICK);
-            return;
-        }
-        tap(selection, profiles, MAPPER_L | MAPPER_DPAD_DOWN);
-    }
-    panic!("menu action unavailable: {label}");
+    let button = match label {
+        "Save sequence" => MAPPER_Y,
+        "Edit sequence" => MENU_STICK_CLICK,
+        "Back" => kirby_assist_core::native_input::MAPPER_B,
+        _ => panic!("unsupported contextual command: {label}"),
+    };
+    tap(selection, profiles, MAPPER_L | button);
 }
 
 #[test]
@@ -398,7 +391,7 @@ fn confirmed_match_end_preserves_profiles_but_releases_actionable_metadata() {
 }
 
 #[test]
-fn browsing_another_fighter_keeps_appearance_page_and_current_row() {
+fn appearance_no_longer_browses_another_fighter() {
     use kirby_assist_core::native_input::{ControlLayout, MAPPER_L, MAPPER_DPAD_RIGHT};
     let _guard = save_test_guard();
     PROFILES.get_or_init(FighterProfiles::default);
@@ -417,8 +410,9 @@ fn browsing_another_fighter_keeps_appearance_page_and_current_row() {
     selection.appearance_row = 8;
     menu.input(input(MAPPER_L | MAPPER_DPAD_RIGHT));
     menu.input(input(0));
-    assert_ne!(menu.kind, original);
+    assert_eq!(menu.kind, original);
     let selection = menu.current().unwrap();
+    assert!(!selection.appearance_panel().body.iter().any(|line| line.contains("Browse fighter")));
     assert!(selection.appearance_page() && !selection.menu_hidden);
     assert_eq!(selection.appearance_row, 8);
     assert!(!selection.training_tab_focus);
@@ -452,7 +446,7 @@ fn retained_appearance_adjustments_are_not_discarded_on_the_next_poll() {
 }
 
 #[test]
-fn no_fighter_menu_browses_a_profile_without_claiming_gameplay_scope() {
+fn no_fighter_menu_preserves_selection_without_claiming_gameplay_scope() {
     use kirby_assist_core::native_input::{ControlLayout, MAPPER_MINUS};
     let _guard = save_test_guard();
     super::super::PROFILES.get_or_init(FighterProfiles::default);
@@ -477,7 +471,6 @@ fn no_fighter_menu_browses_a_profile_without_claiming_gameplay_scope() {
     menu.input(input(MAPPER_MINUS));
     assert!(!menu.scope && !menu.ledge_held);
     let selection = menu.current().unwrap();
-    assert!(selection.browsing_without_fighter);
     assert!(!selection.menu_hidden);
     assert_ne!(menu.consumed & MAPPER_MINUS, 0);
     assert!(menu.scoped().is_none());
@@ -488,7 +481,6 @@ fn no_fighter_menu_browses_a_profile_without_claiming_gameplay_scope() {
     menu.input(battle);
     assert!(menu.scope);
     assert_eq!(menu.kind, battle.fighter_kind);
-    assert!(!menu.current().unwrap().browsing_without_fighter);
     assert!(menu.for_fighter(kirby_assist_core::fighter_kinds::KIRBY).is_none());
 }
 
@@ -706,22 +698,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     };
     let save_action = |menu: &mut SettingsMenu| {
         sample(menu, 0);
-        let selection = menu.selections.get_mut(&15).unwrap();
-        selection.menu_actions = Some(0);
-        selection.navigation_focus = None;
-        for _ in 0..32 {
-            let selection = &menu.selections[&15];
-            let panel = selection.recipe_panel(presets);
-            if panel.focus.and_then(|focus| panel.body.get(focus))
-                .is_some_and(|line| line == "> Save sequence" || line == "> Save fighter settings") {
-                sample(menu, MAPPER_L | MENU_STICK_CLICK);
-                return;
-            }
-            sample(menu, MAPPER_L | kirby_assist_core::native_input::MAPPER_DPAD_DOWN);
-            sample(menu, MAPPER_L);
-        }
-        let selection = &menu.selections[&15];
-        panic!("Save sequence action unavailable: row={:?}, editing={}, hidden={}, category={}, panel={:?}", selection.row, selection.recipe_editing, selection.menu_hidden, selection.training_category, selection.recipe_panel(presets).body);
+        sample(menu, MAPPER_L | MAPPER_Y);
     };
     for (row, choice) in rows
         .into_iter()

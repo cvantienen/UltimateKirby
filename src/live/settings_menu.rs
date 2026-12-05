@@ -224,7 +224,6 @@ fn end_preview(selection: &mut MenuSelection) {
 pub(super) struct SettingsMenu {
     appearance: kirby_assist_core::settings_menu::Appearance,
     appearance_status: Option<String>,
-    browsing_kind: Option<i32>,
     /// Selections retained by native fighter kind.
     selections: BTreeMap<i32, MenuSelection>,
     /// Native fighter kind currently selected by the menu.
@@ -252,7 +251,6 @@ pub(super) struct SettingsMenu {
     passthrough_buttons: Option<(u32, kirby_assist_core::native_input::ControlLayout)>,
     /// Defers the request to open the quick menu until selection input.
     open_requested: bool,
-    appearance_browse_row: Option<usize>,
     /// Defers restoration of saved training state until gameplay resumes.
     resume_saved_state: bool,
 }
@@ -702,8 +700,7 @@ impl SettingsMenu {
         let kind = if fighter_present {
             kind
         } else {
-            self.browsing_kind
-                .or(self.kind)
+            self.kind
                 .or(Some(kirby_assist_core::fighter_kinds::KIRBY))
         };
         let profile = kind.and_then(|kind| PROFILES.get()?.profile(kind));
@@ -729,23 +726,8 @@ impl SettingsMenu {
         let file_list_changed = self.poll_save_result();
         self.scope = gameplay;
         let selection = self.selections.get_mut(&kind).unwrap();
-        if !fighter_present && self.browsing_kind.is_none() {
-            self.browsing_kind = Some(kind);
-        }
         selection.appearance = self.appearance;
         selection.appearance_status = self.appearance_status.clone();
-        if let Some(row) = self
-            .appearance_browse_row
-            .take()
-            .filter(|_| !fighter_present)
-        {
-            selection.menu_hidden = false;
-            selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
-            selection.training_tab_focus = false;
-            selection.appearance_row = row;
-            selection.observe_physical_passthrough(physical, layout);
-            bump_content(selection);
-        }
         if selection.browsing_without_fighter != !fighter_present {
             selection.browsing_without_fighter = !fighter_present;
             bump_content(selection);
@@ -781,7 +763,6 @@ impl SettingsMenu {
             },
         );
         update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
-        let browse = selection.browse_fighter_requested.take();
         #[cfg(not(test))]
         if gameplay {
             menu::publish_battle_hud(selection);
@@ -817,22 +798,6 @@ impl SettingsMenu {
             && menu::publish(profile, selection, *auto_mash)
         {
             self.view_revision = Some(selection.revision);
-        }
-        if let Some(forward) = browse.filter(|_| !fighter_present) {
-            let mut next = kind;
-            for _ in 0..kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT {
-                let count = kirby_assist_core::fighter_kinds::PLAYABLE_KIND_COUNT;
-                next = (next + if forward { 1 } else { count - 1 }) % count;
-                if PROFILES.get().is_some_and(|p| p.profile(next).is_some()) {
-                    break;
-                }
-            }
-            self.browsing_kind = Some(next);
-            self.appearance_browse_row = Some(8);
-            self.open_requested = false;
-            self.view_revision = None;
-            #[cfg(not(test))]
-            menu::clear();
         }
         changed
     }

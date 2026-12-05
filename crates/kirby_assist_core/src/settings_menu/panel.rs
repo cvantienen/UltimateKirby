@@ -5,57 +5,8 @@ use crate::fighter_tuning::{self, Tuning};
 impl MenuSelection {
     /// Returns the `recipe_panel` result.
     pub fn recipe_panel(&self, presets: &MenuPresets) -> RecipePanel {
-        if let Some(cursor) = self.menu_actions {
-            return RecipePanel {
-                header: vec!["MENU ACTIONS".into()],
-                body: self.menu_action_labels().iter().enumerate().map(|(index, label)| {
-                    format!("{} {label}", if cursor == index { ">" } else { " " })
-                }).collect(),
-                footer: vec![
-                    "Hold L: menu controls | Up/Down: move | Left/Right: adjust | R3: select | Minus: show/hide | Release L: gameplay".into(),
-                ],
-                focus: Some(cursor),
-            };
-        }
         let mut panel = self.recipe_panel_contents(presets);
-        if !self.lightweight {
-            panel.footer.insert(0, "Visible menu: hold L + D-pad for menu controls | Release L to return L and held D-pad inputs to gameplay".into());
-        } else if self.unified {
-            panel.footer.insert(0, "Visible menu: hold L for menu controls | Release L for gameplay | Release used buttons before gameplay resumes".into());
-        }
-        if self.unified && !self.menu_editing_allowed {
-            panel.footer = vec![
-                "Visible menu: hold L + D-pad for menu controls | Release L for gameplay | Minus: close".into(),
-                "Choice and assist-mode controls remain available; sequence editing, testing and file saves are only in Training.".into(),
-            ];
-        }
-        let controls = "Hold L: menu controls | Up/Down: move | Left/Right: adjust | R3: select | Minus: show/hide | Release L: gameplay";
-        for line in panel.header.iter_mut().chain(&mut panel.body).chain(&mut panel.footer) {
-            if ["A:", "B:", "X:", "Y:", "ZL:", "ZR:", "R3:", "R3/L3:", "R+Left/Right:", "Hold R:", "L3:", "Hold L + ", "L + Left/Right:", "Up/Down:", "Left/Right:"].iter().any(|key| {
-                line.starts_with(key) || line.contains(&format!(" | {key}")) || line.contains(&format!("   {key}"))
-            }) {
-                *line = controls.into();
-            }
-        }
-        panel.footer.retain(|line| {
-            !line.starts_with("Visible menu:")
-                && !line.starts_with("Hold L")
-                && !line.starts_with("Release L")
-                && !line.starts_with("Up/Down:")
-                && !line.starts_with("ZL/ZR:")
-                && !line.starts_with("R+")
-                && !line.starts_with("L +")
-                && !line.starts_with("R3:")
-                && !line.starts_with("Minus:")
-                && !line.starts_with("Left/Right:")
-                && !line.starts_with("D-pad ")
-                && !line.starts_with("A:")
-                && !line.starts_with("B:")
-                && !line.starts_with("X:")
-                && !line.starts_with("Y:")
-                && !line.starts_with("R3/L3:")
-        });
-        panel.footer.push(controls.into());
+        panel.footer.clear();
         panel
     }
 
@@ -71,7 +22,8 @@ impl MenuSelection {
                 header: vec![format!(
                     "{} | {}",
                     self.row.label(),
-                    Self::TRAINING_CATEGORIES[(self.training_category as usize).min(Self::TRAINING_CATEGORIES.len() - 1)]
+                    Self::TRAINING_CATEGORIES[(self.training_category as usize)
+                        .min(Self::TRAINING_CATEGORIES.len() - 1)]
                 )],
                 body: vec!["Hold L: Up/Down chooses a category; R3 opens it".into()],
                 footer: vec![
@@ -137,12 +89,12 @@ impl MenuSelection {
                         _ => "Uses the existing input helper; no input recipe runs. The game still decides whether the action is available.",
                     }.into(),
                     if builtin == crate::button_bindings::Builtin::Normal {
-                        "Keeps the button's normal action. Use menu actions to manage or add a custom sequence."
+                        "Keeps the button's normal action. Hold L + A to manage or add a custom sequence."
                     } else {
                         "This assignment replaces the button's normal action. Assign it to another button to move its control."
                     }.into(),
                 ],
-                footer: vec!["Use menu actions to save or manage this assignment.".into()],
+                footer: vec!["Hold L + Y to save or L + A to manage this assignment.".into()],
                 focus: None,
             };
         }
@@ -273,9 +225,9 @@ impl MenuSelection {
         };
         if !self.editor.as_ref().is_some_and(|e| e.command_active()) {
             panel.footer.push(if self.recipe_editing {
-                "Use the Actions menu for step tools and recipe options.".into()
+                "Hold L + ZL + ZR for step tools; L + A for recipe management.".into()
             } else {
-                "Use the Actions menu to manage this list.".into()
+                "Hold L + A to manage this list.".into()
             });
             if self.recipe_editing {
                 panel
@@ -292,7 +244,7 @@ impl MenuSelection {
                 .insert(0, format!("MODE RESPONSE: {}", row.label()));
             panel
                 .footer
-                .push("Use menu actions to change rules or return to the rule list.".into());
+                .push("Hold L + B to return to the rule list.".into());
         }
         if let Some(status) = &self.save_status {
             panel.footer.push(status.clone());
@@ -301,20 +253,6 @@ impl MenuSelection {
             panel
                 .header
                 .insert(0, "TEST RUNNING | X or a menu change cancels".into());
-        }
-        if self.recipe_editing && !self.lightweight {
-            if let Some(editor) = self.editor.as_ref().filter(|e| e.reference_visible()) {
-                let hint_slot = if self.mode_editor_origin.is_some() {
-                    PresetSlot::X
-                } else {
-                    slot
-                };
-                panel.header.extend(reference::hints(
-                    self.y_fighter_kind,
-                    hint_slot,
-                    editor.reference_label(key),
-                ));
-            }
         }
         panel
     }

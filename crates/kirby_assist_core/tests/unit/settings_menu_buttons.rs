@@ -144,11 +144,11 @@ fn long_list_choice_repeat_and_page_jump_preserve_single_press_toggles() {
     m.input(MAPPER_MINUS, &p);
     m.input(0, &p);
     let initial_choice = m.choices[0];
-    assert_eq!(m.input(MAPPER_L | MAPPER_R | DPAD_RIGHT, &p) & MAPPER_R, 0);
+    assert_ne!(m.input(MAPPER_L | MAPPER_R | DPAD_RIGHT, &p) & MAPPER_R, 0);
     assert_eq!(
         m.choices[0],
-        (initial_choice + 1) % p.list(PresetSlot::Neutral).options.len(),
-        "D-pad remains usable; R does not add a page jump"
+        initial_choice,
+        "conflicting direct command plus D-pad must not change the choice"
     );
     m.set_training_category(3);
     m.row = MenuRow::AutoTech;
@@ -172,12 +172,13 @@ fn fighter_setting_navigation_repeats_and_jumps_only_visible_rows() {
         .filter(|i| m.tuning_group_visible(*i))
         .collect::<Vec<_>>();
     m.tuning_row = visible[0];
-    assert_eq!(m.input(MAPPER_L | MAPPER_R | DPAD_DOWN, &p) & MAPPER_R, 0);
+    assert_ne!(m.input(MAPPER_L | MAPPER_R | DPAD_DOWN, &p) & MAPPER_R, 0);
     let with_r = m.tuning_row;
     m.input(0, &p);
     m.tuning_row = visible[0];
     m.input(MAPPER_L | DPAD_DOWN, &p);
-    assert_eq!(m.tuning_row, with_r, "R does not change D-pad navigation");
+    assert_eq!(with_r, visible[0], "conflicting command leaves the cursor unchanged");
+    assert_ne!(m.tuning_row, with_r, "fresh D-pad navigates visible settings");
     let once = m.tuning_row;
     m.input(0, &p);
     for _ in 0..24 {
@@ -259,16 +260,16 @@ fn compact_selector_preserves_unassigned_manual_buttons() {
 }
 
 #[test]
-fn compact_l3_tests_highlighted_recipe_once_and_manual_attack_cancels_without_swallowing_a() {
+fn direct_preview_tests_highlighted_recipe_once_and_manual_attack_cancels_without_swallowing_a() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.show_quick();
     m.input(0, &p);
-    assert_ne!(action(&mut m, &p, "Test / stop sequence", true) & MENU_STICK_CLICK, 0);
+    assert_ne!(m.input(MAPPER_L | MAPPER_X, &p) & MAPPER_X, 0);
     assert_eq!(m.preview_slot, Some(PresetSlot::Neutral));
     let revision = m.revision;
     for _ in 0..20 {
-        m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+        m.input(MAPPER_L | MAPPER_X, &p);
     }
     assert_eq!(m.revision, revision);
     m.input(0, &p);
@@ -485,8 +486,10 @@ fn training_tabs_cycle_all_categories_return_and_block_editor_commands() {
         assert_eq!(m.training_category, category, "held input must not repeat");
         for button in [MAPPER_X, MAPPER_Y, MENU_L3] {
             m.input(0, &p);
-            assert_eq!(m.input(button | MAPPER_L, &p) & button, 0,
-                "face buttons remain gameplay while choosing categories");
+            let consumed = m.input(button | MAPPER_L, &p);
+            if button != MENU_L3 {
+                assert_ne!(consumed & button, 0, "direct commands stay owned while choosing categories");
+            }
             assert!(m.training_tab_focus);
             assert!(!m.recipe_editing && !m.managing() && !m.assist_rule_page());
             assert!(m.preview_slot.is_none());
@@ -1039,7 +1042,8 @@ fn match_autopilot_stays_active_for_consumed_menu_dpad_but_not_hidden_gameplay_d
     assert!(!m.autopilot_held(DPAD_DOWN));
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
-    assert!(m.autopilot_held(MENU_STICK_CLICK));
+    assert!(m.autopilot_held(MAPPER_L | MENU_STICK_CLICK),
+        "row={:?}, cancel={}, auto_ledge={}", m.row, m.cancel_pending, m.auto_ledge);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
     assert!(m.menu_hidden);

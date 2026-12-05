@@ -102,13 +102,12 @@ pub(super) unsafe fn admit_mapper_callback(
         refresh_master_match_lock(ready);
         (controller, ready)
     });
+    // Only the configured physical controller may establish participation.
+    let (controller, master_ready_go) = selected?;
     settings_menu::poll_maintenance();
     if !RUNTIME_ENABLED.load(Ordering::Acquire) {
         return None;
     }
-
-    // Only the configured physical controller may establish participation.
-    let (controller, master_ready_go) = selected?;
     if (*controller).connected == 0 {
         runtime::suspend_participation();
         return None;

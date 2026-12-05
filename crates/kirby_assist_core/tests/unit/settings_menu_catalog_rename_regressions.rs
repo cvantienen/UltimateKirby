@@ -34,7 +34,7 @@ fn rename_picker_switch_invalidates_menu_content_without_editing_recipe() {
         assert_eq!(m.recipe_revision, recipes);
         assert!(m.recipe_panel(&p).into_lines().join(" ").contains(expected));
         let after = m.content_revision;
-        m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+        m.input(MAPPER_L, &p);
         m.input(0, &p);
         assert_eq!(m.content_revision, after);
     }

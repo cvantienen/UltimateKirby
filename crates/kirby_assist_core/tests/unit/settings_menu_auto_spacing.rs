@@ -105,49 +105,6 @@ fn browsing_every_category_preserves_held_helpers_and_unmodified_gameplay() {
 }
 
 #[test]
-fn details_navigation_is_read_only_and_never_cancels_assists() {
-    let presets = MenuPresets::default();
-    for spacing in [false, true] {
-        let mut m = MenuSelection::new(&presets);
-        m.unified = true;
-        m.menu_hidden = false;
-        m.l_spacing_selected = spacing;
-        m.set_training_category(0);
-        m.input_with_editing(0, &presets, true);
-        let choices = m.choices;
-        let row = m.row;
-        let revision = m.recipe_revision;
-        m.input_with_editing(MAPPER_L | MAPPER_R, &presets, true);
-        let consumed = menu_action(&mut m, &presets, "Details");
-        assert!(m.details_open && !m.managing());
-        assert_ne!(consumed & MENU_STICK_CLICK, 0);
-        assert!(!m.cancel_pending);
-        let session = m.details_session;
-        for button in [DPAD_DOWN, DPAD_DOWN, DPAD_UP] {
-            m.input_with_editing(MAPPER_L, &presets, true);
-            m.input_with_editing(MAPPER_L | button, &presets, true);
-            assert_eq!(m.auto_spacing_held(), spacing);
-            assert_eq!(m.ledge_held(MAPPER_L), !spacing);
-            assert!(!m.cancel_pending);
-        }
-        assert_eq!(m.details_scroll, 1);
-        assert_eq!((m.choices, m.row, m.recipe_revision), (choices, row, revision));
-        m.input_with_editing(0, &presets, true);
-        let consumed = m.input_with_editing(MAPPER_A | MAPPER_B, &presets, true);
-        assert_eq!(consumed & (MAPPER_A | MAPPER_B), 0);
-        assert!(m.details_open);
-        m.input_with_editing(MAPPER_L, &presets, true);
-        menu_action(&mut m, &presets, "Back");
-        assert!(!m.details_open && !m.managing());
-        menu_action(&mut m, &presets, "Details");
-        assert!(m.details_open && m.details_session != session && m.details_scroll == 0);
-        m.input_with_editing(MAPPER_L | MAPPER_MINUS, &presets, true);
-        assert!(!m.details_open && m.menu_hidden);
-        assert!(!m.cancel_pending);
-    }
-}
-
-#[test]
 fn unified_editor_commands_require_l_and_dpad_gameplay_returns_on_release() {
     let presets = MenuPresets::default();
     let mut m = MenuSelection::new(&presets);
@@ -189,7 +146,7 @@ fn opening_and_browsing_recipe_tools_does_not_cancel_held_ledge_or_spacing() {
         m.set_training_category(0);
         m.input_with_editing(0, &presets, true);
         m.input_with_editing(MAPPER_L, &presets, true);
-        menu_action(&mut m, &presets, "Edit sequence");
+        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &presets, true);
         assert!(m.recipe_editing);
         assert!(!m.cancel_pending);
         assert_eq!(m.auto_spacing_held(), spacing);
@@ -203,7 +160,7 @@ fn opening_and_browsing_recipe_tools_does_not_cancel_held_ledge_or_spacing() {
         m.recipe_editing = false;
         assert!(!m.cancel_pending);
         m.input_with_editing(MAPPER_L, &presets, true);
-        menu_action(&mut m, &presets, "Manage recipe");
+        m.input_with_editing(MAPPER_L | MAPPER_A, &presets, true);
         assert!(m.managing());
         assert!(!m.cancel_pending);
         assert_eq!(m.auto_spacing_held(), spacing);
@@ -515,7 +472,8 @@ fn l_modes_reserve_custom_buttons_in_both_layouts_and_menu_states() {
                     menu.input_with_editing(layout.policy_buttons(physical), &presets, false);
                 }
                 assert!(menu.preview_slot.is_none(), "{layout:?}, hidden={hidden}, spacing={spacing}");
-                assert_eq!(menu.auto_spacing_held(), spacing);
+                assert_eq!(menu.auto_spacing_held(), spacing,
+                    "layout={layout:?}, hidden={hidden}, spacing={spacing}, cancel={}", menu.cancel_pending);
                 for physical in [0, MAPPER_Y] {
                     menu.set_binding_input(physical, layout);
                     menu.input_with_editing(layout.policy_buttons(physical), &presets, false);
