@@ -186,8 +186,8 @@ pub(crate) unsafe fn meter_height(label: &CStr, value: &CStr, width: f32) -> f32
 
 pub(crate) unsafe fn push_theme(accent: ImVec4_c, scale: f32) {
     for (slot, tint) in [
-        (ImGuiCol_FrameBg, color(0.12, 0.15, 0.21, 1.0)),
-        (ImGuiCol_Button, color(accent.x, accent.y, accent.z, 0.14)),
+        (ImGuiCol_FrameBg, color(0.09, 0.10, 0.12, 1.0)),
+        (ImGuiCol_Button, color(0.11, 0.12, 0.15, 1.0)),
         (ImGuiCol_Header, color(accent.x, accent.y, accent.z, 0.22)),
         (ImGuiCol_CheckMark, palette::success()),
         (ImGuiCol_SliderGrab, accent),
@@ -196,9 +196,9 @@ pub(crate) unsafe fn push_theme(accent: ImVec4_c, scale: f32) {
     ] {
         igPushStyleColor_Vec4(slot as _, tint);
     }
-    igPushStyleVar_Float(ImGuiStyleVar_FrameRounding as _, 6.0 * scale);
-    igPushStyleVar_Float(ImGuiStyleVar_GrabRounding as _, 6.0 * scale);
-    igPushStyleVar_Vec2(ImGuiStyleVar_FramePadding as _, ImVec2_c { x: 4.0 * scale, y: 1.0 * scale });
+    igPushStyleVar_Float(ImGuiStyleVar_FrameRounding as _, 7.0 * scale);
+    igPushStyleVar_Float(ImGuiStyleVar_GrabRounding as _, 7.0 * scale);
+    igPushStyleVar_Vec2(ImGuiStyleVar_FramePadding as _, ImVec2_c { x: 12.0 * scale, y: 7.0 * scale });
 }
 
 pub(crate) unsafe fn pop_theme() {

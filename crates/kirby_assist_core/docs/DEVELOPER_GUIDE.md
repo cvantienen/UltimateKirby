@@ -11,6 +11,37 @@ host-only frame loop that shows the most compact version of the core API.
 This is the canonical beginner Rust tutorial; the maintained site workflow in
 `docs/DEVELOPMENT.md` explains how to choose a change and validate it.
 
+## Useful commands
+
+Run the focused host-only menu checks from the repository root (no Switch build or upload):
+
+```sh
+cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --test lightweight_menu_render --test structured_menu_presentation
+cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --lib appearance
+```
+
+## Main menu appearance
+
+The main menu uses an AutoSmash-style charcoal frame, accent highlights, spaced
+fields, and a scrolling content panel with controller help below it. Its default
+680 × 560 frame sits at (28, 28) on the 1280 × 720 canvas. Pages keep the same
+chosen dimensions instead of resizing to their content or font size.
+
+Appearance settings include width, height, pixel X/Y offsets, background opacity
+(35–100%), corner rounding, and teal/blue/amber/violet accents. Existing UI scale,
+text size, anchor, percentage insets, help, high contrast, reset, and explicit SD
+save remain available. Pixel offsets are relative to the selected anchor and add
+to legacy percentage insets; Center remains centered. Placement is clamped to
+keep the frame on-screen. Font scale changes text, not frame size; effective text
+is capped at 24 canvas pixels to keep navigation and the footer usable. Layout
+spacing follows display resolution independently of text scale.
+Long pages scroll to the controller-selected row rather than shrinking text.
+
+Hold L for navigation; retain the existing D-pad, R3, A/B/X/Y, and Minus controls.
+Use Save appearance (or Y) to persist changes to `sd:/ultimate/kirby_assist/menu.json`.
+Legacy appearance files remain readable. Gameplay options, recipes, controller
+arbitration, and the separate player-icon mode HUD are unchanged.
+
 ## Rust vocabulary, using this project
 
 ### Package, crate, module, and re-export

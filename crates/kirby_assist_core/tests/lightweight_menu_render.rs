@@ -126,6 +126,7 @@ pub mod bindings {
     pub const ImGuiCol_SliderGrab: i32 = 10;
     pub const ImGuiCol_PopupBg: i32 = 11;
     pub const ImGuiCol_TextDisabled: i32 = 12;
+    pub const ImGuiCol_ChildBg: i32 = 13;
     pub const ImGuiSliderFlags_NoInput: i32 = 128;
     pub const ImGuiStyleVar_FrameRounding: i32 = 5;
     pub const ImGuiStyleVar_GrabRounding: i32 = 6;
@@ -729,8 +730,8 @@ fn compact_menu_uses_one_pane_without_legacy_reader_or_mutation() {
             let t = t.borrow();
             assert!(t.window_size[0] <= 1280.0 * 0.85);
             assert!(t.window_size[1] <= 720.0 * 0.85);
-            assert!(t.window_size[0] <= 520.0);
-            assert!(t.window_size[1] <= 720.0 * 0.72);
+            assert_eq!(t.window_size, menu.appearance.panel_size(1280.0, 720.0));
+            
             assert!(!t.finished.iter().any(|r| r.name == "##reference"));
             assert!(t.smallest_font >= 15.0);
             assert!(!t.finished.iter().any(|r| r.name == "##page_details"));
@@ -759,7 +760,7 @@ fn explicit_same_line_columns_keep_separate_text_and_shared_vertical_position() 
 }
 
 #[test]
-fn combined_menu_paths_scale_fonts_and_dimensions_together() {
+fn menu_font_scale_does_not_override_saved_dimensions() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     for lightweight in [false, true] {
@@ -784,9 +785,10 @@ fn combined_menu_paths_scale_fonts_and_dimensions_together() {
                 (t.window_size, t.smallest_font)
             }));
         }
-        assert!((measured[1].1 / measured[0].1 - 2.0).abs() < 0.001);
+        assert!(measured[1].1 >= measured[0].1);
+        assert!(measured[1].1 <= 24.0);
         for axis in 0..2 {
-            assert!((measured[1].0[axis] / measured[0].0[axis] - 2.0).abs() < 0.001);
+            assert_eq!(measured[1].0[axis], measured[0].0[axis]);
         }
     }
 }
@@ -871,9 +873,7 @@ fn categories_fit_content_and_highlighting_settings_does_not_expand_panel() {
         TRACE.with(|t| {
             let t = t.borrow();
             sizes.push(t.window_size);
-            assert!(t.window_size[1] <= 720.0 * 0.40,
-                "category picker reserves empty space: {:?}", t.window_size);
-            assert!(t.window_size[0] <= 1280.0 * 0.38, "category picker is unnecessarily wide");
+            assert_eq!(t.window_size, menu.appearance.panel_size(1280.0, 720.0));
             for category in &snapshot.categories {
                 assert!(t.text.iter().any(|text| text == category.to_str().unwrap()));
             }
@@ -912,8 +912,7 @@ fn category_picker_fits_rows_at_handheld_and_docked_sizes_without_shrinking_text
                 let t = t.borrow();
                 let category_region = t.finished.iter().find(|r| r.name == "##categories").unwrap();
                 let font = menu.appearance.font_size(height);
-                assert!(t.window_size[1] < font * 13.0 + 50.0 * menu.appearance.ui_scale(height),
-                    "category panel has excessive spare height: {:?}", t.window_size);
+                assert_eq!(t.window_size, menu.appearance.panel_size(width, height));
                 assert!(category_region.content_max_y <= category_region.height,
                     "category labels overflow the compact viewport");
                 assert!((t.smallest_font - font).abs() < 0.001);
@@ -946,14 +945,14 @@ fn directions_adjust_appearance_settings_without_leaving_pages() {
     let help = menu.appearance.show_help;
     input(&mut menu, p, MAPPER_L, true);
     input(&mut menu, p, MAPPER_L | DPAD_RIGHT, true);
-    assert_eq!(menu.appearance.show_help, help);
+    assert_ne!(menu.appearance.show_help, help);
     input(&mut menu, p, MAPPER_L, true);
     input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
-    assert_ne!(menu.appearance.show_help, help);
+    assert_eq!(menu.appearance.show_help, help);
     menu.appearance_row = 0;
     input(&mut menu, p, MAPPER_L, true);
     input(&mut menu, p, MAPPER_L | DPAD_UP, true);
-    assert_eq!(menu.appearance_row, 9);
+    assert_eq!(menu.appearance_row, MenuSelection::APPEARANCE_ROWS - 1);
     assert!(!menu.training_tab_focus);
     input(&mut menu, p, MAPPER_L, true);
     input(&mut menu, p, MAPPER_L | MAPPER_B, true);
@@ -1000,7 +999,7 @@ fn short_toggle_page_does_not_reserve_an_eight_line_workspace() {
     unsafe { full::render(&snapshot, 1280.0, 720.0); }
     TRACE.with(|t| {
         let t = t.borrow();
-        assert!(t.window_size[1] < 180.0, "short page has excess height: {:?}", t.window_size);
+        assert_eq!(t.window_size, menu.appearance.panel_size(1280.0, 720.0));
         assert!(t.text.iter().any(|text| text == "Auto tech" || text.contains("tech")));
         assert!(t.smallest_font >= 15.0);
         assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
@@ -1315,7 +1314,7 @@ fn both_renderers_apply_saved_theme_and_full_panel_stays_on_screen() {
                     let t = t.borrow();
                     assert!(t.window_size[0] <= width && t.window_size[1] <= height);
                     assert!(t.position[0] >= 0.0 && t.position[0] + t.window_size[0] <= width);
-                    assert!(t.position[1] >= t.window_size[1] && t.position[1] <= height);
+                    assert!(t.position[1] >= 0.0 && t.position[1] + t.window_size[1] <= height);
                     assert!(t.surfaces.contains(&[r, g, b, 0.75]));
                     assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
                 });
@@ -1432,7 +1431,7 @@ fn actual_lightweight_renderer_emits_structured_option_fields_on_all_three_pages
         }
         TRACE.with(|t| {
             let t = t.borrow();
-            assert!(t.width > 0.0 && t.width <= 1280.0 * 0.42);
+            assert!(t.width > 0.0 && t.width <= snapshot.appearance.width as f32);
             assert!(t.smallest_font >= 15.0);
             assert_ne!(t.flags & bindings::ImGuiWindowFlags_NoInputs, 0);
         });
@@ -2154,7 +2153,7 @@ fn native_controls_follow_controller_state_without_a_second_input_owner() {
             let t = t.borrow();
             match category {
                 4 => assert!(t.widgets.contains(&"slider")),
-                _ => assert!(t.text.iter().any(|text| text.contains("Theme"))),
+                _ => assert!(t.text.iter().any(|text| text.contains("Accent color"))),
             }
             assert_ne!(t.flags & bindings::ImGuiWindowFlags_NoInputs, 0);
         });
@@ -2337,6 +2336,40 @@ fn fighter_numeric_settings_use_cached_typed_rails_without_mutating_defaults() {
     }
     assert!(numeric > 0 && toggles > 0);
     assert_eq!(original, (menu.tuning.0, menu.tuning_values.0, menu.revision, menu.tuning_row));
+}
+
+#[test]
+fn saved_geometry_is_exact_on_every_page_and_clamped_inside_canvas() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.menu_hidden = false;
+    for (width, height) in [(420, 360), (1200, 680)] {
+        menu.appearance.width = width;
+        menu.appearance.height = height;
+        menu.appearance.position_x = 800;
+        menu.appearance.position_y = 360;
+        menu.appearance.text_size = 24;
+        for category in 0..MenuSelection::TRAINING_CATEGORIES.len() {
+            menu.set_training_category(category as u8);
+            for picker in [false, true] {
+                menu.training_tab_focus = picker;
+                let snapshot = view::build(p, &menu, false, 0).unwrap();
+                let before = (menu.revision, menu.choices, menu.appearance);
+                TRACE.with(|t| *t.borrow_mut() = Trace::default());
+                unsafe { full::render(&snapshot, 1280.0, 720.0); }
+                TRACE.with(|t| {
+                    let t = t.borrow();
+                    assert_eq!(t.window_size, [width as f32, height as f32]);
+                    assert!(t.position[0] + t.window_size[0] <= 1280.0);
+                    assert!(t.position[1] + t.window_size[1] <= 720.0);
+                    assert_eq!(t.flags & bindings::ImGuiWindowFlags_AlwaysAutoResize, 0);
+                    assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
+                });
+                assert_eq!(before, (menu.revision, menu.choices, menu.appearance));
+            }
+        }
+    }
 }
 
 #[test]

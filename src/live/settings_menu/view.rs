@@ -325,7 +325,7 @@ fn panel_widgets(
                     .split_once(": ")
                     .map_or("", |(_, value)| value);
                 return PanelWidget::Choice {
-                    label: if index == 0 { c"Theme" } else { c"Position" }.to_owned(),
+                    label: if index == 0 { c"Accent color" } else { c"Anchor" }.to_owned(),
                     value: CString::new(value).unwrap_or_default(),
                 };
             }
@@ -350,7 +350,12 @@ fn panel_widgets(
                 2 => (c"Text size", appearance.text_size, 12, 24, false),
                 4 => (c"Horizontal inset", appearance.offset_x, 0, 40, true),
                 5 => (c"Vertical inset", appearance.offset_y, 0, 40, true),
-                6 => (c"Opacity", appearance.opacity, 60, 100, true),
+                6 => (c"Background opacity", appearance.opacity, 35, 100, true),
+                10 => (c"Width", appearance.width, 420, 1200, false),
+                11 => (c"Height", appearance.height, 360, 680, false),
+                12 => (c"Position X", appearance.position_x, 0, 800, false),
+                13 => (c"Position Y", appearance.position_y, 0, 360, false),
+                14 => (c"Corner rounding", appearance.rounding, 0, 24, false),
                 _ => return PanelWidget::Text,
             };
             PanelWidget::Meter {

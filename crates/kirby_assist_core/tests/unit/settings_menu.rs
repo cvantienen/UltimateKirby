@@ -599,7 +599,7 @@ fn direct_appearance_retains_save_and_defaults_without_fighter_browsing() {
     menu.input(0, &presets);
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     menu.menu_hidden = false;
-    assert_eq!(menu.appearance_panel().body.len(), 10);
+    assert_eq!(menu.appearance_panel().body.len(), MenuSelection::APPEARANCE_ROWS);
     menu.appearance.theme = 2;
     menu.appearance_row = 9;
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
@@ -609,6 +609,48 @@ fn direct_appearance_retains_save_and_defaults_without_fighter_browsing() {
     menu.appearance_row = 8;
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
     assert_eq!(menu.appearance, Appearance::default());
+}
+
+#[test]
+fn appearance_geometry_edits_round_trip_without_changing_gameplay() {
+    let presets = MenuPresets::EMPTY;
+    let mut menu = MenuSelection::new(&presets);
+    menu.unified = true;
+    menu.input(0, &presets);
+    menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    menu.menu_hidden = false;
+    let choices = menu.choices;
+    for row in 10..MenuSelection::APPEARANCE_ROWS {
+        menu.appearance_row = row;
+        menu.input(MAPPER_L, &presets);
+        menu.input(MAPPER_L | DPAD_RIGHT, &presets);
+    }
+    let appearance = menu.appearance;
+    assert_eq!((appearance.width, appearance.height), (700, 580));
+    assert_eq!((appearance.position_x, appearance.position_y, appearance.rounding), (38, 38, 16));
+    assert_eq!(menu.choices, choices);
+    assert_eq!(Appearance::parse(&appearance.to_json().unwrap()).unwrap(), appearance);
+    menu.appearance.width = 1200;
+    menu.appearance_row = 10;
+    menu.input(MAPPER_L, &presets);
+    menu.input(MAPPER_L | DPAD_RIGHT, &presets);
+    assert_eq!(menu.appearance.width, 1200);
+    assert!(menu.appearance_status.as_deref().unwrap().starts_with("Unsaved"));
+}
+
+#[test]
+fn legacy_appearance_insets_survive_migration_and_text_does_not_resize_frame() {
+    let appearance = Appearance::parse(r#"{"anchor":2,"offset_x":2,"offset_y":2,"text_size":24}"#).unwrap();
+    let (position, pivot) = appearance.placement(1280.0, 720.0);
+    assert!((position[0] - 25.6).abs() < 0.001);
+    assert!((position[1] - 705.6).abs() < 0.001);
+    assert_eq!(pivot, [0.0, 1.0]);
+    let mut scaled = appearance;
+    scaled.scale = 200;
+    assert_eq!(appearance.panel_size(1280.0, 720.0), scaled.panel_size(1280.0, 720.0));
+    assert_eq!(Appearance::parse(&appearance.to_json().unwrap()).unwrap(), appearance);
+    let clamped = Appearance::parse(r#"{"width":0,"height":9999,"rounding":999,"opacity":0}"#).unwrap();
+    assert_eq!((clamped.width, clamped.height, clamped.rounding, clamped.opacity), (420, 680, 24, 35));
 }
 
 #[test]

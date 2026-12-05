@@ -23,7 +23,7 @@ fn direct_menu_keeps_contextual_controls_and_appearance_actions() {
     selection.menu_hidden = false;
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert!(snapshot.direct_controls.as_ref().unwrap().to_str().unwrap().contains("Y save"));
-    assert_eq!(snapshot.body.len(), 10);
+    assert_eq!(snapshot.body.len(), MenuSelection::APPEARANCE_ROWS);
     assert!(matches!(snapshot.body_widgets[8], PanelWidget::Action { .. }));
     assert!(matches!(snapshot.body_widgets[9], PanelWidget::Action { .. }));
 }

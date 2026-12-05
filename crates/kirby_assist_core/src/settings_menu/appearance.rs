@@ -11,6 +11,11 @@ pub struct Appearance {
     pub offset_x: u16,
     pub offset_y: u16,
     pub opacity: u16,
+    pub width: u16,
+    pub height: u16,
+    pub position_x: u16,
+    pub position_y: u16,
+    pub rounding: u16,
     #[serde(skip_serializing)]
     pub compact: bool,
     pub show_help: bool,
@@ -22,10 +27,15 @@ impl Default for Appearance {
             theme: 0,
             scale: 100,
             text_size: 15,
-            anchor: 2,
-            offset_x: 2,
-            offset_y: 2,
-            opacity: 96,
+            anchor: 0,
+            offset_x: 0,
+            offset_y: 0,
+            opacity: 88,
+            width: 680,
+            height: 560,
+            position_x: 28,
+            position_y: 28,
+            rounding: 14,
             compact: false,
             show_help: false,
         }
@@ -41,12 +51,26 @@ impl Appearance {
         self.anchor = self.anchor.min(4);
         self.offset_x = self.offset_x.min(40);
         self.offset_y = self.offset_y.min(40);
-        self.opacity = self.opacity.clamp(60, 100);
+        self.opacity = self.opacity.clamp(35, 100);
+        self.width = self.width.clamp(420, 1200);
+        self.height = self.height.clamp(360, 680);
+        self.position_x = self.position_x.min(800);
+        self.position_y = self.position_y.min(360);
+        self.rounding = self.rounding.min(24);
         self
     }
 
     pub fn parse(source: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str::<Self>(source).map(Self::validated)
+        let fields: serde_json::Value = serde_json::from_str(source)?;
+        let mut value = serde_json::from_str::<Self>(source)?;
+        // Legacy files use anchor-relative percentage insets, not pixel offsets.
+        if fields.get("position_x").is_none() && fields.get("offset_x").is_some() {
+            value.position_x = 0;
+        }
+        if fields.get("position_y").is_none() && fields.get("offset_y").is_some() {
+            value.position_y = 0;
+        }
+        Ok(value.validated())
     }
 
     pub fn to_json(self) -> Result<String, serde_json::Error> {
@@ -55,21 +79,19 @@ impl Appearance {
 
     pub fn accent(self) -> (f32, f32, f32) {
         match self.theme {
-            1 => (0.45, 0.85, 1.0),
-            2 => (0.60, 0.95, 0.72),
-            3 => (0.88, 0.70, 1.0),
+            1 => (0.35, 0.65, 1.0),
+            2 => (1.0, 0.73, 0.30),
+            3 => (0.72, 0.50, 1.0),
             4 => (1.0, 1.0, 1.0),
-            _ => (1.0, 0.62, 0.76),
+            _ => (0.25, 0.88, 0.75),
         }
     }
 
     pub fn surface(self) -> (f32, f32, f32) {
-        match self.theme {
-            1 => (0.035, 0.065, 0.10),
-            2 => (0.035, 0.075, 0.06),
-            3 => (0.065, 0.045, 0.09),
-            4 => (0.0, 0.0, 0.0),
-            _ => (0.055, 0.058, 0.065),
+        if self.theme == 4 {
+            (0.0, 0.0, 0.0)
+        } else {
+            (0.018, 0.020, 0.026)
         }
     }
 
@@ -80,23 +102,23 @@ impl Appearance {
     }
 
     pub fn font_size(self, display_height: f32) -> f32 {
-        self.validated().text_size as f32 * self.ui_scale(display_height)
+        let display_scale = (display_height / 720.0).clamp(0.65, 3.0);
+        (self.validated().text_size as f32 * self.ui_scale(display_height))
+            .min(24.0 * display_scale)
     }
 
     pub fn panel_size(self, width: f32, height: f32) -> [f32; 2] {
         let v = self.validated();
-        let factor = v.ui_scale(height) / (height / 720.0).clamp(0.65, 3.0);
-        let text = v.font_size(height);
         [
-            (width * 0.42 * factor).max(text * 20.0).min(width * 0.85),
-            (height * 0.62 * factor).max(text * 16.0).min(height * 0.85),
+            (v.width as f32 * width / 1280.0).min(width),
+            (v.height as f32 * height / 720.0).min(height),
         ]
     }
 
     pub fn placement(self, width: f32, height: f32) -> ([f32; 2], [f32; 2]) {
         let v = self.validated();
-        let x = width * v.offset_x as f32 / 100.0;
-        let y = height * v.offset_y as f32 / 100.0;
+        let x = width * (v.offset_x as f32 / 100.0 + v.position_x as f32 / 1280.0);
+        let y = height * (v.offset_y as f32 / 100.0 + v.position_y as f32 / 720.0);
         match v.anchor {
             1 => ([width - x, y], [1.0, 0.0]),
             2 => ([x, height - y], [0.0, 1.0]),
@@ -109,7 +131,7 @@ impl Appearance {
 
 impl MenuSelection {
     pub const APPEARANCE_CATEGORY: u8 = 5;
-    pub const APPEARANCE_ROWS: usize = 10;
+    pub const APPEARANCE_ROWS: usize = 15;
 
     pub fn appearance_page(&self) -> bool {
         !self.lightweight
@@ -120,9 +142,9 @@ impl MenuSelection {
     pub fn appearance_panel(&self) -> RecipePanel {
         let v = self.appearance.validated();
         let themes = [
-            "Charcoal · Rose",
-            "Ocean",
-            "Mint",
+            "Teal",
+            "Blue",
+            "Amber",
             "Violet",
             "High contrast",
         ];
@@ -136,7 +158,7 @@ impl MenuSelection {
         RecipePanel {
             header: vec!["Menu appearance".into()],
             body: vec![
-                format!("Theme: {}", themes[v.theme as usize]),
+                format!("Accent color: {}", themes[v.theme as usize]),
                 format!("UI scale: {}%", v.scale),
                 format!("Text size: {}", v.text_size),
                 format!("Location: {}", anchors[v.anchor as usize]),
@@ -146,6 +168,11 @@ impl MenuSelection {
                 format!("Show help: {}", if v.show_help { "ON" } else { "OFF" }),
                 "Restore defaults: R3".into(),
                 "Save appearance: R3".into(),
+                format!("Width: {} px", v.width),
+                format!("Height: {} px", v.height),
+                format!("Position X: {} px", v.position_x),
+                format!("Position Y: {} px", v.position_y),
+                format!("Corner rounding: {} px", v.rounding),
             ],
             footer: vec![self.appearance_status.clone().unwrap_or_else(|| {
                 "Hold L + D-pad: adjust | Select Save appearance to save | Release L: gameplay"
@@ -229,134 +256,21 @@ impl MenuSelection {
             3 => v.anchor = cycle(v.anchor as usize, 5, forward) as u8,
             4 => v.offset_x = adjust(v.offset_x, 1, 0, 40),
             5 => v.offset_y = adjust(v.offset_y, 1, 0, 40),
-            6 => v.opacity = adjust(v.opacity, 5, 60, 100),
+            6 => v.opacity = adjust(v.opacity, 5, 35, 100),
+            7 => v.show_help = !v.show_help,
+            10 => v.width = adjust(v.width, 20, 420, 1200),
+            11 => v.height = adjust(v.height, 20, 360, 680),
+            12 => v.position_x = adjust(v.position_x, 10, 0, 800),
+            13 => v.position_y = adjust(v.position_y, 10, 0, 360),
+            14 => v.rounding = adjust(v.rounding, 2, 0, 24),
             _ => {}
         }
-        if self.appearance_row < 7 {
+        if self.appearance_row < 8 || self.appearance_row >= 10 {
             self.appearance_status = Some("Unsaved appearance — select Save appearance".into());
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn damaged_preferences_are_clamped_and_unknown_keys_rejected() {
-        let v = Appearance::parse(r#"{"scale":65535,"text_size":0,"anchor":255,"theme":255,"opacity":0,"offset_x":65535}"#).unwrap();
-        assert_eq!(
-            (
-                v.scale,
-                v.text_size,
-                v.anchor,
-                v.theme,
-                v.opacity,
-                v.offset_x
-            ),
-            (200, 12, 4, 4, 60, 40)
-        );
-        assert!(Appearance::parse(r#"{"scale":"large"}"#).is_err());
-        assert!(Appearance::parse(r#"{"unrecognized":true}"#).is_err());
-        assert_eq!(Appearance::parse("{}").unwrap(), Appearance::default());
-    }
-
-    #[test]
-    fn settings_navigation_adjustment_reset_and_save_never_start_actions() {
-        let p = MenuPresets::default();
-        let mut m = MenuSelection::new(&p);
-        m.menu_hidden = false;
-        m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
-        let tap = |m: &mut MenuSelection, b| {
-            m.input(0, &p);
-            m.input(b | crate::native_input::MAPPER_L, &p)
-        };
-        tap(&mut m, DPAD_RIGHT);
-        assert_eq!(m.appearance.theme, 1);
-        tap(&mut m, DPAD_DOWN);
-        tap(&mut m, DPAD_RIGHT);
-        assert_eq!(m.appearance.scale, 105);
-        let consumed = tap(&mut m, MAPPER_Y);
-        assert_ne!(consumed & MAPPER_Y, 0);
-        assert!(m.appearance_save_requested);
-        m.appearance_row = 9;
-        tap(&mut m, MENU_STICK_CLICK);
-        assert!(m.appearance_save_requested);
-        assert!(!m.save_requested && m.preview_slot.is_none());
-        m.appearance_row = 8;
-        tap(&mut m, MENU_STICK_CLICK);
-        assert_eq!(m.appearance, Appearance::default());
-        m.appearance_row = 0;
-        tap(&mut m, DPAD_UP);
-        tap(&mut m, MAPPER_B);
-        assert!(m.training_tab_focus);
-    }
-
-    #[test]
-    fn appearance_actions_require_navigation_but_saving_does_not_require_training() {
-        let p = MenuPresets::default();
-        let mut m = MenuSelection::new(&p);
-        m.unified = true;
-        m.menu_hidden = false;
-        m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
-        m.appearance.theme = 2;
-        m.input_with_editing(0, &p, false);
-        assert_eq!(m.input_with_editing(MAPPER_X, &p, false) & MAPPER_X, 0);
-        assert_eq!(m.appearance.theme, 2);
-        m.input_with_editing(0, &p, false);
-        assert_eq!(m.input_with_editing(MAPPER_Y, &p, false) & MAPPER_Y, 0);
-        assert!(!m.appearance_save_requested);
-        m.input_with_editing(0, &p, false);
-        m.appearance_row = 9;
-        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
-        assert!(m.appearance_save_requested);
-        assert!(!m.save_requested && m.preview_slot.is_none());
-        m.input_with_editing(0, &p, false);
-        m.appearance_row = MenuSelection::APPEARANCE_ROWS - 1;
-        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
-        assert!(
-            m.appearance_save_requested,
-            "the selected Save row must work too"
-        );
-        assert!(!m.save_requested && m.preview_slot.is_none());
-        assert_eq!(m.appearance.theme, 2, "Save must not reset appearance");
-    }
-
-    #[test]
-    fn panel_size_scales_with_a_readable_minimum_and_screen_bound() {
-        let mut v = Appearance::default();
-        for (width, height) in [(1280.0, 720.0), (640.0, 360.0), (1920.0, 1080.0)] {
-            for text_size in [12, 15, 24] {
-                v.text_size = text_size;
-                let mut previous = [0.; 2];
-                for scale in (50..=200).step_by(5) {
-                    v.scale = scale;
-                    let size = v.panel_size(width, height);
-                    assert!(size[0] >= previous[0] && size[1] >= previous[1]);
-                    assert!(size[0] < width && size[1] < height);
-                    assert!(size[0] >= (v.font_size(height) * 20.0).min(width * 0.85));
-                    assert!(size[1] >= (v.font_size(height) * 16.0).min(height * 0.85));
-                    previous = size;
-                }
-            }
-        }
-        let legacy = Appearance::parse(r#"{"compact":true,"theme":2}"#).unwrap();
-        assert_eq!(legacy.theme, 2);
-        assert!(!legacy.to_json().unwrap().contains("compact"));
-    }
-
-    #[test]
-    fn placement_respects_each_anchor_and_bounded_insets() {
-        for anchor in 0..5 {
-            let v = Appearance {
-                anchor,
-                offset_x: 65535,
-                offset_y: 65535,
-                ..Appearance::default()
-            };
-            let (pos, pivot) = v.placement(1280.0, 720.0);
-            assert!(pos[0] >= 0.0 && pos[0] <= 1280.0 && pos[1] >= 0.0 && pos[1] <= 720.0);
-            assert!(pivot.iter().all(|v| (0.0..=1.0).contains(v)));
-        }
-    }
-}
+#[path = "../../tests/unit/settings_menu_appearance.rs"]
+mod tests;
