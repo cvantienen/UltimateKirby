@@ -18,6 +18,7 @@ mod tuning;
 const EDITOR_BUTTONS: u32 = MAPPER_A | MAPPER_B | MAPPER_ZL | MAPPER_ZR | MAPPER_R;
 /// Editor-owned commands, including test/save, quarantined through their release.
 const EDITOR_OWNED_BUTTONS: u32 = EDITOR_BUTTONS | MAPPER_X | MAPPER_Y;
+const MENU_ACTION_HOLD_TICKS: u16 = 30;
 
 /// One controller sample shared by every input phase.
 #[derive(Clone, Copy)]
@@ -52,8 +53,8 @@ impl Sample {
 }
 
 impl MenuSelection {
-    /// Minus opens or closes the menu. Hold L + R3 for D-pad navigation;
-    /// L + ZL cycles pages and L + R3 + ZR opens contextual actions.
+    /// Minus toggles visibility. Hold L for D-pad navigation and ZL pages;
+    /// tap R3 to select, or hold R3 to open Actions.
     pub fn input(&mut self, buttons: u32, presets: &MenuPresets) -> u32 {
         self.input_with_editing(buttons, presets, true)
     }
@@ -68,7 +69,12 @@ impl MenuSelection {
             && self.binding_input.map_or(buttons, |(physical, _)| physical) & MAPPER_L != 0;
         let mask = self.input_menu_sample(buttons, presets, allow_editing);
         if navigating {
-            self.binding_layout.binding_ownership(mask & !(MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y))
+            let mask = if self.unified {
+                mask & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_ZL | MAPPER_MINUS)
+            } else {
+                mask & !(MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y)
+            };
+            self.binding_layout.binding_ownership(mask)
         } else {
             mask
         }
@@ -128,7 +134,15 @@ impl MenuSelection {
         } else {
             buttons
         };
+        let buttons = if self.unified && !self.menu_hidden && buttons & MAPPER_L != 0 {
+            buttons & !(EDITOR_OWNED_BUTTONS & !MAPPER_ZL)
+        } else {
+            buttons
+        };
         let mut s = self.begin_sample(presets, buttons, allow_editing, cancel_editor);
+        if !s.navigation || s.toggled || s.buttons & MAPPER_ZL != 0 {
+            self.select_hold = None;
+        }
         if s.toggled {
             self.toggle_menu();
         }
@@ -150,6 +164,30 @@ impl MenuSelection {
             let bound = self.process_bindings(presets, s.buttons, s.pressed, true, s.quarantined);
             self.trigger_ready |= !s.buttons & (MAPPER_L | bindings::BUTTON_MASK);
             return bound | self.button_latch | self.pad_quarantine | MAPPER_MINUS;
+        }
+        if self.unified {
+            let select_pressed = s.pressed & MENU_STICK_CLICK != 0;
+            s.pressed &= !MENU_STICK_CLICK;
+            if !s.navigation || s.toggled || s.pad != 0 || s.buttons & MAPPER_ZL != 0 {
+                self.select_hold = None;
+            } else if s.buttons & MENU_STICK_CLICK != 0 {
+                if select_pressed {
+                    self.select_hold = Some(0);
+                }
+                if let Some(ticks) = self.select_hold.as_mut() {
+                    *ticks = ticks.saturating_add(1);
+                    if *ticks == MENU_ACTION_HOLD_TICKS {
+                        self.menu_action_cursor = self.menu_action_cursor.is_none().then_some(0);
+                        self.hold.reset();
+                        self.content_changed();
+                    }
+                }
+            } else if self.select_hold.take().is_some_and(|ticks| ticks < MENU_ACTION_HOLD_TICKS) {
+                s.pressed |= MENU_STICK_CLICK;
+            }
+            if s.navigation && s.buttons & MENU_STICK_CLICK != 0 && s.pad == 0 {
+                return s.consume(MAPPER_L);
+            }
         }
         if let Some(mask) = self.menu_actions_input(presets, &s) {
             return mask;

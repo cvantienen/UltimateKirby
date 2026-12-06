@@ -87,7 +87,7 @@ unsafe fn should_skip_attack_source(
     id: u32,
     team: u64,
 ) -> bool {
-    if enemy.is_null() {
+    if !game::object_pointer_aligned(enemy) {
         return true;
     }
     // SAFETY: the caller guarantees a non-null pointer refers to a live object.
@@ -129,7 +129,7 @@ unsafe fn object_has_active_hitbox_threat(
         *scan.geometry_budget -= 1;
         let data = game::attack_geometry(enemy, slot, false);
         // Missing active geometry is uncertainty, not proof of a safe gap.
-        if data.is_null() {
+        if data.is_null() || !data.is_aligned() {
             return true;
         }
         let data = data.read();
@@ -369,7 +369,7 @@ pub(super) unsafe fn posture_opponent(
             continue;
         }
         let enemy = game::module_accessor(id);
-        if enemy.is_null() || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
+        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
             continue;
         }
         let dx = reads.pos_x(enemy) - own_x;
@@ -399,7 +399,7 @@ pub(super) unsafe fn spacing_opponent(
             continue;
         }
         let enemy = game::module_accessor(id);
-        if enemy.is_null() || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
+        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
             continue;
         }
         let status = reads.status_kind(enemy);
@@ -493,7 +493,7 @@ pub(super) unsafe fn combat_targets(
             continue;
         };
         let enemy = game::module_accessor(id);
-        if enemy.is_null() || game::battle_object_id(enemy) != id || reads.team(enemy) == own_team {
+        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || reads.team(enemy) == own_team {
             continue;
         }
         if watch_sdi {
@@ -588,7 +588,7 @@ pub(super) unsafe fn rule_targets(
             continue;
         };
         let e = game::module_accessor(id);
-        if e.is_null() || game::battle_object_id(e) != id || reads.team(e) == team {
+        if !game::object_pointer_aligned(e) || game::battle_object_id(e) != id || reads.team(e) == team {
             continue;
         }
         let status = reads.status_kind(e);
@@ -714,7 +714,7 @@ unsafe fn rule_follow(
         return None;
     }
     let e = game::module_accessor(id);
-    if e.is_null() || game::battle_object_id(e) != id || reads.team(e) == reads.team(own) {
+    if !game::object_pointer_aligned(e) || game::battle_object_id(e) != id || reads.team(e) == reads.team(own) {
         return None;
     }
     let status = reads.status_kind(e);
@@ -752,14 +752,17 @@ unsafe fn rule_follow(
 // only present fighter IDs. IDs must be resolved to fresh accessors each time.
 /// Resolves the cached fighter-manager slot into a current native instance.
 /// # Safety
-/// The cached slot must originate from the validated manager resolver.
+/// The cached slot must originate from the validated manager resolver and remain
+/// live. Call only on the game's synchronous hook thread while manager teardown
+/// is excluded; null/alignment checks do not establish allocation lifetime.
 unsafe fn fighter_manager_instance() -> Option<*mut game::Object> {
     let slot = MANAGER_SLOT.load(Ordering::Relaxed);
-    if slot == 0 {
+    let slot = slot as *const *mut game::Object;
+    if slot.is_null() || !slot.is_aligned() {
         return None;
     }
-    let manager = (slot as *const *mut game::Object).read();
-    (!manager.is_null()).then_some(manager)
+    let manager = slot.read();
+    game::object_pointer_aligned(manager).then_some(manager)
 }
 
 /// Returns a validated active fighter manager outside the results state.
@@ -777,6 +780,9 @@ unsafe fn active_fighter_manager() -> Option<*mut game::Object> {
 /// Menu lifetime only. A retained roster is insufficient on character select:
 /// require GO, or let the caller prove a fresh, local ENTRY callback for intro.
 /// None rejects missing/result/invalid managers without querying fighter data.
+/// # Safety
+/// Only call in a synchronous game hook with a live manager; workers must use
+/// copied hook-published scene state rather than dereference this singleton.
 pub(super) unsafe fn battle_menu_ready_go() -> Option<bool> {
     let manager = active_fighter_manager()?;
     Some(game::is_ready_go(manager))
@@ -804,7 +810,7 @@ pub(super) unsafe fn tracked_ledge_clock(reads: &super::frame::FrameReads) -> Op
         return None;
     }
     let object = game::module_accessor(id);
-    if object.is_null() || game::battle_object_id(object) != id {
+    if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id {
         return None;
     }
     let motion = MotionTiming {
@@ -888,7 +894,7 @@ pub(super) unsafe fn nearest_ledge_opponent(
             continue;
         }
         let enemy = game::module_accessor(id);
-        if enemy.is_null() || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
+        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
             continue;
         }
         let status = reads.status_kind(enemy);
@@ -1034,12 +1040,17 @@ pub(super) unsafe fn nearest_ledge_opponent(
         }
         let dx = opponent.position[0] - position[0];
         let dy = opponent.position[1] - position[1];
+        let distance = dx * dx + dy * dy;
+        if !distance.is_finite()
+            || !opponent.velocity.iter().all(|value| value.is_finite())
+        {
+            continue;
+        }
         if tracked == Some(id) {
             return Some(opponent);
         }
         // Squared distance ranks candidates without a square root. A tracked
         // target returned above wins, preventing mid-option target switching.
-        let distance = dx * dx + dy * dy;
         if nearest.as_ref().is_none_or(|(best, _)| distance < *best) {
             nearest = Some((distance, opponent));
         }
@@ -1077,7 +1088,7 @@ pub(super) unsafe fn grab_targets(
         };
         let enemy = game::module_accessor(id);
         // Skip if the enemy is null, the ID doesn't match, or the enemy is on the same team.
-        if enemy.is_null() || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
+        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
             continue;
         }
         // Skip if the enemy is not in a grab state or is otherwise unavailable.

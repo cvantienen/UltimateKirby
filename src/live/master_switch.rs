@@ -56,24 +56,15 @@ pub(super) fn install() {
         .spawn(|| {
             let clock = Instant::now();
             let mut gesture = RuntimeToggle::new();
-            let mut last_probe = u64::MAX;
             let mut pending = None;
             loop {
                 std::thread::sleep(Duration::from_millis(16));
                 unsafe {
                     MASTER_PULSE_REQUESTED.store(true, Ordering::Relaxed);
                     let elapsed = clock.elapsed();
-                    let probe = (elapsed.as_millis() / 250) as u64;
+                    // Scene ownership is published by native callbacks, never
+                    // read through the fighter manager on this HID worker.
                     let buttons = selected_hid_buttons();
-                    if probe != last_probe
-                        || buttons.is_some_and(|b| {
-                            b & kirby_assist_core::runtime::runtime_toggle::CHORD
-                                == kirby_assist_core::runtime::runtime_toggle::CHORD
-                        })
-                    {
-                        refresh_master_match_lock(observations::battle_menu_ready_go());
-                        last_probe = probe;
-                    }
                     if let Some(buttons) = buttons {
                         let enabled = RUNTIME_ENABLED.load(Ordering::Acquire);
                         let blocked = kirby_assist_core::runtime::runtime_toggle::toggle_blocked(

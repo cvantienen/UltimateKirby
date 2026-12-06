@@ -120,7 +120,7 @@ pub(super) unsafe fn prepare_mapper_overlay(
         session_ticket,
     } = admission;
     let mut prep = MapperPreparation::default();
-    if output.is_null() {
+    if output.is_null() || !output.cast::<MappedInputs>().is_aligned() {
         return Some(prep);
     }
     // Read physical input before applying any assist. Reusing last
@@ -133,12 +133,14 @@ pub(super) unsafe fn prepare_mapper_overlay(
     // Without Training Modpack, query only the selected controller;
     // with it, reuse the earlier shortcut-policy scene read.
     let menu_training_mode = training_mode.unwrap_or_else(|| game::is_training_mode());
-    update_mapper_menu_and_input(&frame, master_ready_go, menu_training_mode);
+    if !update_mapper_menu_and_input(&frame, master_ready_go, menu_training_mode) {
+        return Some(prep);
+    }
     // Restore 1.0.4's immediate pre-map refresh without its roster
     // scan: only resolve a recently observed human fighter ID.
     // Revalidate identity on every refresh; never retain a pointer.
     refresh_selected_fighter(index);
-    if let Ok(mut state) = STATE.lock() {
+    if let Ok(mut state) = STATE.try_lock() {
         if state.session_route.session.accepts(session_ticket)
             && state.session_route.mapping_index == Some(index)
             && (*controller).connected != 0

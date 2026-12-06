@@ -744,7 +744,7 @@ impl Rule {
     }
     /// Parses the supplied source into the module’s validated representation.
     pub fn parse(s: &str) -> Result<Self, String> {
-        let p: Vec<_> = s.trim().split(':').collect();
+        let p: Vec<_> = s.trim().split(':').take(9).collect();
         if p.len() == 3 {
             let trigger = Trigger::ALL
                 .into_iter()

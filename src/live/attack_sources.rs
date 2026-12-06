@@ -45,7 +45,7 @@ unsafe fn remember_attack(lua_state: u64) {
         return;
     }
     let object = game::lua_object(lua_state);
-    if object.is_null() {
+    if !game::object_pointer_aligned(object) {
         return;
     }
     SOURCES.remember(game::battle_object_id(object));

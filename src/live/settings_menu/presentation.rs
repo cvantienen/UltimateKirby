@@ -178,10 +178,8 @@ fn category_icon(index: usize) -> MenuIcon {
         0 => MenuIcon::Grid,
         1 => MenuIcon::Controller,
         2 => MenuIcon::Recipe,
-        3 => MenuIcon::Assist,
-        4 => MenuIcon::Settings,
-        5 => MenuIcon::Network,
-        6 => MenuIcon::Appearance,
+        3 => MenuIcon::Settings,
+        4 => MenuIcon::Appearance,
         _ => MenuIcon::Logs,
     }
 }
@@ -225,8 +223,24 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     let text_size = view.appearance.font_size(display.y);
     let scale = text_size / 15.0;
     let gap = 6.0 * scale;
-    let [width, height] = view.appearance.panel_size(display.x, display.y);
+    let [width, max_height] = view.appearance.panel_size(display.x, display.y);
     igPushFont(std::ptr::null_mut(), text_size);
+    let compact_controls = c"Hold L: D-pad move/adjust | R3 select (hold: Actions) | ZL next | Minus hide";
+    let footer = view.direct_controls.as_deref().unwrap_or(compact_controls);
+    let content_width = (width - 8.0 * scale).max(1.0);
+    let height = if view.mode == 0 && view.focus.is_none() && view.body.is_empty()
+        && !view.training_tab_focus && view.contextual_help.is_none() && view.status.is_none()
+    {
+        let rows: f32 = view.values.iter()
+            .map(|value| value_row_height(value, content_width, scale) + 2.0 * scale)
+            .sum();
+        let sections = if view.training_category == 2 { 2.0 } else { 0.0 };
+        (rows + igGetTextLineHeightWithSpacing() * (2.0 + sections)
+            + igCalcTextSize(footer.as_ptr(), std::ptr::null(), false, content_width).y
+            + 24.0 * scale).min(max_height)
+    } else {
+        max_height
+    };
     for (slot, value) in [
         (ImGuiCol_WindowBg, {
             let (r, g, b) = view.appearance.surface();
@@ -247,8 +261,8 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     igPushStyleVar_Vec2(
         ImGuiStyleVar_WindowPadding as _,
         ImVec2_c {
-            x: 6.0 * scale,
-            y: 5.0 * scale,
+            x: 4.0 * scale,
+            y: 3.0 * scale,
         },
     );
     igPushStyleVar_Vec2(
@@ -348,19 +362,13 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         scale,
         accent(view),
     );
-    if !view.training_tab_focus && view.mode == 0 {
-        let (_, _, focus) = view.row_window();
-        if let Some(context) = view.row_context.get(focus) {
-            section(context, palette::muted());
-        }
-    }
     igSeparator();
     let line = igGetTextLineHeightWithSpacing();
     let available = igGetContentRegionAvail();
     let footer = if let Some(controls) = &view.direct_controls {
         controls.as_c_str()
     } else {
-        c"Hold L+R3: D-pad Move/Adjust | L+ZL: Next page | L+R3+ZR: Actions | Minus: Hide"
+        c"Hold L: D-pad move/adjust | R3 select (hold: Actions) | ZL next | Minus hide"
     };
     let footer_height = igCalcTextSize(
         footer.as_ptr(),
@@ -389,7 +397,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let help = help.filter(|_| help_height < available.y * 0.25);
     let help_height = if help.is_some() { help_height } else { 0.0 };
     let height =
-        (available.y - footer_height - status_height - help_height - line * 0.5 - 12.0 * scale)
+        (available.y - footer_height - status_height - help_height - 12.0 * scale)
             .max(1.0);
     let shown = igBeginChild_Str(
         c"##workspace".as_ptr(),
@@ -695,7 +703,7 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             c"##menu_values".as_ptr(),
             ImVec2_c {
                 x: 0.0,
-                y: (igGetContentRegionAvail().y - 12.0 * scale).max(1.0),
+                y: (igGetContentRegionAvail().y - 4.0 * scale).max(1.0),
             },
             0 as _,
             (ImGuiWindowFlags_NoInputs
@@ -704,7 +712,8 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
                 | ImGuiWindowFlags_NoSavedSettings) as _,
         );
     if visible {
-        // Editors retain the focused option; navigation shows neighboring options.
+        let mut previous_section = None;
+        // Editors retain the focused option; navigation uses the available height.
         for value in view.values[start..end]
             .iter()
             .filter(|v| view.mode == 0 || v.row == view.row)
@@ -713,6 +722,14 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
                 && view.focus.is_none()
                 && !view.training_tab_focus
                 && view.mode == 0;
+            if view.training_category == 2 && view.mode == 0 {
+                let reaction = MenuSelection::REACTION_ROWS.contains(&value.row);
+                if previous_section != Some(reaction) {
+                    section(if reaction { c"REACTIONS" } else { c"ASSISTS" }, accent(view));
+                    igSeparator();
+                    previous_section = Some(reaction);
+                }
+            }
             let row_start = igGetCursorScreenPos().y;
             igPushID_Int(value.row as i32);
             lightweight::design::choice(

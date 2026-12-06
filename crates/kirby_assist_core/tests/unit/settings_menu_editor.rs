@@ -8,6 +8,21 @@ use crate::settings_menu::MenuSelection;
 use crate::settings_menu::MENU_STICK_CLICK;
 
 #[test]
+fn malformed_sequence_length_is_bounded_before_editor_operations() {
+    let sequence = Sequence {
+        len: u8::MAX,
+        actions: [Action::Wait(0); MAX_ACTIONS],
+        ..Sequence::default()
+    };
+    let mut recipe = Recipe::new(sequence);
+    assert_eq!(recipe.sequence.len as usize, MAX_ACTIONS);
+    assert!(!recipe.insert_step(0, (Action::Empty, 0, 0), false));
+    recipe.remove_step(MAX_ACTIONS - 1);
+    assert_eq!(recipe.compile().unwrap().len as usize, MAX_ACTIONS - 1);
+    RecipeEditor::preview_panel(sequence);
+}
+
+#[test]
 fn preview_timing_keeps_delays_inputs_and_variable_checks_distinct() {
     let mut sequence = Sequence { start_delay: 3, len: 4, ..Sequence::default() };
     sequence.actions[0] = Action::Wait(2);

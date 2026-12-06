@@ -451,6 +451,7 @@ pub struct MenuSelection {
     editor: Option<Box<editor::RecipeEditor>>,
     /// Runtime hold value used by MenuSelection..
     hold: HoldRepeat,
+    select_hold: Option<u16>,
     /// Minus hides/shows the panel and never starts a gameplay tool.
     pub menu_hidden: bool,
     /// First Minus page: saved recipe selection and Training L3 test, without editing.
@@ -597,12 +598,29 @@ impl MenuSelection {
         MenuRow::IdleCrouch,
         MenuRow::RollRead,
     ];
+    pub const REACTION_ASSIST_ROWS: [MenuRow; 16] = [
+        MenuRow::RollRules,
+        MenuRow::ShieldPressure,
+        MenuRow::SpotPunish,
+        MenuRow::OutOfShield,
+        MenuRow::GrabDodge,
+        MenuRow::AutoCounter,
+        MenuRow::AutoShield,
+        MenuRow::AutoReflect,
+        MenuRow::AutoLedge,
+        MenuRow::AutoTech,
+        MenuRow::AutoDi,
+        MenuRow::AutoSdi,
+        MenuRow::AutoMash,
+        MenuRow::TiltTurn,
+        MenuRow::IdleCrouch,
+        MenuRow::RollRead,
+    ];
     /// Category names shown by the Training menu's tab strip.
-    pub const TRAINING_CATEGORIES: [&'static str; 6] = [
+    pub const TRAINING_CATEGORIES: [&'static str; 5] = [
         "Ledge",
         "Buttons",
-        "Reactions",
-        "Assists",
+        "Reactions & Assists",
         "Fighter",
         "Settings",
     ];
@@ -631,11 +649,9 @@ impl MenuSelection {
         MenuRow::FighterSettings,
         MenuRow::ModesPage,
     ];
-    /// D-pad navigation requires both L and the physical right-stick click.
+    /// Physical L is the sole menu-navigation modifier.
     fn menu_navigation(&self) -> bool {
-        !self.menu_hidden
-            && self.binding_physical & self.binding_layout.physical_buttons(MAPPER_L) != 0
-            && self.binding_physical & MENU_STICK_CLICK != 0
+        !self.menu_hidden && self.binding_physical & MAPPER_L != 0
     }
     /// Lightweight navigation remains distinct for selector-specific behavior.
     fn lightweight_navigation(&self) -> bool {
@@ -667,7 +683,7 @@ impl MenuSelection {
             || self.appearance_page()
         {
             &[]
-        } else if self.training_categories_active && self.training_category == 4 && self.tuning_page
+        } else if self.training_categories_active && self.training_category == 3 && self.tuning_page
         {
             &Self::FIGHTER_ROWS
         } else if !self.training_categories_active || self.training_category == u8::MAX {
@@ -683,8 +699,7 @@ impl MenuSelection {
         } else {
             match self.training_category {
                 1 => &Self::TRAINING_BUTTON_ROWS,
-                2 => &Self::REACTION_ROWS,
-                3 => &Self::TOGGLE_ROWS,
+                2 => &Self::REACTION_ASSIST_ROWS,
                 _ => &Self::TRAINING_LEDGE_ROWS,
             }
         }
@@ -703,17 +718,16 @@ impl MenuSelection {
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;
         self.button_menu = self.training_category == 1;
-        self.modes_menu = self.training_category == 2 || self.training_category == 3;
+        self.modes_menu = self.training_category == 2;
         self.quick_menu = false;
         self.recipe_editing = false;
-        self.tuning_page = self.training_category == 4;
+        self.tuning_page = self.training_category == 3;
         self.training_tab_focus = false;
         self.hold.reset();
         self.row = match self.training_category {
             1 => MenuRow::XSequence,
             2 => MenuRow::RollRules,
-            3 => MenuRow::AutoReflect,
-            4 => MenuRow::FighterSettings,
+            3 => MenuRow::FighterSettings,
             _ => MenuRow::Neutral,
         };
         if self.tuning_page {
@@ -1125,6 +1139,7 @@ impl MenuSelection {
         self.preview_slot = None;
         self.held_binding = None;
         self.button_latch = 0;
+        self.select_hold = None;
         self.recipe_editing = false;
         self.hold.reset();
         self.previous = None;
@@ -1160,6 +1175,7 @@ impl MenuSelection {
         self.held_binding = None;
         self.preview_slot = None;
         self.hold.reset();
+        self.select_hold = None;
         self.previous = Some(buttons);
         self.pad_quarantine &= layout.binding_ownership(physical);
         self.trigger_ready |= !buttons & (MAPPER_L | bindings::BUTTON_MASK);

@@ -145,7 +145,7 @@ impl MenuSelection {
         forward: bool,
         allow_editing: bool,
     ) -> u8 {
-        while self.unified && !allow_editing && category == 4 {
+        while self.unified && !allow_editing && category == 3 {
             category = cycle(category as usize, Self::TRAINING_CATEGORIES.len(), forward) as u8;
         }
         category

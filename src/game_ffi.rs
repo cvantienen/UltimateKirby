@@ -42,6 +42,12 @@ pub unsafe fn ray_check(
 // them or assume they remain valid across loading, respawn, or match changes.
 /// Opaque stand-in for a game-owned object allocation.
 pub type Object = c_void;
+
+/// Rejects null or misaligned native object addresses; does not prove liveness.
+#[inline]
+pub fn object_pointer_aligned(object: *const Object) -> bool {
+    !object.is_null() && (object as usize) % std::mem::align_of::<usize>() == 0
+}
 /// Byte offset of the battle-object ID in the pinned native layout.
 pub const BATTLE_OBJECT_ID_OFFSET_BYTES: usize = 8;
 /// Index of the most recently recorded previous status.

@@ -28,9 +28,15 @@ fn main() {
             eprintln!("usage: --list-options PATH [FIGHTER]");
             std::process::exit(1);
         };
-        let result = std::fs::read_to_string(path)
+        let result = std::fs::File::open(path)
             .map_err(|e| e.to_string())
-            .and_then(|source| Catalog::parse(&source));
+            .and_then(|file| {
+                let mut source = String::new();
+                file.take(MAX_FILE_BYTES + 1)
+                    .read_to_string(&mut source)
+                    .map_err(|e| e.to_string())?;
+                Catalog::parse(&source)
+            });
         let catalog = match result {
             Ok(catalog) => catalog,
             Err(error) => {

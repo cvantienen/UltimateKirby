@@ -90,7 +90,7 @@ impl FrameReads {
     pub fn roster(&self) -> Option<kirby_assist_core::shared::observations::battle_objects::FightersInGame> {
         self.roster.read(|| {
             super::STATE
-                .lock()
+                .try_lock()
                 .ok()
                 .and_then(|s| s.session_route.ledge_roster.map(|r| r.0))
         })

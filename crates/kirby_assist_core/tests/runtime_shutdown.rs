@@ -347,6 +347,18 @@ fn post_map_fence_rejects_cancelled_replaced_or_newer_packets() {
 }
 
 #[test]
+fn native_route_admission_skips_busy_state_without_blocking_or_authorizing_work() {
+    let _serial = SERIAL.lock().unwrap();
+    RUNTIME_ENABLED.store(true, Ordering::Release);
+    LOCAL_PARTICIPANT.store(true, Ordering::Release);
+    let state = STATE.lock().unwrap();
+    assert!(runtime::mapper_candidate(0).is_none());
+    runtime::suspend_selected_route(0);
+    assert!(!LOCAL_PARTICIPANT.load(Ordering::Acquire));
+    drop(state);
+}
+
+#[test]
 fn cancelled_respawn_observation_leaves_physical_input_unmodified() {
     let source = include_str!("../../../src/live/mapper.rs");
     let compose = source
@@ -394,7 +406,7 @@ fn post_map_wiring_checks_before_mutations_and_restores_rejected_packets() {
         .unwrap();
     let delivery = delivery.split("///").next().unwrap();
     let recheck = delivery.find("runtime::mapper_output_current").unwrap();
-    assert!(delivery.find("STATE.lock()").unwrap() < recheck);
+    assert!(delivery.find("STATE.try_lock()").unwrap() < recheck);
     assert!(recheck < delivery.find("spacing.mapped(tick)").unwrap());
     assert!(delivery.contains("publication: Option<(u64, i64, u32)>"));
     assert!(finish.contains("record_mapped_delivery("));
@@ -512,6 +524,9 @@ fn startup_and_reconnect_require_fresh_matching_ownership_without_allocating_a_m
 
 mod game {
     pub type Object = u8;
+    pub fn object_pointer_aligned(object: *const Object) -> bool {
+        !object.is_null() && (object as usize) % std::mem::align_of::<usize>() == 0
+    }
     pub unsafe fn entry_count(_: *mut Object) -> i32 {
         unreachable!("roster enumeration is outside this test")
     }

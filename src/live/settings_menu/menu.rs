@@ -13,7 +13,7 @@ use kirby_assist_core::settings_menu::MenuSelection;
 use std::{
     ffi::CStr,
     sync::{
-        atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU8, AtomicU64, Ordering},
         Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -64,9 +64,10 @@ unsafe fn poll_scene_menu() {
     let Ok(last) = LAST_MAPPER_INPUT.try_lock() else {
         return;
     };
-    if last.is_some_and(|seen| now.duration_since(seen) < Duration::from_millis(100)) {
+    if last.is_some_and(|seen| now.saturating_duration_since(seen) < Duration::from_millis(100)) {
         return;
     }
+    drop(last);
     let Some(config) = super::super::CONFIG.get() else {
         return;
     };
@@ -79,12 +80,9 @@ unsafe fn poll_scene_menu() {
         return;
     };
     let physical = kirby_assist_core::shared::native_input::menu_mapper_buttons(hid);
-    let training = super::super::game::is_training_mode();
-    let ready = if super::super::MASTER_IN_MATCH.load(Ordering::Acquire) {
-        super::super::observations::battle_menu_ready_go()
-    } else {
-        None
-    };
+    let scene = super::scene_sample(now);
+    let training = scene.is_some_and(|sample| sample.training);
+    let ready = scene.and_then(|sample| sample.ready);
     super::poll_maintenance();
     let Ok(mut state) = super::super::STATE.try_lock() else {
         return;
@@ -131,11 +129,10 @@ static MASTER_TOAST_PENDING: AtomicBool = AtomicBool::new(false);
 /// Maximum display duration of the master-switch toast.
 const MASTER_TOAST_LIFETIME: Duration = Duration::from_millis(1800);
 /// Publishes confirmation from the input monitor without dropping a busy-frame update.
+static MASTER_TOAST_REQUEST: AtomicU8 = AtomicU8::new(0);
+
 pub(super) fn show_master_status(enabled: bool) {
-    if let Ok(mut toast) = MASTER_TOAST.lock() {
-        toast.publish(enabled);
-        MASTER_TOAST_PENDING.store(true, Ordering::Release);
-    }
+    MASTER_TOAST_REQUEST.store(if enabled { 2 } else { 1 }, Ordering::Release);
 }
 
 use super::super::master_switch::selected_hid_buttons;
@@ -235,11 +232,21 @@ unsafe extern "C" fn setup(context: *mut u64) {
 /// Latest master-switch confirmation. Expiry clears the pending flag under the
 /// same lock as show_master_status, so it cannot discard a newly published toast.
 fn current_master_status(now: Instant) -> Option<bool> {
-    if !MASTER_TOAST_PENDING.load(Ordering::Acquire) {
+    if !MASTER_TOAST_PENDING.load(Ordering::Acquire)
+        && MASTER_TOAST_REQUEST.load(Ordering::Acquire) == 0
+    {
         return None;
     }
     MASTER_TOAST.try_lock().ok().and_then(|mut toast| {
+        match MASTER_TOAST_REQUEST.swap(0, Ordering::AcqRel) {
+            1 => toast.publish(false),
+            2 => toast.publish(true),
+            _ => {}
+        }
         let active = toast.visible(now, MASTER_TOAST_LIFETIME);
+        if active.is_some() {
+            MASTER_TOAST_PENDING.store(true, Ordering::Release);
+        }
         if active.is_none() {
             MASTER_TOAST_PENDING.store(false, Ordering::Release);
         }

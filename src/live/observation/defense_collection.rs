@@ -65,7 +65,7 @@ pub(super) unsafe fn collect_counter_aim(p: &Pass) -> Option<f32> {
         return None;
     }
     let mut enemy = game::module_accessor(id);
-    if enemy.is_null() || game::battle_object_id(enemy) != id {
+    if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id {
         return None;
     }
     if id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER {
@@ -76,7 +76,7 @@ pub(super) unsafe fn collect_counter_aim(p: &Pass) -> Option<f32> {
             return None;
         }
         enemy = game::module_accessor(id);
-        if enemy.is_null() || game::battle_object_id(enemy) != id {
+        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id {
             return None;
         }
     }

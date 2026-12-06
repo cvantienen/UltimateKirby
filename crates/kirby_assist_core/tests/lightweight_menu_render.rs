@@ -1386,7 +1386,25 @@ fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, traini
         _ => panic!("direct command unavailable: {label}"),
     };
     input(m, p, 0, training);
-    input(m, p, MAPPER_L | command, training);
+    if m.unified && command != MENU_STICK_CLICK {
+        for _ in 0..30 {
+            input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
+        }
+        input(m, p, MAPPER_L, training);
+        let label = if label == "Categories" { "Back" } else { label };
+        let cursor = m.menu_actions().iter().position(|action| *action == label).unwrap();
+        for _ in 0..cursor {
+            input(m, p, MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN, training);
+            input(m, p, MAPPER_L, training);
+        }
+        input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
+        input(m, p, MAPPER_L, training);
+    } else {
+        input(m, p, MAPPER_L | command, training);
+        if m.unified {
+            input(m, p, MAPPER_L, training);
+        }
+    }
 }
 
 fn is_context(snapshot: &Snapshot, text: &str) -> bool {
@@ -1510,18 +1528,17 @@ fn bounded_option_window_tracks_cursor_without_rebuilding_context() {
     direct_command(&mut m, p, "Button bindings", false);
     let mut snapshot = view::build(p, &m, false, 0).unwrap();
     assert!(snapshot.values.len() > 7);
-    let context_ptr = snapshot.row_context[0].as_ptr();
+    assert!(snapshot.row_context.is_empty());
     snapshot.row = snapshot.values.last().unwrap().row;
     let (start, end, focus) = snapshot.row_window();
-    assert_eq!(end - start, 7);
+    assert_eq!(start, 0);
     assert_eq!(end, snapshot.values.len());
     assert_eq!(focus, end - 1);
     let text = draw(&snapshot, false);
-    assert!(text.contains(&snapshot.row_context[focus].to_str().unwrap().to_owned()));
     assert!(text.contains(&snapshot.values[focus].label.to_str().unwrap().to_owned()));
     assert!(text.iter().any(|line| line.ends_with(snapshot.values[focus].value.to_str().unwrap())));
-    assert!(!text.contains(&snapshot.values[0].label.to_str().unwrap().to_owned()));
-    assert_eq!(snapshot.row_context[0].as_ptr(), context_ptr);
+    assert!(text.contains(&snapshot.values[0].label.to_str().unwrap().to_owned()));
+    assert!(snapshot.row_context.is_empty());
     assert_eq!(text.iter().filter(|s| s.starts_with("Hold L")).count(), 1);
 }
 
@@ -2377,6 +2394,51 @@ fn fighter_numeric_settings_use_cached_typed_rails_without_mutating_defaults() {
     }
     assert!(numeric > 0 && toggles > 0);
     assert_eq!(original, (menu.tuning.0, menu.tuning_values.0, menu.revision, menu.tuning_row));
+}
+
+#[test]
+fn combined_reactions_and_assists_render_section_headers_and_compact_controls() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.unified = true;
+    menu.menu_hidden = false;
+    menu.set_training_category(2);
+    let snapshot = view::build(p, &menu, false, 0).unwrap();
+    TRACE.with(|t| *t.borrow_mut() = Trace::default());
+    unsafe { full::render(&snapshot, 1280.0, 720.0); }
+    let text = TRACE.with(|t| t.borrow().text.clone());
+    assert!(text.iter().any(|line| line == "REACTIONS"));
+    assert!(text.iter().any(|line| line == "ASSISTS"));
+    let controls = snapshot.direct_controls.as_ref().unwrap().to_str().unwrap();
+    assert!(controls.contains("Hold L: D-pad"));
+    assert!(controls.contains("R3 select (hold: Actions)"));
+    assert!(!controls.contains("ZR"));
+}
+
+#[test]
+fn short_pages_shrink_without_changing_saved_height_or_width() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.menu_hidden = false;
+    menu.set_training_category(0);
+    let mut snapshot = view::build(p, &menu, false, 0).unwrap();
+    snapshot.mode = 0;
+    snapshot.focus = None;
+    snapshot.body.clear();
+    snapshot.contextual_help = None;
+    snapshot.status = None;
+    snapshot.values.truncate(1);
+    let appearance = snapshot.appearance;
+    TRACE.with(|t| *t.borrow_mut() = Trace::default());
+    unsafe { full::render(&snapshot, 1280.0, 720.0); }
+    TRACE.with(|t| {
+        let t = t.borrow();
+        assert_eq!(t.window_size[0], appearance.width as f32);
+        assert!(t.window_size[1] < appearance.height as f32);
+    });
+    assert_eq!(snapshot.appearance, appearance);
 }
 
 #[test]

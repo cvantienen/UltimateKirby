@@ -4,6 +4,13 @@ use crate::fighters::fighter_profiles::FighterProfiles;
 use crate::shared::native_input::*;
 use crate::sequence_config::persist;
 use crate::sequence_config::Catalog;
+#[test]
+fn excessive_reaction_arguments_are_rejected() {
+    assert!(Rule::parse(&":".repeat(crate::sequence_config::MAX_FILE_BYTES as usize)).is_err());
+    assert!(Rule::parse("auto_roll:30:10").is_ok());
+    assert!(Rule::parse("roll:grounded:0:25:12:any:1:menu:extra").is_err());
+}
+
 /// Returns the `sequence` result.
 fn sequence(trigger: &str, actions: &str) -> Sequence {
     Catalog::parse(&format!(

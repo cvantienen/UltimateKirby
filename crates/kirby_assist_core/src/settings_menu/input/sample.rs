@@ -93,9 +93,7 @@ impl MenuSelection {
         self.button_latch &= self.binding_layout.binding_ownership(self.binding_physical);
         let previous = self.previous.unwrap_or(buttons);
         let mut pressed = buttons & !previous;
-        if buttons & (MAPPER_L | MENU_STICK_CLICK) == MAPPER_L | MENU_STICK_CLICK
-            && previous & (MAPPER_L | MENU_STICK_CLICK) != MAPPER_L | MENU_STICK_CLICK
-        {
+        if buttons & MAPPER_L != 0 && previous & MAPPER_L == 0 {
             pressed |= buttons & MAPPER_DPAD_BUTTONS;
         }
         self.previous = Some(buttons);

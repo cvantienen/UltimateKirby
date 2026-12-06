@@ -26,6 +26,66 @@ fn run_menu_action(menu: &mut MenuSelection, presets: &MenuPresets, label: &str)
 }
 
 #[test]
+fn unified_menu_uses_l_only_navigation_and_r3_tap_or_hold() {
+    let presets = MenuPresets::EMPTY;
+    let mut menu = MenuSelection::new(&presets);
+    menu.unified = true;
+    menu.menu_hidden = false;
+    menu.set_training_category(2);
+    menu.input(0, &presets);
+    let first = menu.row;
+    menu.input(DPAD_DOWN, &presets);
+    assert_eq!(menu.row, first);
+    assert_eq!(menu.input(MAPPER_L | DPAD_DOWN, &presets) & DPAD_DOWN, DPAD_DOWN);
+    assert_ne!(menu.row, first);
+    let selected = menu.row;
+    menu.input(MAPPER_L, &presets);
+    menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
+    assert!(!menu.mode_rule_list);
+    menu.input(MAPPER_L, &presets);
+    assert!(menu.mode_rule_list);
+    menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
+    for _ in 1..30 {
+        menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
+    }
+    assert_eq!(menu.menu_action_cursor, Some(0));
+    menu.input(MAPPER_L, &presets);
+    assert_eq!(menu.menu_action_cursor, Some(0));
+    assert!(menu.mode_rule_list);
+    assert_eq!(selected, menu.mode_editor_origin.unwrap().0);
+    menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
+    menu.input(0, &presets);
+    assert_eq!(menu.menu_action_cursor, Some(0));
+}
+
+#[test]
+fn unified_pages_combine_reactions_and_assists_and_ignore_other_controls() {
+    let presets = MenuPresets::EMPTY;
+    let mut menu = MenuSelection::new(&presets);
+    menu.unified = true;
+    menu.menu_hidden = false;
+    menu.set_training_category(2);
+    assert!(menu.display_rows().contains(&MenuRow::RollRules));
+    assert!(menu.display_rows().contains(&MenuRow::AutoTech));
+    let row = menu.row;
+    for button in [MAPPER_ZR, MAPPER_R, MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_Y] {
+        tap_menu(&mut menu, &presets, MAPPER_L | button);
+        assert_eq!(menu.row, row);
+        assert_eq!(menu.training_category, 2);
+        assert!(menu.menu_action_cursor.is_none());
+    }
+    tap_menu(&mut menu, &presets, MAPPER_ZL);
+    assert_eq!(menu.training_category, 2);
+    tap_menu(&mut menu, &presets, MAPPER_L | MAPPER_ZL);
+    assert_eq!(menu.training_category, 3);
+    assert!(menu.tuning_page);
+    tap_menu(&mut menu, &presets, MAPPER_L | MAPPER_ZL);
+    assert!(menu.appearance_page());
+    tap_menu(&mut menu, &presets, MAPPER_L | MAPPER_ZL);
+    assert_eq!(menu.training_category, 0);
+}
+
+#[test]
 fn categories_start_first_open_and_reopen_resumes_selected_page() {
     let presets = MenuPresets::EMPTY;
     let mut menu = MenuSelection::new(&presets);
@@ -500,7 +560,11 @@ fn direct_navigation_edits_saves_and_returns_without_action_or_info_pages() {
     menu.menu_hidden = false;
     let tap = |menu: &mut MenuSelection, button| {
         menu.input(0, presets);
-        menu.input(MAPPER_L | MENU_STICK_CLICK | button, presets)
+        let consumed = menu.input(MAPPER_L | button, presets);
+        if button == MENU_STICK_CLICK {
+            menu.input(MAPPER_L, presets);
+        }
+        consumed
     };
     tap(&mut menu, MENU_STICK_CLICK);
     assert!(menu.recipe_editing);
@@ -559,7 +623,7 @@ fn direct_controls_keep_training_permissions_and_release_quarantine() {
     for _ in 0..6 {
         menu.input_with_editing(0, &presets, false);
         menu.input_with_editing(MAPPER_L | MAPPER_ZL, &presets, false);
-        assert_ne!(menu.training_category, 4, "fighter editing stays Training-only");
+        assert_ne!(menu.training_category, 3, "fighter editing stays Training-only");
         }
 }
 
@@ -575,11 +639,13 @@ fn direct_appearance_retains_save_and_defaults_without_fighter_browsing() {
     menu.appearance.theme = 2;
     menu.appearance_row = 14;
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
+    menu.input(MAPPER_L, &presets);
     assert!(menu.appearance_save_requested);
     assert_eq!(menu.appearance.theme, 2);
     menu.input(0, &presets);
     menu.appearance_row = 13;
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
+    menu.input(MAPPER_L, &presets);
     assert_eq!(menu.appearance, Appearance::default());
 }
 
@@ -599,7 +665,7 @@ fn appearance_geometry_edits_round_trip_without_changing_gameplay() {
     }
     let appearance = menu.appearance;
     assert_eq!((appearance.width, appearance.height), (700, 580));
-    assert_eq!((appearance.position_x, appearance.position_y, appearance.rounding), (38, 38, 8));
+    assert_eq!((appearance.position_x, appearance.position_y, appearance.rounding), (18, 18, 8));
     assert_eq!(menu.choices, choices);
     assert_eq!(Appearance::parse(&appearance.to_json().unwrap()).unwrap(), appearance);
     menu.appearance.width = 1200;
@@ -635,7 +701,7 @@ fn fighter_boolean_settings_toggle_both_directions_in_category_and_link_pages() 
             menu.unified = true;
             menu.input(0, &presets);
             if category_page {
-                menu.set_training_category(4);
+                menu.set_training_category(3);
                 menu.menu_hidden = false;
             } else {
                 menu.open_page(MenuRow::FighterSettings);
@@ -645,7 +711,8 @@ fn fighter_boolean_settings_toggle_both_directions_in_category_and_link_pages() 
             for expected in [!initially_enabled, initially_enabled] {
                 menu.input(0, &presets);
                 let consumed = menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
-                assert_eq!(menu.tuning.0[row], Some(f32::from(expected)));
+                menu.input(MAPPER_L, &presets);
+                assert_eq!(menu.tuning.0[row], Some(f32::from(expected)), "category={category_page}, tuning_row={}, page={}", menu.tuning_row, menu.tuning_page);
                 assert_eq!(menu.tuning_row, row, "select must not reopen the page");
                 assert!(menu.tuning_page);
                 assert_ne!(consumed & MENU_STICK_CLICK, 0);
@@ -733,7 +800,7 @@ fn fighter_groups_cover_available_settings_once_and_skip_empty_groups() {
     ] {
         let mut m = MenuSelection::new(&presets);
         m.y_fighter_kind = kind;
-        m.set_training_category(4);
+        m.set_training_category(3);
         let expected = (0..crate::fighters::fighter_tuning::COUNT + 2)
             .filter(|i| m.tuning_visible(*i))
             .collect::<Vec<_>>();

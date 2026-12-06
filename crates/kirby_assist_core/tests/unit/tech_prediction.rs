@@ -1,6 +1,15 @@
 //! Existing regression cases for `tech_prediction`. Kept outside the runtime code.
 use super::*;
 
+#[test]
+fn finite_inputs_cannot_emit_overflowed_native_rays() {
+    let body = Body { wall: [100.; 3], ..Body::default() };
+    let probes = tech_probes_with_body(f32::MAX, 0., f32::MAX, 0., 1., body);
+    assert!(probes.iter().all(Option::is_none));
+    assert!(tech_probes_with_body(0., 0., 1., 0., 1., body)
+        .iter().any(Option::is_some));
+}
+
 fn crosses_plane(ray: &CollisionRay, axis: usize, position: f32) -> bool {
     let t = (position - ray.origin[axis]) / ray.delta[axis];
     (0.0..=1.0).contains(&t)

@@ -117,7 +117,11 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         return;
     };
     if !config.controls.enabled || !game::is_active(object_id) || out_of_play(own.status) {
-        cancel_state();
+        if let Ok(mut state) = STATE.lock() {
+            if publication.accepts_at(&state, observation_sequence) {
+                state.cancel();
+            }
+        }
         return;
     }
     let tech_obs = observe_tech_state(

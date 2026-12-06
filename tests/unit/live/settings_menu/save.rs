@@ -59,6 +59,37 @@ fn retired_library_maintenance_does_not_wait_for_the_save_worker() {
 }
 
 #[test]
+fn save_request_and_completion_defer_contended_worker_slots() {
+    let _serial = WORKER_TEST.lock().unwrap();
+    let worker_slot = WORKER.lock().unwrap();
+    let (done, completion) = std::sync::mpsc::channel();
+    let requester = std::thread::spawn(move || {
+        done.send(request_with(job(), true, |_| Ok(true))).unwrap();
+    });
+    let message = completion.recv_timeout(std::time::Duration::from_secs(2));
+    drop(worker_slot);
+    requester.join().unwrap();
+    assert!(message.unwrap().contains("retry"));
+    assert!(!busy());
+
+    let handle = spawn_worker(job(), |_| Ok(true)).unwrap();
+    handle.join().unwrap();
+    BUSY.store(true, Ordering::Release);
+    let result_slot = RESULT.lock().unwrap();
+    let (done, completion) = std::sync::mpsc::channel();
+    let poller = std::thread::spawn(move || {
+        done.send(poll().is_none()).unwrap();
+    });
+    let deferred = completion.recv_timeout(std::time::Duration::from_secs(2));
+    drop(result_slot);
+    poller.join().unwrap();
+    assert!(deferred.unwrap());
+    assert!(busy());
+    assert!(poll().unwrap().success);
+    assert!(!busy());
+}
+
+#[test]
 fn verified_writer_allocates_exact_length_before_writing_and_readback() {
     let directory = Directory::new();
     let path = directory.0.join("temp");

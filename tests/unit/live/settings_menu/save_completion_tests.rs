@@ -49,11 +49,46 @@ fn ready_go_local_route_activates_live_l_modes_and_passive_defense() {
 }
 
 #[test]
+fn copied_scene_permission_expires_and_defers_contended_publication() {
+    let _guard = save_test_guard();
+    observe_scene(Some(true), true);
+    let now = std::time::Instant::now();
+    let sample = scene_sample(now).unwrap();
+    assert_eq!(sample.ready, Some(true));
+    assert!(sample.training);
+    assert!(scene_sample(now + std::time::Duration::from_millis(250)).is_none());
+    let sample_lock = SCENE_SAMPLE.lock().unwrap();
+    observe_scene(Some(false), false);
+    assert!(scene_sample(now).is_none());
+    drop(sample_lock);
+    observe_scene(Some(false), false);
+    let sample = scene_sample(std::time::Instant::now()).unwrap();
+    assert_eq!(sample.ready, Some(false));
+    assert!(!sample.training);
+}
+
+#[test]
+fn initial_selection_defers_contended_catalog_and_retries_saved_defaults() {
+    let profiles = FighterProfiles::default();
+    let kind = kirby_assist_core::fighters::fighter_kinds::LUCINA;
+    let profile = profiles.profile(kind).unwrap();
+    let saved = std::sync::Mutex::new(Default::default());
+    let library = saved.lock().unwrap();
+    assert!(new_selection_from_library(
+        profile, kind, &AssistSettings::default(), true, true, Some(&saved)
+    ).is_none());
+    drop(library);
+    assert!(new_selection_from_library(
+        profile, kind, &AssistSettings::default(), true, true, Some(&saved)
+    ).is_some());
+}
+
+#[test]
 fn missing_sequence_library_preserves_r3_mode_swap_for_counter_fighters() {
     let profiles = FighterProfiles::default();
     let kind = kirby_assist_core::fighters::fighter_kinds::LUCINA;
     let profile = profiles.profile(kind).unwrap();
-    let mut selection = new_selection(profile, kind, &AssistSettings::default(), true, true);
+    let mut selection = new_selection_from_library(profile, kind, &AssistSettings::default(), true, true, None).unwrap();
     let presets = &profile.menu_options;
     selection.menu_hidden = true;
     selection.input(0, presets);

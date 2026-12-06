@@ -18,6 +18,8 @@ thread_local! {
     static LINKS:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
     static LINK_READS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};
     static INVALIDATE_GEOMETRY_ON_SCALE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static MISALIGNED_GEOMETRY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static MISALIGNED_ACCESSOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static SOURCES: std::cell::RefCell<Vec<Box<Actor>>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 #[repr(C)]
@@ -178,14 +180,26 @@ mod game_ffi {
                 .borrow_mut()
                 .iter_mut()
                 .find(|a| a.id == id)
-                .map_or(std::ptr::null_mut(), |a| a.object())
+                .map_or(std::ptr::null_mut(), |a| {
+                    let object = a.object();
+                    if super::MISALIGNED_ACCESSOR.with(|flag| flag.get()) {
+                        object.cast::<u8>().wrapping_add(1).cast()
+                    } else {
+                        object
+                    }
+                })
         })
     }
     pub unsafe fn attack_active(o: *mut Object, slot: i32, _: bool) -> bool {
         actor(o).active && slot == 0
     }
     pub unsafe fn attack_geometry(o: *mut Object, _: i32, _: bool) -> *const AttackGeometry {
-        &actor(o).geometry
+        let geometry = &actor(o).geometry as *const AttackGeometry;
+        if super::MISALIGNED_GEOMETRY.with(|flag| flag.get()) {
+            geometry.cast::<u8>().wrapping_add(1).cast()
+        } else {
+            geometry
+        }
     }
     pub unsafe fn joint_position(
         o: *mut Object,
@@ -682,6 +696,38 @@ fn unavailable_active_geometry_preserves_conservative_guard_warning() {
         )
     });
     SOURCES.with(|s| s.borrow_mut().clear());
+}
+
+#[test]
+fn misaligned_attack_geometry_is_uncertainty_not_a_native_read() {
+    let mut own = Actor::new(1);
+    SOURCES.with(|s| *s.borrow_mut() = vec![Box::new(Actor::new(2))]);
+    MISALIGNED_GEOMETRY.with(|flag| flag.set(true));
+    let threat = unsafe {
+        observations::incoming_fighter_attack(
+            &frame::FrameReads::default(), own.object(), 1, [0.; 2], [0.; 2],
+            kirby_assist_core::policies::autopilot_guard::Envelope::default(),
+        )
+    };
+    MISALIGNED_GEOMETRY.with(|flag| flag.set(false));
+    SOURCES.with(|s| s.borrow_mut().clear());
+    assert!(threat);
+}
+
+#[test]
+fn misaligned_attack_accessor_is_rejected_before_identity_and_module_reads() {
+    let mut own = Actor::new(1);
+    SOURCES.with(|s| *s.borrow_mut() = vec![Box::new(Actor::new(2))]);
+    MISALIGNED_ACCESSOR.with(|flag| flag.set(true));
+    let threat = unsafe {
+        observations::incoming_fighter_attack(
+            &frame::FrameReads::default(), own.object(), 1, [0.; 2], [0.; 2],
+            kirby_assist_core::policies::autopilot_guard::Envelope::default(),
+        )
+    };
+    MISALIGNED_ACCESSOR.with(|flag| flag.set(false));
+    SOURCES.with(|s| s.borrow_mut().clear());
+    assert!(!threat);
 }
 
 #[test]

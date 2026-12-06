@@ -55,6 +55,9 @@ thread_local! {static WORLD:RefCell<World>=RefCell::new(World::new());}
 mod game {
     pub(super) use super::Object;
     use super::*;
+    pub fn object_pointer_aligned(object: *const Object) -> bool {
+        !object.is_null() && (object as usize) % std::mem::align_of::<usize>() == 0
+    }
     pub unsafe fn battle_object_id(object: *mut Object) -> u32 {
         (*object).id
     }

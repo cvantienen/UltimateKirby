@@ -104,6 +104,28 @@ fn reset() {
 }
 
 #[test]
+fn contended_handoff_defers_cancellation_and_resume_without_waiting() {
+    let _guard = SERIAL.lock().unwrap();
+    reset();
+    let state = STATE.lock().unwrap();
+    let held = MAPPER_ZL | DPAD_UP;
+    assert!(training::enter_passthrough(
+        ButtonTrace { held, pressed: held, ..Default::default() },
+        2,
+        ControlLayout::Default,
+    ));
+    training::finish_passthrough(true);
+    assert!(TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
+    assert_eq!(state.cancellations, 0);
+    drop(state);
+    training::finish_passthrough(true);
+    assert!(!TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
+    let state = STATE.lock().unwrap();
+    assert_eq!(state.cancellations, 1);
+    assert_eq!(state.presentation.settings_menu.as_ref().unwrap().resumed, 1);
+}
+
+#[test]
 fn ordinary_inputs_do_not_start_or_mutate_a_handoff() {
     let _guard = SERIAL.lock().unwrap();
     reset();

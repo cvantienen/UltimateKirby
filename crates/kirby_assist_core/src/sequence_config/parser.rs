@@ -786,13 +786,20 @@ fn finish_entry(
 /// Returns the `words_id` result.
 /// Gets the words id result.
 pub(super) fn words_id(value: &str) -> String {
-    value
-        .trim()
-        .to_ascii_lowercase()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join("_")
-        .replace('-', "_")
+    let mut result = String::new();
+    for word in value.split_whitespace() {
+        if !result.is_empty() {
+            result.push('_');
+        }
+        for character in word.chars() {
+            result.push(if character == '-' {
+                '_'
+            } else {
+                character.to_ascii_lowercase()
+            });
+        }
+    }
+    result
 }
 
 /// Parses the slot.
@@ -859,6 +866,13 @@ mod reliability_tests {
             "at most 64 generic templates are allowed"
         );
         assert_eq!(count_sections("[template.t]\nactions=a\n").unwrap(), 1);
+    }
+
+    #[test]
+    fn word_normalization_preserves_aliases_without_fragment_allocations() {
+        assert_eq!(words_id("  UP-B\t  10 Frames \n"), "up_b_10_frames");
+        assert_eq!(words_id("\u{2003}ÉCOLE - テスト"), "École___テスト");
+        assert_eq!(words_id(&" \t".repeat(100_000)), "");
     }
 
     #[test]

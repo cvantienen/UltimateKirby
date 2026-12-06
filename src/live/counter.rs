@@ -37,7 +37,7 @@ unsafe fn active_threat(
         }
         *budget -= 1;
         let data = game::attack_geometry(enemy, slot, false);
-        if data.is_null() {
+        if data.is_null() || !data.is_aligned() {
             *exhausted = true;
             continue;
         }

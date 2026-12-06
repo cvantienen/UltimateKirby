@@ -27,10 +27,13 @@ pub(super) struct OverlayFrame {
 
 /// Whether this mapper slot's human fighter was observed recently and is the associated object.
 pub(super) fn local_route_current(state: &State, index: i32) -> bool {
-    state.session_route.human_routes[index as usize].is_some_and(|(id, seen)| {
-        Some(id) == state.session_route.associated_object
-            && seen.elapsed() < SESSION_OBSERVATION_GAP
-    })
+    usize::try_from(index).ok()
+        .and_then(|index| state.session_route.human_routes.get(index))
+        .copied().flatten()
+        .is_some_and(|(id, seen)| {
+            Some(id) == state.session_route.associated_object
+                && seen.elapsed() < SESSION_OBSERVATION_GAP
+        })
 }
 
 /// Starts or ends the menu's battle session as the local fighter enters or leaves a live match.
@@ -86,9 +89,9 @@ pub(super) unsafe fn update_mapper_menu_and_input(
     frame: &OverlayFrame,
     menu_ready_go: Option<bool>,
     menu_training_mode: bool,
-) {
-    let Ok(mut state) = STATE.lock() else {
-        return;
+) -> bool {
+    let Ok(mut state) = STATE.try_lock() else {
+        return false;
     };
     let connected = (*frame.controller).connected != 0;
     track_menu_battle(&mut state, frame.index, connected, menu_ready_go);
@@ -98,7 +101,7 @@ pub(super) unsafe fn update_mapper_menu_and_input(
         state.session_route.fighter_kind = None;
         state.presentation.menu_fighter_kind = None;
         state.session_route.mapping_index = None;
-        return;
+        return false;
     }
     bind_mapper_index(&mut state, frame);
     let policy_buttons = observe_raw_input(&mut state, frame);
@@ -110,6 +113,7 @@ pub(super) unsafe fn update_mapper_menu_and_input(
     {
         apply_menu_modes(&mut state, frame, kind);
     }
+    true
 }
 
 /// Records this poll's physical input, advances the local scheduling tick and
@@ -342,7 +346,10 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Op
 
 /// Refreshes the selected fighter for the specified controller index, observing the fighter if valid or clearing the state if not.
 pub(super) unsafe fn refresh_selected_fighter(index: i32) {
-    let candidate = STATE.lock().ok().and_then(|state| {
+    if !(0..kirby_assist_core::shared::native_input::MAPPER_SLOT_COUNT).contains(&index) {
+        return;
+    }
+    let candidate = STATE.try_lock().ok().and_then(|state| {
         (state.session_route.mapping_index == Some(index))
             .then_some(state.session_route.human_routes[index as usize])
             .flatten()
@@ -363,7 +370,7 @@ pub(super) unsafe fn refresh_selected_fighter(index: i32) {
         && human_fighter(object);
     if valid_route {
         observation::observe_fighter(object, false);
-    } else if let Ok(mut state) = STATE.lock() {
+    } else if let Ok(mut state) = STATE.try_lock() {
         if state.session_route.mapping_index == Some(index) {
             LOCAL_PARTICIPANT.store(false, Ordering::Release);
             attack_sources::clear();

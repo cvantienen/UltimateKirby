@@ -117,7 +117,11 @@ mod trajectory {
         /// Uses Ultimate's 0.051 launch-speed decay and native fighter gravity.
         pub fn score(self, launch: [f32; 2]) -> f32 {
             let initial_speed = launch[0].hypot(launch[1]);
-            if !self.valid() || !launch.iter().all(|v| v.is_finite()) || initial_speed < 0.00001 {
+            if !self.valid()
+                || !launch.iter().all(|v| v.is_finite())
+                || !initial_speed.is_finite()
+                || initial_speed < 0.00001
+            {
                 return f32::NEG_INFINITY;
             }
             let direction = [launch[0] / initial_speed, launch[1] / initial_speed];

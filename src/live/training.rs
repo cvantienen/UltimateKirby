@@ -7,7 +7,9 @@ use super::{settings_menu, STATE, TRAINING_MODAL_HANDOFF, TRAINING_PASSTHROUGH};
 use kirby_assist_core::shared::native_input::ButtonTrace;
 use kirby_assist_core::shared::native_input::ControlLayout;
 use kirby_assist_core::runtime::training_test;
-use std::{sync::atomic::Ordering, time::Instant};
+use std::{sync::atomic::{AtomicBool, Ordering}, time::Instant};
+
+static CANCEL_PENDING: AtomicBool = AtomicBool::new(false);
 
 /// Lets a recognized Training shortcut receive physical input unchanged.
 ///
@@ -32,8 +34,11 @@ pub(super) fn enter_passthrough(physical: ButtonTrace, index: i32, layout: Contr
         TRAINING_MODAL_HANDOFF.store(true, Ordering::Relaxed);
     }
     let entering_passthrough = !TRAINING_PASSTHROUGH.swap(true, Ordering::Relaxed);
-    if let Ok(mut state) = STATE.lock() {
-        if entering_passthrough {
+    if entering_passthrough {
+        CANCEL_PENDING.store(true, Ordering::Release);
+    }
+    if let Ok(mut state) = STATE.try_lock() {
+        if CANCEL_PENDING.swap(false, Ordering::AcqRel) {
             state.cancel();
         }
         state
@@ -65,25 +70,28 @@ pub(super) fn enter_passthrough(physical: ButtonTrace, index: i32, layout: Contr
 /// Ends passthrough and either resumes saved state or requests the
 /// settings menu according to the handoff mode.
 pub(super) fn finish_passthrough(training_test_mode: bool) {
-    if TRAINING_PASSTHROUGH.swap(false, Ordering::Relaxed) {
-        let was_modal = TRAINING_MODAL_HANDOFF.swap(false, Ordering::Relaxed);
-        if training_test_mode && !was_modal {
-            if let Ok(mut state) = STATE.lock() {
-                state
-                    .presentation
-                    .settings_menu
-                    .get_or_insert_with(Default::default)
-                    .resume_saved_state();
-            }
-        }
-        if training_test_mode && was_modal {
-            if let Ok(mut state) = STATE.lock() {
-                state
-                    .presentation
-                    .settings_menu
-                    .get_or_insert_with(settings_menu::SettingsMenu::default)
-                    .request_open();
-            }
+    if !TRAINING_PASSTHROUGH.load(Ordering::Relaxed) {
+        return;
+    }
+    let Ok(mut state) = STATE.try_lock() else {
+        return;
+    };
+    if !TRAINING_PASSTHROUGH.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    if CANCEL_PENDING.swap(false, Ordering::AcqRel) {
+        state.cancel();
+    }
+    let was_modal = TRAINING_MODAL_HANDOFF.swap(false, Ordering::Relaxed);
+    if training_test_mode {
+        let menu = state
+            .presentation
+            .settings_menu
+            .get_or_insert_with(settings_menu::SettingsMenu::default);
+        if was_modal {
+            menu.request_open();
+        } else {
+            menu.resume_saved_state();
         }
     }
 }

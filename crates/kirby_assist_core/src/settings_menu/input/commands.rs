@@ -33,7 +33,7 @@ impl MenuSelection {
         if s.pressed & MAPPER_ZL != 0 {
             let current = if self.training_category < Self::TRAINING_CATEGORIES.len() as u8 {
                 self.training_category
-            } else if self.tuning_page { 4 } else if self.modes_menu { 2 } else if self.button_menu { 1 } else { 0 };
+            } else if self.tuning_page { 3 } else if self.modes_menu { 2 } else if self.button_menu { 1 } else { 0 };
             let next = cycle(current as usize, Self::TRAINING_CATEGORIES.len(), true) as u8;
             self.menu_action_cursor = None;
             self.set_training_category(self.allowed_category(next, true, s.allow_editing));
@@ -46,7 +46,7 @@ impl MenuSelection {
         if !s.editing || !s.navigation || s.toggled {
             return None;
         }
-        if s.pressed & MAPPER_ZR != 0 {
+        if !self.unified && s.pressed & MAPPER_ZR != 0 {
             self.menu_action_cursor = self.menu_action_cursor.is_none().then_some(0);
             self.hold.reset();
             self.content_changed();

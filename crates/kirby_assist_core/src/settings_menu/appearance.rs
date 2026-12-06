@@ -33,8 +33,8 @@ impl Default for Appearance {
             opacity: 88,
             width: 680,
             height: 560,
-            position_x: 28,
-            position_y: 28,
+            position_x: 8,
+            position_y: 8,
             rounding: 6,
             compact: false,
             show_help: false,
@@ -130,7 +130,7 @@ impl Appearance {
 }
 
 impl MenuSelection {
-    pub const APPEARANCE_CATEGORY: u8 = 5;
+    pub const APPEARANCE_CATEGORY: u8 = 4;
     pub const APPEARANCE_ROWS: usize = 15;
 
     pub fn appearance_page(&self) -> bool {

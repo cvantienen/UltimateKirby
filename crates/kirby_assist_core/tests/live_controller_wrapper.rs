@@ -39,6 +39,44 @@ fn native_entrypoints_preserve_callback_exclusion() {
 }
 
 #[test]
+fn hid_worker_does_not_read_native_scene_or_fighter_memory() {
+    let worker = include_str!("../../../src/live/master_switch.rs");
+    assert!(!worker.contains("observations::"));
+    assert!(!worker.contains("game::"));
+    let live = include_str!("../../../src/live.rs");
+    let mapper = live.split("unsafe fn map_controls(").nth(1).unwrap()
+        .split("unsafe fn observe_commands(").next().unwrap();
+    assert!(mapper.find("mapper::admit_mapper_callback").unwrap()
+        < mapper.find("feature_activity_allowed()").unwrap());
+    assert!(!mapper.split("mapper::admit_mapper_callback").next().unwrap()
+        .contains("!RUNTIME_ENABLED.load"));
+}
+
+#[test]
+fn native_scene_publication_and_contended_sampling_fail_closed() {
+    let admission = include_str!("../../../src/live/mapper/admission.rs");
+    let publish = admission.find("settings_menu::observe_scene(ready, game::is_training_mode())").unwrap();
+    assert!(publish < admission.find("!RUNTIME_ENABLED.load").unwrap());
+    let live = include_str!("../../../src/live.rs");
+    let presence = live.split("unsafe fn observe_master_presence(").nth(1).unwrap()
+        .split("unsafe fn install_mapper_if_ready(").next().unwrap();
+    assert!(presence.contains("settings_menu::observe_scene(ready, game::is_training_mode())"));
+    let mapper = include_str!("../../../src/live/mapper.rs");
+    let prepare = mapper.split("pub(super) unsafe fn prepare_mapper_overlay(").nth(1).unwrap()
+        .split("unsafe fn compose_overlay(").next().unwrap();
+    assert!(prepare.find("!output.cast::<MappedInputs>().is_aligned()").unwrap()
+        < prepare.find("trace(controller)").unwrap());
+    let sampling = prepare.find("if !update_mapper_menu_and_input(").unwrap();
+    let passthrough = prepare[sampling..].find("return Some(prep);").unwrap() + sampling;
+    assert!(sampling < passthrough && passthrough < prepare.find("refresh_selected_fighter(index)").unwrap());
+    let map = live.split("unsafe fn map_controls(").nth(1).unwrap()
+        .split("unsafe fn observe_commands(").next().unwrap();
+    let handoff = map.find("training::finish_passthrough(training_test_mode)").unwrap();
+    let blocked = map[handoff..].find("if TRAINING_PASSTHROUGH.load(Ordering::Acquire)").unwrap() + handoff;
+    assert!(blocked < map.find("mapper::prepare_mapper_overlay(").unwrap());
+}
+
+#[test]
 fn native_mapped_adapter_applies_owned_packet_without_changing_axis_layout() {
     use kirby_assist_core::shared::native_input::*;
     let mut mapped = controller::MappedInputs {
@@ -126,6 +164,20 @@ fn selects_only_the_configured_controller_and_valid_mapper_slot() {
         assert!(wrapper.controller.is_null());
         assert!(controller::selected_controller(wrapper_ptr, 0, 0).is_none());
     }
+}
+
+#[test]
+fn rejects_misaligned_wrapper_and_controller_before_reading_fields() {
+    let mut storage = [0usize; 4];
+    let misaligned_wrapper = unsafe { storage.as_mut_ptr().cast::<u8>().add(1).cast::<c_void>() };
+    assert!(unsafe { controller::selected_controller(misaligned_wrapper, 0, 0) }.is_none());
+    let mut wrapper = Wrapper {
+        prefix: [0; 0x10],
+        controller: unsafe { storage.as_mut_ptr().cast::<u8>().add(1).cast() },
+    };
+    assert!(unsafe {
+        controller::selected_controller((&mut wrapper as *mut Wrapper).cast(), 0, 0)
+    }.is_none());
 }
 
 #[test]

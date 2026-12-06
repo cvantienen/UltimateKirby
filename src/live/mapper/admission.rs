@@ -18,6 +18,7 @@ pub(super) unsafe fn admit_mapper_callback(
     // controller refreshes the master match lock.
     let selected = selected_controller(wrapper, index, config.player_index).map(|controller| {
         let ready = observations::battle_menu_ready_go();
+        settings_menu::observe_scene(ready, game::is_training_mode());
         refresh_master_match_lock(ready);
         (controller, ready)
     });
@@ -61,6 +62,7 @@ pub(super) unsafe fn prepare_standalone_menu(
     let menu_ready_go = observations::battle_menu_ready_go();
     let physical = trace(controller);
     let training = game::is_training_mode();
+    settings_menu::observe_scene(menu_ready_go, training);
     let consumed = {
         let mut state = STATE.try_lock().ok()?;
         if !RUNTIME_ENABLED.load(Ordering::Acquire) {
@@ -137,7 +139,7 @@ pub(super) fn pass_monitor_chord(config: &Config, physical: ButtonTrace) -> bool
     ) {
         return false;
     }
-    if let Ok(mut state) = STATE.lock() {
+    if let Ok(mut state) = STATE.try_lock() {
         state.cancel();
         state
             .presentation

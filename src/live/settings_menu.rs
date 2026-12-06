@@ -59,6 +59,28 @@ pub(super) fn missing_saved_file(error: &std::io::Error) -> bool {
     save::is_not_found(error)
 }
 
+#[derive(Clone, Copy)]
+struct SceneSample {
+    seen: std::time::Instant,
+    ready: Option<bool>,
+    training: bool,
+}
+
+static SCENE_SAMPLE: std::sync::Mutex<Option<SceneSample>> = std::sync::Mutex::new(None);
+
+/// Publishes scene facts copied by a synchronous native hook, never by a worker.
+pub(super) fn observe_scene(ready: Option<bool>, training: bool) {
+    if let Ok(mut sample) = SCENE_SAMPLE.try_lock() {
+        *sample = Some(SceneSample { seen: std::time::Instant::now(), ready, training });
+    }
+}
+
+fn scene_sample(now: std::time::Instant) -> Option<SceneSample> {
+    let sample = (*SCENE_SAMPLE.try_lock().ok()?)?;
+    (now.saturating_duration_since(sample.seen) < std::time::Duration::from_millis(250))
+        .then_some(sample)
+}
+
 /// Refreshes local controller presence for menu rendering.
 pub(super) fn observe_menu_controller(now: std::time::Instant) {
     #[cfg(not(test))]
@@ -709,6 +731,7 @@ impl SettingsMenu {
             kind
         } else {
             self.kind
+                .or_else(|| self.selections.keys().next().copied())
                 .or(Some(kirby_assist_core::fighters::fighter_kinds::KIRBY))
         };
         let profile = kind.and_then(|kind| PROFILES.get()?.profile(kind));
@@ -728,9 +751,17 @@ impl SettingsMenu {
         if self.kind != Some(kind) {
             self.switch_fighter(kind, training);
         }
-        self.selections
-            .entry(kind)
-            .or_insert_with(|| new_selection(profile, kind, &base, grab_default, tech_default));
+        if let std::collections::btree_map::Entry::Vacant(entry) = self.selections.entry(kind) {
+            let Some(selection) = new_selection(profile, kind, &base, grab_default, tech_default) else {
+                self.scope = false;
+                self.consumed = 0;
+                self.builtin_consumed = 0;
+                self.native_buttons = buttons;
+                self.ledge_held = false;
+                return false;
+            };
+            entry.insert(selection);
+        }
         let file_list_changed = self.poll_save_result();
         self.scope = gameplay;
         let selection = self.selections.get_mut(&kind).unwrap();
@@ -815,7 +846,8 @@ impl SettingsMenu {
         #[cfg(not(test))]
         menu::clear_battle_hud();
         self.invalidate();
-        // Keep drafts and saved choices when the selected fighter changes.
+        // Only the current fighter retains unsaved menu state between matches.
+        self.selections.retain(|saved_kind, _| *saved_kind == kind);
         self.kind = Some(kind);
         self.rules.clear();
         self.resolved = ResolvedSettings::default();
@@ -849,13 +881,28 @@ fn new_selection(
     base: &AssistSettings,
     grab_default: bool,
     tech_default: bool,
-) -> MenuSelection {
+) -> Option<MenuSelection> {
+    new_selection_from_library(profile, kind, base, grab_default, tech_default, super::SEQUENCES.get())
+}
+
+fn new_selection_from_library(
+    profile: &FighterProfile,
+    kind: i32,
+    base: &AssistSettings,
+    grab_default: bool,
+    tech_default: bool,
+    saved: Option<&std::sync::Mutex<kirby_assist_core::sequence_config::SequenceLibrary>>,
+) -> Option<MenuSelection> {
     let mut s = MenuSelection::new(&profile.menu_options);
     s.unified = true;
 
     s.simplified_reactions = true;
-    if let Some(saved) = super::SEQUENCES.get() {
-        let library = saved.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(saved) = saved {
+        let library = match saved.try_lock() {
+            Ok(library) => library,
+            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
         let catalog = library.for_fighter(kind);
         s.load_saved_recipes(&profile.menu_options, &catalog, kind);
         s.tuning = library.tuning.get(&kind).copied().unwrap_or_default();
@@ -874,7 +921,7 @@ fn new_selection(
     s.auto_reflect = s.tuning.0[kirby_assist_core::fighters::fighter_tuning::REFLECT_DEFAULT] == Some(1.);
     s.auto_counter = s.tuning.0[kirby_assist_core::fighters::fighter_tuning::COUNTER_DEFAULT] == Some(1.);
     s.auto_tech = tech_default;
-    s
+    Some(s)
 }
 
 #[derive(Clone, Copy)]

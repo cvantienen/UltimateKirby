@@ -352,9 +352,12 @@ pub(super) fn contextual_help(
     } else {
         None
     }?;
-    (!source.is_empty())
-        .then(|| CString::new(source.as_str()).ok())
-        .flatten()
+    let sentence = source.split_once(". ").map_or(source.as_str(), |(first, _)| first);
+    let mut short: String = sentence.chars().take(110).collect();
+    if sentence.chars().count() > 110 {
+        short.push_str("...");
+    }
+    (!short.is_empty()).then(|| CString::new(short).ok()).flatten()
 }
 
 pub(super) fn is_control_line(value: &str) -> bool {

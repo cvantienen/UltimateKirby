@@ -196,11 +196,15 @@ pub(super) unsafe fn selected_controller(
     index: i32,
     player_index: u32,
 ) -> Option<*mut Controller> {
-    if wrapper.is_null() || !(0..MAPPER_SLOT_COUNT).contains(&index) {
+    if wrapper.is_null()
+        || !wrapper.cast::<*mut Controller>().is_aligned()
+        || !(0..MAPPER_SLOT_COUNT).contains(&index)
+    {
         return None;
     }
     let controller = controller_from_wrapper(wrapper);
     if controller.is_null()
+        || !controller.is_aligned()
         || selected_controller_mapper(player_index, (*controller).npad, index) != Some(index)
     {
         return None;

@@ -193,7 +193,7 @@ pub(super) unsafe fn record_mapped_delivery(
         & (kirby_assist_core::shared::native_input::MAPPED_GUARD
             | kirby_assist_core::shared::native_input::MAPPED_GUARD_HOLD)
         != 0;
-    let Ok(mut state) = STATE.lock() else {
+    let Ok(mut state) = STATE.try_lock() else {
         return;
     };
     // The post-map output check released STATE before reaching this recorder.
@@ -384,7 +384,7 @@ pub(super) unsafe fn finish_mapper_overlay(
     session_ticket: SessionTicket,
     preparation: MapperPreparation,
 ) {
-    let state_guard = STATE.lock().ok();
+    let state_guard = STATE.try_lock().ok();
     let current = state_guard.as_ref().is_some_and(|state| {
         runtime::mapper_output_current(state, index, session_ticket, preparation.publication)
     });

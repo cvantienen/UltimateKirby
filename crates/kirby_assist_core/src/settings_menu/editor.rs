@@ -367,6 +367,7 @@ struct Recipe {
 impl Recipe {
     /// Constructs a new value with the type’s initial state.
     fn new(mut sequence: Sequence) -> Self {
+        sequence.len = sequence.len.min(MAX_ACTIONS as u8);
         // Folding waits across a branch marker can move a branch-local pause
         // into the other branch. Zero-frame waits cannot be represented as delays.
         // Keep explicit waits for either case or if expansion exceeds capacity.

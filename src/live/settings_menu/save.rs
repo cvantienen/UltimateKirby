@@ -215,8 +215,17 @@ pub(super) fn poll() -> Option<ResultMessage> {
     }
     // A posted result precedes thread-local/closure teardown. Keep the worker
     // and cached UI alive until the thread has actually exited.
+    let mut result_slot = match RESULT.try_lock() {
+        Ok(slot) => slot,
+        Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return None,
+    };
     let handle = {
-        let mut worker = WORKER.try_lock().ok()?;
+        let mut worker = match WORKER.try_lock() {
+            Ok(worker) => worker,
+            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
         if worker
             .as_ref()
             .is_some_and(|worker| !worker.handle.is_finished())
@@ -229,10 +238,7 @@ pub(super) fn poll() -> Option<ResultMessage> {
         let failed = worker.handle.join().is_err(); // Already finished: no I/O wait.
         (worker.identity, failed)
     });
-    let mut result = RESULT
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .take();
+    let mut result = result_slot.take();
     if let Some((identity, failed)) = exited {
         if failed || result.is_none() {
             result = Some(ResultMessage::failure(
@@ -289,10 +295,25 @@ fn request_with(job: Job, training: bool, operation: fn(&Job) -> Result<bool, St
     }
     // Keep native thread ownership through completion. Detaching immediately
     // after creation overlapped the cached-menu destruction in crash reports.
-    let mut worker = WORKER.lock().unwrap_or_else(|e| e.into_inner());
+    let mut worker = match WORKER.try_lock() {
+        Ok(worker) => worker,
+        Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            BUSY.store(false, Ordering::Release);
+            return "Save busy; retry Save".into();
+        }
+    };
     let identity = job.identity();
-    *worker = spawn_worker(job, operation).map(|handle| Worker { handle, identity });
-    "Saving now; keep Smash open until complete".into()
+    match spawn_worker(job, operation) {
+        Ok(handle) => {
+            *worker = Some(Worker { handle, identity });
+            "Saving now; keep Smash open until complete".into()
+        }
+        Err(error) => {
+            BUSY.store(false, Ordering::Release);
+            error
+        }
+    }
 }
 /// Replaces the result slot before publishing readiness with release ordering.
 fn publish(result: ResultMessage) {
@@ -314,9 +335,8 @@ fn completion_message(job: &Job, outcome: &Result<bool, String>) -> String {
 fn spawn_worker(
     job: Job,
     operation: fn(&Job) -> Result<bool, String>,
-) -> Option<std::thread::JoinHandle<()>> {
-    let identity = job.identity();
-    match std::thread::Builder::new()
+) -> Result<std::thread::JoinHandle<()>, String> {
+    std::thread::Builder::new()
         .name("recipe-save".into())
         .stack_size(WORKER_STACK_BYTES)
         .spawn(move || {
@@ -339,16 +359,8 @@ fn spawn_worker(
                 deleted: job.delete,
                 tuning: job.tuning,
             });
-        }) {
-        Ok(handle) => Some(handle),
-        Err(error) => {
-            publish(ResultMessage::failure(
-                identity,
-                format!("Cannot start save worker: {error}"),
-            ));
-            None
-        }
-    }
+        })
+        .map_err(|error| format!("Cannot start save worker: {error}"))
 }
 
 /// Publishes the verified disk catalog and returns the old library for deferred cleanup.

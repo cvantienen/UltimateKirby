@@ -350,6 +350,24 @@ fn compact_runtime_idle_has_no_allocations_and_fighter_switches_do_not_retain_ol
     menu.end_match();
     assert!(menu.for_fighter(15).is_none());
     assert!(menu.automatic_rules().is_none());
+    menu.input(live_menu::MenuInput {
+        available: true,
+        gameplay: false,
+        bindings_blocked: true,
+        safety_jump: false,
+        fighter_kind: None,
+        buttons: 0,
+        physical: 0,
+        layout: ControlLayout::Default,
+        base: AssistSettings::default(),
+        mash_default: true,
+        grab_default: true,
+        tech_default: true,
+        damage_defaults: [false; 2],
+        training: false,
+    });
+    assert!(menu.for_fighter(15).is_some(), "scene polling must retain the last fighter");
+    assert!(menu.for_fighter(6).is_none());
 }
 
 #[test]

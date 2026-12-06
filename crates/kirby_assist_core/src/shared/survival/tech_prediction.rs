@@ -320,11 +320,16 @@ pub fn tech_probes_with_body(
         ];
         for (surface, (approaching, origin, passable)) in surfaces.into_iter().enumerate() {
             if approaching {
-                probes[surface * 3 + i] = Some(CollisionRay {
-                    origin,
-                    delta: probe_delta(surface, vx, vy, horizon, body),
-                    passable,
-                });
+                let delta = probe_delta(surface, vx, vy, horizon, body);
+                if origin.iter().chain(delta.iter()).all(|v| v.is_finite())
+                    && (0..2).all(|axis| (origin[axis] + delta[axis]).is_finite())
+                {
+                    probes[surface * 3 + i] = Some(CollisionRay {
+                        origin,
+                        delta,
+                        passable,
+                    });
+                }
             }
         }
     }

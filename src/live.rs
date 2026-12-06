@@ -216,7 +216,7 @@ fn settings_for_fighter(kind: Option<i32>, base: AssistSettings) -> AssistSettin
 /// if available. Returns `None` if the ticket cannot be acquired.
 /// Expires stale match state before requesting a fresh session ticket.
 unsafe fn live_match_ticket() -> Option<SessionTicket> {
-    let mut state = STATE.lock().ok()?;
+    let mut state = STATE.try_lock().ok()?;
     if state
         .delivery.request_seen
         .is_some_and(|seen| seen.elapsed() >= SESSION_OBSERVATION_GAP)
@@ -244,7 +244,7 @@ unsafe fn map_controls(
         original!()(mappings, index, output, wrapper, arg);
         return;
     };
-    if COMMAND_CALLBACK.load(Ordering::Acquire) || !RUNTIME_ENABLED.load(Ordering::Acquire) {
+    if COMMAND_CALLBACK.load(Ordering::Acquire) {
         original!()(mappings, index, output, wrapper, arg);
         return;
     }
@@ -274,6 +274,10 @@ unsafe fn map_controls(
         return;
     }
     training::finish_passthrough(training_test_mode);
+    if TRAINING_PASSTHROUGH.load(Ordering::Acquire) {
+        original!()(mappings, index, output, wrapper, arg);
+        return;
+    }
     // Keep the untouched trace for restoration after original!(). The original
     // mapper receives the overlay only during this call; output keeps the mapped
     // result while the physical Controller memory is restored afterwards.
@@ -320,6 +324,7 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
         || MAPPING_CALLBACK.load(Ordering::Acquire)
         || category != 0
         || object.is_null()
+        || !object.is_aligned()
     {
         return flags;
     }
@@ -331,6 +336,9 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
         return flags;
     }
     observe_master_presence(object);
+    if CONFIG.get().is_some_and(|config| config.controls.enabled) {
+        install_mapper_if_ready();
+    }
     if !RUNTIME_ENABLED.load(Ordering::Acquire) {
         return flags;
     }
@@ -355,15 +363,16 @@ unsafe fn observe_master_presence(object: *mut game::Object) {
         return;
     }
     let ready = observations::battle_menu_ready_go();
+    settings_menu::observe_scene(ready, game::is_training_mode());
     if ready == Some(true)
         || ready == Some(false)
             && game::status_kind(object) == kirby_assist_core::fighters::native_states::status::ENTRY
     {
-        MASTER_IN_MATCH.store(true, Ordering::Release);
         if let Ok(mut presence) = MASTER_PRESENCE.try_lock() {
             presence.observe(Instant::now());
         }
     }
+    refresh_master_match_lock(ready);
 }
 /// Installs the control mapper hook if the necessary conditions are met, ensuring it is only installed once.
 unsafe fn install_mapper_if_ready() {
@@ -434,7 +443,7 @@ pub fn install() {
                 .as_ptr()
                 .cast(),
         );
-        if slot == 0 {
+        if slot == 0 || !std::ptr::with_exposed_provenance::<usize>(slot).is_aligned() {
             return;
         }
         MAPPING_OFFSET.store(offset, Ordering::Relaxed);

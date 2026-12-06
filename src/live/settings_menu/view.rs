@@ -398,10 +398,7 @@ impl Snapshot {
             .iter()
             .position(|v| v.row == self.row)
             .unwrap_or(0);
-        let start = focus
-            .saturating_sub(3)
-            .min(self.values.len().saturating_sub(7));
-        (start, (start + 7).min(self.values.len()), focus)
+        (0, self.values.len(), focus)
     }
 
     /// Tests whether content/layout inputs are reusable apart from cursor and revision.
@@ -689,7 +686,7 @@ fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePa
         header.extend(selection.save_status.clone());
         panel.header.extend(header);
         panel.footer = vec![
-            "Hold L+R3: D-pad move/adjust | L+ZL: next page | L+R3+ZR: Actions | Minus: show/hide".into()
+            "Hold L: D-pad move/adjust | R3 select (hold: Actions) | ZL next | Minus hide".into()
         ];
         panel
     } else {
@@ -903,25 +900,9 @@ pub(super) fn build(
     } else {
         Vec::new()
     };
-    let row_context = text_cache::copy_lines(
-        &(0..values.len())
-            .map(|focus| {
-                let start = focus.saturating_sub(3).min(values.len().saturating_sub(7));
-                let end = (start + 7).min(values.len());
-                format!(
-                    "OPTION {} of {} · {} {}–{} {}",
-                    focus + 1,
-                    values.len(),
-                    if start > 0 { "^" } else { "" },
-                    start + 1,
-                    end,
-                    if end < values.len() { "v" } else { "" }
-                )
-            })
-            .collect::<Vec<_>>(),
-    )?;
+    let row_context = Vec::new();
     let direct_controls = Some({
-        let controls = "Hold L+R3: D-pad move/adjust | L+R3+ZR: Actions | L+R3 click: select | L+ZL: next page | Minus: hide";
+        let controls = "Hold L: D-pad move/adjust | R3 select (hold: Actions) | ZL next | Minus hide";
         CString::new(controls).unwrap()
     });
     Ok(Snapshot {

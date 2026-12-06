@@ -151,6 +151,15 @@ mod game_ffi {
     pub unsafe fn motion_rate(_: *mut Object) -> f32 {
         1.
     }
+    pub unsafe fn motion_end_frame(_: *mut Object) -> f32 { 30. }
+    pub unsafe fn cancel_frame(_: *mut Object, _: u64, _: bool) -> f32 { 30. }
+    pub unsafe fn normal_hit_frame(_: *mut Object, _: u64, _: bool) -> f32 { 0. }
+    pub unsafe fn cancel_enabled(_: *mut Object) -> bool { false }
+    pub unsafe fn hit_status(_: *mut Object, _: i32) -> u64 { 0 }
+    pub unsafe fn cliff_position(o: *mut Object) -> Vector3 {
+        let position = actor(o).position;
+        Vector3 { x: position[0], y: position[1], z: position[2] }
+    }
     pub unsafe fn previous_status(o: *mut Object, index: u32) -> i32 {
         assert_eq!(index, 0);
         actor(o).previous_status
@@ -332,6 +341,38 @@ fn source_reads() -> frame::FrameReads {
         STATE.lock().unwrap().session_route.ledge_roster = None;
     }
     reads
+}
+
+#[test]
+fn ledge_observer_skips_nonfinite_candidates_instead_of_hiding_valid_target() {
+    let _lock = ROSTER_TEST_LOCK.lock().unwrap();
+    let mut own = Actor::new(1);
+    for (position, velocity) in [
+        ([f32::NAN, 0., 0.], [0.; 2]),
+        ([0.; 3], [f32::INFINITY, 0.]),
+    ] {
+        let mut invalid = Box::new(Actor::new(2));
+        invalid.status = kirby_assist_core::fighters::native_states::status::CLIFF_WAIT;
+        invalid.position = position;
+        invalid.velocity = velocity;
+        let mut valid = Box::new(Actor::new(3));
+        valid.status = kirby_assist_core::fighters::native_states::status::CLIFF_WAIT;
+        valid.position = [1., 0., 0.];
+        SOURCES.with(|sources| *sources.borrow_mut() = vec![invalid, valid]);
+        let mut roster = [None; 16];
+        roster[0] = Some(2);
+        roster[1] = Some(3);
+        STATE.lock().unwrap().session_route.ledge_roster = Some((roster, 0));
+        let target = unsafe {
+            observations::nearest_ledge_opponent(
+                &frame::FrameReads::default(), own.object(), 1,
+                kirby_assist_core::config::settings::AssistSettings::default(),
+            )
+        };
+        assert_eq!(target.map(|target| target.id), Some(3));
+    }
+    STATE.lock().unwrap().session_route.ledge_roster = None;
+    SOURCES.with(|sources| sources.borrow_mut().clear());
 }
 
 #[test]

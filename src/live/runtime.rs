@@ -19,7 +19,7 @@ pub(super) fn mapper_candidate(index: i32) -> Option<u32> {
     if !RUNTIME_ENABLED.load(Ordering::Acquire) || !(0..8).contains(&index) {
         return None;
     }
-    let mut state = STATE.lock().ok()?;
+    let mut state = STATE.try_lock().ok()?;
     if state.session_route.mapping_index != Some(index) {
         state.cancel();
         state.session_route.associated_object = None;
@@ -108,7 +108,7 @@ pub(super) fn suspend_selected_route(index: i32) {
 
 fn suspend_route(selected_index: Option<i32>, retain_battle_presentation: bool) {
     let was_active = LOCAL_PARTICIPANT.swap(false, Ordering::AcqRel);
-    if let Ok(mut state) = STATE.lock() {
+    if let Ok(mut state) = STATE.try_lock() {
         if was_active
             || state.session_route.associated_object.is_some()
             || state.presentation.menu_battle_active

@@ -166,7 +166,7 @@ pub(super) unsafe fn admit_fighter_observation(
     object: *mut game::Object,
     discover_roster: bool,
 ) -> Option<FighterObservation> {
-    if object.is_null() {
+    if !game::object_pointer_aligned(object) {
         return None;
     }
     // The callback owns a live accessor. Reject inactive/recycled identities
@@ -183,6 +183,9 @@ pub(super) unsafe fn admit_fighter_observation(
     let Some(index) = controller_index(object.cast()) else {
         return None;
     };
+    if !(0..8).contains(&index) {
+        return None;
+    }
     // Nonselected/remote callbacks may share human metadata. They cannot
     // initialize policies, cache opponents or renew the local menu presence.
     if STATE

@@ -25,7 +25,7 @@ pub(crate) unsafe fn fighter_ids() -> Option<FightersInGame> {
             continue;
         }
         let entry = game::fighter_entry(manager, entry_id) as *mut game::Object;
-        if entry.is_null() {
+        if !game::object_pointer_aligned(entry) {
             continue;
         }
         let id = game::current_fighter_id(entry) as u32;
@@ -35,7 +35,7 @@ pub(crate) unsafe fn fighter_ids() -> Option<FightersInGame> {
             continue;
         }
         let object = game::module_accessor(id);
-        if object.is_null() || game::battle_object_id(object) != id {
+        if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id {
             continue;
         }
         append_fighter(&mut ids, id);
@@ -75,7 +75,7 @@ unsafe fn append_partner(
         return;
     }
     let other = game::module_accessor(partner);
-    if other.is_null()
+    if !game::object_pointer_aligned(other)
         || game::battle_object_id(other) != partner
         || game_entry_id(partner) != entry_id
         || game::fighter_kind(partner)
@@ -95,7 +95,7 @@ unsafe fn append_partner(
 /// # Safety
 /// The object pointer must be valid for the native reads in this call.
 pub(crate) unsafe fn human_fighter(object: *mut game::Object) -> bool {
-    if object.is_null() {
+    if !game::object_pointer_aligned(object) {
         return false;
     }
     let Some(manager) = fighter_manager_instance() else {
@@ -114,11 +114,11 @@ pub(crate) unsafe fn human_fighter(object: *mut game::Object) -> bool {
     let entry = game::fighter_entry(manager, entry_id) as *mut game::Object;
     // An Ice Climber partner shares the leader's human entry and can share a
     // mapper index. Only the entry's current actor may drive local assistance.
-    if entry.is_null() || game::current_fighter_id(entry) != u64::from(id) {
+    if !game::object_pointer_aligned(entry) || game::current_fighter_id(entry) != u64::from(id) {
         return false;
     }
     let information = game::fighter_information(manager, entry_id);
-    !information.is_null() && !game::is_cpu(information)
+    game::object_pointer_aligned(information) && !game::is_cpu(information)
 }
 
 /// Confirms a fighter ID and controller index against the active native
@@ -133,7 +133,7 @@ pub(crate) unsafe fn valid_local_route(id: u32, index: i32) -> bool {
         return false;
     }
     let object = game::module_accessor(id);
-    !object.is_null()
+    game::object_pointer_aligned(object)
         && game::battle_object_id(object) == id
         && kirby_assist_core::shared::native_input::controller_index(object.cast()) == Some(index)
         && human_fighter(object)

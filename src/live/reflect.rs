@@ -166,7 +166,7 @@ pub(super) unsafe fn observe(
             }
             geometry_reads += 1;
             let data = game::attack_geometry(object, slot, false);
-            if data.is_null() {
+            if data.is_null() || !data.is_aligned() {
                 scan_incomplete = true;
                 continue;
             }
