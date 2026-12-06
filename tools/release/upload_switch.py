@@ -78,8 +78,19 @@ def ftp_ip(value: str) -> str:
         raise argparse.ArgumentTypeError("Supply the Switch RFC1918 private IPv4, without ftp:// or a port") from error
 
 
-def upload_payloads(source: Path, *, replace_sequences: bool = False, preserve_sequences: bool = False) -> tuple[tuple[PurePosixPath, bytes], ...]:
-    """Read prepared binaries/config and current deployment sequences; ignore source ZIPs."""
+def upload_payloads(source: Path, *, replace_sequences: bool = False, preserve_sequences: bool = False,
+                    plugin_only: bool = False) -> tuple[tuple[PurePosixPath, bytes], ...]:
+    """Freeze selected upload bytes; plugin-only never reads settings or recipes."""
+    if plugin_only:
+        if replace_sequences:
+            raise ValueError("Plugin-only upload cannot replace sequences")
+        plugin = source / "libkirby_assist.nro"
+        if plugin.is_symlink() or not plugin.is_file():
+            raise RuntimeError(f"Plugin is missing or not a regular file: {plugin}")
+        data = plugin.read_bytes()
+        if data[0x10:0x14] != b"NRO0":
+            raise RuntimeError("libkirby_assist.nro does not have the expected NRO header")
+        return ((PLUGIN, data),)
     summary = source / "RELEASE_SUMMARY.txt"
     candidates = list(source.glob("RELEASE_SUMMARY-*.txt"))
     if summary.exists() or summary.is_symlink():
@@ -195,11 +206,13 @@ def upload_files(source: Path, host: str, *, port: int = 5000, root: str = "/",
                  user: str = "anonymous", password: str = "", dry_run: bool = False,
                  verify_only: bool = False, version: str | None = None,
                  replace_sequences: bool = False,
-                 preserve_sequences: bool = False) -> None:
+                 preserve_sequences: bool = False, plugin_only: bool = False) -> None:
     host = ftp_ip(host)
     root_path = PurePosixPath(ftp_root(root))
-    payloads = upload_payloads(source, replace_sequences=replace_sequences, preserve_sequences=preserve_sequences)
-    verify_selection(payloads, version)
+    payloads = upload_payloads(source, replace_sequences=replace_sequences,
+                              preserve_sequences=preserve_sequences, plugin_only=plugin_only)
+    if not plugin_only:
+        verify_selection(payloads, version)
     plan = tuple((str(root_path / remote), data) for remote, data in payloads)
     operation = "verification" if verify_only else "update"
     backup = root_path / "ultimate/kirby_assist/bak"

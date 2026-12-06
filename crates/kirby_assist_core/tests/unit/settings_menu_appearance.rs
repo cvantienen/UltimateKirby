@@ -27,15 +27,14 @@ fn settings_navigation_adjustment_reset_and_save_never_start_actions() {
     m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     let tap = |m: &mut MenuSelection, b| {
         m.input(0, &p);
-        m.input(b | crate::shared::native_input::MAPPER_L, &p)
+        m.input(b | MENU_STICK_CLICK | crate::shared::native_input::MAPPER_L, &p)
     };
     tap(&mut m, DPAD_RIGHT);
     assert_eq!(m.appearance.theme, 1);
     tap(&mut m, DPAD_DOWN);
     tap(&mut m, DPAD_RIGHT);
     assert_eq!(m.appearance.scale, 105);
-    let consumed = tap(&mut m, MAPPER_Y);
-    assert_ne!(consumed & MAPPER_Y, 0);
+    super::super::select_menu_action(&mut m, &p, "Save appearance", true);
     assert!(m.appearance_save_requested);
     m.appearance_row = 14;
     tap(&mut m, MENU_STICK_CLICK);
@@ -46,8 +45,8 @@ fn settings_navigation_adjustment_reset_and_save_never_start_actions() {
     assert_eq!(m.appearance, Appearance::default());
     m.appearance_row = 0;
     tap(&mut m, DPAD_UP);
-    tap(&mut m, MAPPER_B);
-    assert!(m.training_tab_focus);
+    super::super::select_menu_action(&mut m, &p, "Back", true);
+    assert!(!m.training_tab_focus);
 }
 
 #[test]
@@ -111,16 +110,16 @@ fn narrow_dimensions_survive_validation_saving_and_controller_adjustments() {
     m.appearance_row = 3;
     m.appearance.width = 260;
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_LEFT, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_LEFT, &p);
     assert_eq!(m.appearance.width, 240);
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_LEFT, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_LEFT, &p);
     assert_eq!(m.appearance.width, 240);
     let saved = Appearance::parse(&m.appearance.to_json().unwrap()).unwrap();
     assert_eq!(saved.panel_size(1280.0, 720.0)[0], 240.0);
     assert_eq!(saved.panel_size(640.0, 360.0)[0], 120.0);
     m.input(0, &p);
-    m.input(MAPPER_L | DPAD_RIGHT, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p);
     assert_eq!(m.appearance.width, 260);
     assert!(m.appearance_status.as_ref().unwrap().contains("Unsaved"));
 }
@@ -141,7 +140,7 @@ fn ordered_appearance_fields_adjust_the_displayed_setting() {
         let before = m.appearance_panel();
         assert!(before.body[row].starts_with(label));
         m.input(0, &p);
-        m.input(MAPPER_L | DPAD_RIGHT, &p);
+        m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p);
         let after = m.appearance_panel();
         assert_ne!(before.body[row], after.body[row]);
         for other in 0..MenuSelection::APPEARANCE_ROWS {

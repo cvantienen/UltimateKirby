@@ -137,10 +137,6 @@ spatial_timeout = 60
 actions = drift:away_from_opponent:1:1, facing_input:b:1:0:1, drift:opponent:1:1
 name = B-Reverse
 
-[yoshi.x.__builtin_short_hop]
-default = true
-name = Built-in: Short hop
-builtin = normal
 [yoshi.attack.auto_oos_grab]
 name = AUTO OOS Front grab
 start_delay = 0

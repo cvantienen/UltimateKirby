@@ -2,7 +2,7 @@ use super::*;
 
 impl MenuSelection {
     pub(super) fn command_buttons(&self, buttons: u32) -> u32 {
-        buttons & !MAPPER_L
+        buttons & !(MAPPER_L | MENU_STICK_CLICK)
     }
 
     /// Recipe editor commands, its Back press and the list manager.
@@ -178,7 +178,6 @@ impl MenuSelection {
             && self.recipe_editing
             && !s.toggled
             && s.pad.count_ones() == 1
-            && s.pressed & MENU_STICK_CLICK == 0
         {
             self.hold.step(s.pad)
         } else {

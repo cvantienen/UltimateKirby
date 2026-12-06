@@ -1,6 +1,74 @@
 use super::*;
 
 impl MenuSelection {
+    pub fn menu_actions(&self) -> Vec<&'static str> {
+        let mut actions = vec!["Return to page", "Back"];
+        if self.appearance_page() {
+            actions.extend(["Restore appearance defaults", "Save appearance"]);
+        } else if self.editing_allowed() {
+            if self.tuning_page {
+                actions.extend(["Previous setting group", "Next setting group", "Restore selected setting", "Save fighter settings"]);
+            } else if self.managing() {
+                actions.extend(["Confirm selected item / erase character", "Insert character", "Save name", "Alphabet / term picker"]);
+            } else if self.mode_rule_list {
+                actions.extend(["Confirm focused item", "Manage focused rule", "Add rule"]);
+            } else if self.recipe_editing {
+                actions.extend(["Manage recipe", "Test / stop sequence", "Save sequence", "Previous step", "Next step", "Step tools"]);
+                if self.mode_editor_origin.is_some() {
+                    actions.extend(["Previous rule", "Next rule"]);
+                }
+            } else if self.row.slot().is_some() {
+                actions.extend(["Edit sequence", "Manage recipe", "Test / stop sequence", "Save sequence"]);
+            } else if Self::mode_trigger(self.row).is_some() {
+                actions.push("Open rule list");
+            }
+        }
+        actions
+    }
+
+    pub(super) fn page_cycle_input(&mut self, s: &Sample) -> Option<u32> {
+        if !s.editing || s.toggled || s.buttons & MAPPER_L == 0 || s.buttons & MAPPER_ZL == 0 {
+            return None;
+        }
+        if s.pressed & MAPPER_ZL != 0 {
+            let current = if self.training_category < Self::TRAINING_CATEGORIES.len() as u8 {
+                self.training_category
+            } else if self.tuning_page { 4 } else if self.modes_menu { 2 } else if self.button_menu { 1 } else { 0 };
+            let next = cycle(current as usize, Self::TRAINING_CATEGORIES.len(), true) as u8;
+            self.menu_action_cursor = None;
+            self.set_training_category(self.allowed_category(next, true, s.allow_editing));
+        }
+        self.pad_quarantine |= MAPPER_ZL;
+        Some(s.consume(MAPPER_L | MAPPER_ZL))
+    }
+
+    pub(super) fn menu_actions_input(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
+        if !s.editing || !s.navigation || s.toggled {
+            return None;
+        }
+        if s.pressed & MAPPER_ZR != 0 {
+            self.menu_action_cursor = self.menu_action_cursor.is_none().then_some(0);
+            self.hold.reset();
+            self.content_changed();
+        } else if let Some(cursor) = self.menu_action_cursor {
+            let actions = self.menu_actions();
+            let vertical = s.pad == DPAD_UP || s.pad == DPAD_DOWN;
+            let repeat = self.hold.step(if vertical { s.pad } else { 0 });
+            if vertical && (s.pad_pressed() || repeat) {
+                self.menu_action_cursor = Some(cycle(cursor, actions.len(), s.pad == DPAD_DOWN));
+                self.content_changed();
+            } else if s.pad == 0 && s.pressed & MENU_STICK_CLICK != 0 {
+                self.menu_action_cursor = None;
+                self.activate_menu_action(presets, s, actions[cursor.min(actions.len() - 1)]);
+                self.content_changed();
+            }
+        } else {
+            return None;
+        }
+        self.pad_quarantine |= s.pad | (s.buttons & (MENU_STICK_CLICK | MAPPER_ZR));
+        Some(s.consume(MAPPER_L | MAPPER_ZR))
+    }
+
     pub(super) fn navigation_command_input(
         &mut self,
         presets: &MenuPresets,
@@ -231,18 +299,16 @@ impl MenuSelection {
             "Manage focused rule" => {
                 self.mode_list_input(presets, MAPPER_Y, MAPPER_Y);
             }
+            "Add rule" => {
+                self.mode_list_input(presets, MAPPER_X, MAPPER_X);
+            }
             "Confirm focused item" if self.mode_rule_list => {
                 self.mode_list_input(presets, MAPPER_A, MAPPER_A);
             }
             "Confirm focused item" => {
                 self.editor_command_input(presets, &command);
             }
-            "Categories" => {
-                if self.recipe_editing || self.managing() || self.mode_rule_list {
-                    self.set_training_category(self.training_category);
-                }
-                self.training_tab_focus = true;
-            }
+            "Categories" => self.set_training_category(self.training_category),
             "Open selected page" => self.open_page(self.row),
             "Ledge page" => self.open_page(MenuRow::LedgePage),
             "Button bindings" => self.open_page(MenuRow::ButtonsPage),
@@ -267,9 +333,7 @@ impl MenuSelection {
             "Back" if self.lightweight => {
                 self.open_page(MenuRow::LedgePage);
             }
-            "Back" => {
-                self.training_tab_focus = true;
-            }
+            "Back" => self.set_training_category(self.training_category),
             "Restore appearance defaults" => {
                 self.appearance = Appearance::default();
                 self.appearance_status = Some("Defaults restored - select Save appearance".into());
@@ -341,6 +405,7 @@ impl MenuSelection {
             }
             _ => {}
         }
+        self.pad_quarantine &= !(MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y);
     }
     /// Assist rule lists and their menu-action commands.
     pub(super) fn mode_rule_command_input(

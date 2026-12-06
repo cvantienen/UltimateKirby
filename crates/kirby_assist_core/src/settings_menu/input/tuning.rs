@@ -13,7 +13,7 @@ impl MenuSelection {
         let repeat = self
             .hold
             .step(if s.pad.count_ones() == 1 { s.pad } else { 0 });
-        if s.pressed & (MENU_STICK_CLICK | MAPPER_B) != 0 {
+        if s.pressed & MAPPER_B != 0 {
             self.pad_quarantine |= s.buttons & EDITOR_OWNED_BUTTONS;
             self.open_page(MenuRow::LedgePage);
         } else if !s.toggled && (s.pad_pressed() || repeat) {

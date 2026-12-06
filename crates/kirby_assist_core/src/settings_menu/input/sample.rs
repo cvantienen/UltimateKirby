@@ -92,7 +92,12 @@ impl MenuSelection {
         self.clear_requests();
         self.button_latch &= self.binding_layout.binding_ownership(self.binding_physical);
         let previous = self.previous.unwrap_or(buttons);
-        let pressed = buttons & !previous;
+        let mut pressed = buttons & !previous;
+        if buttons & (MAPPER_L | MENU_STICK_CLICK) == MAPPER_L | MENU_STICK_CLICK
+            && previous & (MAPPER_L | MENU_STICK_CLICK) != MAPPER_L | MENU_STICK_CLICK
+        {
+            pressed |= buttons & MAPPER_DPAD_BUTTONS;
+        }
         self.previous = Some(buttons);
         self.tuning_group_direction &= buttons;
         if self.rule_binding_stamp != Some(self.recipe_revision) {
@@ -128,7 +133,7 @@ impl MenuSelection {
                 if self.unified || self.browsing_without_fighter {
                     self.set_training_category(0);
                     self.quick_menu = true;
-                    self.training_tab_focus = true;
+                    self.training_tab_focus = false;
                 }
             }
             self.menu_hidden = false;

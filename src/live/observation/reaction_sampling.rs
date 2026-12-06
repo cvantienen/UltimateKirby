@@ -155,11 +155,8 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &Pass, c: &Collected, a: &
             && !own_capture_link
             && state.delivery.action_owner.allows(Owner::GrabDodge);
         let (_previous_target, output, _current_target) = {
-            let State {
-                spot_dodge,
-                action_owner,
-                ..
-            } = &mut *state;
+            let spot_dodge = &mut state.survival.spot_dodge;
+            let action_owner = &mut state.delivery.action_owner;
             let spot = spot_dodge.get_or_insert_with(Default::default);
             let _previous_target = spot.target();
             let dodge = spot.sample_with_shape(
@@ -241,13 +238,10 @@ pub(super) fn sample_spot_punish(state: &mut State, p: &Pass, c: &Collected, a: 
         && !state.survival.oos.grab_delivery_pending()
         && state.delivery.action_owner.allows(Owner::OptionRead);
     if let Some((context, _, follow)) = rule_observation {
-        let State {
-            spot_dodge,
-            settings_menu,
-            action_owner,
-            spot_output,
-            ..
-        } = &mut *state;
+        let spot_dodge = &mut state.survival.spot_dodge;
+        let spot_output = &mut state.survival.spot_output;
+        let settings_menu = &state.presentation.settings_menu;
+        let action_owner = &mut state.delivery.action_owner;
         if let Some(spot) = spot_dodge.as_mut() {
             let sequence = settings_menu.as_ref().and_then(|m| m.grab_dodge_sequence());
             let context = if dodge_direct_up_b {
@@ -305,13 +299,10 @@ pub(super) fn preempt_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admis
     {
         if let Some((context, targets, follow)) = rule_observation {
             let yielded = {
-                let State {
-                    rule_engine,
-                    settings_menu,
-                    oos,
-                    action_owner,
-                    ..
-                } = state;
+                let rule_engine = &mut state.combat.rule_engine;
+                let settings_menu = &state.presentation.settings_menu;
+                let oos = &mut state.survival.oos;
+                let action_owner = &mut state.delivery.action_owner;
                 if let Some(rules) = settings_menu.as_ref().and_then(|m| m.rule_config()) {
                     let engine = rule_engine.get_or_insert_with(Box::default);
                     engine.preempt_automatic_grab(
@@ -402,9 +393,8 @@ pub(super) fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admiss
         let (lc, targets) = rule_observation
             .map(|(c, t, _)| (c, t))
             .unwrap_or((GameplayContext::default(), [None; 8]));
-        let State {
-            oos, settings_menu, ..
-        } = state;
+        let oos = &mut state.survival.oos;
+        let settings_menu = &state.presentation.settings_menu;
         let sequences = settings_menu
             .as_ref()
             .map_or(Default::default(), |m| m.automatic_sequences());

@@ -151,38 +151,6 @@ impl MenuSelection {
         category
     }
 
-    pub(super) fn training_category_input(&mut self, s: &Sample) -> Option<u32> {
-        if !s.editing
-            || !s.allow_editing && !self.unified
-            || s.toggled
-            || self.lightweight
-            || self.managing()
-            || self.recipe_editing && !self.tuning_page
-            || self.mode_rule_list
-            || self.mode_editor_origin.is_some()
-        {
-            return None;
-        }
-        if self.training_tab_focus {
-            let vertical = s.pad == DPAD_UP || s.pad == DPAD_DOWN;
-            let repeated = self.hold.step(if vertical { s.pad } else { 0 });
-            if vertical && (s.pad_pressed() || repeated) {
-                let forward = s.pad == DPAD_DOWN;
-                let next = cycle(
-                    self.training_category as usize,
-                    Self::TRAINING_CATEGORIES.len(),
-                    forward,
-                );
-                let next = self.allowed_category(next as u8, forward, s.allow_editing);
-                self.set_training_category(next);
-                self.training_tab_focus = true;
-            }
-            self.pad_quarantine |= s.pad | (s.buttons & (EDITOR_OWNED_BUTTONS | MENU_L3));
-            return Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS | MENU_L3));
-        }
-        None
-    }
-
     /// Full-page controls: D-pad navigation and contextual controller commands.
     pub(super) fn page_input(&mut self, presets: &MenuPresets, s: &Sample, bound: u32) -> u32 {
         if s.toggled || s.pressed & MENU_STICK_CLICK != 0 {
@@ -195,7 +163,7 @@ impl MenuSelection {
         {
             self.changed();
         }
-        if s.editing && s.allow_editing && !s.toggled && s.pressed & MENU_STICK_CLICK != 0 {
+        if s.editing && s.allow_editing && !s.toggled && s.pad == 0 && s.pressed & MENU_STICK_CLICK != 0 {
             self.toggle_recipe_editor(presets);
         }
         if s.editing && self.recipe_editing && s.pressed & MAPPER_Y != 0 {

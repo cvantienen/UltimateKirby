@@ -31,7 +31,7 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, button: u32) {
         super::select_menu_action(m, p, action, true);
     } else {
         m.input(0, p);
-        m.input(MAPPER_L | button, p);
+        m.input(MAPPER_L | MENU_STICK_CLICK | button, p);
     }
 }
 #[test]
@@ -269,7 +269,7 @@ fn lightweight_production_pages_navigate_all_registered_fighters_without_editor_
                 assert!(visible.contains(&m.row));
                 visited.insert(m.row as usize);
                 m.input_with_editing(0, p, false);
-                m.input_with_editing(MAPPER_L | DPAD_DOWN, p, false);
+                m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, p, false);
             }
             assert_eq!(
                 visited.len(),
@@ -478,21 +478,21 @@ fn lightweight_held_row_scroll_reuses_content_and_never_allocates_an_editor() {
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | DPAD_DOWN, &p, false);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p, false);
     let first = m.row;
     let content = m.content_revision;
     for _ in 0..24 {
-        m.input_with_editing(MAPPER_L | DPAD_DOWN, &p, false);
+        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p, false);
     }
     assert_ne!(m.row, first);
     assert_eq!(m.content_revision, content);
     assert!(m.editor.is_none());
     m.input_with_editing(0, &p, false);
     m.row = MenuRow::Neutral;
-    m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p, false);
     let choices = m.choices;
     for _ in 0..120 {
-        m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
+        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p, false);
     }
     assert_eq!(m.choices, choices);
     m.input_with_editing(0, &p, false);

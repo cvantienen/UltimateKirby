@@ -479,8 +479,9 @@ pub struct MenuSelection {
     /// Runtime tuning save requested value used by MenuSelection..
     pub tuning_save_requested: bool,
     pub saved_tuning: crate::fighters::fighter_tuning::Tuning,
-    /// Training category tabs have focus instead of the selected page.
+    /// Retained snapshot compatibility; category selection is no longer a page.
     pub training_tab_focus: bool,
+    pub menu_action_cursor: Option<usize>,
 
     /// Runtime out of shield value used by MenuSelection..
     pub out_of_shield: bool,
@@ -630,10 +631,11 @@ impl MenuSelection {
         MenuRow::FighterSettings,
         MenuRow::ModesPage,
     ];
-    /// Visible-menu navigation is held-L gated in every scene and page.
+    /// D-pad navigation requires both L and the physical right-stick click.
     fn menu_navigation(&self) -> bool {
         !self.menu_hidden
             && self.binding_physical & self.binding_layout.physical_buttons(MAPPER_L) != 0
+            && self.binding_physical & MENU_STICK_CLICK != 0
     }
     /// Lightweight navigation remains distinct for selector-specific behavior.
     fn lightweight_navigation(&self) -> bool {
@@ -697,6 +699,7 @@ impl MenuSelection {
             self.binding_roles_stamp = None;
         }
         self.close_tools();
+        self.menu_action_cursor = None;
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;
         self.button_menu = self.training_category == 1;

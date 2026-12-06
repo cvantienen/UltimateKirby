@@ -12,13 +12,16 @@
     // ---------------------------------------------------------------
     "windowsaistudio.foundry.logLevel": "info",
     "windowsaistudio.autoCheckFoundrySkill": false,
-        // Local Rust work does not need MCP tool schemas. Reload VS Code and
+    // Local Rust work does not need MCP tool schemas. Reload VS Code and
     // start a fresh chat after changing these; re-enable for MCP tasks.
     "chat.mcp.access": "none",
     "chat.agentHost.githubMcpServer.enabled": false,
     // Local Rust work does not need MCP tool schemas. Reload VS Code and
     // start a fresh chat after changing these; re-enable for MCP tasks.
     "cmake.sourceDirectory": "/Users/bidoof/Documents/Development/AutoSmashMod/kirby_assist 2/firmware/esp32_wroom",
+    "rust-analyzer.cargo.extraEnv": {
+        "RUSTUP_TOOLCHAIN": "nightly"
+    },
     "[rust]": {
         "editor.defaultFormatter": "rust-lang.rust-analyzer",
         "editor.formatOnSave": true
@@ -29,38 +32,226 @@
     "files.watcherExclude": {
         "**/target/**": true
     },
+    "glassit.alpha": 220,
+    "apc.activityBar": {},
+    // Repository-local appearance settings, followed by existing project behavior.
+    // Migrated conflicts use repository values, then User values, then profile values.
+    // Application-only settings are not included: VS Code cannot apply them here.
+    // ── 01. Window and workbench layout ──────────────────────────────
+    // Compact UI, right-hand sidebar, top activity bar, and a project-specific title.
+    "window.commandCenter": true,
+    "window.density.editorTabHeight": "compact",
+    "window.title": "🎵 Spotify Download — ${activeEditorShort}",
+    "window.zoomLevel": -0.5,
+    "workbench.activityBar.location": "top",
+    "workbench.layoutControl.enabled": false,
+    "workbench.navigationControl.enabled": false,
+    "workbench.secondarySideBar.defaultVisibility": "hidden",
+    "workbench.sideBar.location": "right",
+    "workbench.statusBar.visible": true,
+    // ── 02. Themes and icon packs ────────────────────────────────────
+    // Dark Modern is active. Preferred themes apply when VS Code selects a color scheme.
+    // Icon packs and One Dark Pro options require their corresponding extensions
+    // ── 03. Transparency and terminal palette ────────────────────────
+    // Transparency depends on extension/platform support; these settings alone
+    // do not make the native window transparent. GlassIt uses 1–255 opacity.
     "workbench.colorCustomizations": {
-        "activityBar.activeBackground": "#99008d",
-        "activityBar.activeBorder": "#e7e7e7",
-        "activityBar.background": "#99008d",
-        "activityBar.foreground": "#e7e7e7",
-        "activityBar.inactiveForeground": "#e7e7e799",
-        "activityBarBadge.background": "#1d2000",
-        "activityBarBadge.foreground": "#e7e7e7",
-        "activityBarTop.activeBackground": "#99008d",
-        "activityBarTop.activeBorder": "#e7e7e7",
-        "activityBarTop.background": "#99008d",
-        "activityBarTop.foreground": "#e7e7e7",
-        "activityBarTop.inactiveForeground": "#e7e7e799",
-        "commandCenter.border": "#e7e7e799",
-        "commandCenter.foreground": "#e7e7e7",
-        "sash.hoverBorder": "#99008d",
-        "statusBar.background": "#66005e",
-        "statusBar.debuggingBackground": "#66005e",
-        "statusBar.debuggingForeground": "#e7e7e7",
-        "statusBar.foreground": "#e7e7e7",
-        "statusBar.inactiveBackground": "#66005e",
-        "statusBarItem.hoverBackground": "#99008d",
-        "statusBarItem.remoteBackground": "#768000",
-        "statusBarItem.remoteForeground": "#e7e7e7",
-        "titleBar.activeBackground": "#66005e",
-        "titleBar.activeForeground": "#e7e7e7",
-        "titleBar.inactiveBackground": "#66005e99",
-        "titleBar.inactiveForeground": "#e7e7e799"
+        // Transparent editor/tab/sidebar surfaces.
+        "editorGroupHeader.tabsBackground": "#00000000",
+        "sideBar.background": "#00000000",
+        "sideBarSectionHeader.background": "#00000000",
+        "editor.background": "#00000000",
+        "tab.activeBackground": "#00000000",
+        "tab.inactiveBackground": "#00000000",
+        // Editor
+        "editor.background": "#00000000",
+        "editorGroupHeader.tabsBackground": "#00000000",
+        "editorGroup.emptyBackground": "#00000000",
+        "editorWidget.background": "#00000000",
+        "editorGutter.background": "#00000000",
+        // Sidebar
+        "sideBar.background": "#00000000",
+        "sideBarSectionHeader.background": "#00000000",
+        "sideBarTitle.background": "#00000000",
+        // Tabs
+        "tab.activeBackground": "#00000000",
+        "tab.inactiveBackground": "#00000000",
+        "tab.unfocusedActiveBackground": "#00000000",
+        "tab.unfocusedInactiveBackground": "#00000000",
+        // Activity bar
+        "activityBar.background": "#00000000",
+        "activityBar.activeBackground": "#00000000",
+        // Panel / Terminal
+        "panel.background": "#00000000",
+        "panelTitle.activeBackground": "#00000000",
+        "terminal.background": "#00000000",
+        // Title bar
+        "titleBar.activeBackground": "#00000000",
+        "titleBar.inactiveBackground": "#00000000",
+        // Status bar
+        "statusBar.background": "#00000000",
+        "statusBar.noFolderBackground": "#00000000",
+        "statusBar.debuggingBackground": "#00000000",
+        // Breadcrumbs
+        "breadcrumb.background": "#00000000",
+        // Lists and menus
+        "list.background": "#00000000",
+        "menu.background": "#00000000",
+        "dropdown.background": "#00000000",
+        // Borders
+        "editorGroup.border": "#00000000",
+        "sideBar.border": "#00000000",
+        "panel.border": "#00000000"
     },
-    "peacock.color": "#66005e"
+    // ── 04. Editor tabs and actions ──────────────────────────────────
+    // Unpinned tabs stay on one shrinking row; pinned tabs have a separate row.
+    "workbench.editor.editorActionsLocation": "titleBar",
+    "workbench.editor.labelFormat": "medium",
+    "workbench.editor.pinnedTabSizing": "compact",
+    "workbench.editor.pinnedTabsOnSeparateRow": true,
+    "workbench.editor.showIcons": true,
+    "workbench.editor.showTabIndex": true,
+    "workbench.editor.showTabs": "multiple",
+    "workbench.editor.tabActionCloseVisibility": true,
+    "workbench.editor.tabActionUnpinVisibility": true,
+    "workbench.editor.tabSizing": "shrink",
+    "workbench.editor.wrapTabs": false,
+    // ── 05. Editor typography and cursor ─────────────────────────────
+    // The Nerd Font must be installed locally; lineHeight is measured in pixels.
+    "editor.fontFamily": "AnonymicePro Nerd Font Mono",
+    "editor.fontSize": 12,
+    "editor.fontWeight": "normal",
+    "editor.lineHeight": 18,
+    "editor.cursorBlinking": "smooth",
+    "editor.cursorSmoothCaretAnimation": "on",
+    "editor.overtypeCursorStyle": "line-thin",
+    // ── 06. Editor gutter, guides, and suggestion presentation ────────
+    // Hiding the glyph margin removes the usual breakpoint gutter; restore for debugging.
+    // Suggestion settings change presentation, not provider enablement or approval behavior.
+    "editor.folding": true,
+    "editor.glyphMargin": false,
+    "editor.guides.bracketPairs": "active",
+    "editor.lineNumbers": "on",
+    "editor.minimap.enabled": false,
+    "editor.inlineSuggest.edits.showCollapsed": true,
+    "editor.suggest.showStatusBar": true,
+    // ── 07. Breadcrumbs and Explorer trees ────────────────────────────
+    // Filename-only breadcrumbs, compact folder chains, and persistent indent guides.
+    "breadcrumbs.enabled": true,
+    "breadcrumbs.filePath": "last",
+    "breadcrumbs.fontSize": 11,
+    "breadcrumbs.symbolPath": "off",
+    "explorer.compactFolders": true,
+    "workbench.tree.indent": 15,
+    "workbench.tree.renderIndentGuides": "always",
+    // ── 08. Terminal presentation ────────────────────────────────────
+    // Disable persistent command headers; shell/environment settings remain unchanged.
+    "terminal.integrated.stickyScroll.enabled": false,
+    // ── 09. Chat presentation ────────────────────────────────────────
+    // Chat input typography and session layout only; agent behavior is separate below.
+    "chat.editor.fontSize": 14,
+    "chat.viewSessions.orientation": "stacked",
+    // ── 10. GitLens view layout ──────────────────────────────────────
+    // Requires GitLens. Control detail placement and which grouped SCM views are shown.
+    "gitlens.graph.details.location": "auto",
+    "gitlens.views.commitDetails.files.layout": "auto",
+    "gitlens.views.scm.grouped.views": {
+        "commits": true,
+        "branches": true,
+        "remotes": true,
+        "stashes": true,
+        "tags": true,
+        "worktrees": true,
+        "contributors": true,
+        "fileHistory": false,
+        "repositories": true,
+        "searchAndCompare": false,
+        "launchpad": true
+    },
+    // ── 11. APC component sizing and UI typography ───────────────────
+    // Requires APC, which patches VS Code internals and may need re-enabling after updates.
+    // Header sizing targets editor headers, not the native macOS title bar.
+    // Activity-bar sizing may not affect the top activity-bar layout.
+    "apc.activityBar": {
+        "size": 40,
+        "itemSize": 36,
+        "itemMargin": 2
+    },
+    "apc.font.family": "-apple-system, BlinkMacSystemFont, sans-serif",
+    "apc.header": {
+        "fontSize": 12,
+        "height": 28,
+        "default": 28,
+        "compact": 26
+    },
+    "apc.listRow": {
+        "fontSize": 12,
+        "height": 20,
+        "lists": [
+            "explorer-folders-view",
+            "open-editors",
+            "outline-tree",
+            "scm-view",
+            "debug-view-content",
+            "debug-breakpoints"
+        ]
+    },
+    "apc.sidebar.titlebar": {
+        "fontSize": 10,
+        "height": 20
+    },
+    "apc.statusBar": {
+        "fontSize": 11,
+        "height": 20
+    },
+    // ── 12. APC custom styling ───────────────────────────────────────
+    // Tighten tab/button spacing and label sizes. Selectors may change after VS Code updates.
+    "apc.stylesheet": {
+        ".monaco-workbench": {
+            "font-size": "12px !important"
+        },
+        ".monaco-workbench .part.editor .tabs-container .tab .tab-label": {
+            "font-size": "12px !important"
+        },
+        ".monaco-workbench .part.editor .tabs-container .tab": {
+            "padding-left": "8px !important",
+            "padding-right": "4px !important"
+        },
+        ".monaco-workbench .monaco-button": {
+            "font-size": "12px !important",
+            "padding": "3px 8px !important",
+            "border-radius": "4px !important"
+        },
+        ".monaco-workbench .monaco-toolbar .action-item": {
+            "margin-left": "1px !important",
+            "margin-right": "1px !important"
+        },
+        ".monaco-workbench .monaco-toolbar .action-label.codicon": {
+            "font-size": "14px !important"
+        },
+        ".monaco-workbench .monaco-menu .monaco-action-bar .action-label": {
+            "font-size": "12px !important"
+        }
+    },
+    // ── 13. Project file visibility, search, and watching (unchanged) ──
+    // Hide generated exports in Explorer; omit my-folder from searches and file watching.
+    // These exclusions do not delete files or prevent application access.
+    "files.exclude": {
+        "exports": true
+    },
+    "search.exclude": {
+        "**/my-folder": true
+    },
+    "files.watcherExclude": {
+        "**/my-folder/**": true
+    },
+    // ── 14. Python environment management (unchanged) ─────────────────
+    // Preserve the existing Python Environments extension's system-manager selection.
+    "python-envs.defaultEnvManager": "ms-python.python:system",
+    // ── 15. Agent behavior (unchanged; not an appearance setting) ──────
+    // Retained from the project's existing configuration, not migrated from User settings.
+    "chat.useAgentSkills": false
 }
-
 // =====================================================================
 // REFERENCE ONLY -- these values are NOT read from this file.
 // VS Code ignores everything below; it documents where each AI model
@@ -98,7 +289,6 @@
 //   GPT plain chat  /openai/v1/chat/completions
 //   GPT with tools  /openai/v1/responses     (REQUIRED for gpt-6.1-sol)
 // =====================================================================
-
 // Installed extensions in the default VS Code profile, captured 2026-11-09.
 // "enabled" means not disabled in that profile; "disabled" means installed but disabled.
 // Reference only: VS Code ignores these comments. Workspace/profile extension states may differ.

@@ -8,10 +8,10 @@
 // Ignore only numerical rest, not genuine slow tumble/contact motion.
 /// `APPROACH_EPSILON` is a configuration value used by the Smash runtime.
 const APPROACH_EPSILON: f32 = 0.0001;
-use crate::fighters::ganondorf::grounded_ganon_contact_in;
-use crate::fighters::ganondorf::grounded_ganon_release;
-use crate::fighters::ganondorf::CATCHED_AIR_END_GANON;
-use crate::fighters::ganondorf::CATCHED_GANON;
+#[cfg(test)]
+use crate::fighters::ganondorf::{
+    grounded_ganon_contact_in, grounded_ganon_release, CATCHED_AIR_END_GANON, CATCHED_GANON,
+};
 
 /// Spend the existing ray budget in the last five damage-hitstop frames rather
 /// than waiting until the last two. Global stop/unknown timers remain excluded.

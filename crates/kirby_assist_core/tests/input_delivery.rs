@@ -57,7 +57,7 @@ fn composed_spacing_correction_overrides_history_and_keeps_manual_jump() {
 }
 
 #[test]
-fn spacing_cstick_delivery_preserves_direction_jump_and_retry_edges() {
+fn spacing_delivery_preserves_attack_direction_jump_and_retreat_release() {
     use kirby_assist_core::policies::auto_spacing::Spacing;
     use kirby_assist_core::policies::auto_spacing::Config;
     use kirby_assist_core::fighters::native_states::situation;
@@ -69,6 +69,7 @@ fn spacing_cstick_delivery_preserves_direction_jump_and_retry_edges() {
                     let cfg = Config::default();
                     let c = GameplayContext { gameplay: true, can_control: true,
                         can_act: true, can_air_attack: true, can_tilt: true, can_down_tilt: true,
+                        safe_ground: [true; 2],
                         facing: if direction[0] != 0. { side } else { 1. },
                         situation: if airborne { situation::AIR } else { situation::GROUND },
                         status: if airborne { status::FALL } else { status::WAIT },
@@ -85,16 +86,22 @@ fn spacing_cstick_delivery_preserves_direction_jump_and_retry_edges() {
                             MAPPER_LEFT_STICK_HORIZONTAL,
                             layout.physical_buttons(out.controller.requested),
                             layout.physical_owned_buttons(out.controller.owned), true);
-                        let firing = if airborne { tick % 2 == 1 } else { tick % 2 == 0 };
+                        let firing = tick == if airborne { 1 } else { 2 };
                         assert_eq!(out.attack, firing);
                         let axis = if direction[1].abs() > direction[0].abs() {
                             [0., direction[1].signum()]
                         } else { [if direction[0] == 0. { c.facing } else { side }, 0.] };
                         let strength = if airborne { 1. } else { 0.5 };
-                        let selected = [axis[0] * strength, axis[1] * strength];
+                        let retreating = tick > if airborne { 1 } else { 2 };
+                        let selected = if retreating {
+                            [-if direction[0] < 0. { -1. } else { 1. }, 0.]
+                        } else {
+                            [axis[0] * strength, axis[1] * strength]
+                        };
                         assert_eq!(raw.stick, selected);
                         assert_eq!(raw.buttons.held & MAPPER_LEFT_STICK_HORIZONTAL, 0);
-                        assert_eq!(raw.buttons.held & layout.physical_buttons(MAPPER_B), 0);
+                        assert_eq!(raw.buttons.held & layout.physical_buttons(MAPPER_B),
+                            if retreating { layout.physical_buttons(MAPPER_B) } else { 0 });
                         assert_eq!(raw.buttons.held & layout.physical_buttons(MAPPER_X),
                             layout.physical_buttons(MAPPER_X));
                         if firing {

@@ -24,8 +24,8 @@ fn direct_menu_keeps_contextual_controls_and_appearance_actions() {
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert!(snapshot.direct_controls.as_ref().unwrap().to_str().unwrap().contains("Y save"));
     assert_eq!(snapshot.body.len(), MenuSelection::APPEARANCE_ROWS);
-    assert!(matches!(snapshot.body_widgets[8], PanelWidget::Action { .. }));
-    assert!(matches!(snapshot.body_widgets[9], PanelWidget::Action { .. }));
+    assert!(matches!(snapshot.body_widgets[13], PanelWidget::Action { .. }));
+    assert!(matches!(snapshot.body_widgets[14], PanelWidget::Action { .. }));
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
         if *fraction == 1.0 && value.to_bytes() == b"200%")
     );
     assert!(matches!(
-        snapshot.body_widgets[7],
+        snapshot.body_widgets[12],
         PanelWidget::Toggle { enabled: true, .. }
     ));
     assert_eq!(snapshot.body_widgets.len(), snapshot.body.len());

@@ -220,8 +220,7 @@ impl MenuSelection {
             self.view_changed();
         }
         if pressed & MAPPER_B != 0 {
-            self.training_tab_focus = true;
-            self.view_changed();
+            self.set_training_category(Self::APPEARANCE_CATEGORY);
         }
         self.pad_quarantine |= pad | (buttons & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y));
         Some(

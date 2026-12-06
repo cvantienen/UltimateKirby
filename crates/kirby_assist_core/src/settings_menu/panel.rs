@@ -1,12 +1,21 @@
 //! Cached presentation text for the selected row; no execution state or native UI dependencies.
 use super::*;
-use crate::fighters::fighter_tuning::self;
+use crate::fighters::fighter_tuning;
 use crate::fighters::fighter_tuning::Tuning;
 
 impl MenuSelection {
     /// Returns the `recipe_panel` result.
     pub fn recipe_panel(&self, presets: &MenuPresets) -> RecipePanel {
-        let mut panel = self.recipe_panel_contents(presets);
+        let mut panel = if let Some(cursor) = self.menu_action_cursor {
+            RecipePanel {
+                header: vec!["Actions".into()],
+                body: self.menu_actions().iter().map(|label| (*label).into()).collect(),
+                footer: vec![],
+                focus: Some(cursor),
+            }
+        } else {
+            self.recipe_panel_contents(presets)
+        };
         panel.footer.clear();
         panel
     }
@@ -90,7 +99,7 @@ impl MenuSelection {
                         _ => "Uses the existing input helper; no input recipe runs. The game still decides whether the action is available.",
                     }.into(),
                     if builtin == crate::config::button_bindings::Builtin::Normal {
-                        "Keeps the button's normal action. Hold L + A to manage or add a custom sequence."
+                        "Keeps the button's normal action. Open Actions to manage or add a custom sequence."
                     } else {
                         "This assignment replaces the button's normal action. Assign it to another button to move its control."
                     }.into(),

@@ -4,7 +4,7 @@
 //! incoming projectile contact. Counter fighter admission remains separate from
 //! the shared contact solver: universal defense is not Lucina-only.
 use crate::game_ffi as game;
-use kirby_assist_core::fighters::auto_counter::self as policy;
+use kirby_assist_core::fighters::auto_counter as policy;
 use kirby_assist_core::fighters::auto_counter::Config;
 use kirby_assist_core::fighters::auto_counter::Context;
 use kirby_assist_core::fighters::auto_counter::Threat;

@@ -29,7 +29,7 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
         let b = if b == MAPPER_ZR { MAPPER_R | DPAD_DOWN }
             else if b == MAPPER_ZL { MAPPER_R | DPAD_UP } else { b };
         m.input(0, p);
-        m.input(MAPPER_L | b, p);
+        m.input(MAPPER_L | MENU_STICK_CLICK | b, p);
     }
 }
 #[test]
@@ -49,7 +49,7 @@ fn leaving_rule_editor_for_categories_restores_bindings_and_releases_rule_contex
     let index = menu.choices[slot as usize];
     let draft = menu.recipe_snapshot(&presets, slot, index);
     super::super::select_menu_action(&mut menu, &presets, "Categories", true);
-    assert!(menu.training_tab_focus);
+    assert!(!menu.training_tab_focus);
     assert!(!menu.assist_rule_page() && !menu.mode_rule_list);
     assert_eq!(menu.choices, choices);
     assert_eq!(menu.recipe_snapshot(&presets, slot, index), draft);
@@ -78,7 +78,7 @@ fn rule_list_repeats_and_page_jumps_stop_at_bounds_without_editing() {
     tap(&mut m, &p, DPAD_DOWN);
     assert_eq!(m.mode_rule_cursor, 1);
     for _ in 0..24 {
-        m.input(MAPPER_L | DPAD_DOWN, &p);
+        m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
     }
     assert_eq!(m.mode_rule_cursor, 2);
     assert!(!m.recipe_editing && !m.managing() && !m.save_requested);

@@ -171,10 +171,6 @@ default = false
 name = Built-in: Ledge assist / walk
 builtin = ledge_assist
 
-[bowser.x.__builtin_short_hop]
-default = true
-name = Built-in: Short hop
-builtin = normal
 [bowser.y.airdodge]
 start_delay = 0
 timeout = 3600

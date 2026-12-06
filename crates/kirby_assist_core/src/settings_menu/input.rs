@@ -52,8 +52,8 @@ impl Sample {
 }
 
 impl MenuSelection {
-    /// Minus opens or closes the menu. Hold L for navigation and contextual
-    /// commands; release L for gameplay, after used command buttons release.
+    /// Minus opens or closes the menu. Hold L + R3 for D-pad navigation;
+    /// L + ZL cycles pages and L + R3 + ZR opens contextual actions.
     pub fn input(&mut self, buttons: u32, presets: &MenuPresets) -> u32 {
         self.input_with_editing(buttons, presets, true)
     }
@@ -68,7 +68,7 @@ impl MenuSelection {
             && self.binding_input.map_or(buttons, |(physical, _)| physical) & MAPPER_L != 0;
         let mask = self.input_menu_sample(buttons, presets, allow_editing);
         if navigating {
-            self.binding_layout.binding_ownership(mask)
+            self.binding_layout.binding_ownership(mask & !(MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y))
         } else {
             mask
         }
@@ -123,6 +123,11 @@ impl MenuSelection {
         if permission_changed {
             self.content_changed();
         }
+        let buttons = if !self.menu_hidden && buttons & MAPPER_L != 0 {
+            buttons & !(MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y)
+        } else {
+            buttons
+        };
         let mut s = self.begin_sample(presets, buttons, allow_editing, cancel_editor);
         if s.toggled {
             self.toggle_menu();
@@ -130,6 +135,9 @@ impl MenuSelection {
         s.editing = !self.menu_hidden;
         if s.navigation {
             self.pad_quarantine |= s.pad;
+        }
+        if let Some(mask) = self.page_cycle_input(&s) {
+            return mask;
         }
         if !s.navigation && !s.toggled {
             if self.quick_menu
@@ -143,10 +151,10 @@ impl MenuSelection {
             self.trigger_ready |= !s.buttons & (MAPPER_L | bindings::BUTTON_MASK);
             return bound | self.button_latch | self.pad_quarantine | MAPPER_MINUS;
         }
-        if let Some(mask) = self.navigation_command_input(presets, &s) {
+        if let Some(mask) = self.menu_actions_input(presets, &s) {
             return mask;
         }
-        if let Some(mask) = self.training_category_input(&s) {
+        if let Some(mask) = self.navigation_command_input(presets, &s) {
             return mask;
         }
         if let Some(mask) = self.mode_rule_command_input(presets, &s) {

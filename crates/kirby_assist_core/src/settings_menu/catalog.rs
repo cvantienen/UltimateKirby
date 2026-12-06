@@ -296,7 +296,7 @@ impl Catalog {
         match &self.mode {
             Mode::Closed => vec![],
             Mode::Actions(selected) => {
-                let mut lines = vec!["LIST MANAGER | A: Select   B: Back".into()];
+                let mut lines = vec!["LIST MANAGER | R3: Select | Actions: Back".into()];
                 for (i, label) in [
                     "Rename option",
                     "Add blank option",
@@ -338,7 +338,7 @@ impl Catalog {
             ],
             Mode::Delete => vec![
                 "DELETE THIS OPTION FROM sequences.txt?".into(),
-                "A: Confirm delete | B: Cancel".into(),
+                "R3: Confirm delete | Actions > Back: Cancel".into(),
                 "A backup is created before file replacement.".into(),
             ],
         }

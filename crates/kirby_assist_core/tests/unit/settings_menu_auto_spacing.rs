@@ -46,7 +46,7 @@ fn unified_l_modifier_restores_gameplay_dpad_and_preserves_spacing_swap() {
     assert_eq!(m.row, row);
     assert_eq!(consumed & DPAD_DOWN, 0, "unmodified D-pad belongs to gameplay");
     m.input_with_editing(0, &presets, false);
-    let consumed = m.input_with_editing(MAPPER_L | DPAD_DOWN, &presets, false);
+    let consumed = m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets, false);
     assert_ne!(m.row, row);
     assert_ne!(consumed & DPAD_DOWN, 0);
     let row = m.row;
@@ -63,7 +63,7 @@ fn unified_l_modifier_restores_gameplay_dpad_and_preserves_spacing_swap() {
     assert!(m.l_spacing_selected());
     m.input_with_editing(MAPPER_L, &presets, false);
     assert!(m.auto_spacing_held());
-    m.input_with_editing(MAPPER_L | DPAD_DOWN, &presets, false);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets, false);
     assert!(m.auto_spacing_held(), "navigation preserves L's spacing mode");
     m.input_with_editing(MAPPER_L, &presets, false);
     assert!(m.auto_spacing_held());
@@ -90,17 +90,17 @@ fn browsing_every_category_preserves_held_helpers_and_unmodified_gameplay() {
         m.input_with_editing(MAPPER_L, &presets, true);
         for _ in 0..MenuSelection::TRAINING_CATEGORIES.len() {
             m.input_with_editing(MAPPER_L, &presets, true);
-            menu_action(&mut m, &presets, "Categories");
+            m.input_with_editing(MAPPER_L | MAPPER_ZL, &presets, true);
             m.input_with_editing(MAPPER_L, &presets, true);
-            let consumed = m.input_with_editing(MAPPER_L | DPAD_RIGHT, &presets, true);
+            let consumed = m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &presets, true);
             m.input_with_editing(MAPPER_L, &presets, true);
-            m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &presets, true);
+            m.input_with_editing(MAPPER_L, &presets, true);
             assert!(!m.cancel_pending, "category {} cancelled helpers", m.training_category);
             assert_ne!(consumed & DPAD_RIGHT, 0);
             assert_eq!(m.auto_spacing_held(), spacing, "category {}", m.training_category);
             assert_eq!(m.ledge_held(MAPPER_L), !spacing, "category {}", m.training_category);
             m.input_with_editing(MAPPER_L, &presets, true);
-            let consumed = m.input_with_editing(MAPPER_L | DPAD_DOWN, &presets, true);
+            let consumed = m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets, true);
             assert_ne!(consumed & DPAD_DOWN, 0);
             assert!(!m.cancel_pending, "cursor movement cancelled helpers");
             assert_eq!(m.auto_spacing_held(), spacing);
@@ -132,7 +132,7 @@ fn unified_editor_commands_require_l_and_dpad_gameplay_returns_on_release() {
     menu_action(&mut m, &presets, "Edit sequence");
     assert!(m.recipe_editing);
     m.input_with_editing(MAPPER_L, &presets, true);
-    m.input_with_editing(MAPPER_L | DPAD_UP, &presets, true);
+    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_UP, &presets, true);
     assert_eq!(m.l_spacing_selected(), spacing_before, "navigation must not dispatch a D-pad binding");
     m.input_with_editing(DPAD_UP, &presets, true);
     assert_ne!(m.l_spacing_selected(), spacing_before, "release L restores held D-pad gameplay even in an editor");
@@ -163,7 +163,7 @@ fn opening_and_browsing_recipe_tools_does_not_cancel_held_ledge_or_spacing() {
         assert_eq!(m.auto_spacing_held(), spacing);
         assert_eq!(m.ledge_held(MAPPER_L), !spacing);
         m.input_with_editing(MAPPER_L, &presets, true);
-        m.input_with_editing(MAPPER_L | DPAD_DOWN, &presets, true);
+        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets, true);
         assert!(!m.cancel_pending);
         assert_eq!(m.auto_spacing_held(), spacing);
         assert_eq!(m.ledge_held(MAPPER_L), !spacing);
@@ -171,8 +171,8 @@ fn opening_and_browsing_recipe_tools_does_not_cancel_held_ledge_or_spacing() {
         m.recipe_editing = false;
         assert!(!m.cancel_pending);
         m.input_with_editing(MAPPER_L, &presets, true);
-        m.input_with_editing(MAPPER_L | MAPPER_A, &presets, true);
-        assert!(m.managing());
+        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | MAPPER_ZR, &presets, true);
+        assert!(m.menu_action_cursor.is_some());
         assert!(!m.cancel_pending);
         assert_eq!(m.auto_spacing_held(), spacing);
         assert_eq!(m.ledge_held(MAPPER_L), !spacing);

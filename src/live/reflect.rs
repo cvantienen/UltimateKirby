@@ -5,7 +5,7 @@
 //! Plain English: This module checks nearby projectiles and prepares a reflection
 //! response without changing game state.
 use crate::game_ffi as game;
-use kirby_assist_core::fighters::game_and_watch::self as policy;
+use kirby_assist_core::fighters::game_and_watch as policy;
 use kirby_assist_core::fighters::game_and_watch::Config;
 use kirby_assist_core::fighters::game_and_watch::Context;
 use kirby_assist_core::fighters::game_and_watch::Threat;

@@ -1,7 +1,7 @@
 //! Game & Watch's bounded, input-only projectile defense.
 //! No native writes or queued attacks.
 use crate::policies::autopilot_guard::Hitbox;
-use crate::fighters::fighter_tuning::self as tuning;
+use crate::fighters::fighter_tuning as tuning;
 use crate::fighters::fighter_tuning::Tuning;
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;

@@ -1,5 +1,5 @@
 //! Input-only counter policy for explicitly configured fighters.
-use crate::fighters::fighter_tuning::self as tuning;
+use crate::fighters::fighter_tuning as tuning;
 use crate::fighters::fighter_tuning::Tuning;
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;

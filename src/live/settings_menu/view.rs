@@ -281,7 +281,7 @@ fn panel_widgets(
             }
 
             if selection.tuning_page {
-                use kirby_assist_core::fighters::fighter_tuning::self;
+                use kirby_assist_core::fighters::fighter_tuning;
                 use kirby_assist_core::fighters::fighter_tuning::Tuning;
                 let source = line
                     .to_str()
@@ -644,7 +644,9 @@ fn navigation_text(
         "LEDGE TRAPS"
     };
     let name = profile.name;
-    if selection.assist_rule_page() {
+    if selection.menu_action_cursor.is_some() {
+        format!("{name} · ACTIONS")
+    } else if selection.assist_rule_page() {
         format!("{name} · ASSIST RULES")
     } else if selection.tuning_page {
         format!("{name} · FIGHTER SETTINGS")
@@ -687,7 +689,7 @@ fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePa
         header.extend(selection.save_status.clone());
         panel.header.extend(header);
         panel.footer = vec![
-            "Hold L: menu controls | Up/Down: move | Left/Right: adjust | R3: select | Minus: show/hide".into()
+            "Hold L+R3: D-pad move/adjust | L+ZL: next page | L+R3+ZR: Actions | Minus: show/hide".into()
         ];
         panel
     } else {
@@ -798,7 +800,8 @@ pub(super) fn build(
         .collect();
     #[cfg(test)]
     let header = text_cache::copy_lines(&header_lines)?;
-    let show_details = selection.training_tab_focus
+    let show_details = selection.menu_action_cursor.is_some()
+        || selection.training_tab_focus
         || selection.row.slot().is_some()
         || selection.appearance.show_help
         || selection.recipe_editing
@@ -918,23 +921,7 @@ pub(super) fn build(
             .collect::<Vec<_>>(),
     )?;
     let direct_controls = Some({
-        let controls = if selection.training_tab_focus {
-            "Hold L | D-pad category | R3 open | Minus hide"
-        } else if selection.appearance_page() {
-            "Hold L | D-pad adjust | R3 toggle/select | X defaults | Y save | B back"
-        } else if selection.tuning_page {
-            "Hold L | D-pad adjust | R3 toggle | ZL/ZR group | X default | Y save | B back"
-        } else if selection.managing() {
-            "Hold L | D-pad move | R3 select/erase | X insert | Y name | ZL picker | B back"
-        } else if selection.recipe_editing {
-            "Hold L | D-pad edit | R3 select | A manage | X test | Y save | ZL/ZR step | B back"
-        } else if selection.assist_rule_page() {
-            "Hold L | D-pad rule | R3 edit/add | A manage | B back"
-        } else if selection.editing_allowed() && selection.row.slot().is_some() {
-            "Hold L | D-pad choice | R3 edit | A manage | X test | Y save | ZL/ZR page | B back"
-        } else {
-            "Hold L | D-pad move/adjust | R3 select | ZL/ZR page | B back | Minus hide"
-        };
+        let controls = "Hold L+R3: D-pad move/adjust | L+R3+ZR: Actions | L+R3 click: select | L+ZL: next page | Minus: hide";
         CString::new(controls).unwrap()
     });
     Ok(Snapshot {

@@ -359,10 +359,8 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let available = igGetContentRegionAvail();
     let footer = if let Some(controls) = &view.direct_controls {
         controls.as_c_str()
-    } else if view.training_tab_focus {
-        c"Hold L | Up/Down: Choose category | R3: Open | Minus: Hide"
     } else {
-        c"Hold L: D-pad Move/Adjust | R3 Select | Minus Show/Hide"
+        c"Hold L+R3: D-pad Move/Adjust | L+ZL: Next page | L+R3+ZR: Actions | Minus: Hide"
     };
     let footer_height = igCalcTextSize(
         footer.as_ptr(),

@@ -33,7 +33,7 @@ fn tap(menu: &mut MenuSelection, p: &MenuPresets, button: u32) {
         run_action(menu, p, action);
     } else {
         menu.input(0, p);
-        menu.input(MAPPER_L | button, p);
+        menu.input(MAPPER_L | MENU_STICK_CLICK | button, p);
     }
 }
 /// Returns the `menu` result.
