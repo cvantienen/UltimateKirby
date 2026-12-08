@@ -64,7 +64,9 @@ fn spacing_yields_to_delivered_grab_dodge_then_resumes_retreat_without_punish() 
     let own = GameplayContext { gameplay: true, situation: situation::AIR, status: status::FALL,
         facing: 1., can_air_attack: true, can_control: true, ..Default::default() };
     let enemy = Some(Opponent { id: 2, position: [10., 0.], ..Default::default() });
-    assert!(spacing.sample(1, true, Config::default(), own, enemy).attack);
+    let retreat = spacing.sample(1, true, Config::default(), own, enemy);
+    assert!(!retreat.attack);
+    assert_eq!(retreat.controller.stick, Some([-1., 0.]));
     spacing.mapped(1);
     let mut dodge = SpotDodge::default();
     let out = dodge.sample(ownership.allows(Owner::GrabDodge), context(2.), roster(target()));

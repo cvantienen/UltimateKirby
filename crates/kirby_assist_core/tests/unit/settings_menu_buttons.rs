@@ -20,7 +20,7 @@ fn action(m: &mut MenuSelection, p: &MenuPresets, label: &str, training: bool) -
 
 fn category(m: &mut MenuSelection, p: &MenuPresets, forward: bool, training: bool) -> u32 {
     if !m.training_categories_active { m.set_training_category(0); }
-    let count = if forward { 1 } else if training { 5 } else { 4 };
+    let count = if forward { 1 } else { MenuSelection::TRAINING_CATEGORIES.len() - 1 };
     let mut mask = 0;
     for _ in 0..count {
         m.input_with_editing(MAPPER_L, p, training);
@@ -30,7 +30,7 @@ fn category(m: &mut MenuSelection, p: &MenuPresets, forward: bool, training: boo
 }
 
 #[test]
-fn navigation_requires_l_and_r3_but_page_cycle_only_requires_l_and_zl() {
+fn navigation_requires_l_and_page_cycle_requires_l_and_zl() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.set_training_category(0);
@@ -38,8 +38,8 @@ fn navigation_requires_l_and_r3_but_page_cycle_only_requires_l_and_zl() {
     m.input(0, &p);
     let row = m.row;
     m.input(MAPPER_L | DPAD_DOWN, &p);
-    assert_eq!(m.row, row);
-    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
+    assert_ne!(m.row, row);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_ne!(m.row, row);
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | MAPPER_ZL, &p);
@@ -65,16 +65,17 @@ fn face_shortcuts_are_inert_and_actions_save_without_face_buttons() {
     assert_eq!(m.appearance, appearance);
     assert_eq!(consumed & face, 0);
     assert!(!m.appearance_save_requested);
-    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
-    m.input(MAPPER_L | MENU_STICK_CLICK | MAPPER_ZR, &p);
+    m.input(MAPPER_L, &p);
+    for _ in 0..30 { m.input(MAPPER_L | MENU_STICK_CLICK, &p); }
     assert_eq!(m.menu_action_cursor, Some(0));
     for _ in 0..3 {
         m.input(MAPPER_L | MENU_STICK_CLICK, &p);
-        m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
+        m.input(MAPPER_L | DPAD_DOWN, &p);
     }
     assert_eq!(m.recipe_panel(&p).focus, Some(3));
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    m.input(MAPPER_L, &p);
     assert!(m.appearance_save_requested);
     assert!(m.menu_action_cursor.is_none());
 }
@@ -98,11 +99,12 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_B, &p, false);
     assert!(!m.managing());
-    m.set_training_category(3);
+    m.set_training_category(2);
     m.row = MenuRow::AutoTech;
     let enabled = m.auto_tech;
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    m.input_with_editing(MAPPER_L, &p, false);
     assert_eq!(m.auto_tech, !enabled);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
     assert_eq!(m.auto_tech, !enabled);
@@ -151,7 +153,7 @@ fn category_shortcuts_work_away_from_top_and_quarantine_shoulders() {
     m.input(0, &p);
     m.input(MAPPER_MINUS, &p);
     m.input(0, &p);
-    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     let choices = m.choices;
     m.input(0, &p);
     assert_ne!(category(&mut m, &p, true, true) & MENU_STICK_CLICK, 0);
@@ -181,7 +183,7 @@ fn category_shortcuts_work_away_from_top_and_quarantine_shoulders() {
     assert!(m.training_categories_active);
     assert_eq!(m.display_rows(), &MenuSelection::TRAINING_LEDGE_ROWS);
     m.input(0, &p);
-    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.row, MenuRow::Jump);
 }
 
@@ -196,19 +198,16 @@ fn long_list_choice_repeat_and_page_jump_preserve_single_press_toggles() {
     m.input(MAPPER_MINUS, &p);
     m.input(0, &p);
     let initial_choice = m.choices[0];
-    assert_ne!(m.input(MAPPER_L | MENU_STICK_CLICK | MAPPER_R | DPAD_RIGHT, &p) & MAPPER_R, 0);
-    assert_eq!(
-        m.choices[0],
-        initial_choice,
-        "conflicting direct command plus D-pad must not change the choice"
-    );
-    m.set_training_category(3);
+    assert_eq!(m.input(MAPPER_L | MAPPER_R | DPAD_RIGHT, &p) & MAPPER_R, 0);
+    assert_ne!(m.choices[0], initial_choice, "R accelerates D-pad choice navigation");
+    m.set_training_category(2);
     m.row = MenuRow::AutoTech;
     m.input(0, &p);
     let initial = m.auto_tech;
     m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    m.input(MAPPER_L, &p);
     for _ in 0..120 {
-        m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+        m.input(MAPPER_L, &p);
     }
     assert_eq!(m.auto_tech, !initial);
 }
@@ -219,22 +218,22 @@ fn fighter_setting_navigation_repeats_and_jumps_only_visible_rows() {
     let mut m = MenuSelection::new(&p);
     m.show();
     m.input(0, &p);
-    m.set_training_category(4);
+    m.set_training_category(3);
     let visible = (0..crate::fighters::fighter_tuning::COUNT)
         .filter(|i| m.tuning_group_visible(*i))
         .collect::<Vec<_>>();
     m.tuning_row = visible[0];
-    assert_ne!(m.input(MAPPER_L | MENU_STICK_CLICK | MAPPER_R | DPAD_DOWN, &p) & MAPPER_R, 0);
+    assert_eq!(m.input(MAPPER_L | MAPPER_R | DPAD_DOWN, &p) & MAPPER_R, 0);
     let with_r = m.tuning_row;
     m.input(0, &p);
     m.tuning_row = visible[0];
-    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
-    assert_eq!(with_r, visible[0], "conflicting command leaves the cursor unchanged");
-    assert_ne!(m.tuning_row, with_r, "fresh D-pad navigates visible settings");
+    m.input(MAPPER_L | DPAD_DOWN, &p);
+    assert_ne!(with_r, visible[0], "R accelerates visible-row navigation");
+    assert_ne!(m.tuning_row, visible[0], "fresh D-pad navigates visible settings");
     let once = m.tuning_row;
     m.input(0, &p);
     for _ in 0..24 {
-        m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
+        m.input(MAPPER_L | DPAD_DOWN, &p);
     }
     assert_ne!(m.tuning_row, once);
     assert!(m.tuning_visible(m.tuning_row));
@@ -319,12 +318,12 @@ fn direct_preview_tests_highlighted_recipe_once_and_manual_attack_cancels_withou
     m.input(0, &p);
     action(&mut m, &p, "Test / stop sequence", true);
     assert_eq!(m.preview_slot, Some(PresetSlot::Neutral));
+    m.input(MAPPER_L, &p);
     let revision = m.revision;
     for _ in 0..20 {
-        m.input(MAPPER_L | MAPPER_X, &p);
+        m.input(MAPPER_L, &p);
     }
     assert_eq!(m.revision, revision);
-    m.input(0, &p);
     action(&mut m, &p, "Test / stop sequence", true);
     assert!(m.preview_slot.is_none()); // Second command stops the test.
     m.input(0, &p);
@@ -346,12 +345,12 @@ fn compact_assigned_l_autopilot_resumes_after_navigation_and_cancels_l3_preview(
     let consumed = m.input(MAPPER_L, &p);
     assert!(!m.cancel_pending);
     assert_ne!(consumed & MAPPER_L, 0); // L stays an assist trigger, not native Shield.
-    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.row, MenuRow::Jump);
     assert!(!m.cancel_pending);
-    assert!(m.ledge_held(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN));
-    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
-    assert!(m.ledge_held(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN));
+    assert!(m.ledge_held(MAPPER_L | DPAD_DOWN));
+    m.input(MAPPER_L | DPAD_DOWN, &p);
+    assert!(m.ledge_held(MAPPER_L | DPAD_DOWN));
     m.input(MAPPER_L, &p);
     assert!(m.ledge_held(MAPPER_L)); // No L release required after navigation.
     m.input(MAPPER_L | MENU_L3, &p);
@@ -505,12 +504,15 @@ fn training_category_rows_keep_all_existing_training_options() {
         (0, MenuRow::Neutral),
         (1, MenuRow::XSequence),
         (2, MenuRow::RollRules),
-        (3, MenuRow::AutoShield),
+        (3, MenuRow::FighterSettings),
         (4, MenuRow::FighterSettings),
     ] {
         m.set_training_category(category);
-        assert_eq!(m.display_rows()[0], expected);
-        if category != 4 {
+        if category == MenuSelection::APPEARANCE_CATEGORY {
+            assert!(m.appearance_page());
+            assert!(m.display_rows().is_empty());
+        } else { assert_eq!(m.display_rows()[0], expected); }
+        if category < 3 {
             assert!(m.row_visible(m.row));
         }
     }
@@ -526,7 +528,7 @@ fn pages_cycle_directly_without_a_category_screen() {
     m.menu_hidden = false;
     m.set_training_category(0);
     m.input(0, &p);
-    for page in [1, 2, 3, 4, 5, 0] {
+    for page in [1, 2, 3, 4, 0] {
         m.input(MAPPER_L, &p);
         m.input(MAPPER_L | MAPPER_ZL, &p);
         assert_eq!(m.training_category, page);
@@ -543,24 +545,27 @@ fn training_category_navigation_uses_visible_rows_and_horizontal_value_edits() {
     m.show();
     m.input(0, &p);
     m.set_training_category(0);
-    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.row, MenuRow::Jump);
-    m.set_training_category(3);
-    assert_eq!(m.row, MenuRow::AutoShield);
+    m.set_training_category(2);
+    assert_eq!(m.row, MenuRow::RollRules);
+    m.row = MenuRow::AutoShield;
     m.input(0, &p);
-    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.row, MenuRow::AutoLedge, "Kirby has no reflect option");
     assert!(!m.row_visible(MenuRow::AutoReflect));
     assert!(!m.row_visible(MenuRow::XSequence));
     let enabled = m.auto_ledge;
     m.input(0, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    m.input(MAPPER_L, &p);
     assert_eq!(m.auto_ledge, !enabled);
     m.input(0, &p);
-    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.row, MenuRow::AutoTech);
     m.set_training_category(2);
-    assert!(!m.row_visible(MenuRow::AutoTech));
+    assert!(m.row_visible(MenuRow::AutoTech));
+    m.row = MenuRow::RollRules;
     m.input(0, &p);
     action(&mut m, &p, "Open rule list", true);
     assert!(m.assist_rule_page(), "reaction editing remains accessible");
@@ -571,17 +576,17 @@ fn standalone_auto_shield_toggle_does_not_disable_ledge_defense() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.show();
-    m.set_training_category(3);
+    m.set_training_category(2);
     m.row = MenuRow::AutoShield;
     assert!(m.row_visible(MenuRow::AutoShield));
     assert!(!m.auto_shield_active(false, true));
     assert!(m.auto_shield_active(true, true));
     m.input(0, &p);
-    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p);
+    m.input(MAPPER_L | DPAD_RIGHT, &p);
     assert!(m.auto_shield);
     assert!(m.auto_shield_active(false, true));
     m.input(0, &p);
-    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_LEFT, &p);
+    m.input(MAPPER_L | DPAD_LEFT, &p);
     assert!(!m.auto_shield);
     assert!(m.auto_shield_active(true, true));
     assert!(!m.auto_shield_active(true, false));
@@ -679,7 +684,7 @@ fn l_stays_reserved_and_armed_hidden_compact_navigation_and_page_switches() {
             MAPPER_L,
             MAPPER_L | MAPPER_MINUS,
             MAPPER_L,
-            MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN,
+            MAPPER_L | DPAD_DOWN,
             MAPPER_L,
             MAPPER_L | MAPPER_MINUS,
             MAPPER_L,
@@ -804,13 +809,13 @@ fn match_cursor_pages_and_close_keep_held_l_running_without_rebuilding_values() 
     let content = m.content_revision;
     let revision = m.revision;
     m.input_with_editing(MAPPER_L, &p, false);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p, false);
+    m.input_with_editing(MAPPER_L | DPAD_DOWN, &p, false);
     assert_eq!(m.row, MenuRow::Jump);
     assert!(!m.cancel_pending);
     assert_eq!(m.content_revision, content);
     assert!(m.revision > revision);
     assert_eq!(m.choices, choices);
-    assert!(m.ledge_held(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN));
+    assert!(m.ledge_held(MAPPER_L | DPAD_DOWN));
     m.input_with_editing(MAPPER_L, &p, false);
     action(&mut m, &p, "Button bindings", false);
     assert!(m.button_menu);
@@ -834,7 +839,7 @@ fn match_single_choice_swap_is_noop_and_unavailable_choice_does_not_claim_first_
     m.input_with_editing(MAPPER_L, &p, false);
     let rev = m.revision;
     let content = m.content_revision;
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p, false);
+    m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
     assert!(!m.cancel_pending);
     assert_eq!(m.revision, rev);
     assert_eq!(m.content_revision, content);
@@ -863,7 +868,7 @@ fn match_choice_switches_match_actual_timeline_and_require_fresh_dpad_edges() {
             m.input_with_editing(0, &p, false);
             let before = m.choices[slot as usize];
             let content = m.content_revision;
-            m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p, false);
+            m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
             assert_ne!(m.choices[slot as usize], before);
             if m.source(&p, slot, m.choices[slot as usize]).is_some_and(|source| source.builtin().is_some()) {
                 m.input_with_editing(0, &p, false);
@@ -882,7 +887,7 @@ fn match_choice_switches_match_actual_timeline_and_require_fresh_dpad_edges() {
             let snapshot = (m.revision, m.content_revision, m.choices);
             // Holding shorter than the repeat delay remains one-shot.
             for _ in 0..3 {
-                m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p, false);
+                m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
                 assert_eq!((m.revision, m.content_revision, m.choices), snapshot);
                 assert!(!m.cancel_pending);
             }
@@ -927,18 +932,18 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
         m.input_with_editing(0, &p, false);
         let before = flags(&m);
         let content = m.content_revision;
-        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_LEFT, &p, false);
+        m.input_with_editing(MAPPER_L | DPAD_LEFT, &p, false);
         let mut expected = before;
         expected[index] = !expected[index];
         assert_eq!(flags(&m), expected);
         assert!(m.content_revision > content);
         for _ in 0..12 {
-            m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_LEFT, &p, false);
+            m.input_with_editing(MAPPER_L | DPAD_LEFT, &p, false);
             assert_eq!(flags(&m), expected);
             assert!(!m.cancel_pending);
         }
         m.input_with_editing(0, &p, false);
-        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_LEFT, &p, false);
+        m.input_with_editing(MAPPER_L | DPAD_LEFT, &p, false);
         assert_eq!(flags(&m), before);
     }
     m.row = MenuRow::AutoMash;
@@ -1009,7 +1014,7 @@ fn match_all_supported_saved_slots_select_the_matching_payload() {
             .find(|r| r.slot() == Some(slot))
             .unwrap();
         m.input_with_editing(0, &p, false);
-        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p, false);
+        m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
         let chosen = m.choice(&p, slot, m.choices[slot as usize]).unwrap();
         assert_eq!(chosen.id, "two");
         assert_eq!(
@@ -1059,9 +1064,9 @@ fn unified_ledge_autopilot_keeps_menu_navigation_separate_from_gameplay_dpad() {
     m.input_with_editing(0, &p, false);
     m.auto_ledge = true;
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p, false);
+    m.input_with_editing(MAPPER_L | DPAD_DOWN, &p, false);
     assert!(!m.cancel_pending);
-    assert!(m.autopilot_held(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN));
+    assert!(m.autopilot_held(MAPPER_L | DPAD_DOWN));
     let row = m.row;
     m.input_with_editing(0, &p, false);
     let consumed = m.input_with_editing(DPAD_DOWN, &p, false);
@@ -1086,9 +1091,9 @@ fn match_autopilot_stays_active_for_consumed_menu_dpad_but_not_hidden_gameplay_d
     assert!(!m.autopilot_held(DPAD_DOWN));
     assert!(!m.menu_hidden);
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p, false);
+    m.input_with_editing(MAPPER_L | DPAD_DOWN, &p, false);
     assert!(!m.cancel_pending);
-    assert!(m.autopilot_held(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN));
+    assert!(m.autopilot_held(MAPPER_L | DPAD_DOWN));
     m.input_with_editing(0, &p, false);
     m.input_with_editing(DPAD_DOWN, &p, false);
     assert!(!m.autopilot_held(DPAD_DOWN));
@@ -1283,10 +1288,10 @@ fn visible_navigation_and_minus_preserve_running_dpad_sequence_in_both_scenes() 
         m.block_binding_starts(true);
         m.input_with_editing(0, &p, training);
         m.input_with_editing(MAPPER_L, &p, training);
-        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p, training);
+        m.input_with_editing(MAPPER_L | DPAD_DOWN, &p, training);
         assert_eq!(m.preview_slot, Some(PresetSlot::DpadDown));
         assert!(!m.cancel_pending);
-        assert!(m.ledge_held(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN));
+        assert!(m.ledge_held(MAPPER_L | DPAD_DOWN));
         m.input_with_editing(MAPPER_L | MAPPER_MINUS, &p, training);
         assert!(m.menu_hidden);
         assert_eq!(m.preview_slot, Some(PresetSlot::DpadDown));
@@ -1315,14 +1320,14 @@ fn training_custom_button_sequence_can_be_selected_edited_and_saved() {
             if m.choices[slot as usize] == custom {
                 break;
             }
-            m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p);
+            m.input(MAPPER_L | DPAD_RIGHT, &p);
             m.input(0, &p);
         }
         assert_eq!(m.choices[slot as usize], custom, "{slot:?}");
         action(&mut m, &p, "Edit sequence", true);
         m.input(0, &p);
         assert!(m.recipe_editing && m.editor.is_some());
-        m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
+        m.input(MAPPER_L | DPAD_DOWN, &p);
         m.input(0, &p);
         action(&mut m, &p, "Change focused field", true);
         m.input(0, &p);
@@ -1373,7 +1378,7 @@ fn builtin_manage_add_opens_a_blank_button_editor() {
     action(&mut m, &p, "Edit sequence", true);
     action(&mut m, &p, "Manage recipe", true);
     m.input(MAPPER_L, &p);
-    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     action(&mut m, &p, "Confirm selected item / erase character", true);
     assert!(m.recipe_editing && !m.managing());
     let index = m.choices[PresetSlot::X as usize];

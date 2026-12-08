@@ -78,7 +78,7 @@ pub(super) unsafe fn assess_tech(
     }
 
     // A collision forecast alone cannot make Guard safe during native air escape.
-    if game::transition_enabled(
+    if reads.transition_enabled(
         object,
         kirby_assist_core::fighters::native_states::transition_terms::CONT_ESCAPE_AIR,
     ) {
@@ -95,10 +95,10 @@ pub(super) unsafe fn assess_tech(
         object,
         kirby_assist_core::fighters::native_states::work_ids::FIGHTER_STATUS_DAMAGE_FLAG_FLY_DISABLE_PASSIVE,
     );
-    let floor_enabled = game::transition_enabled(
+    let floor_enabled = reads.transition_enabled(
         object,
         kirby_assist_core::fighters::native_states::transition_terms::PASSIVE,
-    ) || game::transition_enabled(
+    ) || reads.transition_enabled(
         object,
         kirby_assist_core::fighters::native_states::transition_terms::PASSIVE_FB,
     );
@@ -181,11 +181,11 @@ pub(super) unsafe fn assess_tech(
             reason: "grounded_ganon_release",
         };
     }
-    let wall_enabled = game::transition_enabled(
+    let wall_enabled = reads.transition_enabled(
         object,
         kirby_assist_core::fighters::native_states::transition_terms::PASSIVE_WALL,
     );
-    let ceiling_enabled = game::transition_enabled(
+    let ceiling_enabled = reads.transition_enabled(
         object,
         kirby_assist_core::fighters::native_states::transition_terms::PASSIVE_CEIL,
     );

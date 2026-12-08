@@ -67,11 +67,13 @@ fn appearance_actions_require_navigation_but_saving_does_not_require_training() 
     m.input_with_editing(0, &p, false);
     m.appearance_row = 14;
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    m.input_with_editing(MAPPER_L, &p, false);
     assert!(m.appearance_save_requested);
     assert!(!m.save_requested && m.preview_slot.is_none());
     m.input_with_editing(0, &p, false);
     m.appearance_row = 14;
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    m.input_with_editing(MAPPER_L, &p, false);
     assert!(
         m.appearance_save_requested,
         "the selected Save row must work too"

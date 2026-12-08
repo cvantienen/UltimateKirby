@@ -789,15 +789,15 @@ counter_half_width = 10
 # Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate.
 counter_height = 17
 # Estimated body half-depth in game units for counter threat tests. Increase to include more off-plane hits; decrease to reject them sooner. Does not change native geometry.
-counter_half_depth = 6
+counter_half_depth = 8
 # Retreat immediately when the absolute horizontal root gap is below this distance and the enemy is outside the attack rectangle. No prediction, deadband or latched retreat. Attacks take priority.
-auto_spacing_minimum_distance = 25
+auto_spacing_minimum_distance = 45
 # Experimental input-only DI with observed blast bounds; not terrain-aware or guaranteed survival. Default OFF.
 auto_di_default = false
 # Experimental input-only SDI with observed blast bounds and attacker direction. Default OFF.
 auto_sdi_default = false
 # Maximum absolute horizontal fighter-root gap for attack pulses. Both horizontal and vertical limits must match. C-stick points along the enemy root vector, including diagonals; native state does not gate requests. One release frame separates delivered pulses. Zero disables attack pulses.
-auto_spacing_engagement_range = 35.5
+auto_spacing_engagement_range = 30
 # marth only: aim toward the tracked attacker after native counter stance starts, stopping before retaliation. Controller input only; native turnaround is not guaranteed.
 counter_aim_after_activation = true
 # Direct horizontal stick percentage away from the enemy during ground retreat. Zero is neutral; 50% is half stick; 100% is full stick and permits running. No walking curve or speed cap; native physics are unchanged.
@@ -805,5 +805,5 @@ auto_spacing_ground_retreat_stick = 1
 # Direct horizontal stick percentage away from the enemy during air retreat. Zero is neutral; 100% is full horizontal drift. No prediction or native physics edits.
 auto_spacing_air_retreat_stick = 1
 # Maximum absolute vertical fighter-root gap for attacks. Both this and the horizontal engagement range must match. Shared by ground and air; zero requires equal height.
-auto_spacing_engagement_height = 30
+auto_spacing_engagement_height = 28
 

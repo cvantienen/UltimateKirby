@@ -118,13 +118,17 @@ fn tap(selection: &mut MenuSelection, profiles: &FighterProfiles, buttons: u32) 
 }
 
 fn select_action(selection: &mut MenuSelection, profiles: &FighterProfiles, label: &str) {
-    let button = match label {
-        "Save sequence" => MAPPER_Y,
-        "Edit sequence" => MENU_STICK_CLICK,
-        "Back" => kirby_assist_core::shared::native_input::MAPPER_B,
-        _ => panic!("unsupported contextual command: {label}"),
-    };
-    tap(selection, profiles, MAPPER_L | button);
+    let presets = &profiles.profile(15).unwrap().menu_options;
+    selection.input(MAPPER_L, presets);
+    for _ in 0..30 { selection.input(MAPPER_L | MENU_STICK_CLICK, presets); }
+    selection.input(MAPPER_L, presets);
+    let index = selection.menu_actions().iter().position(|action| *action == label).unwrap();
+    for _ in 0..index {
+        selection.input(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN, presets);
+        selection.input(MAPPER_L, presets);
+    }
+    selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
+    selection.input(MAPPER_L, presets);
 }
 
 #[test]
@@ -632,13 +636,13 @@ fn browsing_recipe_editor_outside_training_cannot_start_playback() {
 }
 
 #[test]
-fn fighter_switch_keeps_drafts_but_revokes_old_action_scope() {
+fn fighter_switch_discards_previous_fighter_drafts_and_revokes_old_action_scope() {
     let _guard = save_test_guard();
     let (_, mut menu, _, _) = prepared();
     menu.scope = true;
     menu.ledge_held = true;
     menu.switch_fighter(0, false);
-    assert!(menu.selections.contains_key(&15));
+    assert!(!menu.selections.contains_key(&15));
     assert_eq!(menu.kind, Some(0));
     assert!(!menu.scope && !menu.ledge_held);
     assert!(menu.rules.stamp.is_none() && menu.resolved.settings.is_none());
@@ -742,8 +746,22 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
         });
     };
     let save_action = |menu: &mut SettingsMenu| {
-        sample(menu, 0);
-        sample(menu, MAPPER_L | MAPPER_Y);
+        sample(menu, MAPPER_L);
+        for _ in 0..30 { sample(menu, MAPPER_L | MENU_STICK_CLICK); }
+        sample(menu, MAPPER_L);
+        let action = if menu.selections[&15].tuning_page {
+            "Save fighter settings"
+        } else {
+            "Save sequence"
+        };
+        let index = menu.selections[&15].menu_actions().iter()
+            .position(|label| *label == action).expect("contextual Save action");
+        for _ in 0..index {
+            sample(menu, MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN);
+            sample(menu, MAPPER_L);
+        }
+        sample(menu, MAPPER_L | MENU_STICK_CLICK);
+        sample(menu, MAPPER_L);
     };
     for (row, choice) in rows
         .into_iter()

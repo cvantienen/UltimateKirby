@@ -259,7 +259,9 @@ impl MenuSelection {
         label: &str,
         allow_editing: bool,
     ) -> u32 {
-        self.input_with_editing(0, presets, allow_editing);
+        // Contextual actions are invoked while L remains held; simulating a
+        // release here would cancel an active preview before Test / stop runs.
+        self.input_with_editing(MAPPER_L, presets, allow_editing);
         self.training_tab_focus = false;
         let sample = Sample {
             buttons: MAPPER_L,

@@ -150,16 +150,17 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
     menu.quick_menu = false;
     menu.row = MenuRow::Neutral;
     let command = |menu: &mut MenuSelection, label: &str| {
-        use kirby_assist_core::shared::native_input::MAPPER_A;
-        use kirby_assist_core::shared::native_input::MAPPER_B;
-        let button = match label {
-            "Manage recipe" => MAPPER_A,
-            "Confirm selected item / erase character" => MENU_STICK_CLICK,
-            "Back" => MAPPER_B,
-            _ => panic!("unsupported direct command: {label}"),
-        };
-        menu.input_with_editing(0, &profile.menu_options, true);
-        menu.input_with_editing(MAPPER_L | button, &profile.menu_options, true);
+        let presets = &profile.menu_options;
+        menu.input_with_editing(MAPPER_L, presets, true);
+        for _ in 0..30 { menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, true); }
+        menu.input_with_editing(MAPPER_L, presets, true);
+        let index = menu.menu_actions().iter().position(|action| *action == label).unwrap();
+        for _ in 0..index {
+            menu.input_with_editing(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN, presets, true);
+            menu.input_with_editing(MAPPER_L, presets, true);
+        }
+        menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, true);
+        menu.input_with_editing(MAPPER_L, presets, true);
     };
     command(&mut menu, "Manage recipe");
     command(&mut menu, "Confirm selected item / erase character");

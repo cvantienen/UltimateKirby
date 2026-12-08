@@ -24,6 +24,7 @@ fn pressure_rules_save_separately_and_roundtrip_without_becoming_ledge_choices()
     use kirby_assist_core::shared::native_input::MAPPER_L;
     use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
+    menu.input(MAPPER_L, &presets);
     assert!(menu.assist_rule_page());
     assert!(menu
         .recipe_panel(&presets)

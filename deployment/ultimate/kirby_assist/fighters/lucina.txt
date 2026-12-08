@@ -747,63 +747,209 @@ builtin = counter_hold
 
 [lucina.settings]
 # Manual ledge-walking stick scale, not a physics speed change. Larger values give stronger movement; smaller values give gentler movement. The existing curve is slightly lower at partial stick and 50% at full stick. Recipes keep their own strengths; auto spacing uses its separate ground cap.
+# Manual ledge-walking stick scale, not a physics speed change. Larger values give stronger movement; smaller values give gentler movement. The existing curve is slightly lower at partial stick and 50% at full stick. Recipes keep their own strengths; auto spacing uses its separate ground cap.
+# Manual ledge-walking stick scale, not a physics speed change. Larger values give stronger movement; smaller values give gentler movement. The existing curve is slightly lower at partial stick and 50% at full stick. Recipes keep their own strengths; auto spacing uses its separate ground cap.
+# Manual ledge-walking stick scale, not a physics speed change. Larger values give stronger movement; smaller values give gentler movement. The existing curve is slightly lower at partial stick and 50% at full stick. Recipes keep their own strengths; auto spacing uses its separate ground cap.
+# Manual ledge-walking stick scale, not a physics speed change. Larger values give stronger movement; smaller values give gentler movement. The existing curve is slightly lower at partial stick and 50% at full stick. Recipes keep their own strengths; auto spacing uses its separate ground cap.
+# Manual ledge-walking stick scale, not a physics speed change. Larger values give stronger movement; smaller values give gentler movement. The existing curve is slightly lower at partial stick and 50% at full stick. Recipes keep their own strengths; auto spacing uses its separate ground cap.
 walk_strength = 0.5
+# Estimated body half-width in game units for incoming hitbox tests. Increase for more cautious shielding; decrease for tighter collision estimates. Does not change your hurtbox.
+# Estimated body half-width in game units for incoming hitbox tests. Increase for more cautious shielding; decrease for tighter collision estimates. Does not change your hurtbox.
+# Estimated body half-width in game units for incoming hitbox tests. Increase for more cautious shielding; decrease for tighter collision estimates. Does not change your hurtbox.
+# Estimated body half-width in game units for incoming hitbox tests. Increase for more cautious shielding; decrease for tighter collision estimates. Does not change your hurtbox.
+# Estimated body half-width in game units for incoming hitbox tests. Increase for more cautious shielding; decrease for tighter collision estimates. Does not change your hurtbox.
 # Estimated body half-width in game units for incoming hitbox tests. Increase for more cautious shielding; decrease for tighter collision estimates. Does not change your hurtbox.
 shield_body_half_width = 10
 # Game frames ahead to predict approach, attack startup and active hits. Increase to shield earlier; decrease to react closer to contact. Longer prediction can be less accurate.
+# Game frames ahead to predict approach, attack startup and active hits. Increase to shield earlier; decrease to react closer to contact. Longer prediction can be less accurate.
+# Game frames ahead to predict approach, attack startup and active hits. Increase to shield earlier; decrease to react closer to contact. Longer prediction can be less accurate.
+# Game frames ahead to predict approach, attack startup and active hits. Increase to shield earlier; decrease to react closer to contact. Longer prediction can be less accurate.
+# Game frames ahead to predict approach, attack startup and active hits. Increase to shield earlier; decrease to react closer to contact. Longer prediction can be less accurate.
+# Game frames ahead to predict approach, attack startup and active hits. Increase to shield earlier; decrease to react closer to contact. Longer prediction can be less accurate.
 shield_forecast = 6
+# Extra game frames to keep defensive shield held after a threat warning ends. Increase for a longer safety tail; decrease to release sooner. New grab threats clear the old tail.
+# Extra game frames to keep defensive shield held after a threat warning ends. Increase for a longer safety tail; decrease to release sooner. New grab threats clear the old tail.
+# Extra game frames to keep defensive shield held after a threat warning ends. Increase for a longer safety tail; decrease to release sooner. New grab threats clear the old tail.
+# Extra game frames to keep defensive shield held after a threat warning ends. Increase for a longer safety tail; decrease to release sooner. New grab threats clear the old tail.
+# Extra game frames to keep defensive shield held after a threat warning ends. Increase for a longer safety tail; decrease to release sooner. New grab threats clear the old tail.
 # Extra game frames to keep defensive shield held after a threat warning ends. Increase for a longer safety tail; decrease to release sooner. New grab threats clear the old tail.
 shield_hold = 3
 # Extra horizontal body allowance in game units added to the opponent's grab reach. Increase to dodge more cautiously; decrease for closer predictions. Does not extend grabs.
+# Extra horizontal body allowance in game units added to the opponent's grab reach. Increase to dodge more cautiously; decrease for closer predictions. Does not extend grabs.
+# Extra horizontal body allowance in game units added to the opponent's grab reach. Increase to dodge more cautiously; decrease for closer predictions. Does not extend grabs.
+# Extra horizontal body allowance in game units added to the opponent's grab reach. Increase to dodge more cautiously; decrease for closer predictions. Does not extend grabs.
+# Extra horizontal body allowance in game units added to the opponent's grab reach. Increase to dodge more cautiously; decrease for closer predictions. Does not extend grabs.
+# Extra horizontal body allowance in game units added to the opponent's grab reach. Increase to dodge more cautiously; decrease for closer predictions. Does not extend grabs.
 grab_dodge_padding = 10
+# Horizontal collision-probe offset from your root in game units. Increase to check a wider body; decrease for narrower checks. Never changes native tech eligibility.
+# Horizontal collision-probe offset from your root in game units. Increase to check a wider body; decrease for narrower checks. Never changes native tech eligibility.
+# Horizontal collision-probe offset from your root in game units. Increase to check a wider body; decrease for narrower checks. Never changes native tech eligibility.
+# Horizontal collision-probe offset from your root in game units. Increase to check a wider body; decrease for narrower checks. Never changes native tech eligibility.
+# Horizontal collision-probe offset from your root in game units. Increase to check a wider body; decrease for narrower checks. Never changes native tech eligibility.
 # Horizontal collision-probe offset from your root in game units. Increase to check a wider body; decrease for narrower checks. Never changes native tech eligibility.
 tech_half_width = 5
 # Floor-probe starting height above your root in game units. Increase to start farther above the floor; decrease to start closer. Affects predicted collision timing, not native tech windows.
+# Floor-probe starting height above your root in game units. Increase to start farther above the floor; decrease to start closer. Affects predicted collision timing, not native tech windows.
+# Floor-probe starting height above your root in game units. Increase to start farther above the floor; decrease to start closer. Affects predicted collision timing, not native tech windows.
+# Floor-probe starting height above your root in game units. Increase to start farther above the floor; decrease to start closer. Affects predicted collision timing, not native tech windows.
+# Floor-probe starting height above your root in game units. Increase to start farther above the floor; decrease to start closer. Affects predicted collision timing, not native tech windows.
+# Floor-probe starting height above your root in game units. Increase to start farther above the floor; decrease to start closer. Affects predicted collision timing, not native tech windows.
 tech_floor_origin = 1
+# Lowest wall-probe height above your root in game units. Increase to test higher wall contact; decrease to test lower contact.
+# Lowest wall-probe height above your root in game units. Increase to test higher wall contact; decrease to test lower contact.
+# Lowest wall-probe height above your root in game units. Increase to test higher wall contact; decrease to test lower contact.
+# Lowest wall-probe height above your root in game units. Increase to test higher wall contact; decrease to test lower contact.
+# Lowest wall-probe height above your root in game units. Increase to test higher wall contact; decrease to test lower contact.
 # Lowest wall-probe height above your root in game units. Increase to test higher wall contact; decrease to test lower contact.
 tech_wall_low = 4
 # Middle wall-probe height above your root in game units. Increase/decrease to shift the middle wall-contact sample up/down.
+# Middle wall-probe height above your root in game units. Increase/decrease to shift the middle wall-contact sample up/down.
+# Middle wall-probe height above your root in game units. Increase/decrease to shift the middle wall-contact sample up/down.
+# Middle wall-probe height above your root in game units. Increase/decrease to shift the middle wall-contact sample up/down.
+# Middle wall-probe height above your root in game units. Increase/decrease to shift the middle wall-contact sample up/down.
+# Middle wall-probe height above your root in game units. Increase/decrease to shift the middle wall-contact sample up/down.
 tech_wall_mid = 8
+# Highest wall-probe height above your root in game units. Increase to detect higher wall contact; decrease for lower contact.
+# Highest wall-probe height above your root in game units. Increase to detect higher wall contact; decrease for lower contact.
+# Highest wall-probe height above your root in game units. Increase to detect higher wall contact; decrease for lower contact.
+# Highest wall-probe height above your root in game units. Increase to detect higher wall contact; decrease for lower contact.
+# Highest wall-probe height above your root in game units. Increase to detect higher wall contact; decrease for lower contact.
 # Highest wall-probe height above your root in game units. Increase to detect higher wall contact; decrease for lower contact.
 tech_wall_high = 10
 # Ceiling-probe starting height above your root in game units. Increase to start nearer overhead surfaces; decrease to start lower.
+# Ceiling-probe starting height above your root in game units. Increase to start nearer overhead surfaces; decrease to start lower.
+# Ceiling-probe starting height above your root in game units. Increase to start nearer overhead surfaces; decrease to start lower.
+# Ceiling-probe starting height above your root in game units. Increase to start nearer overhead surfaces; decrease to start lower.
+# Ceiling-probe starting height above your root in game units. Increase to start nearer overhead surfaces; decrease to start lower.
+# Ceiling-probe starting height above your root in game units. Increase to start nearer overhead surfaces; decrease to start lower.
 tech_ceiling_origin = 10
+# Extra downward floor-probe reach in game units. Increase to detect floor contacts farther below; decrease for tighter contact prediction. Does not allow techs outside native eligibility.
+# Extra downward floor-probe reach in game units. Increase to detect floor contacts farther below; decrease for tighter contact prediction. Does not allow techs outside native eligibility.
+# Extra downward floor-probe reach in game units. Increase to detect floor contacts farther below; decrease for tighter contact prediction. Does not allow techs outside native eligibility.
+# Extra downward floor-probe reach in game units. Increase to detect floor contacts farther below; decrease for tighter contact prediction. Does not allow techs outside native eligibility.
+# Extra downward floor-probe reach in game units. Increase to detect floor contacts farther below; decrease for tighter contact prediction. Does not allow techs outside native eligibility.
 # Extra downward floor-probe reach in game units. Increase to detect floor contacts farther below; decrease for tighter contact prediction. Does not allow techs outside native eligibility.
 tech_floor_padding = 10
 # Extra upward ceiling-probe reach in game units. Increase to detect ceilings farther above; decrease for tighter contact prediction. Does not extend native tech windows.
+# Extra upward ceiling-probe reach in game units. Increase to detect ceilings farther above; decrease for tighter contact prediction. Does not extend native tech windows.
+# Extra upward ceiling-probe reach in game units. Increase to detect ceilings farther above; decrease for tighter contact prediction. Does not extend native tech windows.
+# Extra upward ceiling-probe reach in game units. Increase to detect ceilings farther above; decrease for tighter contact prediction. Does not extend native tech windows.
+# Extra upward ceiling-probe reach in game units. Increase to detect ceilings farther above; decrease for tighter contact prediction. Does not extend native tech windows.
+# Extra upward ceiling-probe reach in game units. Increase to detect ceilings farther above; decrease for tighter contact prediction. Does not extend native tech windows.
 tech_ceiling_padding = 10
 # ON prepares manual down tilt facing toward the tracked opponent; OFF keeps your own facing. Kirby and Yoshi default ON. This does not change move startup or auto-spacing's selected move.
-tilt_turn_down = false
+# ON prepares manual down tilt facing toward the tracked opponent; OFF keeps your own facing. Kirby and Yoshi default ON. This does not change move startup or auto-spacing's selected move.
+# ON prepares manual down tilt facing toward the tracked opponent; OFF keeps your own facing. Kirby and Yoshi default ON. This does not change move startup or auto-spacing's selected move.
+# ON prepares manual down tilt facing toward the tracked opponent; OFF keeps your own facing. Kirby and Yoshi default ON. This does not change move startup or auto-spacing's selected move.
+# ON prepares manual down tilt facing toward the tracked opponent; OFF keeps your own facing. Kirby and Yoshi default ON. This does not change move startup or auto-spacing's selected move.
+# ON prepares manual down tilt facing toward the tracked opponent; OFF keeps your own facing. Kirby and Yoshi default ON. This does not change move startup or auto-spacing's selected move.
+tilt_turn_down = true
 # ON aims manual forward C-stick tilts toward the tracked opponent; OFF keeps your direction. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
-tilt_turn_forward = false
+# ON aims manual forward C-stick tilts toward the tracked opponent; OFF keeps your direction. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
+# ON aims manual forward C-stick tilts toward the tracked opponent; OFF keeps your direction. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
+# ON aims manual forward C-stick tilts toward the tracked opponent; OFF keeps your direction. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
+# ON aims manual forward C-stick tilts toward the tracked opponent; OFF keeps your direction. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
+# ON aims manual forward C-stick tilts toward the tracked opponent; OFF keeps your direction. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
+tilt_turn_forward = true
+# ON faces manual up C-stick tilts toward the tracked opponent; OFF keeps your own facing. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
+# ON faces manual up C-stick tilts toward the tracked opponent; OFF keeps your own facing. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
+# ON faces manual up C-stick tilts toward the tracked opponent; OFF keeps your own facing. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
+# ON faces manual up C-stick tilts toward the tracked opponent; OFF keeps your own facing. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
+# ON faces manual up C-stick tilts toward the tracked opponent; OFF keeps your own facing. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
 # ON faces manual up C-stick tilts toward the tracked opponent; OFF keeps your own facing. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
 tilt_turn_up = true
 # Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
+# Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
+# Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
+# Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
+# Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
+# Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
 counter_default = true
+# Estimated frames before the native counter becomes active. Increase to request earlier; decrease only if native startup is actually faster. This never changes the move's real startup.
+# Estimated frames before the native counter becomes active. Increase to request earlier; decrease only if native startup is actually faster. This never changes the move's real startup.
+# Estimated frames before the native counter becomes active. Increase to request earlier; decrease only if native startup is actually faster. This never changes the move's real startup.
+# Estimated frames before the native counter becomes active. Increase to request earlier; decrease only if native startup is actually faster. This never changes the move's real startup.
+# Estimated frames before the native counter becomes active. Increase to request earlier; decrease only if native startup is actually faster. This never changes the move's real startup.
 # Estimated frames before the native counter becomes active. Increase to request earlier; decrease only if native startup is actually faster. This never changes the move's real startup.
 counter_startup = 6
 # Extra forecast frames before predicted incoming attack/projectile contact. Increase for earlier reactions; decrease to react later. Does not enable counters without a detected threat.
+# Extra forecast frames before predicted incoming attack/projectile contact. Increase for earlier reactions; decrease to react later. Does not enable counters without a detected threat.
+# Extra forecast frames before predicted incoming attack/projectile contact. Increase for earlier reactions; decrease to react later. Does not enable counters without a detected threat.
+# Extra forecast frames before predicted incoming attack/projectile contact. Increase for earlier reactions; decrease to react later. Does not enable counters without a detected threat.
+# Extra forecast frames before predicted incoming attack/projectile contact. Increase for earlier reactions; decrease to react later. Does not enable counters without a detected threat.
+# Extra forecast frames before predicted incoming attack/projectile contact. Increase for earlier reactions; decrease to react later. Does not enable counters without a detected threat.
 counter_margin = 10
+# Estimated body half-width in game units for counter threat tests. Increase for more cautious counter requests; decrease for tighter collision estimates. Does not change your hurtbox.
+# Estimated body half-width in game units for counter threat tests. Increase for more cautious counter requests; decrease for tighter collision estimates. Does not change your hurtbox.
+# Estimated body half-width in game units for counter threat tests. Increase for more cautious counter requests; decrease for tighter collision estimates. Does not change your hurtbox.
+# Estimated body half-width in game units for counter threat tests. Increase for more cautious counter requests; decrease for tighter collision estimates. Does not change your hurtbox.
+# Estimated body half-width in game units for counter threat tests. Increase for more cautious counter requests; decrease for tighter collision estimates. Does not change your hurtbox.
 # Estimated body half-width in game units for counter threat tests. Increase for more cautious counter requests; decrease for tighter collision estimates. Does not change your hurtbox.
 counter_half_width = 10
 # Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate.
+# Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate.
+# Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate.
+# Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate.
+# Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate.
+# Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate.
 counter_height = 17
+# Estimated body half-depth in game units for counter threat tests. Increase to include more off-plane hits; decrease to reject them sooner. Does not change native geometry.
+# Estimated body half-depth in game units for counter threat tests. Increase to include more off-plane hits; decrease to reject them sooner. Does not change native geometry.
+# Estimated body half-depth in game units for counter threat tests. Increase to include more off-plane hits; decrease to reject them sooner. Does not change native geometry.
+# Estimated body half-depth in game units for counter threat tests. Increase to include more off-plane hits; decrease to reject them sooner. Does not change native geometry.
+# Estimated body half-depth in game units for counter threat tests. Increase to include more off-plane hits; decrease to reject them sooner. Does not change native geometry.
 # Estimated body half-depth in game units for counter threat tests. Increase to include more off-plane hits; decrease to reject them sooner. Does not change native geometry.
 counter_half_depth = 6
 # Retreat immediately when the absolute horizontal root gap is below this distance and the enemy is outside the attack rectangle. No prediction, deadband or latched retreat. Attacks take priority.
-auto_spacing_minimum_distance = 25
+# Retreat immediately when the absolute horizontal root gap is below this distance and the enemy is outside the attack rectangle. No prediction, deadband or latched retreat. Attacks take priority.
+# Retreat immediately when the absolute horizontal root gap is below this distance and the enemy is outside the attack rectangle. No prediction, deadband or latched retreat. Attacks take priority.
+# Retreat immediately when the absolute horizontal root gap is below this distance and the enemy is outside the attack rectangle. No prediction, deadband or latched retreat. Attacks take priority.
+# Retreat immediately when the absolute horizontal root gap is below this distance and the enemy is outside the attack rectangle. No prediction, deadband or latched retreat. Attacks take priority.
+# Retreat immediately when the absolute horizontal root gap is below this distance and the enemy is outside the attack rectangle. No prediction, deadband or latched retreat. Attacks take priority.
+auto_spacing_minimum_distance = 30
+# Experimental input-only DI with observed blast bounds; not terrain-aware or guaranteed survival. Default OFF.
+# Experimental input-only DI with observed blast bounds; not terrain-aware or guaranteed survival. Default OFF.
+# Experimental input-only DI with observed blast bounds; not terrain-aware or guaranteed survival. Default OFF.
+# Experimental input-only DI with observed blast bounds; not terrain-aware or guaranteed survival. Default OFF.
+# Experimental input-only DI with observed blast bounds; not terrain-aware or guaranteed survival. Default OFF.
 # Experimental input-only DI with observed blast bounds; not terrain-aware or guaranteed survival. Default OFF.
 auto_di_default = false
 # Experimental input-only SDI with observed blast bounds and attacker direction. Default OFF.
+# Experimental input-only SDI with observed blast bounds and attacker direction. Default OFF.
+# Experimental input-only SDI with observed blast bounds and attacker direction. Default OFF.
+# Experimental input-only SDI with observed blast bounds and attacker direction. Default OFF.
+# Experimental input-only SDI with observed blast bounds and attacker direction. Default OFF.
+# Experimental input-only SDI with observed blast bounds and attacker direction. Default OFF.
 auto_sdi_default = false
 # Maximum absolute horizontal fighter-root gap for attack pulses. Both horizontal and vertical limits must match. C-stick points along the enemy root vector, including diagonals; native state does not gate requests. One release frame separates delivered pulses. Zero disables attack pulses.
-auto_spacing_engagement_range = 35.5
+# Maximum absolute horizontal fighter-root gap for attack pulses. Both horizontal and vertical limits must match. C-stick points along the enemy root vector, including diagonals; native state does not gate requests. One release frame separates delivered pulses. Zero disables attack pulses.
+# Maximum absolute horizontal fighter-root gap for attack pulses. Both horizontal and vertical limits must match. C-stick points along the enemy root vector, including diagonals; native state does not gate requests. One release frame separates delivered pulses. Zero disables attack pulses.
+# Maximum absolute horizontal fighter-root gap for attack pulses. Both horizontal and vertical limits must match. C-stick points along the enemy root vector, including diagonals; native state does not gate requests. One release frame separates delivered pulses. Zero disables attack pulses.
+# Maximum absolute horizontal fighter-root gap for attack pulses. Both horizontal and vertical limits must match. C-stick points along the enemy root vector, including diagonals; native state does not gate requests. One release frame separates delivered pulses. Zero disables attack pulses.
+# Maximum absolute horizontal fighter-root gap for attack pulses. Both horizontal and vertical limits must match. C-stick points along the enemy root vector, including diagonals; native state does not gate requests. One release frame separates delivered pulses. Zero disables attack pulses.
+auto_spacing_engagement_range = 10
+# Lucina only: aim toward the tracked attacker after native counter stance starts, stopping before retaliation. Controller input only; native turnaround is not guaranteed.
+# Lucina only: aim toward the tracked attacker after native counter stance starts, stopping before retaliation. Controller input only; native turnaround is not guaranteed.
+# Lucina only: aim toward the tracked attacker after native counter stance starts, stopping before retaliation. Controller input only; native turnaround is not guaranteed.
+# Lucina only: aim toward the tracked attacker after native counter stance starts, stopping before retaliation. Controller input only; native turnaround is not guaranteed.
+# Lucina only: aim toward the tracked attacker after native counter stance starts, stopping before retaliation. Controller input only; native turnaround is not guaranteed.
 # Lucina only: aim toward the tracked attacker after native counter stance starts, stopping before retaliation. Controller input only; native turnaround is not guaranteed.
 counter_aim_after_activation = true
 # Direct horizontal stick percentage away from the enemy during ground retreat. Zero is neutral; 50% is half stick; 100% is full stick and permits running. No walking curve or speed cap; native physics are unchanged.
+# Direct horizontal stick percentage away from the enemy during ground retreat. Zero is neutral; 50% is half stick; 100% is full stick and permits running. No walking curve or speed cap; native physics are unchanged.
+# Direct horizontal stick percentage away from the enemy during ground retreat. Zero is neutral; 50% is half stick; 100% is full stick and permits running. No walking curve or speed cap; native physics are unchanged.
+# Direct horizontal stick percentage away from the enemy during ground retreat. Zero is neutral; 50% is half stick; 100% is full stick and permits running. No walking curve or speed cap; native physics are unchanged.
+# Direct horizontal stick percentage away from the enemy during ground retreat. Zero is neutral; 50% is half stick; 100% is full stick and permits running. No walking curve or speed cap; native physics are unchanged.
+# Direct horizontal stick percentage away from the enemy during ground retreat. Zero is neutral; 50% is half stick; 100% is full stick and permits running. No walking curve or speed cap; native physics are unchanged.
 auto_spacing_ground_retreat_stick = 1
+# Direct horizontal stick percentage away from the enemy during air retreat. Zero is neutral; 100% is full horizontal drift. No prediction or native physics edits.
 # Direct horizontal stick percentage away from the enemy during air retreat. Zero is neutral; 100% is full horizontal drift. No prediction or native physics edits.
 auto_spacing_air_retreat_stick = 1
 # Maximum absolute vertical fighter-root gap for attacks. Both this and the horizontal engagement range must match. Shared by ground and air; zero requires equal height.
-auto_spacing_engagement_height = 30
+# Maximum absolute vertical fighter-root gap for attacks. Both this and the horizontal engagement range must match. Shared by ground and air; zero requires equal height.
+# Maximum absolute vertical fighter-root gap for attacks. Both this and the horizontal engagement range must match. Shared by ground and air; zero requires equal height.
+# Maximum absolute vertical fighter-root gap for attacks. Both this and the horizontal engagement range must match. Shared by ground and air; zero requires equal height.
+# Maximum absolute vertical fighter-root gap for attacks. Both this and the horizontal engagement range must match. Shared by ground and air; zero requires equal height.
+# Maximum absolute vertical fighter-root gap for attacks. Both this and the horizontal engagement range must match. Shared by ground and air; zero requires equal height.
+auto_spacing_engagement_height = 12
 

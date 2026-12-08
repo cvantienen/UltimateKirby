@@ -247,11 +247,11 @@ pub(super) unsafe fn collect_spot_dodge(
                 can_spot_dodge: targets.iter().any(Option::is_some)
                     && !clatter
                     && !stopped
-                    && (game::transition_enabled(
+                    && (p.reads.transition_enabled(
                         object,
                         kirby_assist_core::fighters::native_states::transition_terms::CONT_ESCAPE,
                     ) || kirby_assist_core::policies::spot_dodge::ground_status(assessment.status)
-                        && game::transition_enabled(
+                        && p.reads.transition_enabled(
                             object,
                             kirby_assist_core::fighters::native_states::transition_terms::CONT_GUARD_ON,
                         )),

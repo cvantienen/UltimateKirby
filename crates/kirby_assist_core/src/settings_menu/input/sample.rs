@@ -54,10 +54,13 @@ impl MenuSelection {
         self.toggle_mash = false;
         self.clear_requests();
         self.button_latch &= self.binding_layout.binding_ownership(self.binding_physical);
+        self.passthrough_directions &= buttons;
         let previous = self.previous.unwrap_or(buttons);
         let mut pressed = buttons & !previous;
         if buttons & MAPPER_L != 0 && previous & MAPPER_L == 0 {
-            pressed |= buttons & MAPPER_DPAD_BUTTONS;
+            // L deliberately resumes held navigation, except directions carried
+            // out of passthrough: those require a real physical release first.
+            pressed |= buttons & MAPPER_DPAD_BUTTONS & !self.passthrough_directions;
         }
         self.previous = Some(buttons);
         self.tuning_group_direction &= buttons;

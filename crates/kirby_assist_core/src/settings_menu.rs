@@ -503,6 +503,7 @@ pub struct MenuSelection {
     // Menu-held directions must be released before becoming gameplay triggers.
     /// Runtime pad quarantine value used by MenuSelection..
     pad_quarantine: u32,
+    passthrough_directions: u32,
     // A held button must be released after reset/config changes before it can
     // control an assist. Unowned gameplay input remains physical.
     /// Runtime trigger ready value used by MenuSelection..
@@ -1156,6 +1157,7 @@ impl MenuSelection {
         self.select_hold = None;
         self.previous = Some(buttons);
         self.pad_quarantine &= layout.binding_ownership(physical);
+        self.passthrough_directions = buttons & MAPPER_DPAD_BUTTONS;
         self.trigger_ready |= !buttons & (MAPPER_L | bindings::BUTTON_MASK);
     }
     /// Keep real edge history while a visible editor waits for its save worker.

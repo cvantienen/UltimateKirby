@@ -205,6 +205,12 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
     let oos_context = collect_oos_context(p, oos_readiness, ledge.guard_threat);
     let reflect_observation = collect_reflect(p);
     let counter_observation = collect_counter(p);
+    let counter_attacker_poses = if p.policy.counter_enabled {
+        counter::attacker_poses(p.reads, p.object, p.object_id)
+    } else {
+        [None; 16]
+    };
+    let counter_aim_direction = collect_counter_aim(p);
     Collected {
         rule_observation,
         simple_readiness,
@@ -220,14 +226,10 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
         oos_follow,
         reflect_observation,
         counter_observation,
-        counter_attacker_poses: if p.policy.counter_enabled {
-            counter::attacker_poses(p.reads, p.object, p.object_id)
-        } else {
-            [None; 16]
-        },
+        counter_attacker_poses,
         spacing_observation,
         spacing_requires_guard,
-        counter_aim_direction: collect_counter_aim(p),
+        counter_aim_direction,
     }
 }
 
@@ -386,7 +388,7 @@ pub(super) unsafe fn collect_rule_observation(p: &Pass) -> Option<RuleObservatio
                         || automatic_scope.follow
                             && assessment.status == kirby_assist_core::fighters::native_states::ESCAPE
                             && game::cancel_enabled(object))
-                    && game::transition_enabled(
+                    && p.reads.transition_enabled(
                         object,
                         kirby_assist_core::fighters::native_states::transition_terms::CONT_SPECIAL_HI,
                     ), // CONT_SPECIAL_HI
@@ -432,8 +434,8 @@ pub(super) unsafe fn collect_simple_readiness(
                 *context,
                 targets,
                 || {
-                    game::transition_enabled(object, kirby_assist_core::fighters::native_states::transition_terms::CONT_CATCH) // CONT_CATCH
-                || game::transition_enabled(object, kirby_assist_core::fighters::native_states::transition_terms::CONT_JUMP_SQUAT_BUTTON) // CONT_JUMP_SQUAT_BUTTON
+                    p.reads.transition_enabled(object, kirby_assist_core::fighters::native_states::transition_terms::CONT_CATCH) // CONT_CATCH
+                || p.reads.transition_enabled(object, kirby_assist_core::fighters::native_states::transition_terms::CONT_JUMP_SQUAT_BUTTON) // CONT_JUMP_SQUAT_BUTTON
                 },
             )
         })
@@ -488,15 +490,15 @@ pub(super) unsafe fn collect_oos_readiness(
                 && kirby_assist_core::policies::out_of_shield::automatic_grab_ready_with_shield(
                     assessment.status,
                     self_shielded,
-                    |term| game::transition_enabled(object, term),
+                    |term| p.reads.transition_enabled(object, term),
                 ),
             ready
                 && ordinary_backup
                 && self_shielded
-                && (game::transition_enabled(
+                && (p.reads.transition_enabled(
                     object,
                     kirby_assist_core::fighters::native_states::transition_terms::CONT_JUMP_SQUAT_BUTTON,
-                ) || game::transition_enabled(
+                ) || p.reads.transition_enabled(
                     object,
                     kirby_assist_core::fighters::native_states::transition_terms::CONT_JUMP_SQUAT,
                 )),

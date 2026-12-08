@@ -12,14 +12,20 @@ use kirby_assist_core::settings_menu::MenuRow;
 use kirby_assist_core::settings_menu::MenuSelection;
 use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
 fn menu_action(m: &mut MenuSelection, p: &MenuPresets, label: &str) {
-    let button = match label {
-        "Edit sequence" => MENU_STICK_CLICK,
-        "Save sequence" => MAPPER_Y,
-        "Test / stop sequence" => MAPPER_X,
-        _ => panic!("unsupported contextual command: {label}"),
-    };
     m.input(0, p);
-    m.input(MAPPER_L | button, p);
+    m.input(MAPPER_L, p);
+    for _ in 0..30 {
+        m.input(MAPPER_L | MENU_STICK_CLICK, p);
+    }
+    m.input(MAPPER_L, p);
+    let index = m.menu_actions().iter().position(|action| *action == label)
+        .expect("contextual action must be available");
+    for _ in 0..index {
+        m.input(MAPPER_L | MAPPER_DPAD_DOWN, p);
+        m.input(MAPPER_L, p);
+    }
+    m.input(MAPPER_L | MENU_STICK_CLICK, p);
+    m.input(MAPPER_L, p);
 }
 fn token(slot: PresetSlot) -> &'static str {
     match slot {
@@ -305,7 +311,7 @@ fn builtins_can_be_selected_and_saved_as_default_from_editor() {
         menu_action(&mut m, &p, "Edit sequence");
         assert!(m.recipe_editing);
         menu_action(&mut m, &p, "Save sequence");
-        assert!(m.save_requested && m.default_requested);
+        assert!(m.save_requested && m.default_requested, "builtin={builtin:?} status={:?} row={:?} editing={}", m.save_status, m.row, m.recipe_editing);
         assert!(m
             .recipe_panel(&p)
             .header

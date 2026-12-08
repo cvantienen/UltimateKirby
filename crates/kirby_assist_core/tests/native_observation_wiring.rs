@@ -15,6 +15,7 @@ mod native_params {
     pub const PARAM_AIR_SPEED_Y_STABLE: u64 = 0x12ec5626fe;
 }
 thread_local! {
+    static DIAGNOSTIC_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static LINKS:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
     static LINK_READS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};
     static INVALIDATE_GEOMETRY_ON_SCALE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -97,6 +98,7 @@ mod game_ffi {
         &*o.cast::<Actor>()
     }
     pub unsafe fn status_kind(o: *mut Object) -> i32 {
+        super::DIAGNOSTIC_READS.with(|n| n.set(n.get() + 1));
         actor(o).status
     }
     pub unsafe fn situation_kind(o: *mut Object) -> i32 {
@@ -292,19 +294,26 @@ struct CombatState {
 struct PresentationState {
     settings_menu: Option<Menu>,
 }
-static STATE: Mutex<State> = Mutex::new(State {
-    session_route: SessionRouteState {
-        ledge_roster: None,
-    },
-    combat: CombatState {
-        ledge: None,
-        ledge_position: None,
-    },
-    presentation: PresentationState {
-        settings_menu: None,
-    },
-
-});
+// Production intentionally treats a contended STATE as unavailable. Each
+// parallel test needs its own fake runtime, just like its thread-local actors;
+// otherwise unrelated tests can cache a missing roster during another setup.
+thread_local! {
+    static TEST_STATE: &'static Mutex<State> = Box::leak(Box::new(Mutex::new(State {
+        session_route: SessionRouteState { ledge_roster: None },
+        combat: CombatState { ledge: None, ledge_position: None },
+        presentation: PresentationState { settings_menu: None },
+    })));
+}
+struct ThreadState;
+static STATE: ThreadState = ThreadState;
+impl ThreadState {
+    fn lock(&self) -> std::sync::LockResult<std::sync::MutexGuard<'static, State>> {
+        TEST_STATE.with(|state| state.lock())
+    }
+    fn try_lock(&self) -> std::sync::TryLockResult<std::sync::MutexGuard<'static, State>> {
+        TEST_STATE.with(|state| state.try_lock())
+    }
+}
 static PROFILES: OnceLock<FighterProfiles> = OnceLock::new();
 static SEQUENCES: OnceLock<Mutex<SequenceLibrary>> = OnceLock::new();
 static MANAGER_SLOT: AtomicUsize = AtomicUsize::new(0);
@@ -1255,4 +1264,36 @@ fn counter_observer_does_not_fabricate_missing_active_hitbox() {
     SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
     assert!(counter_scan(&mut own).is_none());
     SOURCES.with(|s| s.borrow_mut().clear());
+}
+
+
+#[test]
+fn passive_diagnostics_does_not_add_native_reads_or_change_cached_results() {
+    use kirby_assist_core::shared::observations::diagnostics as log;
+    for enabled in [false, true] {
+        assert!(log::set_enabled(enabled));
+        DIAGNOSTIC_READS.with(|n| n.set(0));
+        let mut actor = Actor::new(7);
+        let reads = frame::FrameReads::default();
+        for _ in 0..10 {
+            assert_eq!(unsafe { reads.status_kind(actor.object()) }, actor.status);
+        }
+        DIAGNOSTIC_READS.with(|n| assert_eq!(n.get(), 1));
+        let mut entries = [None; log::CAPACITY];
+        let (count, dropped) = log::drain(&mut entries).unwrap();
+        if enabled {
+            // Other native tests run concurrently. Best-effort diagnostics may
+            // drop this sample on contention/full capacity, but must account for
+            // loss rather than block the read. Exact ordering is tested separately.
+            let captured = entries[..count].iter().flatten().any(|entry| {
+                entry.object == Some(7)
+                    && matches!(entry.key, log::Key::Native(kirby_assist_core::shared::observations::observation::Field::Status))
+                    && entry.value == kirby_assist_core::shared::observations::observation::Fact::Int(actor.status)
+            });
+            assert!(captured || dropped > 0);
+        } else {
+            assert_eq!(count, 0);
+        }
+    }
+    assert!(log::set_enabled(false));
 }

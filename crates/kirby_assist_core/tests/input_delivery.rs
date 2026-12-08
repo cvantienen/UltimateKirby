@@ -57,7 +57,7 @@ fn composed_spacing_correction_overrides_history_and_keeps_manual_jump() {
 }
 
 #[test]
-fn spacing_delivery_preserves_attack_direction_jump_and_retreat_release() {
+fn spacing_delivery_retreats_without_attacks_and_preserves_manual_jump_and_special() {
     use kirby_assist_core::policies::auto_spacing::Spacing;
     use kirby_assist_core::policies::auto_spacing::Config;
     use kirby_assist_core::fighters::native_states::situation;
@@ -86,18 +86,10 @@ fn spacing_delivery_preserves_attack_direction_jump_and_retreat_release() {
                             MAPPER_LEFT_STICK_HORIZONTAL,
                             layout.physical_buttons(out.controller.requested),
                             layout.physical_owned_buttons(out.controller.owned), true);
-                        let firing = tick == if airborne { 1 } else { 2 };
-                        assert_eq!(out.attack, firing);
-                        let axis = if direction[1].abs() > direction[0].abs() {
-                            [0., direction[1].signum()]
-                        } else { [if direction[0] == 0. { c.facing } else { side }, 0.] };
-                        let strength = if airborne { 1. } else { 0.5 };
-                        let retreating = tick > if airborne { 1 } else { 2 };
-                        let selected = if retreating {
-                            [-if direction[0] < 0. { -1. } else { 1. }, 0.]
-                        } else {
-                            [axis[0] * strength, axis[1] * strength]
-                        };
+                        let firing = false;
+                        assert!(!out.attack);
+                        let retreating = true;
+                        let selected = [-if direction[0] < 0. { -1. } else { 1. }, 0.];
                         assert_eq!(raw.stick, selected);
                         assert_eq!(raw.buttons.held & MAPPER_LEFT_STICK_HORIZONTAL, 0);
                         assert_eq!(raw.buttons.held & layout.physical_buttons(MAPPER_B),

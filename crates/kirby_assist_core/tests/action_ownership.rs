@@ -24,16 +24,17 @@ fn l_modes_preempt_scripts_switch_cleanly_and_preserve_safety() {
             Owner::Trump, Owner::Ledge, Owner::Spacing] {
             let mut control = ActionOwnership::new();
             control.select(true, &[intent(previous, true)]);
-            let retained_dodge = mode == Owner::Spacing && previous == Owner::GrabDodge;
+            let retained_dodge = mode == Owner::Spacing
+                && matches!(previous, Owner::GrabDodge | Owner::OutOfShield | Owner::Defense);
             assert_eq!(control.set_l_mode_hold(Some(mode)),
                 (previous != mode && !retained_dodge).then_some(previous));
             control.set_automatic_suspended(true);
             if retained_dodge {
-                assert_eq!(control.current_owner(), Some(Owner::GrabDodge));
+                assert_eq!(control.current_owner(), Some(previous));
                 assert!(!control.allows(mode));
                 assert_eq!(control.select(true, &[intent(mode, true), intent(previous, true)]),
-                    Some(Owner::GrabDodge));
-                control.release(Owner::GrabDodge);
+                    Some(previous));
+                control.release(previous);
             }
             assert!(control.allows(mode), "{previous:?} blocked {mode:?}");
             assert_eq!(control.select(true, &[intent(mode, true)]), Some(mode));

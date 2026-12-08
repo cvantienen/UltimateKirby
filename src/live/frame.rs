@@ -27,7 +27,15 @@ macro_rules! cached_reads {
         pub unsafe fn $name(&self, object: *mut game::Object) -> $ret {
             let $id = game::battle_object_id(object);
             let $object = object;
-            match self.facts.read($id, Field::$field, || Fact::$variant($read)) {
+            match self.facts.read($id, Field::$field, || {
+                let value = Fact::$variant($read);
+                kirby_assist_core::shared::observations::diagnostics::record(
+                    Some($id),
+                    kirby_assist_core::shared::observations::diagnostics::Key::Native(Field::$field),
+                    value,
+                );
+                value
+            }) {
                 Fact::$variant(value) => value,
                 _ => unreachable!("snapshot field type"),
             }
@@ -51,6 +59,19 @@ pub(super) struct FrameReads {
     ground_brake: std::cell::Cell<Option<(u32, Option<f32>)>>,
 }
 impl FrameReads {
+    /// Calls the same native query once; diagnostics receives only its return value.
+    /// # Safety
+    /// The existing caller must provide a live accessor and verified selector.
+    pub unsafe fn transition_enabled(&self, object: *mut game::Object, term: i32) -> bool {
+        let enabled = game::transition_enabled(object, term);
+        kirby_assist_core::shared::observations::diagnostics::record(
+            None,
+            kirby_assist_core::shared::observations::diagnostics::Key::Transition(term),
+            Fact::Bool(enabled),
+        );
+        enabled
+    }
+
     cached_reads! {
         /// Caches whether either capture-related link slot is active.
         ///

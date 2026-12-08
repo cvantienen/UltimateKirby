@@ -1,0 +1,21 @@
+go through and throughouly think of a safe way to go upon adding these efeatures xpansion | What is missing today
+
+**Stocks, match timer, stage ID and match rules** | Verified match/stage-information queries or layouts.
+
+**True global simulation-frame counter** | A verified engine clock or suitable frame hook; our animation policy tick is not equivalent.
+
+**Actual hurtbox and grab-box geometry** | Queries/layouts for those collision structures. Existing attack geometry only covers attack hitboxes.
+
+**Exact shield geometry and individual invincibility regions** | Shield/node-specific queries, beyond aggregate hit status and estimated body envelopes.
+
+**Exact hit-event attribution** | Collision-event hooks/data identifying attacker, victim and hitbox. Current HIT and last-attacker reads are insufficient.
+
+**Complete platform/ledge map and moving-stage geometry** | Stage collision/ground-object enumeration. Current rays only probe selected points.
+
+**Exhaustive item/article/projectile inventory and lifetimes** | Broader object enumeration and resource/lifecycle queries. Current tracking is bounded and ATTACK-hook driven.
+
+**Stale-move queue and exact combat modifiers** | Verified dedicated structures/queries; no current acquisition path.
+
+**Opponent processed inputs and command-buffer history** | Additional ControlModule queries or input hooks. Current physical-controller sampling concerns the selected local controller.
+
+I dont want to add the **Online/session state, ping, packet loss and disconnect reasons** i want to keep that out of this and not read that information. we will possibly add this in future, but worried about this csaing dissconnection issues. Im worried adding any of these will case connection issues so when doing reasearch be sure to throughly check non of these new reads we are introducings could mistakenly read or try o acces value when shouldnet and crash game / discconect. this mod has been working flawlessly online and never has connection issues so none of these addions hsould be doing anything makorly ddiffrent and needs to be garunteed safe to read like stuff we have becouse it works good already for thiose things , and im using delay mod so i want to ensure that adding these reads does not change or alter anything that could potentialy introduce somthing that would cause connection error

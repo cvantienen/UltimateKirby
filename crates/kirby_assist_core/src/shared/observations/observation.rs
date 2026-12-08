@@ -186,12 +186,14 @@ pub struct ObservationSnapshotSized<const N: usize> {
     fighters: [Fighter; N],
     /// Runtime last value used by ObservationSnapshotSized..
     last: Cell<Option<usize>>,
+    truncated: Cell<bool>,
 }
 impl<const N: usize> Default for ObservationSnapshotSized<N> {
     /// Observation snapshot for a fixed number of fighters. Stores copied facts and identities for passive analysis.
     fn default() -> Self {
         Self {
             last: Cell::new(None),
+            truncated: Cell::new(false),
             fighters: std::array::from_fn(|_| Fighter {
                 id: Cell::new(None),
                 facts: std::array::from_fn(|_| Cell::new(None)),
@@ -225,6 +227,11 @@ impl<const N: usize> ObservationSnapshotSized<N> {
                 .then_some((id, status, motion, frame, rate))
         })
     }
+    /// True if a native read exceeded the identity cache in this callback.
+    /// Read-through policy behavior is unchanged; a recorder must report the gap.
+    pub fn truncated(&self) -> bool {
+        self.truncated.get()
+    }
     /// Already-read statuses only: no native calls, eager reads or allocation.
     /// Event consumers can distinguish a known end from a missing observation.
     pub fn known_statuses(&self) -> [Option<(u32, i32)>; N] {
@@ -244,6 +251,7 @@ impl<const N: usize> ObservationSnapshotSized<N> {
             .or_else(|| self.fighters.iter().position(|e| e.id.get() == Some(id)))
             .or_else(|| self.fighters.iter().position(|e| e.id.get().is_none()));
         let Some(index) = index else {
+            self.truncated.set(true);
             return read();
         };
         self.last.set(Some(index));

@@ -5,7 +5,7 @@ fn auto_shield_row_displays_its_independent_toggle() {
     let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     let profile = profiles.profile(6).unwrap();
     let mut selection = MenuSelection::new(&profile.menu_options);
-    selection.set_training_category(3);
+    selection.set_training_category(2);
     assert_eq!(row_value(profile, &selection, MenuRow::AutoShield, false),
         Some(toggle_value(false)));
     selection.auto_shield = true;
@@ -22,7 +22,7 @@ fn direct_menu_keeps_contextual_controls_and_appearance_actions() {
     selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     selection.menu_hidden = false;
     let snapshot = build(profile, &selection, false, 0).unwrap();
-    assert!(snapshot.direct_controls.as_ref().unwrap().to_str().unwrap().contains("Y save"));
+    assert!(snapshot.direct_controls.as_ref().unwrap().to_str().unwrap().contains("R3"));
     assert_eq!(snapshot.body.len(), MenuSelection::APPEARANCE_ROWS);
     assert!(matches!(snapshot.body_widgets[13], PanelWidget::Action { .. }));
     assert!(matches!(snapshot.body_widgets[14], PanelWidget::Action { .. }));
@@ -88,7 +88,7 @@ fn labels_and_values_remain_separate_and_help_can_be_hidden() {
     let profile = profiles.profile(0).unwrap();
     let mut selection = MenuSelection::new(&profile.menu_options);
     selection.menu_hidden = false;
-    selection.set_training_category(3);
+    selection.set_training_category(2);
     selection.appearance.show_help = true;
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert!(snapshot
