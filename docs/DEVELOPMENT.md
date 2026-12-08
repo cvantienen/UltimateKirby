@@ -336,7 +336,7 @@ selects suites before native modules are included:
 - `live_menu` owns save-completion, preferences, view row and text-cache suites.
 - `menu_save_io` owns save I/O tests and no longer includes unrelated view code.
 - `per_fighter_auto_cache`, `structured_menu_presentation` and
-  `lightweight_menu_render` retain required production modules/helpers but
+  `menu_render` retain required production modules/helpers but
   suppress those duplicate embedded suites; their own tests remain.
 - The native library's `cfg(test)` fallback suppresses host-owned suites.
 

@@ -80,7 +80,6 @@ fn battle_button_sequences_survive_committed_polls_in_both_layouts() {
                     token(slot)
                 ));
                 let mut m = MenuSelection::new(&p);
-                m.unified = true;
                 m.set_binding_input(0, layout);
                 m.input_with_editing(0, &p, false);
                 m.set_binding_input(slot.button(), layout);
@@ -108,7 +107,6 @@ fn battle_still_cancels_training_only_previews_and_editors() {
     let p = presets("[bowser.y.saved]\ndefault=true\nstart_delay=0\nactions=up_b:4\n");
     for editor_open in [false, true] {
         let mut m = MenuSelection::new(&p);
-        m.unified = true;
         m.input_with_editing(0, &p, true);
         m.preview_slot = Some(if editor_open { PresetSlot::Y } else { PresetSlot::Neutral });
         m.recipe_editing = editor_open;
@@ -227,6 +225,7 @@ fn stick_click_menu_controls_win_only_when_menu_is_visible() {
         input(&mut m, &p, 0, ControlLayout::Default);
         input(&mut m, &p, MAPPER_L | MENU_STICK_CLICK, ControlLayout::Default);
         assert!(m.preview_slot.is_none());
+        input(&mut m, &p, MAPPER_L, ControlLayout::Default);
         assert!(m.recipe_editing, "modified R3 opens the focused recipe editor");
     }
 }
@@ -566,7 +565,7 @@ fn remapped_held_source_requires_actual_release_after_quarantine() {
     }
 }
 #[test]
-fn visible_lightweight_dpad_remaps_work_without_the_menu_modifier() {
+fn visible_menu_dpad_remaps_work_without_the_menu_modifier() {
     for slot in [
         PresetSlot::DpadUp,
         PresetSlot::DpadDown,
@@ -975,12 +974,12 @@ fn native_triggers_are_identical_with_selector_hidden_open_and_closed_again() {
     }
 }
 
-fn light_input(m: &mut MenuSelection, p: &MenuPresets, raw: u32, layout: ControlLayout) -> u32 {
+fn battle_input(m: &mut MenuSelection, p: &MenuPresets, raw: u32, layout: ControlLayout) -> u32 {
     m.set_binding_input(raw, layout);
     m.input_with_editing(layout.policy_buttons(raw), p, false)
 }
 #[test]
-fn visible_lightweight_custom_dpad_works_without_modifier_in_both_layouts() {
+fn visible_menu_custom_dpad_works_without_modifier_in_both_layouts() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         for slot in [
             PresetSlot::DpadUp,
@@ -993,19 +992,19 @@ fn visible_lightweight_custom_dpad_works_without_modifier_in_both_layouts() {
                 token(slot)
             ));
             let mut m = MenuSelection::new(&p);
-            light_input(&mut m, &p, 0, layout);
-            light_input(&mut m, &p, MAPPER_MINUS, layout);
-            light_input(&mut m, &p, 0, layout);
+            battle_input(&mut m, &p, 0, layout);
+            battle_input(&mut m, &p, MAPPER_MINUS, layout);
+            battle_input(&mut m, &p, 0, layout);
             let row = m.row;
             let choices = m.choices;
-            let consumed = light_input(&mut m, &p, slot.button(), layout);
+            let consumed = battle_input(&mut m, &p, slot.button(), layout);
             assert_eq!(m.preview_slot, Some(slot));
             assert_eq!(m.row, row);
             assert_eq!(m.choices, choices);
             assert_ne!(layout.physical_buttons(consumed) & slot.button(), 0);
             let revision = m.revision;
             for _ in 0..120 {
-                light_input(&mut m, &p, slot.button(), layout);
+                battle_input(&mut m, &p, slot.button(), layout);
                 assert_eq!(m.revision, revision);
             }
             assert!(!m.recipe_editing && !m.managing());
@@ -1013,51 +1012,55 @@ fn visible_lightweight_custom_dpad_works_without_modifier_in_both_layouts() {
     }
 }
 #[test]
-fn lightweight_navigation_dpad_starts_custom_action_when_modifier_is_released() {
+fn menu_navigation_dpad_starts_custom_action_when_modifier_is_released() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let p=presets("[bowser.dpad_down.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n[bowser.l3.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
         let mut m = MenuSelection::new(&p);
         let modifier = layout.physical_buttons(MAPPER_L);
         let down = kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
-        light_input(&mut m, &p, 0, layout);
+        battle_input(&mut m, &p, 0, layout);
+        battle_input(&mut m, &p, MAPPER_MINUS, layout);
+        battle_input(&mut m, &p, 0, layout);
         assert!(!m.menu_hidden);
-        light_input(&mut m, &p, modifier, layout);
-        let consumed = light_input(&mut m, &p, modifier | down, layout);
+        battle_input(&mut m, &p, modifier, layout);
+        let consumed = battle_input(&mut m, &p, modifier | down, layout);
         assert_ne!(consumed & down, 0);
         assert_eq!(m.row, MenuRow::Jump);
         assert!(m.preview_slot.is_none());
         for _ in 0..10 {
-            let consumed = light_input(&mut m, &p, down, layout);
+            let consumed = battle_input(&mut m, &p, down, layout);
             assert_ne!(consumed & down, 0);
             assert_eq!(m.preview_slot, Some(PresetSlot::DpadDown));
         }
-        light_input(&mut m, &p, 0, layout);
-        light_input(&mut m, &p, down, layout);
+        battle_input(&mut m, &p, 0, layout);
+        battle_input(&mut m, &p, down, layout);
         assert_eq!(m.preview_slot, Some(PresetSlot::DpadDown));
-        // Browsing does not cancel the active tape; completion is reported by the runtime.
-        light_input(&mut m, &p, modifier, layout);
-        assert_eq!(m.preview_slot, Some(PresetSlot::DpadDown));
+        // Entering L navigation cancels the action before menu input owns the pad.
+        battle_input(&mut m, &p, modifier, layout);
+        assert!(m.preview_slot.is_none());
         m.preview_slot = None;
         // L3 Turbo must not turn into the L ledge-assist role.
-        light_input(&mut m, &p, modifier, layout);
+        battle_input(&mut m, &p, modifier, layout);
         assert_eq!(m.ledge_held(layout.policy_buttons(modifier)), true);
-        light_input(&mut m, &p, TURBO_TRIGGER, layout);
+        battle_input(&mut m, &p, TURBO_TRIGGER, layout);
         assert!(!m.ledge_held(layout.policy_buttons(TURBO_TRIGGER)));
     }
 }
 #[test]
-fn unassigned_dpad_passes_to_game_without_changing_the_open_lightweight_menu() {
+fn unassigned_dpad_passes_to_game_without_changing_the_open_menu() {
     let p = presets("");
     let mut m = MenuSelection::new(&p);
-    light_input(&mut m, &p, 0, ControlLayout::Default);
+    battle_input(&mut m, &p, 0, ControlLayout::Default);
+    battle_input(&mut m, &p, MAPPER_MINUS, ControlLayout::Default);
+    battle_input(&mut m, &p, 0, ControlLayout::Default);
     assert!(!m.menu_hidden);
-    light_input(&mut m, &p, 0, ControlLayout::Default);
+    battle_input(&mut m, &p, 0, ControlLayout::Default);
     let choices = m.choices;
     let row = m.row;
     for button in [1, 2, 4, 8] {
-        light_input(&mut m, &p, 0, ControlLayout::Default);
+        battle_input(&mut m, &p, 0, ControlLayout::Default);
         assert_eq!(
-            light_input(&mut m, &p, button, ControlLayout::Default) & button,
+            battle_input(&mut m, &p, button, ControlLayout::Default) & button,
             0
         );
         assert_eq!(m.row, row);
@@ -1066,53 +1069,55 @@ fn unassigned_dpad_passes_to_game_without_changing_the_open_lightweight_menu() {
 }
 
 #[test]
-fn r3_default_swaps_visible_lightweight_but_l_r3_only_navigates() {
+fn r3_default_swaps_visible_menu_but_l_r3_only_navigates() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let p = presets("");
         let mut menu = MenuSelection::new(&p);
         let r3 = PresetSlot::R3.button();
         let modifier = layout.physical_buttons(MAPPER_L);
-        light_input(&mut menu, &p, 0, layout);
+        battle_input(&mut menu, &p, 0, layout);
+        battle_input(&mut menu, &p, MAPPER_MINUS, layout);
+        battle_input(&mut menu, &p, 0, layout);
         let row = menu.row;
-        light_input(&mut menu, &p, r3, layout);
+        battle_input(&mut menu, &p, r3, layout);
         assert!(menu.l_spacing_selected());
         assert_eq!(menu.row, row);
         assert!(!menu.button_menu && !menu.modes_menu);
-        light_input(&mut menu, &p, r3, layout);
+        battle_input(&mut menu, &p, r3, layout);
         assert!(menu.l_spacing_selected(), "held R3 is one edge");
-        light_input(&mut menu, &p, 0, layout);
-        let consumed = light_input(&mut menu, &p, modifier | r3, layout);
+        battle_input(&mut menu, &p, 0, layout);
+        let consumed = battle_input(&mut menu, &p, modifier | r3, layout);
         assert_ne!(layout.physical_buttons(consumed) & r3, 0);
         assert!(!menu.recipe_editing, "outside Training modified R3 must not open an editor");
         assert!(menu.l_spacing_selected(), "menu gesture cannot double-swap");
-        light_input(&mut menu, &p, r3, layout);
+        battle_input(&mut menu, &p, r3, layout);
         assert!(menu.l_spacing_selected(), "page press remains quarantined");
-        light_input(&mut menu, &p, 0, layout);
-        light_input(&mut menu, &p, r3, layout);
+        battle_input(&mut menu, &p, 0, layout);
+        battle_input(&mut menu, &p, r3, layout);
         assert!(!menu.l_spacing_selected());
         assert!(!menu.button_menu, "bare R3 never changes page");
-        light_input(&mut menu, &p, 0, layout);
+        battle_input(&mut menu, &p, 0, layout);
         let before = menu.choices;
-        light_input(&mut menu, &p, PresetSlot::DpadUp.button(), layout);
+        battle_input(&mut menu, &p, PresetSlot::DpadUp.button(), layout);
         assert_eq!(menu.choices, before);
         assert!(!menu.l_spacing_selected(), "Up is normal");
     }
 }
 
 #[test]
-fn lightweight_explicit_r3_recipe_keeps_its_role_and_page_chord_never_starts_it() {
+fn menu_explicit_r3_recipe_keeps_its_role_and_page_chord_never_starts_it() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let p = presets("[bowser.r3.mine]\ndefault=true\nstart_delay=0\nactions=grab:4\n");
         let mut menu = MenuSelection::new(&p);
         let r3 = PresetSlot::R3.button();
         let modifier = layout.physical_buttons(MAPPER_L);
-        light_input(&mut menu, &p, 0, layout);
-        light_input(&mut menu, &p, r3, layout);
+        battle_input(&mut menu, &p, 0, layout);
+        battle_input(&mut menu, &p, r3, layout);
         assert_eq!(menu.preview_slot, Some(PresetSlot::R3));
         assert!(!menu.l_spacing_selected());
         menu.preview_slot = None;
-        light_input(&mut menu, &p, 0, layout);
-        let consumed = light_input(&mut menu, &p, modifier | r3, layout);
+        battle_input(&mut menu, &p, 0, layout);
+        let consumed = battle_input(&mut menu, &p, modifier | r3, layout);
         assert!(menu.preview_slot.is_none());
         assert_ne!(layout.physical_buttons(consumed) & r3, 0);
         assert!(!menu.recipe_editing, "outside Training modified R3 must not open an editor");

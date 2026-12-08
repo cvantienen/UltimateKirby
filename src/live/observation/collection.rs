@@ -71,6 +71,7 @@ pub(super) struct Collected {
         GameplayContext,
         Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     )>,
+    pub(super) spacing_requires_guard: bool,
     pub(super) counter_aim_direction: Option<f32>,
 }
 /// Own context, nearby roll-read targets and the followed actor of the rule pass.
@@ -178,6 +179,29 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
     let spot_observation = collect_spot_dodge(p);
     let damage = collect_damage(p, combat.outward);
     let oos_follow = rule_observation.and_then(|(_, _, follow)| follow);
+    let mut spacing_observation = collect_spacing(p);
+    let mut spacing_requires_guard = ledge.guard_threat;
+    if let Some((context, target)) = spacing_observation.as_mut() {
+        let config = p.policy.analysis_settings.auto_spacing(p.fighter_kind);
+        let mut envelope = p.policy.analysis_settings.shield();
+        envelope.warning_x = envelope.warning_x.max(config.minimum_distance + config.engagement_range);
+        envelope.forecast = envelope.forecast.max(120.);
+        context.shield_threat = ledge.guard_threat || observations::incoming_fighter_attack(
+            reads, object, object_id, context.position, context.velocity, envelope,
+        );
+        if context.shield_threat {
+            spacing_requires_guard = target
+                .filter(|enemy| (enemy.position[0] - context.position[0]).abs()
+                    <= config.minimum_distance + config.engagement_range)
+                .and_then(|enemy| kirby_assist_core::policies::auto_spacing::escape_velocity(config, *context, enemy))
+                .is_none_or(|velocity| {
+                    let escape_envelope = p.policy.analysis_settings.shield();
+                    observations::incoming_fighter_attack(
+                        reads, object, object_id, context.position, velocity, escape_envelope,
+                    )
+                });
+        }
+    }
     let oos_context = collect_oos_context(p, oos_readiness, ledge.guard_threat);
     let reflect_observation = collect_reflect(p);
     let counter_observation = collect_counter(p);
@@ -201,7 +225,8 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
         } else {
             [None; 16]
         },
-        spacing_observation: collect_spacing(p),
+        spacing_observation,
+        spacing_requires_guard,
         counter_aim_direction: collect_counter_aim(p),
     }
 }
@@ -224,29 +249,6 @@ pub(super) unsafe fn collect_spacing(
             p.fighter_kind,
             p.own.status,
         );
-    let vertical = target.is_some_and(|enemy| {
-        (enemy.position[1] - position[1]).abs() > (enemy.position[0] - position[0]).abs()
-    });
-    let ground_ready = available
-        && p.own.situation == kirby_assist_core::fighters::native_states::situation::GROUND
-        && (matches!(
-            p.own.status,
-            kirby_assist_core::fighters::native_states::status::WAIT
-                | kirby_assist_core::fighters::native_states::status::WALK
-                | kirby_assist_core::fighters::native_states::status::TURN
-                | kirby_assist_core::fighters::native_states::status::SQUAT
-                ..=kirby_assist_core::fighters::native_states::status::SQUAT_RV
-        ) || game::cancel_enabled(p.object))
-        && !matches!(
-            p.own.status,
-            kirby_assist_core::fighters::native_states::status::JUMP_SQUAT
-                | kirby_assist_core::fighters::native_states::status::GUARD_ON
-                ..=kirby_assist_core::fighters::native_states::status::GUARD_DAMAGE
-        );
-    let air_ready = available
-        && p.own.situation == kirby_assist_core::fighters::native_states::situation::AIR
-        && (kirby_assist_core::fighters::native_states::jump_or_fall(p.own.status)
-            || game::cancel_enabled(p.object));
     let context = GameplayContext {
         held: true,
         position,
@@ -267,25 +269,6 @@ pub(super) unsafe fn collect_spacing(
         } else {
             [false; 2]
         },
-        can_tilt: ground_ready
-            && game::transition_enabled(
-                p.object,
-                if vertical {
-                    kirby_assist_core::fighters::native_states::transition_terms::CONT_ATTACK_HI3
-                } else {
-                    kirby_assist_core::fighters::native_states::transition_terms::CONT_ATTACK_S3
-                },
-            ),
-        can_down_tilt: ground_ready
-            && game::transition_enabled(
-                p.object,
-                kirby_assist_core::fighters::native_states::transition_terms::CONT_ATTACK_LW3,
-            ),
-        can_air_attack: air_ready
-            && game::transition_enabled(
-                p.object,
-                kirby_assist_core::fighters::native_states::transition_terms::CONT_ATTACK_AIR,
-            ),
         ..p.own.gameplay_context()
     };
     Some((context, target))

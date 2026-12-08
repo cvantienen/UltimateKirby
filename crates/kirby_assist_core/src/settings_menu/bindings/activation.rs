@@ -63,8 +63,7 @@ impl MenuSelection {
         let eligible = available
             && !self.binding_starts_blocked
             && !self.cancel_pending
-            && (self.menu_hidden || self.unified && !self.lightweight_navigation())
-            && (self.unified || !self.recipe_editing && !self.managing() && !self.tuning_page)
+            && !self.menu_navigation()
             && source & (MAPPER_MINUS | MAPPER_PLUS | self.ledge_assist_sources) == 0
             && (source & BUTTON_MASK).count_ones() == 1;
         let clean_toggle_press = |sources: u32| {
@@ -72,9 +71,7 @@ impl MenuSelection {
         };
         let swap_eligible = available
             && !self.cancel_pending
-            && (self.menu_hidden || self.lightweight || self.unified)
-            && (!(self.lightweight || self.unified) || !self.lightweight_navigation())
-            && (self.unified || !self.recipe_editing && !self.managing() && !self.tuning_page)
+            && !self.menu_navigation()
             && source & (MAPPER_MINUS | MAPPER_PLUS) == 0
             && (source & BUTTON_MASK).count_ones() == 1;
         if swap_eligible
@@ -145,7 +142,7 @@ impl MenuSelection {
         let physical_quarantine = layout.physical_buttons(quarantined);
         let can_start = available
             && !self.binding_starts_blocked
-            && !self.lightweight_navigation()
+            && !self.menu_navigation()
             && physical & (MAPPER_MINUS | MAPPER_PLUS) == 0
             && physical & (MAPPER_L | self.counter_sources | self.ledge_assist_sources) == 0
             && (physical & exclusive).count_ones() == 1;

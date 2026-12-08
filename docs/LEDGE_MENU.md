@@ -6,11 +6,10 @@ every picker entry, its behavior, corresponding file syntax and examples. A
 
 ## Which menu and defaults am I using?
 
-Actual Training Mode permits the full editor in the Standard build.
-Other active battles use a lightweight selector only. Training starts hidden;
-the lightweight selector starts visible on ledge choices at actual match entry.
-Minus opens ledge home or closes any page. A stock loss does not reset your
-session choices, but confirmed match end does.
+There is one unified menu in the Standard build. Actual Training Mode enables
+its editing tools; other battles retain the same menu and saved choices without
+Training-only editing. Every battle starts hidden. Minus opens/closes the menu.
+A stock loss does not reset session choices; confirmed match end does.
 
 Do not confuse Rust startup defaults, the editor's new-action presets, a saved
 `default = true` recipe and your actual supplied SD file. Without a settings
@@ -28,19 +27,14 @@ recipe choices. There is no build-specific catalog filtering. The retired Perf
 and performance-log controls are not menu options. Diagnostic evidence does not
 guarantee native acceptance, hit confirmation or hardware crash resolution.
 
-The lightweight menu starts visible on ledge choices at non-Training battle entry. It contains a compact page/mode heading and option rows, without tooltips or control hints; Training retains its editor hints. Training starts hidden and keeps its editor heading and hints. **Minus** opens/closes either menu in every build, including Training compatibility. **L + R3** changes lightweight pages; bare **R3** uses its gameplay assignment (the L mode swap by default). While
-visible in Training, **Up/Down** selects a row and **Left/Right** changes its choice.
-Minus always opens the ledge home from hidden and closes from any page.
-Outside Training, Minus opens only the five ledge choices. **L + R3** switches
-between this list and a separate **Buttons / Assists** list; Minus closes either
-page and next opens ledge choices. Both pages use cached plain text, with up to
-seven rows around the cursor, with position and hidden-row indicators for longer lists. **Hold L + D-pad** to navigate
-or change values; hold Up/Down to scroll rows and Left/Right to cycle saved choices.
-Assist ON/OFF toggles change only once per press. Without L, configured D-pad actions
-work while the menu stays open. Release a navigation direction before using it
-as a gameplay binding. Bare R3 swaps the selected L mode by default; Minus opens/closes without L. The panel fits its text,
-wraps long names and omits the ledge-option counters. There are no editor,
-preview, CRUD or save controls outside Training.
+The same category-based menu is used in Training and other battles. **Minus**
+opens/closes it. **Hold L + D-pad** to move through rows or change values;
+**L + ZL** cycles categories. Tap **L + R3** to select, or hold it to open
+**Actions**. Without L, controller buttons retain their gameplay assignments,
+including bare R3's default Ledge/Spacing mode swap. Navigation owns only its
+controller inputs and does not change native physics or move data. Training
+enables recipe editing, testing and saving; those tools are unavailable in other
+battles. Appearance settings remain available in the same menu.
 
 The separate tiny bottom HUD shows only the selected **Ledge / Spacing** mode,
 with colored text on a dark translucent background. It remains visible when L is
@@ -516,7 +510,7 @@ can carry the fighter beyond the gap. Explicit recipe movement, attack direction
 and existing post-response hand-back retain their priority.
 
 The assigned ledge-binding source is consumed with the menu hidden and on both
-lightweight selector pages, including R3 transitions, preventing its native game
+unified menu pages, including R3 transitions, preventing its native game
 action from leaking. Compact navigation pauses/resumes held ledge-binding readiness; full editing suspends
 playback. While the toggle is ON, pressing L does not cancel/restart a running
 ledge response. Existing passive ledge shielding, when enabled in configuration,
@@ -624,8 +618,7 @@ Existing sequence schedule hints still describe input delivery only.
 References use the already compiled fighter tables. Their text is rebuilt with
 the existing menu cache on selection/edit changes; the small roster summary is
 computed once lazily. No new hooks, opponent scans, file reads or gameplay-frame
-calculations are added. Hints do not appear in lightweight battle selectors and
-do not change saved recipes or automation.
+calculations are added. Help visibility follows the saved appearance preference; hints never change saved recipes or automation.
 
 Diagnostic save statistics report active workers and their peak; obsolete save-queue counters were removed because Training saves use one immediate worker rather than a queue.
 
@@ -683,7 +676,7 @@ ON/OFF changes invalidate the values; live roll-feedback changes do not. Hidden
 menus still skip drawing. Deferred match cleanup prevents reusing an earlier
 match's snapshot even for the same fighter.
 
-Opening, navigating, changing selector pages and closing the lightweight menu do
+Opening, navigating, changing selector pages and closing the unified menu do
 not cancel an ordinary held ledge-binding ledge response. Consumed selector D-pad also keeps
 always-on autopilot active; hidden gameplay D-pad retains its previous behavior. An existing explicit button preview
 still stops when the menu takes over. Changing a recipe or mode retains the
@@ -705,7 +698,7 @@ X Test is unchanged. Hidden-menu R3 defaults to L mode swap; other empty slots u
 
 ## Menu maintenance checks
 
-Switching from Training to the lightweight selector restores the original manual
+Leaving Training permission in the unified menu restores the original manual
 choices before discarding the assist editor's temporary selection. It closes
 rule lists, action tools, copy/picker dialogs and previews, resets editor repeat
 state, and cancels the old preview on that mapper sample. Draft recipe contents
@@ -719,10 +712,9 @@ legacy grab-range sliders are hidden when explicit grab sequences configure them
 
 Closing the selector hides it immediately. Snapshot text is released through the
 existing save-safe, nonblocking cleanup gate. Once that cleanup finishes, hidden
-binding/preview updates skip the snapshot and save locks entirely. Visible
-lightweight cursor moves still reuse cached strings; the draw callback still
-uses the existing immutable snapshot. Master-switch polling and battle-presence
-checks remain independent of selector visibility.
+binding/preview updates skip the snapshot and save locks entirely. Visible updates publish complete owned snapshots through the save-safe gate.
+The renderer retains the last completed snapshot during lock contention.
+Master-switch polling and battle-presence checks are independent of menu visibility.
 
 Portable checks cover the core, all 77 fighter selector pages,
 retired-row filtering, Training-to-battle transitions, editor commands, binding
@@ -734,10 +726,8 @@ Generic named starters from `[template.NAME]` in the universal source appear in
 unchanged and preserves the destination name, activation and reaction conditions.
 See [template configuration](SEQUENCE_FILES.md#named-generic-training-templates).
 
-The match-start reset reapplies visibility after the actual scene is known, so a
-selector reused from an intro or previous battle does not remain hidden or retain
-the old auxiliary page. Minus still controls visibility for the rest of that battle.
-Cached cursor updates reuse their strings. Page, fighter, generation and layout
-changes require matching cached content; a busy Training save cannot display an
-old Training card/hints in a match. The lightweight renderer is exercised on the
-host with its production snapshot builder and recorded ImGui text/stack calls.
+Every confirmed battle entry resets the unified menu to hidden. Minus controls
+visibility for the rest of that battle. Snapshots are checked against fighter and
+session generation; save-lock contention retains the last complete snapshot of
+the same menu. The shared renderer is exercised on the host with its production
+snapshot builder and recorded ImGui text/stack calls.

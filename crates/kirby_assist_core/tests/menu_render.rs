@@ -27,8 +27,8 @@ macro_rules! owned_menu_tests {
 #[path = "../../../src/live/settings_menu/view.rs"]
 mod view;
 use view::Snapshot;
-#[path = "../../../src/live/settings_menu/lightweight.rs"]
-mod lightweight;
+#[path = "../../../src/live/settings_menu/style.rs"]
+mod style;
 unsafe fn draw_card(snapshot: &Snapshot, display: bindings::ImVec2_c, _: f32) {
     full::render(snapshot, display.x, display.y);
 }
@@ -640,7 +640,7 @@ pub mod bindings {
 mod full {
     use super::*;
     use bindings::*;
-    use lightweight::palette;
+    use style::palette;
     use std::sync::Mutex;
     #[derive(Clone, Copy, PartialEq, Eq)]
     struct FocusKey {
@@ -690,7 +690,6 @@ fn auto_resizing_menu_keeps_navigation_horizontal_and_content_visible() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     menu.menu_hidden = false;
     menu.set_training_category(3);
     for category_list in [false, true] {
@@ -728,7 +727,6 @@ fn compact_menu_uses_one_pane_without_legacy_reader_or_mutation() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     menu.menu_hidden = false;
     for category in 0..MenuSelection::TRAINING_CATEGORIES.len() {
         menu.set_training_category(category as u8);
@@ -802,12 +800,10 @@ fn explicit_same_line_columns_keep_separate_text_and_shared_vertical_position() 
 fn menu_font_scale_does_not_override_saved_dimensions() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
-    for lightweight in [false, true] {
+    for category in [0, 3] {
         let mut menu = MenuSelection::new(&p.menu_options);
-        menu.unified = !lightweight;
-        menu.lightweight = lightweight;
         menu.menu_hidden = false;
-        if !lightweight { menu.set_training_category(3); }
+        menu.set_training_category(category);
         let mut measured = Vec::new();
         for scale in [50, 100] {
             menu.appearance.scale = scale;
@@ -815,8 +811,7 @@ fn menu_font_scale_does_not_override_saved_dimensions() {
             let snapshot = view::build(p, &menu, false, 0).unwrap();
             TRACE.with(|t| *t.borrow_mut() = Trace::default());
             unsafe {
-                if lightweight { self::lightweight::draw(&snapshot, bindings::ImVec2_c { x: 1280.0, y: 720.0 }, 1.0); }
-                else { full::render(&snapshot, 1280.0, 720.0); }
+                full::render(&snapshot, 1280.0, 720.0);
             }
             measured.push(TRACE.with(|t| {
                 let t = t.borrow();
@@ -836,8 +831,8 @@ fn menu_font_scale_does_not_override_saved_dimensions() {
 fn compact_controls_keep_labels_and_values_without_stretched_sliders() {
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
     unsafe {
-        lightweight::design::toggle(c"Enable assistance", true);
-        lightweight::design::meter(c"Text size", c"16 px", 0.5, color(1.0, 1.0, 1.0, 1.0));
+        style::design::toggle(c"Enable assistance", true);
+        style::design::meter(c"Text size", c"16 px", 0.5, color(1.0, 1.0, 1.0, 1.0));
     }
     TRACE.with(|t| {
         let t = t.borrow();
@@ -858,7 +853,6 @@ fn category_directions_choose_without_entering_and_r3_opens_every_page() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     input(&mut menu, p, 0, true);
     menu.set_training_category(0);
     menu.menu_hidden = false;
@@ -892,6 +886,7 @@ fn page_link_select_opens_directly() {
     menu.training_categories_active = false;
     menu.row = MenuRow::ButtonsPage;
     input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+    input(&mut menu, p, MAPPER_L, true);
     assert!(menu.button_menu);
 
 }
@@ -901,7 +896,6 @@ fn categories_fit_content_and_highlighting_settings_does_not_expand_panel() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     input(&mut menu, p, 0, true);
     let mut sizes = Vec::new();
     for category in [0, MenuSelection::APPEARANCE_CATEGORY] {
@@ -938,7 +932,6 @@ fn category_picker_fits_rows_at_handheld_and_docked_sizes_without_shrinking_text
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     input(&mut menu, p, 0, true);
     menu.set_training_category(0);
     menu.training_tab_focus = true;
@@ -968,7 +961,6 @@ fn directions_adjust_appearance_settings_without_leaving_pages() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     menu.menu_hidden = false;
     input(&mut menu, p, 0, true);
     for category in 0..MenuSelection::TRAINING_CATEGORIES.len() as u8 {
@@ -1004,7 +996,6 @@ fn refreshed_action_cards_keep_labels_and_one_context_hint() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     input(&mut menu, p, 0, true);
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     menu.appearance_row = 14;
@@ -1027,7 +1018,6 @@ fn short_toggle_page_does_not_reserve_an_eight_line_workspace() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     menu.appearance.show_help = false;
     menu.set_training_category(3);
     let mut snapshot = view::build(p, &menu, false, 0).unwrap();
@@ -1051,7 +1041,6 @@ fn short_sequence_choice_list_does_not_reserve_a_third_of_the_workspace() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     input(&mut menu, p, 0, true);
     menu.set_training_category(0);
     let mut snapshot = view::build(p, &menu, false, 0).unwrap();
@@ -1072,7 +1061,6 @@ fn category_selection_requires_l_and_does_not_render_legacy_actions() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     menu.menu_hidden = false;
     menu.set_training_category(0);
     menu.training_tab_focus = true;
@@ -1096,7 +1084,6 @@ fn editor_tools_and_list_management_remain_available_with_direct_controls() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     menu.menu_hidden = false;
     menu.set_training_category(0);
     direct_command(&mut menu, p, "Edit sequence", true);
@@ -1119,7 +1106,6 @@ fn direct_controls_restore_and_save_appearance() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     menu.menu_hidden = false;
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     input(&mut menu, p, 0, true);
@@ -1143,7 +1129,6 @@ fn sequence_preview_publishes_steps_without_enabling_editing() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     menu.row = MenuRow::XSequence;
     let before = (menu.choices, menu.revision, menu.recipe_editing);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
@@ -1164,7 +1149,6 @@ fn cached_punctuation_has_font_safe_fallback_without_losing_user_text() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
     assert!(snapshot.navigation.as_ref().unwrap().to_str().unwrap().contains("Settings -"));
@@ -1386,7 +1370,7 @@ fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, traini
         _ => panic!("direct command unavailable: {label}"),
     };
     input(m, p, 0, training);
-    if m.unified && command != MENU_STICK_CLICK {
+    if command != MENU_STICK_CLICK {
         for _ in 0..30 {
             input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
         }
@@ -1401,7 +1385,7 @@ fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, traini
         input(m, p, MAPPER_L, training);
     } else {
         input(m, p, MAPPER_L | command, training);
-        if m.unified {
+        {
             input(m, p, MAPPER_L, training);
         }
     }
@@ -1425,7 +1409,7 @@ fn draw(snapshot: &Snapshot, collapse: bool) -> Vec<String> {
         }
     });
     unsafe {
-        lightweight::draw(snapshot, bindings::ImVec2_c { x: 1280., y: 720. }, 1.);
+        full::render(snapshot, 1280., 720.);
     }
     TRACE.with(|t| {
         let t = t.borrow();
@@ -1434,71 +1418,7 @@ fn draw(snapshot: &Snapshot, collapse: bool) -> Vec<String> {
         t.text.clone()
     })
 }
-#[test]
-fn actual_lightweight_renderer_emits_structured_option_fields_on_all_three_pages() {
-    let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
-    let mut m = MenuSelection::new(&p.menu_options);
-    m.begin_match();
-    input(&mut m, p, 0, false);
-    for page in 0..3 {
-        if page != 0 {
-            input(&mut m, p, 0, false);
-            direct_command(&mut m, p, if page == 1 { "Button bindings" } else { "Assist settings" }, false);
-        }
-        assert!(!m.menu_hidden && m.lightweight);
-        assert_eq!(m.button_menu, page == 1);
-        assert_eq!(m.modes_menu, page == 2);
-        assert!(m.quick_menu);
-        let snapshot = view::build(p, &m, false, 0).unwrap();
-        assert!(snapshot.navigation.is_none());
-        let label = snapshot
-            .lightweight_label
-            .as_ref()
-            .unwrap()
-            .to_str()
-            .unwrap();
-        assert!(label.starts_with(match page {
-            0 => "LEDGE TRAP",
-            1 => "BUTTON BINDINGS",
-            _ => "ASSIST SETTINGS",
-        }));
-        assert!(!label.contains("R3:"));
-        assert!(label.contains("L: LEDGE TRAP"));
-        assert!(
-            snapshot.header.is_empty() && snapshot.body.is_empty() && snapshot.footer.is_empty()
-        );
-        let text = draw(&snapshot, false);
-        assert!(!text.is_empty());
-        assert!(text.contains(&label.to_owned()));
-        for line in text
-            .iter()
-            .filter(|s| s.as_str() != ">" && !s.starts_with("<>") && s.as_str() != label && !s.starts_with("MATCH") && !is_context(&snapshot, s))
-        {
-            assert!(snapshot
-                .values
-                .iter()
-                .any(|v| v.label.to_str().unwrap() == line || v.value.to_str().unwrap() == line
-                    || v.row == snapshot.row && v.options.iter().any(|option| option.to_str().unwrap() == line)));
-            assert!(
-                !line.contains("Up/Down:")
-                    && !line.contains("Minus:")
-                    && !line.contains("L+D-pad")
-                    && !line.contains("bowser /")
-            );
-        }
-        TRACE.with(|t| {
-            let t = t.borrow();
-            assert!(t.width > 0.0 && t.width <= snapshot.appearance.width as f32);
-            assert!(t.smallest_font >= 15.0);
-            assert_ne!(t.flags & bindings::ImGuiWindowFlags_NoInputs, 0);
-        });
-        assert!(
-            draw(&snapshot, true).is_empty(),
-            "collapsed windows still balance every ImGui stack"
-        );
-    }
-}
+
 #[test]
 fn match_and_training_entry_points_share_layout_and_readable_text() {
     let profiles = profiles();
@@ -1552,7 +1472,7 @@ fn independent_battle_hud_draws_only_fixed_mode_text_and_balances_collapsed_wind
             }
         });
         unsafe {
-            lightweight::draw_battle_hud(
+            style::draw_battle_hud(
                 1,
                 c"Spacing",
                 (1.0, 0.73, 0.42),
@@ -1584,7 +1504,6 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
-    m.unified = true;
     m.begin_match();
     input(&mut m, p, 0, false);
     assert!(m.menu_hidden);
@@ -1592,7 +1511,7 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
     for category in [0, 1, 2, 3, MenuSelection::APPEARANCE_CATEGORY] {
         m.set_training_category(category);
         let snapshot = view::build(p, &m, false, 0).unwrap();
-        assert!(!snapshot.lightweight && !snapshot.editing_allowed);
+        assert!(!snapshot.editing_allowed);
         assert!(snapshot.navigation.is_some());
         assert_eq!(
             snapshot.categories.len(),
@@ -1605,6 +1524,43 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
     input(&mut m, p, 0, true);
     let snapshot = view::build(p, &m, false, 0).unwrap();
     assert!(snapshot.editing_allowed);
+}
+
+#[test]
+fn unified_menu_preserves_categories_choices_and_hud_across_scene_permissions() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.begin_match();
+    input(&mut menu, p, 0, false);
+    assert!(menu.menu_hidden);
+    input(&mut menu, p, MAPPER_MINUS, false);
+    menu.set_training_category(1);
+    let choices = menu.choices;
+    let battle = view::build(p, &menu, false, 7).unwrap();
+    assert!(!battle.editing_allowed);
+    assert!(!draw(&battle, false).is_empty());
+    let hud = view::BattleHud::new();
+    hud.publish(&menu, 2);
+    let mode = hud.current().unwrap().1;
+    input(&mut menu, p, 0, true);
+    let training = view::build(p, &menu, false, 7).unwrap();
+    assert!(training.editing_allowed);
+    assert_eq!(training.categories.len(), battle.categories.len());
+    assert_eq!(training.values.len(), battle.values.len());
+    assert_eq!(menu.training_category, 1);
+    assert_eq!(menu.choices, choices);
+    input(&mut menu, p, 0, false);
+    assert!(!menu.editing_allowed());
+    assert_eq!(menu.training_category, 1);
+    assert_eq!(menu.choices, choices);
+    assert!(battle.matches_session(p.fighter_kind, 7));
+    assert!(!battle.matches_session(p.fighter_kind, 8));
+    menu.begin_match();
+    input(&mut menu, p, 0, false);
+    assert!(menu.menu_hidden);
+    hud.publish(&menu, 2);
+    assert_eq!(hud.current().unwrap().1, mode);
 }
 
 #[test]
@@ -1647,7 +1603,6 @@ fn training_categories_publish_only_their_options_and_restore_after_tab_focus() 
         let snapshot = view::build(p, &m, false, 0).unwrap();
         assert!(snapshot.training_categories_active && !snapshot.training_tab_focus);
         assert_eq!(snapshot.training_category, category);
-        assert!(snapshot.lightweight_label.is_none());
         assert!(snapshot
             .navigation
             .as_ref()
@@ -1685,86 +1640,15 @@ fn training_categories_publish_only_their_options_and_restore_after_tab_focus() 
     }
 }
 
-#[test]
-fn reused_lightweight_state_starts_each_battle_visible_on_ledge_page_with_fresh_content() {
-    let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
-    let mut m = MenuSelection::new(&p.menu_options);
-    input(&mut m, p, 0, false);
-    direct_command(&mut m, p, "Button bindings", false);
-    assert!(m.button_menu);
-    let old = view::build(p, &m, false, 0).unwrap();
-    input(&mut m, p, 0, false);
-    input(&mut m, p, MAPPER_MINUS, false);
-    assert!(m.menu_hidden);
-    let content = m.content_revision;
-    m.begin_match();
-    input(&mut m, p, 0, false);
-    assert!(!m.menu_hidden && !m.button_menu && m.quick_menu && m.lightweight);
-    assert_eq!(m.row, MenuRow::Neutral);
-    assert_ne!(m.content_revision, content);
-    assert!(
-        !old.reusable(p, &m, false, 0),
-        "a reused auxiliary snapshot cannot survive battle entry"
-    );
-    let snapshot = view::build(p, &m, false, 0).unwrap();
-    assert_eq!(snapshot.values.len(), 5);
-    assert!(!draw(&snapshot, false).is_empty());
-    input(&mut m, p, MAPPER_MINUS, false);
-    assert!(m.menu_hidden);
-    input(&mut m, p, 0, false);
-    assert!(
-        m.menu_hidden,
-        "the default must not undo an explicit hide during this battle"
-    );
-    input(&mut m, p, MAPPER_MINUS, false);
-    assert!(!m.menu_hidden);
-    m.begin_match();
-    input(&mut m, p, MAPPER_MINUS, false);
-    assert!(
-        !m.menu_hidden,
-        "held Minus across entry must not synthesize a fresh close"
-    );
-}
-#[test]
-fn training_hints_stay_in_training_and_cached_training_cards_cannot_match_lightweight() {
-    let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
-    let mut m = MenuSelection::new(&p.menu_options);
-    input(&mut m, p, 0, true);
-    assert!(m.menu_hidden);
-    input(&mut m, p, MAPPER_MINUS, true);
-    let training = view::build(p, &m, false, 0).unwrap();
-    assert!(training.navigation.is_some());
-    assert!(training
-        .footer
-        .iter()
-        .any(|s| s.to_str().unwrap().contains("Minus: show/hide")));
-    assert!(m.waits_for_training_save(true, true));
-    assert!(
-        !m.waits_for_training_save(false, true),
-        "save workers may not retain Training's input path outside Training"
-    );
-    input(&mut m, p, 0, false);
-    assert!(m.lightweight && !m.menu_hidden);
-    assert!(!training.matches_layout(true));
-    assert!(draw(&training, false).is_empty());
-    let light = view::build(p, &m, false, 0).unwrap();
-    assert!(light.matches_layout(true));
-    assert!(!light.matches_layout(false));
-    m.begin_match();
-    assert!(!m.waits_for_training_save(true, true));
-    input(&mut m, p, 0, true);
-    assert!(
-        !m.lightweight && m.menu_hidden,
-        "the next Training battle keeps its original hidden default"
-    );
-}
+
+
 #[test]
 fn row_navigation_reuses_text_but_page_mode_and_content_changes_invalidate_it() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
+    input(&mut m, p, 0, false);
+    input(&mut m, p, MAPPER_MINUS, false);
     input(&mut m, p, 0, false);
     let mut snapshot = view::build(p, &m, false, 2).unwrap();
     input(
@@ -1778,11 +1662,10 @@ fn row_navigation_reuses_text_but_page_mode_and_content_changes_invalidate_it() 
     assert!(snapshot.refresh_cursor(p, &m, false, 2));
     assert_eq!(snapshot.values[0].line.as_ptr(), pointer);
     assert_eq!(snapshot.row, MenuRow::Jump);
-    assert!(snapshot.matches_request(true, p.fighter_kind, m.revision, 2));
-    assert!(!snapshot.matches_request(true, 22, m.revision, 2));
-    assert!(!snapshot.matches_request(false, p.fighter_kind, m.revision, 2));
-    assert!(!snapshot.matches_request(true, p.fighter_kind, m.revision + 1, 2));
-    assert!(!snapshot.matches_request(true, p.fighter_kind, m.revision, 3));
+    assert!(snapshot.matches_request(p.fighter_kind, m.revision, 2));
+    assert!(!snapshot.matches_request(22, m.revision, 2));
+    assert!(!snapshot.matches_request(p.fighter_kind, m.revision + 1, 2));
+    assert!(!snapshot.matches_request(p.fighter_kind, m.revision, 3));
     assert!(!snapshot.reusable(p, &m, true, 2));
     assert!(!snapshot.reusable(p, &m, false, 3));
     m.button_menu = true;
@@ -1816,73 +1699,6 @@ fn row_navigation_reuses_text_but_page_mode_and_content_changes_invalidate_it() 
         .any(|s| s.contains("Second recipe")));
 }
 
-#[test]
-fn every_configured_fighter_renders_all_three_lightweight_pages_without_headers_hints_or_stack_errors(
-) {
-    let catalog = Catalog::parse(include_str!(
-        "../../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
-    ))
-    .unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&catalog).unwrap();
-    let mut count = 0;
-    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
-        let Some(p) = profiles.profile(kind) else {
-            continue;
-        };
-        count += 1;
-        let mut m = MenuSelection::new(&p.menu_options);
-        m.y_fighter_kind = kind;
-        m.simplified_reactions = true;
-        m.begin_match();
-        input(&mut m, p, 0, false);
-        for page in 0..3 {
-            if page != 0 {
-                input(&mut m, p, 0, false);
-                direct_command(&mut m, p, if page == 1 { "Button bindings" } else { "Assist settings" }, false);
-            }
-            assert_eq!(m.button_menu, page == 1);
-            assert_eq!(m.modes_menu, page == 2);
-            let snapshot = view::build(p, &m, false, 0).unwrap();
-            assert!(snapshot.navigation.is_none());
-            let label = snapshot
-                .lightweight_label
-                .as_ref()
-                .unwrap()
-                .to_str()
-                .unwrap();
-            assert!(label.starts_with(match page {
-                0 => "LEDGE TRAP",
-                1 => "BUTTON BINDINGS",
-                _ => "ASSIST SETTINGS",
-            }));
-            assert!(!label.contains("R3:"));
-            assert!(label.contains("L: LEDGE TRAP"));
-            assert!(
-                snapshot.header.is_empty()
-                    && snapshot.body.is_empty()
-                    && snapshot.footer.is_empty()
-            );
-            assert!(m.lightweight && !m.menu_hidden && !m.recipe_editing && !m.managing());
-            let rendered = draw(&snapshot, false);
-            assert!(rendered.contains(&label.to_owned()));
-            for line in rendered
-                .iter()
-                .filter(|s| s.as_str() != ">" && !s.starts_with("<>") && *s != label && !is_context(&snapshot, s))
-            {
-                assert!(
-                    snapshot
-                        .values
-                        .iter()
-                        .any(|v| v.label.to_str().unwrap() == line || v.value.to_str().unwrap() == line
-                            || v.row == snapshot.row && v.options.iter().any(|option| option.to_str().unwrap() == line)),
-                    "unexpected text for {kind}: {line}"
-                );
-            }
-        }
-    }
-    assert_eq!(count, 90);
-}
 
 // Compile the native publisher itself.
 mod save {
@@ -1915,7 +1731,6 @@ mod publisher {
     static VIEW_GENERATION: AtomicU64 = AtomicU64::new(0);
     static DEFERRED_CLEAR: AtomicBool = AtomicBool::new(false);
     static MENU_VISIBLE: AtomicBool = AtomicBool::new(false);
-    static LIGHTWEIGHT_REQUESTED: AtomicBool = AtomicBool::new(true);
     static REQUESTED_FIGHTER: AtomicI32 = AtomicI32::new(-1);
     static REQUESTED_REVISION: AtomicU64 = AtomicU64::new(0);
     fn finish_deferred_clear() {
@@ -1935,6 +1750,8 @@ mod publisher {
         let p = profiles.profile(15).unwrap();
         let mut m = MenuSelection::new(&p.menu_options);
         input(&mut m, p, 0, false);
+    input(&mut m, p, MAPPER_MINUS, false);
+    input(&mut m, p, 0, false);
         let original = Arc::new(view::build(p, &m, false, 7).unwrap());
         let published = Mutex::new(Some(original.clone()));
         let mut retained = None;
@@ -1943,10 +1760,9 @@ mod publisher {
             let _lock = published.lock().unwrap();
             let rendered = render_snapshot(&published, &mut retained).unwrap();
             assert!(Arc::ptr_eq(&rendered, &original));
-            assert!(rendered.matches_session(true, p.fighter_kind, 7));
-            assert!(!rendered.matches_session(false, p.fighter_kind, 7));
-            assert!(!rendered.matches_session(true, p.fighter_kind + 1, 7));
-            assert!(!rendered.matches_session(true, p.fighter_kind, 8));
+            assert!(rendered.matches_session(p.fighter_kind, 7));
+            assert!(!rendered.matches_session(p.fighter_kind + 1, 7));
+            assert!(!rendered.matches_session(p.fighter_kind, 8));
         }
         m.revision += 1;
         let updated = Arc::new(view::build(p, &m, false, 7).unwrap());
@@ -2002,6 +1818,8 @@ mod publisher {
         let p = profiles.profile(15).unwrap();
         let mut m = MenuSelection::new(&p.menu_options);
         input(&mut m, p, 0, false);
+        input(&mut m, p, MAPPER_MINUS, false);
+        input(&mut m, p, 0, false);
         assert!(publish(p, &m, false));
         let pointer = VIEW.lock().unwrap().as_ref().unwrap().values[0]
             .line
@@ -2013,19 +1831,13 @@ mod publisher {
             MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN,
             false,
         );
-        assert!(
-            publish(p, &m, false),
-            "cursor refresh must work without replacing strings while save is busy"
-        );
-        {
-            let view = VIEW.lock().unwrap();
-            let v = view.as_ref().unwrap();
-            assert_eq!(v.values[0].line.as_ptr(), pointer);
-            assert_eq!(v.row, m.row);
-        }
+        assert!(!publish(p, &m, false), "save lock defers snapshot replacement");
+        assert_eq!(VIEW.lock().unwrap().as_ref().unwrap().values[0].line.as_ptr(), pointer);
         input(&mut m, p, 0, false);
         m.row = MenuRow::ButtonsPage;
         input(&mut m, p, MAPPER_L | MENU_STICK_CLICK, false);
+        input(&mut m, p, MAPPER_L, false);
+        input(&mut m, p, MAPPER_L, false);
         assert!(m.button_menu);
         assert!(
             !publish(p, &m, false),
@@ -2036,7 +1848,7 @@ mod publisher {
             assert!(!view
                 .as_ref()
                 .unwrap()
-                .matches_request(true, p.fighter_kind, m.revision, 0));
+                .matches_request(p.fighter_kind, m.revision, 0));
         }
         super::save::BUSY.store(false, Ordering::Release);
         assert!(publish(p, &m, false));
@@ -2057,7 +1869,7 @@ mod publisher {
 
         input(&mut m, p, 0, true);
         input(&mut m, p, MAPPER_MINUS, true);
-        assert!(!m.lightweight && !m.menu_hidden);
+        assert!(!m.menu_hidden);
         assert!(publish(p, &m, false));
         let published_revision = REQUESTED_REVISION.load(Ordering::Acquire);
         m.revision += 1;
@@ -2065,7 +1877,7 @@ mod publisher {
             let locked = VIEW.lock().unwrap();
             assert!(!publish(p, &m, false));
             assert_eq!(REQUESTED_REVISION.load(Ordering::Acquire), published_revision);
-            assert!(locked.as_ref().unwrap().matches_session(false, p.fighter_kind, 0));
+            assert!(locked.as_ref().unwrap().matches_session(p.fighter_kind, 0));
         }
         let rendered = VIEW.lock().unwrap().as_ref().unwrap().clone();
         assert!(publish(p, &m, false), "a retained render snapshot must not block replacement");
@@ -2079,9 +1891,7 @@ mod publisher {
             let locked = VIEW.lock().unwrap();
             let v = locked.as_ref().unwrap();
             assert!(
-                v.matches_request(
-                    false,
-                    REQUESTED_FIGHTER.load(Ordering::Acquire),
+                v.matches_request(REQUESTED_FIGHTER.load(Ordering::Acquire),
                     REQUESTED_REVISION.load(Ordering::Acquire),
                     VIEW_GENERATION.load(Ordering::Acquire),
                 ),
@@ -2093,13 +1903,11 @@ mod publisher {
         {
             let locked = VIEW.lock().unwrap();
             assert!(
-                !locked.as_ref().unwrap().matches_request(
-                    true,
-                    p.fighter_kind,
+                locked.as_ref().unwrap().matches_request(p.fighter_kind,
                     REQUESTED_REVISION.load(Ordering::Acquire),
                     0,
                 ),
-                "save-time retention must not leak Training cards into matches"
+                "the same menu retains its completed snapshot while saving"
             );
         }
         super::save::BUSY.store(false, Ordering::Release);
@@ -2116,6 +1924,8 @@ fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
     let p = profiles.profile(15).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
     m.begin_match();
+    input(&mut m, p, 0, false);
+    input(&mut m, p, MAPPER_MINUS, false);
     input(&mut m, p, 0, false);
     direct_command(&mut m, p, "Assist settings", false);
     assert!(m.modes_menu);
@@ -2148,6 +1958,7 @@ fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
     m.row = MenuRow::AutoSdi;
     input(&mut m, p, 0, false);
     input(&mut m, p, MAPPER_L | MENU_STICK_CLICK, false);
+    input(&mut m, p, MAPPER_L, false);
     assert_eq!(m.damage_sticks(), [true, true]);
     m.tuning.0[AUTO_DI_DEFAULT] = Some(0.);
     m.tuning_values[AUTO_DI_DEFAULT] = 1.;
@@ -2178,8 +1989,8 @@ fn custom_widgets_register_terminal_cursor_before_ending_native_containers() {
             igBeginTable(c"##cell".as_ptr(), 1, 0, ImVec2_c { x: 0.0, y: 0.0 }, 0.0);
             igTableNextColumn();
             match kind {
-                "button" => lightweight::design::button(c"Open", true, 1.0, lightweight::palette::focus()),
-                _ => lightweight::design::choice(c"Name", c"Recipe / name", None, false, false, 1.0, lightweight::palette::value()),
+                "button" => style::design::button(c"Open", true, 1.0, style::palette::focus()),
+                _ => style::design::choice(c"Name", c"Recipe / name", None, false, false, 1.0, style::palette::value()),
             }
             igEndTable();
             igEnd();
@@ -2198,7 +2009,6 @@ fn native_controls_follow_controller_state_without_a_second_input_owner() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     menu.menu_hidden = false;
     for category in [4, MenuSelection::APPEARANCE_CATEGORY] {
         menu.set_training_category(category);
@@ -2223,7 +2033,7 @@ fn numeric_meters_never_submit_nonfinite_geometry() {
     for fraction in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0, 2.0] {
         TRACE.with(|t| *t.borrow_mut() = Trace::default());
         unsafe {
-            lightweight::design::meter(c"Timing", c"Inherited", fraction, lightweight::palette::success());
+            style::design::meter(c"Timing", c"Inherited", fraction, style::palette::success());
         }
         TRACE.with(|t| {
             let t = t.borrow();
@@ -2247,12 +2057,12 @@ fn field_and_button_measurements_match_wrapped_widget_height() {
                 let label = c"Selected recipe with a long name that wraps on narrow pages";
                 let measured = unsafe {
                     if field {
-                        let height = lightweight::design::field_height(label, c"Input schedule and timing", width, scale);
-                        lightweight::design::choice(label, c"Input schedule and timing", None, false, false, scale, lightweight::palette::value());
+                        let height = style::design::field_height(label, c"Input schedule and timing", width, scale);
+                        style::design::choice(label, c"Input schedule and timing", None, false, false, scale, style::palette::value());
                         height
                     } else {
-                        let height = lightweight::design::button_height(label, width, scale);
-                        lightweight::design::button(label, true, scale, lightweight::palette::focus());
+                        let height = style::design::button_height(label, width, scale);
+                        style::design::button(label, true, scale, style::palette::focus());
                         height
                     }
                 };
@@ -2275,7 +2085,7 @@ fn wrapped_choice_values_do_not_add_an_empty_control_above_the_text() {
         ..Trace::default()
     });
     unsafe {
-        lightweight::design::choice(c"Binding", value, None, false, true, 1.0, lightweight::palette::focus());
+        style::design::choice(c"Binding", value, None, false, true, 1.0, style::palette::focus());
     }
     TRACE.with(|t| {
         let t = t.borrow();
@@ -2333,7 +2143,7 @@ fn shared_fields_keep_source_names_states_and_selection_unchanged() {
     ] {
         TRACE.with(|t| *t.borrow_mut() = Trace::default());
         unsafe {
-            lightweight::design::choice(c"Binding", value, enabled, action, true, 1.0, lightweight::palette::focus());
+            style::design::choice(c"Binding", value, enabled, action, true, 1.0, style::palette::focus());
         }
         TRACE.with(|t| {
             let t = t.borrow();
@@ -2401,7 +2211,6 @@ fn combined_reactions_and_assists_render_section_headers_and_compact_controls() 
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.unified = true;
     menu.menu_hidden = false;
     menu.set_training_category(2);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
@@ -2552,7 +2361,6 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
-    menu.unified = true;
     menu.set_training_category(0);
     input(&mut menu, p, 0, true);
     direct_command(&mut menu, p, "Edit sequence", true);

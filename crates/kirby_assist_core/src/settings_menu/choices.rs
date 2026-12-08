@@ -513,7 +513,7 @@ impl MenuSelection {
     fn quick_choice(&self, presets: &MenuPresets, slot: PresetSlot, index: usize) -> bool {
         self.source(presets, slot, index).is_some_and(|source| {
             source.builtin().is_some()
-                || !self.lightweight && slot.is_button() && matches!(source, Source::Custom)
+                || slot.is_button() && matches!(source, Source::Custom)
                 || !source.allow_new()
                 || self.draft(slot, index).is_some()
                 || self

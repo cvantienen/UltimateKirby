@@ -582,7 +582,6 @@ fn a_saved_y_dash_grab_uses_native_r_without_running_a_custom_r3_binding() {
             profiles.add_sequence_choices(&cat).unwrap();
             let p = &profiles.profile(15).unwrap().menu_options;
             let mut menu = MenuSelection::new(p);
-            menu.unified = true;
             menu.set_binding_input(0, layout);
             menu.input_with_editing(0, p, false);
             menu.set_binding_input(MAPPER_Y, layout);

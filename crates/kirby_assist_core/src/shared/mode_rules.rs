@@ -89,7 +89,7 @@ impl ModeRules {
         }
         (!self.automatic_suspended
             || !Self::automatic(owner)
-            || self.spacing_held && owner == Owner::GrabDodge)
+            || self.spacing_held && matches!(owner, Owner::GrabDodge | Owner::OutOfShield))
             && (!self.ledge_priority || feature(owner).ledge_compatible)
     }
 
@@ -108,7 +108,7 @@ impl ModeRules {
         }
         owner == Owner::Safety && self.safety_interrupts()
             || self.spacing_held
-                && owner == Owner::GrabDodge
+                && matches!(owner, Owner::GrabDodge | Owner::OutOfShield | Owner::Defense)
                 && self.admits(owner)
                 && matches!(committed, None | Some(Owner::Spacing))
             || committed == Some(owner)
@@ -118,6 +118,8 @@ impl ModeRules {
     pub fn selection_priority(self, owner: Owner) -> u8 {
         if (self.spacing_held || self.counter_held) && owner == Owner::GrabDodge {
             102
+        } else if self.spacing_held && matches!(owner, Owner::OutOfShield | Owner::Defense) {
+            101
         } else {
             feature(owner).priority
         }
@@ -127,7 +129,8 @@ impl ModeRules {
         mode.is_some()
             && Some(committed) != mode
             && committed != Owner::Safety
-            && !(mode == Some(Owner::Spacing) && committed == Owner::GrabDodge)
+            && !(mode == Some(Owner::Spacing)
+                && matches!(committed, Owner::GrabDodge | Owner::OutOfShield | Owner::Defense))
     }
 
     pub fn counter_hold_displaces(held: bool, previous: bool, committed: Owner) -> bool {

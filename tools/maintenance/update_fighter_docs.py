@@ -151,7 +151,7 @@ def render(module):
              "it is not a device-calibration result. Recipe text and native data are source snapshots,",
              "not your installed or unsaved menu state, native acceptance or runtime guarantees. No fighter-specific file loads during a match.", "",
              "## Saved ledge responses", "",
-             "Training starts with the menu hidden; **Minus** opens it. Outside Training the lightweight selector starts visible.",
+             "The unified menu starts hidden in every battle; **Minus** opens it. Training enables editing tools in the same menu.",
              "Up/Down selects a row; Left/Right cycles its",
              "choices. Activate the configured Ledge Assist binding to run selected responses; consult Controls for your layout. Bold choices are supplied file defaults, not Rust defaults.", "",
              "| Row | Saved choices, in menu order |", "| --- | --- |"]

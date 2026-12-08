@@ -665,7 +665,7 @@ save reports an error; retry rather than assuming the runtime was refreshed.
 Old catalogs are freed outside the short publication lock. The worker never
 publishes leaked startup menu references. Training writes can cause brief SD/CPU activity while active.
 Leaving Training releases unchanged/saved editor records, undo/clipboard data and
-temporary tool lists; unsaved or invalid drafts stay available. Lightweight input
+temporary tool lists; unsaved or invalid drafts stay available. Menu input
 polls reuse button-role mappings until their configuration changes. Match-end
 cleanup releases session selections and resolved rule/menu caches once the match
 guard confirms the battle has ended, preserving them through death and respawn.
@@ -837,8 +837,7 @@ with A; B cancels. Add a new recipe first to retain the original. Applying copie
 actions and timing settings while keeping the destination name, activation and
 reaction/range conditions. Undo and explicit Save work as usual. Templates are
 inert: they are never fighter options, automatic fallbacks or mode bindings.
-There are at most 64 templates, within the existing file/section limits. The
-lightweight menu has no template editor or hint rendering.
+There are at most 64 templates, within the existing file/section limits. The unified menu exposes template editing only with Training permission.
 
 ## Reaction metadata
 

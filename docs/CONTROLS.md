@@ -36,8 +36,8 @@ controls responses to ledge roll get-ups.
 | Input | Action |
 | --- | --- |
 | Hold L | Run the selected L mode: ledge assistance or auto spacing |
-| R3, lightweight gameplay or hidden Training menu | Default Ledge/Spacing mode swap; saved conflicting R3 assignments are not overwritten automatically |
-| L + R3, lightweight menu | Switch lightweight pages without swapping L mode |
+| R3 without L | Default Ledge/Spacing mode swap; saved conflicting R3 assignments are not overwritten automatically |
+| L + R3, visible menu | Tap to select; hold to open Actions, without swapping L mode |
 | D-pad Up/Down, any selector page | Select the previous/next visible row; holding repeats with acceleration |
 | D-pad Left/Right, any selector page | Change the hovered recipe or mode; hold to cycle recipes, but ON/OFF toggles change once per press |
 | ZL/ZR, Training selector or fighter settings | Previous/next grouped category: Ledge, Buttons, Reactions, Assists, Fighter; works without scrolling to the top |
@@ -91,9 +91,9 @@ Auto-duck has been removed; the retired `kirby_auto_duck` saved key is rejected.
 The old Y Finisher binding is retired; Y uses its selected saved recipe or
 current helper fallback. See [sequence files](SEQUENCE_FILES.md).
 
-Menus use a single Standard layout, using translucent dark rounded panels and distinct sky-blue, lavender, amber, rose and green category accents. Training edit/save control hints are visible; lightweight gameplay selectors
-remain compact. Save/error statuses, action-slot numbers and edited values remain
-visible.
+The unified Standard menu uses translucent rounded panels and category accents.
+Training enables editing tools in the same layout. Help visibility follows the
+saved appearance preference; save/error statuses and edited values remain visible.
 
 ## Controller mapping
 
@@ -213,14 +213,13 @@ with no network/service queries, new scene hooks or native gameplay writes.
 
 ## Menu behavior
 
-Outside Training, the lightweight menu starts visible on its ledge page at
-battle entry. Training starts with the full menu hidden; press Minus to open it. It draws option rows
-only, with no control hints. **Minus** hides or shows it
-during the current battle. Outside Training it shows five ledge choices;
-**L + R3** switches between the Ledge, Buttons and Assists pages. **L + Up/Down**
-navigates and **L + Left/Right** changes saved choices/toggles. Bare R3 uses its
-configured gameplay binding, defaulting to Ledge/Spacing mode swap. Navigation
-suppresses the affected D-pad binding, not unrelated gameplay buttons. Closing the selector skips menu drawing. The separate small
+The unified menu starts hidden at every battle entry; **Minus** opens/closes it.
+**L + ZL** cycles categories, **L + Up/Down** moves through rows and
+**L + Left/Right** changes choices or toggles. Tap **L + R3** to select; hold it
+to open Actions. Bare R3 keeps its configured gameplay binding, defaulting to
+Ledge/Spacing mode swap. Training enables editing tools in this same menu.
+Navigation suppresses its owned inputs, not unrelated gameplay buttons.
+Closing the menu skips menu drawing. The separate small
 bottom mode indicator remains visible during battle, showing the selected Ledge
 or Spacing mode even when L is released. Its screen-relative placement near the
 configured player's damage panel needs an in-game check for the current HUD layout.
@@ -272,8 +271,7 @@ universal Auto Defense policy is dormant, not another active spacing helper. See
 
 The selector is battle-only; the full editor is Training-only. Arena lobbies,
 character select and title screens have no editor or last-used-fighter view.
-Minus closes/opens the selector; L + R3 changes lightweight match pages, while
-bare R3 selects Ledge/Spacing through its default mode-swap binding.
+Minus closes/opens the unified menu; L + ZL cycles categories and L + R3 selects or opens Actions. Bare R3 keeps its gameplay binding.
 Plus+Minus master toggle remains available outside battle.
 
 Training Save starts immediately on one short-lived worker. Another Save/Delete

@@ -46,11 +46,7 @@ impl MenuSelection {
         if !s.editing || !s.navigation || s.toggled {
             return None;
         }
-        if !self.unified && s.pressed & MAPPER_ZR != 0 {
-            self.menu_action_cursor = self.menu_action_cursor.is_none().then_some(0);
-            self.hold.reset();
-            self.content_changed();
-        } else if let Some(cursor) = self.menu_action_cursor {
+        if let Some(cursor) = self.menu_action_cursor {
             let actions = self.menu_actions();
             let vertical = s.pad == DPAD_UP || s.pad == DPAD_DOWN;
             let repeat = self.hold.step(if vertical { s.pad } else { 0 });
@@ -329,9 +325,6 @@ impl MenuSelection {
             }
             "Back" if self.recipe_editing => {
                 self.show_quick();
-            }
-            "Back" if self.lightweight => {
-                self.open_page(MenuRow::LedgePage);
             }
             "Back" => self.set_training_category(self.training_category),
             "Restore appearance defaults" => {

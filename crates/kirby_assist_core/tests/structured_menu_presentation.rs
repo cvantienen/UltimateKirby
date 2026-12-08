@@ -68,6 +68,8 @@ fn cached_options_match_controller_order_and_hide_the_blank_quick_template() {
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.input_with_editing(0, &profile.menu_options, false);
+    menu.input_with_editing(kirby_assist_core::shared::native_input::MAPPER_MINUS, &profile.menu_options, false);
+    menu.input_with_editing(0, &profile.menu_options, false);
     let slot = MenuRow::Neutral.slot().unwrap();
     let before = (menu.choices, menu.revision, menu.content_revision);
     let options = menu.visible_choice_labels(&profile.menu_options, slot);
@@ -146,7 +148,6 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
     menu.training_categories_active = false;
     menu.training_tab_focus = false;
     menu.quick_menu = false;
-    menu.lightweight = false;
     menu.row = MenuRow::Neutral;
     let command = |menu: &mut MenuSelection, label: &str| {
         use kirby_assist_core::shared::native_input::MAPPER_A;

@@ -36,7 +36,6 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
 fn leaving_rule_editor_for_categories_restores_bindings_and_releases_rule_context() {
     let presets = MenuPresets::default();
     let mut menu = MenuSelection::new(&presets);
-    menu.unified = true;
     menu.input(0, &presets);
     menu.set_training_category(2);
     menu.menu_hidden = false;

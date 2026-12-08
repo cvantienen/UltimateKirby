@@ -9,7 +9,11 @@ impl MenuSelection {
         let mut panel = if let Some(cursor) = self.menu_action_cursor {
             RecipePanel {
                 header: vec!["Actions".into()],
-                body: self.menu_actions().iter().map(|label| (*label).into()).collect(),
+                body: self
+                    .menu_actions()
+                    .iter()
+                    .map(|label| (*label).into())
+                    .collect(),
                 footer: vec![],
                 focus: Some(cursor),
             }
@@ -27,7 +31,7 @@ impl MenuSelection {
         if self.mode_rule_list && !self.managing() {
             return self.mode_rules_panel(presets);
         }
-        if !self.lightweight && self.training_tab_focus {
+        if self.training_tab_focus {
             return RecipePanel {
                 header: vec![format!(
                     "{} | {}",
@@ -58,7 +62,7 @@ impl MenuSelection {
                 MenuRow::ShieldPressure => "ON enables configured reactions to observed shield pressure. OFF disables them. Only matching recipes run; this does not guarantee a shield break.",
                 MenuRow::RollRules => "ON enables authored automatic reactions. OFF disables them. First matching enabled rule runs; configure its event, range and inputs before use.",
                 MenuRow::AutoReflect => "ON enables the supported fighter's reflect inputs for observed projectiles. OFF stops them. Missing projectile data or unavailable moves can prevent reflection.",
-                MenuRow::AutoShield => "ON shields against detected incoming attacks outside ledge mode. Ledge-trap defense remains enabled independently. Auto-spacing and committed recipes keep their inputs; native lockout can prevent shielding.",
+                MenuRow::AutoShield => "ON shields against detected incoming attacks outside ledge mode. Auto-spacing enables shield and defensive grab automatically: retreat if escape is safe, otherwise block. Committed recipes keep their inputs; native lockout can prevent shielding.",
                 MenuRow::AutoCounter => "Counter activation is assigned in Button recipes. Lucina only: hold the assigned button for detected-threat counter requests; release to stop.",
                 MenuRow::AutoDi => "ON enables experimental launch-direction stick assistance. OFF keeps your launch input. This changes controller direction only and cannot guarantee survival.",
                 MenuRow::AutoSdi => "ON enables experimental hitstop stick pulses. OFF keeps your input. Only eligible observed hitstop is used; this does not alter damage or knockback.",
@@ -235,17 +239,15 @@ impl MenuSelection {
         };
         if !self.editor.as_ref().is_some_and(|e| e.command_active()) {
             panel.footer.push(if self.recipe_editing {
-                "Hold L + ZL + ZR for step tools; L + A for recipe management.".into()
+                "Hold L + ZL + ZR for step tools; L + A for recipe editt.".into()
             } else {
-                "Hold L + A to manage this list.".into()
+                "Hold L + A to edit.".into()
             });
             if self.recipe_editing {
                 panel
                     .footer
                     .push("D-pad Up/Down selects fields; Left/Right adjusts values.".into());
-                if !self.lightweight {
-                    panel.footer.push("Release L to resume its assigned gameplay mode; held D-pad inputs resume as gameplay inputs.".into());
-                }
+                panel.footer.push("Release L to resume its assigned gameplay mode; held D-pad inputs resume as gameplay inputs.".into());
             }
         }
         if let Some((row, _)) = self.mode_editor_origin.as_ref() {

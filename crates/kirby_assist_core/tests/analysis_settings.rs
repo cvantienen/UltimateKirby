@@ -337,7 +337,7 @@ fn every_supported_fighter_uses_its_own_reference_grab_defaults_before_saved_ove
 }
 
 #[test]
-fn lightweight_automatic_grab_values_match_full_defaults_for_every_registered_fighter() {
+fn menu_automatic_grab_values_match_full_defaults_for_every_registered_fighter() {
     use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
     let profiles = FighterProfiles::default();
     for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {

@@ -297,7 +297,9 @@ impl State {
             }
             self.combat.roll_read_output = ControllerOutput::default();
         }
-        if !matches!(keep, Some(Owner::Ledge | Owner::Defense)) {
+        let spacing_defense = keep == Some(Owner::Spacing)
+            && self.presentation.settings_menu.as_ref().is_some_and(|m| m.auto_spacing_held());
+        if !matches!(keep, Some(Owner::Ledge | Owner::Defense)) && !spacing_defense {
             // A preempted test is cancelled, never rearmed on the next mapper poll.
             if self
                 .presentation
@@ -325,6 +327,7 @@ impl State {
             self.survival.guard_hold = None;
         }
         if keep != Some(Owner::OutOfShield)
+            && !spacing_defense
             && (self.survival.oos_output.owned != 0 || self.survival.oos.target().is_some())
         {
             self.survival.oos.cancel_pending();

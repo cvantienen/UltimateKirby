@@ -22,7 +22,6 @@ pub(super) fn publish(
     selection: &MenuSelection,
     auto_mash: bool,
 ) -> bool {
-    LIGHTWEIGHT_REQUESTED.store(selection.lightweight, Ordering::Release);
     REQUESTED_FIGHTER.store(profile.fighter_kind, Ordering::Release);
     let was_visible = MENU_VISIBLE.swap(!selection.menu_hidden, Ordering::AcqRel);
     #[cfg(not(test))]
@@ -38,29 +37,6 @@ pub(super) fn publish(
         return !DEFERRED_CLEAR.load(Ordering::Acquire);
     }
     let generation = VIEW_GENERATION.load(Ordering::Acquire);
-    // Cursor refreshes do not allocate or retire text, so they remain safe
-    // while a save worker blocks replacement of the cached strings.
-    if selection.lightweight {
-        if let Ok(mut cached) = VIEW.try_lock() {
-            if cached.as_ref().is_some_and(|v| {
-                v.revision == selection.revision
-                    && v.reusable(profile, selection, auto_mash, generation)
-            }) {
-                REQUESTED_REVISION.store(selection.revision, Ordering::Release);
-                DEFERRED_CLEAR.store(false, Ordering::Release);
-                return true;
-            }
-            if cached
-                .as_mut()
-                .and_then(Arc::get_mut)
-                .is_some_and(|v| v.refresh_cursor(profile, selection, auto_mash, generation))
-            {
-                REQUESTED_REVISION.store(selection.revision, Ordering::Release);
-                DEFERRED_CLEAR.store(false, Ordering::Release);
-                return true;
-            }
-        }
-    }
     let Some(_save_gate) = super::save::try_ui_edit() else {
         return false;
     };

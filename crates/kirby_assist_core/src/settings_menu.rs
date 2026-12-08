@@ -434,13 +434,7 @@ pub struct MenuSelection {
     pub delete_requested: bool,
     /// Runtime default requested value used by MenuSelection..
     pub default_requested: bool,
-    /// Match-only three-page selector; Training retains the full editor.
-    pub lightweight: bool,
-    /// Uses one category-based UI while retaining separate Training tool permission.
-    pub unified: bool,
     menu_editing_allowed: bool,
-    /// Runtime lightweight initialized value used by MenuSelection..
-    lightweight_initialized: bool,
     /// Runtime match visibility pending value used by MenuSelection..
     match_visibility_pending: bool,
     /// Runtime catalog value used by MenuSelection..
@@ -653,10 +647,6 @@ impl MenuSelection {
     fn menu_navigation(&self) -> bool {
         !self.menu_hidden && self.binding_physical & MAPPER_L != 0
     }
-    /// Lightweight navigation remains distinct for selector-specific behavior.
-    fn lightweight_navigation(&self) -> bool {
-        (self.lightweight || self.unified) && self.menu_navigation()
-    }
     /// Moves the selection among rows in the current page.
     fn navigate_row(&mut self, forward: bool) {
         let rows = self.display_rows();
@@ -671,15 +661,7 @@ impl MenuSelection {
     }
     /// Builds the rows visible in the current settings page.
     pub fn display_rows(&self) -> &'static [MenuRow] {
-        if self.lightweight {
-            if self.modes_menu {
-                &Self::ASSIST_ROWS
-            } else if self.button_menu {
-                &Self::BUTTON_ROWS
-            } else {
-                &Self::LEDGE_ROWS
-            }
-        } else if self.training_categories_active && self.training_tab_focus
+        if self.training_categories_active && self.training_tab_focus
             || self.appearance_page()
         {
             &[]
@@ -705,7 +687,7 @@ impl MenuSelection {
         }
     }
     pub fn editing_allowed(&self) -> bool {
-        !self.unified || self.menu_editing_allowed
+        self.menu_editing_allowed
     }
 
     /// Selects one of Training's navigation categories.
@@ -764,7 +746,7 @@ impl MenuSelection {
         self.training_category = u8::MAX;
         self.training_categories_active = false;
         self.training_tab_focus = false;
-        self.quick_menu = !self.modes_menu || self.lightweight;
+        self.quick_menu = !self.modes_menu;
         self.row = match row {
             MenuRow::ButtonsPage => MenuRow::XSequence,
             MenuRow::ModesPage => MenuRow::RollRules,
@@ -783,7 +765,7 @@ impl MenuSelection {
             return self.display_rows().contains(&row) && self.row_available(row);
         }
         if Self::page_link(row) {
-            return !self.lightweight && self.page_link_visible(row);
+            return self.page_link_visible(row);
         }
         self.row_on_page(row) && self.row_available(row)
     }
@@ -800,9 +782,7 @@ impl MenuSelection {
     /// Checks whether a row belongs to the requested page.
     fn row_on_page(&self, row: MenuRow) -> bool {
         let slot = row.slot();
-        if self.lightweight && self.button_menu {
-            slot.is_some_and(|s| s.is_button())
-        } else if self.modes_menu {
+        if self.modes_menu {
             slot.is_none()
         } else {
             slot.is_some_and(|s| s.is_button() == self.button_menu)
@@ -868,7 +848,7 @@ impl MenuSelection {
         })
     }
     pub fn auto_shield_active(&self, ledge_active: bool, ledge_shield: bool) -> bool {
-        !self.auto_spacing_held() && (self.auto_shield || ledge_active && ledge_shield)
+        self.auto_spacing_held() || self.auto_shield || ledge_active && ledge_shield
     }
 
     /// Uses the same persisted preference for both menu rendering and live input.
@@ -1062,9 +1042,7 @@ impl MenuSelection {
         self.ledge_mode()
             && !self.cancel_pending
             && (buttons & MAPPER_DPAD_BUTTONS == 0
-                || (self.lightweight || self.unified)
-                    && !self.menu_hidden
-                    && self.lightweight_navigation())
+                || self.menu_navigation())
     }
     /// Telemetry is not selector content; updating it must not rebuild menu text.
     pub fn record_rule_feedback(
@@ -1185,7 +1163,7 @@ impl MenuSelection {
     /// A Training worker must not keep its editor/layout alive in another mode
     /// or skip first-frame scene defaults at the next battle entry.
     pub fn waits_for_training_save(&self, training: bool, busy: bool) -> bool {
-        training && busy && !self.lightweight && !self.match_visibility_pending && !self.menu_hidden
+        training && busy && !self.match_visibility_pending && !self.menu_hidden
     }
     /// Waits for the pending save operation to complete.
     pub fn wait_for_save(&mut self, buttons: u32) -> u32 {
@@ -1269,7 +1247,7 @@ impl MenuSelection {
         self.content_changed();
     }
     /// Resolve the new battle's visibility on its first scene-aware input.
-    /// Lightweight starts visible; Training starts hidden.
+    /// Every battle starts with the menu hidden; Minus opens it.
     pub fn begin_match(&mut self) {
         self.training_category = u8::MAX;
         self.training_categories_active = false;

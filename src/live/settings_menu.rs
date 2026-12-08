@@ -390,9 +390,6 @@ impl SettingsMenu {
                 snapshot.map(|(sequence, _)| sequence),
                 snapshot.and_then(|(_, name)| name),
             );
-            if saved.lightweight {
-                saved.release_training_tools(&profile.menu_options);
-            }
             if self.kind == Some(result_kind) {
                 self.resolved.recipe_revision = None;
                 self.rules.stamp = None;
@@ -596,17 +593,7 @@ impl SettingsMenu {
         self.invalidate();
         self.consumed = 0;
         for selection in self.selections.values_mut() {
-            if selection.unified {
-                selection.begin_match();
-                continue;
-            }
-            let visible = !selection.menu_hidden;
-            if visible {
-                selection.reset_inputs();
-                selection.show_quick();
-            } else {
-                selection.begin_match();
-            }
+            selection.begin_match();
         }
         self.view_revision = None;
     }
@@ -894,7 +881,6 @@ fn new_selection_from_library(
     saved: Option<&std::sync::Mutex<kirby_assist_core::sequence_config::SequenceLibrary>>,
 ) -> Option<MenuSelection> {
     let mut s = MenuSelection::new(&profile.menu_options);
-    s.unified = true;
 
     s.simplified_reactions = true;
     if let Some(saved) = saved {

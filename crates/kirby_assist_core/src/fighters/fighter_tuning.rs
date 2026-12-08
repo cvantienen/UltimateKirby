@@ -210,7 +210,7 @@ mod schema {
         "Spacing aerial: commitment frames",
         "Auto DI (experimental)",
         "Auto SDI (experimental)",
-        "Spacing: attack only inside this gap (units)",
+        "Spacing: outer threat warning band (units)",
         "Spacing: ground walk stick strength (0-1)",
         "Spacing: maximum aerial approach drift (0-1)",
         "Spacing: minimum aerial approach drift (0-1)",
@@ -220,7 +220,7 @@ mod schema {
         "Counter: aim after activation",
         "Spacing: max ground retreat stick %",
         "Spacing: max air retreat stick %",
-        "Spacing: attack vertical gap (units)",
+        "Spacing: close-contact safety gap (units)",
     ];
 
     /// Player-facing behavior descriptions aligned with each tuning field.
@@ -285,22 +285,22 @@ mod schema {
         "Estimated body half-width in game units for counter threat tests. Increase for more cautious counter requests; decrease for tighter collision estimates. Does not change your hurtbox.",
         "Estimated body height above your root in game units for counter threat tests. Increase to include higher hits; decrease for a shorter estimate.",
         "Estimated body half-depth in game units for counter threat tests. Increase to include more off-plane hits; decrease to reject them sooner. Does not change native geometry.",
-        "Retreat immediately when the absolute horizontal root gap is below this distance and the enemy is outside the attack rectangle. No prediction, deadband or latched retreat. Attacks take priority.",
-        "Retired ground move selector retained only for saved-file compatibility; ignored and hidden. Attacks aim the C-stick directly at the enemy root.",
-        "Retired hit forecast estimate retained for saved-file compatibility; ignored and hidden. Attack requests use only horizontal and vertical root-range limits.",
-        "Retired hit forecast estimate retained for saved-file compatibility; ignored by spacing. Only engagement range and native action readiness gate attacks.",
-        "Retired hit forecast estimate retained for saved-file compatibility; ignored by spacing. Only engagement range and native action readiness gate attacks.",
-        "Retired hit forecast estimate retained for saved-file compatibility; ignored by spacing. Only engagement range and native action readiness gate attacks.",
-        "Retired commitment estimate retained only for saved-file compatibility; ignored and hidden. No recovery or readiness gate delays attack pulses.",
-        "Retired aerial move selector retained only for saved-file compatibility; ignored and hidden. Ground and air attacks both aim the C-stick directly at the enemy root.",
-        "Retired hit forecast estimate retained for saved-file compatibility; ignored by spacing. Only engagement range and native action readiness gate attacks.",
-        "Retired hit forecast estimate retained for saved-file compatibility; ignored by spacing. Only engagement range and native action readiness gate attacks.",
-        "Retired hit forecast estimate retained for saved-file compatibility; ignored by spacing. Only engagement range and native action readiness gate attacks.",
-        "Retired hit forecast estimate retained for saved-file compatibility; ignored by spacing. Only engagement range and native action readiness gate attacks.",
-        "Retired aerial commitment estimate retained only for saved-file compatibility; ignored and hidden. No recovery or readiness gate delays attack pulses.",
+        "Retreat immediately below this horizontal root gap. Auto Space never attacks; incoming threats can trigger retreat outside the gap. Shield when escape is unsafe and allow defensive grabs.",
+        "Retired attack selector retained for saved-file compatibility; ignored and hidden. Auto Space never requests attacks.",
+        "Retired attack estimate retained for saved-file compatibility; ignored. Auto Space is retreat-only.",
+        "Retired attack estimate retained for saved-file compatibility; ignored. Auto Space is retreat-only.",
+        "Retired attack estimate retained for saved-file compatibility; ignored. Auto Space is retreat-only.",
+        "Retired attack estimate retained for saved-file compatibility; ignored. Auto Space is retreat-only.",
+        "Retired attack commitment retained for saved-file compatibility; ignored and hidden.",
+        "Retired attack selector retained for saved-file compatibility; ignored and hidden. Auto Space never requests attacks.",
+        "Retired attack estimate retained for saved-file compatibility; ignored. Auto Space is retreat-only.",
+        "Retired attack estimate retained for saved-file compatibility; ignored. Auto Space is retreat-only.",
+        "Retired attack estimate retained for saved-file compatibility; ignored. Auto Space is retreat-only.",
+        "Retired attack estimate retained for saved-file compatibility; ignored. Auto Space is retreat-only.",
+        "Retired attack commitment retained for saved-file compatibility; ignored and hidden.",
         "Experimental input-only DI with observed blast bounds; not terrain-aware or guaranteed survival. Default OFF.",
         "Experimental input-only SDI with observed blast bounds and attacker direction. Default OFF.",
-        "Maximum absolute horizontal fighter-root gap for attack pulses. Both horizontal and vertical limits must match. C-stick points along the enemy root vector, including diagonals; native state does not gate requests. One release frame separates delivered pulses. Zero disables attack pulses.",
+        "Additional distance outside the retreat threshold where detected attack startup or incoming geometry triggers retreat. Zero disables the outer warning band, not retreat.",
         "Retired walking cap retained for saved-file compatibility; ignored and hidden. Spacing retreat uses its direct stick percentage without a walking cap.",
         "Retired automatic-approach drift setting: retained for file compatibility, ignored and hidden. Approach is manual; automatic retreat uses full directional drift.",
         "Retired approach-taper setting: retained for file compatibility, ignored and hidden. Manual aerial drift is not tapered by spacing.",
@@ -310,7 +310,7 @@ mod schema {
         "Lucina only: aim toward the tracked attacker after native counter stance starts, stopping before retaliation. Controller input only; native turnaround is not guaranteed.",
         "Direct horizontal stick percentage away from the enemy during ground retreat. Zero is neutral; 50% is half stick; 100% is full stick and permits running. No walking curve or speed cap; native physics are unchanged.",
         "Direct horizontal stick percentage away from the enemy during air retreat. Zero is neutral; 100% is full horizontal drift. No prediction or native physics edits.",
-        "Maximum absolute vertical fighter-root gap for attacks. Both this and the horizontal engagement range must match. Shared by ground and air; zero requires equal height.",
+        "Conservative horizontal contact gap: shield if the projected gap during escape startup reaches this value. Native hitbox threat checks also gate escape.",
     ];
 
     pub const AUTO_SPACING_ENGAGEMENT_RANGE: usize = 75;
@@ -549,7 +549,7 @@ const DEFAULTS: [f32; COUNT] = {
     d[COUNTER_HALF_WIDTH] = 5.;
     d[COUNTER_HEIGHT] = 16.;
     d[COUNTER_HALF_DEPTH] = 5.;
-    d[AUTO_SPACING_MINIMUM_DISTANCE] = 15.;
+    d[AUTO_SPACING_MINIMUM_DISTANCE] = 30.;
     d[AUTO_SPACING_GROUND_SPEED] = 0.49;
     d[AUTO_SPACING_GROUND_RETREAT_STICK] = 1.;
     d[AUTO_SPACING_AIR_RETREAT_STICK] = 1.;
@@ -557,7 +557,7 @@ const DEFAULTS: [f32; COUNT] = {
     d[AUTO_SPACING_GROUND_BRAKING] = 1.;
     d[AUTO_SPACING_AIR_BRAKING] = 1.;
     d[AUTO_SPACING_BRAKING_DISTANCE] = 10.;
-    d[AUTO_SPACING_ENGAGEMENT_RANGE] = 20.;
+    d[AUTO_SPACING_ENGAGEMENT_RANGE] = 10.;
     d[AUTO_SPACING_MAXIMUM_DRIFT] = 1.;
     d[AUTO_SPACING_MINIMUM_DRIFT] = 0.1;
     d[AUTO_SPACING_GROUND_STARTUP] = 8.;
@@ -682,7 +682,7 @@ impl Tuning {
             up: self.get(TILT_TURN_UP) == 1.0,
         }
     }
-    /// Resolves universal hold-mode spacing and independent attack estimates.
+    /// Resolves retreat distance, warning band, and conservative escape speed.
     pub fn auto_spacing(self, kind: i32) -> crate::policies::auto_spacing::Config {
         use crate::policies::auto_spacing::Config;
         Config {
@@ -692,7 +692,9 @@ impl Tuning {
             ground_retreat_stick: self.get(AUTO_SPACING_GROUND_RETREAT_STICK),
             air_retreat_stick: self.get(AUTO_SPACING_AIR_RETREAT_STICK),
             fighter_kind: kind,
-
+            ground_speed: self.get(AUTO_SPACING_GROUND_SPEED),
+            air_speed: self.get(AUTO_SPACING_MAXIMUM_DRIFT),
+            ..Config::default()
         }
     }
     /// Returns the default grab-dodge setting.

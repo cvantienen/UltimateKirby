@@ -45,36 +45,6 @@ impl MenuSelection {
         let repeat = self.row_repeat(s.pad);
         (s.pad.count_ones() == 1 && (s.pressed & s.pad != 0 || repeat)).then_some(s.pad)
     }
-    /// The Match-only selector: no preview/editor/save controls; physical face
-    /// buttons keep their normal behavior and navigation must not interrupt
-    /// held-L ledge work.
-    pub(super) fn lightweight_page_input(
-        &mut self,
-        presets: &MenuPresets,
-        s: &Sample,
-        bound: u32,
-    ) -> u32 {
-        if let Some(pad) = self.compact_direction(s) {
-            if pad & (DPAD_UP | DPAD_DOWN) != 0 {
-                let before = self.row;
-                self.navigate_row(pad == DPAD_DOWN);
-                if self.row != before {
-                    self.view_changed();
-                }
-            } else if let Some(slot) = self.row.slot() {
-                let next = self.cycle_quick_choice(presets, slot, pad == DPAD_RIGHT);
-                if next != self.choices[slot as usize] {
-                    self.choices[slot as usize] = next;
-                    self.changed();
-                }
-            }
-        }
-        self.trigger_ready |= !s.buttons & (MAPPER_L | bindings::BUTTON_MASK);
-        self.button_latch
-            | bound
-            | s.consume(0)
-            | ((s.quarantined | self.pad_quarantine) & MAPPER_DPAD_BUTTONS)
-    }
     /// The Training compact page: choices per row, L3 test, no editing.
     pub(super) fn quick_page_input(
         &mut self,
@@ -145,7 +115,7 @@ impl MenuSelection {
         forward: bool,
         allow_editing: bool,
     ) -> u8 {
-        while self.unified && !allow_editing && category == 3 {
+        while !allow_editing && category == 3 {
             category = cycle(category as usize, Self::TRAINING_CATEGORIES.len(), forward) as u8;
         }
         category
@@ -181,7 +151,7 @@ impl MenuSelection {
             self.recipe_direction(s, repeat);
         } else if s.editing
             && !self.recipe_editing
-            && (s.navigation || !self.unified && !self.lightweight)
+            && s.navigation
             && self.compact_direction(s).is_some()
         {
             self.page_direction(presets, s);
@@ -226,7 +196,7 @@ impl MenuSelection {
         };
         self.pad_quarantine |= s.buttons & editor_buttons;
         self.trigger_ready |= !s.buttons & (MAPPER_L | bindings::BUTTON_MASK);
-        if !self.lightweight_navigation() {
+        if !self.menu_navigation() {
             self.trigger_ready |= !self.binding_physical & MAPPER_L;
         }
         // Visible directions and their release edges cannot reach gameplay.
@@ -239,7 +209,7 @@ impl MenuSelection {
             | (held & (MAPPER_X | MAPPER_A | MAPPER_B | MAPPER_R | MAPPER_ZL | MAPPER_ZR));
         if s.editing {
             mask |= s.directions | MAPPER_Y | MENU_STICK_CLICK;
-            if !self.lightweight_navigation() {
+            if !self.menu_navigation() {
                 mask |= MAPPER_L;
             }
             if self.row.slot().is_some() {

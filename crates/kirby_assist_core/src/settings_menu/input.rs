@@ -27,7 +27,7 @@ struct Sample {
     buttons: u32,
     /// Runtime pressed value used by Sample..
     pressed: u32,
-    /// Directions this page owns; none on a lightweight page without the L modifier.
+    /// Directions this page owns; none without the L navigation modifier.
     directions: u32,
     /// Owned directions currently held.
     pad: u32,
@@ -69,11 +69,7 @@ impl MenuSelection {
             && self.binding_input.map_or(buttons, |(physical, _)| physical) & MAPPER_L != 0;
         let mask = self.input_menu_sample(buttons, presets, allow_editing);
         if navigating {
-            let mask = if self.unified {
-                mask & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_ZL | MAPPER_MINUS)
-            } else {
-                mask & !(MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y)
-            };
+            let mask = mask & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_ZL | MAPPER_MINUS);
             self.binding_layout.binding_ownership(mask)
         } else {
             mask
@@ -86,7 +82,7 @@ impl MenuSelection {
         presets: &MenuPresets,
         allow_editing: bool,
     ) -> u32 {
-        let permission_changed = self.unified && self.menu_editing_allowed != allow_editing;
+        let permission_changed = self.menu_editing_allowed != allow_editing;
         self.menu_editing_allowed = allow_editing;
         self.appearance_save_requested = false;
         if self.rule_binding_stamp != Some(self.recipe_revision) {
@@ -134,7 +130,7 @@ impl MenuSelection {
         } else {
             buttons
         };
-        let buttons = if self.unified && !self.menu_hidden && buttons & MAPPER_L != 0 {
+        let buttons = if !self.menu_hidden && buttons & MAPPER_L != 0 {
             buttons & !(EDITOR_OWNED_BUTTONS & !MAPPER_ZL)
         } else {
             buttons
@@ -165,7 +161,7 @@ impl MenuSelection {
             self.trigger_ready |= !s.buttons & (MAPPER_L | bindings::BUTTON_MASK);
             return bound | self.button_latch | self.pad_quarantine | MAPPER_MINUS;
         }
-        if self.unified {
+        {
             let select_pressed = s.pressed & MENU_STICK_CLICK != 0;
             s.pressed &= !MENU_STICK_CLICK;
             if !s.navigation || s.toggled || s.pad != 0 || s.buttons & MAPPER_ZL != 0 {
@@ -198,10 +194,10 @@ impl MenuSelection {
         if let Some(mask) = self.mode_rule_command_input(presets, &s) {
             return mask;
         }
-        if s.editing && !self.lightweight && !self.recipe_editing && s.pad != 0 {
+        if s.editing && !self.recipe_editing && s.pad != 0 {
             self.pad_quarantine |= s.buttons & MAPPER_R;
         }
-        if self.unified && !s.editing && !s.toggled {
+        if !s.editing && !s.toggled {
             let bound =
                 self.process_bindings(presets, s.buttons, s.pressed, !s.navigation, s.quarantined);
             return self.page_mask(&s, bound);
@@ -234,26 +230,20 @@ impl MenuSelection {
         }
         self.arm_recipe_open(&s);
         let dpad_gameplay = !s.navigation && s.buttons & MAPPER_DPAD_BUTTONS != 0;
-        let released_navigation_dpad = (self.lightweight || self.unified)
-            && s.buttons & MAPPER_DPAD_BUTTONS != 0
+        let released_navigation_dpad = s.buttons & MAPPER_DPAD_BUTTONS != 0
             && self.binding_pressed & MAPPER_DPAD_BUTTONS != 0;
         let bound = self.process_bindings(
             presets,
             s.buttons,
             s.pressed,
             (!s.editing
-                || self.lightweight && !s.navigation
                 || dpad_gameplay
                 || released_navigation_dpad)
                 && !s.toggled,
             s.quarantined,
         );
-        if s.editing && (self.quick_menu || self.lightweight && self.modes_menu) {
-            return if self.lightweight {
-                self.lightweight_page_input(presets, &s, bound)
-            } else {
-                self.quick_page_input(presets, &s, bound)
-            };
+        if s.editing && self.quick_menu {
+            return self.quick_page_input(presets, &s, bound);
         }
         if let Some(mask) = self.editor_input(presets, &s) {
             return mask;

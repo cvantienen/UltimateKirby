@@ -1,7 +1,7 @@
 //! Cached menu text shared by the native renderer and host rendering tests.
 //! Technical: Caches formatted menu text and exposes shared rendering snapshots.
 //! Plain English: This module prepares menu labels so the renderer can display them.
-//! Builds only on content changes; lightweight contains option rows only.
+//! Builds the single menu layout only on content changes.
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfile;
 use kirby_assist_core::settings_menu::MenuRow;
@@ -149,8 +149,6 @@ pub(super) struct Snapshot {
     pub(super) damage_sticks: [bool; 2],
     /// Whether this snapshot represents the quick-menu layout.
     pub(super) quick: bool,
-    /// Whether this snapshot omits editor-heavy presentation content.
-    pub(super) lightweight: bool,
     /// Whether button-choice rows are part of the layout.
     pub(super) buttons: bool,
     /// Whether mode-choice rows are part of the layout.
@@ -174,8 +172,6 @@ pub(super) struct Snapshot {
     /// Optional cached navigation heading.
     #[cfg(test)]
     pub(super) navigation: Option<CString>,
-    /// Compact lightweight page and selected mode without control hints.
-    pub(super) lightweight_label: Option<CString>,
     /// Cached category labels; drawing never allocates native strings.
     pub(super) categories: Vec<CString>,
     /// One bounded-list context label per possible cursor position.
@@ -402,6 +398,7 @@ impl Snapshot {
     }
 
     /// Tests whether content/layout inputs are reusable apart from cursor and revision.
+    #[cfg(test)]
     pub(super) fn reusable(
         &self,
         profile: &FighterProfile,
@@ -409,9 +406,7 @@ impl Snapshot {
         auto_mash: bool,
         generation: u64,
     ) -> bool {
-        self.lightweight
-            && selection.lightweight
-            && self.generation == generation
+        self.generation == generation
             && self.fighter == profile.fighter_kind
             && self.content_revision == selection.content_revision
             && self.recipe_revision == selection.recipe_revision
@@ -422,11 +417,11 @@ impl Snapshot {
                 == selection.save_status.as_deref().map(str::as_bytes)
             && self.buttons == selection.button_menu
             && self.modes == selection.modes_menu
-            && self.lightweight_label.is_some() == selection.lightweight
             && self.quick == (selection.quick_menu && !selection.tuning_page)
             && self.values.iter().any(|v| v.row == selection.row)
     }
     /// Refreshes cursor, choice positions and contextual help while reusing owned row text.
+    #[cfg(test)]
     pub(super) fn refresh_cursor(
         &mut self,
         profile: &FighterProfile,
@@ -460,20 +455,15 @@ impl Snapshot {
     #[cfg(test)]
     pub(super) fn matches_request(
         &self,
-        lightweight: bool,
         fighter: i32,
         revision: u64,
         generation: u64,
     ) -> bool {
-        self.matches_session(lightweight, fighter, generation) && self.revision == revision
+        self.matches_session(fighter, generation) && self.revision == revision
     }
     /// Keeps a complete card drawable during updates without crossing session boundaries.
-    pub(super) fn matches_session(&self, lightweight: bool, fighter: i32, generation: u64) -> bool {
-        self.matches_layout(lightweight) && self.fighter == fighter && self.generation == generation
-    }
-    /// Compares only the requested lightweight/full layout flag.
-    pub(super) fn matches_layout(&self, lightweight: bool) -> bool {
-        self.lightweight == lightweight
+    pub(super) fn matches_session(&self, fighter: i32, generation: u64) -> bool {
+        self.fighter == fighter && self.generation == generation
     }
 }
 
@@ -586,7 +576,6 @@ fn build_values(
         let position = if index < count { index + 1 } else { 0 };
         let position_label = if selection.modes_menu
             || count == 0
-            || selection.lightweight && row.slot().is_some_and(|s| !s.is_button())
         {
             String::new()
         } else {
@@ -673,9 +662,7 @@ fn navigation_text(
 
 /// Selects or constructs the panel content appropriate to the active editor page.
 fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePanel {
-    if selection.lightweight {
-        RecipePanel::default()
-    } else if selection.tuning_page || selection.training_tab_focus {
+    if selection.tuning_page || selection.training_tab_focus {
         selection.recipe_panel(&profile.menu_options)
     } else if selection.quick_menu {
         let mut panel = selection.recipe_panel(&profile.menu_options);
@@ -702,41 +689,14 @@ pub(super) fn build(
     generation: u64,
 ) -> Result<Snapshot, &'static str> {
     let values = build_values(profile, selection, auto_mash)?;
-    // Match pages use the compact label instead of Training's full card.
     #[cfg(test)]
-    let navigation = if selection.lightweight {
-        None
-    } else {
+    let navigation = {
         let text = format!(
             "{} · L: {}",
             navigation_text(profile, selection, &values),
-            if selection.l_spacing_selected() {
-                "SPACING"
-            } else {
-                "LEDGE TRAP"
-            }
+            if selection.l_spacing_selected() { "SPACING" } else { "LEDGE TRAP" }
         );
         Some(text_cache::copy_text(&text)?.ok_or("Invalid menu heading")?)
-    };
-    let lightweight_label = if selection.lightweight {
-        let page = if selection.modes_menu {
-            "ASSIST SETTINGS"
-        } else if selection.button_menu {
-            "BUTTON BINDINGS"
-        } else {
-            "LEDGE TRAP"
-        };
-        let mode = if selection.l_spacing_selected() {
-            "SPACING"
-        } else {
-            "LEDGE TRAP"
-        };
-        Some(
-            text_cache::copy_text(&format!("{page} · L: {mode}"))?
-                .ok_or("Invalid lightweight page label")?,
-        )
-    } else {
-        None
     };
     let panel = recipe_panel(profile, selection);
     let status_source = if selection.appearance_page() {
@@ -748,8 +708,7 @@ pub(super) fn build(
         .map(text_cache::copy_text)
         .transpose()?
         .flatten();
-    let timing = if !selection.lightweight
-        && !selection.training_tab_focus
+    let timing = if !selection.training_tab_focus
         && !selection.managing()
         && !selection.tuning_page
     {
@@ -926,7 +885,6 @@ pub(super) fn build(
         auto_mash,
         damage_sticks: selection.damage_sticks(),
         quick: selection.quick_menu && !selection.tuning_page,
-        lightweight: selection.lightweight,
         buttons: selection.button_menu,
         modes: selection.modes_menu,
         training_tab_focus: selection.training_tab_focus,
@@ -934,8 +892,7 @@ pub(super) fn build(
         training_categories_active: selection.training_categories_active,
         training_category: selection.training_category,
         #[cfg(test)]
-        category_controls: !selection.lightweight
-            && !selection.managing()
+        category_controls: !selection.managing()
             && (!selection.recipe_editing || selection.tuning_page)
             && !selection.assist_rule_page(),
         fighter: profile.fighter_kind,
@@ -943,7 +900,6 @@ pub(super) fn build(
         values,
         #[cfg(test)]
         navigation,
-        lightweight_label,
         categories,
         row_context,
         #[cfg(test)]

@@ -205,7 +205,7 @@ fn leaving_training_restores_manual_choices_and_closes_assist_editor_tools() {
         );
         assert!(m.preview_slot.is_none());
         assert!(m.cancel_pending);
-        assert!(m.lightweight && m.quick_menu && !m.menu_hidden);
+        assert!(m.quick_menu && !m.menu_hidden);
         assert_eq!(m.row, MenuRow::Neutral);
         let stamp = (m.revision, m.content_revision, m.recipe_revision);
         m.input_with_editing(0, &p, false);
@@ -232,7 +232,7 @@ fn training_assist_sequence_lists_back_returns_to_the_same_modes_row() {
 }
 
 #[test]
-fn lightweight_production_pages_navigate_all_registered_fighters_without_editor_or_retired_rows() {
+fn menu_production_pages_navigate_all_registered_fighters_without_editor_or_retired_rows() {
     let profiles = FighterProfiles::default();
     let mut checked = 0;
     for kind in 0..crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
@@ -245,10 +245,12 @@ fn lightweight_production_pages_navigate_all_registered_fighters_without_editor_
         m.simplified_reactions = true;
         m.y_fighter_kind = kind;
         m.input_with_editing(0, p, false);
+        m.input_with_editing(MAPPER_MINUS, p, false);
+        m.input_with_editing(0, p, false);
         for buttons_page in [false, true] {
             if buttons_page {
                 m.input_with_editing(0, p, false);
-                m.input_with_editing(MENU_STICK_CLICK, p, false);
+                m.set_training_category(1);
             }
             let visible: Vec<_> = m
                 .display_rows()
@@ -302,7 +304,7 @@ fn leaving_training_rule_list_does_not_allocate_an_editor_or_leave_hidden_rule_r
         .iter()
         .filter(|r| m.row_visible(**r))
         .count();
-    assert_eq!(count, 5);
+    assert_eq!(count, MenuSelection::TRAINING_LEDGE_ROWS.len() + 3);
 }
 
 // Exercise real controller routing rather than calling editor operations directly.
@@ -473,9 +475,11 @@ fn editor_idle_and_ignored_diagonals_do_not_rebuild_text_or_change_recipes() {
     );
 }
 #[test]
-fn lightweight_held_row_scroll_reuses_content_and_never_allocates_an_editor() {
+fn menu_held_row_scroll_reuses_content_and_never_allocates_an_editor() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
+    m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_MINUS, &p, false);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p, false);

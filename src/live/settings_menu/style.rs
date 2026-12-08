@@ -1,13 +1,11 @@
-//! Compact match overlay for page context and selectable option rows.
-//! Technical: Provides the bounded renderer for in-match lightweight pages.
-//! Plain English: This module draws the smaller menu shown during a match.
-use super::{color, Snapshot};
+//! Shared menu styling and the independent battle mode HUD.
+use super::color;
 use imgui_api::bindings::*;
 
 #[path = "design.rs"]
 pub(super) mod design;
 
-// Shared by the full card and compact renderer; keep status separate from focus.
+// Keep status separate from focus.
 pub(super) mod palette {
     use super::{color, ImVec4_c};
     pub(crate) fn surface(alpha: f32) -> ImVec4_c {
@@ -109,9 +107,3 @@ pub(super) unsafe fn draw_battle_hud(
     igPopFont();
 }
 
-/// Compatibility entry point; every menu uses the same bounded renderer.
-pub(super) unsafe fn draw(view: &Snapshot, display: ImVec2_c, scale: f32) {
-    if view.lightweight {
-        super::draw_card(view, display, scale);
-    }
-}

@@ -1,76 +1,39 @@
 use super::*;
 
 impl MenuSelection {
-    /// Resolve the scene's layout (Training editor vs lightweight selector) on
-    /// the first sample after entry or a scene change. Returns whether leaving
-    /// Training cancels tools that were still open.
+    /// Apply Training tool permissions without changing the menu layout.
     pub(super) fn sync_scene(&mut self, presets: &MenuPresets, allow_editing: bool) -> bool {
-        if self.unified {
-            let starting_match = std::mem::take(&mut self.match_visibility_pending);
-            // Button recipes are battle actions, not Training-only previews.
-            let cancel = !allow_editing
-                && (self.preview_slot.is_some_and(|slot| !slot.is_button())
-                    || self.recipe_editing
-                    || self.tuning_page
-                    || self.mode_editor_origin.is_some()
-                    || self.managing()
-                    || self.editor.as_ref().is_some_and(|e| e.command_active()));
-            if cancel {
-                self.change_layout(presets, false);
-            }
-            self.lightweight = false;
-            if starting_match {
-                self.menu_hidden = true;
-            }
-            return cancel;
-        }
-        // Battle entry can reuse a selector prepared during the intro/results.
-        // Resolve its default from the actual scene, even if layout did not change.
         let starting_match = std::mem::take(&mut self.match_visibility_pending);
+        // Button recipes are battle actions, not Training-only previews.
+        let cancel = !allow_editing
+            && (self.preview_slot.is_some_and(|slot| !slot.is_button())
+                || self.recipe_editing
+                || self.tuning_page
+                || self.mode_editor_origin.is_some()
+                || self.managing()
+                || self.editor.as_ref().is_some_and(|e| e.command_active()));
+        if cancel {
+            self.cancel_training_tools(presets);
+        }
         if starting_match {
-            self.menu_hidden = allow_editing;
-            self.lightweight_initialized = !allow_editing;
+            self.menu_hidden = true;
         }
-        let cancel_editor = !allow_editing && !self.lightweight && self.training_tools_open();
-        let layout_changed = self.lightweight != !allow_editing;
-        if layout_changed {
-            self.change_layout(presets, allow_editing);
-        } else if starting_match && self.lightweight {
-            self.open_page(MenuRow::LedgePage);
-        }
-        cancel_editor
+        cancel
     }
-    /// Determines whether the `training_tools_open` condition holds.
-    pub(super) fn training_tools_open(&self) -> bool {
-        self.preview_slot.is_some()
-            || self.held_binding.is_some()
-            || self.recipe_editing
-            || self.tuning_page
-            || self.mode_editor_origin.is_some()
-            || self.managing()
-            || self.editor.as_ref().is_some_and(|e| e.command_active())
-    }
-    /// Updates the `change_layout` state using the supplied inputs.
-    pub(super) fn change_layout(&mut self, presets: &MenuPresets, allow_editing: bool) {
-        self.lightweight = !allow_editing;
-        if self.lightweight {
-            if !self.lightweight_initialized {
-                self.menu_hidden = false;
-                self.lightweight_initialized = true;
-            }
-            let restored = self.restore_mode_choices().is_some();
-            self.mode_rule_list = false;
-            self.mode_rule_cursor = 0;
-            self.preview_slot = None;
-            self.held_binding = None;
-            self.recipe_editing = false;
-            self.tuning_page = false;
-            self.hold.reset();
-            self.release_training_tools(presets);
-            self.close_catalog();
-            if restored {
-                self.refresh_native_bindings(presets);
-            }
+    /// Release editor state when Training permission is revoked.
+    pub(super) fn cancel_training_tools(&mut self, presets: &MenuPresets) {
+        let restored = self.restore_mode_choices().is_some();
+        self.mode_rule_list = false;
+        self.mode_rule_cursor = 0;
+        self.preview_slot = None;
+        self.held_binding = None;
+        self.recipe_editing = false;
+        self.tuning_page = false;
+        self.hold.reset();
+        self.release_training_tools(presets);
+        self.close_catalog();
+        if restored {
+            self.refresh_native_bindings(presets);
         }
         if !self.menu_hidden {
             self.open_page(MenuRow::LedgePage);
@@ -128,7 +91,7 @@ impl MenuSelection {
             {
                 self.quick_menu = true;
                 self.row = MenuRow::Neutral;
-                if self.unified || self.browsing_without_fighter {
+                {
                     self.set_training_category(0);
                     self.quick_menu = true;
                     self.training_tab_focus = false;

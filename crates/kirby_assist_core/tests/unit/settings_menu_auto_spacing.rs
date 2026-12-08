@@ -20,21 +20,22 @@ fn spacing_selection() -> (MenuSelection, MenuPresets) {
 }
 
 #[test]
-fn spacing_suppresses_standalone_and_ledge_shield_activation() {
+fn spacing_enables_shield_temporarily_without_changing_preference() {
     let (mut m, p) = spacing_selection();
-    m.auto_shield = true;
+    m.auto_shield = false;
     assert!(m.auto_spacing_held());
-    assert!(!m.auto_shield_active(false, true));
-    assert!(!m.auto_shield_active(true, true));
+    assert!(m.auto_shield_active(false, false));
+    assert!(m.auto_shield_active(true, true));
     m.capture_binding_input(0, &p);
-    assert!(m.auto_shield_active(false, true));
+    assert!(!m.auto_shield_active(false, false));
+    m.auto_shield = true;
+    assert!(m.auto_shield_active(false, false));
 }
 
 #[test]
 fn unified_l_modifier_restores_gameplay_dpad_and_preserves_spacing_swap() {
     let presets = MenuPresets::default();
     let mut m = MenuSelection::new(&presets);
-    m.unified = true;
     m.choices[PresetSlot::DpadUp as usize] = presets.list(PresetSlot::DpadUp).options.len()
         + Builtin::LModeSwap.visible_template_offset().unwrap();
     m.input_with_editing(0, &presets, false);
@@ -83,7 +84,6 @@ fn browsing_every_category_preserves_held_helpers_and_unmodified_gameplay() {
     let presets = MenuPresets::default();
     for spacing in [false, true] {
         let mut m = MenuSelection::new(&presets);
-        m.unified = true;
         m.menu_hidden = false;
         m.l_spacing_selected = spacing;
         m.input_with_editing(0, &presets, true);
@@ -119,7 +119,6 @@ fn browsing_every_category_preserves_held_helpers_and_unmodified_gameplay() {
 fn unified_editor_commands_require_l_and_dpad_gameplay_returns_on_release() {
     let presets = MenuPresets::default();
     let mut m = MenuSelection::new(&presets);
-    m.unified = true;
     m.menu_hidden = false;
     m.choices[PresetSlot::DpadUp as usize] = presets.list(PresetSlot::DpadUp).options.len()
         + Builtin::LModeSwap.visible_template_offset().unwrap();
@@ -151,7 +150,6 @@ fn opening_and_browsing_recipe_tools_does_not_cancel_held_ledge_or_spacing() {
     let presets = MenuPresets::default();
     for spacing in [false, true] {
         let mut m = MenuSelection::new(&presets);
-        m.unified = true;
         m.menu_hidden = false;
         m.l_spacing_selected = spacing;
         m.set_training_category(0);
@@ -459,8 +457,8 @@ fn spacing_blocks_custom_buttons_until_l_release_and_swap_respects_press_edges()
     menu.input(0, &presets);
     menu.input(MENU_STICK_CLICK, &presets);
     assert!(
-        !menu.l_spacing_selected(),
-        "visible menu navigation cannot swap L"
+        menu.l_spacing_selected(),
+        "bare R3 keeps its gameplay assignment with the menu visible"
     );
 }
 
@@ -477,7 +475,6 @@ fn l_modes_reserve_custom_buttons_in_both_layouts_and_menu_states() {
         for hidden in [false, true] {
             for spacing in [false, true] {
                 let mut menu = MenuSelection::new(&presets);
-                menu.unified = true;
                 menu.menu_hidden = hidden;
                 menu.l_spacing_selected = spacing;
                 for physical in [0, MAPPER_L, MAPPER_L | MAPPER_Y] {

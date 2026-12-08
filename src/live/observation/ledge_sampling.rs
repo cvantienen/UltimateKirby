@@ -307,6 +307,8 @@ pub(super) fn sample_defensive_guard(
         && state.combat.ledge_output.requested == 0
         && state.combat.roll_read_output.owned == 0
         && state.combat.trump_output.owned == 0;
+    let spacing_held = p.policy.spacing_held;
+    let guard_threat = if spacing_held { c.spacing_requires_guard } else { guard_threat };
     let guard_eligible = defense_eligible && guard_ready;
     let defensive_guard = state
         .survival

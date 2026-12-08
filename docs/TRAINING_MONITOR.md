@@ -8,8 +8,7 @@ by a documentation update.
 ## Menu versus Training passthrough
 
 Use [Controls](CONTROLS.md) for current navigation. Minus opens the ledge home or
-closes a page. Actual Training match entry starts hidden; non-Training lightweight
-selection/navigation is different and does not expose editing/save/test tools.
+closes a page. Every battle starts with the unified menu hidden. Training enables editing/save/test tools in that same menu; other battles do not.
 Do not assume hidden X/Y always mean an assisted hop/finisher: selected saved
 bindings determine their behavior.
 

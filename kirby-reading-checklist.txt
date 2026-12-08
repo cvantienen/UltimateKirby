@@ -1,0 +1,45 @@
+KIRBY ASSIST - CURRENT READING CAPABILITY CHECKLIST
+Source review: 2026-12-08. Source package version: 3.6.3.
+This is a source capability inventory, NOT captured match data or proof that the installed NRO matches source.
+CSV: kirby-reading-capabilities.csv (972 rows). Includes common Smash terms, acquisition, gates, consumers, source line evidence and limitations.
+
+[x] Match/roster: Ready-Go, results, training, entry count/IDs, current actor, active object, character/weapon kind, CPU flag, teams, IC partner, local controller route.
+[x] Fighter/motion: current and previous status; ground/air/cliff situation; stop; motion Hash40, frame, rate/end; position XYZ, facing, scale, summed speed XY.
+[x] Damage/capture: own percent in damage-stop paths, victim hitlag flag/countdown, reaction frames, reserved launch XY, clatter timer, capture links/captor, last-attacker entry.
+[x] Shield/readiness: shield stiffness, game-consumed Guard/Hold, cancel flag/frame, passive-disabled flag, 12 actual queried transition terms.
+[x] Opponents/ledge: selected target pose/motion/speed, aggregate hit status, cliff anchor, normal-hit and cliff deadlines; derived recovery/vulnerability/actionability estimates.
+[x] Attacks/projectiles: primary slots 0-7, copied local endpoints/radius/joint, situation mask, power used by counters, direct/reflectable/absorbable flags, ATTACK-source tracking, current HIT confirmation.
+[x] Stage/physics: sampled floor/wall/ceiling rays, passable floor, dead-area point queries, traction/gravity/fall parameters; derived support/edge/blast/trajectory/contact estimates.
+[x] Controller: physical held/previous/press/release masks, both sticks/triggers, first repeat word, NPad, connection; independent HID buttons/style; mapped buttons/sticks distinct from physical input.
+[x] Character-specific: Game & Watch Oil Panic gauge; IC partner; Ganon capture-tech validation; Kirby tilt-trip/fair confirmation; counter owner aiming.
+[x] Declared status vocabulary: shared and character-specific constants listed separately; all are interpretations of the same status ID, not independent read APIs.
+[x] Non-live fields separated: copied-but-unused attack fields, layout-only fields, unpopulated context fields, static grab/body references, software counters/outputs.
+
+NOT CURRENTLY OBSERVED: stocks, match timer, stage ID, exact online/matchmaking state, ping/packet loss/disconnect reason, global engine frame, full hurtboxes, shield health/size/position, stale queue, rage scalar, complete hit-event ledger, physical HID sampling number.
+
+IMPORTANT CORRECTIONS / LIMITS
+- Not every feature reads every field. Gates depend on config/menu, supported fighter, status, accepted local route, stop/capture and current target demand.
+- Percent is not continuously collected for every fighter. HID worker copies buttons/style, not all HID state members.
+- Controller.style/controller_id and extra repeat words are declared layout, not proven active gameplay observations.
+- Attack power IS consumed by counters. Reflectable/absorbable/direct flags ARE consumed but their ABI offsets are explicitly not fully pinned/certified.
+- Attack angle/KBG/FKB/BKB/slip/hitlag/SDI are copied with the struct but no policy consumption found. Padding is not a gameplay metric.
+- Predicted frames, blast bounds, threats and body envelopes are not exact engine forecasts. Motion frames are not a global match clock. Source generations are not allocation tokens.
+- Normal aggregate hit status is not complete hurtbox or hittability proof. Last-attacker plus HIT is not exact recipient/history proof.
+- This mod temporarily WRITES controller/mapped-input memory for input-only assistance and restores physical fields. It is not strictly memory-read-only or a HID virtual-controller implementation.
+- Current source reading capabilities do not certify online stability, native lifetimes, controller settings, or game-version compatibility. No console verification performed.
+- Internal status labels without established community aliases are kept literal; common_smash_term is a friendly label, not a guarantee of an official name.
+
+CSV CLASSIFICATION COUNTS
+live_native_read: 107
+copied_not_consumed: 11
+derived_live_fact: 37
+declared_not_consumed: 4
+context_not_populated: 4
+static_reference: 2
+configuration_value: 1
+vocabulary_only: 13
+hook_result: 1
+technical_read: 5
+startup_read: 1
+status_vocabulary: 769
+not_observed: 17

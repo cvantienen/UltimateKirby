@@ -33,7 +33,6 @@ fn category(m: &mut MenuSelection, p: &MenuPresets, forward: bool, training: boo
 fn navigation_requires_l_and_r3_but_page_cycle_only_requires_l_and_zl() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
-    m.unified = true;
     m.set_training_category(0);
     m.menu_hidden = false;
     m.input(0, &p);
@@ -57,7 +56,6 @@ fn navigation_requires_l_and_r3_but_page_cycle_only_requires_l_and_zl() {
 fn face_shortcuts_are_inert_and_actions_save_without_face_buttons() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
-    m.unified = true;
     m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     m.menu_hidden = false;
     m.input(0, &p);
@@ -85,10 +83,9 @@ fn face_shortcuts_are_inert_and_actions_save_without_face_buttons() {
 fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_choices() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
-    m.unified = true;
     m.begin_match();
     m.input_with_editing(0, &p, false);
-    assert!(m.menu_hidden && !m.lightweight);
+    assert!(m.menu_hidden);
     m.input_with_editing(MAPPER_MINUS, &p, false);
     assert!(!m.menu_hidden && m.training_categories_active);
     m.input_with_editing(0, &p, false);
@@ -123,7 +120,7 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
     assert!(m.recipe_editing, "Training editor must survive the next frame");
     let choices = m.choices;
     m.input_with_editing(0, &p, false);
-    assert!(!m.recipe_editing && !m.lightweight);
+    assert!(!m.recipe_editing);
     assert_eq!(m.choices, choices);
     m.input_with_editing(MENU_STICK_CLICK, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
@@ -134,7 +131,6 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
 fn unified_recipe_editor_keeps_test_and_save_reachable_with_navigation_modifier() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
-    m.unified = true;
     m.set_training_category(0);
     m.menu_hidden = false;
     m.input_with_editing(0, &p, true);
@@ -592,15 +588,14 @@ fn standalone_auto_shield_toggle_does_not_disable_ledge_defense() {
 }
 
 #[test]
-fn lightweight_has_five_ledge_rows_and_separate_buttons_assists_without_editor_or_preview() {
+fn menu_has_five_ledge_rows_and_separate_buttons_assists_without_editor_or_preview() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
-    assert!(m.lightweight && m.quick_menu && !m.menu_hidden);
-    assert_eq!(
-        MenuRow::ALL.iter().filter(|r| m.row_visible(**r)).count(),
-        5
-    );
+    m.input_with_editing(MAPPER_MINUS, &p, false);
+    m.input_with_editing(0, &p, false);
+    assert!(!m.menu_hidden);
+    assert_eq!(m.display_rows().iter().filter(|r| m.row_visible(**r)).count(), 5);
     assert!(!m.row_visible(MenuRow::ButtonsPage));
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_X, &p, false);
@@ -620,6 +615,7 @@ fn lightweight_has_five_ledge_rows_and_separate_buttons_assists_without_editor_o
     let enabled = m.auto_tech;
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    m.input_with_editing(MAPPER_L, &p, false);
     assert_eq!(m.auto_tech, !enabled);
     m.input_with_editing(0, &p, false);
     action(&mut m, &p, "Ledge page", false);
@@ -798,6 +794,8 @@ fn match_cursor_pages_and_close_keep_held_l_running_without_rebuilding_values() 
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_MINUS, &p, false);
+    m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_L, &p, false);
     assert!(!m.menu_hidden);
     m.input_with_editing(MAPPER_L, &p, false);
@@ -830,6 +828,8 @@ fn match_single_choice_swap_is_noop_and_unavailable_choice_does_not_claim_first_
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_MINUS, &p, false);
+    m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_L, &p, false);
     m.input_with_editing(MAPPER_L, &p, false);
     let rev = m.revision;
@@ -848,6 +848,8 @@ fn match_choice_switches_match_actual_timeline_and_require_fresh_dpad_edges() {
     let p=presets("[kirby.neutral.a]\nname=First\nstart_delay=0\ndefault=true\nactions=hold:a:3\n[kirby.neutral.b]\nname=Second\nstart_delay=2\nactions=hold:b:7\n[kirby.x.one]\nname=Button One\nstart_delay=0\ndefault=true\nactions=up_b:3\n[kirby.x.two]\nname=Button Two\nstart_delay=0\nactions=hold:r:4\n");
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_MINUS, &p, false);
+    m.input_with_editing(0, &p, false);
     for (row, slot) in [
         (MenuRow::Neutral, PresetSlot::Neutral),
         (MenuRow::XSequence, PresetSlot::X),
@@ -863,12 +865,16 @@ fn match_choice_switches_match_actual_timeline_and_require_fresh_dpad_edges() {
             let content = m.content_revision;
             m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p, false);
             assert_ne!(m.choices[slot as usize], before);
+            if m.source(&p, slot, m.choices[slot as usize]).is_some_and(|source| source.builtin().is_some()) {
+                m.input_with_editing(0, &p, false);
+                m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
+            }
             assert!(m.cancel_pending);
             assert!(m.content_revision > content);
             let chosen = m.choice(&p, slot, m.choices[slot as usize]).unwrap();
             let actual =
                 m.settings(&p, AssistSettings::default()).sequence_overrides[slot as usize];
-            if chosen.sequence.len == 0 {
+            if chosen.sequence.len == 0 || m.source(&p, slot, m.choices[slot as usize]).is_some_and(|source| source.builtin().is_some() || source.allow_new()) {
                 assert!(actual.is_none());
             } else {
                 assert_eq!(actual, Some(chosen.sequence));
@@ -910,6 +916,8 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_MINUS, &p, false);
+    m.input_with_editing(0, &p, false);
     m.input_with_editing(0, &p, false);
     action(&mut m, &p, "Assist settings", false);
     assert!(m.modes_menu);
@@ -936,6 +944,7 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
     m.row = MenuRow::AutoMash;
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    m.input_with_editing(MAPPER_L, &p, false);
     assert!(m.toggle_mash);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
     assert!(!m.toggle_mash);
@@ -945,6 +954,8 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
 fn idle_match_polls_and_live_feedback_never_invalidate_selector_contents() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
+    m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_MINUS, &p, false);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(0, &p, false);
     let stamp = (m.revision, m.content_revision, m.recipe_revision);
@@ -985,6 +996,8 @@ fn match_all_supported_saved_slots_select_the_matching_payload() {
     let p = presets(&source);
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_MINUS, &p, false);
+    m.input_with_editing(0, &p, false);
     for slot in PresetSlot::ALL {
         m.open_page(if slot.is_button() {
             MenuRow::ButtonsPage
@@ -1005,7 +1018,7 @@ fn match_all_supported_saved_slots_select_the_matching_payload() {
         );
         let (position, count) = m.choice_position(&p, slot);
         assert_eq!(position, 1);
-        assert_eq!(count, if slot.is_button() { 6 } else { 2 });
+        assert_eq!(count, if slot.is_button() { 7 } else { 2 });
     }
     assert!(m.editor.is_none() && m.catalog.is_none());
 }
@@ -1013,6 +1026,8 @@ fn match_all_supported_saved_slots_select_the_matching_payload() {
 fn match_optional_fighter_modes_update_without_exposing_diagnostic_controls() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
+    m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_MINUS, &p, false);
     m.input_with_editing(0, &p, false);
     m.open_page(MenuRow::ModesPage);
     for (kind, row) in [
@@ -1030,6 +1045,7 @@ fn match_optional_fighter_modes_update_without_exposing_diagnostic_controls() {
             MenuRow::IdleCrouch => (!before.0, before.1),
             _ => (before.0, !before.1),
         };
+        m.input_with_editing(MAPPER_L, &p, false);
         assert_eq!((m.idle_crouch, m.tilt_turn), expected);
     }
 }
@@ -1038,9 +1054,9 @@ fn match_optional_fighter_modes_update_without_exposing_diagnostic_controls() {
 fn unified_ledge_autopilot_keeps_menu_navigation_separate_from_gameplay_dpad() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
-    m.unified = true;
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
+    m.input_with_editing(0, &p, false);
     m.auto_ledge = true;
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p, false);
@@ -1062,6 +1078,8 @@ fn unified_ledge_autopilot_keeps_menu_navigation_separate_from_gameplay_dpad() {
 fn match_autopilot_stays_active_for_consumed_menu_dpad_but_not_hidden_gameplay_dpad() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
+    m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_MINUS, &p, false);
     m.input_with_editing(0, &p, false);
     m.auto_ledge = true;
     assert!(m.autopilot_held(0));
@@ -1176,11 +1194,13 @@ fn button_slot_token(slot: PresetSlot) -> &'static str {
 }
 
 #[test]
-fn lightweight_starts_visible_minus_still_toggles_and_training_starts_hidden() {
+fn menu_starts_hidden_and_minus_preserves_choices_in_every_scene() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
-    assert!(m.lightweight && !m.menu_hidden && m.quick_menu);
+    m.input_with_editing(MAPPER_MINUS, &p, false);
+    m.input_with_editing(0, &p, false);
+    assert!(!m.menu_hidden && m.quick_menu);
     let row_before_l = m.row;
     m.input_with_editing(MAPPER_L, &p, false);
     assert!(!m.cancel_pending);
@@ -1217,13 +1237,15 @@ fn lightweight_starts_visible_minus_still_toggles_and_training_starts_hidden() {
     assert!(m.editor.is_none() && m.catalog.is_none());
     let mut training = MenuSelection::new(&p);
     training.input_with_editing(0, &p, true);
-    assert!(training.menu_hidden && !training.lightweight);
+    assert!(training.menu_hidden);
 }
 
 #[test]
-fn lightweight_l_navigation_suppresses_new_dpad_binding_and_resumes_held_dpad_on_release() {
+fn menu_l_navigation_suppresses_new_dpad_binding_and_resumes_held_dpad_on_release() {
     let p = presets("[kirby.dpad_down.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n");
     let mut m = MenuSelection::new(&p);
+    m.input_with_editing(0, &p, false);
+    m.input_with_editing(MAPPER_MINUS, &p, false);
     m.input_with_editing(0, &p, false);
     let down = DPAD_DOWN;
     let row = m.row;

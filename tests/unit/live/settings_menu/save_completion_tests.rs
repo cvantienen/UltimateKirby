@@ -222,7 +222,6 @@ fn repository_lucina_and_kirby_keep_distinct_catalogs_and_l_mode_switching() {
         let profile = profiles.profile(kind).unwrap();
         let presets = &profile.menu_options;
         let mut selection = MenuSelection::new(presets);
-        selection.unified = true;
         let sample = |selection: &mut MenuSelection, buttons| route_input(selection, presets, RouteInput {
             bindings_blocked: false, safety_jump: false, buttons, physical: buttons,
             layout: ControlLayout::Default, training: false,
@@ -264,7 +263,6 @@ fn gameplay_button_tapes_survive_non_training_menu_routing() {
     let presets = &profiles.profile(kirby_assist_core::fighters::fighter_kinds::KIRBY).unwrap().menu_options;
     for training in [false, true] {
         let mut selection = MenuSelection::new(presets);
-        selection.unified = true;
         selection.choices[PresetSlot::X as usize] = 0;
         let sample = |selection: &mut MenuSelection, buttons, blocked| route_input(
             selection, presets, RouteInput {
@@ -612,7 +610,6 @@ fn browsing_recipe_editor_outside_training_cannot_start_playback() {
     let (profiles, mut menu, _, _) = prepared();
     let p = &profiles.profile(15).unwrap().menu_options;
     let selection = menu.selections.get_mut(&15).unwrap();
-    selection.unified = true;
     selection.menu_hidden = false;
     selection.recipe_editing = true;
     selection.quick_menu = false;
@@ -632,7 +629,6 @@ fn browsing_recipe_editor_outside_training_cannot_start_playback() {
         input(kirby_assist_core::shared::native_input::MAPPER_X),
     );
     assert!(!selection.recipe_editing && selection.preview_slot.is_none());
-    assert!(!selection.lightweight);
 }
 
 #[test]

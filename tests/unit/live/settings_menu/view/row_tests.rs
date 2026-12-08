@@ -77,9 +77,9 @@ fn settings_snapshot_keeps_appearance_focus_and_rejects_stale_requests() {
     let snapshot = build(profile, &selection, false, 7).unwrap();
     assert_eq!(snapshot.focus, Some(4));
     assert_eq!(snapshot.body.len(), MenuSelection::APPEARANCE_ROWS);
-    assert!(snapshot.matches_request(false, 0, selection.revision, 7));
-    assert!(!snapshot.matches_request(false, 1, selection.revision, 7));
-    assert!(!snapshot.matches_request(false, 0, selection.revision, 8));
+    assert!(snapshot.matches_request(0, selection.revision, 7));
+    assert!(!snapshot.matches_request(1, selection.revision, 7));
+    assert!(!snapshot.matches_request(0, selection.revision, 8));
 }
 
 #[test]

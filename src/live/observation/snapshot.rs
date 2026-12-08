@@ -216,8 +216,11 @@ pub(super) fn snapshot_observation_policy(
                     || (spacing_held || counter_held)
                         && state.session_route.fighter_kind == Some(fighter_kind)
                         && !state.combat.ledge_active);
-            let grabs_enabled =
-                !automatic_suspended && menu.is_some_and(|menu| menu.out_of_shield_enabled());
+            let spacing_defense = spacing_held
+                && state.session_route.fighter_kind == Some(fighter_kind)
+                && !state.combat.ledge_active;
+            let grabs_enabled = spacing_defense
+                || !automatic_suspended && menu.is_some_and(|menu| menu.out_of_shield_enabled());
             let event_mask = kirby_assist_core::policies::reaction_rules::AutomaticEvent::enabled_mask(
                 rules.is_some(),
                 grabs_enabled,
@@ -335,7 +338,7 @@ pub(super) fn snapshot_observation_policy(
                 counter_held,
                 spacing_held,
                 oos_enabled: grabs_enabled,
-                oos_target: if automatic_suspended {
+                oos_target: if automatic_suspended && !spacing_defense {
                     None
                 } else {
                     state.survival.oos.target()
@@ -353,7 +356,9 @@ pub(super) fn snapshot_observation_policy(
                 manual_input_epoch: state.delivery.action_owner.physical_inputs().epoch(),
                 analysis_settings: menu
                     .map_or(Default::default(), |menu| menu.fighter_tuning(fighter_kind)),
-                automatic_limits: menu.map_or([None; 3], |menu| menu.automatic_limits()),
+                automatic_limits: if spacing_defense { [None; 3] } else {
+                    menu.map_or([None; 3], |menu| menu.automatic_limits())
+                },
                 dodge_direct_up_b: menu
                     .and_then(|menu| menu.grab_dodge_sequence())
                     .is_none_or(kirby_assist_core::policies::reaction_rules::starts_direct_up_b),
@@ -429,7 +434,7 @@ pub(super) unsafe fn derive_automatic_flags(
         automatic_limits,
         ..
     } = *policy;
-    let own_capture_link = if (!automatic_suspended || grab_dodge_enabled)
+    let own_capture_link = if (!automatic_suspended || grab_dodge_enabled || oos_enabled)
         && (rules_on
             || oos_enabled
             || grab_dodge_enabled
@@ -445,7 +450,7 @@ pub(super) unsafe fn derive_automatic_flags(
         false
     };
     let automatic_scope = kirby_assist_core::policies::reaction_rules::AutomaticObservationScope::new(
-        automatic_suspended,
+        automatic_suspended && !oos_enabled,
         native_status,
         native_auto_ground,
         native_auto_stopped,

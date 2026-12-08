@@ -91,20 +91,10 @@ impl MenuSelection {
             result |= self.binding_physical & MAPPER_B;
         }
         result |= buttons & self.rule_button_mask;
-        let reserved = if self.menu_hidden || self.unified && !self.lightweight_navigation() {
-            0
+        let reserved = if self.menu_navigation() {
+            MENU_STICK_CLICK | MENU_L3 | MAPPER_DPAD_BUTTONS
         } else {
-            (if !self.lightweight || self.lightweight_navigation() {
-                MENU_STICK_CLICK
-            } else {
-                0
-            }) | if !self.lightweight {
-                MENU_L3 | MAPPER_DPAD_BUTTONS
-            } else if self.lightweight_navigation() {
-                MAPPER_DPAD_BUTTONS
-            } else {
-                0
-            }
+            0
         };
         let latched = self
             .binding_layout

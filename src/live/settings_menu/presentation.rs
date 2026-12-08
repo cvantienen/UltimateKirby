@@ -12,7 +12,7 @@ fn accent(view: &Snapshot) -> ImVec4_c {
 }
 
 unsafe fn tile(height: f32, scale: f32, tint: ImVec4_c, selected: bool) {
-    lightweight::design::surface(height, scale, tint, selected);
+    style::design::surface(height, scale, tint, selected);
 }
 
 #[derive(Clone, Copy)]
@@ -279,7 +279,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
             y: 2.0 * scale,
         },
     );
-    lightweight::design::push_theme(accent(view), scale);
+    style::design::push_theme(accent(view), scale);
     let (mut position, pivot) = view.appearance.placement(display.x, display.y);
     position[0] = position[0].clamp(width * pivot[0], display.x - width * (1.0 - pivot[0]));
     position[1] = position[1].clamp(height * pivot[1], display.y - height * (1.0 - pivot[1]));
@@ -309,25 +309,25 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
         draw_card_contents(view, display, scale);
     }
     igEnd();
-    lightweight::design::pop_theme();
+    style::design::pop_theme();
     igPopStyleVar(5);
     igPopStyleColor(8);
     igPopFont();
 }
 
 unsafe fn toggle_height(label: &CStr, width: f32) -> f32 {
-    lightweight::design::toggle_height(label, width)
+    style::design::toggle_height(label, width)
 }
 
 unsafe fn value_row_height(value: &view::SavedChoice, width: f32, scale: f32) -> f32 {
     if value.enabled.is_some() {
         return toggle_height(&value.label, width);
     }
-    lightweight::design::choice_height(&value.label, &value.value, width, scale)
+    style::design::choice_height(&value.label, &value.value, width, scale)
 }
 
 unsafe fn draw_toggle(label: &CStr, enabled: bool) {
-    lightweight::design::toggle(label, enabled);
+    style::design::toggle(label, enabled);
 }
 
 /// The compact heading and navigation leave the controller-focused list room to scroll.
@@ -349,8 +349,6 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     icon_label(
         if view.training_tab_focus {
             c"CATEGORIES"
-        } else if view.lightweight {
-            view.lightweight_label.as_deref().unwrap_or(c"KIRBY ASSIST")
         } else {
             current.map_or(c"KIRBY ASSIST", |label| label.as_c_str())
         },
@@ -732,7 +730,7 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             }
             let row_start = igGetCursorScreenPos().y;
             igPushID_Int(value.row as i32);
-            lightweight::design::choice(
+            style::design::choice(
                 &value.label,
                 &value.value,
                 value.enabled,
@@ -847,19 +845,19 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
             }
             match view.body_widgets.get(index) {
                 Some(view::PanelWidget::Choice { label, value }) => {
-                    row_height = lightweight::design::choice_height(label, value, width, scale);
+                    row_height = style::design::choice_height(label, value, width, scale);
                 }
                 Some(view::PanelWidget::Field { label, value }) => {
-                    row_height = lightweight::design::field_height(label, value, width, scale);
+                    row_height = style::design::field_height(label, value, width, scale);
                 }
                 Some(view::PanelWidget::Action { label }) => {
-                    row_height = lightweight::design::button_height(label, width, scale);
+                    row_height = style::design::button_height(label, width, scale);
                 }
                 Some(view::PanelWidget::Toggle { label, .. }) => {
                     row_height = toggle_height(label, width);
                 }
                 Some(view::PanelWidget::Meter { label, value, .. }) => {
-                    row_height = lightweight::design::meter_height(label, value, width);
+                    row_height = style::design::meter_height(label, value, width);
                 }
                 _ => {}
             }
@@ -892,7 +890,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
             }
             match view.body_widgets.get(index) {
                 Some(view::PanelWidget::Choice { label, value }) => {
-                    lightweight::design::choice(
+                    style::design::choice(
                         label,
                         value,
                         None,
@@ -903,10 +901,10 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                     );
                 }
                 Some(view::PanelWidget::Action { label }) => {
-                    lightweight::design::button(label, focused, scale, palette::action());
+                    style::design::button(label, focused, scale, palette::action());
                 }
                 Some(view::PanelWidget::Field { label, value }) => {
-                    lightweight::design::choice(
+                    style::design::choice(
                         label,
                         value,
                         None,
@@ -922,7 +920,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                     fraction,
                     value,
                 }) => {
-                    lightweight::design::meter(label, value, *fraction, accent(view));
+                    style::design::meter(label, value, *fraction, accent(view));
                 }
                 _ => {
                     if let Some(details) = view.body_details.get(index) {
@@ -993,7 +991,7 @@ unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec2_c) {
             palette::muted()
         },
     );
-    lightweight::design::push_theme(palette::success(), scale);
+    style::design::push_theme(palette::success(), scale);
     if igBegin(
         c"##kirby_assist_master".as_ptr(),
         std::ptr::null_mut(),
@@ -1006,7 +1004,7 @@ unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec2_c) {
         });
     }
     igEnd();
-    lightweight::design::pop_theme();
+    style::design::pop_theme();
     igPopStyleColor(2);
     igPopStyleVar(2);
     igPopFont();

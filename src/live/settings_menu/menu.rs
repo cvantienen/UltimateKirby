@@ -23,10 +23,10 @@ use std::{
 /// Builds owned menu-text snapshots for the renderer.
 mod view;
 use view::Snapshot;
-#[path = "lightweight.rs"]
-/// Publishes and draws the compact option-only selector.
-mod lightweight;
-use lightweight::palette;
+#[path = "style.rs"]
+/// Shared menu styling and independent battle HUD rendering.
+mod style;
+use style::palette;
 
 /// Cached owned snapshot consumed by the immediate-mode renderer.
 static VIEW: Mutex<Option<Arc<Snapshot>>> = Mutex::new(None);
@@ -161,8 +161,6 @@ pub(super) fn clear_battle_hud() {
 // request can arrive while ImGui is drawing the previous snapshot.
 /// Atomic fast-path visibility state independent of cached view locking.
 static MENU_VISIBLE: AtomicBool = AtomicBool::new(false);
-/// Requests the lightweight menu presentation for the next snapshot.
-static LIGHTWEIGHT_REQUESTED: AtomicBool = AtomicBool::new(true);
 /// Fighter kind requested for cached display publication.
 static REQUESTED_FIGHTER: AtomicI32 = AtomicI32::new(-1);
 /// Selection revision requested for cached display publication.
@@ -285,7 +283,7 @@ unsafe extern "C" fn draw() {
     // Profile/editor cleanup and save completion run on the existing mapper
     // callback. Rendering never applies edits or destroys the fighter roster.
     let toast = current_master_status(now);
-    // There is no dependable character-select-only scene signal in this lightweight UI
+    // There is no dependable character-select-only scene signal in this menu UI
     // callback. Show confirmation only after the chord instead of leaving a
     // label across unrelated menus and single-player screens.
     let status = toast;
@@ -312,7 +310,7 @@ unsafe extern "C" fn draw() {
         draw_master_toast(scale, enabled, display);
     }
     if let Some((player, label, rgb)) = hud {
-        lightweight::draw_battle_hud(player, label, rgb, display, scale);
+        style::draw_battle_hud(player, label, rgb, display, scale);
     }
     if !menu_requested || !super::super::RUNTIME_ENABLED.load(Ordering::Acquire) {
         return;
@@ -323,19 +321,13 @@ unsafe extern "C" fn draw() {
         return;
     };
     // A pending update may reuse the last complete card, but never another session.
-    let lightweight = LIGHTWEIGHT_REQUESTED.load(Ordering::Acquire);
     if !view.matches_session(
-        lightweight,
         REQUESTED_FIGHTER.load(Ordering::Acquire),
         VIEW_GENERATION.load(Ordering::Acquire),
     ) {
         return;
     }
     let menu_scale = view.appearance.ui_scale(display.y);
-    if lightweight {
-        lightweight::draw(&view, display, menu_scale);
-        return;
-    }
     draw_card(&view, display, menu_scale);
 }
 

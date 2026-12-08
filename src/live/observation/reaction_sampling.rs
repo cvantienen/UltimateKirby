@@ -364,7 +364,7 @@ pub(super) fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admiss
         ledge_priority,
         ..
     } = *a;
-    let oos_reserved = automatic_suspended
+    let oos_reserved = automatic_suspended && !p.policy.spacing_held
         || state.delivery.action_owner.current_owner() != Some(Owner::OutOfShield)
             && (ledge_priority || file_ledge_timeline);
     let oos_allowed = oos_enabled
@@ -395,9 +395,11 @@ pub(super) fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admiss
             .unwrap_or((GameplayContext::default(), [None; 8]));
         let oos = &mut state.survival.oos;
         let settings_menu = &state.presentation.settings_menu;
-        let sequences = settings_menu
-            .as_ref()
-            .map_or(Default::default(), |m| m.automatic_sequences());
+        let sequences = if p.policy.spacing_held {
+            Default::default()
+        } else {
+            settings_menu.as_ref().map_or(Default::default(), |m| m.automatic_sequences())
+        };
         oos.sample_automatic_configured(
             oos_allowed,
             context,

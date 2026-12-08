@@ -130,7 +130,10 @@ pub(super) fn mapper_action_intents(state: &mut State, inputs: MapperIntentInput
         committed_intent(
             Owner::Spacing,
             state.presentation.settings_menu.as_ref().is_some_and(|m| {
-                m.auto_spacing_held() && !m.preview_slot().is_some_and(|slot| slot.is_button())
+                m.auto_spacing_held()
+                    && !state.survival.autopilot_guarding
+                    && state.survival.oos_output.owned == 0
+                    && !m.preview_slot().is_some_and(|slot| slot.is_button())
             }),
         ),
         Intent {

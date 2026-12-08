@@ -7,7 +7,7 @@ impl MenuSelection {
 
     /// Recipe editor commands, its Back press and the list manager.
     pub(super) fn editor_input(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
-        if !s.editing || self.unified && !s.allow_editing {
+        if !s.editing || !s.allow_editing {
             return None;
         }
         // A modified Save press must explain why nothing was written. This
@@ -210,7 +210,7 @@ impl MenuSelection {
     /// X starts or stops a test of the selected recipe.
     pub(super) fn test_press(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
         if !(s.editing
-            && (!self.unified || s.allow_editing)
+            && (s.allow_editing)
             && !s.toggled
             && s.pressed & MAPPER_X != 0
             && self.command_buttons(s.buttons) & (MAPPER_L | MAPPER_Y | MAPPER_PLUS) == 0

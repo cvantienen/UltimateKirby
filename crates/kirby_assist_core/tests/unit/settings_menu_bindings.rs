@@ -358,10 +358,11 @@ fn button_pages_expose_only_normal_and_input_sequence_editing() {
     let (p, mut m) = setup("", 6);
     tap(&mut m, &p, MAPPER_MINUS);
     assert!(m.quick_menu && !m.button_menu && !m.modes_menu);
-    assert!(MenuSelection::LEDGE_ROWS.iter().all(|r| m.row_visible(*r)));
+    assert!(MenuSelection::TRAINING_LEDGE_ROWS.iter().filter(|r| r.slot().is_some()).all(|r| m.row_visible(*r)));
     assert!(!m.row_visible(MenuRow::XSequence));
     m.row = MenuRow::ButtonsPage;
     tap(&mut m, &p, MAPPER_L | MENU_STICK_CLICK);
+    m.input(MAPPER_L, &p);
     assert!(m.quick_menu && m.button_menu);
     assert!(MenuSelection::BUTTON_ROWS.iter().all(|r| m.row_visible(*r)));
     assert!(!m.row_visible(MenuRow::Neutral));
@@ -380,6 +381,7 @@ fn button_pages_expose_only_normal_and_input_sequence_editing() {
     assert!(m.button_menu && m.quick_menu);
     m.row = MenuRow::ModesPage;
     tap(&mut m, &p, MAPPER_L | MENU_STICK_CLICK);
+    m.input(MAPPER_L, &p);
     assert!(m.modes_menu);
     tap(&mut m, &p, MAPPER_MINUS);
     assert!(m.menu_hidden);

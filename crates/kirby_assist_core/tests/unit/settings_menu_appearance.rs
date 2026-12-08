@@ -27,7 +27,9 @@ fn settings_navigation_adjustment_reset_and_save_never_start_actions() {
     m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     let tap = |m: &mut MenuSelection, b| {
         m.input(0, &p);
-        m.input(b | MENU_STICK_CLICK | crate::shared::native_input::MAPPER_L, &p)
+        let consumed = m.input(b | MENU_STICK_CLICK | crate::shared::native_input::MAPPER_L, &p);
+        if b == MENU_STICK_CLICK { m.input(crate::shared::native_input::MAPPER_L, &p); }
+        consumed
     };
     tap(&mut m, DPAD_RIGHT);
     assert_eq!(m.appearance.theme, 1);
@@ -53,7 +55,6 @@ fn settings_navigation_adjustment_reset_and_save_never_start_actions() {
 fn appearance_actions_require_navigation_but_saving_does_not_require_training() {
     let p = MenuPresets::default();
     let mut m = MenuSelection::new(&p);
-    m.unified = true;
     m.menu_hidden = false;
     m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     m.appearance.theme = 2;

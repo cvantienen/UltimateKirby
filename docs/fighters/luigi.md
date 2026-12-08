@@ -49,7 +49,7 @@ remain a historical snapshot, not newly verified assets or your installed/menu s
 
 ## Saved ledge responses
 
-Training starts with the menu hidden; **Minus** opens it. Outside Training the lightweight selector starts visible.
+The unified menu starts hidden in every battle; **Minus** opens it. Training enables editing tools in the same menu.
 Up/Down selects a row; Left/Right cycles its
 choices. Activate the configured Ledge Assist binding to run selected responses; consult Controls for your layout. Bold choices are supplied file defaults, not Rust defaults.
 

@@ -134,8 +134,7 @@ impl MenuSelection {
     pub const APPEARANCE_ROWS: usize = 15;
 
     pub fn appearance_page(&self) -> bool {
-        !self.lightweight
-            && self.training_categories_active
+        self.training_categories_active
             && self.training_category == Self::APPEARANCE_CATEGORY
     }
 

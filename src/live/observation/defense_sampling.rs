@@ -7,6 +7,8 @@ pub(super) fn sample_spacing(state: &mut State, p: &Pass, c: &Collected, tick: i
         .settings_menu
         .as_ref()
         .is_some_and(|m| m.auto_spacing_held())
+        && !state.survival.autopilot_guarding
+        && state.survival.oos_output.owned == 0
         && state.delivery.action_owner.allows(Owner::Spacing);
     if let Some((context, target)) = c.spacing_observation.filter(|_| held) {
         let config = p.policy.analysis_settings.auto_spacing(p.fighter_kind);

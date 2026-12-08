@@ -7,8 +7,7 @@ move definitions, animation rate, or fighter status.
 
 Select **Spacing** with the **R3 L mode swap** binding, then hold **L**. Release
 L to stop requests; this cannot cancel a move already accepted by the engine.
-In the lightweight menu, **L + R3** changes pages instead. Training's visible
-R3 editor controls are unchanged; hide it to use the mode swap.
+The unified menu uses L + ZL for categories and L + R3 for selection/Actions. Bare R3 keeps its mode-swap assignment even while the menu is visible.
 
 The current policy uses `auto_spacing_minimum_distance` (fallback 15),
 `auto_spacing_engagement_range` (20), `auto_spacing_engagement_height` (12),
