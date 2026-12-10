@@ -300,7 +300,75 @@ pub fn contact_with_shape(
             }
         }
     }
-    (interval[0] < last).then_some(interval[0])
+    // The catalog supplies reach, not native catch/hurtbox geometry. Round
+    // the padded root/reach corners instead of treating every slab corner as
+    // contact; this remains a conservative, root-space capsule estimate.
+    let contact = capsule_contact(interval, relative, velocity, t.reach, padding, height)?;
+    (contact < last).then_some(contact)
+}
+
+fn capsule_contact(
+    interval: [f32; 2],
+    position: [f32; 2],
+    velocity: [f32; 2],
+    reach: f32,
+    padding: f32,
+    height: f32,
+) -> Option<f32> {
+    // Degenerate user-authored shapes retain their exact slab semantics.
+    if padding == 0.0 || height == 0.0 {
+        return Some(interval[0]);
+    }
+    let mut earliest = None;
+    for (low, high, center) in [
+        (0.0, reach, None),
+        (-padding, 0.0, Some(0.0)),
+        (reach, reach + padding, Some(reach)),
+    ] {
+        let mut time = interval;
+        if velocity[0] == 0.0 {
+            if !(low..=high).contains(&position[0]) {
+                continue;
+            }
+        } else {
+            let a = (low - position[0]) / velocity[0];
+            let b = (high - position[0]) / velocity[0];
+            time[0] = time[0].max(a.min(b));
+            time[1] = time[1].min(a.max(b));
+        }
+        if time[0] > time[1] {
+            continue;
+        }
+        if let Some(center) = center {
+            let x = f64::from(position[0] - center) / f64::from(padding);
+            let y = f64::from(position[1]) / f64::from(height);
+            let vx = f64::from(velocity[0]) / f64::from(padding);
+            let vy = f64::from(velocity[1]) / f64::from(height);
+            let a = vx * vx + vy * vy;
+            let b = 2.0 * (x * vx + y * vy);
+            let c = x * x + y * y - 1.0;
+            if a == 0.0 {
+                if c > 0.0 {
+                    continue;
+                }
+            } else {
+                let discriminant = b * b - 4.0 * a * c;
+                if discriminant < 0.0 {
+                    continue;
+                }
+                let root = discriminant.sqrt();
+                time[0] = time[0].max(((-b - root) / (2.0 * a)) as f32);
+                time[1] = time[1].min(((-b + root) / (2.0 * a)) as f32);
+                if time[0] > time[1] {
+                    continue;
+                }
+            }
+        }
+        if earliest.is_none_or(|previous| time[0] < previous) {
+            earliest = Some(time[0]);
+        }
+    }
+    earliest
 }
 
 /// Owns the defensive dodge and configured punish proposal without merging their lifecycles.

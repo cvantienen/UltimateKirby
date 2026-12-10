@@ -17,6 +17,115 @@ fn enemy(x: f32, y: f32) -> Option<Opponent> {
 }
 
 #[test]
+fn shared_contact_estimates_validate_deadlines_and_geometry_time() {
+    use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
+    let contact = ContactEstimate::new(4., ContactConfidence::Estimated).unwrap();
+    assert!(contact.within_vulnerability_window(Some(4.), Some(5.)));
+    assert!(!contact.within_vulnerability_window(Some(5.), None));
+    assert!(!contact.within_vulnerability_window(None, Some(4.)));
+    assert!(ContactEstimate::new(f32::NAN, ContactConfidence::Estimated).is_none());
+    let observed = crate::policies::autopilot_guard::active_hitbox_contact(
+        [0.; 3], [0.; 2], crate::policies::autopilot_guard::Hitbox {
+            start: [12., 8., 0.], end: [12., 8., 0.], radius: 2., velocity: [-1., 0.],
+        }, crate::policies::autopilot_guard::Envelope::default(),
+    ).unwrap();
+    assert_eq!(observed.confidence, ContactConfidence::ObservedGeometry);
+    assert!((observed.in_frames - 4.).abs() < 0.001);
+}
+
+#[test]
+fn spacing_rejects_known_invulnerability_but_allows_aggressive_interception() {
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA, ..config() };
+    let c = context(true);
+    let motion = crate::shared::observations::gameplay::MotionTiming {
+        kind: 1, frame: 1.0, rate: 1.0, remaining: Some(20.0),
+    };
+    let target = Opponent { position: [10., 0.], motion: Some(motion), vulnerable: false,
+        vulnerable_in: Some(30.), ..Default::default() };
+    assert!(!Spacing::default().sample(1, true, cfg, c, Some(target)).attack);
+    let vulnerable = Opponent { vulnerable: true, vulnerable_in: Some(0.), ..target };
+    assert!(Spacing::default().sample(1, true, cfg, c, Some(vulnerable)).attack);
+    assert!(Spacing::default().sample(1, true, cfg,
+        GameplayContext { shield_threat: true, ..c }, Some(vulnerable)).attack);
+}
+
+#[test]
+fn aerial_closing_momentum_retreats_before_current_gap_is_small() {
+    let cfg = Config { engagement_range: 0., minimum_distance: 20., ..config() };
+    let c = GameplayContext { velocity: [3., 0.], ..context(true) };
+    let target = Opponent { position: [30., 0.], velocity: [-1., 0.], ..Default::default() };
+    assert_eq!(Spacing::default().sample(1, true, cfg, c, Some(target)).controller.stick, Some([-1., 0.]));
+    let separating = Opponent { velocity: [4., 0.], ..target };
+    assert_eq!(Spacing::default().sample(1, true, cfg, c, Some(separating)), Output::default());
+}
+
+#[test]
+fn aerial_retreat_has_a_small_exit_deadband_without_delaying_interception() {
+    let cfg = Config { engagement_range: 0., minimum_distance: 20., ..config() };
+    let c = context(true);
+    let mut spacing = Spacing::default();
+    assert_eq!(spacing.sample(1, true, cfg, c, enemy(19., 0.)).controller.stick, Some([-1., 0.]));
+    assert_eq!(spacing.sample(2, true, cfg, c, enemy(21., 0.)).controller.stick, Some([-1., 0.]));
+    assert_eq!(spacing.sample(3, true, cfg, c, enemy(22., 0.)), Output::default());
+}
+
+#[test]
+fn incoming_target_is_intercepted_before_current_attack_range() {
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA, ..config() };
+    let c = context(true);
+    let startup = crate::fighters::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap()
+        .active.iter().map(|span| span.first).min().unwrap() as f32;
+    let target = Opponent { position: [cfg.engagement_range + startup - 1., 0.], velocity: [-1., 0.], ..Default::default() };
+    assert!(Spacing::default().sample(1, true, cfg, c, Some(target)).attack);
+    assert!(!Spacing::default().sample(1, true, cfg, c,
+        Some(Opponent { velocity: [1., 0.], ..target })).attack);
+}
+
+#[test]
+fn aerial_move_selection_can_use_vertical_coverage_without_turning() {
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA,
+        engagement_range: 20., engagement_height: 8., ..config() };
+    let c = GameplayContext { facing: -1., ..context(true) };
+    let target = enemy(7., 9.);
+    let out = Spacing::default().sample(1, true, cfg, c, target);
+    assert!(out.attack);
+    assert_eq!(out.controller.stick, Some([0., 1.]));
+}
+
+#[test]
+fn observed_attack_recovery_allows_reengagement_without_forced_far_retreat() {
+    let cfg = Config { minimum_distance: 10., engagement_range: 20., ..config() };
+    let mut spacing = Spacing::default();
+    let c = context(true);
+    let target = enemy(20., 0.);
+    assert!(spacing.sample(1, true, cfg, c, target).attack);
+    spacing.mapped(1);
+    let recovery = GameplayContext { can_air_attack: false, can_control: false, status: status::ATTACK_AIR, ..c };
+    assert!(!spacing.sample(2, true, cfg, recovery, target).attack);
+    spacing.mapped(2);
+    let recovered = GameplayContext { hit_confirmed: true, ..c };
+    assert!(spacing.sample(3, true, cfg, recovered, target).attack);
+}
+
+#[test]
+fn known_vertical_move_uses_vertical_reach_not_horizontal_reach() {
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA,
+        engagement_range: 20., engagement_height: 8., ..config() };
+    assert!(Spacing::default().sample(1, true, cfg, context(true), enemy(0., 18.)).attack);
+    assert!(!Spacing::default().sample(1, true, cfg, context(true), enemy(10., 18.)).attack);
+}
+
+#[test]
+fn spacing_air_projection_accounts_for_relative_gravity() {
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA, ..config() };
+    let c = GameplayContext { air_physics: crate::shared::observations::gameplay::AirPhysics::new(0.1, 2.),
+        ..context(true) };
+    let target = Opponent { position: [10., 0.], ..Default::default() };
+    let projected = attack_offset(cfg, c, target, [1., 0.]).unwrap();
+    assert!(projected[1] > 0.);
+}
+
+#[test]
 fn spacing_prediction_uses_selected_startup_delay_and_relative_velocity() {
     let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA, ..config() };
     let startup = crate::fighters::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap()
@@ -201,7 +310,7 @@ fn same_tick_retreat_uses_current_cap_without_rearming_an_attack() {
 }
 
 #[test]
-fn retreat_is_immediate_direct_percentage_and_has_no_hysteresis_or_threat_gate() {
+fn retreat_uses_direct_percentage_with_air_only_exit_deadband() {
     for airborne in [false, true] {
         for strength in [0., 0.25, 0.5, 1.] {
             for side in [-1., 1.] {
@@ -213,7 +322,8 @@ fn retreat_is_immediate_direct_percentage_and_has_no_hysteresis_or_threat_gate()
                 assert!(!out.attack);
                 assert_eq!(out.controller.stick, Some([-side * strength, 0.]));
                 assert_eq!(out.controller.requested, 0);
-                assert_eq!(spacing.sample(2, true, cfg, c, enemy(side * 30., 0.)).controller.stick, None);
+                assert_eq!(spacing.sample(2, true, cfg, c, enemy(side * 30., 0.)).controller.stick,
+                    if airborne { Some([-side * strength, 0.]) } else { None });
                 assert_eq!(spacing.sample(3, true, cfg, c, enemy(-side * 25., 0.)).controller.stick,
                     Some([side * strength, 0.]));
                 assert_eq!(spacing.sample(4, true, cfg, c, None), Output::default());

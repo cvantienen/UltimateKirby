@@ -209,8 +209,9 @@ pub(super) unsafe fn observe(
             }
         }
     }
-    if scan_incomplete {
-        best = None;
+    // Missing geometry cannot invalidate a verified threat or prove safety.
+    if scan_incomplete && best.is_none() {
+        return None;
     }
     // Projectile progress also advances bounded delivery/hold accounting when
     // the player's idle pose has a frozen native animation frame.

@@ -15,6 +15,8 @@ pub(super) struct Timing {
     pub delivery: u8,
     /// Runtime timeout value used by Timing..
     pub timeout: u16,
+    /// Catalog contact startup, independent of authored input delivery length.
+    pub startup: Option<f32>,
 }
 impl Timing {
     /// Returns the `legacy` result.
@@ -22,6 +24,7 @@ impl Timing {
         Self {
             delivery: 4,
             timeout: 120,
+            startup: None,
         }
     }
 }
@@ -132,8 +135,13 @@ impl ShieldUpB {
             self.cancel();
             return ControllerOutput::default();
         }
+        let startup = timing.startup.map(|frames| frames + lc.input_delay);
         let valid = |e: Opponent| {
-            e.vulnerable
+            lc.input_delay.is_finite()
+                && (0.0..=120.0).contains(&lc.input_delay)
+                && super::simple::timing_feasible(e, startup)
+                && startup.is_none_or(|frames| super::simple::projected_within_range(c, lc, e, range, height, frames))
+                && e.vulnerable
                 && super::automatic_shield_target_status(e.status)
                 && super::target_within_range(c.position, e.position, range, height)
         };

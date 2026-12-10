@@ -35,12 +35,20 @@ pub(super) fn target_valid(
         shielded,
         ..
     } = reach;
+    if startup.is_some_and(|frames| !frames.is_finite() || !(0.0..=120.0).contains(&frames) || frames == 0.) {
+        return false;
+    }
+    let startup = startup.map(|frames| frames + lc.input_delay);
+    if !lc.input_delay.is_finite() || !(0.0..=120.0).contains(&lc.input_delay) {
+        return false;
+    }
     e.vulnerable
         && super::automatic_grab_target_status_with_shield(e.status, shielded)
         && c.facing.is_finite()
         && c.facing.abs() >= 0.5
         && super::target_within_range(c.position, e.position, range, height)
         && (e.position[0] - c.position[0]) * c.facing > 0.
+        && timing_feasible(e, startup)
         && {
             let relative = e.velocity[0] - lc.velocity[0];
             relative.is_finite()
@@ -52,7 +60,37 @@ pub(super) fn target_valid(
                             projected * c.facing > 0. && projected.abs() <= range
                         }))
         }
+        && startup.filter(|f| f.is_finite() && *f > 0. && *f <= 120.)
+            .is_none_or(|frames| {
+                projected_within_range(c, lc, e, range, height, frames)
+            })
 }
+
+pub(super) fn timing_feasible(e: Opponent, startup: Option<f32>) -> bool {
+    use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
+    match startup {
+        Some(frames) => ContactEstimate::new(frames, ContactConfidence::Estimated)
+            .is_some_and(|contact| contact.within_vulnerability_window(e.vulnerable_in, e.actionable_in)),
+        // Unknown move timing cannot establish a punish, but legacy admission
+        // remains available unless the target is already known actionable.
+        None => e.actionable_in.is_none_or(|frames| frames.is_finite() && frames > 0.)
+            && e.vulnerable_in.is_none_or(|frames| frames.is_finite() && frames == 0.),
+    }
+}
+
+pub(super) fn projected_within_range(
+    c: super::Context,
+    lc: GameplayContext,
+    e: Opponent,
+    range: f32,
+    height: f32,
+    frames: f32,
+) -> bool {
+    let own = [c.position[0] + lc.velocity[0] * frames, c.position[1] + lc.velocity[1] * frames];
+    let enemy = [e.position[0] + e.velocity[0] * frames, e.position[1] + e.velocity[1] * frames];
+    super::target_within_range(own, enemy, range, height)
+}
+
 /// Runtime Smash data carried by `Grab`.
 #[derive(Default)]
 pub(super) struct Grab {

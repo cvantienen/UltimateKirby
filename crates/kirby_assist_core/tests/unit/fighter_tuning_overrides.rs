@@ -93,9 +93,8 @@ fn invalid_settings_reject_before_loading() {
     assert!(Catalog::parse("[yoshi.settings]\n[yoshi.settings]\n").is_err());
 }
 #[test]
-fn retired_auto_spacing_overrides_are_rejected() {
+fn retained_auto_spacing_overrides_parse_for_compatibility() {
     for (key, value) in [
-        ("auto_defense_lead_frames", "10"),
         ("auto_spacing_ground_speed", "1"),
         ("auto_spacing_maximum_drift", "0.6"),
         ("auto_spacing_minimum_drift", "0.15"),
@@ -115,12 +114,15 @@ fn retired_auto_spacing_overrides_are_rejected() {
         ("auto_spacing_aerial_height", "13.5"),
         ("auto_spacing_aerial_commitment", "31"),
     ] {
-        for value in [value, "invalid"] {
-            let message = format!("unknown fighter setting {key}");
-            assert_eq!(Tuning::default().set(key, value).unwrap_err(), message);
-            let source = format!("# saved tuning\n\n[yoshi.settings]\n{key}={value}");
-            assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 4: {message}"));
-        }
+        let mut expected = Tuning::default();
+        expected.set(key, value).unwrap();
+        let source = format!("# saved tuning\n\n[yoshi.settings]\n{key}={value}");
+        assert_eq!(Catalog::parse(&source).unwrap().tuning[&crate::fighters::fighter_kinds::YOSHI], expected);
+        assert!(Tuning::default().set(key, "invalid").is_err());
+    }
+    for value in ["10", "invalid"] {
+        assert_eq!(Tuning::default().set("auto_defense_lead_frames", value).unwrap_err(),
+            "unknown fighter setting auto_defense_lead_frames");
     }
 }
 
@@ -139,7 +141,6 @@ fn active_auto_spacing_overrides_roundtrip_independently() {
 #[test]
 fn auto_spacing_rejects_invalid_fields() {
     for text in [
-        "auto_spacing_ground_move=1.5",
         "auto_spacing_aerial_move=6",
         "auto_spacing_ground_move=-1",
         "auto_spacing_minimum_distance=NaN",
@@ -173,7 +174,18 @@ fn active_auto_spacing_saved_lucina_values_survive_new_defaults() {
         ("auto_spacing_maximum_drift", "0.45"),
     ] {
         let source = format!("[lucina.settings]\nauto_spacing_minimum_distance=12\n{key}={value}");
-        assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 3: unknown fighter setting {key}"));
+        let catalog = Catalog::parse(&source).unwrap();
+        let tuning = catalog.tuning[&crate::fighters::fighter_kinds::LUCINA];
+        let i = KEYS.iter().position(|candidate| *candidate == key).unwrap();
+        assert_eq!(tuning.0[i], Some(value.parse().unwrap()));
+        let saved = persist::update_tuning(&source, crate::fighters::fighter_kinds::LUCINA, tuning).unwrap();
+        let loaded = Catalog::parse(&saved).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA];
+        if i == AUTO_SPACING_GROUND_SPEED || i == AUTO_SPACING_MAXIMUM_DRIFT {
+            assert_eq!(loaded.0[i], tuning.0[i]);
+        } else {
+            assert_eq!(loaded.0[i], None);
+        }
+        assert_eq!(loaded.auto_spacing(crate::fighters::fighter_kinds::LUCINA), tuning.auto_spacing(crate::fighters::fighter_kinds::LUCINA));
     }
     let catalog = Catalog::parse("[lucina.settings]\nauto_spacing_minimum_distance=12\n").unwrap();
     let tuning = catalog.tuning[&crate::fighters::fighter_kinds::LUCINA];

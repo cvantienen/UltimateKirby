@@ -165,7 +165,7 @@ impl ModeRules {
 
     pub fn admits(self, owner: Owner) -> bool {
         if self.counter_held {
-            return matches!(owner, Owner::Counter | Owner::GrabDodge);
+            return matches!(owner, Owner::Safety | Owner::Counter | Owner::GrabDodge);
         }
         if feature(owner).activation == Activation::HeldCounter {
             return false;
@@ -177,20 +177,23 @@ impl ModeRules {
     }
 
     pub fn safety_interrupts(self) -> bool {
-        !self.counter_held
+        true
     }
 
     /// Admission governs new work; committed work survives changing automatic
     /// gates. Counter hold and the spacing dodge handoff are explicit exceptions.
     pub fn allows(self, owner: Owner, committed: Option<Owner>) -> bool {
+        // Safety proposals are present only for native survival phases.
+        if owner == Owner::Safety && self.safety_interrupts() {
+            return true;
+        }
         if self.counter_held {
             return self.admits(owner)
                 && (committed.is_none()
                     || committed == Some(owner)
                     || owner == Owner::GrabDodge && committed == Some(Owner::Counter));
         }
-        owner == Owner::Safety && self.safety_interrupts()
-            || self.spacing_held
+        self.spacing_held
                 && matches!(owner, Owner::GrabDodge | Owner::OutOfShield | Owner::Defense)
                 && self.admits(owner)
                 && matches!(committed, None | Some(Owner::Spacing))
@@ -217,7 +220,7 @@ impl ModeRules {
     }
 
     pub fn counter_hold_displaces(held: bool, previous: bool, committed: Owner) -> bool {
-        held && !matches!(committed, Owner::Counter | Owner::GrabDodge)
+        held && !matches!(committed, Owner::Safety | Owner::Counter | Owner::GrabDodge)
             || previous && committed == Owner::Counter && !held
     }
 }

@@ -390,6 +390,24 @@ fn ledge_observer_skips_nonfinite_candidates_instead_of_hiding_valid_target() {
 }
 
 #[test]
+fn spacing_observer_supplies_timing_and_ranks_full_spatial_distance() {
+    let mut own = Actor::new(1);
+    let mut overhead = Box::new(Actor::new(2));
+    overhead.position = [1., 80., 0.];
+    let mut nearby = Box::new(Actor::new(3));
+    nearby.position = [12., 0., 0.];
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![overhead, nearby]);
+    let target = unsafe { observations::spacing_opponent(&source_reads(), own.object(), 1) }.unwrap();
+    assert_eq!(target.id, 3);
+    assert!(target.vulnerable);
+    assert_eq!(target.vulnerable_in, Some(0.));
+    assert_eq!(target.actionable_in, Some(0.));
+    assert_eq!(target.motion.unwrap().remaining, Some(29.));
+    assert_eq!(target.attack_active, Some(true));
+    SOURCES.with(|sources| sources.borrow_mut().clear());
+}
+
+#[test]
 fn spacing_observer_preserves_drift_but_not_frozen_or_invalid_velocity() {
     let mut own = Actor::new(1);
     for (velocity, stopped, expected) in [

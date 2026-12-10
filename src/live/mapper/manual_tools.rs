@@ -224,12 +224,7 @@ pub(super) fn sample_damage_sticks(
         .zip(state.session_route.fighter_kind)
         .map_or(defaults, |(menu, kind)| menu.damage_sticks(kind, defaults));
     let sdi_context = state.survival.sdi_context;
-    let damage_enabled = kirby_assist_core::config::AUTO_DAMAGE_STICK_ENABLED
-        && !state
-            .presentation
-            .settings_menu
-            .as_ref()
-            .is_some_and(|menu| menu.counter_held());
+    let damage_enabled = kirby_assist_core::config::AUTO_DAMAGE_STICK_ENABLED;
     let sdi_enabled = damage_enabled && sdi_enabled && manual_scope && fresh;
     let di_context = state.survival.di_context;
     let damage_trajectory = state.survival.damage_trajectory;

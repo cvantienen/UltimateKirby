@@ -643,6 +643,22 @@ fn pending_shield_dodge_holds_through_hitstop_but_releases_on_air() {
 }
 
 #[test]
+fn rounded_grab_padding_rejects_diagonal_corners_but_keeps_continuous_entry() {
+    use kirby_assist_core::policies::spot_dodge::contact_with_shape;
+    let t = Target { frame: 6., position: [0., 0.], facing: 1., reach: 12., ..target() };
+    for x in [-2.5, 14.5] {
+        let c = Context { position: [x, 7.], ..context(0.) };
+        assert_eq!(contact_with_shape(c, t, 6., 3., 8.), None);
+        assert_eq!(contact_with_shape(Context { position: [x, 0.], ..c }, t, 6., 3., 8.), Some(0.));
+    }
+    let c = Context { position: [15., 4.], velocity: [-2., 0.], ..context(0.) };
+    let expected = (3. - 3. * (0.75_f32).sqrt()) / 2.;
+    let actual = contact_with_shape(c, t, 6., 3., 8.).unwrap();
+    assert!((actual - expected).abs() < 0.00001);
+    assert_eq!(contact_with_shape(c, Target { frame: 8., ..t }, 6., 3., 8.), None);
+}
+
+#[test]
 fn fast_grab_crossing_between_half_frame_samples_is_detected() {
     let t = Target {
         frame: 5.0,

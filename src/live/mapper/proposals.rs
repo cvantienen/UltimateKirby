@@ -371,14 +371,7 @@ pub(super) fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
         .map_or(config.controls.auto_mash, |menu| {
             menu.auto_mash(config.controls.auto_mash)
         });
-    let mash_stick = if fresh
-        && auto_mash
-        && !state
-            .presentation
-            .settings_menu
-            .as_ref()
-            .is_some_and(|menu| menu.counter_held())
-    {
+    let mash_stick = if fresh && auto_mash {
         state.delivery.mash_stick
     } else {
         None

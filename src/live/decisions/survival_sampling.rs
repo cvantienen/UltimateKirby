@@ -4,19 +4,6 @@ use super::*;
 /// Mash and tech sampling. Returns the policy tick, absent during hitstop.
 ///
 pub(super) fn sample_tech_and_mash(state: &mut State, p: &Pass) -> Option<i64> {
-    if state
-        .presentation
-        .settings_menu
-        .as_ref()
-        .is_some_and(|menu| menu.counter_held())
-    {
-        state.survival.tech_input = None;
-        state.survival.tech_output = Default::default();
-        state.delivery.policy = None;
-        state.delivery.policy_tick = None;
-        state.delivery.mash_stick = None;
-        return None;
-    }
     let Pass {
         config,
         object_id,

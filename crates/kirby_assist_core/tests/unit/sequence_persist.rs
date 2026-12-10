@@ -1,4 +1,43 @@
 use super::*;
+
+#[test]
+fn legacy_tuning_parses_but_saves_omit_only_retired_fields() {
+    use crate::fighters::fighter_tuning::*;
+    let retired = (PUNISH_DOWN_REACH..=ROLL_GRAB_WATCH)
+        .chain(AUTO_SPACING_GROUND_MOVE..=AUTO_SPACING_AERIAL_COMMITMENT)
+        .chain(AUTO_SPACING_MINIMUM_DRIFT..=AUTO_SPACING_BRAKING_DISTANCE);
+    let mut source = String::from("[lucina.settings]\n");
+    for i in retired.clone() {
+        let value = if Tuning::is_bool(i) { "true" } else { "1" };
+        source.push_str(&format!("{}={value}\n", KEYS[i]));
+    }
+    source.push_str("auto_spacing_ground_speed=0.7\nauto_spacing_maximum_drift=0.8\nauto_spacing_engagement_range=35.5\n");
+    let recipe = "[lucina.roll.custom]\n# authored input stays intact\nname=Custom\nstart_delay=0\nactions=opponent_input:a:0:-1:4\n";
+    source.push_str(recipe);
+    let before = Catalog::parse(&source).unwrap();
+    let tuning = before.tuning[&crate::fighters::fighter_kinds::LUCINA];
+    for i in retired.clone() {
+        assert_eq!(tuning.0[i], Some(1.));
+    }
+    let saved = update_tuning(&source, crate::fighters::fighter_kinds::LUCINA, tuning).unwrap();
+    assert!(saved.contains(recipe));
+    let after = Catalog::parse(&saved).unwrap();
+    assert_eq!(after.entries(), before.entries());
+    let clean = after.tuning[&crate::fighters::fighter_kinds::LUCINA];
+    for i in retired {
+        assert_eq!(clean.0[i], None, "{}", KEYS[i]);
+    }
+    assert_eq!(clean.0[AUTO_SPACING_GROUND_SPEED], Some(0.7));
+    assert_eq!(clean.0[AUTO_SPACING_MAXIMUM_DRIFT], Some(0.8));
+    assert_eq!(clean.0[AUTO_SPACING_ENGAGEMENT_RANGE], Some(35.5));
+    let spacing = clean.auto_spacing(crate::fighters::fighter_kinds::LUCINA);
+    assert_eq!(spacing.ground_speed, 0.7);
+    assert_eq!(spacing.air_speed, 0.8);
+    assert_eq!(
+        update_tuning(&saved, crate::fighters::fighter_kinds::LUCINA, clean).unwrap(),
+        saved
+    );
+}
 /// `SOURCE` is a configuration value used by the Smash runtime.
 const SOURCE: &str = "# keep\n[yoshi.roll.grab]\nname = Tongue grab\ndefault=true\nstart_delay=0\nactions=grab\n\n[kirby.roll.a]\nstart_delay=0\nactions=a\n";
 /// Returns the `sequence` result.
@@ -167,10 +206,26 @@ fn saved_range_and_condition_options_keep_immediate_defaults() {
 fn saving_a_ledge_recipe_rejects_unsupported_button_sections() {
     let archived = "[universal.x.old]\nname=Archived\nstart_delay=0\nactions=old_syntax\n";
     let source = format!("{archived}[kirby.neutral.keep]\nstart_delay=0\nactions=grab\n");
-    let error = update(&source, 6, PresetSlot::Neutral, "keep", sequence("hold:a:4"), false).unwrap_err();
+    let error = update(
+        &source,
+        6,
+        PresetSlot::Neutral,
+        "keep",
+        sequence("hold:a:4"),
+        false,
+    )
+    .unwrap_err();
     assert_eq!(error, "line 1: unknown fighter universal");
     let migrated = "[kirby.neutral.keep]\nstart_delay=0\nactions=grab\n";
-    let updated = update(migrated, 6, PresetSlot::Neutral, "keep", sequence("hold:a:4"), false).unwrap();
+    let updated = update(
+        migrated,
+        6,
+        PresetSlot::Neutral,
+        "keep",
+        sequence("hold:a:4"),
+        false,
+    )
+    .unwrap();
     let catalog = Catalog::parse(&updated).unwrap();
     assert_eq!(catalog.len(), 1);
     assert_eq!(catalog.entries()[0].sequence, sequence("hold:a:4"));
@@ -456,7 +511,18 @@ fn every_action_variant_and_direction_roundtrips_through_writer_and_parser() {
 #[test]
 fn unrelated_save_preserves_authored_mode_swap_header() {
     let source = "# authored\r\n  [kirby.dpad_up.My_Swap] # keep\r\nname = My swap\r\nbuiltin = l_mode_swap\r\ndefault = true\r\n[kirby.neutral.keep]\nstart_delay=0\nactions=grab\n";
-    let updated = update(source, crate::fighters::fighter_kinds::KIRBY, PresetSlot::Neutral, "keep", sequence("hold:a:4"), false).unwrap();
+    let updated = update(
+        source,
+        crate::fighters::fighter_kinds::KIRBY,
+        PresetSlot::Neutral,
+        "keep",
+        sequence("hold:a:4"),
+        false,
+    )
+    .unwrap();
     assert!(updated.starts_with(source.split("[kirby.neutral.keep]").next().unwrap()));
-    assert_eq!(Catalog::parse(&updated).unwrap().entries()[0].slot, PresetSlot::DpadUp);
+    assert_eq!(
+        Catalog::parse(&updated).unwrap().entries()[0].slot,
+        PresetSlot::DpadUp
+    );
 }

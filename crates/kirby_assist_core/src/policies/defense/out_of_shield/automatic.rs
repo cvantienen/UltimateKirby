@@ -102,6 +102,7 @@ fn backup_timing(s: &Sequence) -> Option<super::shield_up_b::Timing> {
     Some(super::shield_up_b::Timing {
         delivery: frames,
         timeout: s.timeout,
+        startup: None,
     })
 }
 
@@ -299,9 +300,15 @@ impl OutOfShield {
 
     /// Runs the backup.
     fn run_backup(&mut self, f: &Sample, allowed: bool, c: Context) -> ControllerOutput {
-        let timing = f
+        let mut timing = f
             .backup_timing()
             .unwrap_or_else(super::shield_up_b::Timing::legacy);
+        if f.config.backup.is_none_or(crate::policies::reaction_rules::starts_direct_up_b) {
+            timing.startup = crate::fighters::fighter_data::fighter(c.kind)
+                .and_then(|fighter| fighter.move_for_motion(crate::shared::timing::motion_hash("special_hi")))
+                .and_then(|data| data.active.iter().map(|span| span.first).min())
+                .map(f32::from);
+        }
         self.shield_up_b.sample(
             allowed,
             c,

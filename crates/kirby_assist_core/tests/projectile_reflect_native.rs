@@ -552,7 +552,7 @@ fn unknown_catalog_timing_keeps_observed_melee_contact() {
 }
 
 #[test]
-fn unreadable_competitors_preserve_known_counter_but_withhold_projectile_reflection() {
+fn unreadable_competitors_preserve_known_counter_and_projectile_reflection() {
     let mut own = reset();
     counter_enemy(|_| {});
     counter_enemy(|e| {
@@ -583,7 +583,7 @@ fn unreadable_competitors_preserve_known_counter_but_withhold_projectile_reflect
         p.id += 1;
         p.geometry.x = f32::NAN;
     });
-    assert!(unsafe {
+    assert_eq!(unsafe {
         reflect::observe(
             &frame::FrameReads,
             &mut *own,
@@ -596,7 +596,7 @@ fn unreadable_competitors_preserve_known_counter_but_withhold_projectile_reflect
     }
     .unwrap()
     .2
-    .is_none());
+    .unwrap().id, 0x10000002);
 }
 
 #[test]
@@ -857,7 +857,7 @@ fn actual_capability_team_situation_and_active_geometry_filter_the_incoming_shot
             6 => p.geometry.size = f32::NAN,
             _ => p.position[2] = 50.,
         });
-        let (_, _, threat) = unsafe {
+        let observation = unsafe {
             reflect::observe(
                 &frame::FrameReads,
                 &mut *own,
@@ -867,9 +867,12 @@ fn actual_capability_team_situation_and_active_geometry_filter_the_incoming_shot
                 None,
                 true,
             )
+        };
+        if rejected == 6 {
+            assert!(observation.is_none(), "invalid geometry is not proof of safety");
+        } else {
+            assert!(observation.unwrap().2.is_none(), "rejected source {rejected}");
         }
-        .unwrap();
-        assert!(threat.is_none(), "rejected source {rejected}");
     }
     let mut own = reset();
     projectile(|p| p.generation = 17);
@@ -934,7 +937,7 @@ fn crowded_projectiles_and_hitstop_keep_native_work_bounded() {
             true,
         )
     }.unwrap();
-    assert!(threat.is_none(), "a truncated scan cannot establish the first contact");
+    assert_eq!(threat.unwrap().id, 0x10000002, "a truncated scan retains verified contact");
     assert_eq!(GEOMETRY.with(Cell::get), 16);
     assert!(JOINTS.with(Cell::get) <= 32);
     let mut own = reset();
@@ -1007,7 +1010,7 @@ fn tracked_projectile_loss_reuse_or_team_transfer_never_selects_another_source()
 }
 
 #[test]
-fn tracked_target_does_not_bypass_later_geometry_budget_or_invalid_competitors() {
+fn tracked_target_survives_incomplete_competitors_with_bounded_geometry() {
     use kirby_assist_core::fighters::game_and_watch::ProjectileKey;
     for scenario in 0..4 {
         let mut own = reset();
@@ -1026,9 +1029,36 @@ fn tracked_target_does_not_bypass_later_geometry_budget_or_invalid_competitors()
             reflect::observe(&frame::FrameReads, &mut *own, 1, 28, Some(config()),
                 Some(ProjectileKey { id: 0x10000002, generation: 1 }), true)
         }.unwrap().2;
-        assert!(threat.is_none(), "scenario {scenario}: {threat:?}");
+        assert_eq!(threat.unwrap().id, 0x10000002, "scenario {scenario}");
         assert!(GEOMETRY.with(Cell::get) <= 16);
     }
+}
+
+#[test]
+fn incomplete_reflection_without_verified_contact_is_missing_not_safe() {
+    for scenario in 0..5 {
+        let mut own = reset();
+        projectile(|p| {
+            p.position[0] = 500.;
+            match scenario {
+                0 => p.geometry.x = f32::NAN,
+                1 => p.velocity[0] = f32::NAN,
+                2 => p.geometry.reflectable = 2,
+                _ => {},
+            }
+        });
+        if scenario == 3 {
+            MISSING_GEOMETRY.with(|v| v.set(0x10000002));
+        } else if scenario == 4 {
+            STALE_ACCESSOR.with(|v| v.set(0x10000002));
+        }
+        assert!(unsafe { reflect::observe(&frame::FrameReads, &mut *own, 1, 28,
+            Some(config()), None, true) }.is_none(), "scenario {scenario}");
+    }
+    let mut own = reset();
+    projectile(|p| p.position[0] = 500.);
+    assert!(unsafe { reflect::observe(&frame::FrameReads, &mut *own, 1, 28,
+        Some(config()), None, true) }.unwrap().2.is_none());
 }
 
 #[test]
@@ -1096,7 +1126,7 @@ fn frozen_geometry_remains_observable_and_invalid_clocks_do_not_erase_valid_coun
 }
 
 #[test]
-fn stale_competitors_preserve_known_counter_but_withhold_reflection() {
+fn stale_competitors_preserve_known_counter_and_reflection() {
     for missing in [false, true] {
         let mut own = reset();
         counter_enemy(|_| {});
@@ -1132,7 +1162,7 @@ fn stale_competitors_preserve_known_counter_but_withhold_reflection() {
         } else {
             STALE_ACCESSOR.with(|v| v.set(0x10000003));
         }
-        assert!(unsafe {
+        assert_eq!(unsafe {
             reflect::observe(
                 &frame::FrameReads,
                 &mut *own,
@@ -1145,7 +1175,7 @@ fn stale_competitors_preserve_known_counter_but_withhold_reflection() {
         }
         .unwrap()
         .2
-        .is_none());
+        .unwrap().id, 0x10000002);
     }
 }
 

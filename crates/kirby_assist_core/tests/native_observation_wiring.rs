@@ -625,6 +625,29 @@ fn final_nine_airborne_hitstun_buffers_fresh_bucket() {
 }
 
 #[test]
+fn guard_forecast_does_not_translate_a_hitbox_past_known_active_expiry() {
+    use kirby_assist_core::policies::autopilot_guard::Envelope;
+    let mut own = Actor::new(1);
+    let kind = kirby_assist_core::fighters::fighter_kinds::KIRBY;
+    let motion = kirby_assist_core::shared::timing::motion_hash("attack_lw3");
+    let last = kirby_assist_core::fighters::fighter_data::fighter(kind).unwrap()
+        .move_for_motion(motion).unwrap().last_active().unwrap() as f32;
+    for (at, expected) in [(last + 0.5, false), (last - 4., true)] {
+        let mut enemy = Box::new(Actor::new(2));
+        enemy.motion = motion;
+        enemy.frame = at;
+        enemy.geometry.x = 12.;
+        enemy.geometry.y = 8.;
+        enemy.velocity = [-1., 0.];
+        SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
+        assert_eq!(unsafe { observations::incoming_fighter_attack(
+            &frame::FrameReads::default(), own.object(), 1, [0.; 2], [0.; 2], Envelope::default(),
+        ) }, expected);
+    }
+    SOURCES.with(|s| s.borrow_mut().clear());
+}
+
+#[test]
 fn nearby_hitboxes_use_geometry_and_situation_instead_of_root_or_startup() {
     use kirby_assist_core::policies::autopilot_guard::Envelope;
     use kirby_assist_core::fighters::native_states::situation;

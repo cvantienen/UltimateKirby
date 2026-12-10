@@ -1,6 +1,5 @@
 //! Keep the copy/paste sheet tied to the real parser, not handwritten mocks.
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::fighters::fighter_tuning::Tuning;
 use kirby_assist_core::policies::reaction_rules::Control;
 use kirby_assist_core::policies::reaction_rules::SelfState;
 use kirby_assist_core::policies::reaction_rules::Side;
@@ -158,6 +157,13 @@ fn all_fighter_keys_and_their_exact_parser_bounds_are_documented() {
             assert!(error.contains(key), "{error}");
             continue;
         }
+        use kirby_assist_core::fighters::fighter_tuning::*;
+        if (AUTO_SPACING_GROUND_MOVE..=AUTO_SPACING_AERIAL_COMMITMENT).contains(&i)
+            || (AUTO_SPACING_GROUND_SPEED..=AUTO_SPACING_BRAKING_DISTANCE).contains(&i)
+        {
+            section.push_str(&setting);
+            continue;
+        }
         let row = SHEET
             .lines()
             .find(|line| line.starts_with(&format!("| `{key}` |")))
@@ -234,10 +240,6 @@ fn removed_saved_names_use_normal_validation_without_migration() {
         (
             "ledge_throw_outward",
             "[universal.settings]\nledge_throw_outward=true\n",
-        ),
-        (
-            "auto_spacing_ground_move",
-            "[bowser.settings]\nauto_spacing_ground_move=0\n",
         ),
         (
             "auto_defense_lead_frames",

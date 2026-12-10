@@ -590,6 +590,15 @@ mod default_selection_tests;
 #[path = "../../tests/unit/sequence_unchanged_save.rs"]
 mod unchanged_save_tests;
 
+/// Compatibility-only fields still parse, but new saves omit them. Hidden escape
+/// speed estimates remain live and must not be filtered by menu visibility.
+pub(super) fn retired_tuning_field(i: usize) -> bool {
+    use crate::fighters::fighter_tuning::*;
+    (PUNISH_DOWN_REACH..=ROLL_GRAB_WATCH).contains(&i)
+        || (AUTO_SPACING_GROUND_MOVE..=AUTO_SPACING_AERIAL_COMMITMENT).contains(&i)
+        || (AUTO_SPACING_MINIMUM_DRIFT..=AUTO_SPACING_BRAKING_DISTANCE).contains(&i)
+}
+
 /// Replace only one fighter's policy section, preserving recipes verbatim.
 pub fn update_tuning(
     source: &str,
@@ -599,7 +608,14 @@ pub fn update_tuning(
     validate_output(source)?;
     let profiles = FighterProfiles::default();
     let name = profiles.profile(kind).ok_or("Unknown fighter")?.name;
-    if Catalog::parse(source)?.tuning.get(&kind) == Some(&tuning) {
+    let catalog = Catalog::parse(source)?;
+    if catalog.tuning.get(&kind) == Some(&tuning)
+        && !tuning
+            .0
+            .iter()
+            .enumerate()
+            .any(|(i, value)| value.is_some() && retired_tuning_field(i))
+    {
         return Ok(source.to_owned());
     }
     let mut result = String::with_capacity(source.len() + 512);
@@ -620,7 +636,14 @@ pub fn update_tuning(
         result.push('\n');
     }
     result.push_str(&format!("\n[{name}.settings]\n"));
-    for (i, (key, value)) in crate::fighters::fighter_tuning::KEYS.iter().zip(tuning.0).enumerate() {
+    for (i, (key, value)) in crate::fighters::fighter_tuning::KEYS
+        .iter()
+        .zip(tuning.0)
+        .enumerate()
+    {
+        if retired_tuning_field(i) {
+            continue;
+        }
         if let Some(value) = value {
             if crate::fighters::fighter_tuning::Tuning::is_bool(i) && value != 0.0 && value != 1.0 {
                 return Err(format!("{key}: expected a boolean setting"));
@@ -630,7 +653,10 @@ pub fn update_tuning(
             } else {
                 value.to_string()
             };
-            result.push_str(&format!("# {}\n{key} = {text}\n", crate::fighters::fighter_tuning::HINTS[i]));
+            result.push_str(&format!(
+                "# {}\n{key} = {text}\n",
+                crate::fighters::fighter_tuning::HINTS[i]
+            ));
         }
     }
     validate_output(&result)?;

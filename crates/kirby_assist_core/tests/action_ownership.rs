@@ -115,11 +115,15 @@ fn counter_requires_hold_then_preempts_sequences_and_keeps_release_reservation()
     );
 }
 #[test]
-fn counter_hold_displaces_safety_and_admits_only_counter_and_grab_dodge() {
+fn counter_hold_preserves_native_safety_and_excludes_ordinary_owners() {
     let mut control = ActionOwnership::new();
     control.select(true, &[intent(Owner::Safety, true)]);
-    assert_eq!(control.set_counter_hold(true), Some(Owner::Safety));
-    for owner in [Owner::Safety, Owner::Defense, Owner::Spacing, Owner::Turbo,
+    assert_eq!(control.set_counter_hold(true), None);
+    assert_eq!(control.current_owner(), Some(Owner::Safety));
+    assert!(control.allows(Owner::Safety));
+    assert!(!control.allows(Owner::Counter));
+    control.release(Owner::Safety);
+    for owner in [Owner::Defense, Owner::Spacing, Owner::Turbo,
         Owner::Posture, Owner::Trump, Owner::Ledge, Owner::Reflect, Owner::Trip,
         Owner::Fair, Owner::RollRead, Owner::OptionRead,
         Owner::OutOfShield] {
@@ -136,6 +140,43 @@ fn counter_hold_displaces_safety_and_admits_only_counter_and_grab_dodge() {
     assert_eq!(control.select(true, &[intent(Owner::Counter, true)]), Some(Owner::Counter));
     control.set_counter_hold(false);
     assert_eq!(control.select(true, &[intent(Owner::Safety, true)]), Some(Owner::Safety));
+}
+
+#[test]
+fn native_survival_preempts_held_counter_without_acknowledging_losing_tech() {
+    use kirby_assist_core::shared::controller::action_owner::safety_output;
+    use kirby_assist_core::shared::survival::tech_input::TechOutput;
+    for (mash, di, sdi) in [
+        (Some([1., 0.]), None, None),
+        (None, Some([-1., 0.]), None),
+        (None, None, Some([0., 1.])),
+    ] {
+        let mut control = ActionOwnership::new();
+        control.set_counter_hold(true);
+        let counter = intent(Owner::Counter, true);
+        assert_eq!(control.select(true, &[counter]), Some(Owner::Counter));
+        assert!(control.rules().safety_interrupts());
+        let tech = TechOutput { press: di.is_some(), ..Default::default() };
+        let (output, receipt) = safety_output(tech, mash, di, sdi);
+        assert_eq!(output.stick, mash.or(di).or(sdi));
+        assert!(receipt.is_none());
+        assert_eq!(control.select(true, &[counter, intent(Owner::Safety, false)]),
+            Some(Owner::Safety));
+        assert_eq!(control.current_owner(), None);
+        assert_eq!(control.select(true, &[counter]), Some(Owner::Counter));
+        assert_eq!(control.select(false, &[intent(Owner::Safety, false)]), None);
+    }
+    let mut control = ActionOwnership::new();
+    control.set_counter_hold(true);
+    let counter = intent(Owner::Counter, true);
+    control.select(true, &[counter]);
+    let tech = TechOutput { press: true, ..Default::default() };
+    let (_, receipt) = safety_output(tech, None, None, None);
+    assert!(receipt.unwrap().press);
+    assert_eq!(control.select(true, &[counter, intent(Owner::Safety, false)]),
+        Some(Owner::Safety));
+    assert_eq!(control.select(true, &[counter, Intent { owner: Owner::Safety,
+        present: false, committed: false }]), Some(Owner::Counter));
 }
 
 #[test]
@@ -519,8 +560,8 @@ fn committed_automatic_tapes_reject_competitors_except_held_counter_grab_dodge()
         }
         assert_eq!(
             control.select(true, &[intent(current, true), intent(Owner::Safety, false)]),
-            Some(if current == Owner::Counter { Owner::Counter } else { Owner::Safety }),
-            "safety preempts sequences except the exclusive counter hold"
+            Some(Owner::Safety),
+            "native safety preempts all sequences, including held counter"
         );
     }
     let mut control = ActionOwnership::new();

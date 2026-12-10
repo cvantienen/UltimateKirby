@@ -185,12 +185,14 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
         let config = p.policy.analysis_settings.auto_spacing(p.fighter_kind);
         let mut envelope = p.policy.analysis_settings.shield();
         envelope.warning_x = envelope.warning_x.max(config.minimum_distance + config.engagement_range);
-        envelope.forecast = envelope.forecast.max(120.);
+        envelope.forecast = envelope.forecast.clamp(0.0, 10.0);
         context.shield_threat = ledge.guard_threat || observations::incoming_fighter_attack(
             reads, object, object_id, context.position, context.velocity, envelope,
         );
         if context.shield_threat {
-            spacing_requires_guard = target
+            let intercept = target.is_some_and(|enemy|
+                kirby_assist_core::policies::auto_spacing::can_intercept(config, *context, enemy));
+            spacing_requires_guard = !intercept && target
                 .filter(|enemy| (enemy.position[0] - context.position[0]).abs()
                     <= config.minimum_distance + config.engagement_range)
                 .and_then(|enemy| kirby_assist_core::policies::auto_spacing::escape_velocity(config, *context, enemy))

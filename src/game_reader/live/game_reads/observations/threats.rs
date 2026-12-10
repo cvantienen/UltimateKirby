@@ -181,6 +181,14 @@ pub(in super::super) unsafe fn incoming_fighter_attack(
         } else {
             [reads.speed_x(enemy), reads.speed_y(enemy)]
         };
+        let mut active_envelope = envelope;
+        if id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER && !stopped {
+            if let Some(remaining) = kirby_assist_core::fighters::auto_counter::active_remaining(
+                reads.fighter_kind(enemy), reads.motion_kind(enemy), reads.motion_frame(enemy), reads.motion_rate(enemy),
+            ) {
+                active_envelope.forecast = active_envelope.forecast.min(remaining);
+            }
+        }
         // Active geometry may be far from its owner's root (disjoints/articles).
         if object_has_active_hitbox_threat(
             enemy,
@@ -190,7 +198,7 @@ pub(in super::super) unsafe fn incoming_fighter_attack(
                 position,
                 velocity,
                 situation: reads.situation_kind(own),
-                envelope,
+                envelope: active_envelope,
                 geometry_budget: &mut geometry_budget,
                 own_z: &mut own_z,
                 own_scale: &mut own_scale,

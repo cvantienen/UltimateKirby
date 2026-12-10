@@ -7,6 +7,56 @@ use crate::policies::spot_dodge::roll_read::Target as ObservedTarget;
 use crate::config::settings::AssistSettings;
 
 #[test]
+fn punish_feasibility_uses_contact_deadline_and_vertical_projection() {
+    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+        grounded: true, status: crate::fighters::native_states::GUARD,
+        shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
+        threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
+        position: [0.; 2], facing: 1. };
+    let lc = GameplayContext { gameplay: true, input_delay: 2.,
+        situation: crate::fighters::native_states::situation::GROUND, ..Default::default() };
+    let e = Opponent { id: 2, vulnerable: true, position: [5., 0.],
+        status: crate::fighters::native_states::status::ATTACK, actionable_in: Some(10.),
+        ..Default::default() };
+    let reach = super::simple::Reach { range: 10., height: 10., startup: Some(7.), shielded: true };
+    assert!(super::simple::target_valid(c, lc, e, reach));
+    assert!(!super::simple::target_valid(c, lc, e, super::simple::Reach { startup: Some(-1.), ..reach }));
+    assert!(!super::simple::target_valid(c, lc, Opponent { actionable_in: Some(9.), ..e }, reach));
+    assert!(!super::simple::target_valid(c, lc, Opponent { actionable_in: Some(f32::NAN), ..e }, reach));
+    assert!(!super::simple::target_valid(c, lc, Opponent { vulnerable_in: Some(10.), ..e }, reach));
+    assert!(!super::simple::target_valid(c, lc, Opponent { velocity: [0., 2.], ..e }, reach));
+    assert!(super::simple::target_valid(c, lc, Opponent { actionable_in: None, ..e }, reach));
+    let unknown = super::simple::Reach { startup: None, ..reach };
+    assert!(super::simple::target_valid(c, lc, Opponent { actionable_in: None, ..e }, unknown));
+    assert!(!super::simple::target_valid(c, lc, Opponent { actionable_in: Some(0.), ..e }, unknown));
+}
+
+#[test]
+fn backup_rejects_known_actionable_and_projected_miss_without_losing_receipt() {
+    use crate::shared::native_input::MAPPER_B;
+    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+        grounded: true, status: crate::fighters::native_states::GUARD,
+        shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
+        threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
+        position: [0.; 2], facing: 1. };
+    let lc = GameplayContext { gameplay: true,
+        situation: crate::fighters::native_states::situation::GROUND, ..Default::default() };
+    let e = Opponent { id: 2, vulnerable: true, position: [5., 0.],
+        status: crate::fighters::native_states::status::ATTACK, actionable_in: Some(8.),
+        ..Default::default() };
+    let lc = GameplayContext { motion_kind: 1, motion_rate: 1., ..lc };
+    let timing = super::shield_up_b::Timing { delivery: 4, timeout: 120, startup: Some(7.) };
+    let mut backup = super::shield_up_b::ShieldUpB::new();
+    for rejected in [Opponent { actionable_in: Some(7.), ..e }, Opponent { velocity: [2., 0.], ..e }] {
+        assert_eq!(backup.sample(true, c, lc, [None; 8], Some(rejected), 10., 10., timing).owned, 0);
+    }
+    assert_ne!(backup.sample(true, c, lc, [None; 8], Some(e), 10., 10., timing).requested & MAPPER_B, 0);
+    backup.mapped(1, e.id);
+    assert_eq!(backup.sample(true, c, lc, [None; 8], Some(Opponent { actionable_in: Some(0.), ..e }), 10., 10., timing).owned, 0);
+    assert!(backup.receipt_pending());
+}
+
+#[test]
 fn ultimate_defense_regression_shield_grab_requires_native_catch_readiness() {
     for status in [crate::fighters::native_states::GUARD_ON, crate::fighters::native_states::GUARD] {
         assert!(!super::automatic_grab_ready(status, |_| false));

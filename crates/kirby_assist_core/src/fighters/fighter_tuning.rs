@@ -819,14 +819,7 @@ impl Tuning {
         let i = KEYS
             .iter()
             .enumerate()
-            .find(|(i, name)| {
-                **name == key
-                    && !matches!(
-                        *i,
-                        AUTO_SPACING_GROUND_MOVE..=AUTO_SPACING_AERIAL_COMMITMENT
-                            | AUTO_SPACING_GROUND_SPEED..=AUTO_SPACING_BRAKING_DISTANCE
-                    )
-            })
+            .find(|(_, name)| **name == key)
             .map(|(i, _)| i)
             .ok_or_else(|| format!("unknown fighter setting {key}"))?;
         if self.0[i].is_some() {

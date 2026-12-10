@@ -18,8 +18,8 @@ mod takeover_tests {
         assert!(!ownership.allows_after_release(Owner::OptionRead, Owner::OptionRead));
         ownership.set_counter_hold(true);
         let rules = ownership.rules();
-        assert!(!rules.safety_interrupts());
-        assert!(!rules.admits(Owner::Safety));
+        assert!(rules.safety_interrupts());
+        assert!(rules.admits(Owner::Safety));
         assert!(rules.admits(Owner::Counter));
         assert!(rules.admits(Owner::GrabDodge));
     }
@@ -36,7 +36,7 @@ mod takeover_tests {
         ownership.set_counter_hold(true);
         assert!(ownership.allows(Owner::GrabDodge));
         assert!(ownership.allows(Owner::Counter));
-        assert!(!ownership.allows(Owner::Safety));
+        assert!(ownership.allows(Owner::Safety));
         ownership.set_counter_hold(false);
         assert!(!ownership.allows(Owner::GrabDodge));
         ownership.set_l_mode_hold(Some(Owner::Ledge));
@@ -108,9 +108,10 @@ mod takeover_tests {
         ownership.set_l_mode_hold(None);
         assert_eq!(ownership.select(true, &[intent(Owner::Counter), intent(Owner::GrabDodge)]),
             Some(Owner::GrabDodge));
-        for owner in [Owner::Spacing, Owner::Defense, Owner::OptionRead, Owner::Safety] {
+        for owner in [Owner::Spacing, Owner::Defense, Owner::OptionRead] {
             assert!(!ownership.allows(owner));
         }
+        assert!(ownership.allows(Owner::Safety));
         ownership.release(Owner::GrabDodge);
         assert_eq!(ownership.select(true, &[intent(Owner::Counter)]), Some(Owner::Counter));
         ownership.set_counter_hold(false);
@@ -119,7 +120,7 @@ mod takeover_tests {
     }
 
     #[test]
-    fn held_counter_preempts_all_assists_without_restoring_old_owner() {
+    fn held_counter_preempts_ordinary_assists_but_yields_to_native_safety() {
         let mut ownership = ActionOwnership::new();
         let intent = |owner| Intent {
             owner,
@@ -152,7 +153,7 @@ mod takeover_tests {
         );
         assert_eq!(
             ownership.select(true, &[intent(Owner::Safety), intent(Owner::Counter)]),
-            Some(Owner::Counter)
+            Some(Owner::Safety)
         );
         ownership.release(Owner::Safety);
         ownership.set_counter_hold(true);

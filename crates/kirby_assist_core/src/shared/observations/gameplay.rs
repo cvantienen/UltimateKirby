@@ -36,6 +36,36 @@ pub fn frames_until(frame: f32, deadline: f32, rate: f32) -> Option<f32> {
         .then_some(remaining)
 }
 
+/// Evidence behind a contact estimate; neither variant proves native collision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContactConfidence {
+    ObservedGeometry,
+    Estimated,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ContactEstimate {
+    pub in_frames: f32,
+    pub confidence: ContactConfidence,
+}
+
+impl ContactEstimate {
+    pub fn new(in_frames: f32, confidence: ContactConfidence) -> Option<Self> {
+        (in_frames.is_finite() && (0.0..=120.0).contains(&in_frames))
+            .then_some(Self { in_frames, confidence })
+    }
+
+    /// Unknown deadlines impose no guarantee; known deadlines must contain contact.
+    pub fn within_vulnerability_window(
+        self,
+        vulnerable_in: Option<f32>,
+        actionable_in: Option<f32>,
+    ) -> bool {
+        vulnerable_in.is_none_or(|first| first.is_finite() && first >= 0.0 && self.in_frames >= first)
+            && actionable_in.is_none_or(|last| last.is_finite() && last >= 0.0 && self.in_frames < last)
+    }
+}
+
 /// Validated native air kinetics for short movement forecasts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AirPhysics {

@@ -37,6 +37,47 @@ pub(in super::super) unsafe fn posture_opponent(
     nearest.map(|(_, offset)| offset)
 }
 
+unsafe fn opponent_predictions(
+    reads: &super::super::frame::FrameReads,
+    enemy: *mut game::Object,
+    status: i32,
+    situation: i32,
+    vulnerable: bool,
+) -> kirby_assist_core::shared::observations::gameplay::OpponentPredictions {
+    let kind = reads.motion_kind(enemy);
+    let frame = reads.motion_frame(enemy);
+    let rate = reads.motion_rate(enemy);
+    let cancel = if kind != 0 { game::cancel_frame(enemy, kind, false) } else { 0.0 };
+    let motion = kirby_assist_core::shared::timing::clock_known(kind, frame, rate).then(|| MotionTiming {
+        kind, frame, rate,
+        remaining: kirby_assist_core::shared::observations::gameplay::recovery_frames(
+            frame, reads.motion_end_frame(enemy), cancel, rate,
+        ),
+    });
+    let actionable_in = if reads.is_stop(enemy) {
+        None
+    } else if game::cancel_enabled(enemy)
+        || kirby_assist_core::fighters::native_states::jump_or_fall(status)
+        || kirby_assist_core::policies::reaction_rules::automatic_start_status(status)
+            && !matches!(status,
+                kirby_assist_core::fighters::native_states::status::LANDING
+                    ..=kirby_assist_core::fighters::native_states::status::LANDING_LIGHT)
+    {
+        Some(0.0)
+    } else {
+        motion.and_then(|m| m.remaining)
+    };
+    kirby_assist_core::shared::observations::gameplay::OpponentPredictions {
+        motion,
+        actionable_in,
+        vulnerable_in: if vulnerable { Some(0.0) } else if motion.is_some() {
+            frames_until(frame, game::normal_hit_frame(enemy, kind, false), rate)
+        } else { None },
+        air_physics: (situation == kirby_assist_core::fighters::native_states::situation::AIR)
+            .then(|| native_air_physics(enemy)).flatten(),
+    }
+}
+
 pub(in super::super) unsafe fn spacing_opponent(
     reads: &super::super::frame::FrameReads,
     own: *mut game::Object,
@@ -78,10 +119,14 @@ pub(in super::super) unsafe fn spacing_opponent(
         {
             continue;
         }
+        let vulnerable = game::hit_status(enemy, 0) == 0;
         let target = Opponent {
             id,
             status,
             situation,
+            vulnerable,
+            previous_status: reads.previous_status(enemy, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX),
+            attack_active: Some((0..8).any(|slot| game::attack_active(enemy, slot, false))),
             position: [reads.pos_x(enemy), reads.pos_y(enemy)],
             velocity: if reads.is_stop(enemy) {
                 [0.; 2]
@@ -89,8 +134,8 @@ pub(in super::super) unsafe fn spacing_opponent(
                 [reads.speed_x(enemy), reads.speed_y(enemy)]
             },
             ..Default::default()
-        };
-        let distance = (target.position[0] - position[0]).abs();
+        }.with_predictions(opponent_predictions(reads, enemy, status, situation, vulnerable));
+        let distance = kirby_assist_core::shared::observations::battle_objects::distance_squared(position, target.position);
         if distance.is_finite()
             && target
                 .position
@@ -314,8 +359,15 @@ pub(in super::super) unsafe fn rule_targets(
             rate: reads.motion_rate(e),
             remaining: None,
         };
+        let predictions = if eligible_grab {
+            opponent_predictions(reads, e, status, situation, true)
+        } else {
+            kirby_assist_core::shared::observations::gameplay::OpponentPredictions {
+                motion: Some(motion), ..Default::default()
+            }
+        };
         // Only current grab candidates need a velocity read for startup reach.
-        let velocity_x = if eligible_grab { reads.speed_x(e) } else { 0. };
+        let velocity_x = if eligible_grab && !reads.is_stop(e) { reads.speed_x(e) } else { 0. };
         if follow == Some(id) {
             following = Some(Opponent {
                 id,
@@ -325,9 +377,7 @@ pub(in super::super) unsafe fn rule_targets(
                 velocity: [velocity_x, 0.],
                 vulnerable: eligible_grab,
                 ..Default::default()
-            }.with_predictions(kirby_assist_core::shared::observations::gameplay::OpponentPredictions {
-                motion: Some(motion), ..Default::default()
-            }));
+            }.with_predictions(predictions));
         }
         if !eligible_event && !eligible_grab {
             continue;
@@ -343,8 +393,8 @@ pub(in super::super) unsafe fn rule_targets(
                 rate: motion.rate,
                 position,
                 velocity_x,
-                vulnerable_in: eligible_grab.then_some(0.),
-                actionable_in: None,
+                vulnerable_in: predictions.vulnerable_in,
+                actionable_in: predictions.actionable_in,
             },
             |target| {
                 kirby_assist_core::shared::observations::battle_objects::distance_squared(own_position, target.position)
@@ -387,21 +437,17 @@ unsafe fn rule_follow(
     {
         return None;
     }
+    let situation = reads.situation_kind(e);
+    let vulnerable = game::hit_status(e, 0) == 0;
     Some(Opponent {
         id,
         status,
-        situation: reads.situation_kind(e),
+        situation,
+        vulnerable,
         position: [reads.pos_x(e), reads.pos_y(e)],
+        velocity: if reads.is_stop(e) { [0.; 2] } else { [reads.speed_x(e), reads.speed_y(e)] },
         ..Default::default()
-    }.with_predictions(kirby_assist_core::shared::observations::gameplay::OpponentPredictions {
-        motion: Some(MotionTiming {
-            kind: reads.motion_kind(e),
-            frame: reads.motion_frame(e),
-            rate: reads.motion_rate(e),
-            remaining: None,
-        }),
-        ..Default::default()
-    }))
+    }.with_predictions(opponent_predictions(reads, e, status, situation, vulnerable)))
 }
 
 // Prefer the tracked opponent through its get-up; selection uses the existing

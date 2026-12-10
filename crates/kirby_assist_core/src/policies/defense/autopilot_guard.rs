@@ -191,6 +191,15 @@ pub fn active_hitbox_threat_with(
     h: Hitbox,
     e: Envelope,
 ) -> bool {
+    active_hitbox_contact(position, velocity, h, e).is_some()
+}
+
+pub fn active_hitbox_contact(
+    position: [f32; 3],
+    velocity: [f32; 2],
+    h: Hitbox,
+    e: Envelope,
+) -> Option<crate::shared::observations::gameplay::ContactEstimate> {
     if !position
         .iter()
         .chain(velocity.iter())
@@ -202,13 +211,13 @@ pub fn active_hitbox_threat_with(
         || !(0.0..=100.0).contains(&h.radius)
         || h.radius == 0.0
     {
-        return false;
+        return None;
     }
     if ![e.half_width, e.height, e.half_depth]
         .iter()
         .all(|v| v.is_finite() && *v > 0.)
     {
-        return false;
+        return None;
     }
     crate::shared::observations::projectile_geometry::swept_capsule_aabb(
         h,
@@ -224,8 +233,9 @@ pub fn active_hitbox_threat_with(
         ],
         velocity,
         e.forecast,
-    )
-    .is_some()
+    ).and_then(|time| crate::shared::observations::gameplay::ContactEstimate::new(
+        time, crate::shared::observations::gameplay::ContactConfidence::ObservedGeometry,
+    ))
 }
 
 /// Runtime Smash data carried by `GuardClock`.

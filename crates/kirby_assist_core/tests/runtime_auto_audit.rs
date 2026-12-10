@@ -24,6 +24,42 @@ use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::policies::spot_dodge::Context as DodgeContext;
 use kirby_assist_core::policies::spot_dodge::SpotDodge;
 use kirby_assist_core::policies::spot_dodge::Target as GrabTarget;
+#[test]
+fn native_survival_production_paths_remain_available_during_counter_hold() {
+    let sampling = include_str!("../../../src/live/decisions/survival_sampling.rs");
+    assert!(!sampling.contains("counter_held()"));
+    assert!(sampling.contains("sample_with_native_delivery("));
+    assert!(sampling.contains("if policy_tick.is_none()"));
+    assert!(sampling.contains("policy.pause_inputs()"));
+
+    let tools = include_str!("../../../src/live/mapper/manual_tools.rs");
+    let damage = tools.split("pub(super) fn sample_damage_sticks(").nth(1).unwrap()
+        .split("pub(super) fn sample_turbo_and_pivot(").next().unwrap();
+    assert!(!damage.contains("counter_held()"));
+    assert!(damage.contains("damage_enabled && di_enabled && manual_scope && fresh"));
+    assert!(damage.contains("damage_enabled && sdi_enabled && manual_scope && fresh"));
+
+    let proposals = include_str!("../../../src/live/mapper/proposals.rs");
+    let poll = proposals.split("pub(super) fn poll_gate(").nth(1).unwrap()
+        .split("pub(super) fn arbitrate_owner(").next().unwrap();
+    assert!(!poll.contains("counter_held()"));
+    assert!(poll.contains("if fresh && auto_mash"));
+    assert!(poll.contains("state.delivery.mash_stick"));
+    assert!(proposals.contains("mash_active: mash_stick.is_some()"));
+    assert!(proposals.contains("damage_active: damage_stick.is_some()"));
+
+    use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent};
+    let mut ownership = ActionOwnership::new();
+    ownership.set_counter_hold(true);
+    let counter = Intent { owner: Owner::Counter, present: true, committed: true };
+    assert_eq!(ownership.select(true, &[counter]), Some(Owner::Counter));
+    let absent_safety = Intent { owner: Owner::Safety, present: false, committed: false };
+    assert_eq!(ownership.select(true, &[counter, absent_safety]), Some(Owner::Counter));
+    let native_safety = Intent { present: true, ..absent_safety };
+    assert_eq!(ownership.select(true, &[counter, native_safety]), Some(Owner::Safety));
+    assert_eq!(ownership.select(true, &[counter, absent_safety]), Some(Owner::Counter));
+}
+
 fn own(frame: f32, status: i32) -> GameplayContext {
     GameplayContext {
         held: true,
