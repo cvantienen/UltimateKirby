@@ -987,3 +987,32 @@ unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec2_c) {
     igPopStyleVar(2);
     igPopFont();
 }
+
+unsafe fn draw_recording_status(scale: f32) {
+    let status = crate::game_reader::recording_status();
+    let message = if let Some(error) = status.startup_error {
+        format!("Battle log: {error}")
+    } else if !status.enabled {
+        "Battle log: disabled".to_owned()
+    } else if let Some(error) = status.last_error {
+        format!("Battle log: SD error {error:?} ({:?}); retry pending", status.last_os_error)
+    } else if let Some(error) = status.capture_error {
+        format!("Battle log: {error}; {} records", status.records)
+    } else if status.waiting_for_idle {
+        format!("Battle log: waiting for idle; {} records", status.records)
+    } else if status.pending {
+        "Battle log: save pending".to_owned()
+    } else if status.recording {
+        format!("Battle log: recording {} samples", status.records)
+    } else {
+        format!("Battle log: {} saved; {} samples observed", status.saved, status.samples)
+    };
+    if let Ok(message) = std::ffi::CString::new(message) {
+        igSetNextWindowPos(ImVec2_c { x: 8.0 * scale, y: 8.0 * scale },
+            ImGuiCond_Always as _, ImVec2_c { x: 0.0, y: 0.0 });
+        if igBegin(c"##kirby_battle_recording_status".as_ptr(), std::ptr::null_mut(), OVERLAY_FLAGS) {
+            card_text(&message);
+        }
+        igEnd();
+    }
+}

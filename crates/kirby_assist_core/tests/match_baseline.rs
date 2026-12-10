@@ -173,6 +173,12 @@ mod native {
 #[path = "."]
 mod game_reader {
     pub(crate) use super::native;
+    pub mod recorder {
+        pub fn observe(_: super::sampling::MatchSample) {}
+        pub fn end() {}
+        pub fn phase(_: bool) {}
+        pub fn ended() {}
+    }
     #[path = "../../../src/game_reader/baseline.rs"]
     pub mod baseline;
     #[path = "../../../src/game_reader/cached.rs"]
@@ -205,6 +211,10 @@ mod live {
         }
     }
     pub mod observations {
+        pub unsafe fn recording_result() -> Option<bool> { Some(false) }
+        pub unsafe fn recording_active() -> Option<bool> {
+            Some(super::super::READY.with(|r| r.get()))
+        }
         pub unsafe fn battle_menu_ready_go() -> Option<bool> {
             Some(super::super::READY.with(|r| r.get()))
         }
@@ -684,4 +694,25 @@ fn invalid_resource_values_remain_unknown_and_cannot_trigger_native_fallback() {
     assert!(unsafe { game_reader::cached::work_float(object, 0x6) }.is_nan());
     assert!(!game_reader::cached::complete());
     assert_eq!(READS.with(|r| r.borrow().len()), before);
+}
+
+#[test]
+fn local_death_and_rebirth_reject_samples_but_respawn_reacquires_same_match() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut controller = live::controller::Controller { connected: 1 };
+    let wrapper = (&mut controller as *mut live::controller::Controller).cast();
+    let first = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    for status in [kirby_assist_core::fighters::native_states::status::DEAD,
+        kirby_assist_core::fighters::native_states::status::REBIRTH] {
+        WORLD.with(|world| world.borrow_mut()[0].status = status);
+        assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
+        assert!(game_reader::coordinator::latest().is_none());
+    }
+    WORLD.with(|world| world.borrow_mut()[0].status = 0);
+    let respawn = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    assert_eq!(respawn.generation, first.generation);
+    assert!(respawn.update > first.update);
+    assert_eq!(respawn.local, 1);
+    assert_eq!(respawn.fighters.iter().flatten().count(), 2);
 }

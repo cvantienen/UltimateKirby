@@ -295,6 +295,7 @@ integer_query!(hit_status, HitStatus, hit_status_index: i32);
 integer_query!(link_node_object_id, LinkNodeObjectId, link_kind: i32);
 integer_query!(team_owner_id, TeamOwnerId);
 
+#[cfg(test)]
 pub unsafe fn ground_touch(object: *mut native::Object, mask: u32) -> bool {
     let Some(id) = admitted_object(object) else {
         cached::unavailable();
@@ -309,6 +310,7 @@ pub unsafe fn ground_touch(object: *mut native::Object, mask: u32) -> bool {
     false
 }
 
+#[cfg(test)]
 pub unsafe fn whole_hit_status(object: *mut native::Object, index: i32) -> i32 {
     let Some(id) = admitted_object(object) else {
         cached::unavailable();

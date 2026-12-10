@@ -275,20 +275,6 @@ unsafe fn map_controls(
         if let Some(saved) = restore { saved.restore(); }
         return;
     }
-    if let Some(sample) = sample {
-        if RUNTIME_ENABLED.load(Ordering::Acquire) {
-            if let Ok(mut state) = STATE.try_lock() {
-                if state.session_route.mapping_index != Some(index)
-                    || state.session_route.associated_object.is_some_and(|id| id != sample.local)
-                {
-                    state.cancel();
-                }
-                state.session_route.mapping_index = Some(index);
-                state.session_route.associated_object = Some(sample.local);
-                state.session_route.human_routes[index as usize] = Some((sample.local, Instant::now()));
-            }
-        }
-    }
     let Some(admission) = mapper::admit_mapper_callback(wrapper, index) else {
         let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);
@@ -392,6 +378,12 @@ unsafe fn observe_master_presence(object: *mut game::Object) {
     if !MASTER_PULSE_REQUESTED.swap(false, Ordering::Relaxed) {
         return;
     }
+    if observations::recording_result() == Some(true) {
+        game::recording_ended();
+    }
+    if let Some(active) = observations::recording_active() {
+        game::recording_phase(active);
+    }
     let ready = observations::battle_menu_ready_go();
     settings_menu::observe_scene(ready, game::is_training_mode());
     if ready == Some(true)
@@ -473,6 +465,9 @@ pub fn install() {
         }
         MAPPING_OFFSET.store(offset, Ordering::Relaxed);
         MANAGER_SLOT.store(slot, Ordering::Relaxed);
+        if let Some(config) = CONFIG.get() {
+            game::install_recorder(config.battle_log_enabled, config.battle_log_max_mib);
+        }
         skyline::install_hook!(observe_commands);
         settings_menu::install();
         master_switch::install();

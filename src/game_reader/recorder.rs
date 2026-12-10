@@ -1,0 +1,315 @@
+//! Bounded callback recording; the writer receives copied bytes, never game pointers.
+use super::{recording::{EndReason, Recording}, sampling::MatchSample};
+use std::{
+    fs::{self, OpenOptions}, io::{Read, Write},
+    sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Mutex, OnceLock},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+const LOG_DIRECTORY: &str = "sd:/ultimate/kirby_assist/battle_logs";
+const OBSERVATION_TIMEOUT: Duration = Duration::from_millis(250);
+const SAVE_GRACE: Duration = Duration::from_millis(500);
+static SERVICE: OnceLock<Service> = OnceLock::new();
+// Unknown/silent observations never clear activity; only phase() authorizes saving.
+static ACTIVE: AtomicBool = AtomicBool::new(true);
+static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+static STARTUP_FAILURE: AtomicU64 = AtomicU64::new(0);
+
+pub(super) struct State {
+    buffer: Option<Recording>,
+    pending: bool,
+    generation: Option<u64>,
+    skipped_generation: Option<u64>,
+    writing: bool,
+    last_sample: Option<Instant>,
+    inactive_since: Instant,
+    phase_active: bool,
+    saved: u64,
+    failed: u64,
+    skipped: u64,
+    retry_after: Option<Instant>,
+    last_error: Option<std::io::ErrorKind>,
+    last_os_error: Option<i32>,
+    samples: u64,
+    capture_error: Option<&'static str>,
+}
+impl State {
+    pub(super) fn new(buffer: Recording, now: Instant) -> Self {
+        Self {
+            buffer: Some(buffer), pending: false, generation: None, skipped_generation: None, writing: false,
+            last_sample: None, inactive_since: now, phase_active: true,
+            saved: 0, failed: 0, skipped: 0, retry_after: None,
+            last_error: None, last_os_error: None, samples: 0, capture_error: None,
+        }
+    }
+
+    pub(super) fn observe(&mut self, sample: MatchSample, now: Instant) {
+        self.samples = self.samples.saturating_add(1);
+        if let Some(previous) = self.last_sample {
+            let gap = now.saturating_duration_since(previous);
+            if gap >= OBSERVATION_TIMEOUT {
+                if let Some(buffer) = self.buffer.as_mut() {
+                    if buffer.is_active() { let _ = buffer.note_gap(gap, 0); }
+                }
+            }
+        }
+        self.last_sample = Some(now);
+        if self.pending || self.writing || self.skipped_generation == Some(sample.generation) {
+            self.skipped_generation = Some(sample.generation);
+            self.skipped = self.skipped.saturating_add(1);
+            return;
+        }
+        let Some(buffer) = self.buffer.as_mut() else { return; };
+        if self.generation.is_some_and(|generation| generation != sample.generation) {
+            let _ = buffer.finish(EndReason::Interrupted);
+            self.generation = None;
+            self.pending = true;
+            self.skipped_generation = Some(sample.generation);
+            self.skipped = self.skipped.saturating_add(1);
+            return;
+        }
+        if self.generation.is_none() {
+            self.skipped_generation = None;
+            if buffer.begin(&sample).is_err() {
+                self.skipped = self.skipped.saturating_add(1);
+                return;
+            }
+            self.generation = Some(sample.generation);
+        }
+        // A finalized full buffer retains its session until an actual end; it
+        // must not be recycled by subsequent callbacks from that same match.
+        match buffer.append(&sample) {
+            Ok(_) => self.capture_error = None,
+            Err(error) => {
+                self.capture_error = Some(match error {
+                    super::recording::RecordingError::StaleSample => "stale sample",
+                    super::recording::RecordingError::GenerationChanged => "match generation changed",
+                    super::recording::RecordingError::TimestampOutOfOrder => "timestamp out of order",
+                    super::recording::RecordingError::UpdateOutOfOrder => "sample update out of order",
+                    super::recording::RecordingError::Inactive => "buffer finalized",
+                    _ => "recording rejected sample",
+                });
+                if buffer.is_active() { let _ = buffer.note_gap(Duration::ZERO, 1); }
+                self.skipped = self.skipped.saturating_add(1);
+            }
+        }
+    }
+
+    pub(super) fn end(&mut self, now: Instant, reason: EndReason) {
+        if self.last_sample.take().is_some() { self.inactive_since = now; }
+        if self.generation.take().is_some() {
+            if let Some(buffer) = self.buffer.as_mut() {
+                let _ = buffer.finish(reason);
+                self.pending = true;
+            }
+        }
+    }
+
+    pub(super) fn phase(&mut self, active: bool, now: Instant) {
+        if self.phase_active && !active { self.inactive_since = now; }
+        self.phase_active = active;
+    }
+
+    pub(super) fn timeout(&mut self, now: Instant) {
+        if !self.phase_active && self.last_sample.is_some_and(|seen| now.saturating_duration_since(seen) >= OBSERVATION_TIMEOUT) {
+            self.end(now, EndReason::Interrupted);
+        }
+    }
+
+    pub(super) fn take_job(&mut self, now: Instant, active: bool) -> Option<Recording> {
+        if active || self.phase_active || !self.pending || self.writing
+            || now.saturating_duration_since(self.inactive_since) < SAVE_GRACE
+            || self.retry_after.is_some_and(|deadline| now < deadline) {
+            return None;
+        }
+        let buffer = self.buffer.take()?;
+        self.writing = true;
+        self.pending = false;
+        Some(buffer)
+    }
+
+    pub(super) fn complete(&mut self, mut buffer: Recording, outcome: Result<(), SaveError>) {
+        self.writing = false;
+        match outcome {
+            Ok(()) => {
+                self.saved = self.saved.saturating_add(1);
+                self.retry_after = None;
+                self.last_error = None;
+                self.last_os_error = None;
+                buffer.reset();
+            }
+            Err(SaveError::Active) => { self.pending = true; }
+            Err(SaveError::Io(error)) => {
+                self.failed = self.failed.saturating_add(1);
+                self.last_error = Some(error.kind());
+                self.last_os_error = error.raw_os_error();
+                self.pending = true;
+                self.retry_after = Some(Instant::now() + Duration::from_secs(5));
+            }
+        }
+        self.buffer = Some(buffer);
+    }
+
+    pub(super) fn status(&self) -> Status {
+        Status { enabled: self.buffer.is_some() || self.writing,
+            recording: self.buffer.as_ref().is_some_and(|buffer| buffer.is_active()),
+            pending: self.pending || self.writing, saved: self.saved,
+            failed: self.failed, skipped: self.skipped,
+            waiting_for_idle: self.pending && self.phase_active,
+            last_error: self.last_error, last_os_error: self.last_os_error,
+            samples: self.samples,
+            records: self.buffer.as_ref().map_or(0, |buffer| buffer.metrics().records),
+            startup_error: None, capture_error: self.capture_error }
+    }
+}
+
+pub fn phase(active: bool) {
+    // Publish activity before taking the lock to block a worker immediately.
+    // Publish idle only after updating the grace deadline under the lock.
+    if active { ACTIVE.store(true, Ordering::Release); }
+    let Some(service) = SERVICE.get() else { return; };
+    let Ok(mut state) = service.state.try_lock() else { return; };
+    if !active && ACTIVE.load(Ordering::Acquire) {
+        // A previous active callback may have missed this lock. Its atomic
+        // publication still requires a fresh idle grace period.
+        state.phase_active = true;
+    }
+    state.phase(active, Instant::now());
+    if !active { ACTIVE.store(false, Ordering::Release); }
+}
+
+struct Service { state: Mutex<State> }
+
+#[derive(Clone, Copy, Default)]
+pub struct Status {
+    pub enabled: bool,
+    pub recording: bool,
+    pub pending: bool,
+    pub saved: u64,
+    pub failed: u64,
+    pub skipped: u64,
+    pub waiting_for_idle: bool,
+    pub last_error: Option<std::io::ErrorKind>,
+    pub last_os_error: Option<i32>,
+    pub samples: u64,
+    pub records: u64,
+    pub startup_error: Option<&'static str>,
+    pub capture_error: Option<&'static str>,
+}
+
+pub fn install(enabled: bool, max_mib: u32) {
+    if !enabled || SERVICE.get().is_some() { return; }
+    let Ok(buffer) = Recording::new(max_mib.clamp(1, 8) as usize * 1024 * 1024) else {
+        STARTUP_FAILURE.store(1, Ordering::Release);
+        return;
+    };
+    let service = Service { state: Mutex::new(State::new(buffer, Instant::now())) };
+    if SERVICE.set(service).is_err() { return; }
+    if std::thread::Builder::new().name("kirby-battle-save".into())
+        .stack_size(512 * 1024).spawn(writer).is_err()
+    {
+        STARTUP_FAILURE.store(2, Ordering::Release);
+        if let Some(service) = SERVICE.get() {
+            if let Ok(mut state) = service.state.lock() { state.buffer = None; }
+        }
+    }
+}
+
+pub fn observe(sample: MatchSample) {
+    ACTIVE.store(true, Ordering::Release);
+    let Some(service) = SERVICE.get() else { return; };
+    let Ok(mut state) = service.state.try_lock() else { return; };
+    state.observe(sample, Instant::now());
+}
+
+pub fn end() {
+    finish(EndReason::Interrupted);
+}
+
+pub fn ended() {
+    finish(EndReason::Ended);
+}
+
+fn finish(reason: EndReason) {
+    let Some(service) = SERVICE.get() else { return; };
+    let Ok(mut state) = service.state.try_lock() else { return; };
+    state.end(Instant::now(), reason);
+}
+
+pub fn status() -> Status {
+    let startup_error = match STARTUP_FAILURE.load(Ordering::Acquire) {
+        1 => Some("RAM buffer allocation failed"),
+        2 => Some("save worker could not start"),
+        _ => None,
+    };
+    if startup_error.is_some() { return Status { startup_error, ..Status::default() }; }
+    let Some(service) = SERVICE.get() else { return Status::default(); };
+    let Ok(state) = service.state.try_lock() else { return Status { enabled: true, ..Status::default() }; };
+    state.status()
+}
+
+fn writer() {
+    loop {
+        std::thread::sleep(Duration::from_millis(50));
+        let Some(service) = SERVICE.get() else { return; };
+        let job = {
+            let Ok(mut state) = service.state.try_lock() else { continue; };
+            let now = Instant::now();
+            state.timeout(now);
+            state.take_job(now, ACTIVE.load(Ordering::Acquire))
+        };
+        let Some(buffer) = job else { continue; };
+        let outcome = save(buffer.bytes());
+        if let Ok(mut state) = service.state.lock() {
+            state.complete(buffer, outcome);
+        }
+    }
+}
+
+pub(super) enum SaveError { Active, Io(std::io::Error) }
+fn save(bytes: &[u8]) -> Result<(), SaveError> {
+    save_to(LOG_DIRECTORY, bytes, || ACTIVE.load(Ordering::Acquire))
+}
+
+pub(super) fn save_to(directory: &str, bytes: &[u8], active: impl Fn() -> bool) -> Result<(), SaveError> {
+    let idle = || if active() { Err(SaveError::Active) } else { Ok(()) };
+    idle()?;
+    fs::create_dir_all(directory).map_err(SaveError::Io)?;
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+    let sequence = FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let path = format!("{directory}/match_{stamp}_{sequence}.bin");
+    let temporary = format!("{path}.tmp");
+    idle()?;
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary).map_err(SaveError::Io)?;
+    let result = (|| {
+        idle()?;
+        // Skyline's filesystem rejects writes beyond EOF, unlike the host filesystem.
+        file.set_len(bytes.len() as u64).map_err(SaveError::Io)?;
+        for chunk in bytes.chunks(64 * 1024) {
+            idle()?;
+            file.write_all(chunk).map_err(SaveError::Io)?;
+        }
+        idle()?;
+        file.sync_all().map_err(SaveError::Io)?;
+        drop(file);
+        idle()?;
+        let mut verification = fs::File::open(&temporary).map_err(SaveError::Io)?;
+        if verification.metadata().map_err(SaveError::Io)?.len() != bytes.len() as u64 {
+            return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "Battle log length mismatch")));
+        }
+        let mut scratch = [0u8; 4096];
+        for expected in bytes.chunks(scratch.len()) {
+            idle()?;
+            verification.read_exact(&mut scratch[..expected.len()]).map_err(SaveError::Io)?;
+            if &scratch[..expected.len()] != expected {
+                return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "Battle log verification failed")));
+            }
+        }
+        drop(verification);
+        idle()?;
+        fs::rename(&temporary, &path).map_err(SaveError::Io)
+    })();
+    // Interrupted writes leave a .tmp file; do not perform cleanup I/O during a new match.
+    if result.is_err() && !active() { let _ = fs::remove_file(&temporary); }
+    result
+}

@@ -201,6 +201,7 @@ fn all_recognized_universal_keys_are_documented() {
                 "auto_turn_tilts" => "none",
                 "ledge_grab_button" => "R",
                 "player_index" | "npad_id" | "sequence_input_delay_frames" => "0",
+                "battle_log_max_mib" => "8",
                 "tech_cooldown_frames" => "40",
                 "tech_lookahead_frames" => "3",
                 "auto_di_survival_speed" => "3",

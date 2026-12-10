@@ -677,3 +677,25 @@ fn route_checks_reject_missing_inactive_recycled_cpu_and_other_controller_fighte
         assert!(!local_fighter::valid_local_route(7, 0));
     }
 }
+
+#[test]
+fn fresh_reader_route_rejoins_after_expired_death_session_and_rejects_old_tickets() {
+    let mut state = callback_state::State::new();
+    state.session_route.mapping_index = Some(0);
+    let old = state.update_match(true).unwrap();
+    assert!(state.publish_reader_route(0, old, 7, Instant::now()));
+    state.update_match(false);
+    let respawn = state.update_match(true).unwrap();
+    assert!(state.session_route.associated_object.is_none());
+    assert!(!state.publish_reader_route(0, old, 7, Instant::now()));
+    assert!(state.publish_reader_route(0, respawn, 8, Instant::now()));
+    assert_eq!(state.session_route.associated_object, Some(8));
+    assert_eq!(state.session_route.human_routes[0].unwrap().0, 8);
+    assert!(state.session_route.session.accepts(respawn));
+
+    let source = include_str!("../../../src/live/mapper/admission.rs");
+    assert!(source.find("let session_ticket = live_match_ticket()?").unwrap()
+        < source.find("state.publish_reader_route(").unwrap());
+    assert!(source.find("state.publish_reader_route(").unwrap()
+        < source.find("runtime::admit_selected_route(index)").unwrap());
+}

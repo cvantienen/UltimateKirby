@@ -30,6 +30,57 @@ fn automatic_damage_sticks_default_off_and_saved_preferences_remain_readable() {
 }
 
 #[test]
+fn battle_logger_defaults_and_explicit_settings_are_parsed() {
+    for config in [LiveConfig::default(), LiveConfig::parse("").unwrap()] {
+        assert!(config.battle_log_enabled);
+        assert_eq!(config.battle_log_max_mib, 8);
+    }
+    for limit in [1, 4, 8] {
+        let config = LiveConfig::parse(&format!(
+            "battle_log_enabled = false\nbattle_log_max_mib = {limit} # MiB"
+        ))
+        .unwrap();
+        assert!(!config.battle_log_enabled);
+        assert_eq!(config.battle_log_max_mib, limit);
+    }
+}
+
+#[test]
+fn battle_logger_rejects_invalid_settings_even_when_disabled() {
+    for value in ["0", "9", "-1", "1.5", "NaN", "4294967296"] {
+        assert!(LiveConfig::parse(&format!(
+            "battle_log_enabled = false\nbattle_log_max_mib = {value}"
+        ))
+        .is_err());
+    }
+    for value in ["1", "yes", "TRUE"] {
+        assert!(LiveConfig::parse(&format!("battle_log_enabled = {value}")).is_err());
+    }
+    assert!(LiveConfig::parse("battle_log_unknown = true").is_err());
+}
+
+#[test]
+fn battle_logger_settings_survive_catalog_menu_save() {
+    use crate::fighters::fighter_profiles::presets::PresetSlot;
+    use crate::sequence_config::{layout, persist, Catalog};
+    let source = "[universal.settings]\nbattle_log_enabled = false\nbattle_log_max_mib = 3\n[kirby.neutral.first]\nstart_delay = 0\ndefault = true\nactions = grab\n[kirby.neutral.second]\nstart_delay = 0\nactions = wait:2,jab\n";
+    let updated = persist::set_default(source, 6, PresetSlot::Neutral, "second").unwrap();
+    let saved = layout::for_save(source, updated).unwrap();
+    let catalog = Catalog::parse(&saved).unwrap();
+    let config = LiveConfig::parse(catalog.universal.as_deref().unwrap()).unwrap();
+    assert!(!config.battle_log_enabled);
+    assert_eq!(config.battle_log_max_mib, 3);
+
+    let bundled = Catalog::parse_toml(include_str!(
+        "../../../../deployment/ultimate/kirby_assist/config.toml"
+    ))
+    .unwrap();
+    let config = LiveConfig::parse(bundled.universal.as_deref().unwrap()).unwrap();
+    assert!(config.battle_log_enabled);
+    assert_eq!(config.battle_log_max_mib, 8);
+}
+
+#[test]
 fn sequence_input_delay_config_is_opt_in_and_bounded() {
     assert_eq!(
         LiveConfig::parse("").unwrap().sequence_input_delay_frames,

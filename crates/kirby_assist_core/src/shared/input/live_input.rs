@@ -486,6 +486,10 @@ impl Default for LiveSettings {
 /// keys and invalid values reject parsing rather than installing partial state.
 #[derive(Clone, Copy, Debug)]
 pub struct LiveConfig {
+    /// Startup switch for bounded battle capture; disk writes wait until gameplay ends.
+    pub battle_log_enabled: bool,
+    /// Capture payload limit in MiB (1..=8); stop and mark truncated when full, never wrap.
+    pub battle_log_max_mib: u32,
     /// L-held approximate defense against nearby active fighter attacks.
     pub autopilot_shield: bool,
     /// Explicit sequence queue compensation; zero offline, opt in for online play.
@@ -523,6 +527,8 @@ impl Default for LiveConfig {
     /// Returns the default value for this type.
     fn default() -> Self {
         Self {
+            battle_log_enabled: true,
+            battle_log_max_mib: 8,
             autopilot_shield: true,
             sequence_input_delay_frames: 0,
             down_tilt_trip_smash: true,
@@ -655,6 +661,8 @@ impl LiveConfig {
         setting: &Setting,
     ) -> Result<(), String> {
         match key {
+            "battle_log_enabled" => setting.set(&mut self.battle_log_enabled)?,
+            "battle_log_max_mib" => setting.set(&mut self.battle_log_max_mib)?,
             "autopilot_shield" => setting.set(&mut self.autopilot_shield)?,
             "sequence_input_delay_frames" => setting.set(&mut self.sequence_input_delay_frames)?,
             "down_tilt_trip_smash" => setting.set(&mut self.down_tilt_trip_smash)?,
@@ -727,6 +735,9 @@ impl LiveConfig {
 
     /// Returns the `validate` result.
     fn validate(&self) -> Result<(), String> {
+        if !(1..=8).contains(&self.battle_log_max_mib) {
+            return Err("battle_log_max_mib must be 1..8".into());
+        }
         if self.sequence_input_delay_frames > 120 {
             return Err("sequence_input_delay_frames must be 0..120".into());
         }

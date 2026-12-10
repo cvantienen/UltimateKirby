@@ -81,6 +81,8 @@ promise about a user's installed SD card.
 | --- | --- | --- | --- |
 | `enabled` | `true` | `true` | Boolean. `false` prevents startup hook installation; changing it requires restart. The outside-battle runtime gesture is a separate temporary switch |
 | `player_index` | `0` | `0` | Integer `0..7`: physical local controller identity, not fighter-manager position or Arena participant number. The old `npad_id` alias is rejected |
+| `battle_log_enabled` | `true` | `true` | Records copied mapper-callback snapshots; no extra native reads. Saves versioned binary logs to `sd:/ultimate/kirby_assist/battle_logs` after a confirmed inactive phase. Not guaranteed per-frame coverage |
+| `battle_log_max_mib` | `8` | `8` | Integer `1..8`; fixed preallocated RAM budget. Full logs stop and retain a truncated flag. Pending saves skip subsequent matches rather than allocate another buffer |
 | `control_layout` | `default` | `default` | `default` or `brother`, case-insensitive values. Selects translation of canonical assisted inputs; does not alter Smash's saved control profile |
 | `takeover` | `false` | `true` | Boolean. Allows the active raw mash/tech helper to release relevant physical controls. It does not make every feature own every input |
 | `sequence_input_delay_frames` | `0` | omitted → `0` | Integer `0..120`. Explicit sequence queue compensation; no automatic network-delay measurement or guaranteed online synchronization |

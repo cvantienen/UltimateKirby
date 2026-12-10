@@ -13,7 +13,7 @@ pub(crate) use queries::{
     check_dead_area, clatter_time, cliff_position, hit_status, is_flag, joint_position,
     link_node_object_id, motion_end_frame,
     normal_hit_frame, param_float, passable_ground, pos_z, ray_check, scale, team_owner_id,
-    transition_enabled, ground_touch, whole_hit_status,
+    transition_enabled,
 };
 
 /// Copies the manager pointer at the already validated singleton slot.
@@ -38,16 +38,22 @@ pub(crate) unsafe fn executable_bytes<'a>(start: usize, end: usize) -> &'a [u8] 
 }
 
 mod baseline;
+pub mod recording;
+mod recorder;
 mod cached;
 mod coordinator;
-pub(crate) mod sampling;
-pub(crate) use cached::{complete, counts, current, SampleLease};
+pub mod sampling;
+pub use cached::counts;
+pub use coordinator::{latest, metrics};
+pub use recorder::{status as recording_status, Status as RecordingStatus};
+pub(crate) use cached::{complete, current, SampleLease};
 pub(crate) use cached::{
     damage_percent, facing, hitstop_remaining, is_damage_stop, is_stop, motion_frame, motion_kind,
     motion_rate, pos_x, pos_y, previous_status, situation_kind, speed_x, speed_y, status_kind,
     team, work_float, work_int,
 };
-pub(crate) use coordinator::{latest, metrics, sample_mapper};
+pub(crate) use coordinator::sample_mapper;
+pub(crate) use recorder::{install as install_recorder, phase as recording_phase, ended as recording_ended};
 
 pub(crate) use cached::{fighter_kind, is_link};
 

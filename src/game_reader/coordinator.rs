@@ -11,17 +11,24 @@ static REVISION: AtomicU64 = AtomicU64::new(0);
 
 pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Option<MatchSample> {
     let config = CONFIG.get()?;
+    if observations::recording_result() == Some(true) {
+        super::recorder::ended();
+    }
+    if let Some(active) = observations::recording_active() {
+        super::recorder::phase(active);
+    }
     let Some(controller) = controller::selected_controller(wrapper, index, config.player_index)
     else {
         return None;
     };
-    if controller::connected(controller) == 0 || observations::battle_menu_ready_go() != Some(true)
+    let ready_go = observations::battle_menu_ready_go();
+    if controller::connected(controller) == 0 || ready_go != Some(true)
     {
         invalidate();
         return None;
     }
     let Some(ids) = observations::fighter_ids() else {
-        invalidate();
+        suspend();
         return None;
     };
     let local = ids
@@ -30,7 +37,7 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         .copied()
         .find(|id| observations::valid_local_route(*id, index));
     let Some(local) = local else {
-        invalidate();
+        suspend();
         return None;
     };
     let revision = REVISION.load(Ordering::Acquire);
@@ -81,15 +88,29 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
     drop(sampler);
     if controller::connected(controller) == 0
         || observations::battle_menu_ready_go() != Some(true)
-        || !observations::valid_local_route(local, index)
     {
         invalidate();
         return None;
     }
+    if !observations::valid_local_route(local, index) {
+        suspend();
+        return None;
+    }
+    if let Some(sample) = sample {
+        super::recorder::observe(sample);
+    }
     sample
 }
 
+fn suspend() {
+    REVISION.fetch_add(1, Ordering::AcqRel);
+    if let Ok(mut sampler) = SAMPLER.try_lock() {
+        sampler.suspend();
+    }
+}
+
 pub fn invalidate() {
+    super::recorder::end();
     REVISION.fetch_add(1, Ordering::AcqRel);
     if let Ok(mut sampler) = SAMPLER.try_lock() {
         sampler.invalidate();

@@ -473,6 +473,27 @@ impl State {
         }
         self.session_route.session.ticket()
     }
+    pub(super) fn publish_reader_route(
+        &mut self,
+        index: i32,
+        ticket: SessionTicket,
+        object: u32,
+        now: Instant,
+    ) -> bool {
+        if !(0..8).contains(&index) || !self.session_route.session.accepts(ticket) {
+            return false;
+        }
+        if self.session_route.mapping_index != Some(index)
+            || self.session_route.associated_object.is_some_and(|previous| previous != object)
+        {
+            self.cancel();
+        }
+        self.session_route.mapping_index = Some(index);
+        self.session_route.associated_object = Some(object);
+        self.session_route.human_routes[index as usize] = Some((object, now));
+        true
+    }
+
     // Use for actual cancellation/reassignment. Hitstop does not cancel the
     // session; its next native observation decides whether pulsing continues.
     /// Cancels all pending tool proposals and resets transient assistance state.

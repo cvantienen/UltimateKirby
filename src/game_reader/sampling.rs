@@ -140,6 +140,11 @@ impl Sampler {
         self.generation
     }
 
+    pub fn suspend(&mut self) {
+        self.latest = None;
+        self.metrics.rejected = self.metrics.rejected.saturating_add(1);
+    }
+
     pub fn invalidate(&mut self) {
         self.latest = None;
         self.generation = self.generation.wrapping_add(1);
@@ -153,14 +158,6 @@ impl Sampler {
         source: &mut impl Source,
         now: Instant,
     ) {
-        if self.latest.is_some_and(|s| {
-            s.local != local
-                || now
-                    .checked_duration_since(s.captured)
-                    .is_none_or(|age| age > FRESHNESS)
-        }) {
-            self.generation = self.generation.wrapping_add(1);
-        }
         self.latest = None;
         self.update = self.update.wrapping_add(1);
         self.metrics.passes = self.metrics.passes.saturating_add(1);
@@ -178,7 +175,7 @@ impl Sampler {
             }
         }
         if !fighters.iter().flatten().any(|f| f.id == local) {
-            self.invalidate();
+            self.suspend();
             return;
         }
         self.latest = Some(MatchSample {

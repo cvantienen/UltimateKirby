@@ -44,6 +44,26 @@ pub(crate) unsafe fn battle_menu_ready_go() -> Option<bool> {
     Some(game::is_ready_go(manager))
 }
 
+pub(crate) unsafe fn recording_result() -> Option<bool> {
+    let manager = fighter_manager_instance()?;
+    Some(game::is_result(manager))
+}
+
+pub(crate) unsafe fn recording_active() -> Option<bool> {
+    let manager = fighter_manager_instance()?;
+    if game::is_result(manager) {
+        return Some(false);
+    }
+    let ready_go = game::is_ready_go(manager);
+    if !ready_go {
+        return Some(false);
+    }
+    if !(1..=8).contains(&game::entry_count(manager)) {
+        return None;
+    }
+    Some(true)
+}
+
 pub(crate) unsafe fn fighter_stock_count(id: u32) -> Option<u64> {
     let manager = active_fighter_manager()?;
     if !game::is_ready_go(manager) || !game::is_active(id) {

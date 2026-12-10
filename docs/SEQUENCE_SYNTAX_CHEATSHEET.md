@@ -480,6 +480,8 @@ auto_tech = true
 | `auto_di_mode` | `survival`, `adaptive`, `escape`; current adaptive shares survival behavior |
 | `auto_di_survival_speed` | Finite 0.1–30; retained legacy threshold, no longer switches adaptive modes |
 | `player_index` | Integer 0–7; selected physical controller (`npad_id` is rejected) |
+| `battle_log_enabled` | Boolean; default `true`; records copied callback samples in RAM |
+| `battle_log_max_mib` | Integer 1–8; default `8`; fixed RAM budget, stop and mark truncated when full |
 | `tech_lookahead_frames` | Finite 1–5 |
 | `tech_cooldown_frames` | Integer 0–65535 |
 | `sequence_input_delay_frames` | Integer 0–120; subtract from sequence acquisition delay without shortening input holds |

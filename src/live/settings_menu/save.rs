@@ -367,6 +367,7 @@ fn spawn_worker(
         .map_err(|error| format!("Cannot start save worker: {error}"))
 }
 
+#[cfg(test)]
 /// Publishes the verified disk catalog and returns the old library for deferred cleanup.
 fn publish_catalog(
     saved: &Mutex<kirby_assist_core::sequence_config::SequenceLibrary>,

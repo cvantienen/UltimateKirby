@@ -1,0 +1,284 @@
+#![allow(dead_code)]
+
+#[path = "../../../src/game_reader/sampling.rs"]
+mod sampling;
+#[path = "../../../src/game_reader/recording.rs"]
+mod recording;
+#[path = "../../../src/game_reader/recorder.rs"]
+mod recorder;
+
+use recorder::{SaveError, State};
+use recording::{EndReason, Recording, HEADER_LEN};
+use sampling::{MatchSample, CAPACITY};
+use std::time::{Duration, Instant};
+
+fn sample(now: Instant, generation: u64, update: u64) -> MatchSample {
+    MatchSample { generation, update, captured: now, local: 1, stage_id: None,
+        roster_ids: [None; CAPACITY], fighters: [None; CAPACITY] }
+}
+
+fn state(now: Instant, bytes: usize) -> State {
+    State::new(Recording::new(bytes).unwrap(), now)
+}
+
+#[test]
+fn full_buffer_does_not_restart_before_verified_end() {
+    let now = Instant::now();
+    let mut state = state(now, HEADER_LEN + 37);
+    state.observe(sample(now, 7, 1), now);
+    state.observe(sample(now, 7, 2), now);
+    assert!(!state.status().recording);
+    assert!(!state.status().pending);
+    state.observe(sample(now, 7, 3), now);
+    assert!(!state.status().recording);
+    state.end(now, EndReason::Interrupted);
+    assert!(state.take_job(now + Duration::from_secs(2), true).is_none());
+    state.phase(false, now);
+    let buffer = state.take_job(now + Duration::from_millis(500), false).unwrap();
+    assert_eq!(buffer.finish_reason(), Some(EndReason::Truncated));
+    assert_eq!(buffer.metrics().records, 1);
+    assert_eq!(buffer.generation(), Some(7));
+}
+
+#[test]
+fn repeated_end_and_idle_observations_do_not_extend_grace() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    state.observe(sample(now, 1, 1), now);
+    state.end(now, EndReason::Interrupted);
+    state.phase(false, now);
+    state.end(now + Duration::from_millis(400), EndReason::Interrupted);
+    state.phase(false, now + Duration::from_millis(400));
+    assert!(state.take_job(now + Duration::from_millis(499), false).is_none());
+    assert!(state.take_job(now + Duration::from_millis(500), false).is_some());
+}
+
+#[test]
+fn timeout_seals_without_authorizing_save_or_native_reads() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    state.observe(sample(now, 1, 1), now);
+    state.timeout(now + Duration::from_millis(249));
+    assert!(state.status().recording);
+    state.timeout(now + Duration::from_millis(250));
+    assert!(!state.status().pending);
+    assert!(state.status().recording);
+    assert!(state.take_job(now + Duration::from_secs(10), false).is_none());
+    state.phase(false, now + Duration::from_secs(10));
+    state.timeout(now + Duration::from_secs(10));
+    assert!(state.status().pending);
+    assert!(state.take_job(now + Duration::from_millis(10499), false).is_none());
+    assert!(state.take_job(now + Duration::from_millis(10500), false).is_some());
+}
+
+#[test]
+fn pending_and_writing_skip_callbacks_and_reuse_single_allocation() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    state.observe(sample(now, 1, 1), now);
+    state.end(now, EndReason::Interrupted);
+    state.observe(sample(now, 2, 1), now);
+    state.phase(false, now);
+    let buffer = state.take_job(now + Duration::from_millis(500), false).unwrap();
+    let pointer = buffer.bytes().as_ptr();
+    let capacity = buffer.allocated_capacity();
+    state.observe(sample(now, 2, 2), now);
+    assert_eq!(state.status().skipped, 2);
+    assert!(state.take_job(now + Duration::from_secs(1), false).is_none());
+    state.complete(buffer, Err(SaveError::Active));
+    assert!(state.status().pending);
+    let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(buffer.bytes().as_ptr(), pointer);
+    state.complete(buffer, Ok(()));
+    assert_eq!(state.status().saved, 1);
+    state.observe(sample(now, 3, 1), now);
+    state.end(now, EndReason::Interrupted);
+    let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(buffer.bytes().as_ptr(), pointer);
+    assert_eq!(buffer.allocated_capacity(), capacity);
+    assert_eq!(buffer.generation(), Some(3));
+    state.complete(buffer, Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "test failure"))));
+    assert_eq!(state.status().failed, 1);
+    assert!(state.status().pending);
+    assert_eq!(state.status().last_error, Some(std::io::ErrorKind::PermissionDenied));
+}
+
+#[test]
+fn generation_change_preserves_old_recording_and_skips_new_session() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    state.observe(sample(now, 10, 1), now);
+    state.observe(sample(now, 11, 1), now);
+    assert!(state.status().pending);
+    assert_eq!(state.status().skipped, 1);
+    state.end(now, EndReason::Interrupted);
+    state.phase(false, now);
+    let buffer = state.take_job(now + Duration::from_millis(500), false).unwrap();
+    assert_eq!(buffer.generation(), Some(10));
+    assert_eq!(buffer.metrics().records, 1);
+    assert_eq!(buffer.finish_reason(), Some(EndReason::Interrupted));
+}
+
+#[test]
+fn rejected_sample_is_counted_without_destroying_recording() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    state.observe(sample(now, 1, 2), now);
+    state.observe(sample(now, 1, 1), now);
+    assert!(state.status().recording);
+    assert_eq!(state.status().skipped, 1);
+    state.end(now, EndReason::Interrupted);
+    state.phase(false, now);
+    let buffer = state.take_job(now + Duration::from_millis(500), false).unwrap();
+    assert_eq!(buffer.metrics().records, 1);
+    assert_eq!(buffer.metrics().omitted_callbacks, 1);
+}
+
+#[test]
+fn verified_result_is_ended_and_repeated_end_does_not_replace_reason() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    state.observe(sample(now, 1, 1), now);
+    state.end(now, EndReason::Ended);
+    state.end(now + Duration::from_millis(400), EndReason::Interrupted);
+    state.phase(false, now);
+    let buffer = state.take_job(now + Duration::from_millis(500), false).unwrap();
+    assert_eq!(buffer.finish_reason(), Some(EndReason::Ended));
+    assert_eq!(buffer.metrics().records, 1);
+    state.complete(buffer, Ok(()));
+    state.end(now + Duration::from_secs(1), EndReason::Ended);
+    assert_eq!(state.status().saved, 1);
+    assert!(!state.status().pending);
+}
+
+#[test]
+fn active_gate_blocks_ready_job_and_new_idle_phase_restarts_grace() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    state.observe(sample(now, 1, 1), now);
+    state.end(now, EndReason::Interrupted);
+    state.phase(false, now);
+    assert!(state.take_job(now + Duration::from_secs(1), true).is_none());
+    state.phase(true, now + Duration::from_secs(1));
+    state.phase(false, now + Duration::from_secs(2));
+    assert!(state.take_job(now + Duration::from_millis(2499), false).is_none());
+    assert!(state.take_job(now + Duration::from_millis(2500), false).is_some());
+}
+
+#[test]
+fn sd_worker_writes_exact_bytes_and_active_gate_creates_no_files() {
+    let directory = std::env::temp_dir().join(format!("kirby-battle-save-test-{}", std::process::id()));
+    assert!(!directory.exists());
+    let path = directory.to_str().unwrap();
+    assert!(matches!(recorder::save_to(path, b"record", || true), Err(SaveError::Active)));
+    assert!(!directory.exists());
+    let result = (|| {
+        recorder::save_to(path, b"recorded-bytes", || false).map_err(|_| "save failed")?;
+        let files = std::fs::read_dir(&directory).map_err(|_| "directory missing")?
+            .collect::<Result<Vec<_>, _>>().map_err(|_| "listing failed")?;
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path().extension().unwrap(), "bin");
+        assert_eq!(std::fs::read(files[0].path()).unwrap(), b"recorded-bytes");
+        Ok::<(), &str>(())
+    })();
+    if directory.exists() { std::fs::remove_dir_all(&directory).unwrap(); }
+    result.unwrap();
+}
+
+#[test]
+fn skipped_match_does_not_start_a_partial_log_after_pending_save_finishes() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    state.observe(sample(now, 1, 1), now);
+    state.end(now, EndReason::Ended);
+    state.phase(false, now);
+    let buffer = state.take_job(now + Duration::from_millis(500), false).unwrap();
+    state.observe(sample(now, 2, 1), now);
+    state.complete(buffer, Ok(()));
+    state.observe(sample(now, 2, 2), now);
+    assert!(!state.status().recording);
+    state.observe(sample(now, 3, 1), now);
+    assert!(state.status().recording);
+}
+
+#[test]
+fn active_pause_preserves_recording_until_resumed_callbacks() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    state.observe(sample(now, 1, 1), now);
+    state.timeout(now + Duration::from_secs(2));
+    assert!(state.status().recording);
+    assert!(!state.status().pending);
+    state.observe(sample(now, 1, 2), now + Duration::from_secs(2));
+    state.end(now + Duration::from_secs(2), EndReason::Ended);
+    state.phase(false, now + Duration::from_secs(2));
+    let buffer = state.take_job(now + Duration::from_millis(2500), false).unwrap();
+    assert_eq!(buffer.metrics().records, 2);
+    assert_eq!(buffer.metrics().gaps, 1);
+    assert_eq!(buffer.finish_reason(), Some(EndReason::Ended));
+}
+
+#[test]
+fn failed_sd_save_preserves_bytes_and_retries_only_after_backoff() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    state.observe(sample(now, 1, 1), now);
+    state.end(now, EndReason::Ended);
+    state.phase(false, now);
+    let buffer = state.take_job(now + Duration::from_millis(500), false).unwrap();
+    let bytes = buffer.bytes().to_vec();
+    state.complete(buffer, Err(SaveError::Io(std::io::Error::from_raw_os_error(514))));
+    assert!(state.status().pending);
+    assert_eq!(state.status().last_os_error, Some(514));
+    assert!(state.take_job(Instant::now(), false).is_none());
+    let buffer = state.take_job(Instant::now() + Duration::from_secs(6), false).unwrap();
+    assert_eq!(buffer.bytes(), bytes);
+    state.complete(buffer, Ok(()));
+    assert_eq!(state.status().saved, 1);
+    assert!(state.status().last_error.is_none());
+}
+
+#[test]
+fn native_sd_export_allocates_file_before_writing_or_publishing() {
+    let source = include_str!("../../../src/game_reader/recorder.rs");
+    let save = source.split("pub(super) fn save_to(").nth(1).unwrap();
+    assert!(save.find("file.set_len(bytes.len() as u64)").unwrap()
+        < save.find("file.write_all(chunk)").unwrap());
+    assert!(save.find("file.sync_all()").unwrap() < save.find("fs::rename(").unwrap());
+}
+
+#[test]
+fn recorder_diagnostics_distinguish_no_samples_recording_and_waiting_idle() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    assert_eq!(state.status().samples, 0);
+    state.observe(sample(now, 1, 1), now);
+    assert_eq!(state.status().samples, 1);
+    assert_eq!(state.status().records, 1);
+    state.end(now, EndReason::Ended);
+    assert!(state.status().waiting_for_idle);
+    state.phase(false, now);
+    assert!(!state.status().waiting_for_idle);
+}
+
+#[test]
+fn go_false_is_observed_before_empty_roster_rejects_phase() {
+    let source = include_str!("../../../src/game_reader/live/game_reads/observations/identity.rs");
+    let phase = source.split("unsafe fn recording_active()").nth(1).unwrap()
+        .split("unsafe fn fighter_stock_count").next().unwrap();
+    assert!(phase.find("if !ready_go").unwrap() < phase.find("game::entry_count(manager)").unwrap());
+    assert!(phase.contains("return Some(false)"));
+}
+
+#[test]
+fn rejected_callback_exposes_capture_error_without_discarding_prior_records() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    state.observe(sample(now, 1, 1), now);
+    state.observe(sample(now, 1, 1), now);
+    assert_eq!(state.status().capture_error, Some("sample update out of order"));
+    assert_eq!(state.status().records, 1);
+    state.observe(sample(now, 1, 2), now);
+    assert!(state.status().capture_error.is_none());
+    assert_eq!(state.status().records, 2);
+}
