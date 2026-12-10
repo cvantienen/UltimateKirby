@@ -641,7 +641,7 @@ fn fighter_switch_discards_previous_fighter_drafts_and_revokes_old_action_scope(
     let (_, mut menu, _, _) = prepared();
     menu.scope = true;
     menu.ledge_held = true;
-    menu.switch_fighter(0, false);
+    menu.switch_fighter(0);
     assert!(!menu.selections.contains_key(&15));
     assert_eq!(menu.kind, Some(0));
     assert!(!menu.scope && !menu.ledge_held);

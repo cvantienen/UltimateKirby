@@ -58,8 +58,8 @@ function paintActivity(rows) {
   $('activityCharts').hidden = rows.length === 0;
   if (!window.Chart || !rows.length) return;
   if (!activityChart) {
-    Chart.defaults.color = '#a1aec6';
-    Chart.defaults.borderColor = '#25334b';
+    Chart.defaults.color = '#b8b8b8';
+    Chart.defaults.borderColor = '#303030';
     Chart.defaults.font.family = 'system-ui';
     activityChart = new Chart($('activityChart'), {
       type: 'bar',
@@ -68,7 +68,7 @@ function paintActivity(rows) {
     });
     outcomeChart = new Chart($('outcomeChart'), {
       type: 'doughnut',
-      data: { labels: ['Success', 'Failed', 'Other'], datasets: [{ data: totals, backgroundColor: ['#57dfb0', '#ff8396', '#baa4ff'], borderWidth: 0, spacing: 3 }] },
+      data: { labels: ['Success', 'Failed', 'Other'], datasets: [{ data: totals, backgroundColor: ['#57dfb0', '#ff8396', '#bcbcbc'], borderWidth: 0, spacing: 3 }] },
       options: { responsive: true, maintainAspectRatio: false, animation: false, cutout: '76%', plugins: { legend: { position: 'bottom', labels: { boxWidth: 8, padding: 10, font: { size: 10 } } } } }
     });
   }
@@ -79,7 +79,7 @@ function paintActivity(rows) {
   };
   activityChart.data.labels = recent.map(row => row.details.version || row.action);
   activityChart.data.datasets[0].data = recent.map(() => 1);
-  activityChart.data.datasets[0].backgroundColor = recent.map(row => row.status === 'success' ? '#57dfb0' : row.status === 'failed' ? '#ff8396' : '#baa4ff');
+  activityChart.data.datasets[0].backgroundColor = recent.map(row => row.status === 'success' ? '#57dfb0' : row.status === 'failed' ? '#ff8396' : '#bcbcbc');
   outcomeChart.data.datasets[0].data = totals;
   activityChart.update('none'); outcomeChart.update('none');
 }

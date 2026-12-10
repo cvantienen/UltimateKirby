@@ -349,7 +349,6 @@ pub struct MenuSelection {
     /// Runtime binding previous value used by MenuSelection..
     binding_previous: Option<u32>,
     /// Runtime binding ledge previous value used by MenuSelection..
-    binding_ledge_previous: Option<bool>,
     /// Runtime binding ready value used by MenuSelection..
     binding_ready: u32,
     /// Runtime binding starts blocked value used by MenuSelection..
@@ -468,7 +467,6 @@ pub struct MenuSelection {
     pub tuning_page: bool,
     /// Selected group of fighter settings; independent of the main category tabs.
     pub tuning_group: usize,
-    tuning_group_direction: u32,
     /// Runtime tuning row value used by MenuSelection..
     pub tuning_row: usize,
     /// Runtime tuning save requested value used by MenuSelection..
@@ -1123,7 +1121,6 @@ impl MenuSelection {
         self.hold.reset();
         self.previous = None;
         self.binding_previous = None;
-        self.binding_ledge_previous = None;
         self.binding_ready = 0;
         self.binding_input = None;
         self.binding_safety_jump = false;
@@ -1148,7 +1145,6 @@ impl MenuSelection {
         self.binding_layout = layout;
         self.binding_physical = physical;
         self.binding_previous = Some(physical);
-        self.binding_ledge_previous = Some(self.native_buttons(buttons) & MAPPER_L != 0);
         self.binding_ready |= !physical & bindings::BUTTON_MASK;
         self.button_latch &= layout.binding_ownership(physical);
         self.held_binding = None;

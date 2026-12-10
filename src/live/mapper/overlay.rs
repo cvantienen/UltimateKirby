@@ -327,7 +327,6 @@ pub(super) fn plan_stick_overlay(
 pub(super) unsafe fn commit_overlay(
     state: &mut State,
     frame: &OverlayFrame,
-    _gate: &PollGate,
     samples: &ToolSamples,
     arbitration: &Arbitration,
     request: &NativeRequest,

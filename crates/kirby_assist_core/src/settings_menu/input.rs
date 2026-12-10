@@ -103,9 +103,6 @@ impl MenuSelection {
             self.pad_quarantine &= !held_dpad;
         }
         let native = self.native_buttons(buttons);
-        let ledge_held =
-            self.binding_physical & self.binding_layout.physical_buttons(MAPPER_L) != 0;
-        self.binding_ledge_previous = Some(ledge_held);
         let buttons = if !self.menu_hidden && self.binding_physical & MAPPER_L != 0
             || buttons & MAPPER_MINUS != 0
         {

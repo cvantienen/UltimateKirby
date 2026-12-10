@@ -186,7 +186,7 @@ impl MenuSelection {
         }
     }
     /// Left/Right adjust the focused editor field, Up/Down move between fields.
-    pub(super) fn recipe_direction(&mut self, s: &Sample, _repeat: bool) {
+    pub(super) fn recipe_direction(&mut self, s: &Sample) {
         let Some(slot) = self.row.slot() else {
             return;
         };

@@ -47,7 +47,7 @@ pub(super) fn publish_observation(
     sample_reactions(state, p, c, &admission);
     sample_trip(state, p, c);
     publish_damage_contexts(state, p, c, tick);
-    let policy_tick = sample_tech_and_mash(state, p, tick);
+    let policy_tick = sample_tech_and_mash(state, p);
     publish_manual_context(state, p, c);
     sample_ledge(state, p, c, tick);
     if let Some(context) = c.ledge.guard_context {

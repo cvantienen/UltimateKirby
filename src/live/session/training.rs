@@ -60,7 +60,6 @@ pub(super) fn enter_passthrough(physical: ButtonTrace, index: i32, layout: Contr
         state.delivery.request_seen = state.delivery.raw_seen;
         state.delivery.raw_connected = true;
     }
-    if entering_passthrough {}
     true
 }
 

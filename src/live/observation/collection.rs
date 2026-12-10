@@ -503,7 +503,6 @@ pub(super) unsafe fn collect_oos_readiness(
     } = *p;
     if oos_enabled
         && automatic_scope.acquire
-        && (oos_enabled || oos_target.is_some())
         && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && kirby_assist_core::policies::out_of_shield::ground_grab_state(assessment.status)
         && (oos_target.is_some()

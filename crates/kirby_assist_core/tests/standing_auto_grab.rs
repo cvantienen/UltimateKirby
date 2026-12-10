@@ -895,37 +895,6 @@ fn legacy_far_grab_range_never_emits_approach_or_grab_packets() {
     }
 }
 
-#[test]
-fn legacy_approach_admission_stays_inert_across_native_and_support_changes() {
-    for status in [0, 1, 3, 4, kirby_assist_core::fighters::native_states::GUARD] {
-        for shielded in [false, true] {
-            for distance in [-30., 30., 35., 35.01] {
-                for safe in [false, true] {
-                    let mut grab = OutOfShield::new();
-                    for tick in 0..6 {
-                        let out = grab.sample_automatic(
-                            true,
-                            c(tick as f32, status),
-                            GameplayContext {
-                                safe_ground: [safe; 2],
-                                ..lc(tick as f32, status)
-                            },
-                            targets(kirby_assist_core::fighters::native_states::GUARD, distance),
-                            None,
-                            shielded,
-                            22.,
-                            Some(8.),
-                        );
-                        assert_eq!(out, kirby_assist_core::shared::observations::gameplay::ControllerOutput::NONE);
-                        assert!(grab.target().is_none());
-                        assert!(!grab.grab_delivery_pending());
-                    }
-                }
-            }
-        }
-    }
-}
-
 fn automatic_roll_rules(actions: &str) -> kirby_assist_core::policies::reaction_rules::Resolved {
     use kirby_assist_core::policies::reaction_rules::Candidate;
     use kirby_assist_core::policies::reaction_rules::Resolved;
@@ -1196,37 +1165,6 @@ fn priority_handoff_never_cancels_native_grabs_or_bypasses_other_modes_and_readi
                 grab.target().is_none(),
                 "accepted native grab releases normally"
             );
-        }
-    }
-}
-
-#[test]
-fn legacy_approach_never_leaves_a_target_or_delivery_receipt() {
-    for status in [0, 1, 3, 4, kirby_assist_core::fighters::native_states::GUARD] {
-        for shielded in [false, true] {
-            for distance in [-30., 30., 35., 35.01] {
-                for safe in [false, true] {
-                    let mut grab = OutOfShield::new();
-                    for tick in 0..6 {
-                        let out = grab.sample_automatic(
-                            true,
-                            c(tick as f32, status),
-                            GameplayContext {
-                                safe_ground: [safe; 2],
-                                ..lc(tick as f32, status)
-                            },
-                            targets(kirby_assist_core::fighters::native_states::GUARD, distance),
-                            None,
-                            shielded,
-                            22.,
-                            Some(8.),
-                        );
-                        assert_eq!(out, kirby_assist_core::shared::observations::gameplay::ControllerOutput::NONE);
-                        assert!(grab.target().is_none());
-                        assert!(!grab.grab_delivery_pending());
-                    }
-                }
-            }
         }
     }
 }

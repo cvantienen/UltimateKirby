@@ -3,7 +3,7 @@ use super::*;
 
 /// Mash and tech sampling. Returns the policy tick, absent during hitstop.
 ///
-pub(super) fn sample_tech_and_mash(state: &mut State, p: &Pass, _tick: i64) -> Option<i64> {
+pub(super) fn sample_tech_and_mash(state: &mut State, p: &Pass) -> Option<i64> {
     if state
         .presentation
         .settings_menu

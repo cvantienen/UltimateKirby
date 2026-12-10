@@ -63,7 +63,6 @@ impl MenuSelection {
             pressed |= buttons & MAPPER_DPAD_BUTTONS & !self.passthrough_directions;
         }
         self.previous = Some(buttons);
-        self.tuning_group_direction &= buttons;
         if self.rule_binding_stamp != Some(self.recipe_revision) {
             self.refresh_rule_bindings(presets, buttons);
             self.rule_binding_stamp = Some(self.recipe_revision);

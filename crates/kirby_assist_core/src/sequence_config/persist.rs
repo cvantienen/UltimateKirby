@@ -209,9 +209,7 @@ pub fn update(
         return Err("Invalid saved choice ID".into());
     }
     if sequence.len == 0 && sequence.mode.is_none() && sequence.builtin.is_none() {
-        if !matches!(sequence.builtin, Some(crate::config::button_bindings::Builtin::Normal)) {
-            return Err("Add an action or delay before saving".into());
-        }
+        return Err("Add an action or delay before saving".into());
     }
     let existing = catalog
         .entries()

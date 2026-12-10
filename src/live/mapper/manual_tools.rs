@@ -187,7 +187,7 @@ pub(super) fn manual_ledge_walk(
             return None;
         }
         Some(match (state.combat.ledge_walk_motion, spot) {
-            (Some((position, velocity)), Some(spot)) if !manual_attack => {
+            (Some((position, velocity)), Some(spot)) => {
                 kirby_assist_core::manual_controls::stop_walk_at_ledge(
                     stick,
                     position,

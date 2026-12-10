@@ -6,6 +6,9 @@ Launch the existing desktop UI from the project directory:
 python3 tools/workbench.py
 ```
 
+Workbench uses a black/charcoal theme with neutral navigation and chart accents.
+The header wraps long project paths on narrow screens.
+
 Workbench provides local sequence editing, build/release operations, transfer tools,
 and monitoring/capture views. Opening it does not itself authorize a build, upload,
 or device mutation. Keep the launcher running; Close ends its owned services.

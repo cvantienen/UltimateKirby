@@ -619,7 +619,6 @@ impl SettingsMenu {
     /// Updates ImGui battle visibility without affecting menu state.
     pub fn display_battle(&self, active: bool) {
         #[cfg(not(test))]
-        #[cfg(not(test))]
         menu::set_battle_active(active);
         #[cfg(test)]
         let _ = active;
@@ -736,7 +735,7 @@ impl SettingsMenu {
             return false;
         };
         if self.kind != Some(kind) {
-            self.switch_fighter(kind, training);
+            self.switch_fighter(kind);
         }
         if let std::collections::btree_map::Entry::Vacant(entry) = self.selections.entry(kind) {
             let Some(selection) = new_selection(profile, kind, &base, grab_default, tech_default) else {
@@ -829,7 +828,7 @@ impl SettingsMenu {
     }
     /// A different native fighter replaces every cached per-fighter view.
     /// Invalidates cross-fighter state and retains only the newly active fighter entry.
-    fn switch_fighter(&mut self, kind: i32, _training: bool) {
+    fn switch_fighter(&mut self, kind: i32) {
         #[cfg(not(test))]
         menu::clear_battle_hud();
         self.invalidate();

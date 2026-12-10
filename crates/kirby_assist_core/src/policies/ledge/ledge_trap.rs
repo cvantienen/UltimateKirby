@@ -659,8 +659,6 @@ pub struct LedgeTrap {
     complete: bool,
     /// Runtime visit consumed value used by LedgeTrap..
     visit_consumed: bool,
-    /// Runtime captured value used by LedgeTrap..
-    captured: bool,
     /// Runtime last output value used by LedgeTrap..
     last_output: ControllerOutput,
     /// Runtime last tick value used by LedgeTrap..
@@ -889,13 +887,6 @@ impl LedgeTrap {
         if timeline.finished() {
             self.file_timeline = None;
             self.complete = true;
-            self.captured = matches!(
-                ctx.status,
-                crate::fighters::native_states::CATCH_PULL
-                    | crate::fighters::native_states::CATCH_DASH_PULL
-                    | crate::fighters::native_states::status::CATCH_WAIT
-                    | crate::fighters::native_states::status::CATCH_ATTACK
-            );
         }
         self.last_output = out;
         out

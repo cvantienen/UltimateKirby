@@ -148,7 +148,7 @@ impl MenuSelection {
             && s.pad.count_ones() == 1
             && (s.pressed & s.pad != 0 || repeat);
         if recipe_direction {
-            self.recipe_direction(s, repeat);
+            self.recipe_direction(s);
         } else if s.editing
             && !self.recipe_editing
             && s.navigation

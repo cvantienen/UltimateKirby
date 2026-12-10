@@ -24,8 +24,6 @@ pub(super) fn publish(
 ) -> bool {
     REQUESTED_FIGHTER.store(profile.fighter_kind, Ordering::Release);
     let was_visible = MENU_VISIBLE.swap(!selection.menu_hidden, Ordering::AcqRel);
-    #[cfg(not(test))]
-    if was_visible != !selection.menu_hidden {}
     if selection.menu_hidden {
         // Hidden binding/preview changes do not need snapshot/save locks once
         // the last visible view has been released. Keep deferred cleanup when

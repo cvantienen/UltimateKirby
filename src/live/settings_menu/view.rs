@@ -136,22 +136,30 @@ pub(super) struct Snapshot {
     #[cfg(test)]
     pub(super) editing_allowed: bool,
     /// General menu revision represented by this presentation.
+    #[cfg(test)]
     pub(super) revision: u64,
     /// Lifecycle generation used to reject snapshots from prior sessions.
     pub(super) generation: u64,
     /// Content revision used to identify changes to visible display strings.
+    #[cfg(test)]
     pub(super) content_revision: u64,
     /// Recipe revision represented by this presentation.
+    #[cfg(test)]
     pub(super) recipe_revision: u64,
     /// Effective auto-mash value represented by the rows.
+    #[cfg(test)]
     pub(super) auto_mash: bool,
     /// Effective DI/SDI choices, including inherited startup defaults.
+    #[cfg(test)]
     pub(super) damage_sticks: [bool; 2],
     /// Whether this snapshot represents the quick-menu layout.
+    #[cfg(test)]
     pub(super) quick: bool,
     /// Whether button-choice rows are part of the layout.
+    #[cfg(test)]
     pub(super) buttons: bool,
     /// Whether mode-choice rows are part of the layout.
+    #[cfg(test)]
     pub(super) modes: bool,
     /// Whether the Training category strip has focus.
     pub(super) training_tab_focus: bool,
@@ -175,6 +183,7 @@ pub(super) struct Snapshot {
     /// Cached category labels; drawing never allocates native strings.
     pub(super) categories: Vec<CString>,
     /// One bounded-list context label per possible cursor position.
+    #[cfg(test)]
     pub(super) row_context: Vec<CString>,
     /// Cached panel header lines.
     #[cfg(test)]
@@ -188,6 +197,7 @@ pub(super) struct Snapshot {
     /// Optional focus index for editor controls.
     pub(super) focus: Option<usize>,
     /// Selected option index in the current preset slot.
+    #[cfg(test)]
     pub(super) choice: usize,
     /// Editor state discriminant used by the renderer.
     pub(super) mode: u8,
@@ -378,12 +388,14 @@ pub(super) struct SavedChoice {
     pub(super) enabled: Option<bool>,
     // Complete single-column lines are cached on edits, never formatted in draw.
     /// Owned NUL-terminated full row text for native rendering.
+    #[cfg(test)]
     pub(super) line: CString,
     pub(super) label: CString,
     pub(super) value: CString,
     /// Exact visible preset names in controller cycling order; empty for non-preset rows.
     #[cfg(test)]
     pub(super) options: Vec<CString>,
+    #[cfg(test)]
     pub(super) selected_option: usize,
 }
 impl Snapshot {
@@ -581,6 +593,7 @@ fn build_values(
         } else {
             format!("  ({position} of {count})")
         };
+        #[cfg(test)]
         let line = text_cache::copy_text(&format!("{}: {name}{position_label}", row.label()))?
             .ok_or("Invalid menu row text")?;
         let enabled = match name.as_str() {
@@ -601,12 +614,14 @@ fn build_values(
         })?;
         values.push(SavedChoice {
             row,
+            #[cfg(test)]
             line,
             enabled,
             label,
             value,
             #[cfg(test)]
             options,
+            #[cfg(test)]
             selected_option: index,
         });
     }
@@ -859,6 +874,7 @@ pub(super) fn build(
     } else {
         Vec::new()
     };
+    #[cfg(test)]
     let row_context = Vec::new();
     let direct_controls = Some({
         let controls = "Hold L: D-pad move/adjust | R3 select (hold: Actions) | ZL next | Minus hide";
@@ -878,14 +894,22 @@ pub(super) fn build(
         appearance: selection.appearance.validated(),
         #[cfg(test)]
         editing_allowed: selection.editing_allowed(),
+        #[cfg(test)]
         revision: selection.revision,
         generation,
+        #[cfg(test)]
         content_revision: selection.content_revision,
+        #[cfg(test)]
         recipe_revision: selection.recipe_revision,
+        #[cfg(test)]
         auto_mash,
+        #[cfg(test)]
         damage_sticks: selection.damage_sticks(),
+        #[cfg(test)]
         quick: selection.quick_menu && !selection.tuning_page,
+        #[cfg(test)]
         buttons: selection.button_menu,
+        #[cfg(test)]
         modes: selection.modes_menu,
         training_tab_focus: selection.training_tab_focus,
         #[cfg(test)]
@@ -901,6 +925,7 @@ pub(super) fn build(
         #[cfg(test)]
         navigation,
         categories,
+        #[cfg(test)]
         row_context,
         #[cfg(test)]
         header,
@@ -909,6 +934,7 @@ pub(super) fn build(
         #[cfg(test)]
         footer,
         focus: panel.focus,
+        #[cfg(test)]
         choice: selection
             .row
             .slot()

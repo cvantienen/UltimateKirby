@@ -190,7 +190,6 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     commit_overlay(
         state,
         frame,
-        &gate,
         &samples,
         &arbitration,
         &request,

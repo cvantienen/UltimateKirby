@@ -34,7 +34,6 @@ impl MenuSelection {
         self.l_swap_sources = 0;
         self.counter_sources = 0;
         self.counter_toggle_sources = 0;
-        self.builtin_consumed = 0;
         self.binding_sources = 0;
         self.single_jump_sources = 0;
         self.builtin_consumed = layout.binding_ownership(MAPPER_L);

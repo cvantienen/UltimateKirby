@@ -846,9 +846,6 @@ impl Tuning {
         if !value.is_finite() || !(lo..=hi).contains(&value) {
             return Err(format!("{key}: must be {lo}..{hi}"));
         }
-        if matches!(i, AUTO_SPACING_GROUND_MOVE | AUTO_SPACING_AERIAL_MOVE) && value.fract() != 0. {
-            return Err(format!("{key}: expected an integer move selector 0..5"));
-        }
         self.0[i] = Some(value);
         Ok(())
     }

@@ -143,27 +143,22 @@ fn spacing_delivery_retreats_outside_attack_range_and_preserves_manual_jump_and_
                             MAPPER_LEFT_STICK_HORIZONTAL,
                             layout.physical_buttons(out.controller.requested),
                             layout.physical_owned_buttons(out.controller.owned), true);
-                        let firing = false;
                         assert!(!out.attack);
-                        let retreating = true;
                         let selected = [-if direction[0] < 0. { -1. } else { 1. }, 0.];
                         assert_eq!(raw.stick, selected);
                         assert_eq!(raw.buttons.held & MAPPER_LEFT_STICK_HORIZONTAL, 0);
                         assert_eq!(raw.buttons.held & layout.physical_buttons(MAPPER_B),
-                            if retreating { layout.physical_buttons(MAPPER_B) } else { 0 });
+                            layout.physical_buttons(MAPPER_B));
                         assert_eq!(raw.buttons.held & layout.physical_buttons(MAPPER_X),
                             layout.physical_buttons(MAPPER_X));
-                        if firing {
-                            assert_ne!(raw.buttons.pressed & layout.physical_buttons(out.controller.requested), 0);
-                        }
                         let (buttons, left, right) = mapped_spacing_input(
                             MAPPED_JUMP | MAPPED_SPECIAL | MAPPED_GUARD | MAPPED_CATCH,
                             out.attack, raw.stick, out.right_stick);
                         assert_eq!(left, selected);
                         assert_eq!(right, [0.; 2]);
                         assert_eq!(buttons, MAPPED_JUMP);
-                        let (attack_buttons, _, _) = mapped_spacing_input(0, firing, selected, out.right_stick);
-                        assert_eq!(attack_buttons, mapped_spacing_attack(0, firing, false));
+                        let (attack_buttons, _, _) = mapped_spacing_input(0, false, selected, out.right_stick);
+                        assert_eq!(attack_buttons, mapped_spacing_attack(0, false, false));
                         spacing.mapped(tick);
                     }
                 }
