@@ -135,6 +135,6 @@ pub(crate) unsafe fn valid_local_route(id: u32, index: i32) -> bool {
     let object = game::module_accessor(id);
     game::object_pointer_aligned(object)
         && game::battle_object_id(object) == id
-        && kirby_assist_core::shared::native_input::controller_index(object.cast()) == Some(index)
+        && game::controller_index(object.cast()) == Some(index)
         && human_fighter(object)
 }

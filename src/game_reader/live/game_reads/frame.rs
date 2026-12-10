@@ -3,7 +3,7 @@
 //! Native accessors are validated by callers and are never stored here. Gates,
 //! hit/contact flags and transitions remain live queries. Identical floor probes
 //! share results only within this synchronous observation, never between frames.
-use crate::game_ffi as game;
+use crate::game_reader as game;
 use kirby_assist_core::shared::observations::observation::Fact;
 use kirby_assist_core::shared::observations::observation::Field;
 use kirby_assist_core::shared::observations::observation::GroundSupportSnapshot;

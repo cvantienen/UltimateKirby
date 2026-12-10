@@ -1,6 +1,6 @@
 //! Compile the production read-only damage adapter against copied native facts.
 #![allow(dead_code)]
-mod game_ffi {
+mod game_reader {
     use std::cell::Cell;
     pub struct Object {
         pub position: [f32; 2],
@@ -54,7 +54,7 @@ mod live {
         pub const PARAM_DAMAGE_FLY_TOP_TERMINAL_SPEED: u64 = 0x1d71e21b0b;
     }
     pub mod frame {
-        use crate::game_ffi::Object;
+        use crate::game_reader::Object;
         pub struct FrameReads;
         impl FrameReads {
             pub unsafe fn pos_x(&self, o: *mut Object) -> f32 {
@@ -68,9 +68,9 @@ mod live {
             }
         }
     }
-    #[path = "../../../src/live/survival/damage.rs"]
+    #[path = "../../../src/game_reader/live/survival/damage.rs"]
     mod damage;
-    use crate::game_ffi::{Object, QUERIES};
+    use crate::game_reader::{Object, QUERIES};
     fn object() -> Object {
         Object {
             position: [0.; 2],

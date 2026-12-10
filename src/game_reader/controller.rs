@@ -18,10 +18,10 @@ use std::{
 };
 
 /// Prevents nested native callbacks from entering shared policy state.
-pub(super) struct CallbackGuard<'a>(&'a AtomicBool);
+pub(crate) struct CallbackGuard<'a>(&'a AtomicBool);
 
 impl<'a> CallbackGuard<'a> {
-    pub(super) fn acquire(busy: &'a AtomicBool) -> Option<Self> {
+    pub(crate) fn acquire(busy: &'a AtomicBool) -> Option<Self> {
         busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
             .ok()
             .map(|_| Self(busy))
@@ -34,7 +34,7 @@ impl Drop for CallbackGuard<'_> {
     }
 }
 
-pub(super) fn apply_output_adjustments(
+pub(crate) fn apply_output_adjustments(
     mapped: &mut MappedInputs,
     adjustments: &kirby_assist_core::shared::native_input::MapperOutputAdjustments,
 ) {
@@ -97,50 +97,50 @@ const MAPPED_INPUTS_BUTTONS_OFFSET_BYTES: usize = 0;
 /// Padding fields are intentional: they preserve offsets of later native fields.
 /// Do not remove padding or reorder fields as a normal Rust refactor would.
 /// Native controller memory prefix pinned to the game ABI.
-pub(super) struct Controller {
+pub(crate) struct Controller {
     /// Native vtable pointer at byte offset zero.
-    pub(super) vtable: usize,
+    pub(crate) vtable: usize,
     /// Current held-button bitfield.
-    pub(super) current_buttons: u32,
+    pub(crate) current_buttons: u32,
     /// Previous poll's held-button bitfield.
-    pub(super) previous_buttons: u32,
+    pub(crate) previous_buttons: u32,
     /// Left-stick horizontal axis in the native controller layout.
-    pub(super) left_stick_x: f32,
+    pub(crate) left_stick_x: f32,
     /// Left-stick vertical axis in the native controller layout.
-    pub(super) left_stick_y: f32,
+    pub(crate) left_stick_y: f32,
     /// Left analog-trigger value.
-    pub(super) left_trigger: f32,
+    pub(crate) left_trigger: f32,
     /// Padding word preserving the pinned right-stick offset.
-    pub(super) left_padding: u32,
+    pub(crate) left_padding: u32,
     /// Right-stick horizontal axis in the native controller layout.
-    pub(super) right_stick_x: f32,
+    pub(crate) right_stick_x: f32,
     /// Right-stick vertical axis in the native controller layout.
-    pub(super) right_stick_y: f32,
+    pub(crate) right_stick_y: f32,
     /// Right analog-trigger value.
-    pub(super) right_trigger: f32,
+    pub(crate) right_trigger: f32,
     /// Padding word preserving the pinned native field offsets.
-    pub(super) right_padding: u32,
+    pub(crate) right_padding: u32,
     // Rest of the native gyro/repeat prefix remains untouched.
     /// Opaque native gyro/repeat bytes between analog inputs and edge history.
-    pub(super) sticks_gyro_repeat: [u8; CONTROLLER_GYRO_REPEAT_BYTES],
+    pub(crate) sticks_gyro_repeat: [u8; CONTROLLER_GYRO_REPEAT_BYTES],
     /// Buttons newly pressed in the current poll.
-    pub(super) just_down: u32,
+    pub(crate) just_down: u32,
     /// Buttons released in the current poll.
-    pub(super) just_release: u32,
+    pub(crate) just_release: u32,
     /// Native auto-repeat history words.
-    pub(super) autorepeat: [u32; CONTROLLER_AUTOREPEAT_WORDS],
+    pub(crate) autorepeat: [u32; CONTROLLER_AUTOREPEAT_WORDS],
     /// Native controller style identifier.
-    pub(super) style: u32,
+    pub(crate) style: u32,
     /// Native controller/player ID value.
-    pub(super) controller_id: u32,
+    pub(crate) controller_id: u32,
     /// Opaque native color and flag bytes.
-    pub(super) colors_and_flags: [u8; CONTROLLER_COLOR_FLAGS_BYTES],
+    pub(crate) colors_and_flags: [u8; CONTROLLER_COLOR_FLAGS_BYTES],
     /// Native connected-state byte.
-    pub(super) connected: u8,
+    pub(crate) connected: u8,
     /// Opaque trailing flag bytes before the NPad identifier.
-    pub(super) trailing_flags: [u8; CONTROLLER_TRAILING_FLAGS_BYTES],
+    pub(crate) trailing_flags: [u8; CONTROLLER_TRAILING_FLAGS_BYTES],
     /// Native NPad identifier used to validate the controller route.
-    pub(super) npad: u32,
+    pub(crate) npad: u32,
 }
 // Compile-time checks catch mistakes in OUR declared layout. They cannot prove
 // that an unknown/new game executable uses that same layout.
@@ -178,7 +178,7 @@ const _: () = {
 /// Loads the controller pointer stored at the wrapper's pinned offset.
 /// # Safety
 /// `wrapper` must point to a readable native wrapper using the documented layout.
-pub(super) unsafe fn controller_from_wrapper(wrapper: *mut c_void) -> *mut Controller {
+pub(crate) unsafe fn controller_from_wrapper(wrapper: *mut c_void) -> *mut Controller {
     wrapper
         .cast::<u8>()
         .add(CONTROLLER_POINTER_OFFSET_BYTES)
@@ -191,7 +191,7 @@ pub(super) unsafe fn controller_from_wrapper(wrapper: *mut c_void) -> *mut Contr
 /// against the configured player-to-mapper route.
 /// # Safety
 /// `wrapper` must point to a readable native wrapper for the pinned game ABI.
-pub(super) unsafe fn selected_controller(
+pub(crate) unsafe fn selected_controller(
     wrapper: *mut c_void,
     index: i32,
     player_index: u32,
@@ -214,19 +214,19 @@ pub(super) unsafe fn selected_controller(
 
 /// Stores the state of a controller for later restoration, including button traces, stick positions, and trigger values.
 /// Owns a snapshot of all input fields temporarily overwritten by mapping.
-pub(super) struct ControllerRestore {
+pub(crate) struct ControllerRestore {
     /// Native controller pointer whose temporary overlay must be reverted.
-    pub(super) controller: *mut Controller,
+    pub(crate) controller: *mut Controller,
     /// Copied held/previous/pressed/released button history.
-    pub(super) physical: ButtonTrace,
+    pub(crate) physical: ButtonTrace,
     /// Copied left-stick X/Y values.
-    pub(super) stick: [f32; 2],
+    pub(crate) stick: [f32; 2],
     /// Copied right-stick X/Y values.
-    pub(super) right_stick: [f32; 2],
+    pub(crate) right_stick: [f32; 2],
     /// First auto-repeat history word changed by the overlay.
-    pub(super) autorepeat: u32,
+    pub(crate) autorepeat: u32,
     /// Copied left/right analog trigger values.
-    pub(super) triggers: [f32; 2],
+    pub(crate) triggers: [f32; 2],
 }
 
 impl ControllerRestore {
@@ -234,7 +234,7 @@ impl ControllerRestore {
     /// Writes the owned snapshot back to each overlaid native input field.
     /// # Safety
     /// The controller pointer must still refer to the same live native controller.
-    pub(super) unsafe fn restore(self) {
+    pub(crate) unsafe fn restore(self) {
         let controller = self.controller;
         write_trace(controller, self.physical);
         (*controller).left_stick_x = self.stick[0];
@@ -247,7 +247,7 @@ impl ControllerRestore {
     }
 }
 
-pub(super) unsafe fn consume_menu_input(
+pub(crate) unsafe fn consume_menu_input(
     controller: *mut Controller,
     consumed: u32,
 ) -> Option<ControllerRestore> {
@@ -280,17 +280,17 @@ pub(super) unsafe fn consume_menu_input(
 /// reserved taunts which may otherwise survive native repeat/history handling.
 #[repr(C)]
 /// Native mapper result layout copied from the pinned input ABI.
-pub(super) struct MappedInputs {
+pub(crate) struct MappedInputs {
     /// Mapped canonical button bitfield returned by the native mapper.
-    pub(super) buttons: u32,
+    pub(crate) buttons: u32,
     /// Mapped left-stick horizontal axis.
-    pub(super) left_x: i8,
+    pub(crate) left_x: i8,
     /// Mapped left-stick vertical axis.
-    pub(super) left_y: i8,
+    pub(crate) left_y: i8,
     /// Mapped right-stick horizontal axis.
-    pub(super) right_x: i8,
+    pub(crate) right_x: i8,
     /// Mapped right-stick vertical axis.
-    pub(super) right_y: i8,
+    pub(crate) right_y: i8,
 }
 const _: () = {
     assert!(std::mem::size_of::<MappedInputs>() == MAPPED_INPUTS_SIZE_BYTES);
@@ -301,7 +301,7 @@ const _: () = {
 /// Reads the held, previous, pressed, and released native button masks.
 /// # Safety
 /// `controller` must point to a valid controller with the pinned layout.
-pub(super) unsafe fn trace(controller: *const Controller) -> ButtonTrace {
+pub(crate) unsafe fn trace(controller: *const Controller) -> ButtonTrace {
     ButtonTrace {
         held: (*controller).current_buttons,
         previous: (*controller).previous_buttons,
@@ -314,9 +314,68 @@ pub(super) unsafe fn trace(controller: *const Controller) -> ButtonTrace {
 /// Writes all four related button masks from one trace.
 /// # Safety
 /// `controller` must point to a writable controller with the pinned layout.
-pub(super) unsafe fn write_trace(controller: *mut Controller, buttons: ButtonTrace) {
+pub(crate) unsafe fn write_trace(controller: *mut Controller, buttons: ButtonTrace) {
     (*controller).current_buttons = buttons.held;
     (*controller).previous_buttons = buttons.previous;
     (*controller).just_down = buttons.pressed;
     (*controller).just_release = buttons.released;
+}
+
+/// Reads the native connection byte without changing its interpretation.
+/// # Safety
+/// `controller` must be a live, aligned native controller.
+pub(crate) unsafe fn connected(controller: *mut Controller) -> u8 {
+    (*controller).connected
+}
+
+/// Reads physical left-stick axes at the caller's existing sampling point.
+/// # Safety
+/// `controller` must be a live, aligned native controller.
+pub(crate) unsafe fn left_stick(controller: *mut Controller) -> [f32; 2] {
+    [(*controller).left_stick_x, (*controller).left_stick_y]
+}
+
+/// Reads physical right-stick axes at the caller's existing sampling point.
+/// # Safety
+/// `controller` must be a live, aligned native controller.
+pub(crate) unsafe fn right_stick(controller: *mut Controller) -> [f32; 2] {
+    [(*controller).right_stick_x, (*controller).right_stick_y]
+}
+
+/// Reads physical analog-trigger axes at the caller's existing sampling point.
+/// # Safety
+/// `controller` must be a live, aligned native controller.
+pub(crate) unsafe fn triggers(controller: *mut Controller) -> [f32; 2] {
+    [(*controller).left_trigger, (*controller).right_trigger]
+}
+
+/// Reads the first native auto-repeat word used by the existing overlay.
+/// # Safety
+/// `controller` must be a live, aligned native controller.
+pub(crate) unsafe fn autorepeat(controller: *mut Controller) -> u32 {
+    (*controller).autorepeat[0]
+}
+
+/// Borrows the current native mapper result without copying or resampling it.
+/// # Safety
+/// `output` must remain readable and unmodified for the returned borrow.
+pub(crate) unsafe fn mapped_inputs<'a>(output: *const c_void) -> &'a MappedInputs {
+    &*output.cast::<MappedInputs>()
+}
+
+/// Preserves the existing native auto-repeat read-modify-write operation.
+/// # Safety
+/// `controller` must be a live, aligned native controller.
+pub(crate) unsafe fn clear_autorepeat(controller: *mut Controller, mask: u32) {
+    (*controller).autorepeat[0] &= !mask;
+}
+
+/// Preserves the existing post-map reserved-taunt read-modify-write operation.
+/// # Safety
+/// `output` must be a live, aligned native mapper result.
+pub(crate) unsafe fn suppress_mapped_taunts(output: *mut c_void, reserved: u32) {
+    let mapped = output.cast::<MappedInputs>();
+    (*mapped).buttons = kirby_assist_core::manual_controls::suppress_reserved_taunts(
+        (*mapped).buttons, reserved,
+    );
 }

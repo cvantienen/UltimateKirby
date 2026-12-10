@@ -53,6 +53,7 @@ impl World {
 }
 thread_local! {static WORLD:RefCell<World>=RefCell::new(World::new());}
 mod game {
+    pub use kirby_assist_core::shared::native_input::controller_index;
     pub(super) use super::Object;
     use super::*;
     pub fn object_pointer_aligned(object: *const Object) -> bool {
@@ -141,7 +142,7 @@ unsafe fn game_entry_id(id: u32) -> i32 {
             .map_or(-1, |a| a.entry)
     })
 }
-#[path = "../../../src/live/game_reads/fighter_roster.rs"]
+#[path = "../../../src/game_reader/live/game_reads/fighter_roster.rs"]
 mod roster;
 use roster as local_fighter;
 fn reset() {

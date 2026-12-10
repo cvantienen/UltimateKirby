@@ -4,7 +4,7 @@
 //! projectile validation.
 //! Plain English: This module remembers which projectiles have attacked without
 //! keeping pointers into the game.
-use crate::game_ffi as game;
+use crate::game_reader as game;
 use kirby_assist_core::fighters::game_and_watch::ProjectileKey;
 use kirby_assist_core::fighters::game_and_watch::Sources;
 use kirby_assist_core::fighters::game_and_watch::SOURCE_CAPACITY;

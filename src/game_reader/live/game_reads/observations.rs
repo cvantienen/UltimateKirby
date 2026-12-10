@@ -8,7 +8,7 @@
 //! support, roster identity, and ledge/opponent observations.
 //! Plain English: This module gathers nearby game facts that assistance policies use.
 use super::{MANAGER_SLOT, STATE};
-use crate::game_ffi::{self as game};
+use crate::game_reader::{self as game};
 /// Maximum number of attack-geometry entries scanned in one frame.
 const ATTACK_GEOMETRY_SCAN_BUDGET: usize = (kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY
     + kirby_assist_core::fighters::game_and_watch::SOURCE_CAPACITY)
@@ -38,11 +38,11 @@ pub(super) use threats::incoming_fighter_attack;
 pub(super) use stage::{ground_support, native_air_physics};
 pub(super) use opponents::{posture_opponent, spacing_opponent, combat_targets, rule_targets,
     RuleTargetQuery, tracked_ledge_clock, nearest_ledge_opponent, grab_targets};
-pub(super) use identity::battle_menu_ready_go;
+pub(crate) use identity::battle_menu_ready_go;
 use identity::{active_fighter_manager, fighter_manager_instance, game_entry_id};
 #[path = "fighter_roster.rs"]
 mod fighter_roster;
-pub(super) use fighter_roster::{fighter_ids, human_fighter, valid_local_route};
+pub(crate) use fighter_roster::{fighter_ids, human_fighter, valid_local_route};
 
 /// Tests axis-aligned absolute X/Y deltas against the supplied bounds.
 pub(super) fn within_observation_range(

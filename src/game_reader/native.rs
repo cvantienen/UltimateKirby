@@ -431,3 +431,15 @@ extern "C" {
     /// Queries the manager's native Ready-Go state.
     pub fn is_ready_go(manager: *mut Object) -> bool;
 }
+
+extern "C" {
+    #[link_name = "\u{1}_ZN3app7fighter20get_fighter_entry_idEj"]
+    /// Resolves a battle-object ID to its owning native entry ID.
+    pub(crate) fn game_entry_id(object_id: u32) -> i32;
+}
+
+
+extern "C" {
+    #[link_name = "\u{1}_ZN3app8lua_bind40ControlModule__get_command_flag_cat_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub(crate) fn game_command_flags(object: *mut Object, category: i32) -> i32;
+}

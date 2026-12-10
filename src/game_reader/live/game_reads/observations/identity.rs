@@ -17,7 +17,7 @@ pub(super) unsafe fn fighter_manager_instance() -> Option<*mut game::Object> {
     if slot.is_null() || !slot.is_aligned() {
         return None;
     }
-    let manager = slot.read();
+    let manager = game::manager_pointer(slot);
     game::object_pointer_aligned(manager).then_some(manager)
 }
 
@@ -39,14 +39,9 @@ pub(super) unsafe fn active_fighter_manager() -> Option<*mut game::Object> {
 /// # Safety
 /// Only call in a synchronous game hook with a live manager; workers must use
 /// copied hook-published scene state rather than dereference this singleton.
-pub(in super::super) unsafe fn battle_menu_ready_go() -> Option<bool> {
+pub(crate) unsafe fn battle_menu_ready_go() -> Option<bool> {
     let manager = active_fighter_manager()?;
     Some(game::is_ready_go(manager))
 }
 
-extern "C" {
-    #[link_name = "\u{1}_ZN3app7fighter20get_fighter_entry_idEj"]
-    /// Resolves a battle-object ID to its owning native entry ID.
-    pub(super) fn game_entry_id(object_id: u32) -> i32;
-}
-
+pub(super) use game::game_entry_id;

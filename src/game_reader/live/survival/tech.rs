@@ -4,7 +4,7 @@
 //! transition flags act as an eligibility check; they are not, by themselves,
 //! a reason to press Guard.
 
-use crate::game_ffi as game;
+use crate::game_reader as game;
 use kirby_assist_core::shared::survival::tech_prediction::NativeTechMotion;
 use kirby_assist_core::fighters::ganondorf::grounded_ganon_contact_in;
 use kirby_assist_core::fighters::ganondorf::grounded_ganon_release;

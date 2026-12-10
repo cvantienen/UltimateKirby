@@ -19,7 +19,7 @@ macro_rules! owned_menu_tests {
 }
 
 /// Declares the narrow native ABI boundary used by the live integration.
-mod game_ffi;
+mod game_reader;
 /// Declares the Switch runtime integration and hook orchestration.
 mod live;
 

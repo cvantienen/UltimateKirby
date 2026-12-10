@@ -4,7 +4,7 @@
 //! observations and bounded attack geometry reads.
 //! Plain English: This module checks nearby projectiles and prepares a reflection
 //! response without changing game state.
-use crate::game_ffi as game;
+use crate::game_reader as game;
 use kirby_assist_core::fighters::game_and_watch as policy;
 use kirby_assist_core::fighters::game_and_watch::Config;
 use kirby_assist_core::fighters::game_and_watch::Context;
@@ -170,7 +170,7 @@ pub(super) unsafe fn observe(
                 scan_incomplete = true;
                 continue;
             }
-            let data = data.read();
+            let data = game::copy_attack_geometry(data);
             let Some(mask) = super::hitboxes::situation_mask(situation) else {
                 continue;
             };

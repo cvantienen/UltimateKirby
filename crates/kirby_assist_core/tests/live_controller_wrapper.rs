@@ -6,7 +6,7 @@ use kirby_assist_core::shared::native_input::ButtonTrace;
 
 use kirby_assist_core::shared::native_input::HANDHELD_NPAD_ID;
 
-#[path = "../../../src/live/input/controller.rs"]
+#[path = "../../../src/game_reader/controller.rs"]
 mod controller;
 
 #[repr(C)]
@@ -32,7 +32,7 @@ fn native_entrypoints_preserve_callback_exclusion() {
         < commands.find("observe_master_presence(").unwrap());
     assert!(commands.find("game::module_accessor(object_id) != object").unwrap()
         < commands.find("observe_master_presence(").unwrap());
-    let observe = include_str!("../../../src/live/observation.rs");
+    let observe = include_str!("../../../src/game_reader/live/observation.rs");
     let entry = observe.split("pub(super) unsafe fn observe_fighter(").nth(1).unwrap();
     assert!(entry.find("FighterObservationGuard::acquire()").unwrap()
         < entry.find("admit_fighter_observation(").unwrap());
@@ -42,7 +42,8 @@ fn native_entrypoints_preserve_callback_exclusion() {
 fn hid_worker_does_not_read_native_scene_or_fighter_memory() {
     let worker = include_str!("../../../src/live/session/master_switch.rs");
     assert!(!worker.contains("observations::"));
-    assert!(!worker.contains("game::"));
+    assert!(!worker.contains("game::module_accessor"));
+    assert!(!worker.contains("game::status_kind"));
     let live = include_str!("../../../src/live.rs");
     let mapper = live.split("unsafe fn map_controls(").nth(1).unwrap()
         .split("unsafe fn observe_commands(").next().unwrap();

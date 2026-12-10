@@ -7,7 +7,7 @@ use kirby_assist_core::policies::ledge_position::LedgePosition;
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
 use kirby_assist_core::sequence_config::SequenceLibrary;
 use std::sync::{atomic::AtomicUsize, Mutex, OnceLock};
-#[path = "../../../src/game_ffi.rs"]
+#[path = "../../../src/game_reader/native.rs"]
 mod native_abi;
 mod native_params {
     pub const PARAM_GROUND_BRAKE: u64 = 0x0c8cc9db76;
@@ -86,7 +86,14 @@ impl Actor {
         (self as *mut Self).cast()
     }
 }
-mod game_ffi {
+mod game_reader {
+    pub use kirby_assist_core::shared::native_input::controller_index;
+    pub unsafe fn manager_pointer(slot: *const *mut Object) -> *mut Object {
+        slot.read()
+    }
+    pub unsafe fn copy_attack_geometry(data: *const AttackGeometry) -> AttackGeometry {
+        data.read()
+    }
     pub use super::native_abi::*;
     use super::{Actor, SOURCES};
     unsafe fn actor<'a>(o: *mut Object) -> &'a Actor {
@@ -257,7 +264,7 @@ mod game_ffi {
         super::LINKS.with(|links| links.get() & (1 << slot) != 0)
     }
 }
-use game_ffi as game;
+use game_reader as game;
 struct Menu;
 impl Menu {
     fn preview_slot(&self) -> Option<kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot> {
@@ -318,11 +325,11 @@ mod attack_sources {
         })
     }
 }
-#[path = "../../../src/live/game_reads/frame.rs"]
+#[path = "../../../src/game_reader/live/game_reads/frame.rs"]
 mod frame;
-#[path = "../../../src/live/defense/hitboxes.rs"]
+#[path = "../../../src/game_reader/live/defense/hitboxes.rs"]
 mod hitboxes;
-#[path = "../../../src/live/game_reads/observations.rs"]
+#[path = "../../../src/game_reader/live/game_reads/observations.rs"]
 mod observations;
 static ROSTER_TEST_LOCK: Mutex<()> = Mutex::new(());
 

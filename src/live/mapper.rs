@@ -143,7 +143,7 @@ pub(super) unsafe fn prepare_mapper_overlay(
     if let Ok(mut state) = STATE.try_lock() {
         if state.session_route.session.accepts(session_ticket)
             && state.session_route.mapping_index == Some(index)
-            && (*controller).connected != 0
+            && controller::connected(controller) != 0
         {
             compose_overlay(&mut state, &frame, &mut prep);
         }

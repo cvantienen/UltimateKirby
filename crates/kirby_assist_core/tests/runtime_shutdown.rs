@@ -28,7 +28,7 @@ use std::sync::{
     Mutex,
 };
 
-#[path = "../../../src/live/input/controller.rs"]
+#[path = "../../../src/game_reader/controller.rs"]
 mod controller;
 static MAPPING_CALLBACK: AtomicBool = AtomicBool::new(false);
 static COMMAND_CALLBACK: AtomicBool = AtomicBool::new(false);
@@ -395,7 +395,7 @@ fn post_map_wiring_checks_before_mutations_and_restores_rejected_packets() {
     let apply = finish
         .find("apply_mapper_output_adjustments(output")
         .unwrap();
-    let taunts = finish.find("suppress_reserved_taunts").unwrap();
+    let taunts = finish.find("controller::suppress_mapped_taunts").unwrap();
     let unlock = finish.find("drop(state_guard);").unwrap();
     assert!(fence < rejection && rejection < restore && restore < exit && exit < apply);
     assert!(apply < unlock && taunts < unlock);
@@ -523,6 +523,7 @@ fn startup_and_reconnect_require_fresh_matching_ownership_without_allocating_a_m
 }
 
 mod game {
+    pub use kirby_assist_core::shared::native_input::controller_index;
     pub type Object = u8;
     pub fn object_pointer_aligned(object: *const Object) -> bool {
         !object.is_null() && (object as usize) % std::mem::align_of::<usize>() == 0
@@ -577,7 +578,7 @@ unsafe fn game_entry_id(id: u32) -> i32 {
         -1
     }
 }
-#[path = "../../../src/live/game_reads/fighter_roster.rs"]
+#[path = "../../../src/game_reader/live/game_reads/fighter_roster.rs"]
 mod local_fighter;
 mod observations {
     pub(super) use super::local_fighter::valid_local_route;

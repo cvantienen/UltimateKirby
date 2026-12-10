@@ -23,25 +23,24 @@
 // Keep these child declarations together so the integration's file layout is
 // visible before its imports and runtime implementation.
 /// Tracks bounded copied IDs for attacks that may be projectiles.
-#[path = "live/defense/attack_sources.rs"]
+#[path = "game_reader/live/defense/attack_sources.rs"]
 mod attack_sources;
 /// Loads and validates startup configuration before hook installation.
 #[path = "live/session/config.rs"]
 mod config;
 /// Defines the native controller layout and mapper restoration helpers.
-#[path = "live/input/controller.rs"]
-mod controller;
+pub(crate) use crate::game_reader::controller;
 /// Observes incoming melee/projectile contacts for configured counters.
-#[path = "live/defense/counter.rs"]
+#[path = "game_reader/live/defense/counter.rs"]
 mod counter;
 /// Builds cached blast-zone and trajectory observations during damage stop.
-#[path = "live/survival/damage.rs"]
+#[path = "game_reader/live/survival/damage.rs"]
 mod damage;
 /// Caches copied native facts for one synchronous observation.
-#[path = "live/game_reads/frame.rs"]
+#[path = "game_reader/live/game_reads/frame.rs"]
 mod frame;
 /// Converts copied native attack geometry for shared defense observations.
-#[path = "live/defense/hitboxes.rs"]
+#[path = "game_reader/live/defense/hitboxes.rs"]
 mod hitboxes;
 /// Adapts Kirby observations to trip and forward-air follow-up policies.
 #[path = "live/fighters/kirby_followups.rs"]
@@ -64,12 +63,16 @@ mod mapper;
 #[path = "live/session/master_switch.rs"]
 mod master_switch;
 /// Coordinates full fighter observation and policy publication.
+#[path = "game_reader/live/observation.rs"]
 mod observation;
+#[path = "game_reader/live/refresh.rs"]
+mod reader_refresh;
+pub(crate) use reader_refresh::refresh_selected_fighter;
 /// Implements bounded read-only native queries for fighters and stage geometry.
-#[path = "live/game_reads/observations.rs"]
-mod observations;
+#[path = "game_reader/live/game_reads/observations.rs"]
+pub(crate) mod observations;
 /// Adapts copied attack geometry to the core projectile-reflection policy.
-#[path = "live/defense/reflect.rs"]
+#[path = "game_reader/live/defense/reflect.rs"]
 mod reflect;
 /// Owns runtime gates and local-session teardown.
 #[path = "live/session/runtime.rs"]
@@ -80,7 +83,7 @@ pub(crate) mod settings_menu;
 #[path = "live/session/state.rs"]
 mod state;
 /// Reads native passive-transition eligibility for frame-by-frame auto-tech.
-#[path = "live/survival/tech.rs"]
+#[path = "game_reader/live/survival/tech.rs"]
 mod tech;
 /// Coordinates Training Modpack input handoff and passthrough state.
 #[path = "live/session/training.rs"]
@@ -97,7 +100,7 @@ use observations::{combat_targets, fighter_ids, human_fighter, nearest_ledge_opp
 use state::State;
 use tech::assess_tech;
 
-use crate::game_ffi as game;
+use crate::game_reader as game;
 use kirby_assist_core::shared::survival::combat_assist::SdiContext;
 use kirby_assist_core::shared::survival::combat_assist::SdiState;
 
@@ -114,10 +117,10 @@ use kirby_assist_core::live_input::{
     mapper_hook::mapper_offset, LiveConfig as Config, RawAutoControls, HID_ZR,
 };
 use kirby_assist_core::manual_controls::{
-    ledge_walk_stick, suppress_reserved_taunts, turbo_movement_allowed, DashPivotAssist,
+    ledge_walk_stick, turbo_movement_allowed, DashPivotAssist,
     ManualContext, ManualOverlay, TurboOutput, TurboState, TURBO_TRIGGER,
 };
-use kirby_assist_core::shared::native_input::controller_index;
+use crate::game_reader::controller_index;
 use kirby_assist_core::shared::native_input::MAPPER_L;
 use kirby_assist_core::shared::native_input::MAPPER_PLUS;
 use kirby_assist_core::shared::native_input::MAPPER_ZR;
@@ -184,7 +187,7 @@ static MAPPING_OFFSET: AtomicUsize = AtomicUsize::new(0);
 /// Resolved native fighter-manager slot/address value.
 static MANAGER_SLOT: AtomicUsize = AtomicUsize::new(0);
 /// Immutable boxed startup configuration published once.
-static CONFIG: OnceLock<Box<Config>> = OnceLock::new();
+pub(crate) static CONFIG: OnceLock<Box<Config>> = OnceLock::new();
 /// Immutable validated fighter-profile catalog.
 static PROFILES: OnceLock<FighterProfiles> = OnceLock::new();
 /// Mutex-protected sequence library, updated only by explicit saves.
@@ -264,6 +267,28 @@ unsafe fn map_controls(
         return;
     }
 
+    let sample = game::sample_mapper(wrapper, index);
+    let _sample_lease = game::SampleLease::install(sample);
+    if sample.is_none() {
+        let restore = mapper::prepare_standalone_menu(wrapper, index);
+        original!()(mappings, index, output, wrapper, arg);
+        if let Some(saved) = restore { saved.restore(); }
+        return;
+    }
+    if let Some(sample) = sample {
+        if RUNTIME_ENABLED.load(Ordering::Acquire) {
+            if let Ok(mut state) = STATE.try_lock() {
+                if state.session_route.mapping_index != Some(index)
+                    || state.session_route.associated_object.is_some_and(|id| id != sample.local)
+                {
+                    state.cancel();
+                }
+                state.session_route.mapping_index = Some(index);
+                state.session_route.associated_object = Some(sample.local);
+                state.session_route.human_routes[index as usize] = Some((sample.local, Instant::now()));
+            }
+        }
+    }
     let Some(admission) = mapper::admit_mapper_callback(wrapper, index) else {
         let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);
@@ -345,9 +370,8 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
         return flags;
     }
     observe_master_presence(object);
-    if CONFIG.get().is_some_and(|config| config.controls.enabled) {
-        install_mapper_if_ready();
-    }
+    // Observation remains available when input assistance is disabled.
+    install_mapper_if_ready();
     if !RUNTIME_ENABLED.load(Ordering::Acquire) {
         return flags;
     }
@@ -359,9 +383,6 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     // signature scan before the mapper hook joins the existing Skyline chain.
     if training || assistance_enabled {
         install_mapper_if_ready();
-    }
-    if assistance_enabled {
-        observation::observe_fighter(object, true);
     }
     flags
 }
@@ -375,7 +396,7 @@ unsafe fn observe_master_presence(object: *mut game::Object) {
     settings_menu::observe_scene(ready, game::is_training_mode());
     if ready == Some(true)
         || ready == Some(false)
-            && game::status_kind(object) == kirby_assist_core::fighters::native_states::status::ENTRY
+            && game::scene_status(object) == kirby_assist_core::fighters::native_states::status::ENTRY
     {
         if let Ok(mut presence) = MASTER_PRESENCE.try_lock() {
             presence.observe(Instant::now());
@@ -394,12 +415,7 @@ unsafe fn install_mapper_if_ready() {
         attack_sources::install();
     }
 }
-// Declares the external C function for retrieving game command flags for a given object and category.
-extern "C" {
-    #[link_name = "\u{1}_ZN3app8lua_bind40ControlModule__get_command_flag_cat_implEPNS_26BattleObjectModuleAccessorEi"]
-    /// Native command-flag query used by the read-only callback hook.
-    fn game_command_flags(object: *mut game::Object, category: i32) -> i32;
-}
+use game::game_command_flags;
 // Publish only the existing box pointer on the small native loader stack.
 // Expanded button slots must not create config-sized OnceLock move frames.
 #[inline(never)]
@@ -441,7 +457,7 @@ pub fn install() {
         // Build a borrowed view of executable bytes for the signature scan.
         // No instructions are changed by this read; Skyline installs the hooks
         // only after the unique match and manager lookup both succeed below.
-        let text = std::slice::from_raw_parts(start as *const u8, end - start);
+        let text = game::executable_bytes(start, end);
         let Some(offset) = mapper_offset(text) else {
             return;
         };

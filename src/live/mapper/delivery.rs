@@ -156,7 +156,7 @@ pub(super) unsafe fn record_mapped_delivery(
     publication: Option<(u64, i64, u32)>,
     feedback: MapperDeliveryFeedback,
 ) {
-    let mapped = &*output.cast::<MappedInputs>();
+    let mapped = controller::mapped_inputs(output);
     let guard = mapped.buttons
         & (kirby_assist_core::shared::native_input::MAPPED_GUARD
             | kirby_assist_core::shared::native_input::MAPPED_GUARD_HOLD)
@@ -310,8 +310,7 @@ pub(super) unsafe fn finish_mapper_overlay(
         apply_mapper_output_adjustments(output, &adjustments);
     }
     if reserved_dpad != 0 && !output.is_null() {
-        let mapped = output.cast::<MappedInputs>();
-        (*mapped).buttons = suppress_reserved_taunts((*mapped).buttons, reserved_dpad);
+        controller::suppress_mapped_taunts(output, reserved_dpad);
     }
     drop(state_guard);
     if restore.is_some() && !output.is_null() {

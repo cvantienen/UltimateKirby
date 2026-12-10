@@ -28,7 +28,7 @@ pub(super) unsafe fn admit_mapper_callback(
     if !RUNTIME_ENABLED.load(Ordering::Acquire) {
         return None;
     }
-    if (*controller).connected == 0 {
+    if controller::connected(controller) == 0 {
         runtime::suspend_participation();
         return None;
     }
@@ -54,7 +54,7 @@ pub(super) unsafe fn prepare_standalone_menu(
     }
     let config = CONFIG.get().map(Box::as_ref)?;
     let controller = selected_controller(wrapper, index, config.player_index)?;
-    if (*controller).connected == 0 {
+    if controller::connected(controller) == 0 {
         return None;
     }
     settings_menu::poll_maintenance();

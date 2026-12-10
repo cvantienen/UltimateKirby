@@ -4,7 +4,7 @@
 //! zone geometry and optional trajectory estimates.
 //! Plain English: This module estimates where a launched fighter may travel without
 //! storing game-owned pointers.
-use crate::game_ffi as game;
+use crate::game_reader as game;
 use kirby_assist_core::shared::survival::auto_di::BlastZone;
 use kirby_assist_core::shared::survival::auto_di::Trajectory;
 /// Cache key containing the object id, damage-stop countdown, and copied blast-zone geometry.

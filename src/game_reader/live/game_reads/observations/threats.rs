@@ -99,7 +99,7 @@ unsafe fn object_has_active_hitbox_threat(
         if data.is_null() || !data.is_aligned() {
             return true;
         }
-        let data = data.read();
+        let data = game::copy_attack_geometry(data);
         let Some(mask) = super::super::hitboxes::situation_mask(scan.situation) else {
             return true;
         };

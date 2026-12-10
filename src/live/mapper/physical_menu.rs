@@ -93,7 +93,7 @@ pub(super) unsafe fn update_mapper_menu_and_input(
     let Ok(mut state) = STATE.try_lock() else {
         return false;
     };
-    let connected = (*frame.controller).connected != 0;
+    let connected = controller::connected(frame.controller) != 0;
     track_menu_battle(&mut state, frame.index, connected, menu_ready_go);
     if !connected {
         state.cancel();
@@ -132,6 +132,9 @@ pub(super) fn observe_raw_input(state: &mut State, frame: &OverlayFrame) -> u32 
     // evaluated_tick prevents them consuming extra pulses.
     let now = Instant::now();
     state.delivery.raw_tick = state.delivery.raw_tick.wrapping_add(1);
+    if let Some(sample) = game::current() {
+        state.session_route.ledge_roster = Some((sample.fighters.map(|f| f.map(|f| f.id)), state.delivery.raw_tick));
+    }
     state.delivery.raw_seen = Some(now);
     state.delivery.raw_connected = true;
     let takeover_buttons = config.control_layout.takeover_buttons(tested_held);
@@ -337,39 +340,7 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Op
 
 /// Refreshes the selected fighter for the specified controller index, observing the fighter if valid or clearing the state if not.
 pub(super) unsafe fn refresh_selected_fighter(index: i32) {
-    if !(0..kirby_assist_core::shared::native_input::MAPPER_SLOT_COUNT).contains(&index) {
-        return;
-    }
-    let candidate = STATE.try_lock().ok().and_then(|state| {
-        (state.session_route.mapping_index == Some(index))
-            .then_some(state.session_route.human_routes[index as usize])
-            .flatten()
-            .filter(|(_, seen)| seen.elapsed() < SESSION_OBSERVATION_GAP)
-            .map(|(id, _)| id)
-    });
-    let Some(id) = candidate else {
-        return;
-    };
-    let object = if game::is_active(id) {
-        game::module_accessor(id)
-    } else {
-        std::ptr::null_mut()
-    };
-    let valid_route = !object.is_null()
-        && game::battle_object_id(object) == id
-        && controller_index(object.cast()) == Some(index)
-        && human_fighter(object);
-    if valid_route {
-        observation::observe_fighter(object, false);
-    } else if let Ok(mut state) = STATE.try_lock() {
-        if state.session_route.mapping_index == Some(index) {
-            LOCAL_PARTICIPANT.store(false, Ordering::Release);
-            attack_sources::clear();
-            state.cancel();
-            state.session_route.associated_object = None;
-            state.session_route.human_routes[index as usize] = None;
-        }
-    }
+    super::super::refresh_selected_fighter(index);
 }
 
 /// Copies physical axes and repeat state before any assist mutation.
@@ -392,9 +363,9 @@ pub(super) unsafe fn sample_physical_controller(
         } else {
             physical.held
         },
-        physical_stick: [(*controller).left_stick_x, (*controller).left_stick_y],
-        physical_right_stick: [(*controller).right_stick_x, (*controller).right_stick_y],
-        physical_autorepeat: (*controller).autorepeat[0],
-        physical_triggers: [(*controller).left_trigger, (*controller).right_trigger],
+        physical_stick: controller::left_stick(controller),
+        physical_right_stick: controller::right_stick(controller),
+        physical_autorepeat: controller::autorepeat(controller),
+        physical_triggers: controller::triggers(controller),
     }
 }

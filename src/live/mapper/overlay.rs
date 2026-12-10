@@ -394,7 +394,7 @@ pub(super) unsafe fn commit_overlay(
     }
     // Repeat flags can otherwise leak a held side-taunt
     // even after held/pressed/released words were consumed.
-    (*controller).autorepeat[0] &= !manual.clear_autorepeat;
+    controller::clear_autorepeat(controller, manual.clear_autorepeat);
     prep.restore = Some(ControllerRestore {
         controller,
         physical,

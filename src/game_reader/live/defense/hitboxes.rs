@@ -1,7 +1,7 @@
 //! Shared current-attack conversion. No native pointers survive this call.
 //! Endpoint presence and radius scaling retain the existing ABI assumptions;
 //! see docs/OBSERVATIONS_AND_TIMING.md for their verification limits.
-use crate::game_ffi as game;
+use crate::game_reader as game;
 use kirby_assist_core::policies::autopilot_guard::Hitbox;
 use kirby_assist_core::fighters::native_states::situation;
 

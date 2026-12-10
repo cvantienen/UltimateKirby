@@ -3,7 +3,7 @@
 //! contact admits universal defense; configured counters also use validated
 //! incoming projectile contact. Counter fighter admission remains separate from
 //! the shared contact solver: universal defense is not Lucina-only.
-use crate::game_ffi as game;
+use crate::game_reader as game;
 use kirby_assist_core::fighters::auto_counter as policy;
 use kirby_assist_core::fighters::auto_counter::Config;
 use kirby_assist_core::fighters::auto_counter::Context;
@@ -41,7 +41,7 @@ unsafe fn active_threat(
             *exhausted = true;
             continue;
         }
-        let data = data.read();
+        let data = game::copy_attack_geometry(data);
         let mask = super::hitboxes::situation_mask(situation)?;
         if !data.power.is_finite() {
             *exhausted = true;

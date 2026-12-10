@@ -9,13 +9,18 @@ mod collection;
 mod combat_collection;
 mod damage_collection;
 mod defense_collection;
+#[path = "../../live/decisions/defense_sampling.rs"]
 mod defense_sampling;
 mod ledge_collection;
+#[path = "../../live/decisions/ledge_sampling.rs"]
 mod ledge_sampling;
 mod native_basics;
+#[path = "../../live/decisions/publication.rs"]
 mod publication;
+#[path = "../../live/decisions/reaction_sampling.rs"]
 mod reaction_sampling;
 mod snapshot;
+#[path = "../../live/decisions/survival_sampling.rs"]
 mod survival_sampling;
 
 use self::admission::*;
@@ -144,6 +149,10 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         tech_obs,
     };
     let collected = collect_observations(&pass);
+    if !game::complete() {
+        if let Ok(mut state) = STATE.lock() { state.cancel(); }
+        return;
+    }
     if let Ok(mut state) = STATE.lock() {
         publish_observation(
             &mut state,

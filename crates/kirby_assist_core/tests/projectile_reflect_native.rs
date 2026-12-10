@@ -1,10 +1,10 @@
 //! Compile the production read-only adapter and its real ABI prefix on the host.
 #![allow(dead_code, unexpected_cfgs)]
 use std::cell::{Cell, RefCell};
-#[path = "../../../src/game_ffi.rs"]
+#[path = "../../../src/game_reader/native.rs"]
 mod abi;
 thread_local! {
-    static OBJECTS:RefCell<Vec<Box<game_ffi::Object>>>=const{RefCell::new(Vec::new())};
+    static OBJECTS:RefCell<Vec<Box<game_reader::Object>>>=const{RefCell::new(Vec::new())};
     static READS:Cell<usize>=const{Cell::new(0)};
     static GEOMETRY:Cell<usize>=const{Cell::new(0)};
     static JOINTS:Cell<usize>=const{Cell::new(0)};
@@ -14,7 +14,10 @@ thread_local! {
 fn read() {
     READS.with(|v| v.set(v.get() + 1));
 }
-mod game_ffi {
+mod game_reader {
+    pub unsafe fn copy_attack_geometry(data: *const AttackGeometry) -> AttackGeometry {
+        data.read()
+    }
     pub use super::abi::{AttackGeometry, Vector3};
     use super::*;
     #[repr(C)]
@@ -150,62 +153,62 @@ mod frame {
     use super::*;
     pub struct FrameReads;
     impl FrameReads {
-        pub unsafe fn fighter_kind(&self, o: *mut game_ffi::Object) -> i32 {
+        pub unsafe fn fighter_kind(&self, o: *mut game_reader::Object) -> i32 {
             read();
             (*o).kind
         }
-        pub unsafe fn status_kind(&self, o: *mut game_ffi::Object) -> i32 {
+        pub unsafe fn status_kind(&self, o: *mut game_reader::Object) -> i32 {
             read();
             (*o).status
         }
-        pub unsafe fn situation_kind(&self, o: *mut game_ffi::Object) -> i32 {
+        pub unsafe fn situation_kind(&self, o: *mut game_reader::Object) -> i32 {
             read();
             (*o).situation
         }
-        pub unsafe fn capture_link(&self, o: *mut game_ffi::Object) -> bool {
+        pub unsafe fn capture_link(&self, o: *mut game_reader::Object) -> bool {
             read();
             (*o).linked
         }
-        pub unsafe fn is_stop(&self, o: *mut game_ffi::Object) -> bool {
+        pub unsafe fn is_stop(&self, o: *mut game_reader::Object) -> bool {
             read();
             (*o).stopped
         }
-        pub unsafe fn facing(&self, o: *mut game_ffi::Object) -> f32 {
+        pub unsafe fn facing(&self, o: *mut game_reader::Object) -> f32 {
             read();
             (*o).facing
         }
-        pub unsafe fn motion_kind(&self, o: *mut game_ffi::Object) -> u64 {
+        pub unsafe fn motion_kind(&self, o: *mut game_reader::Object) -> u64 {
             read();
             (*o).motion
         }
-        pub unsafe fn motion_frame(&self, o: *mut game_ffi::Object) -> f32 {
+        pub unsafe fn motion_frame(&self, o: *mut game_reader::Object) -> f32 {
             read();
             (*o).frame
         }
-        pub unsafe fn motion_rate(&self, o: *mut game_ffi::Object) -> f32 {
+        pub unsafe fn motion_rate(&self, o: *mut game_reader::Object) -> f32 {
             read();
             (*o).rate
         }
         pub fn roster(&self) -> Option<kirby_assist_core::shared::observations::battle_objects::FightersInGame> {
             Some(OBJECTS.with(|v| std::array::from_fn(|i| v.borrow().get(i).map(|o| o.id))))
         }
-        pub unsafe fn pos_x(&self, o: *mut game_ffi::Object) -> f32 {
+        pub unsafe fn pos_x(&self, o: *mut game_reader::Object) -> f32 {
             read();
             (*o).position[0]
         }
-        pub unsafe fn pos_y(&self, o: *mut game_ffi::Object) -> f32 {
+        pub unsafe fn pos_y(&self, o: *mut game_reader::Object) -> f32 {
             read();
             (*o).position[1]
         }
-        pub unsafe fn speed_x(&self, o: *mut game_ffi::Object) -> f32 {
+        pub unsafe fn speed_x(&self, o: *mut game_reader::Object) -> f32 {
             read();
             (*o).velocity[0]
         }
-        pub unsafe fn speed_y(&self, o: *mut game_ffi::Object) -> f32 {
+        pub unsafe fn speed_y(&self, o: *mut game_reader::Object) -> f32 {
             read();
             (*o).velocity[1]
         }
-        pub unsafe fn team(&self, o: *mut game_ffi::Object) -> u64 {
+        pub unsafe fn team(&self, o: *mut game_reader::Object) -> u64 {
             read();
             (*o).team
         }
@@ -213,7 +216,7 @@ mod frame {
 }
 mod observations {
     pub unsafe fn native_air_physics(
-        object: *mut super::game_ffi::Object,
+        object: *mut super::game_reader::Object,
     ) -> Option<kirby_assist_core::shared::observations::gameplay::AirPhysics> {
         kirby_assist_core::shared::observations::gameplay::AirPhysics::new((*object).gravity, 2.0)
     }
@@ -232,11 +235,11 @@ mod attack_sources {
         })
     }
 }
-#[path = "../../../src/live/defense/hitboxes.rs"]
+#[path = "../../../src/game_reader/live/defense/hitboxes.rs"]
 mod hitboxes;
-#[path = "../../../src/live/defense/reflect.rs"]
+#[path = "../../../src/game_reader/live/defense/reflect.rs"]
 mod reflect;
-#[path = "../../../src/live/defense/counter.rs"]
+#[path = "../../../src/game_reader/live/defense/counter.rs"]
 mod counter;
 use kirby_assist_core::fighters::fighter_tuning::Tuning;
 use kirby_assist_core::fighters::game_and_watch::Config;
@@ -245,17 +248,17 @@ fn config() -> Config {
     t.set("reflect_default", "true").unwrap();
     Config::for_fighter(28, t).unwrap()
 }
-fn reset() -> Box<game_ffi::Object> {
+fn reset() -> Box<game_reader::Object> {
     OBJECTS.with(|v| v.borrow_mut().clear());
     READS.with(|v| v.set(0));
     GEOMETRY.with(|v| v.set(0));
     JOINTS.with(|v| v.set(0));
     STALE_ACCESSOR.with(|v| v.set(u32::MAX));
     MISSING_GEOMETRY.with(|v| v.set(u32::MAX));
-    Box::new(game_ffi::Object::new(1))
+    Box::new(game_reader::Object::new(1))
 }
-fn projectile(edit: impl FnOnce(&mut game_ffi::Object)) {
-    let mut p = Box::new(game_ffi::Object::new(0x10000002));
+fn projectile(edit: impl FnOnce(&mut game_reader::Object)) {
+    let mut p = Box::new(game_reader::Object::new(0x10000002));
     p.team = 2;
     p.position[0] = 41.;
     p.velocity[0] = -5.;
@@ -268,8 +271,8 @@ fn counter_config() -> kirby_assist_core::fighters::auto_counter::Config {
         half_width: 5., height: 16., half_depth: 5.,
     }
 }
-fn counter_enemy(edit: impl FnOnce(&mut game_ffi::Object)) {
-    let mut enemy = Box::new(game_ffi::Object::new(7));
+fn counter_enemy(edit: impl FnOnce(&mut game_reader::Object)) {
+    let mut enemy = Box::new(game_reader::Object::new(7));
     enemy.kind = kirby_assist_core::fighters::fighter_kinds::MARIO;
     enemy.team = 2;
     enemy.status = kirby_assist_core::fighters::native_states::status::ATTACK_AIR;
@@ -913,7 +916,7 @@ fn crowded_projectiles_and_hitstop_keep_native_work_bounded() {
     let mut own = reset();
     OBJECTS.with(|v| {
         for index in 0..32 {
-            let mut p = Box::new(game_ffi::Object::new(0x10000002 + index));
+            let mut p = Box::new(game_reader::Object::new(0x10000002 + index));
             p.team = 2;
             p.position[0] = 41.;
             p.velocity[0] = -5.;
@@ -960,7 +963,7 @@ fn an_existing_target_is_not_replaced_by_another_projectile_mid_bucket() {
     let mut own = reset();
     own.status = kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT;
     OBJECTS.with(|v| {
-        let mut nearer = Box::new(game_ffi::Object::new(0x10000003));
+        let mut nearer = Box::new(game_reader::Object::new(0x10000003));
         nearer.team = 2;
         nearer.position[0] = 21.;
         nearer.velocity[0] = -5.;
