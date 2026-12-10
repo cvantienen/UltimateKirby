@@ -133,16 +133,6 @@ unsafe fn object_has_active_hitbox_threat(
             return true;
         }
         let data = data.read();
-        kirby_assist_core::shared::observations::diagnostics::record(
-            None,
-            kirby_assist_core::shared::observations::diagnostics::Key::AttackPower(slot),
-            kirby_assist_core::shared::observations::observation::Fact::Float(data.power),
-        );
-        kirby_assist_core::shared::observations::diagnostics::record(
-            None,
-            kirby_assist_core::shared::observations::diagnostics::Key::AttackAngle(slot),
-            kirby_assist_core::shared::observations::observation::Fact::Int(data.angle),
-        );
         let Some(mask) = super::hitboxes::situation_mask(scan.situation) else {
             return true;
         };

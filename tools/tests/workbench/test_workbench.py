@@ -54,6 +54,34 @@ class FakeFTP:
         self.files[path] = payload
 
 
+class SequenceStageTests(unittest.TestCase):
+    def test_temporary_stage_restores_sources_and_cleans_scratch_on_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "sequences.txt"
+            source.write_bytes(SOURCE)
+            generated = root / "assembled/sequences.txt"
+            generated.parent.mkdir()
+            generated.write_bytes(b"previous generated")
+            history = History(root / "state")
+            app = workbench.Workbench(history)
+            def replace(path, data, backup):
+                path.write_bytes(data)
+            def generate(data):
+                generated.write_bytes(data)
+            with patch.object(sources, "SOURCE", source), patch.object(sources, "GENERATED", generated), \
+                    patch.object(sources, "assemble", side_effect=lambda path: path.read_bytes()), \
+                    patch.object(sources, "replace_sources", side_effect=replace), \
+                    patch.object(sources, "write_generated", side_effect=generate):
+                with self.assertRaisesRegex(RuntimeError, "preview failed"):
+                    with app.stage_device_sequences({"original": SOURCE, "data": DEST}):
+                        self.assertEqual(source.read_bytes(), DEST)
+                        raise RuntimeError("preview failed")
+            self.assertEqual(source.read_bytes(), SOURCE)
+            self.assertEqual(generated.read_bytes(), b"previous generated")
+            self.assertEqual(list(history.directory.glob("device-sequence-stage-*")), [])
+
+
 class TransferTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

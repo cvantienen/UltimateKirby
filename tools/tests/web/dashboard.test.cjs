@@ -49,7 +49,9 @@ test('Home uses actual local states and navigation does not trigger writes', () 
   w.updateHome({busy:true,status:'Validating local file',telemetry:{status:'Stopped'},lan_editor:{connected:true,host:'192.168.1.10',port:4242}});
   assert.match(d.getElementById('home-operation').textContent, /running.*Validating/);
   assert.match(d.getElementById('home-receiver').textContent, /Stopped/);
-  assert.match(d.getElementById('home-events').textContent, /4242.*log reception is independent/);
+  assert.equal(d.getElementById('home-events').textContent, 'Not checked');
+  w.updateHomeLogReception({receiving:true});
+  assert.equal(d.getElementById('home-events').textContent, 'Receiving');
   for (const button of d.querySelectorAll('#workbenchNav button')) button.click();
   assert.equal(requests, 0);
   w.close();
@@ -148,7 +150,8 @@ test('readable events group repeats, filter categories, preserve raw export and 
   assert.equal(d.querySelector('#event-feed img'),null);
   const detail=d.querySelector('#event-feed details'); detail.open=true;
   w.renderGameLogs(entries); assert.equal(d.querySelector('#event-feed details'),detail);
-  d.getElementById('event-category').value='inputs'; w.renderGameLogs(entries);
+  d.getElementById('event-category').value='other';
+  d.getElementById('lanFilter').value='mapper'; w.renderGameLogs(entries);
   assert.equal(d.querySelectorAll('#event-feed details').length,1);
   let copied=''; Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async text=>{copied=text;}}});
   await w.copyLog('lanLogs'); assert.equal(copied,'1: 12:34:08 mapper delivered <img src=x>');
@@ -232,18 +235,20 @@ test('stream center identifies actual endpoints and never treats old archives as
     telemetry:{text:JSON.stringify({source:'192.168.1.10:4244',received_unix_us:receipt,decoded:{object_id:'0x00000000',group:9,kind:22,sequence:'42'}})+'\n',bytes:400,truncated:false},
     diagnostic:{text:JSON.stringify({source:'192.168.1.10:4242',received_at:'2000-01-01',entries:[],dropped:2})+'\n',bytes:100,truncated:false},
     receiver:{running:true,ready:true,status:'Ready'},logs:{connected:true,receiving:false},
+    connection:{connected:true,target:'192.168.1.10:4244'},
     raw_delivery:{stale:receipt === '1'}
   })});
   await w.pollRaw();
-  assert.match(d.getElementById('stream-telemetry-name').textContent, /Shared ASDT diagnostics.*4244/);
-  assert.match(d.getElementById('stream-telemetry-state').textContent, /waiting \/ stale/);
-  assert.match(d.getElementById('stream-diagnostic-state').textContent, /paused.*archive retained/);
+  assert.equal(d.getElementById('stream-telemetry-name').textContent, 'Raw telemetry');
+  assert.match(d.getElementById('raw-telemetry-pane').querySelector('h3').textContent, /Shared ASDT diagnostics.*4244/);
+  assert.match(d.getElementById('stream-telemetry-state').textContent, /waiting for raw telemetry/);
+  assert.match(d.getElementById('stream-diagnostic-state').textContent, /reception paused/);
   assert.match(d.getElementById('raw-telemetry-summary').textContent, /group 9.*sequence 42/);
   const format = d.getElementById('raw-telemetry-format'); format.value = 'readable'; format.dispatchEvent(new w.Event('change'));
   assert.match(d.getElementById('raw-telemetry').textContent, /\n  "source"/);
   assert.equal(d.getElementById('raw-telemetry').children.length, 0);
   receipt = String(Date.now() * 1000); await w.pollRaw();
-  assert.match(d.getElementById('stream-telemetry-state').textContent, /Incoming/);
+  assert.match(d.getElementById('stream-telemetry-state').textContent, /Raw telemetry arriving/);
   w.fetch = async () => { throw Error('offline'); }; await w.pollRaw();
   assert.match(d.getElementById('stream-telemetry-state').textContent, /state unknown/);
   assert.equal(d.getElementById('stream-telemetry-state').classList.contains('ok'), false);
@@ -257,15 +262,16 @@ test('stream center reads producer batches and does not date legacy monotonic re
     telemetry:{text:JSON.stringify({records:[{family:'ASDT',source:'192.168.1.20:4244',received_at:12345,
       ...(receipt == null ? {} : {received_unix_us:receipt}),decoded:{object_id:'3',group:0,kind:6,sequence:'9'}}]})+'\n',bytes:400,truncated:false},
     diagnostic:{text:'',bytes:0,truncated:false},receiver:{running:true,ready:true,status:'Ready'},logs:{connected:false,receiving:false},
+    connection:{connected:true,target:'192.168.1.20:4244'},
     raw_delivery:{stale:receipt == null}
   })});
   await w.pollRaw();
-  assert.match(d.getElementById('stream-telemetry-state').textContent, /Incoming/);
+  assert.match(d.getElementById('stream-telemetry-state').textContent, /Raw telemetry arriving/);
   assert.match(d.getElementById('stream-telemetry-detail').textContent, /192.168.1.20:4244/);
   assert.match(d.getElementById('raw-telemetry-summary').textContent, /object 3.*sequence 9/);
   receipt = null; await w.pollRaw();
-  assert.match(d.getElementById('stream-telemetry-state').textContent, /waiting \/ stale/);
-  assert.match(d.getElementById('stream-telemetry-detail').textContent, /receipt unknown/);
+  assert.match(d.getElementById('stream-telemetry-state').textContent, /waiting for raw telemetry/);
+  assert.match(d.getElementById('stream-telemetry-detail').textContent, /No data received yet/);
   w.close();
 });
 test('log stream status follows broker freshness and renders reliable report archives', () => {
@@ -277,7 +283,7 @@ test('log stream status follows broker freshness and renders reliable report arc
     logs:{connected:true,receiving:true,text_delivery:{stale:false}}
   };
   w.updateStreamCenter(data);
-  assert.match(d.getElementById('stream-diagnostic-state').textContent,/Incoming/);
+  assert.match(d.getElementById('stream-diagnostic-state').textContent,/Game log reports arriving/);
   assert.match(d.getElementById('raw-diagnostic-summary').textContent,/Counter <waiting>/);
   assert.equal(d.getElementById('raw-diagnostic-summary').children.length,0);
   w.eval('rawStreams.diagnostic.text = ' + JSON.stringify(data.diagnostic.text));
@@ -285,9 +291,9 @@ test('log stream status follows broker freshness and renders reliable report arc
   assert.match(d.getElementById('raw-diagnostic').textContent,/\[4\] Counter <waiting>/);
   data.logs.text_delivery.stale=true;
   w.updateStreamCenter(data);
-  assert.match(d.getElementById('stream-diagnostic-state').textContent,/waiting \/ stale/);
+  assert.match(d.getElementById('stream-diagnostic-state').textContent,/Waiting for game logs/);
   data.logs.receiving=false; w.updateStreamCenter(data);
-  assert.match(d.getElementById('stream-diagnostic-state').textContent,/paused.*archive retained/);
+  assert.match(d.getElementById('stream-diagnostic-state').textContent,/reception paused/);
   w.close();
 });
 
@@ -367,7 +373,7 @@ test('standalone telemetry start is view-only and connection targets are sent on
   w.api = async (path, data) => { calls.push({ path, data }); return { running: data.operation === 'start', ready: data.operation === 'start', status: data.operation === 'start' ? 'Ready · waiting for connection' : 'Stopped' }; };
   w.showTelemetry({ running: false, ready: false, status: 'Stopped' });
   assert.equal(d.getElementById('telemetrySubscribe').disabled, true);
-  d.getElementById('telemetryEndpoint').value = '192.168.1.10:4244';
+  d.getElementById('lanHost').value = '192.168.1.10';
   await w.telemetryAction('start');
   assert.equal(calls.length, 1); assert.equal(calls[0].path, '/api/telemetry');
   assert.equal(calls[0].data.operation, 'start'); assert.equal(calls[0].data.endpoint, undefined);

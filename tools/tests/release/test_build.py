@@ -15,7 +15,7 @@ class BuildTests(unittest.TestCase):
     def test_source_backup_excludes_private_files_without_reading_them(self):
         private = [".cargo-home/config.toml", ".venv/token.txt", "venv/token.txt", ".kilo/session.json",
                    ".cargo/credentials.toml", ".env", ".env.local", "nested/credentials.toml",
-                   ".netrc", "private.key", "certificate.p12"]
+                   ".netrc", "private.key", "certificate.p12", "tools/ui/node_modules/package/index.js"]
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "project"
             root.mkdir()
@@ -141,6 +141,26 @@ class BuildTests(unittest.TestCase):
             check=True,
         )
 
+    def test_failed_source_backup_preserves_previous_repository_releases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "project"
+            stage = project / "releases/Standard"
+            stage.mkdir(parents=True)
+            old = project / "releases/kirby_assist-0.0.1-Standard.zip"
+            old.write_bytes(b"previous release")
+            output = project / "releases" / f"kirby_assist-{builder.RELEASE_VERSION}-Standard.zip"
+            output.write_bytes(b"new release")
+            with patch.object(builder, "ROOT", project), \
+                    patch.object(builder, "parse_options", return_value=builder.parse_options([])), \
+                    patch.object(builder, "read_release_summary", return_value=b"summary"), \
+                    patch.object(builder, "build_standard", return_value=output), \
+                    patch.object(builder, "copy_release_output"), \
+                    patch.object(builder, "create_source_backup", side_effect=OSError("backup failed")), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(OSError, "backup failed"):
+                    builder.main()
+            self.assertEqual(old.read_bytes(), b"previous release")
+
     def test_main_builds_and_publishes_one_standard_package(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
@@ -148,11 +168,26 @@ class BuildTests(unittest.TestCase):
             project.mkdir()
             (project / "Cargo.toml").write_text("fixture")
             stage = project / "releases/Standard"
+            stage.mkdir(parents=True)
+            (project / "releases/kirby_assist-0.0.1-Standard.zip").write_bytes(b"old")
+            (project / "releases/diagnostic").mkdir()
+            latest = base / f"Latestbuild-{builder.RELEASE_VERSION}"
+            latest.mkdir()
+            (latest / f"kirby_assist-{builder.RELEASE_VERSION}-source.zip").write_bytes(b"old source")
+            (latest / "Standard").mkdir()
+            (latest / "Standard/stale.txt").write_bytes(b"old output")
+            previous = base / "Latestbuild-0.0.1"
+            previous.mkdir()
+            (previous / "keep.zip").write_bytes(b"preserve")
             def fake_build(env):
                 for file in (builder.PLUGIN, builder.CONFIG, builder.SEQUENCES, Path(builder.RELEASE_SUMMARY_NAME)):
                     target = stage / file
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(b"fixture")
+                output = project / "releases" / f"kirby_assist-{builder.RELEASE_VERSION}-Standard.zip"
+                with zipfile.ZipFile(output, "w") as archive:
+                    archive.writestr(str(builder.PLUGIN), b"fixture")
+                return output
             with patch.object(builder, "ROOT", project), patch.object(builder, "parse_options", return_value=builder.parse_options([])), \
                     patch.object(builder, "read_release_summary", return_value=b"summary"), \
                     patch.object(builder, "build_standard", side_effect=fake_build) as build, \
@@ -160,10 +195,17 @@ class BuildTests(unittest.TestCase):
                 builder.main()
             build.assert_called_once()
             latest = base / f"Latestbuild-{builder.RELEASE_VERSION}"
-            self.assertEqual({p.name for p in latest.iterdir()}, {"Standard"})
+            release_name = f"kirby_assist-{builder.RELEASE_VERSION}-Standard.zip"
+            source_name = f"kirby_assist-{builder.RELEASE_VERSION}-source.zip"
+            self.assertEqual({p.name for p in latest.iterdir()}, {"Standard", release_name, source_name})
             self.assertEqual((latest / "Standard/libkirby_assist.nro").read_bytes(), b"fixture")
-            with zipfile.ZipFile(latest / "Standard" / f"kirby_assist-{builder.RELEASE_VERSION}-source.zip") as archive:
+            self.assertFalse((latest / "Standard/stale.txt").exists())
+            self.assertEqual((latest / release_name).read_bytes(), (project / "releases" / release_name).read_bytes())
+            self.assertEqual({p.name for p in (project / "releases").iterdir()}, {"Standard", release_name})
+            self.assertEqual((previous / "keep.zip").read_bytes(), b"preserve")
+            with zipfile.ZipFile(latest / source_name) as archive:
                 self.assertIsNone(archive.testzip())
+                self.assertEqual(archive.read("project/Cargo.toml"), b"fixture")
 
 
 if __name__ == "__main__":

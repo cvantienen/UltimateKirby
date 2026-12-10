@@ -117,13 +117,10 @@ fn overflow_reads_through_without_evicting_valid_facts_or_allocating_new_slots()
     for id in 0..8 {
         snapshot.read(id, Field::Status, || Fact::Int(id as i32));
     }
-    assert!(!snapshot.truncated());
     assert_eq!(
         snapshot.read(99, Field::Status, || Fact::Int(10)),
         Fact::Int(10)
     );
-    assert!(snapshot.truncated());
-    assert!(!ObservationSnapshot::default().truncated());
     assert_eq!(
         snapshot.read(99, Field::Status, || Fact::Int(11)),
         Fact::Int(11)
@@ -296,4 +293,3 @@ fn roster_reads_once_per_observation_including_unavailable_and_refreshes_next_ti
     let changed = Some([Some(3); 8]);
     assert_eq!(RosterSnapshot::default().read(|| changed), changed);
 }
-

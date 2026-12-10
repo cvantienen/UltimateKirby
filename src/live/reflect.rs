@@ -61,7 +61,7 @@ pub(super) unsafe fn observe(
     // Down+B even when CONT_SPECIAL_LW has not yet become enabled.
     let can_special = !stopped
         && policy::input_ready(status, situation, recovery_input)
-        && (recovery_input || reads.transition_enabled(
+        && (recovery_input || game::transition_enabled(
             own,
             kirby_assist_core::fighters::native_states::transition_terms::CONT_SPECIAL_LW,
         ) || kirby_assist_core::fighters::native_states::moving_down_special_input(status, situation)
@@ -171,16 +171,6 @@ pub(super) unsafe fn observe(
                 continue;
             }
             let data = data.read();
-            kirby_assist_core::shared::observations::diagnostics::record(
-                None,
-                kirby_assist_core::shared::observations::diagnostics::Key::AttackPower(slot),
-                kirby_assist_core::shared::observations::observation::Fact::Float(data.power),
-            );
-            kirby_assist_core::shared::observations::diagnostics::record(
-                None,
-                kirby_assist_core::shared::observations::diagnostics::Key::AttackAngle(slot),
-                kirby_assist_core::shared::observations::observation::Fact::Int(data.angle),
-            );
             let Some(mask) = super::hitboxes::situation_mask(situation) else {
                 continue;
             };

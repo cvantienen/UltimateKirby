@@ -150,9 +150,6 @@ mod frame {
     use super::*;
     pub struct FrameReads;
     impl FrameReads {
-        pub unsafe fn transition_enabled(&self, o: *mut game_ffi::Object, term: i32) -> bool {
-            game_ffi::transition_enabled(o, term)
-        }
         pub unsafe fn fighter_kind(&self, o: *mut game_ffi::Object) -> i32 {
             read();
             (*o).kind

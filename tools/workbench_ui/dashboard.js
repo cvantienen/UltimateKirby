@@ -565,7 +565,7 @@ function updateStreamCenter(data) {
     }
     const record = evidence.record;
     $('raw-' + kind + '-pane').querySelector('h3').textContent = streamName(evidence.source, kind);
-    $('raw-' + kind + '-summary').textContent = kind === 'diagnostic' ? record ? `Latest batch: ${record.entries?.length ?? 0} events · native ring dropped ${record.dropped ?? 'unknown'} · session ${record.generation ?? 'unknown'}. Events are requests/observations, not confirmed game actions.` : 'No decoded event batch in tail.' : record?.decoded ? `Latest publication: object ${record.decoded.object_id} · group ${record.decoded.group} · kind ${record.decoded.kind} · sequence ${record.decoded.sequence}. Hex values below are exact wire bits; null means unavailable.` : 'No decoded publication in tail.';
+    $('raw-' + kind + '-summary').textContent = kind === 'diagnostic' ? record ? `Latest batch: ${record.entries?.length ?? (record.decoded?.text != null ? 1 : 0)} events · native ring dropped ${record.dropped ?? 'unknown'} · session ${record.generation ?? record.session ?? 'unknown'}.${record.decoded?.text != null ? ' ' + record.decoded.text : ''} Events are requests/observations, not confirmed game actions.` : 'No decoded event batch in tail.' : record?.decoded ? `Latest publication: object ${record.decoded.object_id} · group ${record.decoded.group} · kind ${record.decoded.kind} · sequence ${record.decoded.sequence}. Hex values below are exact wire bits; null means unavailable.` : 'No decoded publication in tail.';
   }
   homeStreamSnapshot = homeSummary;
   renderHomeStreamSummary();

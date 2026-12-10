@@ -2,7 +2,6 @@
 
 pub mod battle_objects;
 
-pub mod diagnostics;
 pub mod gameplay;
 pub mod observation;
 pub(crate) mod projectile_geometry;

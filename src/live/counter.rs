@@ -42,16 +42,6 @@ unsafe fn active_threat(
             continue;
         }
         let data = data.read();
-        kirby_assist_core::shared::observations::diagnostics::record(
-            None,
-            kirby_assist_core::shared::observations::diagnostics::Key::AttackPower(slot),
-            kirby_assist_core::shared::observations::observation::Fact::Float(data.power),
-        );
-        kirby_assist_core::shared::observations::diagnostics::record(
-            None,
-            kirby_assist_core::shared::observations::diagnostics::Key::AttackAngle(slot),
-            kirby_assist_core::shared::observations::observation::Fact::Int(data.angle),
-        );
         let mask = super::hitboxes::situation_mask(situation)?;
         if !data.power.is_finite() {
             *exhausted = true;
@@ -144,7 +134,7 @@ pub(super) unsafe fn observe(
         && (recovery_input || policy::can_request(
             status,
             situation,
-            reads.transition_enabled(
+            game::transition_enabled(
                 own,
                 kirby_assist_core::fighters::native_states::transition_terms::CONT_SPECIAL_LW,
             ),

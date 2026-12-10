@@ -259,8 +259,7 @@ class Controller:
             self.app.save_preferences()
             sequences_synced = False
             sync_plan = None
-            preserve_sequences = False
-            if action in {'ship', 'upload'} and not preserve_sequences:
+            if action in {'ship', 'upload'}:
                 sync_plan = self.app.prepare_device_sequences(targets[0][1])
                 if action == 'ship' or data.get('sequences_confirmed') is True:
                     data['sequences_confirmed'] = True
@@ -280,9 +279,9 @@ class Controller:
                     for host, name in targets:
                         self.app.run('upload-preview', helper('upload_switch.py', host, '-v', release,
                             '--port', self.app.port(name),
-                            '--preserve-sequences' if preserve_sequences else '--replace-sequences', '--dry-run'),
+                            '--replace-sequences', '--dry-run'),
                             {'version': release, 'target': name, 'host': host})
-                if action in {'ship', 'upload'} and data.get('ready') is True and not preserve_sequences:
+                if action in {'ship', 'upload'} and data.get('ready') is True:
                     if not data.get('sequences_confirmed'):
                         raise ValueError('Confirm synchronizing selected-device sequences and replacing active files')
                     self.app.history.perform('device-sequence-sync',

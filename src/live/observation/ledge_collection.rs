@@ -116,7 +116,7 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
                     | kirby_assist_core::fighters::native_states::GUARD
                     | kirby_assist_core::fighters::native_states::GUARD_DAMAGE
             ) || (!stopped
-                && p.reads.transition_enabled(
+                && game::transition_enabled(
                     object,
                     kirby_assist_core::fighters::native_states::transition_terms::CONT_GUARD_ON,
                 ));

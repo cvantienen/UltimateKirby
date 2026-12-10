@@ -61,7 +61,7 @@ async function mount({ age = 0, schemaData = schema, stateData = fixtureState({ 
   window.setInterval = () => 1;
   window.setTimeout = () => 1;
   window.clearTimeout = () => {};
-  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)?.[1];
+  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]).join('\n');
   assert.ok(script, 'telemetry viewer inline script exists');
   window.eval((state.offline_smoke ? script.replace('const OFFLINE_SMOKE = false;', 'const OFFLINE_SMOKE = true;') : script) + '\nwindow.testPoll = poll;');
   await new Promise(resolve => setImmediate(resolve));
@@ -90,23 +90,28 @@ test('current broker contract reports fresh heartbeat and exact log ids, then cl
   stateData.logs = [{id:42,text:'broker event',truncated:false}];
   const {dom, document, window} = await mount({stateData});
   t.after(() => dom.window.close());
-  assert.equal(document.getElementById('connection').textContent, 'Streaming');
-  assert.equal(document.getElementById('log-lines').textContent, '[42] broker event');
+  assert.equal(document.getElementById('connection').textContent, 'Switch heartbeat active');
+  assert.match(document.getElementById('log-summary').textContent, /Game event feed/);
   stateData.connected = false; stateData.timing.stale = true;
   await window.testPoll();
-  assert.equal(document.getElementById('connection').textContent, 'Waiting / stream stale');
-  assert.equal(document.getElementById('log-lines').textContent, '');
+  assert.equal(document.getElementById('connection').textContent, 'No Switch target selected');
+  assert.match(document.getElementById('log-summary').textContent, /No confirmed live receiver session/);
   assert.equal(document.getElementById('packet-rate').textContent, '—');
 });
-test('stream preset selects the continuous endpoint without connecting or enabling gameplay', async t => {
+test('target selection uses the fixed continuous endpoint without enabling gameplay', async t => {
   const { dom, document, window } = await mount();
   t.after(() => dom.window.close());
-  const select = document.getElementById('stream-mode');
-  select.value = '4244'; select.dispatchEvent(new window.Event('change'));
-  assert.equal(document.getElementById('switch-port').value, '4244');
+  assert.equal(document.getElementById('stream-mode'), null);
+  assert.match(document.querySelector('.fixed-port').textContent, /4244/);
   assert.match(document.getElementById('connect-status').textContent, /bundled Python broker.*4245.*4244/);
-  assert.match(document.getElementById('log-lines').previousElementSibling.previousElementSibling.textContent, /selected ASDT stream/);
-  assert.equal(document.getElementById('connect-submit').disabled, false);
+  const calls = [];
+  window.fetch = async (url, options) => { calls.push({url, options}); return {ok:true,json:async()=>({})}; };
+  document.getElementById('switch-host').value = '192.168.1.142';
+  document.getElementById('connect').dispatchEvent(new window.Event('submit', {cancelable:true}));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  assert.equal(new URL(calls[0].url, 'http://localhost').searchParams.get('endpoint'), '192.168.1.142:4244');
+  assert.equal(calls[0].options.method, 'POST');
 });
 test('offline smoke receiver state disables embedded connection requests', async t => {
   const stateData = fixtureState(); stateData.offline_smoke = true;
@@ -181,7 +186,7 @@ test('active flags omit false and stale evidence; assist filters and metadata to
   state.objects[0].values[3]=wireValue('true','1');
   w.fetch=async url=>({ok:true,json:async()=>String(url).includes('/schema')?schema:state});
   w.setInterval=()=>1;w.setTimeout=()=>1;w.clearTimeout=()=>{};
-  w.eval([...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1]);
+  w.eval([...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]).join('\n'));
   await new Promise(resolve=>setImmediate(resolve));
   const d=w.document;
   assert.match(d.getElementById('active-flags').textContent,/Can shield/);

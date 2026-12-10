@@ -441,24 +441,25 @@ class Workbench:
             plan["data"] = current
         generated = sources.GENERATED
         previous_generated = generated.read_bytes() if generated.exists() else None
-        scratch = Path(tempfile.mkdtemp(prefix="device-sequence-stage-", dir=self.history.directory))
-        sources.replace_sources(sources.SOURCE, plan["data"], scratch / "before")
-        try:
-            sources.write_generated(plan["data"])
-            yield
-        finally:
-            sources.replace_sources(sources.SOURCE, plan["original"], scratch / "restore")
-            for filename, data in plan.get("original_fighters", {}).items():
-                path = Path(filename)
-                if path.exists():
-                    sources.write_generated(data, path)
-            for path in sources.SOURCE.parent.joinpath('fighters').glob('*.txt'):
-                if "original_fighters" in plan and str(path) not in plan["original_fighters"]:
-                    path.unlink()
-            if previous_generated is None:
-                generated.unlink(missing_ok=True)
-            else:
-                sources.write_generated(previous_generated)
+        with tempfile.TemporaryDirectory(prefix="device-sequence-stage-", dir=self.history.directory) as temporary:
+            scratch = Path(temporary)
+            sources.replace_sources(sources.SOURCE, plan["data"], scratch / "before")
+            try:
+                sources.write_generated(plan["data"])
+                yield
+            finally:
+                sources.replace_sources(sources.SOURCE, plan["original"], scratch / "restore")
+                for filename, data in plan.get("original_fighters", {}).items():
+                    path = Path(filename)
+                    if path.exists():
+                        sources.write_generated(data, path)
+                for path in sources.SOURCE.parent.joinpath('fighters').glob('*.txt'):
+                    if "original_fighters" in plan and str(path) not in plan["original_fighters"]:
+                        path.unlink()
+                if previous_generated is None:
+                    generated.unlink(missing_ok=True)
+                else:
+                    sources.write_generated(previous_generated)
 
     def apply_device_sequences(self, plan):
         """Apply a reviewed device snapshot to split sources and assembled deployment file."""
@@ -516,8 +517,7 @@ class Workbench:
         """Fixed route uploads, per-target history and independent failure handling."""
         upload_switch.release_version(release)
         self.validate_release_targets(targets)
-        preserve_sequences = False
-        if not verify and not sequences_synced and not preserve_sequences:
+        if not verify and not sequences_synced:
             sequence_plan = self.prepare_device_sequences(targets[0][1])
             with self.stage_device_sequences(sequence_plan):
                 for host, name in targets:
@@ -530,7 +530,7 @@ class Workbench:
         failures = []
         uploaded = []
         for host, name in targets:
-            argv = helper("upload_switch.py", host, "-v", release, "--port", self.port(name), "--preserve-sequences" if preserve_sequences else "--replace-sequences")
+            argv = helper("upload_switch.py", host, "-v", release, "--port", self.port(name), "--replace-sequences")
             if verify:
                 argv.append("--verify-only")
             else:
@@ -540,7 +540,7 @@ class Workbench:
                 # Keep local payload snapshots; actual uploaded hashes are read
                 # separately from the original helper's output, never guessed.
                 details["artifacts"] = [{"remote": "/" + str(path), **self.history.archive(data)}
-                    for path, data in upload_switch.upload_payloads(upload_switch.selected_source(release), replace_sequences=not preserve_sequences, preserve_sequences=preserve_sequences)]
+                    for path, data in upload_switch.upload_payloads(upload_switch.selected_source(release), replace_sequences=True)]
                 return self.execute(argv)
             try:
                 self.history.perform("verify" if verify else "upload", details, operation)

@@ -90,7 +90,7 @@ class GuiTests(unittest.TestCase):
                                    ('/api/telemetry/view/connect?endpoint=192.168.1.105:4244', None)):
                     self.assertEqual(request('POST', path, data, token)[0], 400)
                 self.assertEqual(request('POST', '/api/telemetry', {'operation': 'start'}, token)[0], 200)
-                self.assertTrue(broker.capture.snapshot()['enabled'])
+                self.assertFalse(broker.capture.snapshot()['enabled'])
                 self.assertFalse(broker.state()['connected'])
                 self.assertEqual(request('GET', '/telemetry/?session=' + token)[0], 200)
                 state = json.loads(request('GET', '/api/state', token=token)[1])
@@ -318,13 +318,14 @@ class GuiTests(unittest.TestCase):
                 viewer.request.assert_not_called()
                 self.assertIn('id="connections"', html)
                 self.assertEqual(html.count('id="switch1Host"'), 1)
-                self.assertEqual(html.count('id="telemetryEndpoint"'), 1)
+                self.assertEqual(html.count('id="lanHost"'), 1)
+                self.assertNotIn('id="telemetryEndpoint"', html)
                 self.assertEqual(request('POST', '/api/telemetry', {'operation': 'stop'})[0], 403)
                 self.assertEqual(request('POST', '/api/telemetry', {'operation': 'stop'}, token)[0], 200)
                 self.assertEqual(request('POST', '/api/telemetry', {'operation': 'start'}, token)[0], 200)
                 viewer.start.assert_called_with()
                 self.assertNotIn('telemetryConfig', html)
-                self.assertIn('No config file or manual key is needed', html)
+                self.assertIn('Starting the view does not open a UDP socket', html)
                 self.assertEqual(request('POST', '/api/telemetry', [], token)[0], 400)
                 self.assertEqual(request('POST', '/api/close', {}, token)[0], 200)
             finally:
@@ -368,6 +369,7 @@ const document = {querySelectorAll(){return []}};
 let busy=false;
 const offlineSmoke=false;
 const offlineControls=()=>{};
+const updateHomeLogReception=()=>{};
 let pending;
 const api = (path,data) => data.operation==='disconnect' ? Promise.resolve({connected:false}) : new Promise(resolve=>{pending=resolve});
 const error = () => {};

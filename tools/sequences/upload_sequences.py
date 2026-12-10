@@ -49,7 +49,7 @@ def upload_one(host: str, data: bytes, port: int = 5000, *, replace: bool = Fals
         # Keep the proven backup/recheck/recovery implementation shared with
         # workbench transfers. Do not write active bytes through the staged path.
         from sequence_transfer import Endpoint, prepare, commit
-        target = next((target for target, target in TARGETS if target == host), None)
+        target = next((name for address, name in TARGETS if address == host), None)
         if target is None or source is None:
             raise RuntimeError("Active replacement requires a configured Switch and source file")
         plan = prepare(Endpoint("local", str(source)), Endpoint(target, ACTIVE, port))

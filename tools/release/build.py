@@ -7,6 +7,10 @@ this script's location, not the shell's current directory. Cargo/Skyline must
 already be installed. An optional --cargo-home can select an isolated cache if
 the normal cache has permission problems.
 Pass -upload to run the fixed multi-Switch uploader after packaging succeeds.
+The repository keeps only releases/Standard and the latest release ZIP.
+Latestbuild-<version>/ beside the project receives the flat Standard files,
+the release ZIP, and a source ZIP; rebuilding replaces that version's outputs.
+Source backups omit generated artifacts, dependency caches and private files.
 """
 from __future__ import annotations
 
@@ -23,6 +27,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 import subprocess
 from typing import BinaryIO
@@ -69,6 +74,7 @@ SOURCE_ARCHIVE_EXCLUDES = {
     ".aws",
     ".azure",
     "site",
+    "node_modules",
 }
 SOURCE_ARCHIVE_EXCLUDED_FILES = {".DS_Store", ".env", ".netrc", "credentials", "credentials.toml", "id_rsa", "id_ed25519"}
 
@@ -204,31 +210,34 @@ See the packaged guides for controller mappings, menus and device verification.
     }
     files.update(documentation_files())
 
-    stage = ROOT / "releases" / "Standard"
-    for relative, data in files.items():
-        target = stage / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-    # Remove only legacy generated guide copies after their docs/ replacements
-    # have been written. Historical release directories/archives are untouched.
-    for legacy_name in ("README.md", "README_BEGINNER.md", "TURBO_CONTROLS.md", "LEDGE_TRAP.md", "LEDGE_TRUMP.md", "ANALOG_MASH.md", "INTEGRATION.md"):
-        legacy = stage / legacy_name
-        if legacy.is_file():
-            legacy.unlink()
-    output = ROOT / "releases" / f"kirby_assist-{RELEASE_VERSION}-Standard.zip"
+    releases = ROOT / "releases"
+    releases.mkdir(parents=True, exist_ok=True)
+    output = releases / f"kirby_assist-{RELEASE_VERSION}-Standard.zip"
     # Stage 3: Python compresses the already compiled files here. The ZIP is
     # an SD-card folder bundle, not another program or another compilation.
-    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+    pending = output.with_suffix(".zip.pending")
+    with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED) as archive:
         for relative, data in files.items():
             archive.writestr(relative, data)
     # Reopen the finished archive and verify CRCs and every stored file's bytes.
     # This validates packaging, not Switch installation or gameplay behavior.
-    with zipfile.ZipFile(output) as archive:
+    with zipfile.ZipFile(pending) as archive:
         if archive.testzip() is not None:
             raise RuntimeError(f"ZIP CRC check failed: {output}")
         for relative, data in files.items():
             if archive.read(relative) != data:
                 raise RuntimeError(f"Packaged bytes differ: {relative}")
+    stage = releases / "Standard"
+    with tempfile.TemporaryDirectory(prefix=".standard-", dir=releases) as temporary:
+        staged = Path(temporary) / "Standard"
+        for relative, data in files.items():
+            target = staged / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        if stage.exists():
+            shutil.rmtree(stage)
+        shutil.move(str(staged), stage)
+    pending.replace(output)
     print(f"Verified {output.name}: {len(binary):,}-byte NRO", flush=True)
     return output
 
@@ -265,12 +274,13 @@ def create_source_backup(destination: Path) -> Path:
     # Keep one project directory at the archive root so extraction does not
     # scatter the source files into the user's current directory.
     archive_root = ROOT.name
-    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+    pending = output.with_suffix(".zip.pending")
+    with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED) as archive:
         for source in source_files:
             relative = source.relative_to(ROOT)
             archive.write(source, Path(archive_root) / relative)
 
-    with zipfile.ZipFile(output) as archive:
+    with zipfile.ZipFile(pending) as archive:
         if archive.testzip() is not None:
             raise RuntimeError(f"Source ZIP CRC check failed: {output}")
         expected = {
@@ -279,6 +289,7 @@ def create_source_backup(destination: Path) -> Path:
         }
         if set(archive.namelist()) != expected:
             raise RuntimeError(f"Source ZIP contents differ: {output}")
+    pending.replace(output)
     print(f"Verified source backup {output}: {len(source_files)} files", flush=True)
     return output
 
@@ -309,22 +320,44 @@ def sha256_digest(file_obj: BinaryIO) -> bytes:
     return digest.digest()
 
 
+def clean_repository_releases(release_zip: Path) -> None:
+    """Retain only the current generated package and its unpacked Standard tree."""
+    releases = ROOT / "releases"
+    for entry in releases.iterdir():
+        if entry == release_zip or entry.name == "Standard":
+            continue
+        if entry.name in ("diagnostic", "silent") and entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        elif entry.is_file() and (
+            re.fullmatch(r"kirby_assist-.+-(?:Standard|source)\.zip", entry.name)
+            or re.fullmatch(r"RELEASE_SUMMARY-.+\.txt", entry.name)
+        ):
+            entry.unlink()
+
+
 def main() -> None:
     options = parse_options()
-    summary = read_release_summary()
-    summary_path = ROOT / "releases" / RELEASE_SUMMARY_NAME
-    summary_path.parent.mkdir(parents=True, exist_ok=True)
-    summary_path.write_bytes(summary)
     env = os.environ.copy()
     if options.cargo_home:
         env["CARGO_HOME"] = str(options.cargo_home.expanduser().resolve())
-    latest_build = ROOT.parent / f"Latestbuild-{RELEASE_VERSION}" / "Standard"
-    build_standard(env)
+    parent_release = ROOT.parent / f"Latestbuild-{RELEASE_VERSION}"
+    latest_build = parent_release / "Standard"
+    release_zip = build_standard(env)
     print(f"Kirby Assist {RELEASE_VERSION} Standard build complete", flush=True)
-    copy_release_output(ROOT / "releases" / "Standard", latest_build)
+    with tempfile.TemporaryDirectory(prefix=".kirby-publish-", dir=ROOT.parent) as temporary:
+        staged = Path(temporary)
+        copy_release_output(ROOT / "releases" / "Standard", staged / "Standard")
+        create_source_backup(staged)
+        shutil.copy2(release_zip, staged / release_zip.name)
+        parent_release.mkdir(parents=True, exist_ok=True)
+        if latest_build.exists():
+            shutil.rmtree(latest_build)
+        shutil.move(str(staged / "Standard"), latest_build)
+        for archive in staged.glob("*.zip"):
+            archive.replace(parent_release / archive.name)
     print(f"Copied: Standard build to {latest_build}", flush=True)
-    # create_source_backup(latest_build)
-    print(f"Skipped: Source backup created in {latest_build}", flush=True)
+    clean_repository_releases(release_zip)
+    print(f"Published: release and source ZIPs to {parent_release}", flush=True)
     if options.upload:
         print("Uploading: Standard build to Switches using saved routes", flush=True)
         upload_built_release()
