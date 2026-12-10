@@ -11,9 +11,6 @@ pub(super) mod palette {
     pub(crate) fn surface(alpha: f32) -> ImVec4_c {
         color(0.035, 0.052, 0.085, alpha)
     }
-    pub(crate) fn border() -> ImVec4_c {
-        color(0.25, 0.36, 0.50, 0.70)
-    }
     pub(crate) fn text() -> ImVec4_c {
         color(0.90, 0.93, 0.98, 1.0)
     }

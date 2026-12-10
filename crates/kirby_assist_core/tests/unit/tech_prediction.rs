@@ -450,3 +450,21 @@ fn slow_upward_tumble_predicts_floor_only_after_turning_downward() {
     );
     assert_eq!(ascending_floor_queries, 0);
 }
+
+#[test]
+fn copied_motion_forecast_matches_existing_sweep_and_adds_hitstop_once() {
+    let motion = NativeTechMotion {
+        position: [0., 10.], current_velocity: [0., -2.], reserved_velocity: None,
+        remaining_stop: 2, surfaces_enabled: [true, false, false],
+    };
+    let body = Body::default();
+    let expected = first_contact_swept(0., 10., 0., -2., 5., 0., body,
+        motion.surfaces_enabled, |ray| crosses_plane(&ray, 1, 0.))
+        .map(|frames| frames + 2.);
+    assert!(expected.is_some());
+    assert_eq!(motion.predicted_contact(5., body, |ray| crosses_plane(&ray, 1, 0.)), expected);
+    let invalid = NativeTechMotion { position: [f32::NAN, 0.], ..motion };
+    assert_eq!(invalid.predicted_contact(5., body, |_| panic!("invalid motion must not query stage")), None);
+    let disabled = NativeTechMotion { surfaces_enabled: [false; 3], ..motion };
+    assert_eq!(disabled.predicted_contact(5., body, |_| panic!("disabled surfaces must not query stage")), None);
+}

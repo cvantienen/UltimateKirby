@@ -485,6 +485,75 @@ pub struct Counter {
     recovery_input: bool,
     confirmed_target: Option<u32>,
 }
+/// Owns held-counter proposals and activation receipts without resetting attack history on preemption.
+#[derive(Default)]
+pub struct Runtime {
+    policy: Counter,
+    output: ControllerOutput,
+}
+
+impl Runtime {
+    pub const fn new() -> Self {
+        Self {
+            policy: Counter::new(),
+            output: ControllerOutput::NONE,
+        }
+    }
+
+    pub fn policy(&self) -> &Counter {
+        &self.policy
+    }
+    pub fn policy_mut(&mut self) -> &mut Counter {
+        &mut self.policy
+    }
+    pub fn output(&self) -> ControllerOutput {
+        self.output
+    }
+    pub fn clear_output(&mut self) {
+        self.output = ControllerOutput::NONE;
+    }
+
+    pub fn evaluate(&mut self, sample: impl FnOnce(&mut Counter) -> ControllerOutput) {
+        self.output = sample(&mut self.policy);
+    }
+
+    pub fn cancel(&mut self) {
+        self.policy.cancel();
+        self.clear_output();
+    }
+    pub fn reset(&mut self) {
+        *self = Self::new();
+    }
+
+    /// Returns whether the counter reservation can be released after this mapped poll.
+    pub fn acknowledge(
+        &mut self,
+        tick: i64,
+        requested: bool,
+        special: bool,
+        down: bool,
+        owns_poll: bool,
+    ) -> bool {
+        if requested && special && down {
+            self.policy.mapped();
+            self.clear_output();
+        }
+        if !owns_poll {
+            return false;
+        }
+        if !special {
+            self.policy.mapped_release();
+        }
+        self.policy.poll_receipt(tick);
+        let finished = !self.policy.active()
+            && !(self.policy.confirmed_target().is_some() && self.output.owned != 0);
+        if finished {
+            self.clear_output();
+        }
+        finished
+    }
+}
+
 impl Counter {
     pub const fn new() -> Self {
         Self {

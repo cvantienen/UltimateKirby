@@ -96,7 +96,7 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
     let file_ledge_timeline = state
         .combat
         .ledge
-        .as_ref()
+        .policy()
         .is_some_and(LedgeTrap::file_timeline_active);
 
     ObservationNeeds {
@@ -130,18 +130,18 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
         continue_ledge_response: state
             .combat
             .ledge
-            .as_ref()
+            .policy()
             .is_some_and(LedgeTrap::needs_response_observation),
         literal_ledge_timeline: state
             .combat
             .ledge
-            .as_ref()
+            .policy()
             .is_some_and(LedgeTrap::file_inputs_only),
         file_ledge_timeline,
         ground_ledge_timeline: state
             .combat
             .ledge
-            .as_ref()
+            .policy()
             .is_some_and(LedgeTrap::file_needs_ground),
         observe_trump: trump_held || state.combat.trump.as_ref().is_some_and(LedgeTrump::active),
         observe_spacing: state
@@ -253,7 +253,7 @@ pub(super) fn snapshot_observation_policy(
                             state
                                 .survival
                                 .spot_dodge
-                                .as_ref()
+                                .policy()
                                 .and_then(|dodge| dodge.target())
                         } else {
                             None
@@ -265,34 +265,34 @@ pub(super) fn snapshot_observation_policy(
                     (
                         state
                             .combat
-                            .rule_engine
-                            .as_ref()
+                            .reactions
+                            .policy()
                             .and_then(|engine| engine.target()),
                         state
                             .survival
                             .spot_dodge
-                            .as_ref()
+                            .policy()
                             .and_then(|dodge| dodge.follow_target()),
                         state
                             .combat
-                            .rule_engine
-                            .as_ref()
+                            .reactions
+                            .policy()
                             .is_some_and(|engine| engine.committed())
-                            || state.survival.oos.configured_committed()
-                                && !state.survival.oos.grab_delivery_pending()
-                            || state.survival.spot_dodge.as_ref().is_some_and(|dodge| {
+                            || state.survival.oos.policy().configured_committed()
+                                && !state.survival.oos.policy().grab_delivery_pending()
+                            || state.survival.spot_dodge.policy().is_some_and(|dodge| {
                                 dodge.punish_pending() && !dodge.grab_delivery_pending()
                             }),
-                        state.survival.oos.up_b_receipt_pending()
+                        state.survival.oos.policy().up_b_receipt_pending()
                             || state
                                 .combat
-                                .rule_engine
-                                .as_ref()
+                                .reactions
+                                .policy()
                                 .is_some_and(|engine| engine.up_b_receipt_pending())
                             || state
                                 .survival
                                 .spot_dodge
-                                .as_ref()
+                                .policy()
                                 .is_some_and(|dodge| dodge.up_b_receipt_pending()),
                     )
                 };
@@ -302,14 +302,14 @@ pub(super) fn snapshot_observation_policy(
                     height,
                     state
                         .combat
-                        .rule_engine
-                        .as_ref()
+                        .reactions
+                        .policy()
                         .is_some_and(|engine| engine.needs_ground())
-                        || state.survival.oos.needs_ground()
+                        || state.survival.oos.policy().needs_ground()
                         || state
                             .survival
                             .spot_dodge
-                            .as_ref()
+                            .policy()
                             .is_some_and(|dodge| dodge.needs_ground()),
                 )
             });
@@ -341,7 +341,7 @@ pub(super) fn snapshot_observation_policy(
                 oos_target: if automatic_suspended && !spacing_defense {
                     None
                 } else {
-                    state.survival.oos.target()
+                    state.survival.oos.policy().target()
                 },
                 rules_on: rules.is_some(),
                 rule_target,
@@ -413,12 +413,7 @@ pub(super) unsafe fn derive_automatic_flags(
     own: &NativeObservationBasics,
     policy: &ObservationPolicySnapshot,
 ) -> AutomaticFlags {
-    let NativeObservationBasics {
-        status: native_status,
-        situation: native_auto_ground,
-        stopped: native_auto_stopped,
-        ..
-    } = *own;
+    let NativeObservationBasics { native: NativeFighterPose { status: native_status, situation: native_auto_ground, stopped: native_auto_stopped, .. }, .. } = *own;
     let ObservationPolicySnapshot {
         automatic_suspended,
         trip_queued,

@@ -78,7 +78,16 @@ pub fn recovery_frames(frame: f32, end: f32, cancel: f32, rate: f32) -> Option<f
     }
 }
 
-/// Read-only opponent facts copied by the platform adapter.
+/// Program interpretations assembled from native timing and movement parameters.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OpponentPredictions {
+    pub vulnerable_in: Option<f32>,
+    pub motion: Option<MotionTiming>,
+    pub air_physics: Option<AirPhysics>,
+    pub actionable_in: Option<f32>,
+}
+
+/// Policy-facing opponent input: copied native fields plus derived predictions.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Opponent {
     /// battle-object ID.
@@ -97,9 +106,9 @@ pub struct Opponent {
     pub velocity: [f32; 2],
     /// Only ledge policies use this fallback anchor when the fighter hangs.
     pub cliff_position: Option<[f32; 2]>,
-    /// Sanitized native motion metadata; None means prediction is unavailable.
+    /// Derived vulnerability deadline from native hit status and timing.
     pub vulnerable_in: Option<f32>,
-    /// native animation/motion ID.
+    /// Copied motion identity/frame/rate plus an optional derived remaining duration.
     pub motion: Option<MotionTiming>,
     /// Present for get-up attacks; None preserves conservative block-only behavior.
     pub attack_active: Option<bool>,
@@ -109,7 +118,49 @@ pub struct Opponent {
     pub actionable_in: Option<f32>,
 }
 
-/// Controlled fighter's native state, copied by the platform adapter.
+impl Opponent {
+    /// Adds interpreted timing without changing copied identity, pose or attack fields.
+    pub fn with_predictions(mut self, predictions: OpponentPredictions) -> Self {
+        self.vulnerable_in = predictions.vulnerable_in;
+        self.motion = predictions.motion;
+        self.air_physics = predictions.air_physics;
+        self.actionable_in = predictions.actionable_in;
+        self
+    }
+}
+
+/// Directly copied native pose fields, with no settings or policy eligibility.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NativeFighterPose {
+    pub status: i32,
+    pub situation: i32,
+    pub stopped: bool,
+    pub motion_frame: f32,
+    pub motion_kind: u64,
+    pub motion_rate: f32,
+    pub shield_stun_frames: Option<i32>,
+}
+
+impl NativeFighterPose {
+    /// Combines copied pose with explicitly configured sequence latency.
+    pub fn gameplay_context(self, sequence_input_delay: f32) -> GameplayContext {
+        GameplayContext {
+            gameplay: true,
+            status: self.status,
+            situation: self.situation,
+            stopped: self.stopped,
+            motion_kind: self.motion_kind,
+            motion_frame: self.motion_frame,
+            motion_rate: self.motion_rate,
+            shield_stun_frames: self.shield_stun_frames,
+            sequence_input_delay,
+            ..GameplayContext::default()
+        }
+    }
+}
+
+/// Policy input combining copied native facts, derived eligibility, configuration,
+/// and runtime input history. This is not a raw native-state snapshot.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GameplayContext {
     /// Whether the controlled fighter is currently holding an input.

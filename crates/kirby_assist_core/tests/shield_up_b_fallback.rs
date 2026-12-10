@@ -615,3 +615,19 @@ fn supplied_bowser_dodge_sequences_keep_independent_authored_drift_durations() {
         );
     }
 }
+
+#[test]
+fn runtime_suspension_clears_output_but_preserves_delivered_grab_receipt() {
+    use kirby_assist_core::policies::out_of_shield::Runtime;
+    let mut runtime = Runtime::new();
+    runtime.evaluate(|policy| sample(policy, true, c(1.), lc(1.), targets(8.)));
+    assert_ne!(runtime.output().requested & MAPPER_R, 0);
+    let target = runtime.policy().target().unwrap();
+    runtime.acknowledge_grab(1, target);
+    assert!(runtime.policy().grab_delivery_pending());
+    runtime.suspend_automatic();
+    assert_eq!(runtime.output(), Default::default());
+    assert!(runtime.policy().grab_delivery_pending());
+    runtime.reset();
+    assert!(!runtime.policy().grab_delivery_pending());
+}

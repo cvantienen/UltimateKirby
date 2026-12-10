@@ -1,82 +1,36 @@
-# Automatic counter: supported fighter, held/toggled admission
+# Automatic counter
 
-The current counter engine supports **Lucina only**. This is verified by
-`auto_counter::supports`, `Config::for_fighter`, `Counter::sample` and the live
-adapter's support filter. A general-looking counter setting or a new fighter
-name does not enable another fighter. The separate universal `Defense` model
-is dormant; its geometry helpers may be reused without running that policy.
-Active ledge guard/OOS do not inherit Lucina-only counter admission.
+The live counter adapter supports **Lucina only**. A fighter having a native
+counter or a saved tuning section does not add support. Activate the assigned
+Counter hold/toggle through [Controls](CONTROLS.md); fighter configuration,
+native readiness and [mode admission](MODE_RULES.md) still apply.
 
-## Activate and configure
+## What it requests
 
-Select the current Counter built-in through
-[Controls](CONTROLS.md). A hold releases admission when released; toggle retains
-selection until changed/reset. Supported fighter, global/mode/session gates and
-native down-Special readiness still apply. Counter/Held Defense have explicit
-priority over nonsafety committed owners; native safety wins over them.
+The adapter copies bounded hostile attack geometry and validated timing. Active
+melee/projectile contact can qualify; known ordinary attack timing can forecast
+contact without current active geometry. Unknown evidence is not a threat, and
+frozen attacker animation cannot advance toward startup.
 
-Rust fighter fallback `counter_default` is false. The supplied Lucina file
-explicitly enables it and tunes startup6, margin10 and body half-width10/height17/
-half-depth6. These are **supplied tuning**, not universal schema defaults:
+A qualifying threat requests **Down+Special**. The selected controller mapping
+must make B mean Special. Startup/body/margin settings are estimates, not edits
+to Lucina's move. `counter_default` falls back to false; startup/body tuning and
+save precedence belong to [Fighter settings](FIGHTER_SETTINGS.md).
 
-```ini
-[lucina.settings]
-counter_default = true
-counter_startup = 6
-counter_margin = 10
-counter_half_width = 10
-counter_height = 17
-counter_half_depth = 6
-```
+## Delivery and handback
 
-Merge into the existing section using [Fighter settings](FIGHTER_SETTINGS.md)'s
-save/reset workflow. Schema fallbacks are startup6, margin2, body5/16/5. Startup
-and margin estimate when a request might protect the body; they do not change
-Lucina's actual move startup. The live counter's extra input delay is zero.
-A saved startup preference is not itself a physical held/toggle request.
+A mapped receipt remembers delivery without repeatedly pressing B. Observed
+native Down-Special releases counter ownership immediately, rather than holding
+for a configured hitbox duration. Unaccepted pulses use bounded release/retry
+handling; new attacker motion/generation can rearm. Missing geometry alone does
+not erase an already remembered attempt.
 
-## How contact becomes Down+Special
+Hold/toggle loss, invalid scope/clock, capture/damage, unavailable readiness,
+stop and bounded expiry prevent fresh input. Native confirmation is not proof
+that retaliation hit. Counter-held admission has special safety/GrabDodge rules;
+do not describe it as universally subordinate to Safety.
 
-The live adapter checks eligible native movement/air states, capture and
-interruption, then reads bounded hostile active-hit geometry. It compares a
-scaled estimated defender body with relative motion; it can include currently
-active projectile contact. Known ordinary attack timing can forecast a future
-root-envelope contact when no active geometry exists. Frozen attacker animation
-cannot advance toward catalog startup. Unknown unrelated geometry does not
-invalidate a known incoming contact, but it is never fabricated as a threat.
-
-Valid threat evidence includes object/motion/status identity, finite frame and
-contact time inside startup+margin. Counter proposes **Down+B**, with competing
-sequence inputs owned. The actual physical B must mean Special in Smash.
-Controller delivery is not native special startup or a successful counter.
-
-## Receipt, retries and cancellation
-
-Mapper acknowledgment stores a receipt without further B. Observing native
-Down-Special consumes the attack and hands back control immediately; it does
-not hold the counter for a configured hitbox duration. An unaccepted pulse gets
-a release before another bounded attempt; time, receipt-poll and delivery limits
-prevent permanent ownership. New attacker motion/generation evidence can rearm;
-missing geometry alone does not erase remembered attempt identity.
-
-Releasing hold/turning toggle OFF, loss of allowed owner/config, invalid clock,
-stop, unavailable native readiness, capture/damage, target changes and bounded
-expiry cancel input. A saved numeric startup cannot bypass native readiness.
-Hitstop is not an invitation to count mapper polls as move frames. Request
-freshness and controller association still use the shared watchdogs.
-
-## Beginner model and extension boundary
-
-A **threat** is copied evidence; an **output proposal** asks the overlay for input;
-a **receipt** says the mapper delivered it; **native confirmation** says the move
-started. None proves retaliation hit. `Option<Threat>` means contact or absence,
-not permission to guess. Start at `fighters/auto_counter.rs` and
-`src/live/counter.rs` when reading Rust. The live adapter's `observe` path enforces counter support; it has no current
-`observe_defense` entry point for universal held shield/air dodge.
-
-Players tune estimates/activation, not counter physics. Adding another fighter
-requires verified native readiness, special status/startup/confirmation, safe
-controller inputs and focused missing-data/receipt/retry/stop tests, not merely
-extending `supports`. Test Lucina at both facings, with melee and projectiles,
-missed contact and interrupted startup. Input-only forecast cannot guarantee a
-counter or optimal timing online.
+Source: `fighters/auto_counter.rs` owns policy and `Runtime` state/output;
+`src/live/defense/counter.rs` observes native facts. Reused geometry from
+`policies::defense_response` does not activate universal Auto defense.
+See [Auto defense](LEGACY_FEATURES.md#universal-auto-defense) and [verification limits](MODE_RULES.md#verification).

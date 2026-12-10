@@ -1,9 +1,10 @@
 # Input recipes and posture: requests are not forced moves
 
-This guide separates **saved literal input tapes** from **compiled helpers with
-native confirmation**. A saved action does not inherit a helper's hidden recovery
-wait or move acceptance check. Use [Sequence files](SEQUENCE_FILES.md) for text
-syntax and [Controls](CONTROLS.md) for actual physical mappings/activation.
+Supplied-file values below are existing documentation snapshots, not reverified
+deployment assets; inspect your active SD file. Rust/parser behavior is source-checked.
+
+Saved tapes do not inherit compiled helpers' recovery/acceptance checks.
+[Syntax](SEQUENCE_FILES.md) · [Physical controls](CONTROLS.md).
 
 ## Three kinds of input behavior
 
@@ -13,16 +14,16 @@ syntax and [Controls](CONTROLS.md) for actual physical mappings/activation.
 | Native-confirmed compiled helper | Uses copied status/motion evidence to bound delivery/release | Forced recovery cancellation or faster move startup |
 | Posture adjustment | Changes proposed stick angle while preserving physical attack edges | An automatic Attack press or guaranteed tilt reversal |
 
-`policies/move_input.rs` retains shared delivery and Up-B receipt helpers. A
+`policies/input/move_input.rs` retains shared delivery and Up-B receipt helpers. A
 **receipt** remembers mapped input without owning another B pulse; **acceptance**
 means native move status/motion was actually observed. Its 24-packet acceptance
 budget is not hitbox startup or a sequence timing offset. Ledge/button tapes are
-played by `ledge_trap/file_timeline.rs`, not a universal compiled move engine.
+played by the ledge-trap file timeline, not a universal compiled move engine.
 
 ## Posture: idle crouch and tilt facing
 
 Idle crouch is Kirby-only. It proposes Down during grounded neutral when a known
-enemy is within45 horizontal/20 vertical world units, with safe ground and no
+enemy is within 45 horizontal/20 vertical world units, with safe ground and no
 competing physical input. Passable platforms are excluded to avoid a drop.
 Physical intent, loss of target/range/ground/readiness, suspension and stronger
 owners remove the proposal. It owns no Attack button. Down can remain through
@@ -30,7 +31,7 @@ native crouch entry/wait/turn/rise; crouch looping is not a reason to release.
 
 Tilt facing is a stick helper, not an attack macro. The current configured
 helper adjusts a **physical dominant C-stick** direction toward the known opponent.
-Down/up uses a small horizontal component (0.2) with a dominant vertical0.8;
+Down/up uses a small horizontal component (0.2) with a dominant vertical 0.8;
 forward uses opponent direction with the physical horizontal magnitude. It
 preserves the left stick and actual physical attack edges. Held left-stick
 Down+A alone does not run the old 0.80 angled-main-stick reversal. Native tilt
@@ -89,14 +90,12 @@ are not proof those old live actions remain enabled.
 A committed literal tape masks ordinary physical gameplay inputs, including its
 neutral gaps. Explicit until-manual holds are different: new manual intent ends
 them. Native stop pauses progress; duplicate polls reuse output. Damage/capture,
-invalid scope/clock, timeout and lost required target facts end tapes. Safety and
-explicit Held Defense/Counter can preempt nonsafety owners. Posture yields to
+invalid scope/clock, timeout and lost required target facts end tapes. Safety and admitted Counter can preempt nonsafety owners; universal Held Defense is dormant. Posture yields to
 other owners rather than silently changing their attack angle.
 
-Rust beginners should keep **data**, **proposal**, **mapper receipt** and **native
-confirmation** separate. `ControllerOutput` owns only requested controller input;
-`Option<[f32;2]>` means stick proposal or no override. Players edit saved inputs
-and posture preferences; developers adding an action must update parser,
-validation, playback and targeted duplicate/cancellation/manual-handback cases.
-Never alter move definitions, hitboxes, rates, physics or status to make a recipe
-succeed. Training success still does not guarantee online acceptance.
+Keep data, controller proposals, mapper receipts and native confirmation separate.
+`ControllerOutput` represents requested input, not forced native moves. Adding an
+action requires parser/validation/playback plus cancellation/manual-handback checks;
+see [sequence maintenance](SEQUENCE_FILES.md#rust-beginner-extending-the-grammar-or-editor-safely).
+Never alter move definitions, hitboxes, animation rates, physics or status.
+Training success does not guarantee online acceptance.

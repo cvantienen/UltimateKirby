@@ -5,48 +5,36 @@
 This page belongs to profile **`mii_brawler`** (`fighter_kinds::MII_BRAWLER`), not a
 roster-position index. Use `[mii_brawler.settings]` for overrides and
 `[mii_brawler.neutral.my_response]` (or jump/roll/attack/drop) for an authored option.
-The generated snapshot below preserves previously documented choices, defaults
-and literal inputs. Recipe text was cross-checked in this audit, but canonical data assets were
-not re-read. Check your active file; listed inputs are not runtime guarantees.
+The tables below preserve documented choices, defaults and literal inputs; their
+asset sources were not revalidated for this documentation update.
 
-Start with [the complete fighter configuration walkthrough](../FIGHTER_CONFIGS.md),
-then use [the fighter tuning reference](../FIGHTER_SETTINGS.md) and
-[execution/calibration](../FIGHTER_EXECUTION.md). These shared guides explain
-units, ranges, current versus startup effects, save/restart, and cancellation.
-Choose or edit this fighter's row in Training; activate its configured Ledge
-Assist binding to run it. A missing selected timeline produces no fallback move.
+[Configure and save](../FIGHTER_CONFIGS.md), [tune](../FIGHTER_SETTINGS.md),
+and [calibrate](../FIGHTER_EXECUTION.md) through the shared guides.
+See [reference conventions](../FIGHTERS.md#reference-conventions) before using the tables.
 
 ### Supplied fighter overrides
 
-This snapshot lists no `[fighter.settings]` overrides. Shared
-settings and exact-kind reference facts remain the baseline; this does not mean
-every assist is active or every recipe is populated.
+No fighter-specific overrides are listed in this snapshot. Shared settings and
+exact-kind facts remain the baseline, not proof that every assist is active.
 
 ### Support and extension boundary
 
-This identity uses the shared file-authored runner, not a dedicated compiled move routine. No standalone Lucina counter, Game & Watch reflector or Kirby-specific follow-up is inherited. Active shared tools have their own eligibility gates; registering a fighter does not bypass them.
+Uses the shared file-authored runner. Registration does not grant
+[counter/reflection or Kirby follow-up adapters](../FIGHTERS.md#capability-is-not-roster-coverage).
 
-To expand this fighter, add a uniquely named option under **`mii_brawler`** using
-existing actions first. Keep all waits, directional inputs, range checks and
-resource assumptions explicit. Do not change `fighter_kind` to another fighter
-to borrow a move. New primitives require a reviewed shared executor change;
-new character-specific prediction needs a verified native adapter, not only
-more sliders. [Rust extension contracts](../FIGHTER_CONFIGS.md#extend-the-rust-code)
-explain registration, `Option`, validation and focused tests.
+[Extend with existing actions](../FIGHTER_CONFIGS.md#extend-the-rust-code) under
+this exact profile key; new native prediction requires a verified adapter.
 
 <!-- BEGIN GENERATED FIGHTER REFERENCE -->
 
 [All fighters](../FIGHTERS.md) · [Controls](../CONTROLS.md)
 
-Native fighter kind **72** (`mii_brawler`). This reference follows the canonical fighter data;
-it is not a device-calibration result. Recipe text was cross-checked against approved source files; native data tables
-remain a historical snapshot, not newly verified assets or your installed/menu state. No fighter-specific file loads during a match.
+Native fighter kind **72** (`mii_brawler`). Preserved source snapshot, not live menu state.
 
 ## Saved ledge responses
 
-The unified menu starts hidden in every battle; **Minus** opens it. Training enables editing tools in the same menu.
-Up/Down selects a row; Left/Right cycles its
-choices. Activate the configured Ledge Assist binding to run selected responses; consult Controls for your layout. Bold choices are supplied file defaults, not Rust defaults.
+Bold marks the snapshot’s saved default, not a Rust default.
+[Menu and activation](../CONTROLS.md).
 
 | Row | Saved choices, in menu order |
 | --- | --- |
@@ -56,15 +44,10 @@ choices. Activate the configured Ledge Assist binding to run selected responses;
 | Attack | **Shield > Nair**; Shield > range-checked grab; Shield > Uair; Shield > Fair |
 | Drop | **Shield**; Down tilt > shield; Hop nair (near); Hop fair (near); Hop dair (near); Low smash (spacing) |
 
-These names are shown in the menu exactly as authored in the sequence file.
-Input timelines hand back control after their last step; the game decides acceptance.
-Selecting a choice never changes native moves, hitboxes, physics or animation speed.
-
 ## Saved assist rules
 
-These are saved configuration records, not proof that a trigger is currently admitted.
-they are not selected ledge/button recipes. Auto react has one sequence per event;
-priority numbers describe dormant legacy rule lists, not live arbitration. `auto_grab` is rejected by the current parser; current automatic grabs require your shield. Vulnerable-ledge punishment is retired.
+Saved records are not proof of current trigger admission. See
+[assist-record conventions](../FIGHTERS.md#saved-assist-records).
 
 | Assist trigger | Priority | Saved rule | Section |
 | --- | --- | --- | --- |
@@ -77,8 +60,8 @@ priority numbers describe dormant legacy rule lists, not live arbitration. `auto
 
 ## Native move reference (not scheduling)
 
-These independent game facts do not schedule file inputs. They are inclusive animation-frame spans, not input-to-hit
-delays or proof that every phase of a multihit move stays active.
+Inclusive animation-frame spans, not input schedules. Preserve multihit gaps;
+ambiguous entries remain unverified reference data.
 
 | Move | Stored frames |
 | --- | --- |
@@ -106,14 +89,12 @@ delays or proof that every phase of a multihit move stays active.
 | Standing reach reference | 12.0 world units |
 | Shield-grab startup | 10 |
 
-Reach is an approximate root-based reference, not an animated grab/hurtbox model.
-The file decides whether to request an explicit range check. No native timing gate
-is inferred from this table; input delivery and the game's buffering rules still matter.
+Approximate root-based reach, not animated grab/hurtbox geometry or a timing gate.
+Range checks must be explicit in the recipe.
 
 ## Baseline fighter stats
 
-From the canonical [Fighter Data catalog](../FIGHTER_DATA.md); baseline facts,
-not instance modifiers or a replacement for live observations.
+Preserved [Fighter Data](../FIGHTER_DATA.md) baseline, not live instance modifiers.
 
 | Stat | Fighter data |
 | --- | --- |
@@ -130,9 +111,8 @@ not instance modifiers or a replacement for live observations.
 
 ## Execution and calibration
 
-Option definitions and input delays come from `fighters/mii_brawler.txt`, assembled into the Switch’s `sequences.txt`. Each option
-has an explicit `start_delay`; waits between actions are literal native frames.
-No compiled fighter recipe, adaptive-hop policy or native move window schedules them.
+Snapshot recipe source: `fighters/mii_brawler.txt`, assembled into `sequences.txt`.
+`start_delay` and waits are explicit; native move tables do not schedule them.
 
 | Situation / ID | Start delay | Ordered inputs |
 | --- | --- | --- |
@@ -159,27 +139,13 @@ No compiled fighter recipe, adaptive-hop policy or native move window schedules 
 | Drop / `short_hop_dair` | 0 | `short_hop_dair:1` |
 | Drop / `down_smash` | 0 | `face:opponent, down_smash:1` |
 
-Spacing, resource requirements, opponent steering, stage geometry and online
-input arrival still affect contact. There is no learned-delay compensation.
-Use the [diagnostic result card](../CALIBRATION_CARD.md),
-[execution/calibration](../FIGHTER_EXECUTION.md) and the
-[roster/data catalog notes](../NON_DLC_ROSTER.md)
-before treating an option as reliable in a particular setup.
+[Calibrate manually](../FIGHTERS.md#manual-calibration); no native telemetry or
+on-device reliability is established by these tables.
 
 ## Source and edits
 
-Paths are relative to the repository root:
-
-- Registration: `crates/kirby_assist_core/src/fighters/fighter_profiles.rs`.
-- Stats and move frames: `data/Ultimate_stats.json`.
-- Recipes and overrides: `deployment/ultimate/kirby_assist/fighters/<fighter>.txt`; universal settings/templates: `deployment/ultimate/kirby_assist/sequences.txt`.
-- Shared input runner: `crates/kirby_assist_core/src/policies/ledge_trap.rs`.
-
-[Adding a response](../FIGHTER_CONFIGS.md) explains registration and shared helpers.
-Recipes are saved file configuration. External file edits need a Smash restart;
-Rust/reference-data changes need a separately authorized build/install.
-Regenerate from authorized catalog sources after catalog edits; do not treat this
-snapshot as a runtime guarantee. The generator reads the data and deployment
-assets, so do not run it under a documentation-only scope excluding those paths.
+[Sources and maintenance](../FIGHTERS.md#sources-and-maintenance) distinguish
+preserved generated tables from maintained guidance. External file edits need a
+Smash restart; Rust/data changes require a separately authorized build/install.
 
 <!-- END GENERATED FIGHTER REFERENCE -->

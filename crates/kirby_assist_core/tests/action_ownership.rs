@@ -534,3 +534,66 @@ fn committed_automatic_tapes_reject_competitors_except_held_counter_grab_dodge()
         Some(Owner::OutOfShield)
     );
 }
+
+#[test]
+fn lifecycle_plan_preserves_defensive_handoffs_without_retaining_unrelated_modes() {
+    use kirby_assist_core::shared::controller::mode_rules::LifecycleModes;
+    let modes = LifecycleModes { spacing_held: true, counter_held: true, grab_dodge_enabled: true };
+    let dodge = modes.preemption(Some(Owner::GrabDodge));
+    assert!(dodge.keep_counter && dodge.keep_spacing && dodge.keep_dodge_defense);
+    assert!(!dodge.keep_ledge_defense && !dodge.keep_out_of_shield && !dodge.keep_dodge_response);
+    let spacing = modes.preemption(Some(Owner::Spacing));
+    assert!(spacing.keep_spacing && spacing.keep_ledge_defense && spacing.keep_out_of_shield);
+    assert!(spacing.keep_dodge_defense && !spacing.keep_counter);
+    let response = modes.preemption(Some(Owner::OptionRead));
+    assert!(response.keep_dodge_response);
+    assert!(!response.keep_counter && !response.keep_spacing && !response.keep_dodge_defense);
+    for winner in [None, Some(Owner::Safety), Some(Owner::RollRead)] {
+        let plan = modes.preemption(winner);
+        assert!(!plan.keep_counter && !plan.keep_spacing && !plan.keep_ledge_defense
+            && !plan.keep_out_of_shield && !plan.keep_dodge_response && !plan.keep_dodge_defense);
+    }
+    let disabled = LifecycleModes::default();
+    assert!(!disabled.preemption(Some(Owner::GrabDodge)).keep_spacing);
+    assert!(!disabled.preemption(Some(Owner::GrabDodge)).keep_counter);
+    assert!(!disabled.preemption(Some(Owner::Spacing)).keep_out_of_shield);
+    assert!(!disabled.retain_suspended_counter(false));
+    assert!(disabled.retain_suspended_counter(true));
+    assert!(!disabled.retain_suspended_dodge());
+    assert!(modes.retain_suspended_dodge());
+}
+
+#[test]
+fn held_mode_resolution_preserves_counter_spacing_and_custom_preview_precedence() {
+    use kirby_assist_core::shared::controller::mode_rules::HeldModes;
+    for counter in [false, true] {
+        for spacing in [false, true] {
+            for ledge in [false, true] {
+                for custom in [false, true] {
+                    for reserved in [false, true] {
+                        let modes = HeldModes::resolve(counter.then_some(Owner::Counter),
+                            spacing, ledge, custom, reserved);
+                        let ledge_active = ledge && (!spacing || custom);
+                        let expected_owner = if counter || custom { None }
+                            else if spacing { Some(Owner::Spacing) }
+                            else if ledge_active { Some(Owner::Ledge) } else { None };
+                        assert_eq!(modes.ledge_active, ledge_active);
+                        assert_eq!(modes.l_owner, expected_owner);
+                        assert_eq!(modes.spacing_active, spacing && !custom);
+                        assert_eq!(modes.automatic_suspended, counter || spacing || ledge_active || reserved);
+                        let mut ownership = ActionOwnership::new();
+                        ownership.set_counter_hold(counter);
+                        ownership.set_l_mode_hold(modes.l_owner);
+                        ownership.set_automatic_suspended(modes.automatic_suspended);
+                        let rules = ownership.rules();
+                        assert_eq!(rules.counter_held, counter);
+                        assert_eq!(rules.spacing_held, expected_owner == Some(Owner::Spacing));
+                        assert_eq!(rules.ledge_priority, expected_owner == Some(Owner::Ledge));
+                        ownership.select(false, &[]);
+                        assert_eq!(ownership.rules(), Default::default());
+                    }
+                }
+            }
+        }
+    }
+}

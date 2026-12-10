@@ -45,7 +45,7 @@ fn roster(t: Target) -> [Option<Target>; 8] {
     out
 }
 #[test]
-fn spacing_yields_to_delivered_grab_dodge_then_resumes_retreat_without_punish() {
+fn spacing_attack_yields_to_delivered_grab_dodge_then_resumes_retreat_without_dodge_punish() {
     use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
     use kirby_assist_core::shared::controller::action_owner::Intent;
     use kirby_assist_core::shared::controller::action_owner::Owner;
@@ -64,9 +64,10 @@ fn spacing_yields_to_delivered_grab_dodge_then_resumes_retreat_without_punish() 
     let own = GameplayContext { gameplay: true, situation: situation::AIR, status: status::FALL,
         facing: 1., can_air_attack: true, can_control: true, ..Default::default() };
     let enemy = Some(Opponent { id: 2, position: [10., 0.], ..Default::default() });
-    let retreat = spacing.sample(1, true, Config::default(), own, enemy);
-    assert!(!retreat.attack);
-    assert_eq!(retreat.controller.stick, Some([-1., 0.]));
+    let attack = spacing.sample(1, true, Config::default(), own, enemy);
+    assert!(attack.attack);
+    assert_eq!(attack.controller.requested, MAPPER_A);
+    assert_eq!(attack.controller.stick, Some([1., 0.]));
     spacing.mapped(1);
     let mut dodge = SpotDodge::default();
     let out = dodge.sample(ownership.allows(Owner::GrabDodge), context(2.), roster(target()));
@@ -1072,4 +1073,21 @@ fn rejected_guard_packets_are_bounded_without_falsely_confirming_a_dodge_or_a_pu
     );
     assert_eq!(p.owned, 0);
     assert!(!tool.punish_committed());
+}
+
+#[test]
+fn runtime_held_defense_retains_request_but_full_preemption_clears_it() {
+    use kirby_assist_core::policies::spot_dodge::Runtime;
+    let mut runtime = Runtime::new();
+    runtime.evaluate(|policy| policy.sample(true, context(2.), roster(target())));
+    let output = runtime.output();
+    assert_eq!(output.requested, MAPPER_ZR);
+    runtime.suspend_automatic(true);
+    assert_eq!(runtime.output(), output);
+    assert!(runtime.policy().unwrap().target().is_some());
+    runtime.preempt(false);
+    assert_eq!(runtime.output(), ControllerOutput::default());
+    assert!(runtime.policy().unwrap().target().is_none());
+    runtime.reset();
+    assert!(runtime.policy().is_none());
 }

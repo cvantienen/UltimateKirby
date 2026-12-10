@@ -1,73 +1,66 @@
 # Fighter modes and input ownership
 
-The mod has four distinct decisions. Do not use “active” to mean all four:
+Distinguish **supported** (adapter exists), **enabled** (configuration/selection),
+**admitted** (current native/controller/scene gates), **delivered** (mapped input)
+and **confirmed** (observed native move). None alone proves a hit or successful
+defense. All automation simulates controller input, not native physics/status.
 
-1. **Supported:** a verified adapter exists for this fighter.
-2. **Enabled:** shared settings, fighter settings, a menu toggle, or a physical binding requests the feature.
-3. **Admitted:** current scene, native state, physical input and mode rules permit a new action.
-4. **Committed/delivered:** an owner reserves its sequence or receipt; the mapper acknowledges actual output. Native action acceptance is a later observation.
+## Source ownership
 
-## Where the rules live
+- `shared/controller/fighter_capabilities.rs`: fighter-specific support.
+- `shared/controller/mode_rules.rs`: admission, commitment and priority.
+- `shared/controller/action_owner.rs`: owner reservations.
+- `settings_menu/bindings.rs`: physical holds/toggles/recipe selection.
+- Each policy's `Runtime`: policy history, current output, reset/suspension and
+  delivery acknowledgment. Session state stores these runtimes rather than
+  independently owning duplicate policy/output lifecycles.
+- `src/live/observation/`: copy native facts and evaluate policies;
+  `src/live/mapper/`: arbitrate, overlay and acknowledge one coherent packet.
+- Native adapters are grouped under `src/live/defense`, `survival`, `game_reads`,
+  `input` and `session`. Core policy files use `movement`, `defense`, `ledge`,
+  `execution`, `reactions` and `generic`; `#[path]` preserves public Rust modules
+  such as `policies::auto_spacing` and `policies::out_of_shield`.
 
-- [Fighter capabilities](../crates/kirby_assist_core/src/shared/fighter_capabilities.rs) defines verified fighter-specific adapters.
-- [Mode rules](../crates/kirby_assist_core/src/shared/mode_rules.rs) defines feature classification, admission, commitment exceptions and selection priority.
-- [Action ownership](../crates/kirby_assist_core/src/shared/controller_action_owner.rs) tracks the current reservation and applies those rules.
-- [Menu bindings](../crates/kirby_assist_core/src/settings_menu/bindings.rs) converts physical holds/toggles/recipe choices into activation.
-- [Observation](../src/live/observation.rs) gathers native readiness and samples enabled policies.
-- [Mapping](../src/live/mapper.rs) chooses the final owner and applies one coherent controller transaction.
+Verified adapter support: **Lucina Counter**, **Mr. Game & Watch reflector**, and
+**Kirby fair/trip follow-ups**. Native move availability or roster registration
+does not supply an adapter or a response tape.
 
-## Verified fighter-specific adapters
+## Admission and commitment
 
-| Feature | Supported fighter | Additional activation/readiness |
-| --- | --- | --- |
-| Melee counter | Lucina | Held Counter mode, validated threat and native down-special readiness |
-| Projectile reflection/absorption | Mr. Game & Watch | Configured reflector, valid projectile geometry and non-full bucket |
-| Fair follow-up | Kirby | Enabled setting and fresh first-hit fair/landing confirmation |
-| Trip follow-up | Kirby | Enabled setting, corroborated fresh trip and target range/facing |
+- **Counter held:** only Counter and GrabDodge are admitted, including exclusion
+  of Safety. GrabDodge may displace a committed Counter. Without held Counter,
+  Counter is not admitted.
+- **Automatic suspended:** prevents new automatic work, with held-Spacing
+  exceptions for GrabDodge and OutOfShield. These still obey ledge admission.
+- **Ledge priority:** admits ledge-compatible Safety, Ledge, Defense, Turbo and
+  Posture. Active ledge selection also suppresses ordinary automatic searches.
+- **Commitment:** normally survives changing automatic gates; competitors do not
+  steal it. Safety can interrupt except while Counter is held.
+- **Held spacing defense:** GrabDodge, OOS and Defense can displace spacing when
+  admitted. Lifecycle preservation keeps existing defensive state; a new L hold
+  does not indiscriminately reset these spacing handoffs.
 
-This is not a list of native move capabilities. A fighter having a counter move does not mean the mod has a verified counter adapter. Shared ledge, recipe, spacing, survival and reaction policies still require their own configuration and native readiness; roster registration does not provide a compiled response tape.
+Base owner priorities, after admission/commitment checks:
+Safety 103; Counter 101; Spacing 100; GrabDodge 99; OptionRead 98; RollRead 97;
+Ledge 95; OOS 92; Trip 90; Fair 80; Trump 70; Reflect 35; Defense 30;
+Turbo 10; Posture 5. GrabDodge becomes **102** under held Counter/Spacing;
+OOS and Defense become **101** under held Spacing.
 
-## Definitive mode admission
-
-Mode flags are independent observations, not mutually exclusive enum variants:
-
-- **Counter held:** only Counter and GrabDodge are admitted. This deliberately excludes Safety. GrabDodge can displace a committed Counter.
-- **Otherwise:** Counter is not admitted without its held mode.
-- **Automatic suspended:** no new automatic reaction, OOS, grab dodge/punish, Kirby follow-up or reflector action. Held Spacing permits GrabDodge, subject to the ledge rule.
-- **Ledge priority:** new work is limited to ledge-compatible owners: Safety, Ledge, Defense, Turbo and Posture.
-- **Commitment:** an already committed owner normally survives a change in automatic admission; new competitors do not steal it. Safety can interrupt except while Counter is held.
-- **L hold takeover:** a new held mode displaces another commitment except Safety, or GrabDodge already serving held Spacing.
-
-An enabled watch with no actionable output is not necessarily a commitment. Literal sequence release and pending native receipts may reserve an owner even when no action button is requested.
-
-## Selection priority
-
-Priority is applied after admission/commitment checks, never instead of them:
-
-| Owner | Priority |
-| --- | ---: |
-| Safety | 103 |
-| Counter | 101 |
-| Spacing | 100 |
-| GrabDodge | 99 (102 under held Counter/Spacing) |
-| OptionRead | 98 |
-| RollRead | 97 |
-| Ledge | 95 |
-| OutOfShield | 92 |
-| Trip | 90 |
-| Fair | 80 |
-| Trump | 70 |
-| Reflect | 35 |
-| Defense | 30 |
-| Turbo | 10 |
-| Posture | 5 |
-
-Spacing, Defense, Turbo and Posture do not receive the full exclusive gameplay mask. Other owners do. `None` leaves a stick manual; a neutral vector actively owns neutral input.
-
-Safety internally chooses mash, imminent tech, DI and SDI according to their delivery/deadline rules. It is not permission to modify native physics or force fighter status.
+Spacing/Defense/Turbo/Posture do not receive the full exclusive gameplay mask.
+`None` leaves an axis manual; a neutral vector owns neutral input. Spacing keeps
+mapped manual Jump and suppresses its simultaneous Attack; native capture hands
+pummels/throws back. Safety internally arbitrates mash, tech and DI/SDI deadlines.
 
 ## Lifecycle fences
 
-Every proposal must still pass runtime enablement, selected human controller/fighter identity, session ticket, exact mapper update, observation sequence and request expiry. Settings changes and teardown revoke stale work. Input history is restored after native mapping; proposals, mapped receipts and observed native acceptance must not be conflated.
+Requests must match enabled runtime, selected human controller/fighter, session,
+mapper update, observation and expiry. Settings changes/teardown revoke stale
+work. Physical controller storage is restored after mapping. A receipt can reserve
+an owner without holding buttons; it is not native action confirmation.
 
-Host tests validate these represented contracts. They do not certify Switch ABI compatibility, live timing, or online behavior.
+## Verification
+
+The parent task reports passing **release build and host suites**. This
+documentation update runs no builds/tests and claims no new validation result.
+**Switch/device verification has not been done.** Host models cannot certify ABI,
+actual input acceptance, native timing, online behavior or guaranteed outcomes.

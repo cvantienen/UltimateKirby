@@ -419,3 +419,18 @@ fn shield_up_b_and_pure_shield_do_not_inherit_a_catch_alias_from_an_earlier_grab
         "explicit shield+attack combo keeps native grab semantics"
     );
 }
+
+#[test]
+fn ledge_runtime_missing_observation_clears_output_without_discarding_preview_history() {
+    use kirby_assist_core::policies::ledge_trap::Runtime;
+    use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+    use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+    let mut runtime = Runtime::new();
+    runtime.preview(PresetSlot::X);
+    runtime.override_positioning(ControllerOutput { stick: Some([0.5, 0.]), owned: MAPPER_A, ..Default::default() });
+    runtime.clear_output();
+    assert_eq!(runtime.output(), ControllerOutput::NONE);
+    assert!(runtime.policy().is_some());
+    runtime.reset();
+    assert!(runtime.policy().is_none());
+}

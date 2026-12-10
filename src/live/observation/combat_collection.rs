@@ -39,15 +39,8 @@ pub(super) unsafe fn collect_combat(p: &Pass) -> CombatFacts {
                 ..
             },
         own:
-            NativeObservationBasics {
-                stopped,
-                motion_frame: ledge_motion_frame,
-                motion_kind: own_motion_kind,
-                motion_rate: timing_rate,
-                damage_stop,
-                ..
-            },
-        tech_obs: TechObservation { assessment, .. },
+            NativeObservationBasics { native: NativeFighterPose { stopped, motion_frame: ledge_motion_frame, motion_kind: own_motion_kind, motion_rate: timing_rate, .. }, derived: DerivedFighterState { damage_stop }, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { assessment, .. }, .. },
         ..
     } = *p;
     let (trip_targets, outward) = if trip_watch || damage_stop {
@@ -119,13 +112,9 @@ pub(super) unsafe fn collect_posture(p: &Pass) -> PostureFacts {
                 analysis_settings,
                 ..
             },
-        own: NativeObservationBasics { stopped, .. },
+        own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
         tech_obs:
-            TechObservation {
-                clatter,
-                assessment,
-                ..
-            },
+            TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
         ..
     } = *p;
     // Refresh the target for every grounded tilt-turn-eligible observation.
@@ -195,19 +184,9 @@ pub(super) unsafe fn collect_spot_dodge(
                 ..
             },
         own:
-            NativeObservationBasics {
-                stopped,
-                motion_frame: ledge_motion_frame,
-                motion_kind: own_motion_kind,
-                motion_rate: timing_rate,
-                ..
-            },
+            NativeObservationBasics { native: NativeFighterPose { stopped, motion_frame: ledge_motion_frame, motion_kind: own_motion_kind, motion_rate: timing_rate, .. }, .. },
         tech_obs:
-            TechObservation {
-                clatter,
-                assessment,
-                ..
-            },
+            TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
         ..
     } = *p;
     let automatic_scope = if (spacing_held || counter_held) && grab_dodge_enabled {

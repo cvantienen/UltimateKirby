@@ -746,7 +746,7 @@ fn fighter_settings_display_precision_matches_fine_adjustment_steps() {
         .into_iter()
         .find(|line| line.contains("20.5 units"))
         .unwrap();
-    assert!(line.contains("outer threat warning band"), "{line}");
+    assert!(line.contains("attack horizontal gap"), "{line}");
 }
 
 #[test]

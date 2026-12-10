@@ -78,21 +78,22 @@ pub(super) fn publish_observation(
 pub(super) fn release_completed_owners(state: &mut State, p: &Pass) {
     if !state
         .combat
-        .rule_engine
-        .as_ref()
+        .reactions
+        .policy()
         .is_some_and(|e| e.committed())
     {
         state.delivery.action_owner.release(Owner::RollRead);
     }
-    if state.survival.oos.target().is_none() {
+    if state.survival.oos.policy().target().is_none() {
         state.delivery.action_owner.release(Owner::OutOfShield);
     }
     if state
         .combat
         .counter
-        .finished(p.tech_obs.assessment.status, p.own.motion_frame)
+        .policy_mut()
+        .finished(p.tech_obs.derived.assessment.status, p.own.native.motion_frame)
     {
-        state.combat.counter_output = ControllerOutput::default();
+        state.combat.counter.clear_output();
         state.delivery.action_owner.release(Owner::Counter);
     }
 }
@@ -139,12 +140,12 @@ pub(super) fn observe_known_statuses(state: &mut State, p: &Pass) {
         policy: ObservationPolicySnapshot { oos_enabled, .. },
         ..
     } = *p;
-    if state.survival.spot_dodge.is_some() || state.combat.rule_engine.is_some() || oos_enabled {
+    if state.survival.spot_dodge.policy().is_some() || state.combat.reactions.policy().is_some() || oos_enabled {
         let known_statuses = reads.known_statuses();
-        if let Some(spot) = state.survival.spot_dodge.as_mut() {
+        if let Some(spot) = state.survival.spot_dodge.policy_mut() {
             spot.observe_statuses(&known_statuses);
         }
-        if let Some(engine) = state.combat.rule_engine.as_mut() {
+        if let Some(engine) = state.combat.reactions.policy_mut() {
             engine.observe_statuses(&known_statuses);
         }
     }
@@ -170,13 +171,9 @@ pub(super) fn publish_damage_contexts(state: &mut State, p: &Pass, c: &Collected
 /// Publishes the current manual-control context and input epoch.
 pub(super) fn publish_manual_context(state: &mut State, p: &Pass, c: &Collected) {
     let Pass {
-        own: NativeObservationBasics { stopped, .. },
+        own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
         tech_obs:
-            TechObservation {
-                clatter,
-                assessment,
-                ..
-            },
+            TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
         ..
     } = *p;
     let Collected {

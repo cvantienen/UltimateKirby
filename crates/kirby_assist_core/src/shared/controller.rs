@@ -1,10 +1,10 @@
 //! Controller-facing contracts: logical input, action ownership and Up-B receipts.
 
-#[path = "controller_action_owner.rs"]
+#[path = "controller/action_owner.rs"]
 pub mod action_owner;
-#[path = "mode_rules.rs"]
+#[path = "controller/mode_rules.rs"]
 pub mod mode_rules;
-#[path = "fighter_capabilities.rs"]
+#[path = "controller/fighter_capabilities.rs"]
 pub mod fighter_capabilities;
 pub mod input {
     //! Logical controller input and conservative arbitration.

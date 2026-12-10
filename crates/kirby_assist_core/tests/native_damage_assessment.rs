@@ -68,7 +68,7 @@ mod live {
             }
         }
     }
-    #[path = "../../../src/live/damage.rs"]
+    #[path = "../../../src/live/survival/damage.rs"]
     mod damage;
     use crate::game_ffi::{Object, QUERIES};
     fn object() -> Object {

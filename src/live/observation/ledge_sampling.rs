@@ -25,7 +25,7 @@ pub(super) fn sample_ledge(state: &mut State, p: &Pass, c: &Collected, tick: i64
 
 /// Without a ledge observation the ledge/trump/guard policies release their history.
 pub(super) fn reset_ledge_outputs(state: &mut State) {
-    state.combat.ledge_output = ControllerOutput::default();
+    state.combat.ledge.clear_output();
     state.combat.trump_output = ControllerOutput::default();
     state.combat.trump = None; // Clear released Down history without native reads.
     state.combat.trump_seek_tick = None;
@@ -43,8 +43,8 @@ pub(super) fn sample_trump(
         needs: ObservationNeeds {
             find_trump_edge, ..
         },
-        own: NativeObservationBasics { stopped, .. },
-        tech_obs: TechObservation { clatter, .. },
+        own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
     } = *p;
     let trump_held = state
@@ -92,13 +92,9 @@ pub(super) fn sample_ledge_response(
     let Pass {
         config,
         needs: ObservationNeeds { find_trap_edge, .. },
-        own: NativeObservationBasics { stopped, .. },
+        own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
         tech_obs:
-            TechObservation {
-                clatter,
-                assessment,
-                ..
-            },
+            TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
         ..
     } = *p;
     let held = state.combat.ledge_active && state.delivery.action_owner.allows(Owner::Ledge);
@@ -111,7 +107,7 @@ pub(super) fn sample_ledge_response(
     let owned_jump = state
         .combat
         .ledge
-        .as_ref()
+        .policy()
         .is_some_and(|trap| trap.owns_jump_state(assessment.status));
     let can_control = !stopped && !clatter && (grounded || owned_jump);
     // can_act permits a new grounded action. can_control also covers
@@ -147,37 +143,29 @@ pub(super) fn sample_ledge_response(
             state
                 .combat
                 .ledge
-                .get_or_insert_with(LedgeTrap::default)
+                .acquire_policy()
                 .prepare_stance(spot.edge, spot.inward);
         }
     }
-    state.combat.ledge_output = {
+    {
         let state = &mut *state;
         let before = state.combat.ledge_visits.visit_epoch();
-        let output = state
-            .combat
-            .ledge
-            .get_or_insert_with(LedgeTrap::default)
-            .sample_with_visits(
-                &mut state.combat.ledge_visits,
-                config.assist,
-                tick,
-                *context,
-                opponent,
-            );
+        let visits = &mut state.combat.ledge_visits;
+        state.combat.ledge.evaluate(|trap| trap.sample_with_visits(
+            visits, config.assist, tick, *context, opponent,
+        ));
         if state.combat.ledge_visits.visit_epoch() != before {
             // A new ledge visit invalidates the previous approach shield
             // tail, even when our stationary guard clock cannot advance.
             state.survival.guard_hold = None;
             state.survival.autopilot_guarding = false;
         }
-        output
-    };
+    }
     // Completion hands ownership back before the general reaction pass.
     // Keep the final emitted input protected until its frame is delivered.
     let reserve = state.combat.ledge_active
-        && state.combat.ledge.as_ref().is_some_and(|trap| {
-            trap.needs_response_observation() || state.combat.ledge_output.owned != 0
+        && state.combat.ledge.policy().is_some_and(|trap| {
+            trap.needs_response_observation() || state.combat.ledge.output().owned != 0
         });
     state.delivery.action_owner.set_ledge_priority(reserve);
     if !reserve {
@@ -187,7 +175,7 @@ pub(super) fn sample_ledge_response(
         && state
             .combat
             .ledge
-            .as_ref()
+            .policy()
             .is_some_and(LedgeTrap::manual_after_response)
     {
         if let Some(menu) = state.presentation.settings_menu.as_mut() {
@@ -212,7 +200,7 @@ pub(super) fn sample_ledge_positioning(
 ) {
     let Pass {
         config,
-        tech_obs: TechObservation { clatter, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
     } = *p;
     if held
@@ -220,12 +208,12 @@ pub(super) fn sample_ledge_positioning(
         && !state
             .combat
             .ledge
-            .as_ref()
+            .policy()
             .is_some_and(LedgeTrap::file_timeline_active)
         && !state
             .combat
             .ledge
-            .as_ref()
+            .policy()
             .is_some_and(LedgeTrap::manual_after_response)
         && !config.assist.manual_spacing
         && !config.assist.distance_agnostic
@@ -235,10 +223,10 @@ pub(super) fn sample_ledge_positioning(
         let preparing = !state
             .combat
             .ledge
-            .as_ref()
+            .policy()
             .is_some_and(LedgeTrap::owns_roll_navigation)
-            && (state.combat.ledge_output.owned == 0
-                || state.combat.ledge.as_ref().is_some_and(|trap| {
+            && (state.combat.ledge.output().owned == 0
+                || state.combat.ledge.policy().is_some_and(|trap| {
                     matches!(trap.action_name(), "finished" | "return_to_ledge")
                 })
                 || opponent.is_some_and(|e| {
@@ -253,7 +241,7 @@ pub(super) fn sample_ledge_positioning(
                 .sample(tick, *context, config.assist);
 
             if movement.owned != 0 {
-                state.combat.ledge_output = movement;
+                state.combat.ledge.override_positioning(movement);
             }
         }
     }
@@ -274,8 +262,8 @@ pub(super) fn sample_defensive_guard(
         policy: ObservationPolicySnapshot {
             analysis_settings, ..
         },
-        own: NativeObservationBasics { stopped, .. },
-        tech_obs: TechObservation { clatter, .. },
+        own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
     } = *p;
     let LedgeFacts {
@@ -290,7 +278,7 @@ pub(super) fn sample_defensive_guard(
     let passive_plan = state
         .combat
         .ledge
-        .as_ref()
+        .policy()
         .is_none_or(|trap| !trap.committed_input_pending());
     let defense_eligible = state
         .delivery
@@ -304,8 +292,8 @@ pub(super) fn sample_defensive_guard(
         && passive_plan
         && context.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && !clatter
-        && state.combat.ledge_output.requested == 0
-        && state.combat.roll_read_output.owned == 0
+        && state.combat.ledge.output().requested == 0
+        && state.combat.reactions.output().owned == 0
         && state.combat.trump_output.owned == 0;
     let spacing_held = p.policy.spacing_held;
     let guard_threat = if spacing_held { c.spacing_requires_guard } else { guard_threat };

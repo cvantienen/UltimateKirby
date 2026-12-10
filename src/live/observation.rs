@@ -96,7 +96,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     let own = observe_native_basics(&reads, object, &config);
     // Copy saved-mode flags once; no native queries happen while holding this
     // lock. All readers in this observation use the same configuration snapshot.
-    let policy = snapshot_observation_policy(fighter_kind, own.status, &config);
+    let policy = snapshot_observation_policy(fighter_kind, own.native.status, &config);
     let flags = derive_automatic_flags(&reads, object, &config, fighter_kind, &own, &policy);
     // A first Down input can need facing before any other assist discovered
     // opponents. Seed once here; ordinary refreshes stay on the existing path.
@@ -111,12 +111,12 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         &publication,
         object_id,
         fighter_kind,
-        own.status,
+        own.native.status,
         discover_roster,
     ) else {
         return;
     };
-    if !config.controls.enabled || !game::is_active(object_id) || out_of_play(own.status) {
+    if !config.controls.enabled || !game::is_active(object_id) || out_of_play(own.native.status) {
         if let Ok(mut state) = STATE.lock() {
             if publication.accepts_at(&state, observation_sequence) {
                 state.cancel();
@@ -127,7 +127,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     let tech_obs = observe_tech_state(
         &reads,
         object,
-        own.stopped,
+        own.native.stopped,
         &config,
         policy.analysis_settings,
     );

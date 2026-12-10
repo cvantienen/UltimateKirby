@@ -15,12 +15,21 @@ script. Five ledge rows are Neutral, Jump, Roll, Attack and Drop; eight profile
 button slots are X, Y, D-pad directions, L3 and R3. Current control binding
 support also includes configured hold/toggle tools; see [controls](CONTROLS.md).
 
-Standalone auto-counter currently supports Lucina; standalone projectile defense
-supports Game & Watch; Kirby-specific trip/fair follow-ups stay Kirby-only.
-Shared active tools use separate gates and do not imply those adapters exist
-for every fighter. Universal held Defense and rich shield-pressure policies are
-dormant; old helper names/tuning require migration, not silent compatibility. Tilt-facing schema rows are shown for Kirby/Yoshi/Lucina.
-[All settings and prerequisites](FIGHTER_SETTINGS.md) separate capability from
+## Capability is not roster coverage
+
+The verified adapter registry is
+`crates/kirby_assist_core/src/shared/controller/fighter_capabilities.rs`:
+
+| Adapter | Supported identity |
+| --- | --- |
+| Standalone melee counter | Lucina only |
+| Standalone projectile reflection/absorption | Mr. Game & Watch only |
+| Trip and first-hit-fair follow-ups | Kirby only |
+
+Native move abilities and saved recipe labels do not grant these adapters to
+other fighters. Shared active tools have separate admission gates. Tilt-facing
+schema rows are shown for Kirby/Yoshi/Lucina; a saved value is not activation.
+[Settings and prerequisites](FIGHTER_SETTINGS.md) distinguish capability,
 saved preference and current activation.
 
 ## Beginner path
@@ -41,8 +50,10 @@ saved preference and current activation.
 
 ## Individual fighter pages
 
-Each registered fighter form has its own source-based reference, including
-all five file-authored lists, supplied defaults, input schedules and canonical fighter facts. These tables are repository snapshots, not live menu state.
+Each registered identity has a preserved reference with five file-authored
+lists, supplied defaults, input schedules and native fighter facts. These tables
+were not regenerated or revalidated against assets in this documentation update;
+they are not current installed/menu state. See the conventions below.
 
 | Fighter | Fighter | Fighter |
 | --- | --- | --- |
@@ -90,9 +101,67 @@ all five file-authored lists, supplied defaults, input schedules and canonical f
 - [Pac-Man/Mac](PACMAN_MAC_LEDGE.md): resource and grounded-versus-aerial choices.
 - [Roster/data distinction](NON_DLC_ROSTER.md) and [data lifecycle](FIGHTER_DATA.md).
 
-Generated tables are current **repository asset snapshots**. Bold means the file's
-saved default; labels may differ from their actions, so inspect the input column.
-Move-frame data is an independent reference, not a live input schedule. New
-options need a file edit; new input primitives or native adapters require reviewed
-Rust work and a separately authorized build/install. No Switch build, upload or
-native move changes are part of this documentation update.
+## Reference conventions
+
+- **Bold** means the preserved file's saved default, not a Rust fallback or
+  current menu selection. Labels may differ from actions: inspect ordered inputs.
+- Profiles start with empty menu lists in Rust. Missing selections do not borrow
+  another fighter's script. File configuration is assembled at startup, not loaded
+  as a fighter-specific file during a match.
+- Native move frames are inclusive animation-frame references, not input-to-hit
+  delays. Separate active phases stay separate; ambiguous/compound entries are
+  not newly verified. Stats are baseline facts, not live instance modifiers.
+- Grab reach is an approximate root-based reference, not animated geometry.
+  A recipe must request any range check explicitly; no timing gate follows from
+  a table. The game decides input acceptance and move behavior.
+- Assistance requests controller inputs only; it does not change hitboxes,
+  physics, move definitions, animation rates or fighter status.
+
+### Saved assist records
+
+These historical configuration records are separate from selected ledge/button
+recipes and do not prove current trigger admission. Auto React uses one sequence
+per event; old priority numbers are not live arbitration. `auto_grab` is rejected
+by the current parser; current automatic grabs require shielding.
+Vulnerable-ledge punishment is retired. Consult the active configuration and
+[settings reference](FIGHTER_SETTINGS.md) rather than reviving legacy names.
+
+### Manual calibration
+
+Use [execution/calibration](FIGHTER_EXECUTION.md) to check both facings, repeatable
+spacing, grounded/airborne state, resources, emitted inputs and native acceptance.
+Include hitstop, interruptions and online arrival. Explicit `start_delay`, waits,
+movement and drift control delivery; they do not guarantee contact or recovery.
+No learned-delay compensation or current native UDP/logging telemetry is
+established by this documentation. A result card can record manual observations,
+not certify an available native stream or on-device hit reliability.
+
+## Sources and maintenance
+
+Paths are relative to the repository root:
+
+| Content | Source |
+| --- | --- |
+| Exact identity and empty presets | `crates/kirby_assist_core/src/fighters/fighter_profiles.rs` |
+| Verified adapter capability | `crates/kirby_assist_core/src/shared/controller/fighter_capabilities.rs` |
+| Input-policy tuning schema | `crates/kirby_assist_core/src/fighters/fighter_tuning.rs` |
+| Native stats and move-frame catalog | `data/Ultimate_stats.json` |
+| Recipe/override assets | `deployment/ultimate/kirby_assist/fighters/<fighter>.txt` |
+| Assembled settings/templates | `deployment/ultimate/kirby_assist/sequences.txt` |
+| Shared input runner | `crates/kirby_assist_core/src/policies/ledge_trap.rs` |
+
+Individual pages contain marked generated reference blocks plus maintained
+Configure/support guidance. This update preserves their tables and defaults;
+it does **not** re-read data/deployment assets or run a generator.
+`tools/maintenance/update_fighter_docs.py` was inspected: it reads those assets,
+replaces marked blocks on all fighter pages and the index, and preserves text
+outside the markers. Its current template repeats the old boilerplate and would
+undo this compaction; its `--check` is therefore not a validation of this edit.
+Update the template before regenerating, with separately authorized asset reads.
+Maintained guidance and these shared conventions must survive regeneration.
+
+[Add responses](FIGHTER_CONFIGS.md) using existing actions under the exact profile
+key. New primitives/adapters require reviewed Rust changes and a separately
+authorized build/install. External file edits require a Smash restart; a saved
+Training draft and current activation are distinct. No code, asset, Switch build
+or upload changes are part of this documentation update.

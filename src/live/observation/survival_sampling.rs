@@ -21,23 +21,9 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &Pass, _tick: i64) -> O
         config,
         object_id,
         own:
-            NativeObservationBasics {
-                stopped,
-                motion_frame: ledge_motion_frame,
-                motion_kind: own_motion_kind,
-                ..
-            },
+            NativeObservationBasics { native: NativeFighterPose { stopped, motion_frame: ledge_motion_frame, motion_kind: own_motion_kind, .. }, .. },
         tech_obs:
-            TechObservation {
-                clatter_remaining,
-                clatter,
-                auto_tech_enabled,
-                assessment,
-                native_guard,
-                reaction_remaining,
-                tech,
-                ..
-            },
+            TechObservation { native: NativeTechFacts { clatter_remaining, native_guard, reaction_remaining, .. }, configured: TechConfig { auto_tech_enabled, .. }, derived: DerivedTechFacts { clatter, assessment, tech, .. }, .. },
         ..
     } = *p;
     // Tech needs the last GAME-visible ZR to decide whether a release is
@@ -115,7 +101,7 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &Pass, _tick: i64) -> O
                 status: assessment.status,
                 motion: own_motion_kind,
                 frame: ledge_motion_frame,
-                rate: p.own.motion_rate,
+                rate: p.own.native.motion_rate,
                 stopped,
                 remaining_stop: assessment.remaining_stop,
                 contact_in: if prepare_guard {

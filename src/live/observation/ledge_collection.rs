@@ -59,18 +59,9 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
                 ..
             },
         own:
-            own @ NativeObservationBasics {
-                status: native_status,
-                stopped,
-                motion_rate: timing_rate,
-                ..
-            },
+            own @ NativeObservationBasics { native: NativeFighterPose { status: native_status, stopped, motion_rate: timing_rate, .. }, .. },
         tech_obs:
-            TechObservation {
-                clatter,
-                assessment,
-                ..
-            },
+            TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
         ..
     } = *p;
     let mut guard_threat = false;

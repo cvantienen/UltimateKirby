@@ -201,7 +201,7 @@ pub(super) fn manual_ledge_walk(
     } else {
         None
     };
-    if state.combat.ledge_output.stick.is_none() && turbo.stick.is_none() {
+    if state.combat.ledge.output().stick.is_none() && turbo.stick.is_none() {
         walking
     } else {
         None

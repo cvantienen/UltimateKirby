@@ -23,18 +23,28 @@
 // Keep these child declarations together so the integration's file layout is
 // visible before its imports and runtime implementation.
 /// Tracks bounded copied IDs for attacks that may be projectiles.
+#[path = "live/defense/attack_sources.rs"]
 mod attack_sources;
 /// Loads and validates startup configuration before hook installation.
+#[path = "live/session/config.rs"]
 mod config;
 /// Defines the native controller layout and mapper restoration helpers.
+#[path = "live/input/controller.rs"]
 mod controller;
+/// Observes incoming melee/projectile contacts for configured counters.
+#[path = "live/defense/counter.rs"]
 mod counter;
 /// Builds cached blast-zone and trajectory observations during damage stop.
+#[path = "live/survival/damage.rs"]
 mod damage;
 /// Caches copied native facts for one synchronous observation.
+#[path = "live/game_reads/frame.rs"]
 mod frame;
+/// Converts copied native attack geometry for shared defense observations.
+#[path = "live/defense/hitboxes.rs"]
 mod hitboxes;
 /// Adapts Kirby observations to trip and forward-air follow-up policies.
+#[path = "live/fighters/kirby_followups.rs"]
 mod kirby_followups;
 /// Contains pinned native parameter-table and key identifiers.
 mod native_params {
@@ -51,22 +61,29 @@ mod native_params {
 }
 /// Supplies mapper callback admission and temporary input overlays.
 mod mapper;
+#[path = "live/session/master_switch.rs"]
 mod master_switch;
 /// Coordinates full fighter observation and policy publication.
 mod observation;
 /// Implements bounded read-only native queries for fighters and stage geometry.
+#[path = "live/game_reads/observations.rs"]
 mod observations;
 /// Adapts copied attack geometry to the core projectile-reflection policy.
+#[path = "live/defense/reflect.rs"]
 mod reflect;
 /// Owns runtime gates and local-session teardown.
+#[path = "live/session/runtime.rs"]
 mod runtime;
 /// Manages in-game settings state and saved menu interactions.
 pub(crate) mod settings_menu;
 /// Stores callback-shared session and policy state.
+#[path = "live/session/state.rs"]
 mod state;
 /// Reads native passive-transition eligibility for frame-by-frame auto-tech.
+#[path = "live/survival/tech.rs"]
 mod tech;
 /// Coordinates Training Modpack input handoff and passthrough state.
+#[path = "live/session/training.rs"]
 mod training;
 
 use config::load_config;

@@ -1,5 +1,8 @@
 # Sequence files: beginner guide
 
+Supplied-file values below are existing documentation snapshots, not reverified
+deployment assets; inspect your active SD file. Rust/parser behavior is source-checked.
+
 For a complete copy/paste reference, use the [sequence text syntax cheat sheet](SEQUENCE_SYNTAX_CHEATSHEET.md) or its [searchable HTML version](SEQUENCE_SYNTAX_CHEATSHEET.html).
 
 ## Your first edit, without learning Rust
@@ -55,8 +58,7 @@ Rust fallback defaults for those three are OFF. It sets takeover ON,
 tech lookahead 5, mash OFF, ledge trapping/manual spacing/distance-agnostic
 tracking ON and automatic stance positioning OFF. This is a source snapshot,
 not a promise about a user's SD file or per-fighter overrides. The absent
-`sequence_input_delay_frames` key uses default 0. Shared-section replacement
-of config.txt is explained below; omitted keys do not merge from config.txt.
+`sequence_input_delay_frames` key uses default 0. Shared settings never merge from config.txt.
 
 The editable repository sources are split under `deployment/ultimate/kirby_assist/`:
 
@@ -67,9 +69,8 @@ The editable repository sources are split under `deployment/ultimate/kirby_assis
 Build and sequence-upload tools assemble the current sources automatically into
 one Switch `sd:/ultimate/kirby_assist/sequences.txt`. Smash still reads one file
 at startup, with no includes, extra disk reads or parsing during matches.
-When `[universal.settings]` exists, it replaces the legacy `config.txt` settings
-source entirely; omitted keys use Rust defaults, not values merged from config.txt.
-Without that section the loader tries config.txt, then `LiveConfig::default`.
+`[universal.settings]` is the sole shared source; omitted keys use Rust defaults.
+Without that section the loader uses `LiveConfig::default`; `config.txt` is not read.
 These are authoring-layout paths, not extra files parsed during gameplay.
 Supplied values mentioned above are a verified source snapshot; your saved SD
 file can differ and must be checked separately.
@@ -81,8 +82,8 @@ remain missing: there is no compiled ledge-recipe fallback.
 To assemble or check without building/uploading the mod:
 
 ```sh
-python3 tools/sequence_sources.py
-python3 tools/sequence_sources.py --check
+python3 tools/sequences/sequence_sources.py
+python3 tools/sequences/sequence_sources.py --check
 ```
 
 To change one fighter without hand-editing files, use the Workbench **Edit
@@ -97,7 +98,7 @@ path splits it back into fighter files with backups and readback checks. Or impo
 an already downloaded copy explicitly:
 
 ```sh
-python3 tools/sequence_sources.py --import-file /path/to/downloaded-sequences.txt
+python3 tools/sequences/sequence_sources.py --import-file /path/to/downloaded-sequences.txt
 ```
 
 Imports back up replaced sources under `.sequence-sync-backups/`; do not replace
@@ -226,7 +227,7 @@ Its stable internal ID remains `__normal_button`; that legacy name is not anothe
 Normal choice. A literal `short_hop:1` action is a separate timed X tape.
 
 A native helper is selected with `builtin = normal`, `ledge_assist`,
-`turbo_teabag` or another current role listed in the syntax reference.
+`turbo_teabag` or another loadable role listed in the syntax reference.
 These choices call an input helper rather than an authored tape. They cannot contain `actions`, active reaction conditions or nonzero startup delays,
 `while_held` or `ground_only`. `start_delay` is not required for a built-in.
 
@@ -249,8 +250,7 @@ Keep only one `default = true` per fighter/button row. The Training editor's
 save-as-default action handles this automatically. R3/L3 are reserved for menu
 navigation while visible; their gameplay assignments work when the menu is hidden.
 Current empty-slot defaults are **L mode swap** for R3 and **Default** elsewhere. An explicit saved manual
-default or first available manual recipe can replace that fallback. These helpers
-are not passthrough. See [current controls](CONTROLS.md).
+default or first available manual recipe can replace that fallback. Default is not an authored short-hop tape. See [current controls](CONTROLS.md).
 Do not confuse the menu's built-in fallback with an explicit saved default;
 your actual configuration determines the selected role. Default-layout L is
 fixed walk/ledge assistance, not an editable trigger row.
@@ -310,38 +310,29 @@ transfers leave the destination's own text alone.
 
 ## Universal moves and raw controls
 
-All named general moves use the same input mapping for every configured fighter.
-They work on the ground or in the air without checking native readiness, hitbox
-startup, invincibility, range or whether an attack actually started. The resulting
-move still depends on the game's current state, stick/button history and control
-mapping, just like physical inputs. Timings and holds belong in the recipe.
-
-| Action | Canonical input / default duration |
-| --- | --- |
-| `jump`, `short_hop`, `Short Hop` | X / 1 frame |
-| `full_hop:N` | X / N frames; an explicit duration is required |
-| `short_hop_nair/fair/bair/uair/dair` | X+A plus aerial direction / 1 frame |
-| `jab`, `attack`, `nair` | Neutral A / 1 frame |
-| `forward_tilt`, `up_tilt`, `down_tilt` | A + 60% directional stick / 1 frame |
-| `forward_smash`, `up_smash`, `down_smash` | A + full directional stick / 1 frame |
-| `fair`, `bair`, `uair`, `dair` | A + full aerial direction / 1 frame |
-| `neutral_special`, `side_special`, `up_special`, `down_special` | B + appropriate stick / 1 frame |
-| `dash_attack[:DASH_FRAMES:ATTACK_FRAMES]` | Full facing stick, then facing stick+A / 1+1 frames |
-| `shield`, `air_dodge` | Neutral ZR / 1 frame |
-| `roll_forward`, `roll_backward`, `spot_dodge` | ZR + appropriate stick / 1 frame |
-| `grab` | R / 1 frame, no range check |
-| `dash`, `crouch`, `fast_fall` | Appropriate full stick / 1 frame |
-| `a`, `b`, `x`, `y`, `l`, `r`, `zl`, `zr` | Corresponding canonical button / 1 frame |
-
-Aliases include `ftilt/utilt/dtilt`, `fsmash/usmash/dsmash`, `Neutral Air`,
-`Up B`, `Down B`, `Final Cutter` and `Stone`. Special aliases always mean that
-fighter's directional B input; `Stone` does not restrict the fighter to Kirby.
-`turnaround_` before a move inserts a Face Backward step before that input.
+Named moves are controller shortcuts, not readiness/hitbox/startup checks.
+Native state and mapping decide the resulting move. Bare inputs normally last one
+frame; full hop requires explicit duration. Adjacent identical buttons remain held.
+See [all shortcuts, aliases and bounds](SEQUENCE_SYNTAX_CHEATSHEET.md#attack-special-jump-and-dodge-shortcuts)
+and [literal controller inputs](SEQUENCE_SYNTAX_CHEATSHEET.md#literal-inputs-holds-release-and-repeated-presses).
 
 ```ini
 [mario.neutral.dash_attack]
 start_delay = 0
 name = Dash Attack
+actions = face:opponent, dash_attack:2:1
+
+[kirby.attack.shield_then_up_b]
+start_delay = 0
+name = Timed shield into Up B
+actions = shield:15, release, up_special:2
+```
+
+The first inserts dash then A; simultaneous stick+A does not insert a dash.
+The second uses fixed waits, not shield-hit confirmation. Raw axes are −1..1;
+facing/opponent references mirror horizontal sign only. C-stick follows the game's
+mapping. Strength scales stick magnitude, not native speed.
+
 # Dash for 2 frames, then hold forward+A for 1 frame.
 actions = face:opponent, dash_attack:2:1
 
@@ -374,37 +365,16 @@ inputs do not override the game's interpretation; use raw inputs to tune them.
 
 ## Spatial actions
 
-Only these steps use observation checks; they use existing copied facts rather
-than adding opponent scans or ground rays inside the executor.
+Spatial steps consume copied observations, not new executor scans/rays. Face waits
+for facing; grounded Walk/Run require safe ground; approach/drift use explicit
+strength/duration/gap. Range waits use `spatial_timeout`; instant fighter range
+cancels immediately on missing/out-of-range target. Grab adds one R frame after
+its gate, never a native grab-readiness guarantee. Raw input steps inherit none
+of these checks. See [exact spatial syntax](SEQUENCE_SYNTAX_CHEATSHEET.md#facing-movement-and-range).
 
-- `face:DIRECTION`: capture the direction at entry and wait for observed facing.
-- `walk:DIRECTION:UNITS:STRENGTH[:MIN_GAP]`: travel up to the specified distance;
-  optional opponent-only gap accounts for observed speed/braking. Grounded only;
-  aborts at unsafe ground. Strength 10–95%, distance 0–100 units, gap 0–60 units.
-- `run:DIRECTION:UNITS`: distance-based full stick, grounded with safe-ground checks.
-- `walk_to_opponent:SPEED:FRAMES:GAP`: follow the existing opponent observation
-  until within the gap or the explicit time limit expires. Strength 10–95%.
-- `drift_to_opponent:SPEED:FRAMES:GAP`: airborne approach, strength 10–100%; the
-  configured time includes any remaining jump squat. Add waits first if needed.
-- `drift:DIRECTION:STRENGTH:FRAMES` (also `drift_for`): horizontal stick for that
-  **duration**. Backward captures the opposite of facing when that action starts,
-  so a turnaround cannot reverse it repeatedly. Other directions retain their
-  existing per-update resolution. No attack-start gate.
-- `shield_until_block:MAX_FRAMES`: hold ZR through a confirmed native block and shieldstun; advance when native guard resumes, or cancel at the file timeout.
-- `grab:fighter_range` / `grab:WORLD_UNITS`: an explicit range wait, then one R
-  input; no native grab-readiness check. The range step uses `spatial_timeout`.
-- `range:fighter_range_instant`: check the current target's horizontal distance
-  once against this fighter's configured standing-grab reach. Continue in the
-  same observation when in range; cancel the remaining sequence immediately
-  when outside reach or the current target is unavailable. No range wait.
-- `grab:fighter_range_instant`: the immediate check followed by one R input.
-  Use this version for roll-punish grabs that should hand control back if too far.
-
-Directions: `opponent` / `toward_opponent`, `away` / `away_from_opponent`, `ledge`,
-`inward`, `outward`, `facing`, `backward`. Toward/away resolve to neutral when
-horizontal positions overlap. Target loss keeps the last observed position.
-Spatial-step timeout cancels rather than launching a late follow-up. Raw input
-steps do not inherit the ground checks or timeouts of spatial steps.
+`shield_until_block:MAX_FRAMES` holds through observed block/shieldstun and advances
+when guard resumes; the bound cancels a failed attempt. Direction/anchor loss and
+spatial timeout cannot launch a late follow-up.
 
 ## Fighter-specific X/Y recipes
 
@@ -425,8 +395,7 @@ copied between fighters. With no explicit saved default, the permanent fallback 
 Startup validation accepts this permanent Default built-in selection even after a non-default recipe has been saved; a default is not required for button lists.
 With the menu hidden, a fresh single-button press runs the selected recipe once.
 Simultaneous binding buttons do not launch multiple timelines; chords inside a
-sequence remain supported. Holding the
-button does not repeat it or leak a jump after completion. In the menu, X remains
+sequence remain supported. Run-once holds do not repeat; `while_held=true` loops the whole tape until release. In the menu, X remains
 Test and Y remains Save in the editor. R3 on Default built-in opens a separate
 Custom template; Default built-in remains permanently available.
 
@@ -477,90 +446,32 @@ release so closing a menu cannot start a gameplay tape.
 
 ## Editing button holds and checks
 
-In compact, highlight a ledge or button recipe and press **R3** to edit it.
-Choose the action, then adjust **Hold input for: N frames** underneath it with Left/Right.
-For example, choose **Neutral A / Nair** and set Hold input for to 30 for a 30-frame
-A hold. B, jump, shield, grab and the other input presets have the same duration
-setting (1–255 frames). **Delay** waits before the action; **Hold input for** keeps
-its buttons/stick pressed during the action. For example, `hold:a:60` holds A
-for 60 native-progress frames. A gap wholly inside an already-active button hold
-keeps that input down without generating repeated press edges. Gaps crossing an
-action boundary, release or start delay still cancel, as do invalid clocks,
-damage and normal sequence cancellation. Hitstop pauses the configured budget.
-An active neutral-A hold also retains ordinary mapped Attack/AttackRaw held bits
-in the existing mapper result, guarded by current sequence ownership and freshness.
-This adds no repeated press edges or attack commands and stops when the hold ends
-or is cancelled. It uses no new hook, native query, worker or logging.
-Holding A does not guarantee rapid
-jab: the fighter's normal game behavior still decides which attack occurs.
-The compact selector only changes saved recipes; durations are edited with R3.
-In Training, press **Y** to save immediately to the active SD file. Keep Smash
-open until the menu reports success/error; retry another Save after completion.
-Unsaved edits are discarded at match end.
-Existing sequences are not replaced by this update.
+R3 opens the highlighted recipe; adjust **Hold input for** (normally 1–255) and
+**Delay before** separately. Delay releases input; hold retains buttons/stick.
+Hitstop pauses progress. A missed update wholly inside a button hold can preserve
+it; crossing an action boundary/release/delay cancels rather than skipping edges.
+Held A preserves mapped Attack/AttackRaw without inventing repeated press edges;
+native fighter behavior still determines rapid jab.
 
-The editor keeps each numbered move beside its settings; the pinned **STEP N / M**
-header identifies the active step even while scrolling. **Action slots** at the
-bottom grows the recipe up to 32 displayed slots. It shrinks only unused trailing
-slots. Per-action delays count toward the existing 32 expanded-action limit;
-changes exceeding it are refused rather than truncating the recipe.
+**Action slots** grows to 32; shrinking removes only unused trailing slots.
+Serialized before-delays count toward expanded capacity. Invalid edits are refused.
+Imported combinations retain their original payloads and can be reselected.
 
-Explicit condition choices can be inserted anywhere in a recipe:
+Checks are linear requirements, not branching or prediction:
+`check:enemy_shielding:8, press:r:4` waits at most eight progress frames, then
+holds R four frames only on success. WAIT=0 cancels immediately on failure;
+a true check continues in the same observation. Enemy checks need a fresh original
+target; distances are horizontal root gaps, not hitbox reach. See
+[conditions](SEQUENCE_SYNTAX_CHEATSHEET.md#instant-conditions-and-explicit-condition-waits).
 
-| Menu check | File action |
-| --- | --- |
-| I am grounded / airborne | `check:self_grounded` / `check:self_airborne` |
-| Enemy grounded / airborne | `check:enemy_grounded` / `check:enemy_airborne` |
-| Enemy shielding / not shielding | `check:enemy_shielding` / `check:enemy_not_shielding` |
-| Enemy in front / behind | `check:enemy_in_front` / `check:enemy_behind` |
-| Enemy X distance within / outside | `check:enemy_within:12` / `check:enemy_outside:12` |
+Waiting range checks use spatial timeout; instant checks do not wait. Add a Grab
+input after a standalone range check. The imported Kirby **Grab / rear nair**
+tape `shield_until_block:90, grab` has no hidden rear-Nair branch.
 
-**Check wait limit** is 0–255 frames. With 0, a false condition ends the rest of
-the sequence immediately. A positive value waits up to that many native-progress
-frames, then ends the sequence if still false. A true condition proceeds to the
-next step on the same update. Add the wait as the final file parameter, for
-example `check:enemy_within:12:20` or `check:enemy_shielding:8`. These are linear
-requirements, not an if/else branch or attack prediction. Enemy checks need a
-fresh observation of the original target; cached/missing opponents do not pass.
-Distance is horizontal root-position separation in game units (0–100), not
-hitbox reach. Front/behind uses current facing. Self checks need no opponent.
-
-For example, `check:enemy_shielding:8, press:r:4` waits briefly for a confirmed shield,
-then holds Grab for four input frames; it ends without grabbing if that condition never becomes true.
-`check:self_airborne, nair:4` sends Nair immediately only if already airborne.
-The checks do not add floor rays or native queries. A positive wait makes the
-schedule variable; ordinary input actions remain literal ungated inputs.
-
-Reactive steps are permanent action choices:
-
-- **Wait for shield hit**: shield through a confirmed block and shieldstun, then
-  continue when guard resumes; Max wait bounds the attempt.
-- **Face direction**: choose Opponent, Away or another direction below it; wait
-  for observed facing before continuing.
-- **Check opponent distance**: wait until the opponent is within the editable
-  horizontal range. This does not press Grab by itself.
-- **Check fighter grab reach**: wait within the fighter's configured standing-grab
-  reach, then continue. Add **Grab / Zair** next to actually press Grab.
-- **Check fighter grab reach instantly**: check once and cancel the rest of the
-  recipe if out of range. Add **Grab / Zair** next to press Grab when in range.
-  This is useful for roll punishes that should not stand still waiting for reach.
-- **No range check**: retained saved/file `range:ignore`; not a new fixed picker entry.
-
-The original range checks use the sequence's existing spatial timeout (60
-native-progress frames by default). They send neutral input while waiting for
-horizontal distance, not for a grab animation or successful grab. Hitstop pauses
-that clock, so wall-clock time can be longer. The instant version adds no wait;
-any earlier Wait, Face, movement or start delay still runs as configured.
-Existing ledge recipes retain their original waiting checks. These steps observe
-existing game facts and simulate inputs; they do not change moves or physics.
-The imported Kirby **Grab / rear nair** recipe is `shield_until_block:90, grab`;
-its name does not add an automatic rear-Nair branch.
-
-Imported button combinations/stick values that do not match a named preset now
-show their buttons, X/Y percentages and facing-relative or screen-relative axes.
-Their original input remains in that recipe's action choices after cycling away,
-so it can be selected again. Saved input values reconstruct those choices after
-restart. These are literal inputs, not hidden conditional handlers.
+Y alone saves in Training; wait for success/error before another operation.
+Closing/testing does not save, and match end discards unsaved drafts. Exact
+[editor commands](LEDGE_MENU.md#faster-recipe-editing) and
+[save safety](#in-game-save-safety) apply.
 
 ## File-only menus and migrated defaults
 
@@ -569,7 +480,7 @@ choice within its row. Deleting an entry removes it; no Rust fallback or `code:I
 route replaces it. A label does not imply hidden branches or perfect spacing.
 This guide does not certify a roster-wide count or the supplied file's recipes.
 
-The old config.txt ledge move-choice/timing keys are ignored. Fighter reference
+The old config.txt is not read; move-choice/timing keys are not a source. Fighter reference
 statistics still exist for other tools; they do not choose or delay file inputs.
 List file options and initial delays without building the Switch mod:
 
@@ -613,7 +524,7 @@ backup/read-back and recovery instructions.
 For local-only syntax validation from the repository:
 
 ```sh
-python3 tools/sequence_validation.py "/path/to/my-sequences.txt"
+python3 tools/sequences/sequence_validation.py "/path/to/my-sequences.txt"
 ```
 
 ### Copy sequences between Switches
@@ -677,9 +588,7 @@ and empty templates are not saved recipes. The default save includes the current
 edited actions, delays, hold durations, name and loop setting. Wait for **Saved as
 startup default** before leaving Training. Online has no save controls.
 A saved-catalog reload selects the explicit manual default, otherwise its first
-available manual entry, otherwise the slot's supported fallback. R3 uses Counter
-as an empty-slot fallback for a supported counter fighter. Do not infer Normal
-from a missing `default` key.
+available manual entry, otherwise the slot's supported fallback. R3 uses L mode swap as its empty-slot fallback; other empty slots use Default.
 
 Per-fighter menu/editor state is discarded at confirmed match end. Each new
 match starts from current saved recipes/defaults. If native match teardown deferred
@@ -790,22 +699,11 @@ the recipe by normal Save; installing the updated mod is required first.
 
 ### Insert, delete, reorder and find actions
 
-Inside the editor, **A** opens Step tools: choose an action, insert before/after,
-duplicate, move, delete, copy/paste a step, or undo the last edit. Step tools →
-Recipe options opens rename/add/duplicate/delete controls. B goes back; R3
-finishes editing even from a popup. Y/X explicitly saves/tests the current
-recipe from tools or pickers too. **R+Up/Down** directly reorders the
-selected step, carrying its before-delay and settings. **ZL/ZR** jumps between
-steps without visiting every field. Hold Up/Down to scroll fields or picker rows.
-
-The action picker groups the available presets, including checks and preserved
-imported inputs. Left/Right chooses a group; Up/Down selects an action; A applies;
-B cancels without changing values. Existing direct Left/Right action cycling
-still works. Selected-step settings appear on separate lines while other steps
-remain compact. Insertion alone adds no timing; deletion removes that step and
-its before-delay. Expanded 32-step limits are enforced before applying edits.
-Changes remain in memory until explicit Save. See [editor controls](LEDGE_MENU.md#faster-recipe-editing).
-
+A opens Step tools; ZL/ZR jumps steps; R+Up/Down reorders with delay/settings.
+The grouped picker uses Left/Right for category, Up/Down for action, A apply/B cancel.
+Insert adds no timing; delete removes its step and before-delay. One Undo snapshot
+and expanded 32-step checks apply. Edits remain in memory until Y saves.
+See [complete editor commands](LEDGE_MENU.md#faster-recipe-editing).
 
 ### Reuse a recipe as a starter
 
@@ -891,14 +789,14 @@ their previous behavior.
 From the project directory, check the default deployment file without FTP:
 
 ```sh
-python3 tools/sequence_validation.py
+python3 tools/sequences/sequence_validation.py
 ```
 
 Check any saved copy, including paths with spaces:
 
 ```sh
-python3 tools/sequence_validation.py "/path/to/sequences.txt"
-python3 tools/upload_sequences.py --file "/path/to/sequences.txt" --check-only
+python3 tools/sequences/sequence_validation.py "/path/to/sequences.txt"
+python3 tools/sequences/upload_sequences.py --file "/path/to/sequences.txt" --check-only
 ```
 
 These use the current Rust parser, including fighter settings, reaction activation,
@@ -1010,7 +908,7 @@ private; do not expose them merely to write tests.
 
 ### Add an alias for an existing input
 
-1. Find its mapping in `sequence_config/parser.rs::named_input` or `button_alias`.
+1. Find its mapping in `sequence_config/parser/actions.rs::named_input` or `button_alias`.
    Reuse canonical buttons/sticks, not a new native move command. Decide whether
    explicit frames and strength apply.
 2. Add the alias beside that mapping. `named_move` handles bounded expansion and
@@ -1051,17 +949,8 @@ implementation/tests in the appropriate scope, not a docs-only example.
 
 ### Current external unit-test organization
 
-Files under `crates/kirby_assist_core/tests/unit/` are **unit tests attached to
-owning modules**, not a flat public integration API. `#[cfg(test)]` with
-`#[path = "..."] mod tests;` and some `include!` declarations compile them in
-the owning source context, permitting private access without widening the API.
-Follow an existing test's imports/attachment instead of making `parser`,
-`RecipeEditor` or internal commands public just to test them.
-
-Related files: `sequence_parser.rs`, `sequence_persist.rs`, `sequence_templates.rs`,
-`sequence_facing_blocks.rs`, `sequence_layout.rs`, `sequence_default_selection.rs`,
-`sequence_unchanged_save.rs`, `settings_menu_editor.rs`,
-`settings_menu_editor_commands.rs` and `settings_menu_mode_editor.rs`.
-Use the smallest relevant host test selector when implementing behavior. No
-Switch build/deployment is needed for this documentation update; its parent runs
-existing syntax/reference/docs/link checks. No tests are weakened or tooling added.
+Core `tests/unit/` files attach to owning private modules with `#[path]`/`include!`;
+public integration tests use the exported API. Physical source grouping does not
+change public module paths. Keep helpers private rather than exposing them for tests.
+Follow existing parser/persistence/editor suites with focused selectors when
+implementing behavior. Documentation edits do not require a Switch build/upload.

@@ -19,7 +19,7 @@ use kirby_assist_core::runtime::session::SessionTicket;
 use kirby_assist_core::shared::survival::tech_input::TechInput;
 use kirby_assist_core::shared::survival::tech_input::TechOutput;
 use kirby_assist_core::shared::timing::AnimationClock;
-#[path = "../../../src/live/state.rs"]
+#[path = "../../../src/live/session/state.rs"]
 mod callback_state;
 use std::time::{Duration, Instant};
 const SESSION_OBSERVATION_GAP: Duration = Duration::from_millis(250);
@@ -28,7 +28,7 @@ use std::sync::{
     Mutex,
 };
 
-#[path = "../../../src/live/controller.rs"]
+#[path = "../../../src/live/input/controller.rs"]
 mod controller;
 static MAPPING_CALLBACK: AtomicBool = AtomicBool::new(false);
 static COMMAND_CALLBACK: AtomicBool = AtomicBool::new(false);
@@ -139,7 +139,7 @@ mod settings_menu {
         super::TOAST.store(on, super::Ordering::Relaxed);
     }
 }
-#[path = "../../../src/live/runtime.rs"]
+#[path = "../../../src/live/session/runtime.rs"]
 mod runtime;
 
 fn seed() -> kirby_assist_core::runtime::session::SessionTicket {
@@ -407,7 +407,7 @@ fn post_map_wiring_checks_before_mutations_and_restores_rejected_packets() {
     let delivery = delivery.split("///").next().unwrap();
     let recheck = delivery.find("runtime::mapper_output_current").unwrap();
     assert!(delivery.find("STATE.try_lock()").unwrap() < recheck);
-    assert!(recheck < delivery.find("spacing.mapped(tick)").unwrap());
+    assert!(recheck < delivery.find("spacing.acknowledge(tick, mapped.buttons)").unwrap());
     assert!(delivery.contains("publication: Option<(u64, i64, u32)>"));
     assert!(finish.contains("record_mapped_delivery("));
     assert!(finish.contains("publication") && finish.contains("feedback"));
@@ -439,15 +439,15 @@ fn grouped_callback_state_preserves_session_discovery_and_cancellation_fences() 
     state.delivery.last_output_buttons = 4;
     state.presentation.menu_fighter_kind = Some(15);
     state.presentation.menu_battle_active = true;
-    state.combat.counter_output = ControllerOutput {
+    state.combat.counter.evaluate(|_| ControllerOutput {
         requested: 1,
         owned: 1,
         ..ControllerOutput::NONE
-    };
+    });
     state.cancel_non_owner(Some(Owner::Counter));
-    assert_eq!(state.combat.counter_output.owned, 1);
+    assert_eq!(state.combat.counter.output().owned, 1);
     state.cancel();
-    assert_eq!(state.combat.counter_output.owned, 0);
+    assert_eq!(state.combat.counter.output().owned, 0);
     assert_eq!(state.session_route.observation_sequence, 91);
     assert_eq!(state.session_route.associated_object, Some(7));
     assert!(state.session_route.session.accepts(ticket));
@@ -465,7 +465,7 @@ fn grouped_callback_state_preserves_session_discovery_and_cancellation_fences() 
 
 #[test]
 fn match_session_replacement_preserves_only_mapper_discovery_not_fighter_routes() {
-    let source = include_str!("../../../src/live/state.rs");
+    let source = include_str!("../../../src/live/session/state.rs");
     let update = source.split("pub(super) fn update_match(").nth(1).unwrap();
     let update = update
         .split("self.session_route.session.ticket()")
@@ -577,7 +577,7 @@ unsafe fn game_entry_id(id: u32) -> i32 {
         -1
     }
 }
-#[path = "../../../src/live/fighter_roster.rs"]
+#[path = "../../../src/live/game_reads/fighter_roster.rs"]
 mod local_fighter;
 mod observations {
     pub(super) use super::local_fighter::valid_local_route;

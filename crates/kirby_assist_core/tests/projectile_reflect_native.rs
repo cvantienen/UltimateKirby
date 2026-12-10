@@ -232,11 +232,11 @@ mod attack_sources {
         })
     }
 }
-#[path = "../../../src/live/hitboxes.rs"]
+#[path = "../../../src/live/defense/hitboxes.rs"]
 mod hitboxes;
-#[path = "../../../src/live/reflect.rs"]
+#[path = "../../../src/live/defense/reflect.rs"]
 mod reflect;
-#[path = "../../../src/live/counter.rs"]
+#[path = "../../../src/live/defense/counter.rs"]
 mod counter;
 use kirby_assist_core::fighters::fighter_tuning::Tuning;
 use kirby_assist_core::fighters::game_and_watch::Config;

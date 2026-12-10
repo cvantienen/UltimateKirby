@@ -1572,3 +1572,19 @@ fn attacker_progress_releases_failed_counter_with_frozen_defender_animation() {
     counter.mapped_release();
     assert_eq!(counter.sample(true, Some(config()), c, Some(t)).requested, MAPPER_B);
 }
+
+#[test]
+fn runtime_counter_acknowledges_only_delivered_down_special_and_preserves_receipt() {
+    let mut runtime = Runtime::new();
+    runtime.evaluate(|policy| policy.sample(true, Some(config()), context(), Some(threat(7))));
+    assert_eq!(runtime.output().requested, MAPPER_B);
+    assert!(!runtime.acknowledge(1, true, true, false, true));
+    assert!(!runtime.policy().awaiting_receipt());
+    assert!(!runtime.acknowledge(2, true, true, true, true));
+    assert!(runtime.policy().awaiting_receipt());
+    assert_eq!(runtime.output(), ControllerOutput::NONE);
+    runtime.cancel();
+    assert!(!runtime.policy().active());
+    runtime.reset();
+    assert!(!runtime.policy().awaiting_receipt());
+}

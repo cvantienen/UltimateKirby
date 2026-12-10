@@ -293,3 +293,43 @@ fn roster_reads_once_per_observation_including_unavailable_and_refreshes_next_ti
     let changed = Some([Some(3); 8]);
     assert_eq!(RosterSnapshot::default().read(|| changed), changed);
 }
+
+#[test]
+fn copied_native_pose_combines_only_explicit_configuration_without_inventing_readiness() {
+    use kirby_assist_core::shared::observations::gameplay::NativeFighterPose;
+    let native = NativeFighterPose {
+        status: 42, situation: 1, stopped: true, motion_frame: 3.5,
+        motion_kind: 99, motion_rate: 0.5, shield_stun_frames: Some(7),
+    };
+    let context = native.gameplay_context(2.);
+    assert_eq!((context.status, context.situation, context.stopped), (42, 1, true));
+    assert_eq!((context.motion_kind, context.motion_frame, context.motion_rate), (99, 3.5, 0.5));
+    assert_eq!(context.shield_stun_frames, Some(7));
+    assert_eq!(context.sequence_input_delay, 2.);
+    assert!(!context.can_act && !context.can_control && !context.can_tilt && !context.can_air_attack);
+}
+
+#[test]
+fn derived_attack_radius_scales_native_size_without_changing_world_endpoints() {
+    use kirby_assist_core::shared::observations::NativeAttackWorldFacts;
+    let facts = NativeAttackWorldFacts {
+        start: [1., 2., 3.], end: [4., 5., 6.], unscaled_radius: 2., scale: 1.5, velocity: [0.5, -1.],
+    };
+    let hitbox = facts.derived_hitbox().unwrap();
+    assert_eq!(hitbox.radius, 3.);
+    assert_eq!((hitbox.start, hitbox.end, hitbox.velocity), (facts.start, facts.end, facts.velocity));
+    assert!(NativeAttackWorldFacts { scale: 0., ..facts }.derived_hitbox().is_none());
+    assert!(NativeAttackWorldFacts { unscaled_radius: 101., scale: 1., ..facts }.derived_hitbox().is_none());
+}
+
+#[test]
+fn opponent_predictions_do_not_replace_copied_identity_position_or_velocity() {
+    use kirby_assist_core::shared::observations::gameplay::{Opponent, OpponentPredictions};
+    let native = Opponent { id: 7, status: 42, position: [1., 2.], velocity: [3., 4.], ..Default::default() };
+    let interpreted = native.with_predictions(OpponentPredictions {
+        vulnerable_in: Some(3.), actionable_in: Some(5.), ..Default::default()
+    });
+    assert_eq!((interpreted.id, interpreted.status, interpreted.position, interpreted.velocity),
+        (native.id, native.status, native.position, native.velocity));
+    assert_eq!((interpreted.vulnerable_in, interpreted.actionable_in), (Some(3.), Some(5.)));
+}

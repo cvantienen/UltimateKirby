@@ -1,4 +1,4 @@
-#[path = "../../../src/live/kirby_followups.rs"]
+#[path = "../../../src/live/fighters/kirby_followups.rs"]
 mod followups;
 
 use kirby_assist_core::fighters::fighter_kinds;

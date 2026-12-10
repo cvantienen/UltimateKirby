@@ -91,7 +91,7 @@ pub(super) unsafe fn refresh_observation_roster(
     let active_consumer = needs.observe_ledge
         || needs.observe_spacing
         || flags.trip_watch
-        || own.damage_stop
+        || own.derived.damage_stop
         || roll_read
         || policy.posture_modes.1
         || policy.posture_modes.0
@@ -253,10 +253,4 @@ pub(super) fn out_of_play(status: i32) -> bool {
             | kirby_assist_core::fighters::native_states::status::ENTRY
             ..=kirby_assist_core::fighters::native_states::status::LOSE
     )
-}
-/// Cancels shared assistance state after a failed/stale observation path.
-pub(super) fn cancel_state() {
-    if let Ok(mut state) = STATE.lock() {
-        state.cancel();
-    }
 }

@@ -317,3 +317,17 @@ fn exclusive_tape_masks_all_physical_gameplay_buttons_through_wait_and_drift() {
         assert_eq!(handback.stick, [-0.5, 0.]);
     }
 }
+
+#[test]
+fn reaction_runtime_cancel_retains_watch_allocation_but_reset_discards_it() {
+    use kirby_assist_core::policies::reaction_rules::Runtime;
+    use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+    let mut runtime = Runtime::new();
+    runtime.acquire_policy();
+    runtime.evaluate(|_| ControllerOutput { requested: MAPPER_B, owned: MAPPER_B, ..Default::default() });
+    runtime.cancel();
+    assert_eq!(runtime.output(), ControllerOutput::NONE);
+    assert!(runtime.policy().is_some());
+    runtime.reset();
+    assert!(runtime.policy().is_none());
+}

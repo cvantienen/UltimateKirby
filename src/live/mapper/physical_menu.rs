@@ -245,8 +245,15 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Op
     let custom_button = menu
         .and_then(|m| m.preview_slot())
         .is_some_and(|slot| slot.is_button());
-    let ledge_held = (!spacing_held || custom_button)
-        && menu.is_some_and(|p| p.sequence_enabled(config.assist.enabled) && p.ledge_held);
+    let defensive_owner = menu.and_then(|m| m.defensive_owner());
+    let modes = kirby_assist_core::shared::controller::mode_rules::HeldModes::resolve(
+        defensive_owner,
+        spacing_held,
+        menu.is_some_and(|p| p.sequence_enabled(config.assist.enabled) && p.ledge_held),
+        custom_button,
+        menu.is_some_and(|m| m.reserves_automatic_modes()),
+    );
+    let ledge_held = modes.ledge_active;
     attack_sources::tracking(
         menu.is_some_and(|m| m.auto_shield_active(ledge_held, config.autopilot_shield))
             || menu.is_some_and(|m| {
@@ -254,11 +261,7 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Op
                     || !ledge_held && m.reflect_config(kind.unwrap_or(-1)).is_some()
             }),
     );
-    let defensive_owner = menu.and_then(|m| m.defensive_owner());
-    let ledge_inputs_reserved = defensive_owner.is_some()
-        || ledge_held
-        || spacing_held
-        || menu.is_some_and(|m| m.reserves_automatic_modes());
+    let ledge_inputs_reserved = modes.automatic_suspended;
     state
         .delivery
         .action_owner
@@ -274,25 +277,15 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Op
     }
     if defensive_owner != Some(Owner::Counter) {
         state.combat.counter.cancel();
-        state.combat.counter_output = ControllerOutput::default();
         state.delivery.action_owner.release(Owner::Counter);
     }
-    let l_mode_owner = if defensive_owner.is_some() || custom_button {
-        None
-    } else if spacing_held {
-        Some(Owner::Spacing)
-    } else if ledge_held {
-        Some(Owner::Ledge)
-    } else {
-        None
-    };
+    let l_mode_owner = modes.l_owner;
     state.delivery.action_owner.set_l_mode_hold(l_mode_owner);
     if let Some(owner) = l_mode_owner {
         state.cancel_non_owner(Some(owner));
     }
-    if !spacing_held || custom_button {
-        state.combat.spacing = None;
-        state.combat.spacing_output = Default::default();
+    if !modes.spacing_active {
+        state.combat.spacing.reset();
         state.delivery.action_owner.release(Owner::Spacing);
     }
     // Other mode buttons block acquisition; spacing explicitly takes over above.
@@ -310,8 +303,8 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Op
     {
         // A queued Grab must settle before unrelated playback;
         // only native confirmation/expiry can release its receipt.
-        state.survival.oos.cancel_pending();
-        if let Some(spot) = state.survival.spot_dodge.as_mut() {
+        state.survival.oos.policy_mut().cancel_pending();
+        if let Some(spot) = state.survival.spot_dodge.policy_mut() {
             spot.cancel_response();
         }
     }
@@ -325,21 +318,19 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Op
         state.survival.autopilot_guarding = false;
         state.survival.guard_output = ControllerOutput::default();
         state.survival.guard_hold = None;
-        state.combat.ledge = None;
+        state.combat.ledge.discard_policy();
         state.combat.ledge_position = None;
         state.combat.ledge_seek_tick = None;
-        state.combat.ledge_output = ControllerOutput::default();
+        state.combat.ledge.clear_output();
     }
-    if state.combat.ledge_active && state.combat.ledge.is_none() {
+    if state.combat.ledge_active && state.combat.ledge.policy().is_none() {
         if let Some(slot) = state
             .presentation
             .settings_menu
             .as_ref()
             .and_then(|m| m.preview_slot())
         {
-            let mut preview = LedgeTrap::default();
-            preview.request_preview(slot);
-            state.combat.ledge = Some(preview);
+            state.combat.ledge.preview(slot);
         }
     }
 }

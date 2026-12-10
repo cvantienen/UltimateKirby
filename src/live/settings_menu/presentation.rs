@@ -19,10 +19,8 @@ unsafe fn tile(height: f32, scale: f32, tint: ImVec4_c, selected: bool) {
 pub(super) enum MenuIcon {
     Grid,
     Controller,
-    Assist,
     Recipe,
     Settings,
-    Network,
     Logs,
     Appearance,
     Save,
@@ -30,7 +28,6 @@ pub(super) enum MenuIcon {
     Play,
     Edit,
     Reset,
-    Info,
 }
 
 unsafe fn draw_icon(icon: MenuIcon, scale: f32, tint: ImVec4_c) {
@@ -107,24 +104,10 @@ unsafe fn draw_icon(icon: MenuIcon, scale: f32, tint: ImVec4_c) {
             dot(0.68, 0.44, 0.06);
             dot(0.8, 0.56, 0.06);
         }
-        MenuIcon::Assist => {
-            bar(0.15, 0.15, 0.7, 0.0);
-            bar(0.15, 0.15, 0.0, 0.45);
-            bar(0.78, 0.15, 0.0, 0.45);
-            line(0.15, 0.6, 0.5, 0.9);
-            line(0.85, 0.6, 0.5, 0.9);
-        }
         MenuIcon::Settings | MenuIcon::Appearance => {
             for (y, x) in [(0.15, 0.3), (0.45, 0.65), (0.75, 0.4)] {
                 bar(0.1, y, 0.8, 0.0);
                 dot(x, y + 0.04, 0.11);
-            }
-        }
-        MenuIcon::Network => {
-            bar(0.45, 0.2, 0.0, 0.4);
-            bar(0.15, 0.55, 0.7, 0.0);
-            for (x, y) in [(0.5, 0.15), (0.15, 0.75), (0.85, 0.75)] {
-                dot(x, y, 0.13);
             }
         }
         MenuIcon::Back => {
@@ -136,11 +119,6 @@ unsafe fn draw_icon(icon: MenuIcon, scale: f32, tint: ImVec4_c) {
             line(0.2, 0.15, 0.2, 0.85);
             line(0.2, 0.15, 0.85, 0.5);
             line(0.85, 0.5, 0.2, 0.85);
-        }
-        MenuIcon::Info => {
-            dot(0.5, 0.2, 0.08);
-            bar(0.46, 0.4, 0.0, 0.45);
-            bar(0.3, 0.8, 0.4, 0.0);
         }
         MenuIcon::Edit => {
             line(0.2, 0.75, 0.75, 0.2);

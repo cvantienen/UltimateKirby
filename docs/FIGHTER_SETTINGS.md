@@ -1,13 +1,16 @@
 # Fighter settings: complete beginner reference
 
+Supplied-file values below are existing documentation snapshots, not reverified
+deployment assets; inspect your active SD file. Rust/parser behavior is source-checked.
+
 Fighter settings are **input-policy estimates**, not edits to Smash's character
 parameters. They never enlarge hitboxes, shorten startup, change gravity or force
 fighter status. A recipe requesting Down+B still asks Smash to accept Down+B.
 
 ## Where values come from
 
-1. Shared settings are resolved from `[universal.settings]`, or the legacy
-   config fallback when that section is absent; see [configuration](SEQUENCE_FILES.md).
+1. Shared settings are resolved from `[universal.settings]`; absent keys/section
+   use Rust defaults, never `config.txt`; see [configuration](SEQUENCE_FILES.md).
 2. The exact native fighter profile supplies grab reference facts. Missing facts
    stay unknown; another fighter is never substituted.
 3. `[fighter.settings]` overrides individual policy values. The stable tuning
@@ -49,8 +52,7 @@ counter preference/startup/margin. It does not change Lucina's native moves.
 Edit an existing section/key rather than duplicating it. Keys and booleans are
 case-sensitive; boolean values must be exactly `true` or `false`, not 0/1.
 Numeric values must be finite and inside the inclusive bounds. Fractional frame
-values are accepted: a “frames” label does not imply an integer parser. Only the
-move selectors require integers. Menu increments are navigation steps, not file
+values are accepted: a “frames” label does not imply an integer parser. Menu increments are navigation steps, not file
 quantization: a valid file number need not be a multiple of the increment.
 Unknown keys, duplicate keys, NaN/infinity and out-of-range values are rejected.
 Zero can be an unknown derived grab fallback even though `grab_range=0` is not a
@@ -81,11 +83,11 @@ valid override. Omit the key to keep reference-derived behavior.
   requires the game's **Tilt Attack** mapping, which the mod cannot verify.
 - Reflect rows are Game & Watch-only; counter rows are Lucina-only for the
   standalone auto-counter path. A current Counter binding
-  is a different tool; see [Counter](AUTO_COUNTER.md), [Defense](AUTO_DEFENSE.md).
-- Auto Space is a held/bound tool, not enabled by choosing a move selector alone.
-  Ground selectors: 0 disabled, 1 jab, 2 forward tilt, 3 up tilt, 4 down tilt,
-  5 accepted but disabled. Air selectors: 0 disabled, 1 nair, 2 fair, 3 uair,
-  4 dair, 5 bair. It never jumps merely to use an aerial. See [Auto Space](AUTO_SPACING.md).
+  is a different tool; see [Counter](AUTO_COUNTER.md), [Defense](LEGACY_FEATURES.md#universal-auto-defense).
+- Auto Space uses L mode swap + held L, not saved move selectors. It selects a
+  directional ground tilt/aerial from target geometry and verified move facts,
+  stages grounded direction before A, then retreats. It never jumps for an aerial.
+  Retired selector/timing/speed/braking keys are rejected. See [Auto Space](AUTO_SPACING.md).
 - DI/SDI preferences are experimental; they are not terrain-aware guarantees.
   [Damage response](TRIP_AND_SDI.md) explains their live gates.
 
@@ -165,6 +167,7 @@ The min/max columns are inclusive; the menu increment does not constrain file de
 | `counter_half_width` | Counter: body half-width; Lucina only | 5 | 1–30; 0.5 | world units | current |
 | `counter_height` | Counter: body height; Lucina only | 16 | 1–60; 0.5 | world units | current |
 | `counter_half_depth` | Counter: body half-depth; Lucina only | 5 | 1–30; 0.5 | world units | current |
+| `counter_aim_after_activation` | Counter: aim after activation; Lucina only | false | true / false; toggle | boolean | current input aiming only |
 | `auto_spacing_minimum_distance` | Auto-spacing: minimum distance; hidden in Fighter Settings | 15 | 0–150; 0.5 | world units | current |
 | `auto_di_default` | Auto DI (experimental); all fighters | false | true / false; toggle | boolean | startup |
 | `auto_sdi_default` | Auto SDI (experimental); all fighters | false | true / false; toggle | boolean | startup |
@@ -175,70 +178,32 @@ The min/max columns are inclusive; the menu increment does not constrain file de
 
 ## What each value changes
 
-- **`walk_strength`:** Walking baseline uses the original curve: slightly lower at partial stick, 50% at full horizontal stick. Recipes keep their own strengths.
-- **`grab_range`:** Your grab reach estimate for recipes, legacy grab and Yoshi chase helpers. Saved attacker overrides also feed ordinary-grab threat estimates. Never extends hitboxes.
-- **`horizontal_range`:** Horizontal acquisition limit; requires acquire/follow limits ON.
-- **`vertical_range`:** Vertical acquisition limit; requires acquire/follow limits ON.
-- **`follow_range`:** Horizontal limit after acquiring a target; requires acquire/follow limits ON.
-- **`follow_vertical_range`:** Vertical limit after acquiring a target; requires acquire/follow limits ON.
-- **`stand_distance`:** Hold-L manual walk stop gap from the tracked ledge; also the automatic stance offset. Toggling autopilot ON alone does not limit walking.
-- **`move_strength`:** Input strength for eligible automatic stance positioning, not a change to physics.
-- **`manual_spacing`:** Enable manual walking limits while L is held. Autopilot ON without L does not cap manual walking.
-- **`auto_position`:** Existing automatic stance path; requires manual spacing OFF and range limits ON. Recipes own their movements.
-- **`use_range_limits`:** OFF preserves distance-agnostic tracking. ON enables the four acquisition/follow limits.
-- **`grab_dodge_default`:** Saved startup ON/OFF for grab avoidance and its Auto react follow-up sequence.
-- **`out_of_shield_default`:** Saved startup ON/OFF for automatic grabs and shield backup; configure their ranges/actions under Auto react.
-- **`grab_dodge_lookahead`:** Frames ahead to forecast ordinary grab contact (1-8). Default 6; larger forecasts can dodge earlier, not guarantee success.
-- **`shield_warning_x`:** Root-to-root horizontal warning distance for approaching verified attacks.
-- **`shield_warning_y`:** Root-to-root vertical warning distance; not attack reach.
-- **`shield_body_half_width`:** Estimated body radius around your root used against native hitbox geometry.
-- **`shield_body_height`:** Estimated standing body height above your root, not a native hurtbox edit.
-- **`shield_body_half_depth`:** Estimated body depth used by the shield threat test.
-- **`shield_forecast`:** Shared approach, known-startup and active-hitbox prediction horizon.
-- **`shield_hold`:** Extra defensive shield hold after a warning ends. Regrabs still clear the old tail.
-- **`grab_dodge_padding`:** Your estimated horizontal body allowance added to the actual attacker grab reach.
-- **`grab_dodge_height`:** Maximum root-height difference for predicted ordinary grab contact.
-- **`tech_half_width`:** Horizontal body offsets for floor, wall and ceiling probes; does not alter native tech eligibility.
-- **`tech_floor_origin`:** Floor ray origin above your root.
-- **`tech_wall_low`:** Lowest wall probe height above your root.
-- **`tech_wall_mid`:** Middle wall probe height above your root.
-- **`tech_wall_high`:** Highest wall probe height above your root.
-- **`tech_ceiling_origin`:** Upward ray origin above your root.
-- **`tech_floor_padding`:** Extra downward distance on floor sweeps, including curved/refined sweeps.
-- **`tech_ceiling_padding`:** Extra upward distance on ceiling sweeps.
-- **`punish_down_reach`:** Root-based reach for legacy spot-punish and legacy roll down-smash; recipes retain their own ranges.
-- **`punish_forward_reach`:** Root-based forward-smash reach for legacy automatic punish selection.
-- **`punish_height`:** Vertical root gap used by the legacy spot-dodge punish.
-- **`roll_smash_height`:** Height tolerance for the Kirby/Yoshi legacy roll smash reader.
-- **`roll_smash_watch`:** Maximum root distance for watching legacy roll-smash opportunities.
-- **`roll_grab_height`:** Height tolerance for the Kirby/Yoshi legacy roll grab reader.
-- **`roll_grab_watch`:** Maximum root distance for watching legacy roll-grab opportunities.
-- **`crouch_range`:** Maximum horizontal root gap for Kirby automatic crouch.
-- **`crouch_height`:** Maximum vertical root gap for Kirby automatic crouch.
-- **`shield_scan_x`:** Root-distance limit for estimated startup/recovery warnings; active geometry is checked independently.
-- **`shield_scan_y`:** Root-height limit for estimated startup/recovery warnings; active geometry is checked independently.
-- **`auto_grab_close_range`:** No-dash grab limit while you shield. A vulnerable grabbable opponent in front qualifies; enemy shield is not required.
-- **`auto_grab_dash_range`:** Retained approach-range estimate; resolver keeps it at least the close range. Current automatic-grab admission is shield-only, so this cannot restore unshielded approach grabs.
-- **`reflect_default`:** Explicit fighter-specific projectile defense. Unsupported fighters never inherit a reflector.
-- **`reflect_startup`:** Frames before reflection/absorption begins; cannot reduce Game & Watch below his native six-frame startup.
-- **`reflect_margin`:** Start this many frames before predicted contact plus native startup; no waiting action is inserted.
-- **`reflect_max_hold`:** Maximum pre-delivery attempt budget. The current reflector releases input after mapper acknowledgement and hands back on native bucket startup; it does not hold Oil Panic for this whole value.
-- **`reflect_half_width`:** Estimated body half-width for incoming projectile prediction; does not change native geometry.
-- **`reflect_height`:** Estimated body height above the root for incoming projectile prediction.
-- **`reflect_half_depth`:** Estimated depth allowance for incoming projectile prediction; off-plane attacks are ignored.
-- **`tilt_turn_down`:** Prepare down tilt toward the opponent. Schema fallback is ON for Kirby, Yoshi and Lucina; supplied Lucina enables up tilt and disables down/forward.
-- **`tilt_turn_forward`:** Aim physical forward C-stick tilts toward the opponent. Requires Tilt Attack C-stick mapping.
-- **`tilt_turn_up`:** Aim physical up C-stick tilts toward the opponent. Requires Tilt Attack C-stick mapping.
-- **`counter_default`:** Explicit fighter counter configuration; only verified down-special counters are supported.
-- **`counter_startup`:** Frames before the counter becomes active; tune to the fighter's native move startup.
-- **`counter_margin`:** Additional frames ahead of predicted melee contact to begin the counter.
-- **`counter_half_width`:** Estimated horizontal body half-width for active melee hitbox prediction.
-- **`counter_height`:** Estimated body height above root for active melee hitbox prediction.
-- **`counter_half_depth`:** Estimated body half-depth for active melee hitbox prediction.
-- **`auto_spacing_minimum_distance`:** Minimum root-to-root retreat distance while Spacing is selected and L held. No native movement edits.
-- **`auto_di_default`:** Experimental input-only DI with observed blast bounds; not terrain-aware or guaranteed survival. Default OFF.
-- **`auto_sdi_default`:** Experimental input-only SDI with observed blast bounds and attacker direction. Default OFF.
-- **`auto_spacing_engagement_range`:** Attack only inside this horizontal distance. No inward approach is added outside this range; eligible retreat uses minimum distance and separate ground/air stick caps.
+The schema table supplies bounds/defaults. Additional interpretation:
+
+- Walking uses a partial-stick baseline and reaches 50% at full horizontal stick.
+  Stand distance stops eligible held-L outward input near the known ledge; it
+  cannot stop momentum or impose a platform barrier. Autopilot ON without L
+  does not cap manual walking. Recipe strengths/ranges remain independent.
+- Shield warnings are root-distance estimates; body width/height/depth describe
+  your prediction envelope. Scan cutoffs affect startup/recovery warnings;
+  active geometry is separate. `shield_hold` is a release tail, cleared on regrab.
+- Tech origins/offsets place read-only floor/wall/ceiling probes. Padding adds
+  sweep reach; it cannot change native eligibility or lockout.
+- Automatic-grab close range applies while you shield, against a vulnerable,
+  grabbable front target; enemy shield is unnecessary. Derived dash range stays
+  at least close range but cannot restore unshielded approach grabs.
+- Reflect margin is early allowance, not a wait. `reflect_max_hold` bounds the
+  pre-delivery attempt; mapper acknowledgment releases input and native bucket
+  startup hands back ownership. It does not hold Oil Panic for the whole budget.
+- Tilt helpers adjust physical C-stick intent, not Attack presses. Counter fields
+  predict melee contact; `counter_aim_after_activation` permits input aiming
+  during an admitted Lucina counter, not native facing/status edits.
+- Spacing attacks within horizontal/vertical engagement limits using verified
+  move facts. No inward approach is added. After acknowledged A it retreats
+  beyond the attack boundary before rearming; ground/air caps affect retreat only.
+  A zero cap emits neutral retreat input without disabling ownership.
+- Legacy punish/roll fields cannot tune current simple-event recipes. DI/SDI
+  startup preferences are separate from current switches and never guarantee survival.
 
 ## Worked changes and troubleshooting
 
@@ -267,12 +232,10 @@ limited to 40; the estimate never shortens native six-frame startup. Native
 bucket confirmation ends input ownership rather than holding B for 45 frames.
 See [projectile defense](PROJECTILE_REFLECT.md).
 
-**No attack while Auto Space is held:** both selectors default 0 (disabled).
-Choose a supported move and realistic startup/active/commitment/reach estimates;
-ensure the mode has a binding and valid opponent/state. Ground move 5 is accepted
-but intentionally disabled. Increasing commitment holds the policy's commitment
-budget, not the move's animation. Retired speed/drift/braking and move-timing fields
-76–81 are ignored; changing them cannot restore removed braking/tapering.
+**No attack while Auto Space is held:** confirm Spacing is selected, L is held,
+target/state/readiness and verified move facts are usable, and engagement limits
+permit the attempt. Retired move-selector/timing/speed/braking keys are rejected;
+removing them does not remove the current directional attack path.
 
 ## Expand the Rust schema safely
 

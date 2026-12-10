@@ -102,7 +102,7 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
         object,
         object_id,
         own,
-        tech_obs: TechObservation { clatter, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         policy:
             ObservationPolicySnapshot {
                 grab_dodge_enabled,
@@ -126,9 +126,9 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
     let mut ledge = collect_ledge(p);
     let shield_threat = ledge.guard_threat
         || !ledge.guard_ready
-            && !own.stopped
+            && !own.native.stopped
             && matches!(
-                own.status,
+                own.native.status,
                 kirby_assist_core::fighters::native_states::GUARD_ON
                     | kirby_assist_core::fighters::native_states::GUARD
                     | kirby_assist_core::fighters::native_states::GUARD_DAMAGE
@@ -151,12 +151,12 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
     let combat = collect_combat(p);
     let posture = collect_posture(p);
     let manual_context = ManualContext {
-        status: p.tech_obs.assessment.status,
-        situation: p.tech_obs.assessment.situation,
-        motion: own.motion_kind,
-        frame: own.motion_frame,
-        rate: own.motion_rate,
-        stopped: own.stopped || clatter,
+        status: p.tech_obs.derived.assessment.status,
+        situation: p.tech_obs.derived.assessment.situation,
+        motion: own.native.motion_kind,
+        frame: own.native.motion_frame,
+        rate: own.native.motion_rate,
+        stopped: own.native.stopped || clatter,
         facing: combat.trip_context.facing,
     };
     let combo_velocity_y = if combat.fair_hit_window || combat.fair_pending {
@@ -166,12 +166,12 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
     };
     let dodge_response_ready = if grab_dodge_enabled && !dodge_direct_up_b {
         !own_capture_link
-            && !own.stopped
-            && p.tech_obs.assessment.situation
+            && !own.native.stopped
+            && p.tech_obs.derived.assessment.situation
                 == kirby_assist_core::fighters::native_states::situation::GROUND
             && (automatic_scope.acquire
                 || automatic_scope.follow
-                    && p.tech_obs.assessment.status == kirby_assist_core::fighters::native_states::ESCAPE
+                    && p.tech_obs.derived.assessment.status == kirby_assist_core::fighters::native_states::ESCAPE
                     && game::cancel_enabled(object))
     } else {
         false
@@ -242,33 +242,75 @@ pub(super) unsafe fn collect_spacing(
     }
     let target = observations::spacing_opponent(p.reads, p.object, p.object_id);
     let position = [p.reads.pos_x(p.object), p.reads.pos_y(p.object)];
-    let available = !p.own.stopped
-        && !p.tech_obs.clatter
+    let available = !p.own.native.stopped
+        && !p.tech_obs.derived.clatter
         && !p.reads.capture_link(p.object)
         && !kirby_assist_core::fighters::native_states::fighter_sequence_interrupted(
             p.fighter_kind,
-            p.own.status,
+            p.own.native.status,
         );
+    let vertical = target.is_some_and(|enemy| {
+        (enemy.position[1] - position[1]).abs() > (enemy.position[0] - position[0]).abs()
+    });
+    let ground_ready = available
+        && p.own.native.situation == kirby_assist_core::fighters::native_states::situation::GROUND
+        && (matches!(
+            p.own.native.status,
+            kirby_assist_core::fighters::native_states::status::WAIT
+                | kirby_assist_core::fighters::native_states::status::WALK
+                | kirby_assist_core::fighters::native_states::status::TURN
+                | kirby_assist_core::fighters::native_states::status::SQUAT
+                ..=kirby_assist_core::fighters::native_states::status::SQUAT_RV
+        ) || game::cancel_enabled(p.object))
+        && !matches!(
+            p.own.native.status,
+            kirby_assist_core::fighters::native_states::status::JUMP_SQUAT
+                | kirby_assist_core::fighters::native_states::status::GUARD_ON
+                ..=kirby_assist_core::fighters::native_states::status::GUARD_DAMAGE
+        );
+    let air_ready = available
+        && p.own.native.situation == kirby_assist_core::fighters::native_states::situation::AIR
+        && (kirby_assist_core::fighters::native_states::jump_or_fall(p.own.native.status)
+            || game::cancel_enabled(p.object));
     let context = GameplayContext {
         held: true,
         position,
         facing: p.reads.facing(p.object),
         velocity: [p.reads.speed_x(p.object), p.reads.speed_y(p.object)],
         can_control: available
-            && (p.own.situation == kirby_assist_core::fighters::native_states::situation::GROUND
-                && matches!(p.own.status, kirby_assist_core::fighters::native_states::status::WAIT
+            && (p.own.native.situation == kirby_assist_core::fighters::native_states::situation::GROUND
+                && matches!(p.own.native.status, kirby_assist_core::fighters::native_states::status::WAIT
                 ..=kirby_assist_core::fighters::native_states::status::TURN_RUN_BRAKE
                 | kirby_assist_core::fighters::native_states::status::SQUAT
                     ..=kirby_assist_core::fighters::native_states::status::SQUAT_RV)
-                || kirby_assist_core::fighters::native_states::jump_or_fall(p.own.status)),
+                || kirby_assist_core::fighters::native_states::jump_or_fall(p.own.native.status)),
         safe_ground: if available
-            && p.own.situation == kirby_assist_core::fighters::native_states::situation::GROUND
+            && p.own.native.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         {
             p.reads
                 .ground_support(p.object, position, p.reads.speed_x(p.object))
         } else {
             [false; 2]
         },
+        can_tilt: ground_ready
+            && game::transition_enabled(
+                p.object,
+                if vertical {
+                    kirby_assist_core::fighters::native_states::transition_terms::CONT_ATTACK_HI3
+                } else {
+                    kirby_assist_core::fighters::native_states::transition_terms::CONT_ATTACK_S3
+                },
+            ),
+        can_down_tilt: ground_ready
+            && game::transition_enabled(
+                p.object,
+                kirby_assist_core::fighters::native_states::transition_terms::CONT_ATTACK_LW3,
+            ),
+        can_air_attack: air_ready
+            && game::transition_enabled(
+                p.object,
+                kirby_assist_core::fighters::native_states::transition_terms::CONT_ATTACK_AIR,
+            ),
         ..p.own.gameplay_context()
     };
     Some((context, target))
@@ -301,13 +343,9 @@ pub(super) unsafe fn collect_rule_observation(p: &Pass) -> Option<RuleObservatio
                 limits,
                 ..
             },
-        own: own @ NativeObservationBasics { stopped, .. },
+        own: own @ NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
         tech_obs:
-            TechObservation {
-                clatter,
-                assessment,
-                ..
-            },
+            TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
         ..
     } = *p;
     let pressure_on = oos_enabled;
@@ -459,8 +497,8 @@ pub(super) unsafe fn collect_oos_readiness(
             scope: automatic_scope,
             ..
         },
-        own: NativeObservationBasics { stopped, .. },
-        tech_obs: TechObservation { assessment, .. },
+        own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { assessment, .. }, .. },
         ..
     } = *p;
     if oos_enabled

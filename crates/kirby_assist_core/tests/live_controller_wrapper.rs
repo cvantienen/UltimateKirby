@@ -6,7 +6,7 @@ use kirby_assist_core::shared::native_input::ButtonTrace;
 
 use kirby_assist_core::shared::native_input::HANDHELD_NPAD_ID;
 
-#[path = "../../../src/live/controller.rs"]
+#[path = "../../../src/live/input/controller.rs"]
 mod controller;
 
 #[repr(C)]
@@ -40,7 +40,7 @@ fn native_entrypoints_preserve_callback_exclusion() {
 
 #[test]
 fn hid_worker_does_not_read_native_scene_or_fighter_memory() {
-    let worker = include_str!("../../../src/live/master_switch.rs");
+    let worker = include_str!("../../../src/live/session/master_switch.rs");
     assert!(!worker.contains("observations::"));
     assert!(!worker.contains("game::"));
     let live = include_str!("../../../src/live.rs");

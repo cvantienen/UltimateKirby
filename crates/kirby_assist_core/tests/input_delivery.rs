@@ -40,6 +40,63 @@ fn composed_mapper_corrections_preserve_sequence_jump_grab_and_release_order() {
 }
 
 #[test]
+fn selected_receipts_require_raw_delivery_without_spending_retry_observations() {
+    use kirby_assist_core::shared::controller::action_owner::Owner;
+    let requirements = ReceiptRequirements {
+        reflect: true,
+        counter: true,
+        spacing: true,
+        grab_target: Some(2),
+        dodge_punish_target: Some(3),
+        dodge_target: Some(4),
+        up_special: Some((5, Owner::OutOfShield)),
+    };
+    for grab in [false, true] {
+        for special in [false, true] {
+            let delivered = requirements.with_raw_delivery(grab, special);
+            assert_eq!(delivered.reflect, special);
+            assert_eq!(delivered.grab_target, grab.then_some(2));
+            assert_eq!(delivered.dodge_punish_target, grab.then_some(3));
+            assert_eq!(delivered.up_special, special.then_some((5, Owner::OutOfShield)));
+            assert!(delivered.counter);
+            assert!(delivered.spacing);
+            assert_eq!(delivered.dodge_target, Some(4));
+        }
+    }
+    assert_eq!(ReceiptRequirements::default().with_raw_delivery(true, true), Default::default());
+}
+
+#[test]
+fn selected_proposal_metadata_preserves_freshness_and_grounded_grab_precedence() {
+    use kirby_assist_core::fighters::native_states::situation;
+    use kirby_assist_core::shared::controller::action_owner::Owner;
+    use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+    let metadata = ProposalMetadata {
+        right_stick: Some([1., 0.]), right_stick_active: true, walking: true,
+    };
+    let owned = ControllerOutput { owned: MAPPER_A, ..Default::default() };
+    for owner in [Owner::Ledge, Owner::RollRead, Owner::OptionRead, Owner::OutOfShield,
+        Owner::Spacing, Owner::Defense] {
+        assert_eq!(metadata.cancel_right_stick(Some(owner), owned, situation::AIR, true),
+            Some([1., 0.]));
+        assert_eq!(metadata.cancel_right_stick(Some(owner), owned, situation::AIR, false), None);
+    }
+    let grab = ControllerOutput { requested: MAPPER_R, ..owned };
+    assert_eq!(metadata.cancel_right_stick(Some(Owner::OutOfShield), grab, situation::GROUND, false),
+        Some([0.; 2]));
+    assert_eq!(metadata.cancel_right_stick(Some(Owner::Counter), owned, situation::AIR, true),
+        Some([0.; 2]));
+    assert_eq!(metadata.cancel_right_stick(Some(Owner::Spacing), Default::default(), situation::GROUND, true), None);
+    for owner in [Owner::RollRead, Owner::OptionRead] {
+        assert_eq!(metadata.cancel_right_stick(Some(owner), Default::default(), situation::AIR, true), None);
+    }
+    let inactive = ProposalMetadata { right_stick_active: false, ..metadata };
+    assert_eq!(inactive.cancel_right_stick(Some(Owner::OutOfShield), owned, situation::AIR, true), None);
+    assert_eq!(metadata.cancel_right_stick(Some(Owner::OutOfShield), Default::default(), situation::AIR, true), Some([1., 0.]));
+    assert_eq!(ProposalMetadata::default().cancel_right_stick(None, owned, situation::AIR, true), None);
+}
+
+#[test]
 fn composed_spacing_correction_overrides_history_and_keeps_manual_jump() {
     let spacing = MapperOutputAdjustments {
         left_stick: Some([1.; 2]),
@@ -57,7 +114,7 @@ fn composed_spacing_correction_overrides_history_and_keeps_manual_jump() {
 }
 
 #[test]
-fn spacing_delivery_retreats_without_attacks_and_preserves_manual_jump_and_special() {
+fn spacing_delivery_retreats_outside_attack_range_and_preserves_manual_jump_and_special() {
     use kirby_assist_core::policies::auto_spacing::Spacing;
     use kirby_assist_core::policies::auto_spacing::Config;
     use kirby_assist_core::fighters::native_states::situation;
@@ -66,7 +123,7 @@ fn spacing_delivery_retreats_without_attacks_and_preserves_manual_jump_and_speci
         for airborne in [false, true] {
             for side in [-1., 1.] {
                 for direction in [[side, 0.], [side, 0.5], [0., 1.], [0., -1.], [0.; 2]] {
-                    let cfg = Config::default();
+                    let cfg = Config { engagement_range: 0., ..Config::default() };
                     let c = GameplayContext { gameplay: true, can_control: true,
                         can_act: true, can_air_attack: true, can_tilt: true, can_down_tilt: true,
                         safe_ground: [true; 2],

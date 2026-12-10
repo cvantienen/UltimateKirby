@@ -1,5 +1,8 @@
 # Settings and modes: a beginner's configuration guide
 
+Supplied-file values below are existing documentation snapshots, not reverified
+deployment assets; inspect your active SD file. Rust/parser behavior is source-checked.
+
 This guide explains **where a setting belongs, when it takes effect, and how to
 change or extend it safely**. You do not need to know Rust to edit a saved text
 configuration. You do need a new plugin build to change executable Rust code;
@@ -11,43 +14,26 @@ move speed, invincibility, damage, or whether Smash accepts the request.
 
 ## 1. Understand the four configuration layers
 
-| Layer | Where it lives | What it controls | When changes take effect |
-| --- | --- | --- | --- |
-| Shared startup settings | `[universal.settings]` in `SD:/ultimate/kirby_assist/sequences.txt` | Controller selection/layout, master installation, shared mash/tech/DI/SDI preferences, legacy ledge defaults | Restart Smash after a text edit |
-| Fighter settings | `[kirby.settings]`, `[bowser.settings]`, and equivalent sections in the same file | Fighter-specific predictions, reaches, startup switches and supported helper tuning | Text edit: restart. Training save: wait for successful save/publication; see each setting's live/startup distinction |
-| Saved recipes and assist rules | `[fighter.situation.choice_id]` and `[template.id]` | Literal input tapes, per-button choices, ledge responses and event-triggered actions | Text edit: restart. Training editor: preview/edit in memory, then save explicitly |
-| Match-session choices | Menu ON/OFF rows and selected choices | Current match's active tools and selected responses | Immediate when admitted by the current controller/menu state; ordinary transient choices reset with session cleanup |
+| Layer | Source | Takes effect |
+| --- | --- | --- |
+| Shared startup settings | `[universal.settings]` in `SD:/ultimate/kirby_assist/sequences.txt` | Restart after external edits; controls installation, routing and shared preferences |
+| Fighter tuning | `[fighter.settings]` in the same file | External edit: restart. Training: explicit save/publication; startup rows remain future-match preferences |
+| Recipes / rules | `[fighter.slot.id]`, `[template.id]` | External edit: restart. Training drafts are in memory until explicitly saved |
+| Match choices | Menu ON/OFF and selected responses | Immediate when admitted; reset at confirmed match end, not stock loss |
 
-**Shared settings come only from `sequences.txt`.** `[universal.settings]`
-is the shared source. If absent, Rust defaults are used; the legacy
-`config.txt` fallback has been removed. Missing `sequences.txt` leaves an empty
-recipe catalog, never compiled fighter-response tapes.
-
-The file supplied with this checkout and Rust's fallback defaults are different.
-For example, the supplied shared section enables Auto-tech, DI and SDI, while the
-Rust fallback defaults disable all three. Your installed file can differ from
-both. A fighter override or current match toggle can change the effective result
-again. Always inspect the actual file and current menu instead of assuming that
-“default” means one universal value.
+Shared settings come only from `sequences.txt`; absent keys/section use Rust defaults.
+`config.txt` is not read. Missing `sequences.txt` leaves an empty recipe catalog,
+never compiled fighter-response tapes. Supplied tech/DI/SDI are ON while Rust
+fallbacks are OFF; installed files, fighter overrides and current switches can differ.
 
 ## 2. Make a first safe text edit
 
-1. Close Smash before replacing its active configuration file. Keep a backup of
-   the file you intend to edit, not only a repository copy.
-2. Find the correct section. Shared settings go under `[universal.settings]`;
-   fighter tuning goes under `[fighter.settings]`. A recipe's `actions` does not
-   belong in either settings section.
-3. Change one setting. Use exact keys and ordinary `true`/`false` values. Keep
-   unrelated sections and comments.
-4. Validate the file using the existing sequence validator described in
-   [Sequence files](SEQUENCE_FILES.md#validate-before-installing).
-5. Install only the configuration change using your normal reviewed workflow,
-   then restart Smash. This guide does not require a plugin rebuild for text
-   changes.
-6. Test a repeatable situation in Training. Compare the current mode's ON/OFF
-   state, the intended input, and actual native acceptance separately.
-
-A minimal shared section for learning without optional damage-stick assistance:
+1. Close Smash; back up the active file before replacing it.
+2. Edit one exact key under `[universal.settings]` or `[fighter.settings]`.
+   Recipe `actions` belongs in neither settings section. Preserve unrelated text.
+3. [Validate](SEQUENCE_FILES.md#validate-before-installing), install the reviewed
+   configuration, then restart. Text edits do not require a plugin rebuild.
+4. Test a repeatable Training case; distinguish mode ON, requested input and native acceptance.
 
 ```ini
 [universal.settings]
@@ -60,8 +46,7 @@ auto_di = false
 auto_sdi = false
 ```
 
-This is a **complete shared settings source**. Omitted keys use Rust defaults. It does not define ledge or button
-recipes. Add them separately using [Sequence files](SEQUENCE_FILES.md).
+Omitted keys use Rust defaults; this defines no recipes.
 
 ## 3. Units and vocabulary
 
@@ -165,12 +150,29 @@ Neither changes the range in an explicit `range:...` recipe step. See
 
 ### Removed compatibility
 
-The loader no longer reads `config.txt`. Old saved-name aliases and automatic
-L-mode assignment migration are not supported. Unsupported shared keys, fighter
-keys, headers, and built-ins fail normal validation; they are not ignored.
-Use current fighter-specific recipe rows and the current built-in picker.
-Literal `short_hop` remains a recipe action, not a built-in binding.
-Old files must be edited explicitly before restarting.
+<a id="retired-saved-names-require-migration"></a>
+
+The loader reads only `sequences.txt`; `config.txt` is removed. Unsupported
+shared/fighter keys, headers and built-ins fail ordinary validation, never silent
+ignore or automatic migration. Edit old files explicitly before restart:
+
+| Retired saved form | Current action |
+| --- | --- |
+| `npad_id` | Use `player_index` (physical controller 0–7) |
+| `auto_turn_tilit_active` | Use `auto_turn_tilts_active` |
+| `tech_debug`, `ledge_throw_outward`, old cadence/combo/duck/turbo/ledge-selector keys | Remove; no same-name compatibility or guaranteed replacement |
+| Fighter `auto_spacing_ground_move` / `auto_spacing_aerial_move` and their startup/active/reach/height/commitment fields | Remove; held-L Spacing now selects directional attacks from geometry and verified move facts |
+| Fighter spacing speed/drift/braking and `auto_defense_*` keys | Remove; tune current engagement/retreat caps instead; universal Defense is dormant |
+| `builtin=short_hop` | Use an explicit `actions=short_hop:1` recipe |
+| `builtin=auto_spacing` / `auto_spacing_toggle` | Use L mode swap + hold L |
+| `builtin=auto_defense_hold` / `auto_defense_toggle` | Remove; active ledge guard/OOS are distinct tools |
+| Trigger-binding `l/r/zl/zr` (including `lz/rz`) and `universal.x/y` headers | Move meaningful actions to supported fighter X/Y/D-pad/L3/R3 rows |
+| Old Up mode-swap assignment | Resolve conflicting saved slots explicitly; no automatic Up→R3 rewrite |
+
+`mode`/`activation` remains bounded compatibility grammar, not current generic
+button-to-mode admission; preserve useful actions in supported recipes. Retained
+long-form reaction fields and seven punish/roll estimates are separate dormant
+model contracts, not rejected names or a second live response controller.
 
 ## 5. Which guide covers each mode?
 
@@ -186,11 +188,11 @@ Old files must be edited explicitly before restarting.
 | Out of shield | Startup/current switch and supported saved shield responses | [Out of shield](OUT_OF_SHIELD.md) |
 | Auto-Spacing & Attack | L mode swap + hold L; tune engagement/retreat settings | [Auto-spacing](AUTO_SPACING.md) |
 | Counter | Select current Counter built-in; Lucina-only readiness and tuning | [Auto-counter](AUTO_COUNTER.md) |
-| Auto Defense (dormant) | Former held-defense policy has no production caller; migrate retired bindings | [Auto Defense](AUTO_DEFENSE.md) |
+| Auto Defense (dormant) | Former held-defense policy has no production caller; migrate retired bindings | [Auto Defense](LEGACY_FEATURES.md#universal-auto-defense) |
 | Projectile reflect | Supported fighter switch/reflect settings; no generic universal counter recipe | [Projectile reflect](PROJECTILE_REFLECT.md) |
 | Ledge trump | Assign its button built-in; not the retired ledge-trump mode | [Ledge trump](LEDGE_TRUMP.md) |
 | Turbo t-bag | Assign its button built-in and set creep strength | [Turbo controls](TURBO_CONTROLS.md) |
-| Training test / diagnostics | Training editor controls; diagnostic evidence where indicated | [Training monitor](TRAINING_MONITOR.md), [Calibration](CALIBRATION_CARD.md) |
+| Training test / diagnostics | Training editor controls; native telemetry/log streams are not implemented in current source | [Training monitor](TRAINING_MONITOR.md), [Calibration](CALIBRATION_CARD.md) |
 
 The built-in token `normal` labels **Default**. Empty R3 uses L mode swap;
 other empty slots use Default. Saved explicit defaults and manual recipes take
@@ -221,37 +223,19 @@ for avoiding concurrent edits.
 
 ## 7. Extend a setting in Rust: the beginner checklist
 
-Rust source is divided into a **portable core crate** and a **native adapter**.
-A crate is a compilation unit; a module groups related code. A `struct` stores
-named values, an `enum` represents alternatives, `Option<T>` means a value can
-be absent, and `Result<T, E>` means an operation can succeed or report an error.
-See [Development](DEVELOPMENT.md) for worked code-reading and test tutorials.
+1. Identify an input-policy consumer before adding a setting.
+2. Add its typed field/default, exact parser key and finite/range validation.
+   `LiveConfig` is physically in core `src/shared/input/live_input.rs`; its public
+   API remains `kirby_assist_core::live_input`.
+3. Wire publication and consumption; no per-frame parsing, allocation, blocking I/O
+   or extra native queries. Menu-editable values also need rows and serialization.
+4. Add focused parser/policy tests in the owning module's existing suites.
+5. Keep serialized keys stable; document units, bounds, activation and defaults.
+   Fighter tuning additionally requires aligned key/default/bounds/menu/save arrays.
 
-For a new shared setting:
-
-1. Identify the policy that will consume it. Do not add a checkbox with no
-   behavior behind it.
-2. Add a correctly typed field and deliberate fallback default to `LiveConfig`
-   or its appropriate nested settings type in core `src/live_input.rs`.
-3. Add an exact text-key arm to `LiveConfig::apply`; keep existing serialized
-   keys unchanged. Add finite/range validation to `validate` where needed.
-4. Wire the native publication/consumer so a parsed value reaches the policy.
-   Avoid file parsing, allocation, blocking I/O or new native queries per frame.
-5. If editable in the menu, update the relevant menu row, value binding,
-   presentation and save serialization. Parsing alone does not expose a menu.
-6. Add focused parser and policy tests. Private tests remain external unit-test
-   files declared at their original private module scope; public contracts use
-   integration tests.
-7. Update the example configuration and this reference with units, bounds,
-   default, activation conditions and trade-offs. Do not change installed assets
-   or build/upload a Switch artifact merely to document the source change.
-
-For fighter tuning, follow [Fighter additions](FIGHTER_ADDITIONS.md) and
-[Fighter settings](FIGHTER_SETTINGS.md): its indexed key/default/bounds/menu/save
-contracts must stay aligned. For a new action or mode, follow the distinct
-[sequence extension](SEQUENCE_FILES.md) and [reaction extension](REACTION_RULES.md)
-checklists. Reuse an existing policy contract instead of exposing private
-internals merely to make a test or UI field convenient.
+See [fighter tuning](FIGHTER_SETTINGS.md#expand-the-rust-schema-safely) and
+[sequence extensions](SEQUENCE_FILES.md#rust-beginner-extending-the-grammar-or-editor-safely).
+Neither source edits nor host checks update an installed plugin or verify Switch ABI/online timing.
 
 ## 8. Diagnose a setting that seems to do nothing
 

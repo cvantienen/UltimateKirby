@@ -17,7 +17,7 @@ pub(super) unsafe fn collect_reflect(p: &Pass) -> Option<ReflectObservation> {
                 automatic_suspended,
                 ..
             },
-        tech_obs: TechObservation { clatter, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
     } = *p;
     let (configured, target, allowed) = STATE.lock().ok().map_or((None, None, false), |s| {
@@ -26,7 +26,7 @@ pub(super) unsafe fn collect_reflect(p: &Pass) -> Option<ReflectObservation> {
                 .settings_menu
                 .as_ref()
                 .and_then(|m| m.reflect_config(fighter_kind)),
-            s.combat.reflector.target_key(),
+            s.combat.reflector.policy().target_key(),
             !automatic_suspended && !clatter && s.delivery.action_owner.allows(Owner::Reflect),
         )
     });
@@ -42,8 +42,8 @@ pub(super) unsafe fn collect_reflect(p: &Pass) -> Option<ReflectObservation> {
 }
 
 pub(super) unsafe fn collect_counter_aim(p: &Pass) -> Option<f32> {
-    if p.own.stopped
-        || p.own.status != kirby_assist_core::fighters::native_states::status::SPECIAL_LW
+    if p.own.native.stopped
+        || p.own.native.status != kirby_assist_core::fighters::native_states::status::SPECIAL_LW
         || p.fighter_kind != kirby_assist_core::fighters::fighter_kinds::LUCINA
     {
         return None;
@@ -59,7 +59,7 @@ pub(super) unsafe fn collect_counter_aim(p: &Pass) -> Option<f32> {
         {
             return None;
         }
-        state.combat.counter.aim_target()?
+        state.combat.counter.policy().aim_target()?
     };
     if !game::is_active(id) {
         return None;
@@ -94,7 +94,7 @@ pub(super) unsafe fn collect_counter(p: &Pass) -> Option<CounterObservation> {
                 .settings_menu
                 .as_ref()
                 .is_some_and(|m| m.counter_held())
-                && !p.tech_obs.clatter
+                && !p.tech_obs.derived.clatter
                 && s.delivery.action_owner.allows(Owner::Counter),
         )
     });

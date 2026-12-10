@@ -1,8 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sequence text-file syntax cheat sheet</title><style>*{box-sizing:border-box}body{margin:0;background:#edf2f7;color:#182c42;font:15px/1.6 system-ui,sans-serif}main{max-width:1500px;margin:28px auto;padding:28px;background:white;border:1px solid #d9e3ef;border-radius:16px}h1{font-size:30px;margin-top:0}h2{margin-top:32px;color:#174c68}h3{color:#235369}a{color:#006f87}code{background:#eaf2f6;border-radius:4px;padding:2px 5px;font:13px/1.6 ui-monospace,monospace}pre{background:#102a3c;color:#e7f5ff;padding:18px;overflow:auto;border-radius:10px}pre code{background:transparent;color:inherit;padding:0}table{width:100%;border-collapse:collapse;font-size:14px;margin:14px 0 26px}th{text-align:left;background:#123c52;color:white;padding:12px;vertical-align:top}td{border-bottom:1px solid #dbe6ed;padding:11px;vertical-align:top}tbody tr:nth-child(even){background:#f3f7fa}td:first-child{font-weight:600;min-width:165px}td code{overflow-wrap:anywhere}blockquote{border-left:4px solid #3b9aa4;margin-left:0;padding-left:16px;color:#43576b}.search{position:sticky;top:0;z-index:1;background:#edf2f7ed;backdrop-filter:blur(6px);padding:14px max(20px,calc((100vw - 1444px)/2));border-bottom:1px solid #c9d8e6;display:flex;align-items:center;gap:14px}input{width:min(700px,80vw);font:inherit;padding:10px 14px;border:1px solid #a6bece;border-radius:9px}.search span{font-size:13px;color:#38556c}tr[hidden]{display:none}@media(max-width:850px){main{padding:16px;margin:12px}table{display:block;overflow-x:auto}h1{font-size:24px}.search{padding:10px}td{min-width:180px}}@media print{body,main{background:white}main{border:0;padding:0;margin:0}.search{display:none}table{font-size:10px}td,th{padding:6px}pre{white-space:pre-wrap}h2{break-after:avoid}tr{break-inside:avoid}tr[hidden]{display:table-row}}</style></head><body><div class="search"><input id="query" type="search" aria-label="Filter reference rows" placeholder="Find a move, setting, syntax or example…"><span id="count"></span></div><main><h1>Sequence text-file syntax cheat sheet</h1>
 <p><a href="SEQUENCE_SYNTAX_CHEATSHEET.html">Open the searchable / printable HTML version</a>.
-Checked against the current source parser. These are controller inputs and
-observation checks; they do not change native physics, hitboxes or move data.</p>
+Source-parser reference: controller inputs/checks, never native physics, hitbox or move-data edits.</p>
 <h2>Read this notation first</h2>
 <p>Uppercase <code>F</code>, <code>DIR</code> and <code>BUTTONS</code> are placeholders: replace with real values.
 Square brackets in syntax rows mean optional suffixes, not action characters;
@@ -10,10 +9,9 @@ actual section headers do use brackets. Colons divide parameters, commas divide
 actions, <code>+</code> forms one simultaneous chord. Actions execute in order. Ordinary
 property order is independent except legacy <code>activation</code> must follow <code>mode</code>.
 Save UTF-8 plain text. <code>#</code> comments always win over quoting.</p>
-<p>Start with <a href="SEQUENCE_FILES.md#your-first-edit-without-learning-rust">the beginner sequence guide</a>.
-Your saved file may differ from repository values and Rust defaults. The supplied
-universal source enables tech/DI/SDI; omitted Rust defaults are OFF. Universal
-settings replace config.txt entirely, not merge with it.</p>
+<p><a href="SEQUENCE_FILES.md#your-first-edit-without-learning-rust">First edit</a>. Installed
+values can differ from the supplied snapshot and Rust defaults. Absent shared
+keys use Rust defaults; <code>config.txt</code> is not read.</p>
 <h2>Most-used copy/paste examples</h2>
 <table>
 <thead>
@@ -112,14 +110,13 @@ frame of Grab</strong>. It does not hold Grab for four frames. Use <code>press:r
 </tbody>
 </table>
 <p>Use lowercase canonical spelling and <code>true</code> / <code>false</code>. IDs use letters, digits
-and underscores, up to 48 characters. Keep each fighter file owned by its named fighter. No runtime
-include/import syntax exists; tooling assembles the files before upload.</p>
+and underscores, up to 48 characters. Keep each fighter file owned by its named fighter. No runtime include/import syntax exists; tooling assembles the files before upload.</p>
 <p><strong>SLOT values:</strong> <code>neutral</code>, <code>jump</code>, <code>roll</code>, <code>attack</code>, <code>drop</code>, <code>x</code>, <code>y</code>,
 <code>dpad_up</code>, <code>dpad_down</code>, <code>dpad_left</code>, <code>dpad_right</code>, <code>l3</code>, <code>r3</code>.
 Aliases: <code>neutral_getup</code>, <code>jump_getup</code>, <code>roll_getup</code>, <code>getup_attack</code>, <code>ledge_drop</code>,
 <code>button_x</code>, <code>button-x</code>, <code>button_y</code>, <code>button-y</code>.
 L/R/ZL/ZR (including LZ/RZ aliases) section bindings and old universal X/Y binding sections are retired
-and ignored; they are not additional active button slots.</p>
+and rejected; they are not additional active button slots.</p>
 <pre><code class="language-ini">[bowser.neutral.example]
 name = Example ledge response
 default = false
@@ -353,10 +350,9 @@ inside onstage reaction recipes. Opponent/facing directions are suitable there.<
 <p><code>wait_4</code>, <code>wait_4_frame</code>, <code>wait_4_frames</code> are aliases for <code>wait:4</code>.
 Unlimited hold syntax is separate: <code>input:...:0</code> and <code>shield:0</code> are invalid.
 <code>hold:BUTTONS</code> without F also parses as a one-frame hold; write F explicitly for
-clarity. Frame compatibility spellings include <code>4_frames</code> / <code>4_frame</code> and
-<code>until_motion_frame_4</code>, but these still mean a duration, not an absolute animation
-frame deadline. Float compatibility suffixes include <code>_units</code>/<code>_unit</code> and
-<code>_percent</code>; prefer plain distances and <code>50%</code> strengths so units stay obvious.</p>
+clarity. Compatibility <code>4_frames</code> / <code>4_frame</code> / <code>until_motion_frame_4</code> still means duration,
+not an animation deadline. Float suffixes <code>_units</code>/<code>_unit</code>/<code>_percent</code> remain accepted;
+prefer plain distances and <code>50%</code> strengths.</p>
 <h2>Attack, special, jump and dodge shortcuts</h2>
 <p>Unless stated otherwise, append <code>[:F[:S]]</code>; default F=1 and S=1, S range 0–1.
 Directional shortcuts use facing-relative X. Native game state and input mapping
@@ -846,11 +842,11 @@ other empty slots to Default, after saved defaults/manual recipes resolve.</p>
 rejected. Use <code>actions = short_hop:1</code> for literal jump input and L mode swap
 for spacing. Universal held-defense is dormant; active ledge guard/OOS are
 separate. <code>Builtin::AutoSpacing</code> and <code>AutoSpacingToggle</code> variants were removed;
-active L-selected spacing is unchanged. Other retained source enum identities
-are not all selectable menu choices. Saved-name rejection does not imply all
-corresponding direct API fields were removed.</p>
-<p>Retired <code>mode</code>/<code>activation</code> sections and trigger/universal X/Y bindings
-require explicit migration. See <a href="SETTINGS_REFERENCE.md#retired-saved-names-require-migration">saved-name rejection</a>.
+active L-selected spacing is unchanged. Loadable but not fresh picker choices: <code>ledge_assist</code>, <code>turbo_teabag</code>,
+<code>counter_toggle</code>. Saved-name rejection does not remove every corresponding API field.</p>
+<p><code>mode</code>/<code>activation</code> remains compatibility-only, not generic live button-to-mode
+admission. Trigger/universal X/Y headers are rejected;
+<a href="SETTINGS_REFERENCE.md#retired-saved-names-require-migration">migrate explicitly</a>.
 Do not combine builtins with actions or infer native move acceptance from a label.</p>
 <h2>Fighter-setting keys</h2>
 <p>Place under <code>[FIGHTER.settings]</code>; omit a key to retain its default. Numbers here
@@ -1109,7 +1105,7 @@ out_of_shield_default = true
 <tr>
 <td><code>reflect_max_hold</code></td>
 <td>6–120</td>
-<td>Maximum native-progress frames holding one bucket response</td>
+<td>Pre-delivery attempt budget; not a confirmed bucket hold</td>
 </tr>
 <tr>
 <td><code>reflect_half_width</code></td>
@@ -1179,7 +1175,7 @@ out_of_shield_default = true
 <tr>
 <td><code>auto_spacing_minimum_distance</code></td>
 <td>0–150</td>
-<td>Compatibility minimum-spacing distance</td>
+<td>Current root-distance retreat threshold</td>
 </tr>
 <tr>
 <td><code>auto_di_default</code></td>
@@ -1213,18 +1209,15 @@ out_of_shield_default = true
 </tr>
 </tbody>
 </table>
-<p>Put tilt directions in the fighter's settings section, independently of the selected
-ledge response. The existing Tilt Turn menu toggle still controls activation:</p>
+<p>Tilt settings are independent of ledge choices; current Tilt face admission remains separate:</p>
 <pre><code class="language-ini">[kirby.settings]
 tilt_turn_down = true
 tilt_turn_forward = true
 tilt_turn_up = true
 </code></pre>
 <h2>Universal startup keys</h2>
-<p>Place these under <code>[universal.settings]</code> in the main source file. These are
-startup policy settings; they do not define fighter sequences or replace the
-per-fighter Auto-react ranges. A parsed compatibility flag does not create an
-active binding in the current menu.</p>
+<p>Use <code>[universal.settings]</code> for startup preferences, not recipes or fighter
+Auto-react ranges. Compatibility flags do not create active menu bindings.</p>
 <pre><code class="language-ini">[universal.settings]
 enabled = true
 control_layout = default
@@ -1239,8 +1232,8 @@ auto_tech = true
 </thead>
 <tbody>
 <tr>
-<td><code>enabled</code>, <code>auto_mash</code>, <code>auto_tech</code>, <code>takeover |</code>true<code>/</code>false`</td>
-<td></td>
+<td><code>enabled</code>, <code>auto_mash</code>, <code>auto_tech</code>, <code>takeover</code></td>
+<td><code>true</code> / <code>false</code></td>
 </tr>
 <tr>
 <td><code>autopilot_shield</code>, <code>down_tilt_trip_smash</code>, <code>kirby_fair1_smash</code></td>
@@ -1263,8 +1256,8 @@ auto_tech = true
 <td>Finite 0.1–30; retained legacy threshold, no longer switches adaptive modes</td>
 </tr>
 <tr>
-<td><code>player_index</code>, <code>npad_id</code></td>
-<td>Integer 0–7; aliases for selected physical controller</td>
+<td><code>player_index</code></td>
+<td>Integer 0–7; selected physical controller (<code>npad_id</code> is rejected)</td>
 </tr>
 <tr>
 <td><code>tech_lookahead_frames</code></td>
@@ -1279,16 +1272,16 @@ auto_tech = true
 <td>Integer 0–120; subtract from sequence acquisition delay without shortening input holds</td>
 </tr>
 <tr>
-<td><code>auto_turn_tilts_active |</code>true<code>/</code>false`; retired misspelling is rejected</td>
-<td></td>
+<td><code>auto_turn_tilts_active</code></td>
+<td><code>true</code> / <code>false</code>; retired misspelling is rejected</td>
 </tr>
 <tr>
 <td><code>auto_turn_tilts</code></td>
 <td>Comma-separated <code>down</code>, <code>forward</code>, <code>up</code> (or <code>none</code>); selects active tilt directions</td>
 </tr>
 <tr>
-<td><code>ledge_trap</code>, <code>ledge_drop_defense</code>, <code>ledge_distance_agnostic</code>, <code>ledge_manual_spacing</code>, <code>ledge_auto_position |</code>true<code>/</code>false`</td>
-<td></td>
+<td><code>ledge_trap</code>, <code>ledge_drop_defense</code>, <code>ledge_distance_agnostic</code>, <code>ledge_manual_spacing</code>, <code>ledge_auto_position</code></td>
+<td><code>true</code> / <code>false</code></td>
 </tr>
 <tr>
 <td><code>ledge_trap_range</code>, <code>ledge_trap_vertical_range</code></td>
@@ -1326,12 +1319,10 @@ selectors, <code>ledge_throw_outward</code>, <code>tech_debug</code> and the mis
 <code>auto_turn_tilit_active</code>. Use the canonical <code>auto_turn_tilts_active</code> key.
 The exact <a href="SETTINGS_REFERENCE.md#retired-saved-names-require-migration">migration list</a>
 separates retired saved names from retained dormant model metadata. Unknown
-keys also fail. A config.txt fallback does not bypass this validation.</p>
+keys also fail. <code>config.txt</code> is not read; absent shared settings use Rust defaults.</p>
 <h2>Validate before uploading</h2>
-<pre><code class="language-sh">python3 tools/sequence_validation.py deployment/ultimate/kirby_assist/fighters/bowser.txt
-python3 tools/sequence_validation.py deployment/ultimate/kirby_assist/sequences.txt
+<pre><code class="language-sh">python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist/fighters/bowser.txt
+python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist/sequences.txt
 </code></pre>
-<p>The second command assembles and validates all fighter files for the Standard package.
-These commands do not build the Switch mod or connect/upload to a Switch.
-Parser validation cannot prove that a move will hit or that authored timing is
-appropriate in a match.</p></main><script>const input=document.getElementById('query'),rows=[...document.querySelectorAll('tbody tr')],count=document.getElementById('count');function filter(){const terms=input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);let visible=0;for(const row of rows){const text=row.textContent.toLowerCase();row.hidden=!terms.every(term=>text.includes(term));if(!row.hidden)visible++;}count.textContent=visible+' / '+rows.length+' rows';}input.addEventListener('input',filter);filter();</script></body></html>
+<p>The second assembles/validates the Standard catalog. Neither builds/uploads the
+Switch mod; parser success is not native acceptance, a hit or correct match timing.</p></main><script>const input=document.getElementById('query'),rows=[...document.querySelectorAll('tbody tr')],count=document.getElementById('count');function filter(){const terms=input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);let visible=0;for(const row of rows){const text=row.textContent.toLowerCase();row.hidden=!terms.every(term=>text.includes(term));if(!row.hidden)visible++;}count.textContent=visible+' / '+rows.length+' rows';}input.addEventListener('input',filter);filter();</script></body></html>

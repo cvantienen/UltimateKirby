@@ -260,6 +260,64 @@ impl Default for Reflector {
         Self::new()
     }
 }
+/// Owns reflection proposals while retaining projectile attempt history across cancellation.
+#[derive(Default)]
+pub struct Runtime {
+    policy: Reflector,
+    output: ControllerOutput,
+}
+
+impl Runtime {
+    pub const fn new() -> Self {
+        Self {
+            policy: Reflector::new(),
+            output: ControllerOutput::NONE,
+        }
+    }
+
+    pub fn policy(&self) -> &Reflector {
+        &self.policy
+    }
+    pub fn output(&self) -> ControllerOutput {
+        self.output
+    }
+    pub fn clear_output(&mut self) {
+        self.output = ControllerOutput::NONE;
+    }
+    pub fn evaluate(&mut self, sample: impl FnOnce(&mut Reflector) -> ControllerOutput) {
+        self.output = sample(&mut self.policy);
+    }
+    pub fn cancel(&mut self) {
+        self.policy.cancel();
+        self.clear_output();
+    }
+    pub fn reset(&mut self) {
+        *self = Self::new();
+    }
+
+    pub fn missing_observation(&mut self) {
+        if !self.policy.awaiting_receipt() {
+            self.policy.cancel();
+        }
+        self.clear_output();
+    }
+
+    /// Returns whether a polled reflection reservation has completed.
+    pub fn acknowledge(&mut self, tick: i64, delivered: bool, receipt_tick: Option<i64>) -> bool {
+        if delivered {
+            self.policy.mapped(tick);
+        }
+        if let Some(tick) = receipt_tick {
+            self.policy.poll_receipt(tick);
+            if !self.policy.active() {
+                self.clear_output();
+                return true;
+            }
+        }
+        false
+    }
+}
+
 impl Reflector {
     /// Creates an idle Oil Panic state machine with no remembered projectile.
     pub const fn new() -> Self {

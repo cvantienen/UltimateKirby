@@ -28,7 +28,7 @@ fn retreat_stick_settings_round_trip_and_display_as_percentages() {
     let body = menu.recipe_panel(&p).body.join("\n");
     assert!(body.contains("Spacing: max ground retreat stick %: 35%"), "{body}");
     assert!(body.contains("Spacing: max air retreat stick %: 0%"), "{body}");
-    assert!(body.contains("Spacing: close-contact safety gap (units): 7.5"), "{body}");
+    assert!(body.contains("Spacing: attack vertical gap (units): 7.5"), "{body}");
 }
 
 /// Startup-loaded per-fighter tuning overrides.
@@ -204,8 +204,8 @@ fn auto_spacing_defaults_resolve_by_fighter_and_match_menu() {
         assert_eq!(config.minimum_distance, menu[AUTO_SPACING_MINIMUM_DISTANCE]);
         assert_eq!(config.engagement_height, menu[AUTO_SPACING_ENGAGEMENT_HEIGHT]);
         assert_eq!(config.engagement_height, 12.);
-        assert_eq!(config.minimum_distance, 30.);
-        assert_eq!(config.engagement_range, 10.);
+        assert_eq!(config.minimum_distance, 15.);
+        assert_eq!(config.engagement_range, 20.);
         assert!(Tuning::visible(kind, AUTO_SPACING_ENGAGEMENT_HEIGHT));
         assert!(!Tuning::visible(kind, AUTO_SPACING_GROUND_SPEED));
         assert_eq!(menu[AUTO_SPACING_GROUND_MOVE], 0.);

@@ -36,246 +36,995 @@
     // ── 02. Themes and icon packs ────────────────────────────────────
     // Dark Modern is active. Preferred themes apply when VS Code selects a color scheme.
     // Icon packs and One Dark Pro options require their corresponding extensions.
-    // "workbench.colorTheme": "Ayu Dark Bordered",
+    "workbench.colorTheme": "Ayu Dark Bordered",
     "workbench.iconTheme": "material-icon-theme",
     "workbench.productIconTheme": "a-file-icon-vscode-product-icon-theme",
     // ── 03. Transparency and terminal palette ────────────────────────
     // Clear main surfaces need an already-enabled, platform-compatible transparency extension.
     // These settings cannot enable native macOS vibrancy. GlassIt uses 1–255 opacity;
     // lower opacity also fades text, so keep a moderate value for readability.
-    "glassit.alpha": 200,
-    "transparent-win.transparency": 0.86,
     "workbench.colorCustomizations": {
-        "titleBar.activeBackground": "#000000bd",
-        "titleBar.activeForeground": "#00ff9d8f",
-        "titleBar.inactiveBackground": "#00000000",
-        "titleBar.inactiveForeground": "#00ff9fb3",
-        "activityBar.background": "#000000b8",
-        "activityBar.foreground": "#00ff9f",
 
+        // ----- BACKGROUNDS -----
+            "selection.background": "#00ff9f30",                                // Background text selections in workbench (for input fields or text
+            "titleBar.activeBackground": "#111010bd",                              // Title Bar background when window is active
+            "titleBar.inactiveBackground": "#000000b7",                            // Title Bar background when window is inactive
+            "menubar.selectionBackground": "#00ff9f30",                         // Background selected menu item in menubar
+            "menu.background": "#161B22",                                          // Background menu items
+            "menu.selectionBackground": "#00ff9f30",                            // Background selected menu item in menus
+            "menu.separatorBackground": "#00110b",                              // Separator menu item in menus
+            "commandCenter.background": "#00110b",                              // Background Command Center
+            "commandCenter.activeBackground": "#00ff9f30",                      // Active background Command Center
+            //"commandCenter.debuggingBackground": "#00110b",                     // Command Center background when program is being debugged
+            "activityBar.background": "#9d4545",                                 // Activity Bar background color
+            "activityBarBadge.background": "#49000070",                            // Activity notification badge background color
+            "activityBar.activeBackground": "#82aaffb5",                           // Activity Bar optional background active element
+            "activityBarTop.background": "#00110b",                             // Background activity bar when set to top / bottom
+            "activityBarTop.activeBackground": "#00ff9f30",                     // Background active item in Activity bar when it
+            "activityWarningBadge.background": "#ffcb6b30",                     // Background warning activity badge
+            "activityErrorBadge.background": "#ff1e0030",                       // Background error activity badge
+            "profileBadge.background": "#00110b",                               // Profile badge background color
+            "sideBar.background": "#0000000f",                                     // Side Bar background color
+            "sideBar.dropBackground": "#00110b",                                // Drag and drop feedback side bar sections
+            "sideBarSectionHeader.background": "#001a108b",                        // Side Bar section header background color
+            "sideBarTitle.background": "#001a108b",                                // Side bar title background color
+            "sideBarStickyScroll.background": "#00110b",                        // Background sticky scroll in side bar
+            "editorGroup.dropBackground": "#00110b",                            // Background when dragging editors around
+            "editorGroupHeader.noTabsBackground": "#00110b",                    // Background editor group title header when using single Tab (set
+            "editorGroupHeader.tabsBackground": "#00000000",                       // Background Tabs container
+            "editorGroup.emptyBackground": "#00000000",                            // Background empty editor group
+            "editorGroup.dropIntoPromptBackground": "#00110b",                  // Background text shown over editors when dragging files
+            "tab.activeBackground": "#ae9f9f00",                                   // Active Tab background in active group
+            "tab.unfocusedActiveBackground": "#00000000",                          // Active Tab background in inactive editor group
+            "tab.selectedBackground": "#00ff9f30",                              // Background of selected tab
+            "tab.inactiveBackground": "#00000086",                                 // Inactive Tab background color
+            "tab.unfocusedInactiveBackground": "#00000000",                        // Inactive Tab background in unfocused group
+            "tab.hoverBackground": "#00ff9f30",                                 // Tab background when hovering
+            "tab.unfocusedHoverBackground": "#00ff9f30",                        // Tab background in unfocused group when hovering
+            "editorPane.background": "#00110b",                                 // Background editor pane visible on left and right side
+            "breadcrumb.background": "#56565600",                                  // Background breadcrumb items
+            "breadcrumbPicker.background": "#00110b",                           // Background breadcrumb item picker
+            "editor.background": "#00000084",                                      // Editor background color
+            "editorCursor.background": "#00110b",                               // Background editor cursor
+            "editorMultiCursor.primary.background": "#00110b",                  // Background primary editor cursor when multiple cursors are present
+            "editorMultiCursor.secondary.background": "#00110b",                // Background secondary editor cursors when multiple cursors are present
+            "editor.selectionBackground": "#20007287",                             // Editor selection
+            "editor.inactiveSelectionBackground": "#00ff9f30",                  // Selection in inactive editor
+            "editor.selectionHighlightBackground": "#00ff9dee",                    // Regions with same content as selection
+            "editor.wordHighlightBackground": "#00ff9f30",                      // Background symbol during read-access, for example when reading variable
+            "editor.wordHighlightStrongBackground": "#00ff9f30",                // Background symbol during write-access, for example when writing to variable
+            "editor.wordHighlightTextBackground": "#00ff9f30",                  // Background textual occurrence for symbol
+            "editor.findMatchBackground": "#d2ce8460",                             // Current search match
+            "editor.findMatchHighlightBackground": "#00ff9f30",                 // Other search matches
+            "editor.findRangeHighlightBackground": "#00ff9f30",                 // Range limiting search (Enable 'Find in Selection' in find widget).
+            "searchEditor.findMatchBackground": "#00ff9f30",                    // Editor's results
+            "editor.hoverHighlightBackground": "#00ff9f30",                     // Highlight below word for which hover is shown
+            "editor.lineHighlightBackground": "#00ff9f30",                      // Background highlight of line at cursor position
+            "editor.inactiveLineHighlightBackground": "#00ff9f30",              // Background highlight of line at cursor position when editor
+            "editorUnicodeHighlight.background": "#00ff9f30",                   // Background used to highlight unicode characters
+            "editor.rangeHighlightBackground": "#00ff9f30",                     // Background highlighted ranges, used by Quick Open, Symbol in File
+            "editor.symbolHighlightBackground": "#00ff9f30",                    // Background highlighted symbol
+            "editorInlayHint.background": "#00110b",                            // Background inline hints
+            "editorInlayHint.typeBackground": "#00110b",                        // Background inline hints for types
+            "editorInlayHint.parameterBackground": "#00110b",                   // Background inline hints for parameters
+            "editor.linkedEditingBackground": "#00110b",                        // Background when editor is in linked editing mode
+            "editorBracketMatch.background": "#00ff9f30",                       // Background behind matching brackets
+            "editor.foldBackground": "#005f3e4f",                                 // Background folded ranges
+            "editorOverviewRuler.background": "#00110b",                        // Background editor overview ruler
+            "editorError.background": "#033d6d00",                                 // Background error text in editor
+            "editorWarning.background": "#ffcb6b30",                            // Background warning text in editor
+            "editorInfo.background": "#ea002b97",                                  // Background info text in editor
+            "editorGutter.background": "#00000000",                                // Background editor gutter
+            "editorGutter.modifiedBackground": "#00110b",                       // Editor gutter background lines that are modified
+            "editorGutter.modifiedSecondaryBackground": "#00110b",              // Editor gutter secondary background lines that are modified
+            "editorGutter.addedBackground": "#00110b",                          // Editor gutter background lines that are added
+            "editorGutter.addedSecondaryBackground": "#00110b",                 // Editor gutter secondary background lines that are added
+            "editorGutter.deletedBackground": "#00110b",                        // Editor gutter background lines that are deleted
+            "editorGutter.deletedSecondaryBackground": "#00110b",               // Editor gutter secondary background lines that are deleted
+            "editorGutter.itemBackground": "#00110b",                           // Editor gutter decoration gutter item background
+            "editorCommentsWidget.rangeBackground": "#00110b",                  // Background for comment ranges
+            "editorCommentsWidget.rangeActiveBackground": "#00ff9f30",          // Background for currently selected or hovered comment range
+            "editorCommentsWidget.replyInputBackground": "#00110b",             // Background comment reply input box
+            "inlineEdit.gutterIndicator.primaryBackground": "#00110b",          // Background primary inline edit gutter indicator
+            "inlineEdit.gutterIndicator.secondaryBackground": "#00110b",        // Background secondary inline edit gutter indicator
+            "inlineEdit.gutterIndicator.successfulBackground": "#00110b",       // Background successful inline edit gutter indicator
+            "inlineEdit.gutterIndicator.background": "#00110b",                 // Background inline edit gutter indicator
+            "inlineEdit.originalBackground": "#00ff007b",                         // Background original text in inline edits
+            "inlineEdit.modifiedBackground": "#00ff007b",                         // Background modified text in inline edits
+            "inlineEdit.originalChangedLineBackground": "#00ff007b",              // Background changed lines in original text of inline edits
+            "inlineEdit.originalChangedTextBackground": "#00ff007b",              // Overlay changed text in original text of inline edits
+            "inlineEdit.modifiedChangedLineBackground": "#00ff007b",              // Background changed lines in modified text of inline edits
+            "inlineEdit.modifiedChangedTextBackground": "#00ff007b",              // Overlay changed text in modified text of inline edits
+            "minimap.background": "#00110b",                                    // Minimap background color
+            "minimapSlider.background": "#00110b",                              // Minimap slider background color
+            "minimapSlider.hoverBackground": "#00ff9f30",                       // Minimap slider background when hovering
+            "minimapSlider.activeBackground": "#00ff9f30",                      // Minimap slider background when clicked
+            "minimapGutter.addedBackground": "#00110b",                         // Minimap gutter added content
+            "minimapGutter.modifiedBackground": "#00110b",                      // Minimap gutter modified content
+            "minimapGutter.deletedBackground": "#00110b",                       // Minimap gutter deleted content
+            "editorWidget.background": "#161B22",                                  // Background editor widgets, such as Find/Replace
+            "editorSuggestWidget.background": "#161B22",                           // Background suggestion widget
+            "editorSuggestWidget.selectedBackground": "#00ff9d6c",                 // Background selected entry in suggestion widget
+            "editorHoverWidget.background": "#00110bf6",                           // Background editor hover
+            "editorHoverWidget.statusBarBackground": "#00ff9f30",               // Background editor hover status bar
+            "editorGhostText.background": "#00110b",                            // Background ghost text in editor
+            "editorStickyScroll.background": "#00110b",                         // Editor sticky scroll background color
+            "editorStickyScrollGutter.background": "#00110b",                   // Background gutter part of sticky scroll in editor
+            "editorStickyScrollHover.background": "#00ff9f30",                  // Editor sticky scroll on hover background color
+            "debugExceptionWidget.background": "#00110b",                       // Exception widget background color
+            "editorMarkerNavigation.background": "#00110b",                     // Editor marker navigation widget background
+            "editorMarkerNavigationError.background": "#ff1e0030",              // Editor marker navigation widget error color
+            "editorMarkerNavigationWarning.background": "#ffcb6b30",            // Editor marker navigation widget warning color
+            "editorMarkerNavigationInfo.background": "#82aaff30",               // Editor marker navigation widget info color
+            "editorMarkerNavigationError.headerBackground": "#ff1e0030",        // Editor marker navigation widget error heading background
+            "editorMarkerNavigationWarning.headerBackground": "#ffcb6b30",      // Editor marker navigation widget warning heading background
+            "editorMarkerNavigationInfo.headerBackground": "#82aaff30",         // Editor marker navigation widget info heading background
+            "peekViewEditor.background": "#00110b",                             // Background peek view editor
+            "peekViewEditorGutter.background": "#00110b",                       // Background gutter in peek view editor
+            "peekViewEditor.matchHighlightBackground": "#00ff9f30",             // Match highlight in peek view editor
+            "peekViewResult.background": "#00110b",                             // Background peek view result list
+            "peekViewResult.matchHighlightBackground": "#00ff9f30",             // Match highlight in peek view result list
+            "peekViewResult.selectionBackground": "#00ff9f30",                  // Background selected entry in peek view result list
+            "peekViewTitle.background": "#00110b",                              // Background peek view title area
+            "peekViewEditorStickyScroll.background": "#00110b",                 // Background sticky scroll in peek view editor
+            "peekViewEditorStickyScrollGutter.background": "#00110b",           // Background gutter part of sticky scroll in peek view editor
+            "diffEditor.insertedTextBackground": "#00ff9f30",                   // Background text that got inserted
+            "diffEditor.removedTextBackground": "#ff1e0030",                    // Background text that got removed
+            "diffEditor.insertedLineBackground": "#00ff9f30",                   // Background lines that got inserted
+            "diffEditor.removedLineBackground": "#ff1e0030",                    // Background lines that got removed
+            "diffEditorGutter.insertedLineBackground": "#00ff9f30",             // Background margin where lines got inserted
+            "diffEditorGutter.removedLineBackground": "#ff1e0030",              // Background margin where lines got removed
+            "diffEditor.unchangedRegionBackground": "#00110b",                  // Unchanged blocks in diff editor
+            "diffEditor.unchangedCodeBackground": "#00110b",                    // Background unchanged code in diff editor
+            "multiDiffEditor.headerBackground": "#00110b",                      // Background diff editor's header
+            "multiDiffEditor.background": "#00110b",                            // Background multi file diff editor
+            "merge.currentHeaderBackground": "#00110b",                         // Current header background in inline merge conflicts
+            "merge.currentContentBackground": "#00110b",                        // Current content background in inline merge conflicts
+            "merge.incomingHeaderBackground": "#00110b",                        // Incoming header background in inline merge conflicts
+            "merge.incomingContentBackground": "#00110b",                       // Incoming content background in inline merge conflicts
+            "merge.commonContentBackground": "#00110b",                         // Common ancestor content background in inline merge-conflicts
+            "merge.commonHeaderBackground": "#00110b",                          // Common ancestor header background in inline merge-conflicts
+            "mergeEditor.change.background": "#00110b",                         // Background changes
+            "mergeEditor.change.word.background": "#00110b",                    // Background word changes
+            "mergeEditor.conflictingLines.background": "#00110b",               // Background of "Conflicting Lines" text
+            "mergeEditor.changeBase.background": "#00110b",                     // Background changes in base
+            "mergeEditor.changeBase.word.background": "#00110b",                // Background word changes in base
+            "mergeEditor.conflict.input1.background": "#00110b",                // Background decorations in input 1
+            "mergeEditor.conflict.input2.background": "#00110b",                // Background decorations in input 2
+            "editor.snippetTabstopHighlightBackground": "#00ff9f30",            // Highlight background snippet tabstop
+            "editor.snippetFinalTabstopHighlightBackground": "#00ff9f30",       // Highlight background final tabstop of snippet
+            "panel.background": "#000000f6",                                       // Panel background color
+            "panelTitleBadge.background": "#00110b",                            // Panel title badge background color
+            "panelSection.dropBackground": "#00110b",                           // Drag and drop feedback panel sections
+            "panelSectionHeader.background": "#00ff00A1",                            // Panel section header background color
+            "panelStickyScroll.background": "#00110b",                          // Background sticky scroll in panel
+            "outputView.background": "#00110b",                                 // Output view background color
+            "outputViewStickyScroll.background": "#00110b",                     // Output view sticky scroll background color
+            "terminal.background": "#00000000",                                    // Background of Integrated Terminal's viewport
+            "terminal.selectionBackground": "#00ff9f30",                        // Selection background terminal
+            "terminal.inactiveSelectionBackground": "#00ff9f30",                // Selection background terminal when it does not have focus
+            "terminal.findMatchBackground": "#00ff9f30",                        // Current search match in terminal
+            "terminal.findMatchHighlightBackground": "#00ff9f30",               // Other search matches in terminal
+            "terminal.hoverHighlightBackground": "#00ff9f30",                   // Highlight when hovering link in terminal
+            "terminalCursor.background": "#161B22",                                // Background terminal cursor
+            "terminal.dropBackground": "#00110b",                               // Background when dragging on top of terminals
+            "terminalCommandDecoration.defaultBackground": "#00110b",           // Default terminal command decoration background color
+            "terminalCommandDecoration.successBackground": "#00110b",           // Terminal command decoration background successful commands
+            "terminalCommandDecoration.errorBackground": "#ff1e0030",           // Terminal command decoration background error commands
+            "terminalStickyScroll.background": "#00110b",                       // Background sticky scroll overlay in terminal
+            "terminalStickyScrollHover.background": "#00ff9f30",                // Background sticky scroll overlay in terminal when hovered
+            "statusBar.background": "#49000070",                                   // Standard Status Bar background color
+            "statusBar.debuggingBackground": "#243449E6",                          // Status Bar background when program is being debugged
+            "statusBar.noFolderBackground": "#000000ca",                           // Status Bar background when no folder is opened
+            "statusBarItem.activeBackground": "#00ff9f30",                      // Status Bar item background when clicking
+            "statusBarItem.hoverBackground": "#00ff9f30",                       // Status Bar item background when hovering
+            "statusBarItem.prominentBackground": "#00110b",                     // Status Bar prominent items background color
+            "statusBarItem.prominentHoverBackground": "#00ff9f30",              // Status Bar prominent items background when hovering
+            "statusBarItem.remoteBackground": "#00110b",                        // Background remote indicator on status bar
+            "statusBarItem.remoteHoverBackground": "#00ff9f30",                 // Background remote indicator on status bar when hovering
+            "statusBarItem.errorBackground": "#ff1e0030",                       // Status bar error items background color
+            "statusBarItem.errorHoverBackground": "#ff1e0030",                  // Status bar error items background when hovering
+            "statusBarItem.warningBackground": "#ffcb6b30",                     // Status bar warning items background color
+            "statusBarItem.warningHoverBackground": "#ffcb6b30",                // Status bar warning items background when hovering
+            "statusBarItem.compactHoverBackground": "#00ff9f30",                // Status bar item background when hovering item that contains two
+            "statusBarItem.offlineBackground": "#00110b",                       // Status bar item background when workbench is offline
+            "statusBarItem.offlineHoverBackground": "#00ff9f30",                // Status bar item background hover when workbench is offline
+            "toolbar.hoverBackground": "#00ff9f30",                             // Toolbar background when hovering over actions using mouse
+            "toolbar.activeBackground": "#00ff9f30",                            // Toolbar background when holding mouse over actions
+            "editorActionList.background": "#00110b",                           // Action List background color
+            "editorActionList.focusBackground": "#00ff9f30",                    // Action List background focused item
+            "actionBar.toggledBackground": "#00110b",                           // Background toggled action items in action bar
+            "button.background": "#00200075",                                      // Button background color
+            "button.hoverBackground": "#00590071",                              // Button background when hovering
+            "button.secondaryBackground": "#48000069",                             // Secondary button background color
+            "button.secondaryHoverBackground": "#8b00006a",                     // Secondary button background when hovering
+            "checkbox.background": "#00110b",                                   // Background checkbox widget
+            "checkbox.disabled.background": "#00110b",                          // Background of disabled checkbox
+            "checkbox.selectBackground": "#00110b",                             // Background checkbox widget when element it's in is selected
+            "radio.activeBackground": "#00ff9f30",                              // Background active radio option
+            "radio.inactiveBackground": "#00ff9f30",                            // Background inactive radio option
+            "radio.inactiveHoverBackground": "#00ff9f30",                       // Background inactive active radio option when hovering
+            "dropdown.background": "#161B22",                                      // Dropdown background
+            "dropdown.listBackground": "#00160e",                                  // Dropdown list background
+            "input.background": "#001a10fb",                                       // Input box background
+            "inputOption.activeBackground": "#00ff9de7",                           // Background activated options in input fields
+            "inputOption.hoverBackground": "#00ff9f30",                         // Background activated options in input fields
+            "inputValidation.errorBackground": "#ff1e0030",                     // Input validation background error severity
+            "inputValidation.infoBackground": "#82aaff30",                      // Input validation background information severity
+            "inputValidation.warningBackground": "#ffcb6b30",                   // Input validation background information warning
+            "scrollbar.background": "#00110b",                                  // Scrollbar track background color
+            "scrollbarSlider.activeBackground": "#ff1e00ae",                       // Scrollbar slider background when clicked
+            "scrollbarSlider.background": "#ea002b30",                             // Scrollbar slider background color
+            "scrollbarSlider.hoverBackground": "#ff1e00ae",                        // Scrollbar slider background when hovering
+            "badge.background": "#00ff00A1",                                         // Badge background color
+            "progressBar.background": "#00110b",                                // Background progress bar shown for long running operations
+            "gauge.background": "#00110b",                                      // Gauge background color
+            "gauge.warningBackground": "#ffcb6b30",                             // Gauge warning background color
+            "gauge.errorBackground": "#ff1e0030",                               // Gauge error background color
+            "list.activeSelectionBackground": "#264F78CC",                         // List/Tree background selected item when list/tree is active
+            "list.dropBackground": "#00110b",                                   // List/Tree drag and drop background when moving items around using
+            "list.focusBackground": "#00ff9f30",                                // List/Tree background focused item when list/tree is active
+            "list.hoverBackground": "#82AAFF14",                                   // List/Tree background when hovering over items using mouse
+            "list.inactiveSelectionBackground": "#264F7870",                       // List/Tree background selected item when list/tree is inactive
+            "list.inactiveFocusBackground": "#00ff9f30",                        // List background focused item when list is inactive
+            "listFilterWidget.background": "#00110b",                           // List/Tree Filter background typed text when searching inside list/tree
+            "list.filterMatchBackground": "#00ff9f30",                          // Background filtered matches in lists and trees
+            "list.dropBetweenBackground": "#00110b",                            // List/Tree drag and drop border when moving items between items
+            "tree.tableOddRowsBackground": "#00110b",                           // Background odd table rows
+            "quickInput.background": "#161B22",                                    // Quick input background color
+            "quickInputList.focusBackground": "#00ff9f30",                      // Quick picker background focused item
+            "quickInputTitle.background": "#00110b",                            // Quick picker title background color
+            "keybindingLabel.background": "#00110b",                            // Keybinding label background color
+            "keybindingTable.headerBackground": "#00110b",                      // Background keyboard shortcuts table header
+            "keybindingTable.rowsBackground": "#00110b",                        // Background keyboard shortcuts table alternating rows
+            "notificationCenterHeader.background": "#00110b",                   // Notification Center header background color
+            "notifications.background": "#161B22",                                 // Notification background color
+            "banner.background": "#00110b",                                     // Banner background color
+            "textBlockQuote.background": "#00110b",                             // Background block quotes in text
+            "textCodeBlock.background": "#00110b",                              // Background code blocks in text
+            "textPreformat.background": "#00110b",                              // Background preformatted text segments
+            "welcomePage.background": "#00110b",                                // Background Welcome page
+            "welcomePage.progress.background": "#00110b",                       // Foreground Welcome page progress bars
+            "welcomePage.tileBackground": "#00110b",                            // Background tiles on Welcome page
+            "welcomePage.tileHoverBackground": "#00ff9f30",                     // Hover background tiles on Welcome page
+            "walkThrough.embeddedEditorBackground": "#00110b",                  // Background embedded editors on Interactive Playground
+            "settings.dropdownBackground": "#00110b",                           // Dropdown background
+            "settings.checkboxBackground": "#00110b",                           // Checkbox background
+            "settings.rowHoverBackground": "#00ff9f30",                         // Background settings row when hovered
+            "settings.textInputBackground": "#00110b",                          // Text input box background
+            "settings.numberInputBackground": "#00110b",                        // Number input box background
+            "settings.focusedRowBackground": "#00ff9f30",                       // Background focused setting row
+            "extensionButton.prominentBackground": "#00110b",                   // Extension view button background color
+            "extensionButton.prominentHoverBackground": "#00ff9f30",            // Extension view button background hover color
+            "extensionButton.background": "#00110b",                            // Button background extension actions
+            "extensionButton.hoverBackground": "#00ff9f30",                     // Button background hover extension actions
+            "extensionBadge.remoteBackground": "#00110b",                       // Background remote badge in extensions view
+            "scmGraph.historyItemHoverDefaultLabelBackground": "#00ff9f30",     // History item hover default label background color
+            "debugToolBar.background": "#00110b",                               // Debug toolbar background color
+            "editor.stackFrameHighlightBackground": "#00ff9f30",                // Background top stack frame highlight in editor
+            "editor.focusedStackFrameHighlightBackground": "#00ff9f30",         // Background focused stack frame highlight in editor
+            "editor.inlineValuesBackground": "#00110b",                         // Debug inline value background
+            "debugView.exceptionLabelBackground": "#00110b",                    // Background label shown in CALL STACK view when debugger breaks
+            "debugView.stateLabelBackground": "#00110b",                        // Background label in CALL STACK view showing current session's
+            "testing.peekHeaderBackground": "#00110b",                          // Peek view borders and arrow
+            "testing.message.error.lineBackground": "#ff1e0030",                // Margin beside error messages shown inline in editor
+            "testing.message.info.lineBackground": "#82aaff30",                 // Margin beside info messages shown inline in editor
+            "testing.messagePeekHeaderBackground": "#00110b",                   // Peek view borders and arrow when peeking logged message
+            "testing.coveredBackground": "#00110b",                             // Background text that was covered
+            "testing.coveredGutterBackground": "#00110b",                       // Gutter regions where code was covered
+            "testing.uncoveredBranchBackground": "#00110b",                     // Background of widget shown for uncovered branch
+            "testing.uncoveredBackground": "#00110b",                           // Background text that was not covered
+            "testing.uncoveredGutterBackground": "#00110b",                     // Gutter regions where code not covered
+            "testing.coverCountBadgeBackground": "#00110b",                     // Background for badge indicating execution count
+            "testing.message.error.badgeBackground": "#ff1e0030",               // Background test error messages shown inline in editor
+            "notebook.editorBackground": "#00110b",                             // Notebook background color
+            "notebook.cellHoverBackground": "#00ff9f30",                        // Background cell when cell is hovered
+            "notebook.cellStatusBarItemHoverBackground": "#00ff9f30",           // Background notebook cell status bar items
+            "notebook.cellEditorBackground": "#00110b",                         // Notebook cell editor background
+            "notebook.focusedCellBackground": "#00ff9f30",                      // Background cell when cell is focused
+            "notebook.selectedCellBackground": "#00ff9f30",                     // Background cell when cell is selected
+            "notebook.symbolHighlightBackground": "#00ff9f30",                  // Background highlighted cell
+            "notebookScrollbarSlider.activeBackground": "#00ff9f30",            // Notebook scrollbar slider background when clicked
+            "notebookScrollbarSlider.background": "#00110b",                    // Notebook scrollbar slider background color
+            "notebookScrollbarSlider.hoverBackground": "#00ff9f30",             // Notebook scrollbar slider background when hovering
+            "chat.requestBackground": "#00110b",                                // Background chat request
+            "chat.slashCommandBackground": "#00110b",                           // Background chat slash command
+            "chat.avatarBackground": "#00110b",                                 // Background chat avatar
+            "chat.requestBubbleBackground": "#00110b",                          // Background chat request bubble
+            "chat.requestBubbleHoverBackground": "#00ff9f30",                   // Background chat request bubble on hover
+            "inlineChat.background": "#00110b",                                 // Background interactive editor widget
+            "inlineChatInput.background": "#00110b",                            // Background interactive editor input
+            "agents.background": "#00110b",                                     // Background agent sessions window shell and gradient base
+            "agentsPanel.background": "#00110b",                                // Background card panels (chat, files, terminal) in agent sessions window
+            "agentFeedbackEditorWidget.background": "#00110b",                  // Background agent feedback widget shown in editor
+            "agentsUpdateButton.downloadingBackground": "#00110b",              // Background update button to show download progress in agent sessions
+            "agentsUpdateButton.downloadedBackground": "#00110b",               // Background update button when download is complete in agent sessions
+            "agentsChatInput.background": "#00110b",                            // Background chat input field in agent sessions window
+            "agentsNewSessionButton.background": "#00110b",                     // Background New Session button in agent sessions sidebar
+            "agentsNewSessionButton.hoverBackground": "#00ff9f30",              // Background New Session button when hovered in agent sessions sidebar
+            "agentsBadge.background": "#00110b",                                // Background badges in agent sessions window
+            "agentsUnreadBadge.background": "#00110b",                          // Background unread sessions count badge on sidebar toggle
+            "activeSessionView.background": "#00ff9f30",                        // Background active session view in agent sessions window
+            "inactiveSessionView.background": "#00ff9f30",                      // Background inactive session view in agent sessions window
+            "agentStatusIndicator.background": "#00110b",                       // Background agent status indicator in titlebar
+            "surface.background": "#00110b",                                    // Background framed container surfaces ("cards"), such as floating workbench panels
+            "modernTab.activeBackground": "#00ff9f30",                          // Background active tabs when modern tab style is enabled
+            "modernTab.hoverBackground": "#00ff9f30",                           // Background tabs when hovering and modern tab style is enabled
+            "modernEditorTab.activeBackground": "#00ff9f30",                    // Background active editor tabs when modern tab style is enabled
+            "modernEditorTab.activeActionBackground": "#00ff9f30",              // Opaque background tab actions on active editor tabs when modern
+            "modernEditorTab.inactiveBackground": "#00ff9f30",                  // Background inactive editor tabs when modern tab style is enabled
+            "modernEditorTab.hoverBackground": "#00ff9f30",                     // Background editor tabs when hovering and modern tab style
+            "modernEditorTab.hoverActionBackground": "#00ff9f30",               // Opaque background tab actions on editor tabs when hovering
+            "modernEditorTab.activeHoverBackground": "#00ff9f30",               // Background active editor tabs when hovering and modern tab style
+            "modernEditorTab.activeHoverActionBackground": "#00ff9f30",         // Opaque background tab actions on active editor tabs when hovering
+            "modernEditorTab.selectedActionBackground": "#00ff9f30",            // Opaque background tab actions on selected editor tabs when modern
+            "modernActivityBar.background": "#00110b",                          // Background Activity Bar in default side position when modern UI
+            "modernActivityBar.inactiveBackground": "#00ff9f30",                // Background Activity Bar in inactive window when it
+            "modernActivityBarItem.activeBackground": "#00ff9f30",              // Background active Activity Bar items in default side position
+            "modernActivityBarItem.hoverBackground": "#00ff9f30",               // Background Activity Bar items in default side position when hovering
+            "modernUI.shellBackground": "#00110b",                              // Background shell visible around floating workbench surfaces when modern UI
+            "modernUI.inactiveShellBackground": "#00ff9f30",                    // Background shell visible around floating workbench surfaces when window
 
-        
-        "activityBarBadge.background": "#0cd4df",
-        "activityBarBadge.foreground": "#0e0407",
-        "activityBar.activeBorder": "#00ff9f",
-        "activityBar.activeBackground": "#82aaffb5",
-        "sideBar.background": "#0000000f",
-        "sideBar.foreground": "#c4c4c494",
-        "sideBar.border": "#00ff9d76",
-        "sideBarTitle.foreground": "#00ff9f80",
-        "sideBarTitle.background": "#001a108b",
-        "sideBarSectionHeader.background": "#001a108b",
-        "sideBarSectionHeader.foreground": "#00ff9d6b",
-        "editor.background": "#00000084",
-        "editor.foreground": "#fafafa8c",
-        "editorLineNumber.foreground": "#00905990",
-        "editorLineNumber.activeForeground": "#00ff9d90",
-        "editorCursor.foreground": "#00ff9f",
-        "editor.selectionBackground": "#264F78CC",
-        "editor.selectionHighlightBackground": "#00ff9dee",
-        "editor.findMatchBackground": "#d2ce8460",
-        "editor.findMatchBorder": "#d2ce8460",
-        "editor.findMatchHighlightBorder": "#d2ce8460",
-        "editor.lineHighlightBorder": "#f78c6c01",
-        "editorError.foreground": "#ff1e00",
-        "editorError.background": "#033d6d00",
-        "editorInfo.background": "#ea002b97",
-        "editorHint.border": "#0caecb",
-        "editorGutter.background": "#00000000",
-        "diffEditor.border": "#ea002b",
-        "editorGroup.border": "#FFFFFF14",
-        "editorGroupHeader.tabsBackground": "#00000000",
-        "editorGroupHeader.tabsBorder": "#00ff9f",
-        "editorGroupHeader.border": "#00ff9f90",
-        "editorGroup.emptyBackground": "#00000000",
-        "tab.activeBackground": "#00000000",
-        "tab.unfocusedActiveBackground": "#00000000",
-        "tab.activeForeground": "#00ff9d",
-        "tab.border": "#00ff9d85",
-        "tab.activeBorderTop": "#82AAFF",
-        "tab.unfocusedActiveBorderTop": "#82AAFF66",
-        "tab.inactiveBackground": "#00000000",
-        "tab.unfocusedInactiveBackground": "#00000000",
-        "tab.inactiveForeground": "#00ff9d60",
-        "tab.unfocusedActiveForeground": "#00ff9d",
-        "tab.unfocusedInactiveForeground": "#00ff9d",
-        "statusBar.background": "#49000070",
-        "statusBar.foreground": "#ff0000",
-        "statusBar.border": "#f90000e1",
-        "statusBar.debuggingBackground": "#243449E6",
-        "statusBar.noFolderBackground": "#00000000",
-        "window.activeBorder": "#ccccccFF",
-        "dropdown.background": "#161B22",
-        "dropdown.listBackground": "#00160e",
-        "dropdown.border": "#00ff9f",
-        "dropdown.foreground": "#00ff9f",
-        "input.background": "#001a10fb",
-        "input.border": "#00ff9de7",
-        "input.foreground": "#00ff9d",
-        "input.placeholderForeground": "#00ff9d9d",
-        "inputOption.activeBackground": "#00ff9de7",
-        "inputOption.activeForeground": "#001a10fb",
-        "scrollbarSlider.background": "#ea002b30",
-        "scrollbarSlider.hoverBackground": "#ff1e00ae",
-        "scrollbarSlider.activeBackground": "#ff1e00ae",
-        "badge.background": "#00ff9f",
-        "badge.foreground": "#00160e",
-        "list.activeSelectionBackground": "#264F78CC",
-        "list.activeSelectionForeground": "#FFFFFF",
-        "list.hoverBackground": "#82AAFF14",
-        "list.inactiveSelectionBackground": "#264F7870",
-        "list.inactiveSelectionForeground": "#00ff9f",
-        "list.errorForeground": "#ff1e00",
-        "button.background": "#00200075",
-        "button.foreground": "#00ff00A1",
-        "button.secondaryBackground": "#200000FF",
-        "button.secondaryForeground": "#ff1e00ae",
-        "panel.background": "#00000000",
-        "panel.border": "#FFFFFF14",
-        "panelTitle.activeForeground": "#00ff9f",
-        "panelSectionHeader.background": "#00ff9f",
-        "panelSectionHeader.foreground": "#0caecb",
-        "interactive.activeCodeBorder": "#01436fFF",
-        "editorWidget.background": "#161B22",
-        "editorWidget.foreground": "#00ff9de7",
-        "editorSuggestWidget.background": "#161B22",
-        "editorSuggestWidget.border": "#00ff9dd7",
-        "editorSuggestWidget.foreground": "#00ff9dd2",
-        "editorSuggestWidget.highlightForeground": "#00ff9dd2",
-        "editorSuggestWidget.focusHighlightForeground": "#00ff9dd2",
-        "editorSuggestWidget.selectedBackground": "#00ff9d6c",
-        "editorSuggestWidget.selectedForeground": "#00ff9dd2",
-        "editorHoverWidget.foreground": "#00ff9dde",
-        "editorHoverWidget.background": "#00110bf6",
-        "editorHoverWidget.border": "#00ff9dee",
+        // ----- FOREGROUNDS -----
+            "foreground": "#bdbdbdb5",                                            // Overall foreground color
+            "disabledForeground": "#00ff00A1",                                    // Overall foreground for disabled elements
+            "descriptionForeground": "#00ff00A1",                                 // Foreground description text providing additional information, for example for label
+            "errorForeground": "#ff1e00",                                       // Overall foreground error messages (this is only used if not
+            "icon.foreground": "#00ff00A1",                                       // Default icons in workbench
+            "titleBar.activeForeground": "#04b204a1",                              // Title Bar foreground when window is active
+            "titleBar.inactiveForeground": "#04b204a1",                            // Title Bar foreground when window is inactive
+            // "menubar.selectionForeground": "#00ff00A1",                           // Foreground selected menu item in menubar
+            "menu.foreground": "#00ff00A1",                                       // Foreground menu items
+            "menu.selectionForeground": "#00ff00A1",                              // Foreground selected menu item in menus
+            "commandCenter.foreground": "#00ff00A1",                              // Foreground Command Center
+            "commandCenter.activeForeground": "#00ff00A1",                        // Active foreground Command Center
+            "commandCenter.inactiveForeground": "#00ff00A1",                      // Foreground Command Center when window is inactive
+            "activityBar.foreground": "#bdbdbdb5",                                   // Activity Bar foreground (for example used for icons).
+            "activityBar.inactiveForeground": "#bdbdbdb5",                        // Activity Bar item foreground when it is inactive
+            "activityBarBadge.foreground": "#ff0000",                              // Activity notification badge foreground color
+            "activityBarTop.foreground": "#bdbdbdb5",                             // Active foreground item in Activity bar when it
+            "activityBarTop.inactiveForeground": "#bdbdbdb5",                     // Inactive foreground item in Activity bar when it
+            "activityWarningBadge.foreground": "#ffcb6b",                       // Foreground warning activity badge
+            "activityErrorBadge.foreground": "#ff1e00",                         // Foreground error activity badge
+            "profileBadge.foreground": "#00ff00A1",                               // Profile badge foreground color
+            "sideBar.foreground": "#c4c4c494",                                     // Side Bar foreground color
+            "sideBarTitle.foreground": "#00ff9f80",                                // Side Bar title foreground color
+            "sideBarSectionHeader.foreground": "#00ff9d6b",                        // Side Bar section header foreground color
+            "editorGroup.dropIntoPromptForeground": "#00ff00A1",                  // Foreground text shown over editors when dragging files
+            "tab.activeForeground": "#00ff9d",                                     // Active Tab foreground in active group
+            "tab.selectedForeground": "#00ff00A1",                                // Foreground of selected tab
+            "tab.inactiveForeground": "#00ff9d60",                                 // Inactive Tab foreground in active group
+            "tab.unfocusedActiveForeground": "#00ff9d",                            // Active tab foreground in inactive editor group
+            "tab.unfocusedInactiveForeground": "#00ff9d",                          // Inactive tab foreground in inactive editor group
+            "tab.hoverForeground": "#00ff00A1",                                   // Tab foreground when hovering
+            "tab.unfocusedHoverForeground": "#00ff00A1",                          // Tab foreground in unfocused group when hovering
+            "breadcrumb.foreground": "#00ff00A1",                                 // Breadcrumb items
+            "breadcrumb.focusForeground": "#00ff00A1",                            // Focused breadcrumb items
+            "breadcrumb.activeSelectionForeground": "#00ff00A1",                  // Selected breadcrumb items
+            "editor.foreground": "#fafafa8c",                                      // Editor default foreground color
+            "editorLineNumber.foreground": "#00905990",                            // Editor line numbers
+            "editorLineNumber.activeForeground": "#00ff9d90",                      // Active editor line number
+            "editorLineNumber.dimmedForeground": "#00ff00A1",                     // Final editor line when editor.renderFinalNewline is set to dimmed
+            "editorCursor.foreground": "#00e400a1",                                  // Editor cursor
+            "editorMultiCursor.primary.foreground": "#00ff00A1",                  // Primary editor cursor when multiple cursors are present
+            "editorMultiCursor.secondary.foreground": "#00ff00A1",                // Secondary editor cursors when multiple cursors are present
+            "editor.placeholder.foreground": "#00ff00A1",                         // Foreground placeholder text in editor
+            "editor.selectionForeground": "#00ff00A1",                            // Selected text for high contrast
+            "editor.findMatchForeground": "#00ff00A1",                            // Text current search match
+            "editor.findMatchHighlightForeground": "#00ff9f30",                   // Foreground other search matches
+            "search.resultsInfoForeground": "#82aaff",                          // Text in search viewlet's completion message
+            "editorLink.activeForeground": "#00ff00A1",                           // Active links
+            "editorWhitespace.foreground": "#00ff00A1",                           // Whitespace characters in editor
+            "editorInlayHint.foreground": "#00ff00A1",                            // Foreground inline hints
+            "editorInlayHint.typeForeground": "#00ff00A1",                        // Foreground inline hints for types
+            "editorInlayHint.parameterForeground": "#00ff00A1",                   // Foreground inline hints for parameters
+            "editorRuler.foreground": "#00ff00A1",                                // Editor rulers
+            "editorCodeLens.foreground": "#00ff00A1",                             // Foreground editor CodeLens
+            "editorLightBulb.foreground": "#00ff00A1",                            // Used for lightbulb actions icon
+            "editorLightBulbAutoFix.foreground": "#00ff00A1",                     // Used for lightbulb auto fix actions icon
+            "editorLightBulbAi.foreground": "#00ff00A1",                          // Used for lightbulb AI icon
+            "editorBracketMatch.foreground": "#00ff00A1",                         // Foreground matching brackets
+            "editorBracketHighlight.unexpectedBracket.foreground": "#00ff00A1",   // Foreground unexpected brackets
+            "editor.foldPlaceholderForeground": "#00ff00A1",                      // Collapsed text after first line of folded range
+            "editorOverviewRuler.findMatchForeground": "#00ff00A1",               // Overview ruler marker find matches
+            "editorOverviewRuler.rangeHighlightForeground": "#00ff00A1",          // Overview ruler marker highlighted ranges, like by Quick Open, Symbol
+            "editorOverviewRuler.selectionHighlightForeground": "#00ff00A1",      // Overview ruler marker selection highlights
+            "editorOverviewRuler.wordHighlightForeground": "#00ff00A1",           // Overview ruler marker symbol highlights
+            "editorOverviewRuler.wordHighlightStrongForeground": "#00ff00A1",     // Overview ruler marker write-access symbol highlights
+            "editorOverviewRuler.wordHighlightTextForeground": "#00ff00A1",       // Overview ruler marker textual occurrence for symbol
+            "editorOverviewRuler.modifiedForeground": "#82aaff",                // Overview ruler marker modified content
+            "editorOverviewRuler.addedForeground": "#00ff00A1",                   // Overview ruler marker added content
+            "editorOverviewRuler.deletedForeground": "#ff1e00",                 // Overview ruler marker deleted content
+            "editorOverviewRuler.errorForeground": "#ff1e00",                   // Overview ruler marker errors
+            "editorOverviewRuler.warningForeground": "#ffcb6b",                 // Overview ruler marker warnings
+            "editorOverviewRuler.infoForeground": "#82aaff",                    // Overview ruler marker infos
+            "editorOverviewRuler.bracketMatchForeground": "#00ff00A1",            // Overview ruler marker matching brackets
+            "editorOverviewRuler.commentDraftForeground": "#00ff00A1",            // Editor overview ruler decoration comment threads with draft comments
+            "editorError.foreground": "#ff1e00",                                   // Foreground error squiggles in editor
+            "editorWarning.foreground": "#ffcb6b",                              // Foreground warning squiggles in editor
+            "editorInfo.foreground": "#82aaff",                                 // Foreground info squiggles in editor
+            "editorHint.foreground": "#00ff00A1",                                 // Foreground hints in editor
+            "problemsErrorIcon.foreground": "#ff1e00",                          // Used for problems error icon
+            "problemsWarningIcon.foreground": "#ffcb6b",                        // Used for problems warning icon
+            "problemsInfoIcon.foreground": "#82aaff",                           // Used for problems info icon
+            "editorGutter.commentRangeForeground": "#00ff00A1",                   // Editor gutter decoration commenting ranges
+            "editorGutter.commentGlyphForeground": "#00ff00A1",                   // Editor gutter decoration commenting glyphs
+            "editorGutter.commentUnresolvedGlyphForeground": "#00ff00A1",         // Editor gutter decoration commenting glyphs for unresolved comment threads
+            "editorGutter.foldingControlForeground": "#00ff00A1",                 // Folding control in editor gutter
+            "editorGutter.itemGlyphForeground": "#00ff00A1",                      // Editor gutter decoration gutter item glyphs
+            "editorGutter.commentDraftGlyphForeground": "#00ff00A1",              // Editor gutter decoration commenting glyphs for comment threads with draft
+            "inlineEdit.gutterIndicator.primaryForeground": "#00ff00A1",          // Foreground primary inline edit gutter indicator
+            "inlineEdit.gutterIndicator.secondaryForeground": "#00ff00A1",        // Foreground secondary inline edit gutter indicator
+            "inlineEdit.gutterIndicator.successfulForeground": "#00ff00A1",       // Foreground successful inline edit gutter indicator
+            "editorWidget.foreground": "#00ff9de7",                                // Foreground editor widgets, such as find/replace
+            "editorSuggestWidget.foreground": "#00ff9dd2",                         // Foreground suggestion widget
+            "editorSuggestWidget.focusHighlightForeground": "#00ff9dd2",           // Match highlights in suggest widget when item is focused
+            "editorSuggestWidget.highlightForeground": "#00ff9dd2",                // Match highlights in suggestion widget
+            "editorSuggestWidget.selectedForeground": "#00ff9dd2",                 // Foreground selected entry in suggest widget
+            "editorSuggestWidget.selectedIconForeground": "#00ff00A1",            // Icon foreground selected entry in suggest widget
+            "editorSuggestWidgetStatus.foreground": "#00ff00A1",                  // Foreground suggest widget status
+            "editorHoverWidget.foreground": "#00ff9dde",                           // Foreground editor hover
+            "editorHoverWidget.highlightForeground": "#00ff00A1",                 // Foreground active item in parameter hint
+            "editorGhostText.foreground": "#00ff00A1",                            // Foreground ghost text shown by inline completion providers and suggest
+            "peekViewResult.fileForeground": "#00ff00A1",                         // Foreground file nodes in peek view result list
+            "peekViewResult.lineForeground": "#00ff00A1",                         // Foreground line nodes in peek view result list
+            "peekViewResult.selectionForeground": "#00ff00A1",                    // Foreground selected entry in peek view result list
+            "peekViewTitleDescription.foreground": "#00ff00A1",                   // Peek view title info
+            "peekViewTitleLabel.foreground": "#00ff00A1",                         // Peek view title
+            "diffEditorOverview.insertedForeground": "#00ff00A1",                 // Diff overview ruler foreground for inserted content
+            "diffEditorOverview.removedForeground": "#ff1e00",                  // Diff overview ruler foreground for removed content
+            "diffEditor.unchangedRegionForeground": "#00ff00A1",                  // Foreground unchanged blocks in diff editor
+            "editorOverviewRuler.currentContentForeground": "#00ff00A1",          // Current overview ruler foreground for inline merge conflicts
+            "editorOverviewRuler.incomingContentForeground": "#00ff00A1",         // Incoming overview ruler foreground for inline merge conflicts
+            "editorOverviewRuler.commonContentForeground": "#00ff00A1",           // Common ancestor overview ruler foreground for inline merge conflicts
+            "editorOverviewRuler.commentForeground": "#00ff00A1",                 // Editor overview ruler decoration resolved comments
+            "editorOverviewRuler.commentUnresolvedForeground": "#00ff00A1",       // Editor overview ruler decoration unresolved comments
+            "panelTitle.activeForeground": "#00ff00A1",                              // Title active panel
+            "panelTitle.inactiveForeground": "#bdbdbdb5",                         // Title inactive panel
+            "panelTitleBadge.foreground": "#00ff00A1",                            // Panel title badge foreground color
+            "panelSectionHeader.foreground": "#0caecb",                            // Panel section header foreground color
+            "terminal.foreground": "#D6DEEB",                                      // Default foreground Integrated Terminal
+            "terminal.selectionForeground": "#00ff00A1",                          // Selection foreground terminal
+            "terminalCursor.foreground": "#82AAFF",                                // Foreground terminal cursor
+            "terminalOverviewRuler.cursorForeground": "#00ff00A1",                // Overview ruler cursor color
+            "terminalOverviewRuler.findMatchForeground": "#00ff00A1",             // Overview ruler marker find matches in terminal
+            "terminal.initialHintForeground": "#00ff00A1",                        // Foreground terminal initial hint
+            "terminalCommandGuide.foreground": "#00ff00A1",                       // Foreground terminal command guide that appears to left of command
+            "terminalSymbolIcon.aliasForeground": "#00ff00A1",                    // Foreground alias icon
+            "terminalSymbolIcon.branchForeground": "#00ff00A1",                   // Foreground branch icon
+            "terminalSymbolIcon.commitForeground": "#00ff00A1",                   // Foreground commit icon
+            "terminalSymbolIcon.flagForeground": "#00ff00A1",                     // Foreground flag icon
+            "terminalSymbolIcon.optionForeground": "#00ff00A1",                   // Foreground option icon
+            "terminalSymbolIcon.optionValueForeground": "#00ff00A1",              // Foreground enum member icon
+            "terminalSymbolIcon.methodForeground": "#00ff00A1",                   // Foreground method icon
+            "terminalSymbolIcon.argumentForeground": "#00ff00A1",                 // Foreground argument icon
+            "terminalSymbolIcon.inlineSuggestionForeground": "#00ff00A1",         // Foreground inline suggestion icon
+            "terminalSymbolIcon.fileForeground": "#00ff00A1",                     // Foreground file icon
+            "terminalSymbolIcon.folderForeground": "#00ff00A1",                   // Foreground folder icon
+            "terminalSymbolIcon.pullRequestDoneForeground": "#00ff00A1",          // Foreground completed pull request icon
+            "terminalSymbolIcon.pullRequestForeground": "#00ff00A1",              // Foreground pull request icon
+            "terminalSymbolIcon.remoteForeground": "#00ff00A1",                   // Foreground remote icon
+            "terminalSymbolIcon.stashForeground": "#00ff00A1",                    // Foreground stash icon
+            "terminalSymbolIcon.symbolicLinkFileForeground": "#00ff00A1",         // Foreground symbolic link file icon
+            "terminalSymbolIcon.symbolicLinkFolderForeground": "#00ff00A1",       // Foreground symbolic link folder icon
+            "terminalSymbolIcon.tagForeground": "#00ff00A1",                      // Foreground tag icon
+            "statusBar.foreground": "#ff0000",                                     // Status Bar foreground color
+            "statusBar.debuggingForeground": "#00ff00A1",                         // Status Bar foreground when program is being debugged
+            "statusBar.noFolderForeground": "#00ff00A1",                          // Status Bar foreground when no folder is opened
+            "statusBarItem.hoverForeground": "#00ff00A1",                         // Status bar item foreground when hovering
+            "statusBarItem.prominentForeground": "#00ff00A1",                     // Status Bar prominent items foreground color
+            "statusBarItem.prominentHoverForeground": "#00ff00A1",                // Status bar prominent items foreground when hovering
+            "statusBarItem.remoteForeground": "#00ff00A1",                        // Foreground remote indicator on status bar
+            "statusBarItem.remoteHoverForeground": "#00ff00A1",                   // Foreground remote indicator on status bar when hovering
+            "statusBarItem.errorForeground": "#ff1e00",                         // Status bar error items foreground color
+            "statusBarItem.errorHoverForeground": "#ff1e00",                    // Status bar error items foreground when hovering
+            "statusBarItem.warningForeground": "#ffcb6b",                       // Status bar warning items foreground color
+            "statusBarItem.warningHoverForeground": "#ffcb6b",                  // Status bar warning items foreground when hovering
+            "statusBarItem.offlineForeground": "#00ff00A1",                       // Status bar item foreground when workbench is offline
+            "statusBarItem.offlineHoverForeground": "#00ff00A1",                  // Status bar item foreground hover when workbench is offline
+            "editorActionList.foreground": "#00ff00A1",                           // Action List foreground color
+            "editorActionList.focusForeground": "#00ff00A1",                      // Action List foreground focused item
+            "button.foreground": "#00ff00A1",                                      // Button foreground color
+            "button.secondaryForeground": "#ff1e00ae",                             // Secondary button foreground color
+            "checkbox.foreground": "#00ff00A1",                                   // Foreground checkbox widget
+            "checkbox.disabled.foreground": "#00ff00A1",                          // Foreground of disabled checkbox
+            "radio.activeForeground": "#00ff00A1",                                // Foreground active radio option
+            "radio.inactiveForeground": "#00ff00A1",                              // Foreground inactive radio option
+            "dropdown.foreground": "#00ff00A1",                                      // Dropdown foreground
+            "input.foreground": "#00ff9d",                                         // Input box foreground
+            "input.placeholderForeground": "#00ff9d9d",                            // Input box foreground placeholder text
+            "inputOption.activeForeground": "#001a10fb",                           // Foreground activated options in input fields
+            "inputValidation.errorForeground": "#ff1e00",                       // Input validation foreground error severity
+            "inputValidation.infoForeground": "#82aaff",                        // Input validation foreground information severity
+            "inputValidation.warningForeground": "#ffcb6b",                     // Input validation foreground warning severity
+            "badge.foreground": "#00160e",                                         // Badge foreground color
+            "gauge.foreground": "#00ff00A1",                                      // Gauge foreground color
+            "gauge.warningForeground": "#ffcb6b",                               // Gauge warning foreground color
+            "gauge.errorForeground": "#ff1e00",                                 // Gauge error foreground color
+            "list.activeSelectionForeground": "#FFFFFF",                           // List/Tree foreground selected item when list/tree is active
+            "list.activeSelectionIconForeground": "#00ff00A1",                    // List/Tree icon foreground selected item when list/tree is active
+            "list.focusForeground": "#00ff00A1",                                  // List/Tree foreground focused item when list/tree is active
+            "list.focusHighlightForeground": "#00ff00A1",                         // List/Tree foreground match highlights on actively focused items when searching
+            "list.highlightForeground": "#00ff00A1",                              // List/Tree foreground match highlights when searching inside list/tree
+            "list.hoverForeground": "#00ff00A1",                                  // List/Tree foreground when hovering over items using mouse
+            "list.inactiveSelectionForeground": "#00ff00A1",                         // List/Tree foreground selected item when list/tree is inactive
+            "list.inactiveSelectionIconForeground": "#00ff00A1",                  // List/Tree icon foreground selected item when list/tree is inactive
+            "list.invalidItemForeground": "#00ff00A1",                            // List/Tree foreground invalid items, for example unresolved root in explorer
+            "list.errorForeground": "#ff1e00",                                     // Foreground list items containing errors
+            "list.warningForeground": "#ffcb6b",                                // Foreground list items containing warnings
+            "list.deemphasizedForeground": "#00ff00A1",                           // List/Tree foreground items that are deemphasized
+            "pickerGroup.foreground": "#00ff00A1",                                // Quick picker (Quick Open) grouping labels
+            "quickInput.foreground": "#00ff00A1",                                 // Quick input foreground color
+            "quickInputList.focusForeground": "#00ff00A1",                        // Quick picker foreground focused item
+            "quickInputList.focusIconForeground": "#00ff00A1",                    // Quick picker icon foreground focused item
+            "keybindingLabel.foreground": "#00ff00A1",                            // Keybinding label foreground color
+            "notificationCenterHeader.foreground": "#00ff00A1",                   // Notification Center header foreground color
+            "notifications.foreground": "#00ff00A1",                              // Notification foreground color
+            "notificationLink.foreground": "#00ff00A1",                           // Notification links foreground color
+            "notificationsErrorIcon.foreground": "#ff1e00",                     // Used for notification error icon
+            "notificationsWarningIcon.foreground": "#ffcb6b",                   // Used for notification warning icon
+            "notificationsInfoIcon.foreground": "#82aaff",                      // Used for notification info icon
+            "banner.foreground": "#00ff00A1",                                     // Banner foreground color
+            "banner.iconForeground": "#00ff00A1",                                 // Icon in front of banner text
+            "textLink.activeForeground": "#00ff00A1",                             // Foreground links in text when clicked on and on mouse
+            "textLink.foreground": "#00ff00A1",                                   // Foreground links in text
+            "textPreformat.foreground": "#00ff00A1",                              // Foreground preformatted text segments
+            "textSeparator.foreground": "#00ff00A1",                              // Text separators
+            "markdownAlert.note.foreground": "#00ff00A1",                         // Foreground note alerts in markdown
+            "markdownAlert.tip.foreground": "#00ff00A1",                          // Foreground tip alerts in markdown
+            "markdownAlert.important.foreground": "#00ff00A1",                    // Foreground important alerts in markdown
+            "markdownAlert.warning.foreground": "#ffcb6b",                      // Foreground warning alerts in markdown
+            "markdownAlert.caution.foreground": "#00ff00A1",                      // Foreground caution alerts in markdown
+            "welcomePage.progress.foreground": "#00ff00A1",                       // Background Welcome page progress bars
+            "walkthrough.stepTitle.foreground": "#00ff00A1",                      // Foreground heading of each walkthrough step
+            "settings.headerForeground": "#00ff00A1",                             // Foreground section header or active title
+            "settings.dropdownForeground": "#00ff00A1",                           // Dropdown foreground
+            "settings.checkboxForeground": "#00ff00A1",                           // Checkbox foreground
+            "settings.textInputForeground": "#00ff00A1",                          // Text input box foreground
+            "settings.numberInputForeground": "#00ff00A1",                        // Number input box foreground
+            "settings.settingsHeaderHoverForeground": "#00ff00A1",                // Foreground section header or hovered title
+            "extensionButton.prominentForeground": "#00ff00A1",                   // Extension view button foreground (for example Install button).
+            "extensionButton.foreground": "#00ff00A1",                            // Button foreground extension actions
+            "extensionBadge.remoteForeground": "#00ff00A1",                       // Foreground remote badge in extensions view
+            "extensionIcon.starForeground": "#00ff00A1",                          // Icon extension ratings
+            "extensionIcon.verifiedForeground": "#00ff00A1",                      // Icon extension verified publisher
+            "extensionIcon.preReleaseForeground": "#00ff00A1",                    // Icon pre-release extension
+            "extensionIcon.sponsorForeground": "#00ff00A1",                       // Icon extension sponsor
+            "extensionIcon.privateForeground": "#00ff00A1",                       // Icon private extensions
+            "mcpIcon.starForeground": "#00ff00A1",                                // Icon mcp starred
+            "gitDecoration.addedResourceForeground": "#00ff00A1",                 // Added Git resources
+            "gitDecoration.modifiedResourceForeground": "#82aaff",              // Modified Git resources
+            "gitDecoration.deletedResourceForeground": "#ff1e00",               // Deleted Git resources
+            "gitDecoration.renamedResourceForeground": "#00ff00A1",               // Renamed or copied Git resources
+            "gitDecoration.stageModifiedResourceForeground": "#82aaff",         // Staged modifications git decorations
+            "gitDecoration.stageDeletedResourceForeground": "#ff1e00",          // Staged deletions git decorations
+            "gitDecoration.untrackedResourceForeground": "#00ff00A1",             // Untracked Git resources
+            "gitDecoration.ignoredResourceForeground": "#00ff00A1",               // Ignored Git resources
+            "gitDecoration.conflictingResourceForeground": "#00ff00A1",           // Conflicting Git resources
+            "gitDecoration.submoduleResourceForeground": "#00ff00A1",             // Submodule resources
+            "git.blame.editorDecorationForeground": "#00ff00A1",                  // Blame editor decoration
+            "scmGraph.historyItemHoverLabelForeground": "#00ff00A1",              // History item hover label foreground color
+            "scmGraph.historyItemHoverAdditionsForeground": "#00ff00A1",          // History item hover additions foreground color
+            "scmGraph.historyItemHoverDeletionsForeground": "#00ff00A1",          // History item hover deletions foreground color
+            "scmGraph.historyItemHoverDefaultLabelForeground": "#00ff00A1",       // History item hover default label foreground color
+            "editor.inlineValuesForeground": "#00ff00A1",                         // Debug inline value text
+            "debugView.exceptionLabelForeground": "#00ff00A1",                    // Foreground label shown in CALL STACK view when debugger breaks
+            "debugView.stateLabelForeground": "#00ff00A1",                        // Foreground label in CALL STACK view showing current session's
+            "debugIcon.breakpointForeground": "#00ff00A1",                        // Icon breakpoints
+            "debugIcon.breakpointDisabledForeground": "#00ff00A1",                // Icon disabled breakpoints
+            "debugIcon.breakpointUnverifiedForeground": "#00ff00A1",              // Icon unverified breakpoints
+            "debugIcon.breakpointCurrentStackframeForeground": "#00ff00A1",       // Icon current breakpoint stack frame
+            "debugIcon.breakpointStackframeForeground": "#00ff00A1",              // Icon all breakpoint stack frames
+            "debugIcon.startForeground": "#00ff00A1",                             // Debug toolbar icon for start debugging
+            "debugIcon.pauseForeground": "#00ff00A1",                             // Debug toolbar icon for pause
+            "debugIcon.stopForeground": "#00ff00A1",                              // Debug toolbar icon for stop
+            "debugIcon.disconnectForeground": "#00ff00A1",                        // Debug toolbar icon for disconnect
+            "debugIcon.restartForeground": "#00ff00A1",                           // Debug toolbar icon for restart
+            "debugIcon.stepOverForeground": "#00ff00A1",                          // Debug toolbar icon for step over
+            "debugIcon.stepIntoForeground": "#00ff00A1",                          // Debug toolbar icon for step into
+            "debugIcon.stepOutForeground": "#00ff00A1",                           // Debug toolbar icon for step over
+            "debugIcon.continueForeground": "#00ff00A1",                          // Debug toolbar icon for continue
+            "debugIcon.stepBackForeground": "#00ff00A1",                          // Debug toolbar icon for step back
+            "debugConsole.infoForeground": "#82aaff",                           // Foreground info messages in debug REPL console
+            "debugConsole.warningForeground": "#ffcb6b",                        // Foreground warning messages in debug REPL console
+            "debugConsole.errorForeground": "#ff1e00",                          // Foreground error messages in debug REPL console
+            "debugConsole.sourceForeground": "#00ff00A1",                         // Foreground source filenames in debug REPL console
+            "debugConsoleInputIcon.foreground": "#00ff00A1",                      // Foreground debug console input marker icon
+            "testing.message.info.decorationForeground": "#82aaff",             // Text test info messages shown inline in editor
+            "testing.coverCountBadgeForeground": "#00ff00A1",                     // Foreground for badge indicating execution count
+            "testing.message.error.badgeForeground": "#ff1e00",                 // Text test error messages shown inline in editor
+            "notebookStatusErrorIcon.foreground": "#ff1e00",                    // Error icon notebook cells in cell status bar
+            "notebookStatusRunningIcon.foreground": "#00ff00A1",                  // Running icon notebook cells in cell status bar
+            "notebookStatusSuccessIcon.foreground": "#00ff00A1",                  // Success icon notebook cells in cell status bar
+            "notebookEditorOverviewRuler.runningCellForeground": "#00ff00A1",     // Running cell decoration in notebook editor overview ruler
+            "charts.foreground": "#00ff00A1",                                     // Contrast text in charts
+            "symbolIcon.arrayForeground": "#00ff00A1",                            // Foreground array symbols
+            "symbolIcon.booleanForeground": "#00ff00A1",                          // Foreground boolean symbols
+            "symbolIcon.classForeground": "#00ff00A1",                            // Foreground class symbols
+            "symbolIcon.colorForeground": "#00ff00A1",                            // Foreground symbols
+            "symbolIcon.constantForeground": "#00ff00A1",                         // Foreground constant symbols
+            "symbolIcon.constructorForeground": "#00ff00A1",                      // Foreground constructor symbols
+            "symbolIcon.enumeratorForeground": "#00ff00A1",                       // Foreground enumerator symbols
+            "symbolIcon.enumeratorMemberForeground": "#00ff00A1",                 // Foreground enumerator member symbols
+            "symbolIcon.eventForeground": "#00ff00A1",                            // Foreground event symbols
+            "symbolIcon.fieldForeground": "#00ff00A1",                            // Foreground field symbols
+            "symbolIcon.fileForeground": "#00ff00A1",                             // Foreground file symbols
+            "symbolIcon.folderForeground": "#00ff00A1",                           // Foreground folder symbols
+            "symbolIcon.functionForeground": "#00ff00A1",                         // Foreground function symbols
+            "symbolIcon.interfaceForeground": "#00ff00A1",                        // Foreground interface symbols
+            "symbolIcon.keyForeground": "#00ff00A1",                              // Foreground key symbols
+            "symbolIcon.keywordForeground": "#00ff00A1",                          // Foreground keyword symbols
+            "symbolIcon.methodForeground": "#00ff00A1",                           // Foreground method symbols
+            "symbolIcon.moduleForeground": "#00ff00A1",                           // Foreground module symbols
+            "symbolIcon.namespaceForeground": "#00ff00A1",                        // Foreground namespace symbols
+            "symbolIcon.nullForeground": "#00ff00A1",                             // Foreground null symbols
+            "symbolIcon.numberForeground": "#00ff00A1",                           // Foreground number symbols
+            "symbolIcon.objectForeground": "#00ff00A1",                           // Foreground object symbols
+            "symbolIcon.operatorForeground": "#00ff00A1",                         // Foreground operator symbols
+            "symbolIcon.packageForeground": "#00ff00A1",                          // Foreground package symbols
+            "symbolIcon.propertyForeground": "#00ff00A1",                         // Foreground property symbols
+            "symbolIcon.referenceForeground": "#00ff00A1",                        // Foreground reference symbols
+            "symbolIcon.snippetForeground": "#00ff00A1",                          // Foreground snippet symbols
+            "symbolIcon.stringForeground": "#00ff00A1",                           // Foreground string symbols
+            "symbolIcon.structForeground": "#00ff00A1",                           // Foreground struct symbols
+            "symbolIcon.textForeground": "#00ff00A1",                             // Foreground text symbols
+            "symbolIcon.typeParameterForeground": "#00ff00A1",                    // Foreground type parameter symbols
+            "symbolIcon.unitForeground": "#00ff00A1",                             // Foreground unit symbols
+            "symbolIcon.variableForeground": "#00ff00A1",                         // Foreground variable symbols
+            "ports.iconRunningProcessForeground": "#00ff00A1",                    // Icon for port that has associated running process
+            "chat.slashCommandForeground": "#00ff00A1",                           // Foreground chat slash command
+            "chat.avatarForeground": "#00ff00A1",                                 // Foreground chat avatar
+            "chat.editedFileForeground": "#00ff00A1",                             // Foreground chat edited file in edited file list
+            "chat.linesAddedForeground": "#00ff00A1",                             // Foreground lines added in chat code block pill
+            "chat.linesRemovedForeground": "#ff1e00",                           // Foreground lines removed in chat code block pill
+            "inlineChat.foreground": "#00ff00A1",                                 // Foreground interactive editor widget
+            "inlineChatInput.placeholderForeground": "#00ff00A1",                 // Foreground interactive editor input placeholder
+            "agentsPanel.foreground": "#00ff00A1",                                // Foreground card panels (chat, files, terminal) in agent sessions window
+            "agentsChatInput.foreground": "#00ff00A1",                            // Foreground chat input field in agent sessions window
+            "agentsChatInput.placeholderForeground": "#00ff00A1",                 // Placeholder text in chat input field in agent sessions window
+            "agentsNewSessionButton.foreground": "#00ff00A1",                     // Foreground New Session button in agent sessions sidebar
+            "agentsBadge.foreground": "#00ff00A1",                                // Foreground badges in agent sessions window
+            "agentsUnreadBadge.foreground": "#00ff00A1",                          // Foreground unread sessions count badge on sidebar toggle
+            "activeSessionView.foreground": "#00ff00A1",                          // Foreground active session view in agent sessions window
+            "inactiveSessionView.foreground": "#00ff00A1",                        // Foreground inactive session view in agent sessions window
+            "agentsMobileDiff.addedForeground": "#00ff00A1",                      // Foreground used for added files and lines in mobile changes
+            "agentsMobileDiff.modifiedForeground": "#82aaff",                   // Foreground used for modified files in mobile changes list
+            "agentsMobileDiff.deletedForeground": "#ff1e00",                    // Foreground used for deleted files and removed lines in mobile
+            "agentSessionReadIndicator.foreground": "#00ff00A1",                  // Foreground read indicator in agent session
+            "surface.foreground": "#00ff00A1",                                    // Foreground framed container surfaces ("cards"), such as floating workbench panels
+            "modernSash.gripForeground": "#00ff00A1",                             // Grip handles marking resizable boundaries between workbench parts when modern
+            "modernTab.activeForeground": "#00ff00A1",                            // Foreground active tabs when modern tab style is enabled
+            "modernTab.hoverForeground": "#00ff00A1",                             // Foreground tabs when hovering and modern tab style is enabled
+            "modernEditorTab.activeForeground": "#00ff00A1",                      // Foreground active editor tabs when modern tab style is enabled
+            "modernEditorTab.hoverForeground": "#00ff00A1",                       // Foreground editor tabs when hovering and modern tab style
+            "modernActivityBarItem.activeForeground": "#00ff00A1",                // Foreground active Activity Bar items in default side position
+            "modernActivityBarItem.hoverForeground": "#00ff00A1",                 // Foreground Activity Bar items in default side position when hovering
 
+        // // ----- BORDERS -----
+        //     "contrastActiveBorder": "#00ff9f76",                                // An extra border around active elements to separate them from
+        //     "contrastBorder": "#00ff9f76",                                      // An extra border around elements to separate them from others
+        //     "focusBorder": "#82AAFF88",                                            // Overall border focused elements
+        //     "widget.border": "#00ff9f76",                                       // Border widgets such as Find/Replace inside editor
+        //     "sash.hoverBorder": "#00ff9f76",                                    // Hover border draggable sashes
+        //     "window.activeBorder": "#ccccccFF",                                    // Border active (focused) window
+        //     "window.inactiveBorder": "#00ff9f76",                               // Border inactive (unfocused) windows
+        //     "titleBar.border": "#04b204a1",                                     // Title bar border color
+        //     "menubar.selectionBorder": "#00ff9f76",                             // Border selected menu item in menubar
+        //     "menu.selectionBorder": "#00ff9f76",                                // Border selected menu item in menus
+        //     "menu.border": "#00ff9f76",                                         // Border menus
+        //     "commandCenter.border": "#00ff9f76",                                // Border Command Center
+        //     "commandCenter.inactiveBorder": "#00ff9f76",                        // Border Command Center when window is inactive
+        //     "commandCenter.activeBorder": "#00ff9f76",                          // Active border Command Center
+        //     "activityBar.dropBorder": "#00ff9f76",                              // Drag and drop feedback activity bar items
+        //     "activityBar.border": "#00ff9f76",                                  // Activity Bar border with Side Bar
+        //     "activityBar.activeBorder": "#00ff00A1",                                 // Activity Bar active indicator border color
+        //     "activityBar.activeFocusBorder": "#00ff9f76",                       // Activity bar focus border active item
+        //     "activityBarTop.activeBorder": "#00ff9f76",                         // Focus border active item in Activity bar when it
+        //     "activityBarTop.dropBorder": "#00ff9f76",                           // Drag and drop feedback items in Activity bar when it
+        //     "profiles.sashBorder": "#00ff9f76",                                 // Profiles editor splitview sash border
+        //     "sideBar.border": "#00ff9d76",                                         // Side Bar border on side separating editor
+        //     "sideBarSectionHeader.border": "#00ff9f76",                         // Side bar section header border color
+        //     "sideBarActivityBarTop.border": "#00ff9f76",                        // Border between activity bar at top/bottom and views
+        //     "sideBarTitle.border": "#00ff9f76",                                 // Side bar title border on bottom, separating title from views
+        //     "sideBarStickyScroll.border": "#00ff9f76",                          // Border sticky scroll in side bar
+        //     "editorGroup.border": "#FFFFFF14",                                     // To separate multiple editor groups from each other
+        //     "editorGroupHeader.tabsBorder": "#00ff00A1",                             // Border below editor tabs control when tabs are enabled
+        //     "editorGroupHeader.border": "#00ff9f90",                               // Border between editor group header and editor (below breadcrumbs if
+        //     "editorGroup.focusedEmptyBorder": "#00ff9f76",                      // Border empty editor group that is focused
+        //     "editorGroup.dropIntoPromptBorder": "#00ff9f76",                    // Border text shown over editors when dragging files
+        //     "tab.border": "#00ff9d85",                                             // Border to separate Tabs from each other
+        //     "tab.activeBorder": "#00ff9f76",                                    // Bottom border for active tab
+        //     "tab.dragAndDropBorder": "#00ff9f76",                               // Border between tabs to indicate that tab can be inserted
+        //     "tab.unfocusedActiveBorder": "#00ff9f76",                           // Bottom border for active tab in inactive editor group
+        //     "tab.lastPinnedBorder": "#00ff9f76",                                // Border on right of last pinned editor to separate from
+        //     "tab.hoverBorder": "#00ff9f76",                                     // Border to highlight tabs when hovering
+        //     "tab.unfocusedHoverBorder": "#00ff9f76",                            // Border to highlight tabs in unfocused group when hovering
+        //     "tab.activeModifiedBorder": "#82aaff76",                            // Border on top of modified (dirty) active tabs in active
+        //     "tab.inactiveModifiedBorder": "#82aaff76",                          // Border on top of modified (dirty) inactive tabs in active
+        //     "tab.unfocusedActiveModifiedBorder": "#82aaff76",                   // Border on top of modified (dirty) active tabs in unfocused
+        //     "tab.unfocusedInactiveModifiedBorder": "#82aaff76",                 // Border on top of modified (dirty) inactive tabs in unfocused
+        //     "sideBySideEditor.horizontalBorder": "#00ff9f76",                   // To separate two editors from each other when shown side
+        //     "sideBySideEditor.verticalBorder": "#00ff9f76",                     // To separate two editors from each other when shown side
+        //     "editor.compositionBorder": "#00ff9f76",                            // Border IME composition
+        //     "editor.selectionHighlightBorder": "#00ff9f76",                     // Border regions with same content as selection
+        //     "editor.wordHighlightBorder": "#00ff9f76",                          // Border symbol during read-access, for example when reading variable
+        //     "editor.wordHighlightStrongBorder": "#00ff9f76",                    // Border symbol during write-access, for example when writing to variable
+        //     "editor.wordHighlightTextBorder": "#00ff9f76",                      // Border textual occurrence for symbol
+        //     "editor.findMatchBorder": "#d2ce8460",                                 // Border current search match
+        //     "editor.findMatchHighlightBorder": "#d2ce8460",                        // Border other search matches
+        //     "editor.findRangeHighlightBorder": "#00ff9f76",                     // Border range limiting search (Enable 'Find in Selection' in find
+        //     "searchEditor.findMatchBorder": "#00ff9f76",                        // Border editor's results
+        //     "searchEditor.textInputBorder": "#00ff9f76",                        // Search editor text input box border
+        //     "editor.lineHighlightBorder": "#f78c6c01",                             // Background border around line at cursor position
+        //     "editorUnicodeHighlight.border": "#00ff9f76",                       // Border used to highlight unicode characters
+        //     "editor.rangeHighlightBorder": "#00ff9f76",                         // Background border around highlighted ranges
+        //     "editor.symbolHighlightBorder": "#00ff9f76",                        // Background border around highlighted symbols
+        //     "editorBracketMatch.border": "#00ff9f76",                           // Matching brackets boxes
+        //     "editorOverviewRuler.border": "#00ff9f76",                          // Overview ruler border
+        //     "editorError.border": "#ff1e0076",                                  // Border error boxes in editor
+        //     "editorWarning.border": "#ffcb6b76",                                // Border warning boxes in editor
+        //     "editorInfo.border": "#82aaff76",                                   // Border info boxes in editor
+        //     "editorHint.border": "#0caecb",                                        // Border hint boxes in editor
+        //     "editorUnnecessaryCode.border": "#00ff9f76",                        // Border unnecessary (unused) source code in editor
+        //     "editorCommentsWidget.resolvedBorder": "#00ff9f76",                 // Borders and arrow for resolved comments
+        //     "editorCommentsWidget.unresolvedBorder": "#00ff9f76",               // Borders and arrow for unresolved comments
+        //     "inlineEdit.gutterIndicator.primaryBorder": "#00ff9f76",            // Border primary inline edit gutter indicator
+        //     "inlineEdit.gutterIndicator.secondaryBorder": "#00ff9f76",          // Border secondary inline edit gutter indicator
+        //     "inlineEdit.gutterIndicator.successfulBorder": "#00ff9f76",         // Border successful inline edit gutter indicator
+        //     "inlineEdit.originalBorder": "#00ff9f76",                           // Border original text in inline edits
+        //     "inlineEdit.modifiedBorder": "#82aaff76",                           // Border modified text in inline edits
+        //     "inlineEdit.tabWillAcceptModifiedBorder": "#82aaff76",              // Modified border inline edits widget when tab will accept it
+        //     "inlineEdit.tabWillAcceptOriginalBorder": "#00ff9f76",              // Original border inline edits widget over original text when tab
+        //     "editorWidget.border": "#00ff9f76",                                 // Border editor widget unless widget does not contain border
+        //     "editorWidget.resizeBorder": "#00ff9f76",                           // Border resize bar of editor widgets
+        //     "editorSuggestWidget.border": "#00ff9dd7",                             // Border suggestion widget
+        //     "editorHoverWidget.border": "#00ff9dee",                               // Border editor hover
+        //     "editorGhostText.border": "#00ff9f76",                              // Border ghost text shown by inline completion providers and suggest
+        //     "editorStickyScroll.border": "#00ff9f76",                           // Border sticky scroll in editor
+        //     "debugExceptionWidget.border": "#00ff9f76",                         // Exception widget border color
+        //     "peekView.border": "#00ff9f76",                                     // Peek view borders and arrow
+        //     "peekViewEditor.matchHighlightBorder": "#00ff9f76",                 // Match highlight border in peek view editor
+        //     "diffEditor.insertedTextBorder": "#00ff9f76",                       // Outline text that got inserted
+        //     "diffEditor.removedTextBorder": "#ff1e0076",                        // Outline text that got removed
+        //     "diffEditor.border": "#ea002b",                                        // Border between two text editors
+        //     "diffEditor.move.border": "#00ff9f76",                              // Border text that got moved in diff editor
+        //     "diffEditor.moveActive.border": "#00ff9f76",                        // Active border text that got moved in diff editor
+        //     "multiDiffEditor.border": "#00ff9f76",                              // Border multi file diff editor
+        //     "merge.border": "#00ff9f76",                                        // Border on headers and splitter in inline merge conflicts
+        //     "mergeEditor.conflict.unhandledUnfocused.border": "#00ff9f76",      // Border unhandled unfocused conflicts
+        //     "mergeEditor.conflict.unhandledFocused.border": "#00ff9f76",        // Border unhandled focused conflicts
+        //     "mergeEditor.conflict.handledUnfocused.border": "#00ff9f76",        // Border handled unfocused conflicts
+        //     "mergeEditor.conflict.handledFocused.border": "#00ff9f76",          // Border handled focused conflicts
+        //     "editor.snippetTabstopHighlightBorder": "#00ff9f76",                // Highlight border snippet tabstop
+        //     "editor.snippetFinalTabstopHighlightBorder": "#00ff9f76",           // Highlight border final tabstop of snippet
+        //     "panel.border": "#00ff00A1",                                           // Panel border to separate panel from editor
+        //     "panel.dropBorder": "#00ff00A1",                                    // Drag and drop feedback panel titles
+        //     "panelTitle.activeBorder": "#00ff00A1",                             // Border active panel title
+        //     "panelTitle.border": "#00ff00A1",                                   // Panel title border on bottom, separating title from views
+        //     "panelInput.border": "#00ff00A1",                                   // Input box border for inputs in panel
+        //     "panelSection.border": "#00ff00A1",                                 // Panel section border used when multiple views are stacked horizontally
+        //     "panelStickyScroll.border": "#00ff9f76",                            // Border sticky scroll in panel
+        //     "panelSectionHeader.border": "#00ff9f76",                           // Panel section header border used when multiple views are stacked
+        //     "terminal.border": "#00ff9f76",                                     // Border that separates split panes within terminal
+        //     "terminal.findMatchBorder": "#00ff9f76",                            // Border current search match in terminal
+        //     "terminal.findMatchHighlightBorder": "#00ff9f76",                   // Border other search matches in terminal
+        //     "terminal.tab.activeBorder": "#00ff9f76",                           // Border on side of terminal tab in panel
+        //     "terminalStickyScroll.border": "#00ff9f76",                         // Border of sticky scroll overlay in terminal
+        //     "terminalOverviewRuler.border": "#00ff9f76",                        // Overview ruler left-side border color
+        //     "statusBar.border": "#f90000e1",                                       // Status Bar border separating Status Bar and editor
+        //     "statusBar.debuggingBorder": "#00ff9f76",                           // Status Bar border separating Status Bar and editor when program
+        //     "statusBar.noFolderBorder": "#00ff9f76",                            // Status Bar border separating Status Bar and editor when no
+        //     "statusBarItem.focusBorder": "#00ff9f76",                           // Status bar item border when focused on keyboard navigation
+        //     "statusBar.focusBorder": "#00ff9f76",                               // Status bar border when focused on keyboard navigation
+        //     "button.border": "#00ff007b",                                       // Button border color
+        //     "button.separator": "#00ff00A1",                                      // Button separator color
+        //     "button.secondaryBorder": "#ff1e007b",                              // Secondary button border color
+        //     "checkbox.border": "#00ff9f76",                                     // Border checkbox widget
+        //     "checkbox.selectBorder": "#00ff9f76",                               // Border checkbox widget when element it's in is selected
+        //     "radio.activeBorder": "#00ff9f76",                                  // Border active radio option
+        //     "radio.inactiveBorder": "#00ff9f76",                                // Border inactive radio option
+        //     "dropdown.border": "#00ff00A1",                                          // Dropdown border
+        //     "input.border": "#00ff9de7",                                           // Input box border
+        //     "inputOption.activeBorder": "#00ff9f76",                            // Border activated options in input fields
+        //     "inputValidation.errorBorder": "#ff1e0076",                         // Input validation border error severity
+        //     "inputValidation.infoBorder": "#82aaff76",                          // Input validation border information severity
+        //     "inputValidation.warningBorder": "#ffcb6b76",                       // Input validation border warning severity
+        //     "gauge.border": "#00ff9f76",                                        // Gauge border color
+        //     "list.filterMatchBorder": "#00ff9f76",                              // Border filtered matches in lists and trees
+        //     "tree.tableColumnsBorder": "#00ff9f76",                             // Tree stroke indentation guides
+        //     "pickerGroup.border": "#00ff9f76",                                  // Quick picker (Quick Open) grouping borders
+        //     "keybindingLabel.border": "#00ff9f76",                              // Keybinding label border color
+        //     "keybindingLabel.bottomBorder": "#00ff9f76",                        // Keybinding label border bottom color
+        //     "simpleFindWidget.sashBorder": "#00ff9f76",                         // Border sash border
+        //     "notificationCenter.border": "#00ff9f76",                           // Notification Center border color
+        //     "notificationToast.border": "#00ff9f76",                            // Notification toast border color
+        //     "notifications.border": "#00ff9f76",                                // Notification border separating from other notifications in Notification Center
+        //     "textBlockQuote.border": "#00ff9f76",                               // Border block quotes in text
+        //     "textPreformat.border": "#00ff9f76",                                // Border preformatted text segments
+        //     "welcomePage.tileBorder": "#00ff9f76",                              // Border tiles on Welcome page
+        //     "settings.dropdownBorder": "#00ff9f76",                             // Dropdown border
+        //     "settings.dropdownListBorder": "#00ff9f76",                         // Dropdown list border
+        //     "settings.checkboxBorder": "#00ff9f76",                             // Checkbox border
+        //     "settings.textInputBorder": "#00ff9f76",                            // Text input box border
+        //     "settings.numberInputBorder": "#00ff9f76",                          // Number input box border
+        //     "settings.focusedRowBorder": "#00ff9f76",                           // Row's top and bottom border when row is focused
+        //     "settings.headerBorder": "#00ff9f76",                               // Header container border
+        //     "settings.sashBorder": "#00ff9f76",                                 // Settings editor splitview sash border
+        //     "extensionButton.separator": "#00ff00A1",                             // Button separator extension actions
+        //     "extensionButton.border": "#00ff9f76",                              // Button border extension actions
+        //     "debugToolBar.border": "#00ff9f76",                                 // Debug toolbar border color
+        //     "testing.peekBorder": "#00ff9f76",                                  // Peek view borders and arrow
+        //     "testing.messagePeekBorder": "#00ff9f76",                           // Peek view borders and arrow when peeking logged message
+        //     "testing.coveredBorder": "#00ff9f76",                               // Border text that was covered
+        //     "testing.uncoveredBorder": "#00ff9f76",                             // Border text that was not covered
+        //     "testing.message.error.badgeBorder": "#ff1e0076",                   // Border test error messages shown inline in editor
+        //     "notebook.cellToolbarSeparator": "#00ff00A1",                         // Separator in cell bottom toolbar
+        //     "notebook.focusedCellBorder": "#00ff9f76",                          // Cell's focus indicator borders when cell is focused
+        //     "notebook.focusedEditorBorder": "#00ff9f76",                        // Notebook cell editor border
+        //     "notebook.inactiveFocusedCellBorder": "#00ff9f76",                  // Cell's top and bottom border when cell is focused while
+        //     "notebook.inactiveSelectedCellBorder": "#00ff9f76",                 // Cell's borders when multiple cells are selected
+        //     "notebook.selectedCellBorder": "#00ff9f76",                         // Cell's top and bottom border when cell is selected but
+        //     "chat.requestBorder": "#00ff9f76",                                  // Border chat request
+        //     "chat.requestCodeBorder": "#00ff9f76",                              // Border code blocks within chat request bubble
+        //     "chat.checkpointSeparator": "#00ff00A1",                              // Chat checkpoint separator color
+        //     "chatManagement.sashBorder": "#00ff9f76",                           // Chat Management editor splitview sash border
+        //     "inlineChat.border": "#00ff9f76",                                   // Border interactive editor widget
+        //     "inlineChatInput.border": "#00ff9f76",                              // Border interactive editor input
+        //     "inlineChatInput.focusBorder": "#00ff9f76",                         // Border interactive editor input when focused
+        //     "interactive.activeCodeBorder": "#01436fFF",                           // Border current interactive code cell when editor has focus
+        //     "interactive.inactiveCodeBorder": "#00ff9f76",                      // Border current interactive code cell when editor does not have
+        //     "agentsPanel.border": "#00ff9f76",                                  // Border card panels (chat, files, terminal) in agent sessions window
+        //     "agentsCard.border": "#00ff9f76",                                   // Border floating content card (sessions grid and custom view grid)
+        //     "agentsBottomPanel.border": "#00ff9f76",                            // Border bottom panel in agent sessions window
+        //     "agentFeedbackEditorWidget.border": "#00ff9f76",                    // Border agent feedback widget shown in editor
+        //     "agentFeedbackInputWidget.border": "#00ff9f76",                     // Border agent feedback input widget shown in editor
+        //     "agentsChatInput.border": "#00ff9f76",                              // Border chat input field in agent sessions window
+        //     "agentsChatInput.focusBorder": "#00ff9f76",                         // Border chat input field when focused in agent sessions window
+        //     "agentsNewSessionButton.border": "#00ff9f76",                       // Border New Session button in agent sessions sidebar
+        //     "agentSessionSelectedBadge.border": "#00ff9f76",                    // Border badges in selected agent session items
+        //     "agentSessionSelectedUnfocusedBadge.border": "#00ff9f76",           // Border badges in selected agent session items when view
+        //     "aiCustomizationManagement.sashBorder": "#00ff9f76",                // Chat Customization Management editor splitview sash border
+        //     "surface.border": "#00ff9f76",                                      // Border framed container surfaces ("cards"), such as floating workbench panels
+        //     "editor.border": "#00ff9f76",                                       // Border editor surface in modern layout
+        //     "modernPanel.border": "#00ff9f76",                                  // Border panel surface when modern UI is enabled
+        //     "modernActivityBar.border": "#00ff9f76",                            // Border Activity Bar in default side position when modern UI
 
+        // ----- SHADOWS -----
+            "widget.shadow": "#00000080",                                       // Shadow widgets such as Find/Replace inside editor
+            "sideBarStickyScroll.shadow": "#00000080",                          // Shadow sticky scroll in side bar
+            "editorUnnecessaryCode.opacity": "#000000c0",                       // Opacity of unnecessary (unused) source code in editor
+            "minimap.foregroundOpacity": "#000000c0",                           // Opacity of foreground elements rendered in minimap
+            "editorStickyScroll.shadow": "#00000080",                           // Shadow sticky scroll in editor
+            "diffEditor.unchangedRegionShadow": "#00000080",                    // Shadow around unchanged region widgets
+            "panelStickyScroll.shadow": "#00000080",                            // Shadow sticky scroll in panel
+            "scrollbar.shadow": "#00000080",                                    // Scrollbar slider shadow to indicate that view is scrolled
+            "listFilterWidget.shadow": "#00000080",                             // Shadow type filter widget in lists and tree
+            "inlineChat.shadow": "#00000080",                                   // Shadow interactive editor widget
 
-
-        // "titleBar.activeBackground": "#00000000",
-        // "titleBar.activeForeground": "#00ff9f",
-        // "titleBar.inactiveBackground": "#00000000",
-        // "titleBar.inactiveForeground": "#00ff9fb3",
-        // "activityBar.background": "#00000000",
-        // "activityBar.foreground": "#00ff9f",
-        // "activityBarBadge.background": "#0cd4df",
-        // "activityBarBadge.foreground": "#0e0407",
-        // "activityBar.activeBorder": "#00ff9f",
-        // "activityBar.activeBackground": "#82AAFF18",
-        // "sideBar.background": "#00000000",
-        // "sideBar.foreground": "#00ff9f80",
-        // "sideBar.border": "#FFFFFF14",
-        // "sideBarTitle.foreground": "#bbbbbb",
-        // "sideBarTitle.background": "#00000000",
-        // "sideBarSectionHeader.background": "#00000000",
-        // "sideBarSectionHeader.foreground": "#fafafac7",
-        // "editor.background": "#0000001a",
-        // "editor.foreground": "#fafafac7",
-        // "editorLineNumber.foreground": "#ea002b56",
-        // "editorLineNumber.activeForeground": "#00ff9d6b",
-        // "editorCursor.foreground": "#00ff9f",
-        // "editor.selectionBackground": "#264F78CC",
-        // "editor.selectionHighlightBackground": "#00ff9dee",
-        // "editor.findMatchBackground": "#d2ce8460",
-        // "editor.findMatchBorder": "#d2ce8460",
-        // "editor.findMatchHighlightBorder": "#d2ce8460",
-        // "editor.lineHighlightBorder": "#f78c6c01",
-        // "editorError.foreground": "#ff1e00",
-        // "editorError.background": "#033d6d00",
-        // "editorInfo.background": "#ea002b97",
-        // "editorHint.border": "#0caecb",
-        // "editorGutter.background": "#00000000",
-        // "diffEditor.border": "#ea002b",
-        // "editorGroup.border": "#FFFFFF14",
-        // "editorGroupHeader.tabsBackground": "#00000000",
-        // "editorGroupHeader.tabsBorder": "#00ff9f",
-        // "editorGroupHeader.border": "#00ff9f90",
-        // "editorGroup.emptyBackground": "#00000000",
-        // "tab.activeBackground": "#00000000",
-        // "tab.unfocusedActiveBackground": "#00000000",
-        // "tab.activeForeground": "#00ff9d",
-        // "tab.border": "#00ff9d85",
-        // "tab.activeBorderTop": "#82AAFF",
-        // "tab.unfocusedActiveBorderTop": "#82AAFF66",
-        // "tab.inactiveBackground": "#00000000",
-        // "tab.unfocusedInactiveBackground": "#00000000",
-        // "tab.inactiveForeground": "#00ff9d60",
-        // "tab.unfocusedActiveForeground": "#00ff9d",
-        // "tab.unfocusedInactiveForeground": "#00ff9d",
-        // "statusBar.background": "#00000000",
-        // "statusBar.foreground": "#ff0000",
-        // "statusBar.border": "#8f0000",
-        // "statusBar.debuggingBackground": "#243449E6",
-        // "statusBar.noFolderBackground": "#00000000",
-        // "window.activeBorder": "#ccccccFF",
-        // "dropdown.background": "#161B22",
-        // "dropdown.listBackground": "#00160e",
-        // "dropdown.border": "#00ff9f",
-        // "dropdown.foreground": "#00ff9f",
-        // "input.background": "#001a10fb",
-        // "input.border": "#00ff9de7",
-        // "input.foreground": "#00ff9d",
-        // "input.placeholderForeground": "#00ff9d9d",
-        // "inputOption.activeBackground": "#00ff9de7",
-        // "inputOption.activeForeground": "#001a10fb",
-        // "scrollbarSlider.background": "#ea002b30",
-        // "scrollbarSlider.hoverBackground": "#ea002b97",
-        // "scrollbarSlider.activeBackground": "#ea002b97",
-        // "badge.background": "#00ff9f",
-        // "badge.foreground": "#00160e",
-        // "list.activeSelectionBackground": "#264F78CC",
-        // "list.activeSelectionForeground": "#FFFFFF",
-        // "list.hoverBackground": "#82AAFF14",
-        // "list.inactiveSelectionBackground": "#264F7870",
-        // "list.inactiveSelectionForeground": "#00ff9f",
-        // "list.errorForeground": "#ff1e00",
-        // "button.background": "#00200075",
-        // "button.foreground": "#00ff00A1",
-        // "panel.background": "#00000000",
-        // "panel.border": "#FFFFFF14",
-        // "panelTitle.activeForeground": "#00ff9f",
-        // "panelSectionHeader.background": "#00ff9f",
-        // "panelSectionHeader.foreground": "#0caecb",
-        // "interactive.activeCodeBorder": "#01436fFF",
-        // "editorWidget.background": "#161B22",
-        // "editorWidget.foreground": "#00ff9de7",
-        // "editorSuggestWidget.background": "#161B22",
-        // "editorSuggestWidget.border": "#00ff9dd7",
-        // "editorSuggestWidget.foreground": "#00ff9dd2",
-        // "editorSuggestWidget.highlightForeground": "#00ff9dd2",
-        // "editorSuggestWidget.focusHighlightForeground": "#00ff9dd2",
-        // "editorSuggestWidget.selectedBackground": "#00ff9d6c",
-        // "editorSuggestWidget.selectedForeground": "#00ff9dd2",
-        // "editorHoverWidget.foreground": "#00ff9dde",
-        // "editorHoverWidget.background": "#00110bf6",
-        // "editorHoverWidget.border": "#00ff9dee",
-        // "button.secondaryBackground": "#200000FF",
-        "breadcrumb.background": "#00000000",
-        "menu.background": "#161B22",
-        "quickInput.background": "#161B22",
-        "notifications.background": "#161B22",
-        "focusBorder": "#82AAFF88",
-        "terminal.background": "#00000000",
-        "terminal.foreground": "#D6DEEB",
-        "terminalCursor.foreground": "#82AAFF",
-        "terminalCursor.background": "#161B22",
-        "terminal.ansiBlack": "#202630",
-        "terminal.ansiRed": "#F07178",
-        "terminal.ansiGreen": "#C3E88D",
-        "terminal.ansiYellow": "#FFCB6B",
-        "terminal.ansiBlue": "#82AAFF",
-        "terminal.ansiMagenta": "#C792EA",
-        "terminal.ansiCyan": "#89DDFF",
-        "terminal.ansiWhite": "#D6DEEB",
-        "terminal.ansiBrightBlack": "#697582",
-        "terminal.ansiBrightRed": "#FF8B92",
-        "terminal.ansiBrightGreen": "#D7F5A6",
-        "terminal.ansiBrightYellow": "#FFE08A",
-        "terminal.ansiBrightBlue": "#A3C1FF",
-        "terminal.ansiBrightMagenta": "#DDB0FF",
-        "terminal.ansiBrightCyan": "#AEECFF",
-        "terminal.ansiBrightWhite": "#FFFFFF"
+        // ----- OTHER COLOR SETTINGS -----
+            // "tab.selectedBorderTop": "#00ff9f76",                               // Border to top of selected tab
+            // "tab.activeBorderTop": "#82AAFF",                                      // Top border for active tab
+            // "tab.unfocusedActiveBorderTop": "#82AAFF66",                           // Top border for active tab in inactive editor group
+            // "editorIndentGuide.background1": "#00110b",                         // Editor indentation guides (1).
+            // "editorIndentGuide.background2": "#00110b",                         // Editor indentation guides (2).
+            // "editorIndentGuide.background3": "#00110b",                         // Editor indentation guides (3).
+            // "editorIndentGuide.background4": "#00110b",                         // Editor indentation guides (4).
+            // "editorIndentGuide.background5": "#00110b",                         // Editor indentation guides (5).
+            // "editorIndentGuide.background6": "#00110b",                         // Editor indentation guides (6).
+            // "editorIndentGuide.activeBackground1": "#00ff9f30",                 // Active editor indentation guides (1).
+            // "editorIndentGuide.activeBackground2": "#00ff9f30",                 // Active editor indentation guides (2).
+            // "editorIndentGuide.activeBackground3": "#00ff9f30",                 // Active editor indentation guides (3).
+            // "editorIndentGuide.activeBackground4": "#00ff9f30",                 // Active editor indentation guides (4).
+            // "editorIndentGuide.activeBackground5": "#00ff9f30",                 // Active editor indentation guides (5).
+            // "editorIndentGuide.activeBackground6": "#00ff9f30",                 // Active editor indentation guides (6).
+            // "editorBracketHighlight.foreground1": "#00ff9f30",                  // Foreground brackets (1). Requires enabling bracket pair colorization
+            // "editorBracketHighlight.foreground2": "#00ff9f30",                  // Foreground brackets (2). Requires enabling bracket pair colorization
+            // "editorBracketHighlight.foreground3": "#00ff9f30",                  // Foreground brackets (3). Requires enabling bracket pair colorization
+            // "editorBracketHighlight.foreground4": "#00ff9f30",                  // Foreground brackets (4). Requires enabling bracket pair colorization
+            // "editorBracketHighlight.foreground5": "#00ff9f30",                  // Foreground brackets (5). Requires enabling bracket pair colorization
+            // "editorBracketHighlight.foreground6": "#00ff9f30",                  // Foreground brackets (6). Requires enabling bracket pair colorization
+            // "editorBracketPairGuide.activeBackground1": "#00ff9f30",            // Background active bracket pair guides (1). Requires enabling bracket pair
+            // "editorBracketPairGuide.activeBackground2": "#00ff9f30",            // Background active bracket pair guides (2). Requires enabling bracket pair
+            // "editorBracketPairGuide.activeBackground3": "#00ff9f30",            // Background active bracket pair guides (3). Requires enabling bracket pair
+            // "editorBracketPairGuide.activeBackground4": "#00ff9f30",            // Background active bracket pair guides (4). Requires enabling bracket pair
+            // "editorBracketPairGuide.activeBackground5": "#00ff9f30",            // Background active bracket pair guides (5). Requires enabling bracket pair
+            // "editorBracketPairGuide.activeBackground6": "#00ff9f30",            // Background active bracket pair guides (6). Requires enabling bracket pair
+            // "editorBracketPairGuide.background1": "#00110b",                    // Background inactive bracket pair guides (1). Requires enabling bracket pair
+            // "editorBracketPairGuide.background2": "#00110b",                    // Background inactive bracket pair guides (2). Requires enabling bracket pair
+            // "editorBracketPairGuide.background3": "#00110b",                    // Background inactive bracket pair guides (3). Requires enabling bracket pair
+            // "editorBracketPairGuide.background4": "#00110b",                    // Background inactive bracket pair guides (4). Requires enabling bracket pair
+            // "editorBracketPairGuide.background5": "#00110b",                    // Background inactive bracket pair guides (5). Requires enabling bracket pair
+            // "editorBracketPairGuide.background6": "#00110b",                    // Background inactive bracket pair guides (6). Requires enabling bracket pair
+            // "editorOverviewRuler.inlineChatInserted": "#00ff00A1",                // Overview ruler marker inline chat inserted content
+            // "editorOverviewRuler.inlineChatRemoved": "#ff1e00",                 // Overview ruler marker inline chat removed content
+            // "minimap.findMatchHighlight": "#00ff9f30",                          // Highlight matches from search within files
+            // "minimap.selectionHighlight": "#00ff9f30",                          // Highlight editor selection
+            // "minimap.errorHighlight": "#ff1e0030",                              // Highlight errors within editor
+            // "minimap.warningHighlight": "#ffcb6b30",                            // Highlight warnings within editor
+            // "minimap.selectionOccurrenceHighlight": "#00ff9f30",                // Minimap marker repeating editor selections
+            // "minimap.infoHighlight": "#82aaff30",                               // Minimap marker infos
+            // "minimap.chatEditHighlight": "#00ff9f30",                           // Pending edit regions in minimap
+            // "editorMinimap.inlineChatInserted": "#00ff00A1",                      // Minimap marker inline chat inserted content
+            // "diffEditor.diagonalFill": "#00110b",                               // Diff editor's diagonal fill
+            // "mergeEditor.conflict.handled.minimapOverViewRuler": "#00ff00A1",     // Foreground changes in input 1
+            // "mergeEditor.conflict.unhandled.minimapOverViewRuler": "#00ff00A1",   // Foreground changes in input 1
+            // "terminal.ansiBlack": "#202630",                                       // 'Black' ANSI in terminal
+            // "terminal.ansiBlue": "#82AAFF",                                        // 'Blue' ANSI in terminal
+            // "terminal.ansiBrightBlack": "#697582",                                 // 'BrightBlack' ANSI in terminal
+            // "terminal.ansiBrightBlue": "#A3C1FF",                                  // 'BrightBlue' ANSI in terminal
+            // "terminal.ansiBrightCyan": "#AEECFF",                                  // 'BrightCyan' ANSI in terminal
+            // "terminal.ansiBrightGreen": "#D7F5A6",                                 // 'BrightGreen' ANSI in terminal
+            // "terminal.ansiBrightMagenta": "#DDB0FF",                               // 'BrightMagenta' ANSI in terminal
+            // "terminal.ansiBrightRed": "#FF8B92",                                   // 'BrightRed' ANSI in terminal
+            // "terminal.ansiBrightWhite": "#FFFFFF",                                 // 'BrightWhite' ANSI in terminal
+            // "terminal.ansiBrightYellow": "#FFE08A",                                // 'BrightYellow' ANSI in terminal
+            // "terminal.ansiCyan": "#89DDFF",                                        // 'Cyan' ANSI in terminal
+            // "terminal.ansiGreen": "#C3E88D",                                       // 'Green' ANSI in terminal
+            // "terminal.ansiMagenta": "#C792EA",                                     // 'Magenta' ANSI in terminal
+            // "terminal.ansiRed": "#F07178",                                         // 'Red' ANSI in terminal
+            // "terminal.ansiWhite": "#D6DEEB",                                       // 'White' ANSI in terminal
+            // "terminal.ansiYellow": "#FFCB6B",                                      // 'Yellow' ANSI in terminal
+            // "terminalSymbolIcon.symbolText": "#00ff00A1",                         // Foreground plaintext suggestion
+            // "toolbar.hoverOutline": "#00ff9f76",                                // Toolbar outline when hovering over actions using mouse
+            // "list.focusOutline": "#00ff9f76",                                   // List/Tree outline focused item when list/tree is active
+            // "list.focusAndSelectionOutline": "#00ff9f76",                       // List/Tree outline focused item when list/tree is active and selected
+            // "list.inactiveFocusOutline": "#00ff9f76",                           // List/Tree outline focused item when list/tree is inactive
+            // "listFilterWidget.outline": "#00ff9f76",                            // List/Tree Filter Widget's outline typed text when searching inside list/tree
+            // "listFilterWidget.noMatchesOutline": "#00ff9f76",                   // List/Tree Filter Widget's outline when no match is found
+            // "tree.indentGuidesStroke": "#00ff9f76",                             // Tree Widget's stroke indent guides
+            // "tree.inactiveIndentGuidesStroke": "#00ff9f76",                     // Tree stroke indentation guides that are not active
+            // "settings.modifiedItemIndicator": "#82aaff",                        // Line that indicates modified setting
+            // "scmGraph.foreground1": "#00ff00A1",                                  // Source control graph foreground (1).
+            // "scmGraph.foreground2": "#00ff00A1",                                  // Source control graph foreground (2).
+            // "scmGraph.foreground3": "#00ff00A1",                                  // Source control graph foreground (3).
+            // "scmGraph.foreground4": "#00ff00A1",                                  // Source control graph foreground (4).
+            // "scmGraph.foreground5": "#00ff00A1",                                  // Source control graph foreground (5).
+            // "scmGraph.historyItemRefColor": "#00ff00A1",                          // History item reference color
+            // "scmGraph.historyItemRemoteRefColor": "#00ff00A1",                    // History item remote reference color
+            // "scmGraph.historyItemBaseRefColor": "#00ff00A1",                      // History item base reference color
+            // "debugView.valueChangedHighlight": "#00ff9f30",                     // Used to highlight value changes in debug views (such
+            // "debugTokenExpression.name": "#00ff00A1",                             // Foreground token names shown in debug views (such
+            // "debugTokenExpression.value": "#00ff00A1",                            // Foreground token values shown in debug views
+            // "debugTokenExpression.string": "#00ff00A1",                           // Foreground strings in debug views
+            // "debugTokenExpression.boolean": "#00ff00A1",                          // Foreground booleans in debug views
+            // "debugTokenExpression.number": "#00ff00A1",                           // Foreground numbers in debug views
+            // "debugTokenExpression.error": "#ff1e00",                            // Foreground expression errors in debug views
+            // "debugTokenExpression.type": "#00ff00A1",                             // Foreground token types shown in debug views (ie
+            // "testing.runAction": "#00ff00A1",                                     // 'run' icons in editor
+            // "testing.iconErrored": "#ff1e00",                                   // 'Errored' icon in test explorer
+            // "testing.iconFailed": "#ff1e00",                                    // 'failed' icon in test explorer
+            // "testing.iconPassed": "#00ff00A1",                                    // 'passed' icon in test explorer
+            // "testing.iconQueued": "#00ff00A1",                                    // 'Queued' icon in test explorer
+            // "testing.iconUnset": "#00ff00A1",                                     // 'Unset' icon in test explorer
+            // "testing.iconSkipped": "#00ff00A1",                                   // 'Skipped' icon in test explorer
+            // "testing.iconErrored.retired": "#ff1e00",                           // Retired 'Errored' icon in test explorer
+            // "testing.iconFailed.retired": "#ff1e00",                            // Retired 'failed' icon in test explorer
+            // "testing.iconPassed.retired": "#00ff00A1",                            // Retired 'passed' icon in test explorer
+            // "testing.iconQueued.retired": "#00ff00A1",                            // Retired 'Queued' icon in test explorer
+            // "testing.iconUnset.retired": "#00ff00A1",                             // Retired 'Unset' icon in test explorer
+            // "testing.iconSkipped.retired": "#00ff00A1",                           // Retired 'Skipped' icon in test explorer
+            // "notebook.cellBorderColor": "#00ff9f76",                            // Border notebook cells
+            // "notebook.cellInsertionIndicator": "#00ff00A1",                       // Notebook cell insertion indicator
+            // "notebook.outputContainerBackgroundColor": "#00110b",               // Notebook output container background
+            // "notebook.outputContainerBorderColor": "#00ff9f76",                 // Border notebook output container
+            // "charts.lines": "#00ff00A1",                                          // Lines in charts
+            // "charts.red": "#00ff00A1",                                            // Red elements in charts
+            // "charts.blue": "#00ff00A1",                                           // Blue elements in charts
+            // "charts.yellow": "#00ff00A1",                                         // Yellow elements in charts
+            // "charts.orange": "#00ff00A1",                                         // Orange elements in charts
+            // "charts.green": "#00ff00A1",                                          // Green elements in charts
+            // "charts.purple": "#00ff00A1",                                         // Purple elements in charts
+            // "chart.line": "#00ff00A1",                                            // Line chart
+            // "chart.axis": "#00ff00A1",                                            // Axis chart
+            // "chart.guide": "#00ff00A1",                                           // Guide line for chart
+            // "commentsView.resolvedIcon": "#00ff00A1",                             // Icon resolved comments
+            // "commentsView.unresolvedIcon": "#00ff00A1",                           // Icon unresolved comments
+            // "chat.thinkingShimmer": "#00ff00A1",                                  // Shimmer highlight for thinking/working labels
+            // "inlineChatDiff.inserted": "#00ff00A1",                               // Background inserted text in interactive editor input
+            // "inlineChatDiff.removed": "#ff1e00",                                // Background removed text in interactive editor input
+            // "agentsGradient.tintColor": "#00ff00A1",                              // Tint used in background gradient of agent sessions window shell
     },
+
 
     // ── 04. Editor tabs and actions ──────────────────────────────────
     // One shrinking row for all tabs; short labels and no numeric prefixes reduce clutter.

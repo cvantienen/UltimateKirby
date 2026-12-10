@@ -1,6 +1,9 @@
 # Turbo t-bag and configurable buttons
 
-**Turbo t-bag** is a current held built-in button role, not a global D-pad macro.
+Supplied-file values below are existing documentation snapshots, not reverified
+deployment assets; inspect your active SD file. Rust/parser behavior is source-checked.
+
+**Turbo t-bag** is a retained held built-in role, not a fresh picker/default or global D-pad macro.
 It alternates Down/crouch and a small facing-direction creep input. Holding its
 assigned button admits it; releasing stops it. Grounded movement readiness and
 higher-priority owners can suppress it, so a physical hold is not a guaranteed
@@ -15,18 +18,16 @@ source/bindings are separate from the visible Default/Ledge trump/L mode swap/
 Counter picker. R3 defaults to L mode swap; other empty slots use Default after
 saved defaults/manual recipes resolve. `normal` labels Default, not Short hop.
 
-A **role** starts an implemented helper; a **saved tape** plays literal inputs.
-Both use the shared overlay but differ in admission/cancellation. Moving a
-built-in to another slot requires changing the old slot too if you do not want
-two triggers. To author plain input, use an explicit literal recipe rather than
-assuming the historical Normal button label bypasses assistance.
+A role invokes a helper; a tape requests literal inputs. Retained
+`builtin = turbo_teabag` can be loaded on a supported fighter button row, but
+is not offered by the current picker. Remove the old slot if moving a binding.
 
 ```ini
 [universal.settings]
 turbo_walk_strength = 0.35
 ```
 
-This is the currently supplied universal creep value; Rust fallback is0.45.
+This is the currently supplied universal creep value; Rust fallback is 0.45.
 It is normalized stick strength, not guaranteed world speed. Merge only the key
 into your actual settings section; saving/reloading is documented in
 [Sequence files](SEQUENCE_FILES.md). Changing it does not change native crouch
@@ -50,11 +51,7 @@ will be accepted during recovery.
 
 ## Beginner extension and testing
 
-Players assign the role and tune creep; they need not modify Rust. A literal
-saved crouch tape can have authored timing, but does not become the native turbo
-helper or inherit its checks. Rust extensions should preserve physical release,
-duplicate/stop accounting, native readiness and higher-owner handback. Test with
-no enemy first, then while an automatic response interrupts it and after opening
-Training/menu handoff. A rapid input cycle is not a guaranteed fastest t-bag or
-proof of on-device timing. See [Input recipes](INPUT_RECIPES.md) for literal versus
-native-confirmed behavior and [Ledge trump](LEDGE_TRUMP.md) for one-shot semantics.
+A saved crouch tape does not inherit Turbo's admission checks. Preserve release,
+duplicate/stop accounting, readiness and higher-owner handback in source changes.
+Test interruption and Training/menu handoff separately; rapid cycling is not proof
+of native timing. See [input recipes](INPUT_RECIPES.md) and [ledge trump](LEDGE_TRUMP.md).

@@ -273,7 +273,7 @@ struct SessionRouteState {
     ledge_roster: Option<(FightersInGame, i64)>,
 }
 struct CombatState {
-    ledge: Option<LedgeTrap>,
+    ledge: kirby_assist_core::policies::ledge_trap::Runtime,
     ledge_position: Option<LedgePosition>,
 }
 struct PresentationState {
@@ -284,7 +284,7 @@ static STATE: Mutex<State> = Mutex::new(State {
         ledge_roster: None,
     },
     combat: CombatState {
-        ledge: None,
+        ledge: kirby_assist_core::policies::ledge_trap::Runtime::new(),
         ledge_position: None,
     },
     presentation: PresentationState {
@@ -318,11 +318,11 @@ mod attack_sources {
         })
     }
 }
-#[path = "../../../src/live/frame.rs"]
+#[path = "../../../src/live/game_reads/frame.rs"]
 mod frame;
-#[path = "../../../src/live/hitboxes.rs"]
+#[path = "../../../src/live/defense/hitboxes.rs"]
 mod hitboxes;
-#[path = "../../../src/live/observations.rs"]
+#[path = "../../../src/live/game_reads/observations.rs"]
 mod observations;
 static ROSTER_TEST_LOCK: Mutex<()> = Mutex::new(());
 

@@ -25,11 +25,7 @@ pub(super) unsafe fn collect_damage(p: &Pass, outward: f32) -> DamageFacts {
         object_id,
         config,
         own:
-            NativeObservationBasics {
-                status: native_status,
-                damage_stop,
-                ..
-            },
+            NativeObservationBasics { native: NativeFighterPose { status: native_status, .. }, derived: DerivedFighterState { damage_stop }, .. },
         ..
     } = *p;
     let sdi_context = SdiContext {
@@ -104,14 +100,8 @@ pub(super) unsafe fn collect_oos_context(
             ..
         },
         own:
-            NativeObservationBasics {
-                stopped,
-                motion_frame: ledge_motion_frame,
-                motion_kind: own_motion_kind,
-                motion_rate: timing_rate,
-                ..
-            },
-        tech_obs: TechObservation { assessment, .. },
+            NativeObservationBasics { native: NativeFighterPose { stopped, motion_frame: ledge_motion_frame, motion_kind: own_motion_kind, motion_rate: timing_rate, .. }, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { assessment, .. }, .. },
         ..
     } = *p;
     let guarding = matches!(
@@ -124,7 +114,7 @@ pub(super) unsafe fn collect_oos_context(
         let threatened = guard_threat
             || oos_enabled
                 && guarding
-                && !p.own.stopped
+                && !p.own.native.stopped
                 && observations::incoming_fighter_attack(
                     reads,
                     object,

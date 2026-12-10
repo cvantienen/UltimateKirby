@@ -26,11 +26,12 @@ Pyra/Mythra retain separate selections and settings across form identity changes
 
 Open [your fighter](FIGHTERS.md), follow [configuration](FIGHTER_CONFIGS.md),
 then review [tuning](FIGHTER_SETTINGS.md) and [data lifecycle](FIGHTER_DATA.md).
-Generated pages show repository assets, not installed/unsaved state. Unknown
-compound frames or conflicting variants stay unknown; do not infer continuous
-coverage across a multihit gap. Author input timing explicitly and calibrate.
+Pages preserve previously documented asset snapshots, not installed/unsaved
+state or newly verified data. Unknown compound frames or conflicting variants
+stay unknown; do not infer continuous coverage across a multihit gap. Author
+input timing explicitly and [calibrate manually](FIGHTERS.md#manual-calibration).
 
-For authorized reference-data/catalog changes, run the data validator and
-fighter-documentation generator/check. These offline checks establish schema
-and documentation consistency, not native hit reliability. Do not build, upload
-or modify canonical assets as part of a documentation-only update.
+See [sources and maintenance](FIGHTERS.md#sources-and-maintenance) before any
+reference-data validation or regeneration. Those operations require source/asset
+authorization and do not establish native hit reliability. No assets, builds or
+uploads are part of this documentation update.

@@ -1,5 +1,8 @@
 # Saved ledge menu
 
+Supplied-file values below are existing documentation snapshots, not reverified
+deployment assets; inspect your active SD file. Rust/parser behavior is source-checked.
+
 See the [complete editor action cheat sheet](EDITOR_ACTION_CHEATSHEET.md) for
 every picker entry, its behavior, corresponding file syntax and examples. A
 [styled searchable/printable table](EDITOR_ACTION_CHEATSHEET.html) is also available.
@@ -83,22 +86,11 @@ then clears so it does not remain across unrelated screens.
 preserved through stocks, then reset to its normal startup setting next match. Minus does not
 change mash. Disabling mash releases its cached input without disabling tech.
 
-Default-layout **L** runs the selected **Ledge / Spacing** mode, not an editable trigger row.
-The default mode-swap button is now **R3**, while D-pad Up defaults to Normal.
-Legacy saved Up `l_mode_swap` entries migrate in memory on load when R3 is
-unoccupied, retaining choice IDs/names/order. Startup never rewrites the file;
-an explicit save applies the equivalent header migration. If an explicit R3
-entry conflicts, existing assignments are preserved until you resolve that
-conflict rather than overwriting the R3 action. Migration is atomic: a conflict
-leaves the catalog's saved slots unchanged, and neither config loading nor normal
-saves are blocked. Resolve the conflicting assignment before expecting the saved
-Up mode-swap entry to move; the new R3 default does not override explicit recipes.
-Other button slots can select a saved recipe or supported built-in role.
-`builtin = normal` is labeled **Default**; `__normal_button` is its stable
-internal ID, not a literal short-hop tape. Empty R3 defaults to L mode swap and
-other empty slots to Default. Saved manual defaults/recipes can
-replace those fallback selections. A `short_hop:1` tape is a separate timed input. Release a navigation key
-before using it for gameplay. Minus is reserved for menu visibility.
+Default-layout L runs selected Ledge/Spacing, not an editable trigger row.
+Bare R3 defaults to L mode swap; other empty slots use Default (`normal`, stable
+ID `__normal_button`). Explicit saved defaults/manual recipes take precedence.
+No automatic Up→R3 migration occurs; resolve saved conflicts explicitly.
+`short_hop:1` is a separate tape. Release navigation keys before gameplay.
 
 The menu uses a translucent dark rounded card with distinct category accents:
 sky blue for Ledge, lavender for Buttons, amber for Reactions, rose for Assists
@@ -110,12 +102,11 @@ steps, and highlights the exact selected value. The pinned header identifies
 expands the editor up to 32; reducing it removes only unused trailing slots.
 No images, animation, font loading or additional UI library is used.
 
-Training begins hidden; non-Training begins visible. Visibility persists through
+Every battle begins hidden. Visibility persists through
 stock loss and closes outside battle. In Training, editing also works during entry/countdown once your fighter is
 known. Lines are rebuilt only on selection revisions. No emoji font, texture,
 asset loading, animation or live gameplay read was added; actual rendering cost
-still needs device measurement. The diagnostic result card retains its own dark
-backdrop for detailed calibration text.
+still needs device measurement. No native calibration-result card/stream is implemented in current source.
 
 Move labels are shown exactly as authored in the fighter's sequence file, for
 example `Down tilt`, `Forward smash` and `Shield > Up-B`. The former compact
@@ -180,25 +171,13 @@ install separately to use source changes.
 
 ## Frozen diagnostic calibration results
 
-Standard records [completed calibration evidence](CALIBRATION_CARD.md) for all
-five ledge response lists. The former in-game result HUD is removed; view enabled
-bounded live logs in Workbench. Missing metadata stays unknown and configured
-frames are not measured hitboxes.
+Current source does not implement native calibration-result/log delivery.
+Historical result-card/RAM-stream descriptions are not available controls; desktop
+archives are separate tooling. See [monitoring status](TRAINING_MONITOR.md).
 
-Minus close requests update a separate visibility flag before attempting the cached-text lock, so the next draw skips the menu even if its previous snapshot is still in use. Closing preserves selections; release Minus before pressing it again to reopen.
-
-Kirby additionally has **Idle crouch**; supported Kirby/Yoshi/Lucina fighters have a **Tilt face** row
-and independently configurable move settings. Menu construction initializes
-these switches ON; live configuration and fighter overrides still determine
-actual activation. Down tilt is selected by the resolver by default for
-Kirby/Yoshi/Lucina; the supplied Lucina file explicitly disables all three tilts. Holding L suspends idle crouch
-until release. The A+B
-jab-to-grab helper and its row are removed; A/B keep normal game behavior. The
-[posture/input guide](INPUT_RECIPES.md) explains their priorities.
-
-Yoshi also has a separate **Jab lock** ON/OFF row, initially OFF. It chases only
-his own confirmed down-tilt hits and takes priority over background Roll read.
-
+Minus closes immediately without discarding selections. Kirby has Idle crouch;
+Kirby/Yoshi/Lucina support directional Tilt face tuning. Inputs remain subject to
+native readiness, mapping, ownership and current mode admission.
 
 ## Shared editing and save limits
 
@@ -350,8 +329,7 @@ not offered for new selections; use Toward saved ledge when that is intended.
 Picker processing runs only in the editor. Idle tool/picker frames reuse cached
 UI text; no new gameplay observations, native hooks, polling workers, files or
 background processing are added. Edits touch at most 32 slots. The one undo
-snapshot is allocated only by an edit and included in diagnostic retained-memory
-accounting. Existing save behavior and gameplay clocks remain unchanged. Controller input
+snapshot is allocated only by an edit . Existing save behavior and gameplay clocks remain unchanged. Controller input
 uses the existing literal timeline and mapper, with no readiness checks or game
 writes; target-based references use the existing observed opponent. Source checks cannot replace on-device layout/performance testing.
 
@@ -360,7 +338,7 @@ writes; target-based references use the existing observed opponent. Source check
 
 Open the **destination** recipe with R3, press **A**, and choose **Copy recipe
 from...** in Step tools. **Left/Right** selects any of the current fighter's
-five ledge categories or six X/Y/D-pad categories, skipping empty groups;
+five ledge categories or eight button categories, skipping empty groups;
 **Up/Down** chooses a source.
 **A** replaces the destination's complete action sequence and timings in memory;
 **B** cancels. Use Undo last edit if needed, then **Y** explicitly saves.
@@ -377,38 +355,17 @@ excluded. Sources are limited to this fighter; no cross-fighter lookup occurs.
 
 Only source identities/names are collected when explicitly opening the chooser.
 Actions are resolved on confirmation, not copied into a retained roster. The
-chooser list is freed on apply/cancel/editor close or input reset, and included
-in diagnostic retained-memory accounting. Idle frames do not rebuild it. Copying
+chooser list is freed on apply/cancel/editor close or input reset, . Idle frames do not rebuild it. Copying
 uses the existing bounded Undo and Save paths without files, game queries or
 additional background work.
 
 ## Hidden-menu work
 
-Recipe editing is available only in actual Training Mode, in the Standard build.
-Outside Training, the two-page plain-text selector never opens editor/list tools
-or preview tests. Visible text is rebuilt on revisions; hidden menus skip ImGui
-context/IO access. The shared renderer/callback remains loaded, so this is not a
-claim of zero renderer cost or a measured cure for heat.
-
-During a locked match the outside-battle master gesture skips native HID reads
-and retains its existing 250 ms unlock probe. Immediate Training-save completion
-uses a one-result flag; no pending queue, SD polling or idle worker runs online.
-Gameplay clocks, move detection and simulated inputs are unchanged.
-
-Training permission is copied before the shared state lock and reused by the
-shortcut and menu policies. New battle entry cancels a stale deferred cleanup
-request before the new menu session is used. Neither change adds native writes,
-SD work or gameplay timing adjustments; neither establishes the cause of a GPU
-crash observed while entering Training.
-
-The graphics draw callback does not apply save results or release fighter/editor
-rosters. One-shot maintenance runs on the existing mapper callback before its
-state lock; confirmed outside-match cleanup and immediate Training-save results
-retain their guards. First fighter entry uses startup menu references directly
-until a successful in-game save changes the owned catalog. This avoids redundant
-catalog scans/temporary allocations before any editing has happened. These are
-source corrections to callback workload; a GPU-crash cause is not established by
-compilation or host tests alone.
+Menus/editor tools are battle-only and editing/testing is Training-only. Hidden
+menus skip drawing; cached UI work is not proof of zero rendering cost or a heat
+fix. The outside-battle master gesture remains independently match-locked.
+Save completion and match cleanup use existing guarded callbacks, not draw-time
+file I/O. Current source has no native telemetry/logger transport.
 
 ## Reaction recipe settings
 
@@ -423,13 +380,10 @@ See [current rule setup](REACTION_RULES.md#configure-in-training).
 
 ### Reaction activation groups
 
-
-Current simple events use their assist's Menu ON/OFF control. The following toggle-group discussion is legacy core/editor compatibility, not current live unified admission. Existing saved roll rules may
-still use a Toggle X/Y/D-pad control group; those groups reserve that button and
-start OFF each match. This legacy reaction metadata is different from the
-retired `mode = ...` button binding. Defensive rules use their own mode ON/OFF.
-Actions copied as a template preserve the destination activation and identity.
-Ordinary ledge/button editors do not offer reaction tagging.
+Simple events use their assist's ON/OFF control. Retained long-form toggle-group
+metadata is dormant model/grammar, not live button reservation or priority
+arbitration. Ordinary ledge/button editors do not expose reaction tagging.
+Template copying preserves destination reaction/activation/identity.
 
 ## Fighter settings in Training
 
@@ -469,14 +423,13 @@ Additional analytical settings are exposed where relevant to the fighter:
 | Shield forecast and tail hold | Prediction horizon and brief retention after a threat. |
 | Grab-dodge padding/height | Extra contact allowance and vertical tolerance around attacker grab estimates. |
 | Tech body/probe offsets and padding | Read-only floor/wall/ceiling prediction probe placement. |
-| Jab-lock reach/chase distance/height | Reach estimates and chase/watch bounds. |
 | Crouch range/height | When the nearby-opponent crouch helper can apply. |
 
 Unedited values preserve the existing policy. Some defaults are generic
 estimates, not measured hurtbox dimensions; move/grab facts use fighter reference
 data where available. These settings change the assist's decisions, never actual
-hitboxes, grab length, movement physics or native move timings. Conditional
-assist-rule range/side/priority remain per rule, separate from these defaults.
+hitboxes, grab length, movement physics or native move timings. Current simple-event X/Y limits remain separate from fighter tuning; legacy
+side/priority metadata is dormant.
 
 Y uses the existing one-at-a-time Training save worker and the same verified
 `sequences.txt` temporary/backup replacement. There is no autosave, new hook,
@@ -528,11 +481,10 @@ visible alongside save status. Quick gameplay selectors retain their compact
 presentation; hint strings are cached when the menu changes.
 
 On Fighter settings, release other buttons and press **Y alone** to save. A chord
-is rejected with an on-screen message. A settings-only save uses the existing
-temporary worker and verified backup/replacement transaction, but publishes only
-that fighter's numeric override record. It does not replace the in-memory recipe
-catalog or request recipe-overlay rebuilding. File validation still covers all
-recipes before replacement. Ordinary recipe saves retain their existing path.
+is rejected with an on-screen message. A settings-only save uses the same temporary worker and verified canonical-file
+readback/replacement. The worker validates all recipes and reloads saved configuration;
+changing fighter settings does not rewrite authored recipe actions. A menu edit,
+a disk save and live startup/current switches are separate states.
 
 ### Saved-ledge directions and facing blocks
 
@@ -548,18 +500,10 @@ skips; no new hooks, SD reads, collision searches or automatic move-data changes
 
 ### Repeated saves without edits
 
-If the recipe's actions/timing and requested name are already saved, pressing Y
-reports **Already saved; file unchanged**. This still validates the file, but
-skips temporary-file replacement, backup rotation and live recipe-catalog
-publication. Existing comments/formatting and the previous backup are preserved.
-Actual edits, renames, deletions and startup-default changes retain their normal
-validated save path. A successful validation does not identify the cause of a
-native game or GPU crash.
-
-The build helper currently prints a reminder to revisit the deferred
-Training-to-online GPU crash investigation. Fresh-boot Elite worked in the
-reported test; that observation does not establish the cause. The reminder does
-not install a test config or change Deluxe/overclock settings.
+Y on an unchanged saved recipe reports **Already saved; file unchanged**.
+Validation/readback still refresh the saved baseline without replacement or backup
+rotation. Actual edits/renames/deletes/default changes use the normal transaction.
+Do not infer crash resolution from a successful save.
 
 ### One response per ledge visit
 
@@ -620,114 +564,49 @@ the existing menu cache on selection/edit changes; the small roster summary is
 computed once lazily. No new hooks, opponent scans, file reads or gameplay-frame
 calculations are added. Help visibility follows the saved appearance preference; hints never change saved recipes or automation.
 
-Diagnostic save statistics report active workers and their peak; obsolete save-queue counters were removed because Training saves use one immediate worker rather than a queue.
+Saves use one immediate worker, not a queue; current plugin exposes no diagnostic stream for worker statistics.
 
 ### Legacy separate assist rule lists (not current live unified lists)
 
-The current six-event Auto react list is described above. Older files and
-legacy tools retain the following separate rule-list vocabulary.
-
-Sequence-driven assists have their own lists: Roll reactions, Out of shield,
-Spot punish and Grab dodge + punish. In Training, highlight the assist
-and press L3 or R3. Up/Down selects a rule, A/R3 edits, X adds, Y manages
-(rename/add/duplicate/delete), and B/L3 returns. While editing, R3/L3 returns to
-that list. Rules are ordered by priority, with at most eight per assist. The
-assist's ON/OFF row controls normal Menu rules; it is not a selected ledge option.
-
-Assist rules are excluded from the ledge and button selectors, their startup
-defaults and ordinary input playback. Existing saved sections and their IDs are
-preserved and routed by their reaction tag. The text organizer gives each assist
-its own group. Explicit Training preview is still available, without publishing
-that rule as a normal ledge response afterward. Standalone helpers such as
-tech/mash and facing retain their existing ON/OFF behavior.
-
-Assist rows are grouped with sequence-driven reactions first, followed by ledge
-activation, safety helpers, fighter helpers and diagnostics.
-No extra hooks, opponent scans, rays or save workers are added. Rule resolution
-and list formatting happen on configuration/input changes, not idle list polls.
-
-**Spot punish** also has its own L3/R3 rule list and `spot_dodge` trigger. This watches an opponent's dodge, unlike Grab dodge + punish. Create a rule to enable a response; no hard-coded smash fallback is used. See [Spot punish](SPOT_PUNISH.md).
+Historical Roll/OOS/Spot punish/Grab dodge priority lists are not current live
+instructions. Current Auto react has six events and one recipe per event; Automatic
+grabs and Grab avoidance open subsets of that catalog. Rules stay out of manual
+ledge/button selectors and cannot become manual startup defaults.
+See [current reaction controls](#reaction-recipe-settings) and
+[retained grammar](SEQUENCE_SYNTAX_CHEATSHEET.md#legacy-reaction-grammar-accepted-does-not-mean-active).
 
 ### Cached text after saving
 
-Menu rows now use explicit independent C-string allocations rather than an
-in-place `Vec<String>` to `Vec<CString>` collection. Empty rows retain their NUL
-byte, interior-NUL text is skipped, and cache allocation failures keep the last
-complete snapshot. This targets the observed main-thread cached-text cleanup
-fault after save completion. File backup/verification and save-worker isolation
-remain in place. On-device confirmation is still required; portable stress tests
-and matching crash offsets alone do not establish the underlying target-library
-cause or guarantee that a reported crash is eliminated.
-
-See [every Fighter Settings option explained in simple terms](FIGHTER_SETTINGS.md),
-including what increasing each value does and how acquire/follow differ.
-
-The fixed legacy Roll read row and its seven punish/roll estimate settings are
-retired and hidden. Those seven reserved model fields cannot activate automation
-or affect simple event timings; separately rejected fighter spacing/defense names
-must be removed. See the [accepted-key reference and compatibility status](FIGHTER_SETTINGS.md#tuning-schema-and-accepted-keys).
+Save-safe menu snapshot ownership does not establish hardware crash resolution.
+Only complete snapshots of the current fighter/session are displayed; contention
+retains the last complete snapshot. Backup/readback and worker isolation remain.
+See [fighter settings](FIGHTER_SETTINGS.md) for accepted keys; retired punish/roll
+fields cannot activate current simple-event automation.
 
 ## Non-Training selector refresh and switching
 
-The match selector keeps cached text for its five ledge rows or Buttons/Assists
-page. Cursor-only navigation updates focus metadata under the existing snapshot
-lock, reusing the text allocations. Page changes, actual recipe switches and
-ON/OFF changes invalidate the values; live roll-feedback changes do not. Hidden
-menus still skip drawing. Deferred match cleanup prevents reusing an earlier
-match's snapshot even for the same fighter.
+Outside Training the selector changes saved choices/modes, not drafts or files.
+Cursor movement can reuse cached text; actual choice/page/mode changes refresh it.
+Hidden menus skip drawing and session-generation checks prevent stale snapshots.
 
-Opening, navigating, changing selector pages and closing the unified menu do
-not cancel an ordinary held ledge-binding ledge response. Consumed selector D-pad also keeps
-always-on autopilot active; hidden gameplay D-pad retains its previous behavior. An existing explicit button preview
-still stops when the menu takes over. Changing a recipe or mode retains the
-existing cancellation of old pending inputs before the new configuration runs.
-Cycling a one-choice list is a no-op. Unavailable/unsaved choices are not numbered
-as the first saved recipe. Button recipes and assist rows retain fresh-press
-controls; holding a direction does not repeatedly toggle them.
+Opening/navigating/closing the selector does not cancel a committed held ledge
+response; changing its recipe/mode cancels old pending input. Explicit button
+previews stop on menu takeover. One-choice cycling is a no-op; toggles change
+once per press. Release navigation keys before gameplay.
 
-These changes leave Training editing, saves, sequence files, detection clocks,
-mode priorities and render-host lifetime unchanged. They reduce redundant menu
-work, not the cost of the enabled gameplay modes, and are not proof of a specific
-FPS or temperature improvement on hardware.
-
-In the Training compact selector, L3 tests/stops the hovered recipe and R3
-opens editing. X retains its saved selection; do not infer its role from the editor Test key. L is the fixed
-walk/ledge trigger and has no editable binding row. Full-editor
-X Test is unchanged. Hidden-menu R3 defaults to L mode swap; other empty slots use Default after saved selection/manual recipes resolve.
-
+Training compact: L3 tests/stops, R3 edits; editor X tests. Hidden R3 defaults to
+L mode swap, others to Default after saved defaults/manual recipes resolve.
+Fixed L has no editable binding row. No measured FPS/temperature claim follows.
 
 ## Menu maintenance checks
 
-Leaving Training permission in the unified menu restores the original manual
-choices before discarding the assist editor's temporary selection. It closes
-rule lists, action tools, copy/picker dialogs and previews, resets editor repeat
-state, and cancels the old preview on that mapper sample. Draft recipe contents
-remain available until the ordinary match cleanup; no editor, save or list tools
-become active in the battle selector.
+Leaving Training permission closes tools/lists/dialogs/previews and restores
+manual selections; drafts remain until confirmed match cleanup. No edit/save tools
+become available in non-Training battles. B/L3 returns from reaction lists to the
+same assist row; + Add offers missing events only. Fighter settings returns home.
 
-Automatic grabs and Grab avoidance now open their sequence subsets. B/L3
-returns from a list to the same Assist modes row. On the + Add row, Left/Right
-chooses a missing event. General Fighter settings still returns to ledge home;
-legacy grab-range sliders are hidden when explicit grab sequences configure them.
-
-Closing the selector hides it immediately. Snapshot text is released through the
-existing save-safe, nonblocking cleanup gate. Once that cleanup finishes, hidden
-binding/preview updates skip the snapshot and save locks entirely. Visible updates publish complete owned snapshots through the save-safe gate.
-The renderer retains the last completed snapshot during lock contention.
-Master-switch polling and battle-presence checks are independent of menu visibility.
-
-Portable checks cover the core, all 77 fighter selector pages,
-retired-row filtering, Training-to-battle transitions, editor commands, binding
-quarantine, save/recovery and cached text ownership. They do not verify the
-Switch renderer, native input acceptance or a particular hardware frame cost.
-
-Generic named starters from `[template.NAME]` in the universal source appear in
-**Copy recipe / use template... → Generic templates**. Copying leaves the starter
-unchanged and preserves the destination name, activation and reaction conditions.
-See [template configuration](SEQUENCE_FILES.md#named-generic-training-templates).
-
-Every confirmed battle entry resets the unified menu to hidden. Minus controls
-visibility for the rest of that battle. Snapshots are checked against fighter and
-session generation; save-lock contention retains the last complete snapshot of
-the same menu. The shared renderer is exercised on the host with its production
-snapshot builder and recorded ImGui text/stack calls.
+Closing hides immediately; save-safe cleanup releases snapshots without blocking.
+Master/match checks do not depend on menu visibility. Every battle starts hidden;
+Minus controls visibility thereafter. Host checks cannot verify native renderer,
+input acceptance or hardware cost. Generic templates remain inert and copy only
+into explicit destination drafts.

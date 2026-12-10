@@ -22,24 +22,21 @@ nav:
   - Assist features:
       - Auto-Spacing and Attack: AUTO_SPACING.md
       - Counter: AUTO_COUNTER.md
-      - Auto Defense: AUTO_DEFENSE.md
       - Projectile reflection: PROJECTILE_REFLECT.md
       - Configurable reaction rules: REACTION_RULES.md
       - Reaction-rule cheat sheet: REACTION_RULE_CHEATSHEET.md
       - Onstage Roll read: ROLL_READ.md
-      - Shield pressure: SHIELD_PRESSURE.md
       - Out of shield: OUT_OF_SHIELD.md
       - Grab dodge: GRAB_DODGE.md
-      - Spot punish: SPOT_PUNISH.md
       - Ledge autopilot: LEDGE_TRAP.md
       - Ledge trump: LEDGE_TRUMP.md
       - Automatic tech: AUTO_TECH.md
       - Analog mash: ANALOG_MASH.md
       - DI and SDI: DI_SDI.md
       - Trip follow-up: TRIP_AND_SDI.md
+      - Removed and historical features: LEGACY_FEATURES.md
       - Input recipes: INPUT_RECIPES.md
       - Training and monitoring: TRAINING_MONITOR.md
-      - Vulnerable ledge and regrabs: TWO_FRAME.md
   - Fighters:
       - Roster overview: FIGHTERS.md
       - Non-DLC roster: NON_DLC_ROSTER.md
@@ -64,10 +61,10 @@ nav:
       - Fighter execution: FIGHTER_EXECUTION.md
       - Fighter configuration reference: FIGHTER_CONFIGS.md
       - Fighter data: FIGHTER_DATA.md
-      - Diagnostics and calibration: CALIBRATION_CARD.md
+      - Mode and lifecycle rules: MODE_RULES.md
+      - Networking implementation status: UNIFIED_NETWORKING.md
+      - Diagnostics and calibration status: CALIBRATION_CARD.md
       - Maintaining the docs: MAINTAINING.md
-      - Foundry AI coding agents: AGENT_README.md
-      - Development backlog: TODO.md
 
 # Generated profiles remain linked from the roster rather than listed individually.
 not_in_nav: |

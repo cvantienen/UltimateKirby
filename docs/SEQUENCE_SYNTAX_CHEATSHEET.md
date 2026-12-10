@@ -1,8 +1,7 @@
 # Sequence text-file syntax cheat sheet
 
 [Open the searchable / printable HTML version](SEQUENCE_SYNTAX_CHEATSHEET.html).
-Checked against the current source parser. These are controller inputs and
-observation checks; they do not change native physics, hitboxes or move data.
+Source-parser reference: controller inputs/checks, never native physics, hitbox or move-data edits.
 
 ## Read this notation first
 
@@ -13,10 +12,9 @@ actions, `+` forms one simultaneous chord. Actions execute in order. Ordinary
 property order is independent except legacy `activation` must follow `mode`.
 Save UTF-8 plain text. `#` comments always win over quoting.
 
-Start with [the beginner sequence guide](SEQUENCE_FILES.md#your-first-edit-without-learning-rust).
-Your saved file may differ from repository values and Rust defaults. The supplied
-universal source enables tech/DI/SDI; omitted Rust defaults are OFF. Universal
-settings replace config.txt entirely, not merge with it.
+[First edit](SEQUENCE_FILES.md#your-first-edit-without-learning-rust). Installed
+values can differ from the supplied snapshot and Rust defaults. Absent shared
+keys use Rust defaults; `config.txt` is not read.
 
 ## Most-used copy/paste examples
 
@@ -51,15 +49,14 @@ frame of Grab**. It does not hold Grab for four frames. Use `press:r:4`,
 | `actions = ACTION, ACTION, ACTION` | One line, in execution order; no empty items or trailing comma |
 
 Use lowercase canonical spelling and `true` / `false`. IDs use letters, digits
-and underscores, up to 48 characters. Keep each fighter file owned by its named fighter. No runtime
-include/import syntax exists; tooling assembles the files before upload.
+and underscores, up to 48 characters. Keep each fighter file owned by its named fighter. No runtime include/import syntax exists; tooling assembles the files before upload.
 
 **SLOT values:** `neutral`, `jump`, `roll`, `attack`, `drop`, `x`, `y`,
 `dpad_up`, `dpad_down`, `dpad_left`, `dpad_right`, `l3`, `r3`.
 Aliases: `neutral_getup`, `jump_getup`, `roll_getup`, `getup_attack`, `ledge_drop`,
 `button_x`, `button-x`, `button_y`, `button-y`.
 L/R/ZL/ZR (including LZ/RZ aliases) section bindings and old universal X/Y binding sections are retired
-and ignored; they are not additional active button slots.
+and rejected; they are not additional active button slots.
 
 ```ini
 [bowser.neutral.example]
@@ -144,10 +141,9 @@ inside onstage reaction recipes. Opponent/facing directions are suitable there.
 `wait_4`, `wait_4_frame`, `wait_4_frames` are aliases for `wait:4`.
 Unlimited hold syntax is separate: `input:...:0` and `shield:0` are invalid.
 `hold:BUTTONS` without F also parses as a one-frame hold; write F explicitly for
-clarity. Frame compatibility spellings include `4_frames` / `4_frame` and
-`until_motion_frame_4`, but these still mean a duration, not an absolute animation
-frame deadline. Float compatibility suffixes include `_units`/`_unit` and
-`_percent`; prefer plain distances and `50%` strengths so units stay obvious.
+clarity. Compatibility `4_frames` / `4_frame` / `until_motion_frame_4` still means duration,
+not an animation deadline. Float suffixes `_units`/`_unit`/`_percent` remain accepted;
+prefer plain distances and `50%` strengths.
 
 ## Attack, special, jump and dodge shortcuts
 
@@ -361,12 +357,12 @@ Known retired built-ins `short_hop`, `auto_defense_hold`,
 rejected. Use `actions = short_hop:1` for literal jump input and L mode swap
 for spacing. Universal held-defense is dormant; active ledge guard/OOS are
 separate. `Builtin::AutoSpacing` and `AutoSpacingToggle` variants were removed;
-active L-selected spacing is unchanged. Other retained source enum identities
-are not all selectable menu choices. Saved-name rejection does not imply all
-corresponding direct API fields were removed.
+active L-selected spacing is unchanged. Loadable but not fresh picker choices: `ledge_assist`, `turbo_teabag`,
+`counter_toggle`. Saved-name rejection does not remove every corresponding API field.
 
-Retired `mode`/`activation` sections and trigger/universal X/Y bindings
-require explicit migration. See [saved-name rejection](SETTINGS_REFERENCE.md#retired-saved-names-require-migration).
+`mode`/`activation` remains compatibility-only, not generic live button-to-mode
+admission. Trigger/universal X/Y headers are rejected;
+[migrate explicitly](SETTINGS_REFERENCE.md#retired-saved-names-require-migration).
 Do not combine builtins with actions or infer native move acceptance from a label.
 
 ## Fighter-setting keys
@@ -432,7 +428,7 @@ out_of_shield_default = true
 | `reflect_default` | `true` / `false` | Auto-reflect at startup — explicit reflector configuration; currently Game & Watch only |
 | `reflect_startup` | 6–30 | Reflect/absorb startup in frames; Game & Watch's native minimum is 6 |
 | `reflect_margin` | 0–8 | Early activation allowance before predicted projectile contact |
-| `reflect_max_hold` | 6–120 | Maximum native-progress frames holding one bucket response |
+| `reflect_max_hold` | 6–120 | Pre-delivery attempt budget; not a confirmed bucket hold |
 | `reflect_half_width` | 1–30 | Estimated body half-width used by projectile contact prediction |
 | `reflect_height` | 1–60 | Estimated body height above the root used by prediction |
 | `reflect_half_depth` | 1–30 | Estimated depth allowance used by prediction |
@@ -446,7 +442,7 @@ out_of_shield_default = true
 | `counter_height` | 1–60 | Body height for melee prediction |
 | `counter_half_depth` | 1–30 | Body half-depth for melee prediction |
 | `counter_aim_after_activation` | `true` / `false` | While Lucina's counter is held and active, aim controller input toward the validated target; does not change native facing or status |
-| `auto_spacing_minimum_distance` | 0–150 | Compatibility minimum-spacing distance |
+| `auto_spacing_minimum_distance` | 0–150 | Current root-distance retreat threshold |
 | `auto_di_default` | `true` / `false` | Auto-DI at startup |
 | `auto_sdi_default` | `true` / `false` | Auto-SDI at startup |
 | `auto_spacing_engagement_range` | 0–150 | Current horizontal root-distance engagement gate |
@@ -454,8 +450,7 @@ out_of_shield_default = true
 | `auto_spacing_ground_retreat_stick` | 0–1 | Automatic ground retreat stick strength; 0 emits neutral retreat input without disabling spacing ownership |
 | `auto_spacing_air_retreat_stick` | 0–1 | Automatic air retreat stick strength; 0 emits neutral retreat input without disabling spacing ownership |
 
-Put tilt directions in the fighter's settings section, independently of the selected
-ledge response. The existing Tilt Turn menu toggle still controls activation:
+Tilt settings are independent of ledge choices; current Tilt face admission remains separate:
 
 ```ini
 [kirby.settings]
@@ -466,10 +461,8 @@ tilt_turn_up = true
 
 ## Universal startup keys
 
-Place these under `[universal.settings]` in the main source file. These are
-startup policy settings; they do not define fighter sequences or replace the
-per-fighter Auto-react ranges. A parsed compatibility flag does not create an
-active binding in the current menu.
+Use `[universal.settings]` for startup preferences, not recipes or fighter
+Auto-react ranges. Compatibility flags do not create active menu bindings.
 
 ```ini
 [universal.settings]
@@ -480,19 +473,19 @@ auto_tech = true
 
 | Key(s) | Value syntax / accepted bounds |
 | --- | --- |
-| `enabled`, `auto_mash`, `auto_tech`, `takeover | `true` / `false` |
+| `enabled`, `auto_mash`, `auto_tech`, `takeover` | `true` / `false` |
 | `autopilot_shield`, `down_tilt_trip_smash`, `kirby_fair1_smash` | `true` / `false`; helpers retain their fighter/scope restrictions |
 | `auto_sdi`, `auto_spot_dodge`, `auto_di` | `true` / `false` |
 | `control_layout` | `default` / `brother` |
 | `auto_di_mode` | `survival`, `adaptive`, `escape`; current adaptive shares survival behavior |
 | `auto_di_survival_speed` | Finite 0.1–30; retained legacy threshold, no longer switches adaptive modes |
-| `player_index`, `npad_id` | Integer 0–7; aliases for selected physical controller |
+| `player_index` | Integer 0–7; selected physical controller (`npad_id` is rejected) |
 | `tech_lookahead_frames` | Finite 1–5 |
 | `tech_cooldown_frames` | Integer 0–65535 |
 | `sequence_input_delay_frames` | Integer 0–120; subtract from sequence acquisition delay without shortening input holds |
-| `auto_turn_tilts_active | `true` / `false`; retired misspelling is rejected |
+| `auto_turn_tilts_active` | `true` / `false`; retired misspelling is rejected |
 | `auto_turn_tilts` | Comma-separated `down`, `forward`, `up` (or `none`); selects active tilt directions |
-| `ledge_trap`, `ledge_drop_defense`, `ledge_distance_agnostic`, `ledge_manual_spacing`, `ledge_auto_position | `true` / `false` |
+| `ledge_trap`, `ledge_drop_defense`, `ledge_distance_agnostic`, `ledge_manual_spacing`, `ledge_auto_position` | `true` / `false` |
 | `ledge_trap_range`, `ledge_trap_vertical_range` | Finite 1–20 |
 | `ledge_follow_range`, `ledge_follow_vertical_range` | Finite 1–100 |
 | `ledge_walk_strength` | Finite 0.1–0.45 |
@@ -507,16 +500,14 @@ selectors, `ledge_throw_outward`, `tech_debug` and the misspelled
 `auto_turn_tilit_active`. Use the canonical `auto_turn_tilts_active` key.
 The exact [migration list](SETTINGS_REFERENCE.md#retired-saved-names-require-migration)
 separates retired saved names from retained dormant model metadata. Unknown
-keys also fail. A config.txt fallback does not bypass this validation.
+keys also fail. `config.txt` is not read; absent shared settings use Rust defaults.
 
 ## Validate before uploading
 
 ```sh
-python3 tools/sequence_validation.py deployment/ultimate/kirby_assist/fighters/bowser.txt
-python3 tools/sequence_validation.py deployment/ultimate/kirby_assist/sequences.txt
+python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist/fighters/bowser.txt
+python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist/sequences.txt
 ```
 
-The second command assembles and validates all fighter files for the Standard package.
-These commands do not build the Switch mod or connect/upload to a Switch.
-Parser validation cannot prove that a move will hit or that authored timing is
-appropriate in a match.
+The second assembles/validates the Standard catalog. Neither builds/uploads the
+Switch mod; parser success is not native acceptance, a hit or correct match timing.

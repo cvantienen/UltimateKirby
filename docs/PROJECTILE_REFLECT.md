@@ -1,78 +1,37 @@
-# Projectile defense: Mr. Game & Watch Oil Panic admission
+# Projectile defense: Oil Panic
 
-The current projectile-reflection adapter supports **Mr. Game & Watch only**.
-It requests ordinary Down+Special for a classified reflectable/absorbable incoming
-projectile while Oil Panic's gauge is not full. It does not grant a universal
-reflector to every fighter, change a projectile, or intentionally discharge a
-full bucket as automatic defense.
+The live reflector supports **Mr. Game & Watch only**. It requests ordinary
+Down+Special for an eligible incoming projectile while Oil Panic is not full.
+It neither grants a universal reflector nor intentionally discharges a full
+bucket. See [Controls](CONTROLS.md) for admission.
 
-## Configure and activate
+## Configuration and evidence
 
-An explicit `reflect_default` override is required for the supported fighter;
-omission is not a generic enable. Schema fallback is false. The supplied Game
-& Watch file enables it, with startup15, margin8, max-hold45 and estimated body
-half-width15/height16/half-depth15. Schema fallbacks are startup6, margin2,
-max-hold45 and body5/16/5. See [Fighter settings](FIGHTER_SETTINGS.md) for exact
-key bounds and [Controls](CONTROLS.md) for current row/mode admission.
+An explicit enabled `reflect_default` override is required; fallback is false.
+Use the canonical `mr_game_and_watch` fighter namespace. Startup, margin, body
+and `reflect_max_hold` estimates are documented in
+[Fighter settings](FIGHTER_SETTINGS.md); they do not change native Oil Panic.
 
-```ini
-[mr_game_and_watch.settings]
-reflect_default = false
-```
+The live adapter uses bounded hostile ATTACK-source snapshots. Only classified
+indirect reflectable/absorbable geometry qualifies. Invalid/incomplete evidence
+abstains. The fighter must be eligible, not shielding/captured, at normal scale;
+bucket gauge must be finite in **[0, 3)**. Full or invalid gauge disables requests.
+Forecasting is bounded to 40 frames. Ground turning may precede Special but
+cannot force facing or erase momentum.
 
-This is an explicit opt-out example using the canonical `mr_game_and_watch`
-profile namespace. The source support identity is GAMEWATCH.
-[Sequence files](SEQUENCE_FILES.md) owns file grammar and precedence. Do not
-assume numeric `reflect_max_hold` means the adapter will hold a native bucket
-for that long—it does not.
+## Receipt and cancellation
 
-## Read-only threat selection
+After mapped Down+B delivery, an input-free bounded receipt waits for native
+bucket startup. Confirmation hands controls back immediately; `max_hold` does
+not mean B is held for that duration or bucket release is managed automatically.
+Unsent/turning attempts and unconfirmed receipts have separate short budgets.
+Source generation prevents repeated responses to the same projectile while
+allowing a genuinely new generation using the same object ID.
 
-The live adapter reuses a bounded ATTACK-source snapshot, not a new whole-stage
-projectile search. It validates active hostile weapon/item IDs and projectile
-classification, finite velocity, situation mask and geometry. Only indirect
-hitboxes marked reflectable or absorbable qualify. At most16 expensive geometry
-slots are read; incomplete scans abstain rather than selecting guessed safety.
-The controlled fighter must be normal scale (0.99–1.01), movable/eligible and
-not captured. Shield state is excluded. Gauge must be finite in **[0,3)**;
-full/invalid gauge produces no automatic defense.
+Lost mode/config/session, invalid geometry/gauge/status, capture or expiry cancel
+admission. Stop produces no new special. Mapping proves delivery, not absorption,
+reflection or optimal timing.
 
-Forecast uses estimated body and startup+margin+fixed two-frame allowance,
-within a bounded40-frame horizon. Ground facing correction can propose a0.6
-turn input; it cannot force facing or erase motion. Missing pre-delivery threat
-or prolonged turn ends an unsent attempt. Frozen projectile/native stop does
-not advance toward catalog startup or authorize a new special.
-
-## Delivery, native confirmation and cancellation
-
-The policy emits a bounded Down+B request. Once a winning mapped packet is
-acknowledged, it sends **no further input** and retains a bounded receipt.
-Observed native bucket state ends assist ownership immediately; it does not
-hold B for45 frames or manage bucket release for you. Choose subsequent input
-manually. A disappearing threat after delivery does not instantly forget a
-possibly queued special, but invalid movement/status, missing acceptance,
-24-tick/receipt expiry or delivery budget ends that record.
-
-Unsent attempts abort after a short four-frame budget; ground turning has a
-short two-frame bound. `max_hold` is checked before delivery, not promised native
-bucket duration. Stop returns empty new input. Remembered source generation
-prevents the same projectile being answered repeatedly; a new generation reusing
-an ID can rearm. Disabling mode/config, lost controller/session, menu/handoff,
-capture or invalid gauge/geometry cancel admission. Mapping is not proof of a
-reflection/absorption or optimal timing.
-
-## Player experiment and Rust extension
-
-Start with one known projectile in Training, then test both facings, no incoming
-projectile, full bucket, stopped/invalid threat and immediate manual handback on
-bucket startup. Change only one startup/body estimate at a time. Absorbability
-and reflection still depend on native move/attack behavior and online queues.
-
-Rust readers can follow `src/live/reflect.rs::observe` for copied native geometry
-and the Game & Watch reflector policy for attempt/receipt state.
-`ProjectileKey` includes generation so reused object IDs are not confused.
-`Option<Threat>` means validated candidate or no candidate, not an invitation
-to use the nearest unverified item. Adding another fighter needs verified
-reflector readiness/gauge/status/input semantics and focused classification,
-generation, receipt, scale and cancellation tests. It must remain input-only;
-adding a tuning key alone cannot supply native reflector behavior.
+Source: `fighters/game_and_watch.rs` owns `Reflector` and `Runtime`;
+`src/live/defense/reflect.rs` supplies copied native facts. See
+[Mode rules](MODE_RULES.md) for ownership and verification limits.

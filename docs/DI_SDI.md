@@ -1,92 +1,45 @@
-# DI and SDI input assistance
+# DI and SDI assistance
 
-**DI** changes the launch direction through ordinary stick sampling; **SDI** uses
-stick flicks during victim damage hitstop. They are independent experimental
-features. The mod requests input only: it never writes knockback, damage, native
-physics, hitboxes, status or animation rate. Bounded estimates are not guaranteed
-survival or globally optimal decisions.
+DI requests launch-direction stick input; SDI requests flicks during **victim
+damage hitstop**. They are independent experimental tools, not knockback,
+physics/status edits or guaranteed survival.
 
-## Enable and persist deliberately
+## Enable deliberately
 
-Enable the separate Auto DI / Auto SDI rows for your selected fighter, then save
-fighter settings through the Training workflow in
-[Fighter settings](FIGHTER_SETTINGS.md). `auto_di_default` and `auto_sdi_default`
-are optional fighter startup overrides; an explicit false overrides universal
-true, while omission inherits. Current selection and saved startup are different.
+Use separate Auto DI/Auto SDI rows in [Controls](CONTROLS.md).
+`auto_di_default` / `auto_sdi_default` are optional fighter startup overrides;
+explicit false overrides inherited true. Live Rust fallbacks are false. The
+standalone DI model's enabled default is not live startup admission. See
+[Fighter settings](FIGHTER_SETTINGS.md) for persistence and saved precedence.
 
-The **live plugin's** Rust fallback `auto_di` and `auto_sdi` are **false**.
-The standalone DI policy's `Settings::default()` has `enabled = true`, survival
-mode and speed3; `LiveConfig` explicitly overrides its enabled flag to false.
-That internal model default is not live startup admission. The supplied universal
-section sets both live features **true**, but a fighter file may explicitly
-disable either. For example:
+## DI
 
-```ini
-[lucina.settings]
-auto_di_default = false
-auto_sdi_default = false
-```
+Survival is the fallback mode; Adaptive uses the same survival selector. Legacy
+survival-speed tuning does not automatically change to Escape at high launch
+speed. Explicit Escape needs known attacker direction and may reduce survival.
 
-That is a valid per-fighter opt-out, not a universal command. Check the actual
-saved section rather than assuming all fighters use the universal value.
-[Controls](CONTROLS.md) owns mode admission; [Sequence files](SEQUENCE_FILES.md)
-owns startup/file precedence. Global OFF, invalid controller scope, menu and
-Training passthrough still suspend automation.
+With valid copied blast bounds and native movement data, survival scores neutral
+and bounded stick candidates using a local trajectory approximation. Missing or
+invalid environment data abstains, even after an earlier valid decision. The
+forecast omits stage collisions, recovery choices and exact native KO decisions.
+Copied bounds refresh at final launch-input handoff; no game pointer is cached.
 
-## DI decision and its limits
+## SDI and handoff
 
-`auto_di_mode = survival` is the Rust fallback and supplied universal mode.
-Adaptive uses the same survival selection; legacy `auto_di_survival_speed` does
-not switch it into escape at high launch speed. Explicit Escape is separation-
-focused, requires known attacker direction and may make survival worse.
+Only victim damage hitstop qualifies, not attacker hitlag, shield freeze or
+ordinary hitstun. SDI requires known attacker direction/environment and damage
+**0–60%**. A held game-visible stick is neutral-released before the first flick;
+flicks have neutral rearm gaps and at least four native hitstop frames between
+them. Duplicate polls reuse output. The final **three** hitstop frames are left
+to DI/manual launch input. Geometry can bend candidates inward/upward; this is
+scoring, not a terrain sweep or measured displacement.
 
-With valid copied blast bounds and native fighter movement data, survival scores
-neutral and bounded stick candidates using a local trajectory approximation.
-The live adapter abstains on invalid/missing environment data, even after an
-earlier valid decision. A launch-only helper used by model tests is not a live
-missing-data fallback. The forecast omits stage collisions, recovery choices and
-the game's exact KO decision; do not call it a collision-safe path.
+The selected response owns its stick, including neutral gaps. Disable the row to
+keep it manual. Capture mash has first safety priority; actual tech preparation/
+press can precede DI, otherwise DI precedes SDI. Lost hitstop/eligibility,
+environment, selection or session removes output; no wall-time catch-up is added.
 
-`src/live/damage.rs` caches copied bounds for a hit and refreshes them at the final
-launch-input handoff. It retains no game pointer. Upward launch sectors select
-native damage-fly-top gravity/fall parameters before candidate scoring. Invalid
-or unbounded damage-stop observations return no geometry/trajectory.
-
-## SDI flicks and handoff
-
-Only the **victim's damage hitstop** qualifies—not attacker hitlag, ordinary
-hitstun, shield freeze or global stop. Remaining native hitstop distinguishes
-updates while animation is frozen; repeated polls reuse the same decision.
-A game-visible held stick gets neutral release before the first flick. Flicks
-have neutral rearm gaps and at least four native hitstop frames between them.
-SDI is eligible at damage **≤60%** and abstains above 60% damage and stops for the final three hitstop frames,
-leaving launch input to DI or manual input when no other owner is active.
-
-Known attacker direction and valid environment evidence are required. Geometry
-may bend a flick inward/upward; out-of-bounds candidates are rejected. The
-candidate eight-unit step is scoring only, not measured displacement or a terrain
-sweep. When selected, the response owns its stick including neutral gaps;
-physical movement does not silently cancel it. Disable the row to keep that
-response manual.
-
-Capture mash has first safety priority. The native tech scheduler's actual
-Guard-preparation/press ownership can take precedence over DI; otherwise DI
-precedes SDI. A contact forecast alone is not permission to override. Losing
-hitstop/eligibility, disabled selection, invalid environment/session or safety
-cancellation removes the proposal. No wall-time catch-up or learned online-delay
-compensation is added.
-
-## Player experiment versus Rust extension
-
-Test one feature at a time in Training with repeatable damage/launch, including
-near-blast-zone, unknown attacker and final-hitstop cases. A mapped stick is not
-proof Smash sampled DI/SDI at the desired instant. Native SDI multipliers, per-hit
-restrictions, sampling order, queues and actual displacement need device checks.
-Do not use old host test counts as current certification.
-
-Rust beginners should distinguish `Option<Trajectory>` (valid copied prediction
-or absence) from a cached pointer. `src/live/damage.rs::observe` is read-only and
-bounded; the shared policies choose input. Extend scoring only with finite-data,
-missing-data, duplicate-hitstop and handoff tests, and never change native physics
-to make a predicted outcome true. See [Trip follow-up](TRIP_AND_SDI.md) for the
-separate Kirby tool; enabling SDI does not enable a trip punish.
+Source: `src/live/survival/damage.rs`, `shared/survival/auto_di.rs` and
+`shared/survival/combat_assist.rs`. [Trip follow-up](TRIP_AND_SDI.md) is unrelated.
+Mapped stick is not proof native DI/SDI sampling or displacement succeeded;
+see [Mode rules](MODE_RULES.md#verification).

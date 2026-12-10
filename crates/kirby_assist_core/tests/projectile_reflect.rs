@@ -565,3 +565,17 @@ fn reflector_and_punishes_cannot_own_input_together_and_ledge_off_safety_win() {
     assert!(ownership.allows(Owner::Reflect));
     assert_eq!(ownership.select(false, &[input(Owner::Reflect)]), None);
 }
+
+#[test]
+fn runtime_missing_observation_retains_delivered_reflection_receipt_until_reset() {
+    let mut runtime = Runtime::new();
+    runtime.evaluate(|policy| policy.sample(true, Some(config()), own(1., 0), threat(2, 7., 1.)));
+    assert_eq!(runtime.output().requested, MAPPER_B);
+    assert!(!runtime.acknowledge(1, true, Some(1)));
+    assert!(runtime.policy().awaiting_receipt());
+    runtime.missing_observation();
+    assert_eq!(runtime.output(), Default::default());
+    assert!(runtime.policy().awaiting_receipt());
+    runtime.reset();
+    assert!(!runtime.policy().active());
+}

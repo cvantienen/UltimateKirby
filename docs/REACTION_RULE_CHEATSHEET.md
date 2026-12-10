@@ -1,16 +1,12 @@
 # Reaction-rule cheat sheet
 
-**Legacy priority-builder reference.** The current unified Auto-react controller
-uses six `auto_*:MAX_X:MAX_Y` events. `auto_grab` is retired/rejected; `ledge_regrab` is inert. Start with the
-[current sequence syntax cheat sheet](SEQUENCE_SYNTAX_CHEATSHEET.md); retained
-legacy metadata below does not execute in that unified controller.
+The current Auto-react controller uses six `auto_*:MAX_X:MAX_Y` events.
+`auto_grab` is rejected; `ledge_regrab` is inert.
+[Complete syntax](SEQUENCE_SYNTAX_CHEATSHEET.md) · [Searchable HTML](REACTION_RULE_CHEATSHEET.html).
 
-**All sections below the live quick reference are dormant model/grammar reference,
-not live menu instructions or runtime guarantees.** No production caller was
-found for `shield_pressure::Pressure` or the universal `Defense` policy.
-The tables describe retained core/editor concepts, not current live controls. Legacy feedback labels are not proof that the unified live controller uses these conditions. [Open the styled, searchable table](REACTION_RULE_CHEATSHEET.html).
-
-[Setup guide](REACTION_RULES.md) · [Editor actions](EDITOR_ACTION_CHEATSHEET.md)
+Long-form metadata below is retained grammar/model reference, not live controls.
+Neither `shield_pressure::Pressure` nor universal `Defense` has a production caller.
+[Setup](REACTION_RULES.md) · [Editor actions](EDITOR_ACTION_CHEATSHEET.md)
 
 ## Current live event quick reference
 
@@ -69,13 +65,12 @@ inert, and `auto_grab` is rejected. For active shield defense see
 
 ## Migrate and verify
 
-Preserve meaningful actions in one supported simple event recipe per fighter,
-with explicit X/Y limits and in-tape checks. Crossing/vulnerability behavior has
-no automatic lossless conversion to first-seen live events. Remove rejected
-settings and migrate retired bindings using the [exact migration list](SETTINGS_REFERENCE.md#retired-saved-names-require-migration).
-The config.txt fallback remains, but does not bypass rejection.
+Keep meaningful actions in one supported simple-event recipe per fighter, with
+explicit X/Y limits and in-tape checks. Crossing/vulnerability rules have no
+lossless conversion to first-seen live events. Remove rejected names using
+[compatibility guidance](SETTINGS_REFERENCE.md#retired-saved-names-require-migration).
+`config.txt` is not read.
 
-Training saves are explicit and serialized; a successful parser/save check is
-not native move confirmation or a guaranteed punish. Controller proposals pass
-ownership/session fences, overlay physical input for the original mapper, then
-restore physical storage. No native status, hitbox, move or physics changes occur.
+Training saves are explicit and serialized. Parsing/saving is not native move
+confirmation: input ownership/session fences still apply, physical storage is
+restored after mapping, and no native physics/status/move data is changed.

@@ -51,7 +51,7 @@ pub(super) fn admit_automatic(state: &mut State, p: &Pass, c: &Collected) -> Adm
         && state
             .combat
             .ledge
-            .as_ref()
+            .policy()
             .map_or(ledge_opponent.is_some(), |trap| {
                 trap.reserves_response(ledge_opponent)
             });
@@ -74,16 +74,16 @@ pub(super) fn sample_reactions(state: &mut State, p: &Pass, c: &Collected, a: &A
     preempt_grab(state, p, c, a);
     // Sample remaining pending grabs once so accepted/failed attempts
     // release before fallback. New reactions precede NEW grabs.
-    let shield_fallback_pending = state.survival.oos.shield_up_b_pending();
-    let grab_pending = state.survival.oos.target().is_some();
+    let shield_fallback_pending = state.survival.oos.policy().shield_up_b_pending();
+    let grab_pending = state.survival.oos.policy().target().is_some();
     if grab_pending {
         sample_grab(state, p, c, a);
     }
     // A cancelled shield fallback may have selected a fresh front grab.
     // Apply the same roll priority before either new packet is emitted.
     if shield_fallback_pending
-        && !state.survival.oos.shield_up_b_pending()
-        && state.survival.oos.automatic_grab_pending()
+        && !state.survival.oos.policy().shield_up_b_pending()
+        && state.survival.oos.policy().automatic_grab_pending()
     {
         // The old fallback ended; the replacement is a new proposal and
         // must compete under current admission priority, not inherit a lock.
@@ -101,7 +101,7 @@ pub(super) fn sample_fair(state: &mut State, p: &Pass, c: &Collected, a: &Admiss
     let Pass {
         fighter_kind,
         config,
-        tech_obs: TechObservation { clatter, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
     } = *p;
     let Collected {
@@ -140,7 +140,7 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &Pass, c: &Collected, a: &
             capture_link: own_capture_link,
             ..
         },
-        tech_obs: TechObservation { clatter, tech, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, tech, .. }, .. },
         ..
     } = *p;
     let spot_observation = c.spot_observation;
@@ -148,28 +148,28 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &Pass, c: &Collected, a: &
         automatic_suspended,
         ..
     } = *a;
-    state.survival.spot_output = if let Some((context, targets)) = spot_observation {
+    if let Some((context, targets)) = spot_observation {
         let allowed = grab_dodge_enabled
             && (!automatic_suspended || spacing_held || counter_held)
             && !clatter
             && !own_capture_link
             && state.delivery.action_owner.allows(Owner::GrabDodge);
-        let (_previous_target, output, _current_target) = {
-            let spot_dodge = &mut state.survival.spot_dodge;
-            let action_owner = &mut state.delivery.action_owner;
-            let spot = spot_dodge.get_or_insert_with(Default::default);
-            let _previous_target = spot.target();
-            let dodge = spot.sample_with_shape(
+        let action_owner = &mut state.delivery.action_owner;
+        state.survival.spot_dodge.evaluate(|spot| {
+            let output = spot.sample_with_shape(
                 allowed,
                 context,
                 targets,
                 dodge_lookahead,
-                analysis_settings.value(kirby_assist_core::fighters::fighter_tuning::GRAB_DODGE_PADDING, 2.),
-                analysis_settings.value(kirby_assist_core::fighters::fighter_tuning::GRAB_DODGE_HEIGHT, 8.),
+                analysis_settings.value(
+                    kirby_assist_core::fighters::fighter_tuning::GRAB_DODGE_PADDING,
+                    2.,
+                ),
+                analysis_settings.value(
+                    kirby_assist_core::fighters::fighter_tuning::GRAB_DODGE_HEIGHT,
+                    8.,
+                ),
             );
-
-            // Native dodge startup or a cancelled warning releases its
-            // defense-only lock before the ordinary follow-up is sampled.
             if spacing_held || counter_held {
                 spot.suspend_response();
             }
@@ -180,26 +180,17 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &Pass, c: &Collected, a: &
                     action_owner.release(Owner::GrabDodge);
                 }
             }
-            let output = dodge;
-            let target = spot.target();
-            (_previous_target, output, target)
-        };
-        if output.requested != 0 && _previous_target.is_none() {
-        } else if _previous_target.is_some()
-            && context.status == kirby_assist_core::policies::spot_dodge::ESCAPE
-        {
-        } else if _previous_target.is_some() && output.owned == 0 {
-        }
-        output
+            output
+        });
     } else {
-        if let Some(spot) = state.survival.spot_dodge.as_mut() {
+        if let Some(spot) = state.survival.spot_dodge.policy_mut() {
             spot.cancel_pending();
             if !grab_dodge_enabled || automatic_suspended || clatter || tech {
                 spot.suspend_response();
             }
         }
-        ControllerOutput::default()
-    };
+        state.survival.spot_dodge.clear_output();
+    }
 }
 
 /// Advances the spot-dodge punish policy from current target and action facts.
@@ -216,7 +207,7 @@ pub(super) fn sample_spot_punish(state: &mut State, p: &Pass, c: &Collected, a: 
             capture_link: own_capture_link,
             ..
         },
-        tech_obs: TechObservation { clatter, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
     } = *p;
     let Collected {
@@ -235,14 +226,13 @@ pub(super) fn sample_spot_punish(state: &mut State, p: &Pass, c: &Collected, a: 
         && !automatic_suspended
         && !own_capture_link
         && !clatter
-        && !state.survival.oos.grab_delivery_pending()
+        && !state.survival.oos.policy().grab_delivery_pending()
         && state.delivery.action_owner.allows(Owner::OptionRead);
     if let Some((context, _, follow)) = rule_observation {
         let spot_dodge = &mut state.survival.spot_dodge;
-        let spot_output = &mut state.survival.spot_output;
         let settings_menu = &state.presentation.settings_menu;
         let action_owner = &mut state.delivery.action_owner;
-        if let Some(spot) = spot_dodge.as_mut() {
+        spot_dodge.evaluate_punish(|spot| {
             let sequence = settings_menu.as_ref().and_then(|m| m.grab_dodge_sequence());
             let context = if dodge_direct_up_b {
                 context
@@ -254,14 +244,12 @@ pub(super) fn sample_spot_punish(state: &mut State, p: &Pass, c: &Collected, a: 
             };
             let punish =
                 spot.punish_automatic(punish_allowed, sequence, config.assist, context, follow);
-            if punish.owned != 0 {
-                *spot_output = punish;
-            }
             if !spot.punish_pending() && punish.owned == 0 {
                 action_owner.release(Owner::OptionRead);
             }
-        }
-    } else if let Some(spot) = state.survival.spot_dodge.as_mut() {
+            punish
+        });
+    } else if let Some(spot) = state.survival.spot_dodge.policy_mut() {
         spot.suspend_response();
     }
 }
@@ -277,7 +265,7 @@ pub(super) fn preempt_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admis
             ..
         },
         policy: ObservationPolicySnapshot { rules_on, .. },
-        tech_obs: TechObservation { clatter, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
     } = *p;
     let rule_observation = c.rule_observation;
@@ -292,19 +280,19 @@ pub(super) fn preempt_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admis
         && !clatter
         && !file_ledge_timeline
         && !ledge_priority
-        && state.survival.spot_output.owned == 0;
+        && state.survival.spot_dodge.output().owned == 0;
     if prioritize_up_b
-        && state.survival.oos.automatic_grab_pending()
-        && !state.survival.oos.grab_delivery_pending()
+        && state.survival.oos.policy().automatic_grab_pending()
+        && !state.survival.oos.policy().grab_delivery_pending()
     {
         if let Some((context, targets, follow)) = rule_observation {
             let yielded = {
-                let rule_engine = &mut state.combat.rule_engine;
+                let rule_engine = &mut state.combat.reactions;
                 let settings_menu = &state.presentation.settings_menu;
-                let oos = &mut state.survival.oos;
+                let oos = state.survival.oos.policy_mut();
                 let action_owner = &mut state.delivery.action_owner;
                 if let Some(rules) = settings_menu.as_ref().and_then(|m| m.rule_config()) {
-                    let engine = rule_engine.get_or_insert_with(Box::default);
+                    let engine = rule_engine.acquire_policy();
                     engine.preempt_automatic_grab(
                         true,
                         rules,
@@ -319,7 +307,7 @@ pub(super) fn preempt_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admis
                 }
             };
             if yielded {
-                state.survival.oos_output = ControllerOutput::default();
+                state.survival.oos.clear_output();
             }
         }
     }
@@ -350,7 +338,7 @@ pub(super) fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admiss
                     },
                 ..
             },
-        tech_obs: TechObservation { clatter, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
     } = *p;
     let Collected {
@@ -371,36 +359,35 @@ pub(super) fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admiss
         && !own_capture_link
         && (automatic_scope.acquire
             || automatic_scope.follow
-            || state.survival.oos.configured_committed()
+            || state.survival.oos.policy().configured_committed()
             || self_shielded
                 && matches!(
-                    p.tech_obs.assessment.status,
+                    p.tech_obs.derived.assessment.status,
                     kirby_assist_core::fighters::native_states::GUARD_ON
                         | kirby_assist_core::fighters::native_states::GUARD
                         | kirby_assist_core::fighters::native_states::GUARD_DAMAGE
                 ))
         && !oos_reserved
-        && state.survival.spot_output.owned == 0
-        && state.combat.roll_read_output.owned == 0
+        && state.survival.spot_dodge.output().owned == 0
+        && state.combat.reactions.output().owned == 0
         && !clatter
         && state.delivery.action_owner.allows(Owner::OutOfShield)
         && !state
             .combat
-            .rule_engine
-            .as_ref()
+            .reactions
+            .policy()
             .is_some_and(|r| r.committed());
-    state.survival.oos_output = if let Some(context) = oos_context {
+    if let Some(context) = oos_context {
         let (lc, targets) = rule_observation
             .map(|(c, t, _)| (c, t))
             .unwrap_or((GameplayContext::default(), [None; 8]));
-        let oos = &mut state.survival.oos;
         let settings_menu = &state.presentation.settings_menu;
         let sequences = if p.policy.spacing_held {
             Default::default()
         } else {
             settings_menu.as_ref().map_or(Default::default(), |m| m.automatic_sequences())
         };
-        oos.sample_automatic_configured(
+        state.survival.oos.evaluate(|oos| oos.sample_automatic_configured(
             oos_allowed,
             context,
             lc,
@@ -415,12 +402,11 @@ pub(super) fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admiss
             })),
             config.assist,
             sequences,
-        )
+        ));
     } else {
-        state.survival.oos = Default::default();
-        ControllerOutput::default()
-    };
-    if state.survival.oos.target().is_none() && state.survival.oos_output.owned == 0 {
+        state.survival.oos.reset();
+    }
+    if state.survival.oos.policy().target().is_none() && state.survival.oos.output().owned == 0 {
         state.delivery.action_owner.release(Owner::OutOfShield);
     }
 }
@@ -438,7 +424,7 @@ pub(super) fn sample_roll_read(state: &mut State, p: &Pass, c: &Collected, a: &A
             capture_link: own_capture_link,
             ..
         },
-        tech_obs: TechObservation { clatter, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
     } = *p;
     let Collected {
@@ -453,22 +439,22 @@ pub(super) fn sample_roll_read(state: &mut State, p: &Pass, c: &Collected, a: &A
     } = *a;
     if !rules_on {
         if automatic_suspended {
-            if let Some(e) = state.combat.rule_engine.as_mut() {
+            if let Some(e) = state.combat.reactions.policy_mut() {
                 e.cancel();
             }
         } else {
-            state.combat.rule_engine = None;
+            state.combat.reactions.reset();
         }
     }
-    state.combat.roll_read_output = if let Some((context, targets, follow)) = rule_observation {
+    if let Some((context, targets, follow)) = rule_observation {
         let allowed = rules_on
             && !automatic_suspended
             && !own_capture_link
             && !clatter
             && (state.delivery.action_owner.current_owner() == Some(Owner::RollRead)
                 || !file_ledge_timeline && !ledge_priority)
-            && state.survival.spot_output.owned == 0
-            && !state.survival.oos.grab_delivery_pending()
+            && state.survival.spot_dodge.output().owned == 0
+            && !state.survival.oos.policy().grab_delivery_pending()
             && state.delivery.action_owner.allows(Owner::RollRead);
         let state = &mut *state;
         let rules = rules_on
@@ -480,8 +466,8 @@ pub(super) fn sample_roll_read(state: &mut State, p: &Pass, c: &Collected, a: &A
                     .and_then(|m| m.rule_config())
             })
             .flatten();
-        kirby_assist_core::policies::reaction_rules::sample_optional_simple(
-            &mut state.combat.rule_engine,
+        state.combat.reactions.evaluate(|engine| kirby_assist_core::policies::reaction_rules::sample_optional_simple(
+            engine,
             allowed,
             rules,
             config.assist,
@@ -489,20 +475,17 @@ pub(super) fn sample_roll_read(state: &mut State, p: &Pass, c: &Collected, a: &A
             targets,
             follow,
             simple_readiness,
-        )
+        ));
     } else {
-        if let Some(e) = state.combat.rule_engine.as_mut() {
-            e.cancel();
-        }
-        ControllerOutput::default()
-    };
+        state.combat.reactions.cancel();
+    }
 }
 
 /// Advances Kirby trip-follow-up state using current target snapshots.
 pub(super) fn sample_trip(state: &mut State, p: &Pass, c: &Collected) {
     let Pass {
         flags: AutomaticFlags { trip_kirby, .. },
-        tech_obs: TechObservation { clatter, .. },
+        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
     } = *p;
     let Collected {

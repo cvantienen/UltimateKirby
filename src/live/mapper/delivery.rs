@@ -81,20 +81,13 @@ pub(super) fn record_mapped_reflector(
     reflect: bool,
     reflector_tick: Option<i64>,
 ) {
-    if reflect
+    let delivered = reflect
         && mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_SPECIAL != 0
-        && mapped.left_y < -63
-    {
-        let tick = state.delivery.raw_tick;
-        state.combat.reflector.mapped(tick);
+        && mapped.left_y < -63;
+    if state.combat.reflector.acknowledge(state.delivery.raw_tick, delivered, reflector_tick) {
+        state.delivery.action_owner.release(Owner::Reflect);
     }
-    if let Some(tick) = reflector_tick {
-        state.combat.reflector.poll_receipt(tick);
-        if !state.combat.reflector.active() {
-            state.combat.reflect_output = ControllerOutput::default();
-            state.delivery.action_owner.release(Owner::Reflect);
-        }
-    }
+
 }
 /// Records mapped grab inputs for the given state and mapped inputs, handling automatic grabs and grab handoff events.
 pub(super) fn record_mapped_grabs(
@@ -104,7 +97,7 @@ pub(super) fn record_mapped_grabs(
     grab_handoff: Option<(i64, Option<Owner>, bool, bool)>,
 ) {
     if let Some((tick, target)) = auto_grab {
-        state.survival.oos.mapped_grab(tick, target);
+        state.survival.oos.acknowledge_grab(tick, target);
     }
     if let Some((tick, owner, grab, eligible)) = grab_handoff {
         state.combat.grab_handoff.mapped(
@@ -124,21 +117,9 @@ pub(super) fn record_mapped_dodges(
     punish_grab: Option<(i64, u32)>,
     auto_dodge: Option<(i64, u32)>,
 ) {
-    let delivery_tick = state.delivery.raw_tick;
-    if let Some(spot) = state.survival.spot_dodge.as_mut() {
-        if let Some((tick, target)) = punish_grab {
-            spot.mapped_grab(tick, target);
-        }
-        spot.delivery_tick(delivery_tick);
-        if let Some((tick, target)) = auto_dodge {
-            spot.attempted_dodge(tick, target);
-            // Stop pressing only after actual Guard + Down delivery; failed
-            // packets retain their bounded retry budget.
-            if guard && mapped.left_y < 0 {
-                spot.mapped_dodge(tick, target);
-            }
-        }
-    }
+    state.survival.spot_dodge.acknowledge_dodge(
+        state.delivery.raw_tick, guard && mapped.left_y < 0, punish_grab, auto_dodge,
+    );
 }
 
 /// Records mapped up special inputs for the given state and mapped inputs, handling out-of-shield, roll read, and spot dodge scenarios.
@@ -156,26 +137,13 @@ pub(super) fn record_mapped_up_special(
         kirby_assist_core::shared::native_input::mapped_up_special_delivered(mapped.buttons, mapped.left_y);
     match owner {
         Owner::OutOfShield => {
-            state.survival.oos.attempted_up_special(tick, target);
-            if delivered {
-                state.survival.oos.mapped_up_special(tick, target);
-            }
+            state.survival.oos.acknowledge_up_special(tick, target, delivered);
         }
         Owner::RollRead => {
-            if let Some(engine) = state.combat.rule_engine.as_mut() {
-                engine.attempted_up_special(tick, target);
-                if delivered {
-                    engine.mapped_up_special(tick, target);
-                }
-            }
+            state.combat.reactions.acknowledge_up_special(tick, target, delivered);
         }
         Owner::OptionRead => {
-            if let Some(spot) = state.survival.spot_dodge.as_mut() {
-                spot.attempted_up_special(tick, target);
-                if delivered {
-                    spot.mapped_up_special(tick, target);
-                }
-            }
+            state.survival.spot_dodge.acknowledge_up_special(tick, target, delivered);
         }
         _ => {}
     }
@@ -203,13 +171,7 @@ pub(super) unsafe fn record_mapped_delivery(
     }
 
     if let Some(tick) = feedback.spacing_tick {
-        if !state.combat.spacing_output.attack
-            || mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_ATTACK != 0
-        {
-            if let Some(spacing) = state.combat.spacing.as_mut() {
-                spacing.mapped(tick);
-            }
-        }
+        state.combat.spacing.acknowledge(tick, mapped.buttons);
     }
     record_mapped_manual_jump(&mut state, mapped, feedback.manual_jump);
     record_mapped_reflector(
@@ -218,26 +180,11 @@ pub(super) unsafe fn record_mapped_delivery(
         feedback.reflect,
         feedback.reflector_tick,
     );
-    if feedback.counter
-        && mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_SPECIAL != 0
-        && mapped.left_y < -63
-    {
-        state.combat.counter.mapped();
-        state.combat.counter_output = ControllerOutput::default();
-    }
-    if state.delivery.action_owner.current_owner() == Some(Owner::Counter) {
-        if mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_SPECIAL == 0 {
-            state.combat.counter.mapped_release();
-        }
-        let tick = state.delivery.raw_tick;
-        state.combat.counter.poll_receipt(tick);
-        if !state.combat.counter.active()
-            && !(state.combat.counter.confirmed_target().is_some()
-                && state.combat.counter_output.owned != 0)
-        {
-            state.combat.counter_output = ControllerOutput::default();
-            state.delivery.action_owner.release(Owner::Counter);
-        }
+    let counter_owns_poll = state.delivery.action_owner.current_owner() == Some(Owner::Counter);
+    let tick = state.delivery.raw_tick;
+    let special = mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_SPECIAL != 0;
+    if state.combat.counter.acknowledge(tick, feedback.counter, special, mapped.left_y < -63, counter_owns_poll) {
+        state.delivery.action_owner.release(Owner::Counter);
     }
     record_mapped_grabs(
         &mut state,
@@ -247,9 +194,7 @@ pub(super) unsafe fn record_mapped_delivery(
     );
     let delivery_tick = state.delivery.raw_tick;
     state.survival.oos.delivery_tick(delivery_tick);
-    if let Some(engine) = state.combat.rule_engine.as_mut() {
-        engine.delivery_tick(delivery_tick);
-    }
+    state.combat.reactions.delivery_tick(delivery_tick);
     record_mapped_dodges(
         &mut state,
         mapped,
@@ -284,7 +229,7 @@ pub(super) fn plan_delivery_feedback(
 ) -> ButtonTrace {
     let OverlayFrame { config, .. } = *frame;
     let Arbitration {
-        winner, selected, ..
+        winner, selected, receipts, ..
     } = *arbitration;
     let configured_c_stick = samples.posture.configured_c_stick;
     let feedback = &mut prep.feedback;
@@ -313,68 +258,16 @@ pub(super) fn plan_delivery_feedback(
         && physical_held(config, modified, kirby_assist_core::shared::native_input::MAPPER_R);
     let b_delivered = selected.requested & kirby_assist_core::shared::native_input::MAPPER_B != 0
         && physical_held(config, modified, kirby_assist_core::shared::native_input::MAPPER_B);
-    if winner == Some(Owner::Reflect) {
-        feedback.reflector_tick = Some(state.delivery.raw_tick);
-    }
-    feedback.reflect = winner == Some(Owner::Reflect) && b_delivered;
-    feedback.counter = winner == Some(Owner::Counter)
-        && selected.requested & kirby_assist_core::shared::native_input::MAPPER_B != 0;
-    feedback.spacing_tick = (winner == Some(Owner::Spacing)
-        && selected.owned & kirby_assist_core::shared::native_input::MAPPER_A != 0)
-        .then_some(state.delivery.raw_tick);
-    if winner == Some(Owner::OutOfShield) && r_delivered {
-        feedback.auto_grab = state
-            .survival
-            .oos
-            .target()
-            .map(|target| (state.delivery.raw_tick, target));
-    }
-    if winner == Some(Owner::OptionRead) && r_delivered {
-        feedback.dodge_punish_grab = state
-            .survival
-            .spot_dodge
-            .as_ref()
-            .and_then(|s| s.follow_target())
-            .map(|id| (state.delivery.raw_tick, id));
-    }
-    if winner == Some(Owner::GrabDodge)
-        && selected.requested & MAPPER_ZR != 0
-        && selected.stick.is_some_and(|s| s[1] < -0.5)
-    {
-        feedback.auto_dodge = state
-            .survival
-            .spot_dodge
-            .as_ref()
-            .and_then(|s| s.target())
-            .map(|target| (state.delivery.raw_tick, target));
-    }
-    if winner == Some(Owner::OutOfShield) && state.survival.oos.shield_up_b_pending() && b_delivered
-    {
-        feedback.auto_up_special = state
-            .survival
-            .oos
-            .target()
-            .map(|target| (state.delivery.raw_tick, target, Owner::OutOfShield));
-    } else if b_delivered {
-        let target = match winner {
-            Some(Owner::RollRead) => state
-                .combat
-                .rule_engine
-                .as_ref()
-                .filter(|e| e.direct_up_b())
-                .and_then(|e| e.target()),
-            Some(Owner::OptionRead) => state
-                .survival
-                .spot_dodge
-                .as_ref()
-                .filter(|s| s.direct_up_b())
-                .and_then(|s| s.follow_target()),
-            _ => None,
-        };
-        feedback.auto_up_special = target
-            .zip(winner)
-            .map(|(target, owner)| (state.delivery.raw_tick, target, owner));
-    }
+    let tick = state.delivery.raw_tick;
+    feedback.reflector_tick = receipts.reflect.then_some(tick);
+    let delivered = receipts.with_raw_delivery(r_delivered, b_delivered);
+    feedback.reflect = delivered.reflect;
+    feedback.counter = delivered.counter;
+    feedback.spacing_tick = delivered.spacing.then_some(tick);
+    feedback.auto_grab = delivered.grab_target.map(|target| (tick, target));
+    feedback.dodge_punish_grab = delivered.dodge_punish_target.map(|target| (tick, target));
+    feedback.auto_dodge = delivered.dodge_target.map(|target| (tick, target));
+    feedback.auto_up_special = delivered.up_special.map(|(target, owner)| (tick, target, owner));
     modified
 }
 /// Finalizes the mapper overlay for the given output and preparation state, applying adjustments and recording delivery feedback.

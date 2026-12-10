@@ -1,21 +1,26 @@
 # Editor action cheat sheet
 
-For the complete current text-file grammar, aliases, settings and copy/paste
-examples, use the [sequence syntax cheat sheet](SEQUENCE_SYNTAX_CHEATSHEET.md).
+[Complete syntax/aliases](SEQUENCE_SYNTAX_CHEATSHEET.md) ·
+[Reactions](REACTION_RULE_CHEATSHEET.md) · [Searchable HTML](EDITOR_ACTION_CHEATSHEET.html).
 
-For automatic mode conditions and triggers, see the
-[reaction-rule cheat sheet](REACTION_RULE_CHEATSHEET.md) and its
-[styled searchable table](REACTION_RULE_CHEATSHEET.html).
+Actions request inputs/check observations; no physics, hitbox or move-data edits.
+FRAMES is input duration, not startup/animation length; examples use explicit
+holds, not the editor's usual 4-frame new-input preset. Strength is stick magnitude
+(decimal or percent). X/Y is left stick except C-stick; +Y is up, +X is screen
+right or step-start reference forward. Conditions with WAIT=0 cancel immediately
+on failure; positive WAIT and spatial steps remain bounded and safety-gated.
 
-All fixed editor entries, including opponent-facing branches, ledge positioning and conditional chasing, plus dynamic saved inputs and timing/activation settings. [Open the styled, searchable table](EDITOR_ACTION_CHEATSHEET.html).
+The picker consolidates identical inputs: Forward/Up/Down A cover grounded
+smash or corresponding aerial; Neutral A covers jab/Nair. Native state decides.
+Dash attack needs **Dash** (1 frame) then **Forward A**, not simultaneous stick+A.
+**Controller input** combines A/B/X/Y/L/R/ZL/ZR and both sticks. Buttons → A opens
+independent toggles (A or Left/Right; B returns). Each stick has screen/facing/
+opponent horizontal reference captured at entry; crossing does not flip a hold.
+Vertical axes remain screen-relative; opponent references require a fresh target.
 
-All actions simulate inputs/check observations; they do not edit physics, hitboxes or move data. FRAMES is input-hold duration, not move startup or animation length. Every example uses explicit hold duration; do not assume a :1 is replaced by the editor’s 4-frame initial value. Strength accepts decimals (0.5) or percentages (50%) and is stick magnitude, not guaranteed movement speed. X/Y are left-stick axes except cstick, which is the right stick. +X is right for input, forward relative to step-start facing for facing_input; +Y is up. DIR: opponent, away_from_opponent, ledge, inward, outward, facing, backward, saved_ledge, away_from_ledge. Ledge directions need a usable ledge anchor. Check WAIT=0 requires the condition immediately; positive WAIT waits up to that many frames, then ends the remaining sequence on failure. Movement/range steps also respect spatial_timeout and safety checks.
-
-Duplicate input aliases have been consolidated: Forward A covers Fair/Fsmash (and an A input while already dashing), Up A covers Uair/Usmash, Down A covers Dair/Dsmash, and Neutral A covers jab/Nair/continuous A hold. The picker has one category per fixed action. To build a dash attack, choose **Dash** with a 1-frame duration, then **Forward A**; a simultaneous full-stick+A input alone does not insert a dash first. Native state determines the resulting move.
-
-**Controller input** combines any of A/B/X/Y/L/R/ZL/ZR and both sticks in one frame. Select **Buttons → A** to open eight independent toggles (A or Left/Right toggles; B returns). Set left and right X references independently to **screen**, **facing**, or **opponent**, then configure both sticks and hold frames. Opponent references require an observed target; their horizontal direction is captured at step entry. A facing change/crossing during that hold does not flip the input. Vertical axes remain screen up/down.
-
-The picker no longer repeats Y/L/ZL or specific A+B/X+B shortcuts: use the button toggles. Until-manual hold is a setting on ordinary button inputs, not another duplicate shield action. Legacy `range:ignore`, `shield_until_manual` and ledge fallback directions remain loadable in saved recipes but are not new fixed picker choices. Nothing rewrites your existing actions or durations.
+Until-manual is a setting on ordinary button inputs. Legacy `range:ignore`,
+`shield_until_manual` and ledge fallback directions remain file-loadable, not
+new fixed picker choices. Existing actions/durations are not rewritten.
 
 Examples are `actions = ...` lines inside a valid section. Replace the fighter/category/ID for your recipe:
 

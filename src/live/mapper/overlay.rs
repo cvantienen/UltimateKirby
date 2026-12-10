@@ -20,36 +20,6 @@ pub(super) struct NativeRequest {
     pub(super) exclusive_sequence: bool,
 }
 
-/// The C-stick packet to force this poll: a grounded Grab release, or the
-/// winning script's own stick while its input is current.
-pub(super) fn cancel_right_stick(
-    state: &State,
-    winner: Option<Owner>,
-    selected: ControllerOutput,
-    situation: i32,
-    fresh: bool,
-) -> Option<[f32; 2]> {
-    if winner == Some(Owner::Spacing)
-        && selected.owned & kirby_assist_core::shared::native_input::MAPPER_A == 0
-    {
-        return None;
-    }
-    if let Some(release) = grab_release_right_stick(selected, situation) {
-        return Some(release);
-    }
-    if fresh && winner == Some(Owner::Counter) {
-        return Some([0.; 2]);
-    }
-    let current = fresh
-        && match winner {
-            Some(Owner::RollRead | Owner::OptionRead) => selected.owned != 0,
-            Some(Owner::OutOfShield) => state.survival.oos_output.owned != 0,
-            Some(Owner::Ledge | Owner::Spacing | Owner::Defense) => true,
-            _ => false,
-        };
-    current.then(|| owner_right_stick(state, winner)).flatten()
-}
-
 /// Combines arbitration and sampled helper outputs into a native request.
 pub(super) fn compose_native_request(
     state: &State,
@@ -70,6 +40,7 @@ pub(super) fn compose_native_request(
         winner,
         selected,
         situation: handoff_situation,
+        metadata,
         tech_press,
         tech_takeover,
         mash_takeover,
@@ -83,33 +54,12 @@ pub(super) fn compose_native_request(
     } else {
         0
     };
-    let cancel_stick = cancel_right_stick(state, winner, selected, handoff_situation, fresh);
+    let cancel_stick = metadata.cancel_right_stick(winner, selected, handoff_situation, fresh);
     // All manual tools share ONE final edge history. When
     // adding a tool, compose its requested/owned masks here
     // and decide its stick priority explicitly; do not write
     // another independent A/R/ZR history after this point.
-    let sequence_walking = match winner {
-        Some(Owner::Ledge) => state
-            .combat
-            .ledge
-            .as_ref()
-            .and_then(LedgeTrap::requested_walk_stick)
-            .is_some(),
-        Some(Owner::RollRead) => state
-            .combat
-            .rule_engine
-            .as_ref()
-            .is_some_and(|r| r.walking()),
-        // A moving grab retains raw horizontal input; it is not a file Walk.
-        Some(Owner::OutOfShield) => false,
-        Some(Owner::OptionRead) => state
-            .survival
-            .spot_dodge
-            .as_ref()
-            .is_some_and(|s| s.walking()),
-        Some(Owner::Spacing) => false,
-        _ => false,
-    };
+    let sequence_walking = metadata.walking;
     let exclusive_sequence = selected.owned & kirby_assist_core::shared::native_input::GAMEPLAY_BUTTONS
         == kirby_assist_core::shared::native_input::GAMEPLAY_BUTTONS;
     if exclusive_sequence {

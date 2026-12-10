@@ -1,6 +1,26 @@
 //! Translating capsules against explicit estimated body envelopes, not native hurtboxes.
 use crate::policies::autopilot_guard::Hitbox;
 
+/// World coordinates supplied by native joint transforms; radius remains unscaled.
+#[derive(Clone, Copy, Debug)]
+pub struct NativeAttackWorldFacts {
+    pub start: [f32; 3],
+    pub end: [f32; 3],
+    pub unscaled_radius: f32,
+    pub scale: f32,
+    pub velocity: [f32; 2],
+}
+
+impl NativeAttackWorldFacts {
+    /// Applies the existing radius scaling and validation; performs no game reads.
+    pub fn derived_hitbox(self) -> Option<Hitbox> {
+        let radius = self.unscaled_radius * self.scale;
+        (self.start.iter().chain(self.end.iter()).all(|v| v.is_finite())
+            && radius.is_finite() && radius > 0. && radius <= 100.)
+            .then_some(Hitbox { start: self.start, end: self.end, radius, velocity: self.velocity })
+    }
+}
+
 /// Earliest contact in [0, horizon], including initial overlap. Uses relative
 /// XY translation with fixed depth/orientation; does not predict attack expiry.
 /// A bounded numerical narrow phase rejects empty corners of capsule bounds.

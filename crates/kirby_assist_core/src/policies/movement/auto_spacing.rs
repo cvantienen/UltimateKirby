@@ -1,0 +1,454 @@
+//! Held, input-only spacing. Distances are root-based estimates, not hitbox edits.
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::observations::gameplay::GameplayContext;
+use crate::shared::observations::gameplay::Opponent;
+use crate::shared::native_input::GAMEPLAY_BUTTONS;
+use crate::shared::native_input::MAPPER_A;
+use crate::shared::native_input::SEQUENCE_JUMP_BUTTONS;
+use crate::fighters::native_states::situation;
+use crate::fighters::native_states::status;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Config {
+    pub minimum_distance: f32,
+    /// Selects verified startup data; missing or ambiguous moves remain position-only.
+    pub fighter_kind: i32,
+    pub engagement_range: f32,
+    pub engagement_height: f32,
+    /// Horizontal automatic-retreat stick caps; attack selection remains uncapped.
+    pub ground_retreat_stick: f32,
+    pub air_retreat_stick: f32,
+    pub ground_speed: f32,
+    pub air_speed: f32,
+    pub escape_frames: f32,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            minimum_distance: 15.,
+            fighter_kind: -1,
+            engagement_range: 20.,
+            engagement_height: 12.,
+            ground_retreat_stick: 1.,
+            air_retreat_stick: 1.,
+            ground_speed: 0.49,
+            air_speed: 1.,
+            escape_frames: 4.,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Output {
+    pub controller: ControllerOutput,
+    pub right_stick: [f32; 2],
+    pub attack: bool,
+}
+
+#[derive(Default)]
+pub struct Spacing {
+    tick: Option<i64>,
+    output: Output,
+    delivered_tick: Option<i64>,
+    release_tick: Option<i64>,
+    aim: Option<(u32, i32, [f32; 2])>,
+    prepared_tick: Option<i64>,
+    retreating: bool,
+    output_retreat: bool,
+    stopped: bool,
+}
+
+/// Owns spacing's current proposal and policy history across runtime handoffs.
+#[derive(Default)]
+pub struct Runtime {
+    policy: Option<Spacing>,
+    output: Output,
+}
+
+impl Runtime {
+    pub const fn new() -> Self {
+        Self {
+            policy: None,
+            output: Output {
+                controller: ControllerOutput::NONE,
+                right_stick: [0.; 2],
+                attack: false,
+            },
+        }
+    }
+
+    pub fn output(&self) -> Output {
+        self.output
+    }
+
+    pub fn evaluate(&mut self, tick: i64, config: Config, context: GameplayContext, target: Option<Opponent>) {
+        self.output = self.policy.get_or_insert_with(Default::default)
+            .sample(tick, true, config, context, target);
+    }
+
+    /// A grab-dodge handoff clears input while retaining attack/release history.
+    pub fn suspend_for_dodge(&mut self) {
+        self.output = Output::default();
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn acknowledge(&mut self, tick: i64, mapped_buttons: u32) {
+        if !self.output.attack || mapped_buttons & crate::shared::native_input::MAPPED_ATTACK != 0 {
+            if let Some(policy) = self.policy.as_mut() {
+                policy.mapped(tick);
+            }
+        }
+    }
+}
+
+pub fn manual_walk(stick: [f32; 2], cap: f32) -> [f32; 2] {
+    let cap = if cap.is_finite() {
+        cap.clamp(0., 1.)
+    } else {
+        0.
+    };
+    [
+        if stick[0].is_finite() {
+            stick[0].clamp(-cap, cap)
+        } else {
+            0.
+        },
+        stick[1],
+    ]
+}
+
+impl Spacing {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn mapped(&mut self, tick: i64) {
+        if !self.stopped && self.tick == Some(tick) && self.output.controller.owned & MAPPER_A != 0
+        {
+            if self.output.attack {
+                self.delivered_tick = Some(tick);
+                self.retreating = true;
+            } else {
+                self.release_tick = Some(tick);
+                if !self.output_retreat
+                    && self
+                        .output
+                        .controller
+                        .stick
+                        .is_some_and(|stick| stick != [0.; 2])
+                {
+                    self.prepared_tick = Some(tick);
+                }
+            }
+        }
+    }
+
+    pub fn sample(
+        &mut self,
+        tick: i64,
+        held: bool,
+        config: Config,
+        c: GameplayContext,
+        target: Option<Opponent>,
+    ) -> Output {
+        if !held || !valid_context(config, c) {
+            self.reset();
+            return Output::default();
+        }
+        if self.tick.is_some_and(|previous| tick < previous) {
+            self.reset();
+        }
+        if self.tick == Some(tick) {
+            let attack_owned = self.output.controller.owned & MAPPER_A != 0 && !self.output_retreat;
+            let attack_ready = self.aim.is_some_and(|(id, situation, direction)| {
+                situation == c.situation
+                    && ready(c, direction)
+                    && (!self.output.attack
+                        || c.situation == crate::fighters::native_states::situation::AIR
+                        || direction[0] == 0.
+                        || c.facing.signum() == direction[0])
+                    && target.filter(valid_target).is_some_and(|enemy| {
+                        enemy.id == id && attack_in_range(config, c, enemy, direction)
+                    })
+            });
+            let retreat_ready = target.filter(valid_target).is_some_and(|enemy| {
+                let dx = enemy.position[0] - c.position[0];
+                let side = if dx < 0. { -1. } else { 1. };
+                (self.retreating && !c.can_control
+                    || c.can_control
+                        && retreat_needed(config, c, dx, self.retreating)
+                        && (c.situation == situation::AIR || c.safe_ground[usize::from(side < 0.)]))
+                    && self
+                        .output
+                        .controller
+                        .stick
+                        .is_none_or(|stick| stick[0] == 0. || stick[0].signum() == -side)
+            });
+            if attack_owned && !attack_ready || !attack_owned && (c.stopped || !retreat_ready) {
+                self.output = Output::default();
+                self.prepared_tick = None;
+            } else if !attack_owned && self.output.controller.owned != 0 {
+                if let Some(enemy) = target.filter(valid_target) {
+                    let side = if enemy.position[0] < c.position[0] {
+                        -1.
+                    } else {
+                        1.
+                    };
+                    let strength = if c.situation == situation::AIR {
+                        config.air_retreat_stick
+                    } else {
+                        config.ground_retreat_stick
+                    };
+                    self.output.controller.stick =
+                        Some([if c.can_control { -side * strength } else { 0. }, 0.]);
+                }
+            }
+            self.stopped = c.stopped;
+            return self.output;
+        }
+        self.tick = Some(tick);
+        self.stopped = c.stopped;
+        self.output_retreat = false;
+        let Some(enemy) = target.filter(valid_target) else {
+            self.aim = None;
+            self.prepared_tick = None;
+            self.output = Output::default();
+            return self.output;
+        };
+        let dx = enemy.position[0] - c.position[0];
+        let dy = enemy.position[1] - c.position[1];
+        let side = if dx < 0. { -1. } else { 1. };
+        let airborne = c.situation == situation::AIR;
+        // Snap to one attack axis. A zero-distance target still gets a
+        // directional attack rather than silently falling back to jab/nair.
+        let direction = if dy.abs() > dx.abs() {
+            [0., dy.signum()]
+        } else {
+            [
+                if dx.abs() > 0.001 {
+                    side
+                } else {
+                    c.facing.signum()
+                },
+                0.,
+            ]
+        };
+        let aim = (enemy.id, c.situation, direction);
+        if self.aim != Some(aim) {
+            self.aim = Some(aim);
+            self.prepared_tick = None;
+        }
+        let attack_range = attack_in_range(config, c, enemy, direction);
+        let released = self.delivered_tick.map_or(true, |press| {
+            self.release_tick
+                .is_some_and(|release| release > press && tick > release)
+        });
+        if self.retreating
+            && !c.stopped
+            && c.can_control
+            && released
+            && dx.abs() >= retreat_distance(config, true)
+        {
+            self.retreating = false;
+        }
+        let mut out = Output::default();
+        if !self.retreating && attack_range && ready(c, direction) {
+            out.controller.owned = GAMEPLAY_BUTTONS & !SEQUENCE_JUMP_BUTTONS
+                | crate::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS
+                | crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
+            let prepared = airborne || self.prepared_tick.is_some_and(|prepared| tick > prepared);
+            let facing_ready = airborne || direction[0] == 0. || c.facing.signum() == direction[0];
+            // Stage grounded direction before A to avoid a smash flick. Air
+            // attacks use the main stick, independent of C-stick configuration.
+            let strength = if airborne { 1. } else { 0.5 };
+            out.controller.stick = Some([direction[0] * strength, direction[1] * strength]);
+            if released && prepared && facing_ready {
+                out.attack = true;
+                out.controller.requested = MAPPER_A;
+            }
+        } else {
+            self.prepared_tick = None;
+            if !c.stopped
+                && (self.retreating || c.can_control && retreat_needed(config, c, dx, false))
+            {
+                self.output_retreat = true;
+                let strength = if airborne {
+                    config.air_retreat_stick
+                } else {
+                    config.ground_retreat_stick
+                };
+                out.controller.owned = crate::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS
+                    | MAPPER_A
+                    | crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
+                let safe = airborne || c.safe_ground[usize::from(side < 0.)];
+                let retreat =
+                    c.can_control && retreat_needed(config, c, dx, self.retreating) && safe;
+                out.controller.stick = Some([if retreat { -side * strength } else { 0. }, 0.]);
+            }
+        }
+        self.output = out;
+        out
+    }
+}
+
+fn retreat_needed(config: Config, c: GameplayContext, dx: f32, after_attack: bool) -> bool {
+    dx.abs() < retreat_distance(config, after_attack)
+        || c.shield_threat && dx.abs() <= config.minimum_distance + config.engagement_range
+}
+
+fn retreat_distance(config: Config, after_attack: bool) -> f32 {
+    if after_attack {
+        // Clear the inclusive attack boundary before rearming, even when the
+        // configured minimum gap is smaller than the attack range.
+        config.minimum_distance.max(config.engagement_range + 2.)
+    } else {
+        config.minimum_distance.max(config.engagement_range)
+    }
+}
+
+fn attack_in_range(
+    config: Config,
+    c: GameplayContext,
+    enemy: Opponent,
+    direction: [f32; 2],
+) -> bool {
+    config.engagement_range > 0.
+        && attack_offset(config, c, enemy, direction).is_some_and(|[x, y]| {
+            x.abs() <= config.engagement_range
+                && y.abs() <= config.engagement_height
+                && (direction[0] == 0. || x * direction[0] >= 0.)
+                && (direction[1] == 0. || y * direction[1] >= 0.)
+        })
+}
+
+fn attack_offset(
+    config: Config,
+    c: GameplayContext,
+    enemy: Opponent,
+    direction: [f32; 2],
+) -> Option<[f32; 2]> {
+    let current = [
+        enemy.position[0] - c.position[0],
+        enemy.position[1] - c.position[1],
+    ];
+    let name = if c.situation == situation::AIR {
+        if direction[1] < 0. {
+            "Down Air"
+        } else if direction[1] > 0. {
+            "Up Air"
+        } else if direction[0] * c.facing < 0. {
+            "Back Air"
+        } else {
+            "Forward Air"
+        }
+    } else if direction[1] < 0. {
+        "Down Tilt"
+    } else if direction[1] > 0. {
+        "Up Tilt"
+    } else {
+        "Forward Tilt"
+    };
+    let Some(startup) = crate::fighters::fighter_data::named_move(config.fighter_kind, name)
+        .and_then(|data| data.active.iter().map(|span| span.first).min())
+    else {
+        return Some(current);
+    };
+    if !c.input_delay.is_finite()
+        || c.input_delay < 0.
+        || !c
+            .velocity
+            .iter()
+            .chain(enemy.velocity.iter())
+            .all(|v| v.is_finite())
+    {
+        return None;
+    }
+    let horizon = f32::from(startup) + c.input_delay;
+    let projected = [
+        current[0] + (enemy.velocity[0] - c.velocity[0]) * horizon,
+        current[1] + (enemy.velocity[1] - c.velocity[1]) * horizon,
+    ];
+    projected.iter().all(|v| v.is_finite()).then_some(projected)
+}
+
+fn ready(c: GameplayContext, direction: [f32; 2]) -> bool {
+    !c.stopped
+        && c.status != status::JUMP_SQUAT
+        && c.facing.is_finite()
+        && c.facing.abs() >= 0.5
+        && if c.situation == situation::AIR {
+            c.can_air_attack
+        } else if direction[1] < 0. {
+            c.can_down_tilt
+        } else {
+            c.can_tilt
+        }
+}
+
+/// A root-distance forecast is only a retreat heuristic. The live adapter also
+/// checks incoming hitbox geometry against the proposed escape velocity.
+pub fn escape_velocity(config: Config, c: GameplayContext, enemy: Opponent) -> Option<[f32; 2]> {
+    if !valid_context(config, c) || !valid_target(&enemy) || c.stopped || !c.can_control {
+        return None;
+    }
+    let dx = enemy.position[0] - c.position[0];
+    let side = if dx < 0. { -1. } else { 1. };
+    let airborne = c.situation == situation::AIR;
+    if !airborne && !c.safe_ground[usize::from(side < 0.)] {
+        return None;
+    }
+    let strength = if airborne {
+        config.air_retreat_stick
+    } else {
+        config.ground_retreat_stick
+    };
+    let speed = if airborne {
+        config.air_speed
+    } else {
+        config.ground_speed
+    } * strength;
+    let horizon = config.escape_frames + c.input_delay;
+    // Include turnaround/input latency before assuming full retreat speed.
+    let initial_gap = dx.abs() + (side * (enemy.velocity[0] - c.velocity[0])).min(0.) * horizon;
+    let escape = -side * speed;
+    let separating = side * (enemy.velocity[0] - escape);
+    (speed > 0. && initial_gap > config.engagement_height && separating > 0.)
+        .then_some([escape, c.velocity[1]])
+}
+
+fn valid_context(config: Config, c: GameplayContext) -> bool {
+    c.gameplay
+        && matches!(c.situation, situation::GROUND | situation::AIR)
+        && [
+            config.minimum_distance,
+            config.engagement_range,
+            config.engagement_height,
+            config.ground_speed,
+            config.air_speed,
+            config.escape_frames,
+            c.input_delay,
+        ]
+        .into_iter()
+        .all(|v| v.is_finite() && v >= 0.)
+        && [config.ground_retreat_stick, config.air_retreat_stick]
+            .into_iter()
+            .all(|v| v.is_finite() && (0. ..=1.).contains(&v))
+        && c.position
+            .iter()
+            .chain(c.velocity.iter())
+            .all(|v| v.is_finite())
+}
+
+fn valid_target(e: &Opponent) -> bool {
+    e.position
+        .iter()
+        .chain(e.velocity.iter())
+        .all(|v| v.is_finite())
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/policy_auto_spacing.rs"]
+mod tests;

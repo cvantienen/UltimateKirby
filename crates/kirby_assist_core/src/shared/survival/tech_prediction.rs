@@ -515,6 +515,35 @@ fn curved_floor_contact(
     None
 }
 
+/// Copied native movement inputs; reserved velocity is queried only in eligible hitstop.
+#[derive(Clone, Copy, Debug)]
+pub struct NativeTechMotion {
+    pub position: [f32; 2],
+    pub current_velocity: [f32; 2],
+    pub reserved_velocity: Option<[f32; 2]>,
+    pub remaining_stop: u64,
+    pub surfaces_enabled: [bool; 3],
+}
+
+impl NativeTechMotion {
+    /// Calculates contact from copied motion and an explicit stage-query adapter.
+    pub fn predicted_contact(
+        self,
+        horizon: f32,
+        body: Body,
+        collides: impl FnMut(CollisionRay) -> bool,
+    ) -> Option<f32> {
+        let [vx, vy] = prediction_velocity(self.current_velocity, self.reserved_velocity);
+        let [x, y] = self.position;
+        if ![x, y, vx, vy].iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        first_contact_swept(x, y, vx, vy, horizon.clamp(1.0, 20.0), 0.0,
+            body, self.surfaces_enabled, collides)
+            .map(|frames| frames + self.remaining_stop as f32)
+    }
+}
+
 /// Native adapter's contact forecast: sweep each simulation frame separately.
 /// A long padded diagonal is not a monotonic collision predicate and can miss
 /// narrow platforms between its endpoints. Frame segments preserve the body

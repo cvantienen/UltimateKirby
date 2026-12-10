@@ -174,7 +174,7 @@ fn all_fighter_keys_and_their_exact_parser_bounds_are_documented() {
 
 #[test]
 fn all_recognized_universal_keys_are_documented() {
-    let source = include_str!("../src/live_input.rs");
+    let source = include_str!("../src/shared/input/live_input.rs");
     let source = source
         .split("match key {")
         .nth(1)
