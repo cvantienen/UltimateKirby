@@ -1,45 +1,26 @@
-"""Release-wrapper options and routing; no builds or FTP connections."""
-import contextlib
-import io
-import unittest
-from types import SimpleNamespace
+"""Multi-device uploader forwards explicit options, never infers configuration."""
 from unittest.mock import patch
-
-import upload_all_switches as uploader
-
-
-class UploadAllTests(unittest.TestCase):
-    def test_replacement_requires_closed_games_but_read_only_modes_do_not(self):
-        args = ["-v", "2.3.1", "--replace-sequences"]
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            uploader.parse_options(args)
-        for extra in ["--smash-closed", "--dry-run", "--verify-only"]:
-            self.assertTrue(uploader.parse_options(args + [extra]).replace_sequences)
-        self.assertFalse(uploader.parse_options(["-v", "2.3.1"]).replace_sequences)
-
-    def test_configured_hosts_route_switch1_and_switch2_without_misbinding(self):
-        self.assertEqual(uploader.TARGETS, (("192.168.1.106", "switch1"),
-                                           ("192.168.1.142", "switch2")))
-        self.assertEqual(uploader.deployment_plan("2.3.1"), uploader.TARGETS)
-
-    def test_both_targets_receive_replacement_and_selected_read_only_flags(self):
-        for mode in [[], ["--dry-run"], ["--verify-only"]]:
-            options = uploader.parse_options(["-v", "2.3.1", "--replace-sequences", "--smash-closed"] + mode)
-            with patch.object(uploader, "parse_options", return_value=options), \
-                    patch.object(uploader.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run, \
-                    contextlib.redirect_stdout(io.StringIO()):
-                uploader.main()
-            self.assertEqual(run.call_count, 2)
-            for call, (host, variant) in zip(run.call_args_list, uploader.TARGETS):
-                command = call.args[0]
-                self.assertIn(host, command)
-                self.assertNotIn("-s", command)
-                self.assertNotIn("-d", command)
-                self.assertIn("--replace-sequences", command)
-                self.assertIn("--smash-closed", command)
-                for flag in mode:
-                    self.assertIn(flag, command)
+import upload_all_switches as upload
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_default_only_forwards_selected_release():
+    options = upload.parse_options(['-v', '1.7.6'])
+    with patch.object(upload, 'parse_options', return_value=options), patch.object(upload.subprocess, 'run') as run:
+        run.return_value.returncode = 0
+        upload.main()
+    assert run.call_count == 2
+    for call in run.call_args_list:
+        args = call.args[0]
+        assert '--config-direction' not in args
+        assert '--replace-sequences' not in args
+
+
+def test_explicit_direction_fighter_and_confirmation_forwarded():
+    options = upload.parse_options(['-v', '1.7.6', '--config-direction', 'repo-to-switch', '--fighter', 'kirby', '--confirm-config', '--smash-closed'])
+    with patch.object(upload, 'parse_options', return_value=options), patch.object(upload.subprocess, 'run') as run:
+        run.return_value.returncode = 0
+        upload.main()
+    for call in run.call_args_list:
+        assert '--config-direction' in call.args[0]
+        assert '--fighter' in call.args[0]
+        assert '--confirm-config' in call.args[0]

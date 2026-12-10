@@ -257,7 +257,7 @@ fn timeline_bounds_unknown_names_and_nonfinite_axes_are_rejected() {
 fn timeline_deployment_validates_all_recipes() {
     let catalog = Catalog::parse(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
+        "/tests/fixtures/legacy_sequences.txt"
     )))
     .unwrap();
     let lucina = catalog.tuning.get(&crate::fighters::fighter_kinds::LUCINA).unwrap();

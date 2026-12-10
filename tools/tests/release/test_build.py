@@ -13,10 +13,10 @@ import build as builder
 
 class BuildTests(unittest.TestCase):
     def test_source_backup_excludes_private_files_without_reading_them(self):
-        private = [".cargo-home/config.toml", ".venv/token.txt", "venv/token.txt", ".kilo/session.json",
+        private = ["deployment/ultimate/kirby_assist/config.toml", "deployment/ultimate/kirby_assist/fighters/kirby.toml", "deployment/ultimate/kirby_assist/menu.json", ".cargo-home/config.toml", ".venv/token.txt", "venv/token.txt", ".kilo/session.json",
                    ".cargo/credentials.toml", ".env", ".env.local", "nested/credentials.toml",
                    ".netrc", "private.key", "certificate.p12", "tools/ui/node_modules/package/index.js"]
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
             root = Path(temporary) / "project"
             root.mkdir()
             (root / "Cargo.toml").write_text("harmless source fixture")
@@ -79,7 +79,7 @@ class BuildTests(unittest.TestCase):
 
     def test_desktop_path_resolves_installed_cargo_without_changing_parent_environment(self):
         import os
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
             home = Path(directory)
             executable = home / ".cargo" / "bin" / ("cargo.exe" if os.name == "nt" else "cargo")
             executable.parent.mkdir(parents=True)
@@ -95,34 +95,31 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(environment["CARGO_HOME"], original["CARGO_HOME"])
 
     def test_missing_cargo_reports_actionable_error(self):
-        with tempfile.TemporaryDirectory() as directory, \
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory, \
                 patch.object(builder.shutil, "which", return_value=None), \
                 patch.object(builder.Path, "home", return_value=Path(directory)):
             with self.assertRaisesRegex(RuntimeError, "Cargo was not found"):
                 builder.cargo_command({"PATH": ""})
 
-    def test_standard_package_uses_default_cargo_build_and_preserves_config(self):
+    def test_standard_package_does_not_read_or_include_configuration(self):
         import json
         from types import SimpleNamespace
         config = b"tech_debug = true\nplayer_index = 0\n"
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
             root = Path(directory)
-            source = root / "deployment" / builder.CONFIG
-            source.parent.mkdir(parents=True)
-            source.write_bytes(config)
             binary = root / "target/aarch64-skyline-switch/release/libkirby_assist.nro"
             binary.parent.mkdir(parents=True)
             binary.write_bytes(b"\0" * 16 + b"NRO0" + b"fixture")
             with patch.object(builder, "ROOT", root), patch.object(builder, "cargo_command", return_value=("cargo", {})), \
-                    patch.object(builder, "assemble", return_value=b"[kirby.roll.example]\nactions=wait:1\n"), \
-                    patch.object(builder, "write_generated"), patch("sequence_validation.validate_sequences"), \
                     patch.object(builder, "standard_release_summary", return_value=b"fixture"), \
                     patch.object(builder, "documentation_files", return_value={}), \
                     patch.object(builder.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
                 output = builder.build_standard({})
             run.assert_called_once_with(["cargo", "skyline", "build", "--release"], cwd=root, env={}, check=True)
             self.assertEqual(output.name, f"kirby_assist-{builder.RELEASE_VERSION}-Standard.zip")
-            self.assertEqual((root / "releases/Standard" / builder.CONFIG).read_bytes(), config)
+            self.assertFalse((root / "releases/Standard/ultimate").exists())
+            with zipfile.ZipFile(output) as archive:
+                self.assertFalse(any(name.startswith("ultimate/") for name in archive.namelist()))
             metadata = json.loads((root / "releases/Standard/VALIDATION.json").read_text())
             self.assertEqual(metadata["build"], "Standard")
             self.assertTrue(metadata["explicit_plugin_logging"])
@@ -142,7 +139,7 @@ class BuildTests(unittest.TestCase):
         )
 
     def test_failed_source_backup_preserves_previous_repository_releases(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
             project = Path(directory) / "project"
             stage = project / "releases/Standard"
             stage.mkdir(parents=True)
@@ -162,7 +159,7 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(old.read_bytes(), b"previous release")
 
     def test_main_builds_and_publishes_one_standard_package(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
             base = Path(directory)
             project = base / "project"
             project.mkdir()
@@ -180,7 +177,7 @@ class BuildTests(unittest.TestCase):
             previous.mkdir()
             (previous / "keep.zip").write_bytes(b"preserve")
             def fake_build(env):
-                for file in (builder.PLUGIN, builder.CONFIG, builder.SEQUENCES, Path(builder.RELEASE_SUMMARY_NAME)):
+                for file in (builder.PLUGIN, Path(builder.RELEASE_SUMMARY_NAME)):
                     target = stage / file
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(b"fixture")

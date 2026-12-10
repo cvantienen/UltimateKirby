@@ -42,13 +42,12 @@ import sequence_sources
 
 TOOLS_DIR = tool_paths.resource_root()
 PROJECT_ROOT = ROOT
-DEFAULT_FILE = ROOT / "deployment/ultimate/kirby_assist/assembled/sequences.txt"
+DEFAULT_FILE = ROOT / "deployment/ultimate/kirby_assist/config.toml"
 
 HELPERS = ("build.py", "upload_all_switches.py", "upload_switch.py",
            "upload_sequences.py", "sync_sequences.py", "sequence_validation.py",
            "sequence_sources.py")
-# The assembled bundle is the default transfer file. It is the exact file that
-# is deployed and is regenerated from the canonical fighter sources.
+# Configuration files are independent of the build and plugin upload.
 
 
 
@@ -186,6 +185,8 @@ class LanClient:
             raise RuntimeError('Offline smoke mode blocks device operations')
         if self.logs_only and operation not in {'connect', 'disconnect', 'logs'}:
             raise RuntimeError('Log attachment cannot read or write config; connect the Training editor separately')
+        if operation in {'load', 'preview', 'save'}:
+            raise RuntimeError('Combined live editor is disabled; use independent TOML configuration transfers')
         if operation == 'disconnect':
             return self.disconnect()
         if background:
@@ -230,44 +231,6 @@ class LanClient:
                 return {'connected': True, 'editing': self.editing}
             if not self.connected:
                 raise RuntimeError('Connect explicitly first')
-            if operation == 'load':
-                payload, headers = self._request('GET', '/sequences', 512 * 1024)
-                revision = headers.get('x-kirby-revision', '')
-                if not re.fullmatch(r'[0-9a-fA-F]{1,128}', revision):
-                    raise ValueError('Missing or invalid sequence revision')
-                text = payload.decode('utf-8')
-                with self.publish(generation):
-                    self.original, self.revision, self.preview_text = text, revision, None
-                return {'text': text, 'revision': revision}
-            if operation in {'preview', 'save'}:
-                text = data.get('text')
-                if self.original is None or not isinstance(text, str):
-                    raise ValueError('Load the complete file first')
-                body = text.encode('utf-8')
-                if not body.strip() or len(body) > 512 * 1024:
-                    raise ValueError('File must be nonempty and at most 512 KiB')
-                if operation == 'preview':
-                    try:
-                        transfer.validate_sequences(body)
-                    except Exception:
-                        raise RuntimeError('Local sequence validation failed; disconnected, correct the draft and reconnect') from None
-                    with self.publish(generation):
-                        if not self.connected:
-                            raise RuntimeError('Session disconnected')
-                        self.preview_text = text
-                        original = self.original
-                    diff = ''.join(difflib.unified_diff(original.splitlines(True), text.splitlines(True), fromfile='Switch', tofile='draft'))
-                    return {'diff': diff[:64000], 'truncated': len(diff) > 64000}
-                if data.get('confirmed') is not True or self.preview_text != text:
-                    raise RuntimeError('Preview this exact text and explicitly confirm save')
-                save_started = True
-                payload, _ = self._request('PUT', '/sequences', 8191, body, self.revision)
-                result = json.loads(payload)
-                if not isinstance(result, dict) or result.get('saved') is not True or result.get('reloaded') is not True:
-                    raise ValueError('Save/reload not acknowledged; reload before retrying')
-                with self.publish(generation):
-                    self.revision = self.original = self.preview_text = None
-                return result
             if operation == 'logs':
                 from workbench_broker import BrokerClient
                 batch = BrokerClient().request('/api/workbench/logs')
@@ -398,91 +361,6 @@ class Workbench:
                 "Selected Switch routes require different IPv4 addresses, even with different FTP ports. "
                 "For one Switch, select just its saved route.")
 
-    def prepare_device_sequences(self, target="switch1"):
-        """Download and validate the selected Switch's active file without mutating repository files."""
-        endpoint = transfer.Endpoint(target, transfer.ACTIVE, self.port(target), self.host(target))
-        downloaded = transfer.read(endpoint)
-        if downloaded is None:
-            raise RuntimeError("Selected Switch active sequences.txt is missing; repository was not changed")
-        current = sources.assemble(sources.SOURCE)
-        restored = sources.restore_comments(current, downloaded)
-        transfer.validate_sequences(restored)
-        plan = sources.plan_breakdown(sources.SOURCE, restored)
-        plan["origin"] = endpoint.label()
-        plan["original"] = current
-        plan["original_files"] = {str(path): path.read_bytes() for path in [sources.SOURCE, *sources.SOURCE.parent.joinpath('fighters').glob('*.txt')] if path.is_file()}
-        plan["original_fighters"] = {str(path): data for path, data in ((Path(name), value) for name, value in plan["original_files"].items()) if path != sources.SOURCE}
-        return {key: value for key, value in plan.items() if key != "original_files"}
-
-    def rollback_device_sequences(self, plan):
-        """Restore split sources and assembled output after an unsuccessful deployment."""
-        current = sources.assemble(sources.SOURCE)
-        if current == plan["original"]:
-            return
-        rollback = Path(tempfile.mkdtemp(
-            prefix="device-sync-rollback-", dir=self.history.directory))
-        sources.replace_sources(sources.SOURCE, plan["original"], rollback, expected=current)
-        for filename, data in plan.get("original_fighters", {}).items():
-            path = Path(filename)
-            if path.exists() and path.is_file():
-                sources.write_generated(data, path)
-        for path in sources.SOURCE.parent.joinpath('fighters').glob('*.txt'):
-            if "original_fighters" in plan and str(path) not in plan["original_fighters"]:
-                path.unlink()
-        sources.write_generated(plan["original"])
-
-    @contextmanager
-    def stage_device_sequences(self, plan):
-        """Temporarily expose a reviewed device snapshot to build/upload preflight."""
-        current = sources.assemble(sources.SOURCE)
-        if current != plan["original"]:
-            raise RuntimeError("Repository sequence sources changed after device preview; nothing overwritten")
-        if not plan.get("data"):
-            plan["data"] = current
-        generated = sources.GENERATED
-        previous_generated = generated.read_bytes() if generated.exists() else None
-        with tempfile.TemporaryDirectory(prefix="device-sequence-stage-", dir=self.history.directory) as temporary:
-            scratch = Path(temporary)
-            sources.replace_sources(sources.SOURCE, plan["data"], scratch / "before")
-            try:
-                sources.write_generated(plan["data"])
-                yield
-            finally:
-                sources.replace_sources(sources.SOURCE, plan["original"], scratch / "restore")
-                for filename, data in plan.get("original_fighters", {}).items():
-                    path = Path(filename)
-                    if path.exists():
-                        sources.write_generated(data, path)
-                for path in sources.SOURCE.parent.joinpath('fighters').glob('*.txt'):
-                    if "original_fighters" in plan and str(path) not in plan["original_fighters"]:
-                        path.unlink()
-                if previous_generated is None:
-                    generated.unlink(missing_ok=True)
-                else:
-                    sources.write_generated(previous_generated)
-
-    def apply_device_sequences(self, plan):
-        """Apply a reviewed device snapshot to split sources and assembled deployment file."""
-        current = sources.assemble(sources.SOURCE)
-        if current != plan["original"]:
-            raise RuntimeError("Repository sequence sources changed after device preview; nothing overwritten")
-        if current == plan["data"]:
-            return {"unchanged": True, "source": plan["origin"], "destination": str(sources.SOURCE)}
-        backup_root = self.history.directory / "source-breakdowns"
-        backup_root.mkdir(parents=True, exist_ok=True)
-        backup = Path(tempfile.mkdtemp(
-            prefix=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S-"), dir=backup_root))
-        sources.replace_sources(sources.SOURCE, plan["data"], backup, expected=current)
-        try:
-            sources.write_generated(plan["data"])
-        except BaseException:
-            rollback = Path(tempfile.mkdtemp(prefix="device-sync-rollback-", dir=backup_root))
-            sources.replace_sources(sources.SOURCE, current, rollback)
-            raise
-        print(f"Synchronized device active sequences into {plan['fighters']} fighter sources; backup: {backup}")
-        return {"source": plan["origin"], "destination": str(sources.SOURCE), "backup": str(backup),
-                "fighters": plan["fighters"], "sections": plan["sections"], "bytes": plan["bytes"]}
-
     def run(self, action, argv, details=None):
         details = {**(details or {}), "command": argv}
         print("\nCommand:", shlex.join(argv))
@@ -513,92 +391,43 @@ class Workbench:
         return True
 
 
-    def upload_release(self, release, targets, *, verify=False, sequences_synced=False, sequence_plan=None):
-        """Fixed route uploads, per-target history and independent failure handling."""
+    def upload_release(self, release, targets, *, verify=False, **unused):
+        """Upload plugins only; explicit configuration transfers are separate."""
         upload_switch.release_version(release)
         self.validate_release_targets(targets)
-        if not verify and not sequences_synced:
-            sequence_plan = self.prepare_device_sequences(targets[0][1])
-            with self.stage_device_sequences(sequence_plan):
-                for host, name in targets:
-                    preview = helper("upload_switch.py", host, "-v", release,
-                                     "--port", self.port(name),
-                                     "--replace-sequences", "--dry-run")
-                    self.run("upload-preview", preview, {"version": release, "target": name, "host": host})
-            self.history.perform("device-sequence-sync", {"source": sequence_plan["origin"], "destination": str(sources.SOURCE)}, lambda: self.apply_device_sequences(sequence_plan))
-            sequences_synced = True
         failures = []
-        uploaded = []
         for host, name in targets:
-            argv = helper("upload_switch.py", host, "-v", release, "--port", self.port(name), "--replace-sequences")
+            argv = helper('upload_switch.py', host, '-v', release, '--port', self.port(name))
             if verify:
-                argv.append("--verify-only")
-            else:
-                argv.append("--smash-closed")
-            details = {"version": release, "target": name, "host": host, "command": argv}
-            def operation(argv=argv, details=details, name=name):
-                # Keep local payload snapshots; actual uploaded hashes are read
-                # separately from the original helper's output, never guessed.
-                details["artifacts"] = [{"remote": "/" + str(path), **self.history.archive(data)}
-                    for path, data in upload_switch.upload_payloads(upload_switch.selected_source(release), replace_sequences=True)]
-                return self.execute(argv)
+                argv.append('--verify-only')
+            details = {'version': release, 'target': name, 'host': host, 'command': argv}
             try:
-                self.history.perform("verify" if verify else "upload", details, operation)
-                if not verify:
-                    uploaded.append(name)
-                    if name == targets[0][1] and sequence_plan:
-                        sequence_plan["source_uploaded"] = True
+                self.history.perform('verify' if verify else 'upload', details, lambda argv=argv: self.execute(argv))
             except (OSError, RuntimeError) as error:
                 failures.append(name)
-                print(f"{name}: {error}")
-                if not verify and name == targets[0][1] and sequence_plan:
-                    try:
-                        self.rollback_device_sequences(sequence_plan)
-                        sequences_synced = False
-                    except (OSError, RuntimeError) as rollback_error:
-                        print(f"Repository rollback failed after source Switch upload failure: {rollback_error}")
-        if failures and not verify and sequences_synced and sequence_plan and not sequence_plan.get("source_uploaded"):
-            try:
-                self.rollback_device_sequences(sequence_plan)
-            except (OSError, RuntimeError) as error:
-                print(f"Repository rollback failed after upload failure: {error}")
-        print("Finished." if not failures else "Failed/unconfirmed targets: " + ", ".join(failures))
+                print(f'{name}: {error}')
+        print('Plugins verified; configuration untouched.' if not failures else 'Failed/unconfirmed targets: ' + ', '.join(failures))
         return not failures
 
 
-
     def breakdown_plan(self, endpoint, source=None):
-        """Read a combined file and describe the fighter files it would produce."""
+        """Explicit LOCAL legacy import; never downloads a combined runtime file."""
+        if endpoint.kind != 'local':
+            raise ValueError('Legacy import requires a local sequences.txt export')
         source = Path(source or sources.SOURCE)
-        if not sources.is_split_source(source):
-            raise RuntimeError(
-                "Choose the repository deployment/ultimate/kirby_assist/sequences.txt; "
-                "its fighters/ directory receives the individual files")
-        data = transfer.read(endpoint)
-        if data is None:
-            raise RuntimeError(f"No sequence file to break down at {endpoint.label()}")
-        transfer.validate_sequences(data)
-        if source.resolve() == sources.SOURCE.resolve():
-            data = sources.restore_comments(sources.assemble(source), data)
-            transfer.validate_sequences(data)
-        baseline_files = {str(path): path.read_bytes()
-                          for path in [source, *source.parent.joinpath('fighters').glob('*.txt')]
-                          if path.is_file()}
-        baseline = sources.assemble(source)
-        plan = sources.plan_breakdown(source, data)
-        current_files = {str(path): path.read_bytes()
-                         for path in [source, *source.parent.joinpath('fighters').glob('*.txt')]
-                         if path.is_file()}
-        if current_files != baseline_files:
-            raise RuntimeError('Split source files changed during preview; prepare again')
-        plan["original"] = baseline
-        plan["original_files"] = baseline_files
-        plan["origin"] = endpoint.label()
+        original = Path(endpoint.path).read_bytes()
+        plan = sources.plan_breakdown(source, original)
+        plan['original'] = plan['original_files']
+        plan['origin'] = endpoint.label()
+        plan['import_file'] = endpoint.path
+        plan['import_original'] = original
         return plan
 
     def breakdown_commit(self, plan):
         """Replace the split sources from a reviewed plan, with backups and readback."""
-        source = Path(plan["source"])
+        source = Path(plan['source'])
+        if Path(plan['import_file']).read_bytes() != plan['import_original']:
+            raise RuntimeError('Legacy import file changed after preview; nothing overwritten')
         backup_root = self.history.directory / "source-breakdowns"
         backup_root.mkdir(parents=True, exist_ok=True)
         backup = Path(tempfile.mkdtemp(
@@ -692,26 +521,24 @@ def main():
         state_dir = args.state_dir.expanduser().resolve() if args.state_dir.expanduser().resolve() != STATE else configured_state
         project = args.project.expanduser().resolve() if args.project else Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", PROJECT_ROOT)).expanduser().resolve()
         manifest = project / "Cargo.toml"
-        if not manifest.is_file() or not (project / "deployment/ultimate/kirby_assist/sequences.txt").is_file():
+        if not manifest.is_file() or not (project / "deployment/ultimate/kirby_assist/config.toml").is_file():
             raise RuntimeError("Select the root of a valid UltimateKirby project checkout (Cargo.toml and the deployment sequence source are required)")
         if not tool_paths.helper_path(project / "tools", "build.py").is_file() and not tool_paths.helper_path(TOOLS_DIR, "build.py").is_file():
             raise RuntimeError("No build helper is available for the selected project")
         if state_dir.is_relative_to(project) and ".mod-workbench" not in state_dir.relative_to(project).parts:
             raise RuntimeError("Keep history in .mod-workbench or outside the project so build source archives cannot include it")
         PROJECT_ROOT = ROOT = project
-        DEFAULT_FILE = project / "deployment/ultimate/kirby_assist/assembled/sequences.txt"
+        DEFAULT_FILE = project / "deployment/ultimate/kirby_assist/config.toml"
         workbench_history.ROOT = project
         workbench_history.STATE = state_dir
         workbench_history.TOOLS_DIR = TOOLS_DIR
         sequence_sources.ROOT = project
-        sequence_sources.SOURCE = project / "deployment/ultimate/kirby_assist/sequences.txt"
-        sequence_sources.GENERATED = sequence_sources.SOURCE.parent / "assembled/sequences.txt"
+        sequence_sources.SOURCE = project / "deployment/ultimate/kirby_assist/config.toml"
         sources.ROOT = project
         sources.SOURCE = sequence_sources.SOURCE
-        sources.GENERATED = sequence_sources.GENERATED
         upload_switch.PROJECT_ROOT = project
         upload_switch.DEFAULT_RELEASE_ROOT = project.parent
-        upload_switch.DEPLOYMENT_SEQUENCES = sequence_sources.SOURCE
+        upload_switch.DEPLOYMENT_CONFIG = sequence_sources.SOURCE
         import sequence_validation
         sequence_validation.PROJECT_ROOT = project
         import build

@@ -338,6 +338,20 @@ mod library {
             }
             library
         }
+        /// Replace only the saved fighter, retaining every other packed fighter and shared template.
+        pub fn replace_fighter(&mut self, kind: i32, catalog: Catalog) {
+            let replacement = Self::from_catalog(catalog);
+            if let Some(old) = self.fighters.remove(&kind) {
+                self.entries -= old.entries.len();
+            }
+            self.tuning.remove(&kind);
+            for (fighter_kind, fighter) in replacement.fighters {
+                debug_assert_eq!(fighter_kind, kind);
+                self.entries += fighter.entries.len();
+                self.fighters.insert(fighter_kind, fighter);
+            }
+            self.tuning.extend(replacement.tuning);
+        }
         /// Returns the number of stored elements.
         pub fn len(&self) -> usize {
             self.entries
@@ -391,6 +405,7 @@ mod library {
 }
 mod parser;
 pub mod persist;
+pub mod toml_format;
 pub use library::SequenceLibrary;
 pub use parser::validate_facing_blocks;
 use parser::{parse_slot, slot_name, valid_id, words_id};

@@ -6,7 +6,7 @@ use kirby_assist_core::sequence_config::MAX_ACTIONS;
 
 #[test]
 fn whole_roster_round_trips_one_fighter_at_a_time_without_static_menu_publication() {
-    let source = include_str!("../../../deployment/ultimate/kirby_assist/assembled/sequences.txt");
+    let source = include_str!("fixtures/legacy_sequences.txt");
     let profiles = FighterProfiles::default();
     let catalog = Catalog::parse(source).unwrap();
     let library = SequenceLibrary::from_catalog(catalog.clone());
@@ -119,4 +119,38 @@ fn every_registered_fighter_reference_belongs_to_the_same_native_identity() {
             "native kind {kind} must not borrow another fighter's facts"
         );
     }
+}
+
+#[test]
+fn split_toml_roster_matches_legacy_semantics_and_replacing_one_fighter_retains_shared_data() {
+    use kirby_assist_core::sequence_config::toml_format::validate_owner;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deployment/ultimate/kirby_assist");
+    let config = std::fs::read_to_string(root.join("config.toml")).unwrap();
+    validate_owner(&config, None).unwrap();
+    let mut merged = Catalog::parse_toml(&config).unwrap();
+    let profiles = FighterProfiles::default();
+    for profile in profiles.all_profiles() {
+        let source = std::fs::read_to_string(root.join("fighters").join(format!("{}.toml", profile.name))).unwrap();
+        validate_owner(&source, Some(profile.name)).unwrap();
+        merged.merge(Catalog::parse_toml(&source).unwrap()).unwrap();
+    }
+    merged.validate(&profiles).unwrap();
+    let legacy = Catalog::parse(include_str!("fixtures/legacy_sequences.txt")).unwrap();
+    assert_eq!(merged.len(), legacy.len());
+    for entry in legacy.entries() {
+        let actual = merged.entries().iter().find(|candidate| candidate.fighter_kind == entry.fighter_kind && candidate.slot == entry.slot && candidate.choice == entry.choice).unwrap();
+        assert_eq!(actual, entry);
+    }
+    assert_eq!(merged.templates, legacy.templates);
+    assert_eq!(merged.tuning, legacy.tuning);
+    let mut library = SequenceLibrary::from_catalog(merged);
+    let kirby = kirby_assist_core::fighters::fighter_kinds::KIRBY;
+    let mario = kirby_assist_core::fighters::fighter_kinds::MARIO;
+    let other = library.for_fighter(mario);
+    let templates = library.templates.clone();
+    let replacement = Catalog::parse_toml("[kirby.x.saved]\nstart_delay=0\nactions=\"wait:3\"\n[kirby.settings]\nwalk_strength=0.4\n").unwrap();
+    library.replace_fighter(kirby, replacement.clone());
+    assert_eq!(library.for_fighter(kirby), replacement);
+    assert_eq!(library.for_fighter(mario), other);
+    assert_eq!(library.templates, templates);
 }

@@ -590,7 +590,7 @@ fn shielded_up_b_fallback_does_not_create_implicit_follow_through() {
 fn supplied_bowser_dodge_sequences_keep_independent_authored_drift_durations() {
     use kirby_assist_core::sequence_config::{Action, Direction};
     let catalog = Catalog::parse(include_str!(
-        "../../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
+        "fixtures/legacy_sequences.txt"
     ))
     .unwrap();
     for (id, frames) in [

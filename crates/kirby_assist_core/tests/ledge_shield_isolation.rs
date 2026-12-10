@@ -131,8 +131,8 @@ fn shield() -> ControllerOutput {
 }
 #[test]
 fn saved_bowser_chase_grab_cannot_restore_retired_unshielded_runs() {
-    let catalog = Catalog::parse(include_str!(
-        "../../../deployment/ultimate/kirby_assist/fighters/bowser.txt"
+    let catalog = Catalog::parse_toml(include_str!(
+        "../../../deployment/ultimate/kirby_assist/fighters/bowser.toml"
     ))
     .unwrap();
     assert!(catalog.find(15, PresetSlot::Roll, "auto_grab").is_none());

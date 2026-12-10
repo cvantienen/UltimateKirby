@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Build/package Standard, optionally uploading it after packaging.
 
-This supports Python 3.9+; Python versions before 3.11 use the tomli backport
-from requirements-docs.txt. Run it from any working directory; ROOT comes from
+Desktop TOML tools require Python 3.11+ with stdlib tomllib. Run it from any working directory; ROOT comes from
 this script's location, not the shell's current directory. Cargo/Skyline must
 already be installed. An optional --cargo-home can select an isolated cache if
 the normal cache has permission problems.
@@ -32,7 +31,6 @@ from pathlib import Path
 import subprocess
 from typing import BinaryIO
 import zipfile
-from sequence_sources import assemble, strip_comments, write_generated
 from tool_paths import tomllib
 
 ROOT = Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", Path(__file__).resolve().parents[2])).expanduser().resolve()
@@ -54,8 +52,6 @@ def read_release_version() -> str:
 RELEASE_VERSION = read_release_version()
 RELEASE_SUMMARY_NAME = f"RELEASE_SUMMARY-{RELEASE_VERSION}.txt"
 PLUGIN = Path("atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libkirby_assist.nro")
-CONFIG = Path("ultimate/kirby_assist/config.txt")
-SEQUENCES = Path("ultimate/kirby_assist/sequences.txt")
 SOURCE_ARCHIVE_EXCLUDES = {
     ".mod-workbench",
     ".sequence-sync-backups",
@@ -81,7 +77,8 @@ SOURCE_ARCHIVE_EXCLUDED_FILES = {".DS_Store", ".env", ".netrc", "credentials", "
 
 def source_archive_excluded(path: Path) -> bool:
     return (
-        any(part in SOURCE_ARCHIVE_EXCLUDES for part in path.parts)
+        path.parts[:3] == ("deployment", "ultimate", "kirby_assist")
+        or any(part in SOURCE_ARCHIVE_EXCLUDES for part in path.parts)
         or path.name in SOURCE_ARCHIVE_EXCLUDED_FILES
         or path.name.startswith(".env.")
         or path.suffix.lower() in (".pem", ".key", ".p12", ".pfx")
@@ -146,14 +143,6 @@ def cargo_command(env: dict[str, str]) -> tuple[str, dict[str, str]]:
 def build_standard(env: dict[str, str]) -> Path:
     """Compile and package the single Standard build."""
     cargo, env = cargo_command(env)
-    # Assemble current editable sources before compiling or packaging Standard.
-    sequences = assemble(ROOT / "deployment" / SEQUENCES)
-    from sequence_validation import validate_sequences
-    write_generated(sequences, ROOT / "deployment" / SEQUENCES.parent / "assembled/sequences.txt")
-    # Ship the parser-equivalent copy without repo-only comments; the readable
-    # assembled artifact above keeps them for review.
-    sequences = strip_comments(sequences)
-    validate_sequences(sequences)
     summary = standard_release_summary()
     command = [cargo, "skyline", "build", "--release"]
     # Stage 1: Cargo/Skyline compiles Rust and produces the NRO. check=True
@@ -164,11 +153,10 @@ def build_standard(env: dict[str, str]) -> Path:
     if binary[0x10:0x14] != b"NRO0":
         raise RuntimeError("Build did not produce the expected NRO format")
 
-    config = (ROOT / "deployment" / CONFIG).read_bytes()
     install = f"""Kirby Assist {RELEASE_VERSION} - Standard BUILD
 
 Close Smash fully. Copy atmosphere/ and ultimate/ to the SD-card root,
-replacing this mod's plugin/config/sequence file.
+replacing only this mod's plugin. Configuration is not included or read.
 The Standard build includes the imgui-smash battle menu, native logging and
 shared UDP transport. Reuse ONE matching libimgui_smash.nro host; the host
 is not bundled or installed by this packager.
@@ -177,8 +165,8 @@ Stream toggles may be used outside Training; Training permission gates remote ed
 not transport availability. The Switch uses UDP 4244 and the computer uses 4245.
 Existing configuration and explicit sequence saves are retained.
 Upload with tools/release/upload_switch.py IP -v {RELEASE_VERSION}.
-The uploader backs up and verifies previous selected installed files before
-replacing them. Sequences are staged unless explicitly replaced or preserved.
+The uploader uploads and verifies the plugin first. Configuration is untouched
+unless explicitly transferred afterwards with a reviewed, backed-up plan.
 Other files remain untouched. Building uploads only with explicit -upload/--upload.
 See the packaged guides for controller mappings, menus and device verification.
 """
@@ -195,15 +183,11 @@ See the packaged guides for controller mappings, menus and device verification.
         "continuous_udp_startup_enabled": False,
         "continuous_udp_port": 4244,
         "plugin_sha256": hashlib.sha256(binary).hexdigest(),
-        "config_sha256": hashlib.sha256(config).hexdigest(),
-        "sequences_sha256": hashlib.sha256(sequences).hexdigest(),
         "hardware_logging_check_performed": False,
         "system_runtime_telemetry_audited": False,
     }
     files = {
         str(PLUGIN): binary,
-        str(CONFIG): config,
-        str(SEQUENCES): sequences,
         "INSTALL.txt": install.encode(),
         RELEASE_SUMMARY_NAME: summary,
         "VALIDATION.json": (json.dumps(validation, indent=2) + "\n").encode(),
@@ -242,13 +226,13 @@ See the packaged guides for controller mappings, menus and device verification.
     return output
 
 def copy_release_output(source: Path, destination: Path) -> None:
-    """Copy Standard's plugin, startup configs and summary to its flat folder."""
+    """Copy Standard's plugin and summary; never read configuration."""
     destination.mkdir(parents=True, exist_ok=True)
     # Retire only this known former generated payload; preserve unrelated files.
     obsolete = destination / "fighter_configs.json"
     if obsolete.is_file() or obsolete.is_symlink():
         obsolete.unlink()
-    for file in (PLUGIN, CONFIG, SEQUENCES, Path(RELEASE_SUMMARY_NAME)):
+    for file in (PLUGIN, Path(RELEASE_SUMMARY_NAME)):
         target = destination / file.name
         target.write_bytes((source / file).read_bytes())
     print(f"Copied {source} to {destination}", flush=True)

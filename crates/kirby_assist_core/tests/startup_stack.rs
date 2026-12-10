@@ -23,7 +23,7 @@ fn full_deployment_catalog_loads_on_the_temporary_config_worker_stack() {
         .stack_size(2 * 1024 * 1024)
         .spawn(|| {
             let catalog = Catalog::parse(include_str!(
-                "../../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
+                "fixtures/legacy_sequences.txt"
             ))
             .unwrap();
             assert!(catalog.len() > 1000);

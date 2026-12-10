@@ -148,8 +148,6 @@ use std::{
 static MAPPER_INSTALLED: AtomicBool = AtomicBool::new(false);
 static MAPPING_CALLBACK: AtomicBool = AtomicBool::new(false);
 static COMMAND_CALLBACK: AtomicBool = AtomicBool::new(false);
-/// Records whether the supported Training Modpack signature was found.
-static TRAINING_MODPACK_PRESENT: AtomicBool = AtomicBool::new(false);
 /// Marks controller passthrough while the training mod owns input.
 static TRAINING_PASSTHROUGH: AtomicBool = AtomicBool::new(false);
 /// Distinguishes modal-menu handoff from ordinary training shortcuts.
@@ -276,15 +274,9 @@ unsafe fn map_controls(
         return;
     };
     let session_ticket = admission.session_ticket;
-    // Installed Training Modpack + actual Training Mode, in both builds.
-    // Standalone Switches and other battle modes retain the normal path.
-    // Copy this native scene fact before acquiring STATE. The menu and
-    // Training shortcut policy share it rather than querying inside the lock.
-    let training_mode = TRAINING_MODPACK_PRESENT
-        .load(Ordering::Relaxed)
-        .then(|| game::is_training_mode());
-    let training_test_mode =
-        training_test::active(training_mode.is_some(), training_mode.unwrap_or(false));
+    // Copy the native scene fact once; no plugin-file probes or frame disk reads.
+    let training_mode = Some(game::is_training_mode());
+    let training_test_mode = training_test::active(training_mode.unwrap_or(false));
     if training_test_mode && mapper::enter_training_passthrough(&admission, index) {
         original!()(mappings, index, output, wrapper, arg);
 
@@ -465,10 +457,6 @@ pub fn install() {
         }
         MAPPING_OFFSET.store(offset, Ordering::Relaxed);
         MANAGER_SLOT.store(slot, Ordering::Relaxed);
-        TRAINING_MODPACK_PRESENT.store(
-            std::path::Path::new("sd:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libtraining_modpack.nro").is_file(),
-            Ordering::Relaxed,
-        );
         skyline::install_hook!(observe_commands);
         settings_menu::install();
         master_switch::install();

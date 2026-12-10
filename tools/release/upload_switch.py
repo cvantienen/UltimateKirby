@@ -1,27 +1,9 @@
 #!/usr/bin/env python3
-"""Upload a selected built version after backing up installed files on the SD.
-
-Examples (run from the project root; default FTP port 5000):
-    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2
-    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2
-    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 --dry-run
-    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 --verify-only
-    python3 tools/release/upload_switch.py 192.0.2.10 -v 1.1.2 --root /sdcard
-
-Reads AutoSmashMod/Latestbuild-<version>/Standard.
-By default reads deployment sequences.txt and uploads an inactive sequences.upload.txt copy.
---preserve-sequences uploads release files only, leaving device sequence files untouched.
---replace-sequences --smash-closed backs up and replaces active sequences.txt.
-Source ZIPs stay local and are never read, uploaded, backed up, or verified on the SD.
-Never builds, extracts archives, or reads the old UPLOAD folder.
-Close Smash and start the Switch FTP server first.
-Before replacing anything, retrieve all existing selected destination files,
-copy them to /ultimate/kirby_assist/bak/, and read back every backup to
-verify SHA-256. Failed backup means no installed files are overwritten.
-Missing files have nothing to back up; directory listings must confirm absence.
-Each run overwrites the previous backup files in that same flat directory.
-Only selected installed files and their backup copies are written. No directory sync, deletion, or rename.
---dry-run never connects; --verify-only reads without making backups or changes.
+"""Upload/verify a selected plugin FIRST; default never reads or writes configuration.
+Optional --config-direction repo-to-switch|switch-to-repo sync runs afterwards,
+using per-file previews, rechecks and verified backups. --confirm-config required.
+No sequences.txt, config.txt or inactive staging files are transferred.
+--dry-run does not connect; --verify-only is read-only and plugin-only.
 """
 from __future__ import annotations
 
@@ -39,18 +21,10 @@ import os
 import re
 from pathlib import Path, PurePosixPath
 
-from sequence_validation import validate_sequences
-from sequence_sources import assemble
-
 PROJECT_ROOT = Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", Path(__file__).resolve().parents[2])).expanduser().resolve()
 DEFAULT_RELEASE_ROOT = PROJECT_ROOT.parent
-DEPLOYMENT_SEQUENCES = PROJECT_ROOT / "deployment/ultimate/kirby_assist/sequences.txt"
+DEPLOYMENT_CONFIG = PROJECT_ROOT / "deployment/ultimate/kirby_assist/config.toml"
 PLUGIN = PurePosixPath("atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libkirby_assist.nro")
-CONFIG = PurePosixPath("ultimate/kirby_assist/config.txt")
-SEQUENCES = PurePosixPath("ultimate/kirby_assist/sequences.upload.txt")
-ACTIVE_SEQUENCES = PurePosixPath("ultimate/kirby_assist/sequences.txt")
-SUMMARY = PurePosixPath("ultimate/kirby_assist/RELEASE_SUMMARY.txt")
-
 def verify_standard_summary(summary: bytes) -> None:
     """Require an unambiguous Standard package before any connection."""
     try:
@@ -78,50 +52,18 @@ def ftp_ip(value: str) -> str:
         raise argparse.ArgumentTypeError("Supply the Switch RFC1918 private IPv4, without ftp:// or a port") from error
 
 
-def upload_payloads(source: Path, *, replace_sequences: bool = False, preserve_sequences: bool = False,
-                    plugin_only: bool = False) -> tuple[tuple[PurePosixPath, bytes], ...]:
-    """Freeze selected upload bytes; plugin-only never reads settings or recipes."""
-    if plugin_only:
-        if replace_sequences:
-            raise ValueError("Plugin-only upload cannot replace sequences")
-        plugin = source / "libkirby_assist.nro"
-        if plugin.is_symlink() or not plugin.is_file():
-            raise RuntimeError(f"Plugin is missing or not a regular file: {plugin}")
-        data = plugin.read_bytes()
-        if data[0x10:0x14] != b"NRO0":
-            raise RuntimeError("libkirby_assist.nro does not have the expected NRO header")
-        return ((PLUGIN, data),)
-    summary = source / "RELEASE_SUMMARY.txt"
-    candidates = list(source.glob("RELEASE_SUMMARY-*.txt"))
-    if summary.exists() or summary.is_symlink():
-        candidates.append(summary)
-    if len(candidates) != 1:
-        raise RuntimeError(f"Place exactly one RELEASE_SUMMARY.txt or RELEASE_SUMMARY-<version>.txt in {source}")
-    paths = (source / "config.txt", candidates[0], source / "libkirby_assist.nro")
-    payloads = []
-    for path, remote in zip(paths, (CONFIG, SUMMARY, PLUGIN)):
-        if path.is_symlink() or not path.is_file():
-            raise RuntimeError(f"Required upload file is missing, not a regular file, or a symlink: {path}")
-        data = path.read_bytes()
-        if not data.strip():
-            raise RuntimeError(f"Upload file is empty: {path}")
-        payloads.append((remote, data))
-    if payloads[-1][1][0x10:0x14] != b"NRO0":
-        raise RuntimeError("libkirby_assist.nro does not have the expected NRO header")
-    verify_standard_summary(payloads[1][1])
-    if preserve_sequences and replace_sequences:
-        raise ValueError('Cannot preserve and replace sequences together')
-    if not preserve_sequences:
-        sequence_path = DEPLOYMENT_SEQUENCES
-        if sequence_path.is_symlink() or not sequence_path.is_file():
-            raise RuntimeError(f"Required deployment sequence file is missing or not a regular file: {sequence_path}")
-        sequence_bytes = assemble(sequence_path)
-        # Validate the frozen upload bytes before backup, verification or FTP writes.
-        validate_sequences(sequence_bytes)
-        payloads.insert(-1, (ACTIVE_SEQUENCES if replace_sequences else SEQUENCES, sequence_bytes))
-    # Source archives and obsolete profiles are not part of the upload allowlist.
-    # Freeze only selected payload bytes before connecting.
-    return tuple(payloads)
+def upload_payloads(source: Path, *, replace_sequences=False, preserve_sequences=False,
+                    plugin_only=True):
+    """Freeze only the plugin; configuration is a separate explicit operation."""
+    if replace_sequences:
+        raise ValueError('Legacy sequence replacement is unsupported; choose --config-direction')
+    plugin = source / 'libkirby_assist.nro'
+    if plugin.is_symlink() or not plugin.is_file():
+        raise RuntimeError(f'Plugin is missing or not a regular file: {plugin}')
+    data = plugin.read_bytes()
+    if data[0x10:0x14] != b'NRO0':
+        raise RuntimeError('libkirby_assist.nro does not have the expected NRO header')
+    return ((PLUGIN, data),)
 
 
 def release_version(value: str) -> str:
@@ -136,16 +78,6 @@ def selected_source(version: str) -> Path:
     if not source.is_dir() or source.is_symlink() or source.parent.is_symlink():
         raise RuntimeError(f"Selected build folder missing or a symlink: {source}. Build this Standard version first.")
     return source
-
-
-def verify_selection(payloads, version: str | None) -> None:
-    summary_bytes = next(data for remote, data in payloads if remote == SUMMARY)
-    verify_standard_summary(summary_bytes)
-    summary = summary_bytes.decode("utf-8")
-    if version is not None:
-        versions = re.findall(r"^Kirby Assist[ \t]+([^\s]+)[ \t]*$", summary, re.MULTILINE)
-        if versions != [version]:
-            raise RuntimeError(f"Selected version {version} does not match the release summary")
 
 
 def read_existing(ftp: ftplib.FTP, remote: str) -> bytes | None:
@@ -202,79 +134,59 @@ def backup_installed(ftp: ftplib.FTP, plan, backup: PurePosixPath) -> None:
     print("All existing selected files backed up and verified; starting replacements.", flush=True)
 
 
-def upload_files(source: Path, host: str, *, port: int = 5000, root: str = "/",
-                 user: str = "anonymous", password: str = "", dry_run: bool = False,
-                 verify_only: bool = False, version: str | None = None,
-                 replace_sequences: bool = False,
-                 preserve_sequences: bool = False, plugin_only: bool = False) -> None:
+def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymous',
+                 password='', dry_run=False, verify_only=False, version=None,
+                 replace_sequences=False, preserve_sequences=False, plugin_only=True,
+                 config_direction=None, fighter=None, include_menu=False,
+                 repo_config=None, config_confirmed=False, smash_closed=False):
     host = ftp_ip(host)
     root_path = PurePosixPath(ftp_root(root))
-    payloads = upload_payloads(source, replace_sequences=replace_sequences,
-                              preserve_sequences=preserve_sequences, plugin_only=plugin_only)
-    if not plugin_only:
-        verify_selection(payloads, version)
+    payloads = upload_payloads(source, replace_sequences=replace_sequences)
     plan = tuple((str(root_path / remote), data) for remote, data in payloads)
-    operation = "verification" if verify_only else "update"
-    backup = root_path / "ultimate/kirby_assist/bak"
-    print(f"Source: {source}\nFTP {operation} to {host}:{port}; {len(plan)} selected files:", flush=True)
-    if preserve_sequences:
-        print('Device sequence files are untouched; this release uses the current device sequences.txt.', flush=True)
-    else:
-        print(f"Sequences source (current deployment): {DEPLOYMENT_SEQUENCES}", flush=True)
-        print("Active sequences.txt will be backed up and replaced." if replace_sequences else
-              "Active sequences.txt is preserved; sequences.upload.txt is a separate, inactive copy.", flush=True)
+    print('Plugin-only upload; configuration/menu files are untouched by default.', flush=True)
     for remote, data in plan:
-        print(f"  {remote} ({len(data):,} bytes; SHA-256 {hashlib.sha256(data).hexdigest()})", flush=True)
-    if not verify_only:
-        print(f"Existing selected files will be backed up and verified in: {backup}", flush=True)
+        print(f'  {remote} ({len(data)} bytes; SHA-256 {hashlib.sha256(data).hexdigest()})', flush=True)
+    if config_direction not in (None, 'repo-to-switch', 'switch-to-repo'):
+        raise ValueError('Choose an explicit configuration direction')
+    if config_direction and verify_only:
+        raise ValueError('Verification-only cannot synchronize configuration')
+    if config_direction and not dry_run and not config_confirmed:
+        raise ValueError('Explicit configuration sync requires --confirm-config')
+    if config_direction == 'repo-to-switch' and not dry_run and not smash_closed:
+        raise ValueError('Close Smash before replacing device configuration')
     if dry_run:
-        print("Dry run: no FTP connection or remote changes.", flush=True)
+        print('Dry run: no FTP connection. Optional configuration preview occurs AFTER plugin verification.')
         return
     from lan_network import require_direct_lan_route
     require_direct_lan_route(host)
-    total = len(plan)
-    completed: list[str] = []
-    current: str | None = None
-    upload_started = False
-    try:
-        with ftplib.FTP() as ftp:
-            ftp.connect(host, port, timeout=30)
-            ftp.login(user, password)
-            # Installed destination directories must already exist.
-            for parent in sorted({str(PurePosixPath(path).parent) for path, _ in plan}):
-                try:
-                    ftp.cwd(parent)
-                except (ftplib.error_perm, ftplib.error_temp) as error:
-                    raise RuntimeError(
-                        f"Destination directory unavailable: {parent}. "
-                        "Check the FTP root/permissions; if missing, create this directory once manually. "
-                        f"Server: {error}"
-                    ) from error
+    # Fast path FIRST: no backup, configuration read, staging or authority inference.
+    with ftplib.FTP() as ftp:
+        ftp.connect(host, port, timeout=30)
+        ftp.login(user, password)
+        for remote, data in plan:
             if not verify_only:
-                backup_installed(ftp, plan, backup)
-            for remote, data in plan:  # Plugin last, after config and summary.
-                current = remote
-                if not verify_only:
-                    upload_started = True
-                    ftp.storbinary(f"STOR {remote}", io.BytesIO(data))
-                digest = hashlib.sha256()
-                ftp.retrbinary(f"RETR {remote}", digest.update)
-                if digest.digest() != hashlib.sha256(data).digest():
-                    raise RuntimeError(f"Read-back verification failed for {remote}")
-                completed.append(remote)
-                print(f"{'Verified' if verify_only else 'Uploaded and verified'} {remote}", flush=True)
-                current = None
-    except (OSError, EOFError, ftplib.Error, RuntimeError) as error:
-        state = ("The selected destinations may be partially updated. " if upload_started
-                 else "No installed files were uploaded or changed. ")
-        raise RuntimeError(
-            f"FTP {operation} stopped; verified {len(completed)}/{total} files. "
-            f"{state}Current file: {current or 'none (preflight/connection/close)'}. "
-            f"Backup location (may be incomplete if backup failed): {backup}. "
-            f"Only selected destinations and this backup directory may have been written. {error}"
-        ) from error
-    print(f"FTP {operation} complete: all {total} files verified by read-back SHA-256.", flush=True)
-
+                ftp.storbinary(f'STOR {remote}', io.BytesIO(data))
+            digest = hashlib.sha256()
+            ftp.retrbinary(f'RETR {remote}', digest.update)
+            if digest.digest() != hashlib.sha256(data).digest():
+                raise RuntimeError(f'Plugin read-back verification failed: {remote}; optional config sync was not started')
+            print(f"{'Verified' if verify_only else 'Uploaded and verified'} {remote}", flush=True)
+    print('FTP update complete: all 1 files verified by read-back SHA-256.', flush=True)
+    print('Plugin verified; ready for testing.', flush=True)
+    if config_direction:
+        from sequence_transfer import Endpoint, prepare, commit
+        from sequence_sources import SOURCE
+        from upload_all_switches import TARGETS
+        if root != '/' or user != 'anonymous' or password:
+            raise ValueError('Optional config sync currently requires default anonymous SD-root FTP; plugin is already verified')
+        target = next((name for address, name in TARGETS if address == host), 'switch1')
+        local = Endpoint('local', str(repo_config or SOURCE.parent))
+        remote = Endpoint(target, '/ultimate/kirby_assist', port, host)
+        origin, destination = (local, remote) if config_direction == 'repo-to-switch' else (remote, local)
+        config_plan = prepare(origin, destination, fighter, include_menu=include_menu)
+        print(config_plan.description, flush=True)
+        print(config_plan.details(), flush=True)
+        print(commit(config_plan, PROJECT_ROOT / '.sequence-sync-backups/upload-config'), flush=True)
 
 
 def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
@@ -286,16 +198,16 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--root", type=ftp_root, default="/", help="Server's SD-root prefix (default: /)")
     parser.add_argument("--user", default="anonymous", help="FTP login (default: anonymous)")
     parser.add_argument("--password-env", help="Read FTP password from this environment variable")
-    sequence_mode = parser.add_mutually_exclusive_group()
-    sequence_mode.add_argument("--replace-sequences", action="store_true", help="back up and replace active sequences.txt instead of staging an inactive copy")
-    sequence_mode.add_argument("--preserve-sequences", action="store_true", help="upload/verify release files only; do not read or write active or staged sequences")
-    parser.add_argument("--smash-closed", action="store_true", help="confirm Smash is fully closed; required for active sequence replacement")
+    parser.add_argument('--config-direction', choices=('repo-to-switch', 'switch-to-repo'))
+    parser.add_argument('--fighter', help='only this fighter TOML; omit for the whole configuration folder')
+    parser.add_argument('--include-menu', action='store_true', help='explicitly include separate menu.json')
+    parser.add_argument('--repo-config', type=Path)
+    parser.add_argument('--confirm-config', action='store_true')
+    parser.add_argument('--smash-closed', action='store_true')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="Check files and print paths without connecting")
     mode.add_argument("--verify-only", action="store_true", help="Compare remote files to the selected build without writing anything")
     options = parser.parse_args(argv)
-    if options.replace_sequences and not options.smash_closed and not (options.dry_run or options.verify_only):
-        parser.error("Close Smash, then use --replace-sequences --smash-closed")
     if not 1 <= options.port <= 65535:
         parser.error("--port must be 1..65535")
     if options.password_env and options.password_env not in os.environ:
@@ -311,8 +223,9 @@ def main() -> None:
                      password=os.environ[options.password_env] if options.password_env else "",
                      dry_run=options.dry_run, verify_only=options.verify_only,
                      version=options.version,
-                     replace_sequences=options.replace_sequences,
-                     preserve_sequences=options.preserve_sequences)
+                     config_direction=options.config_direction, fighter=options.fighter,
+                     include_menu=options.include_menu, repo_config=options.repo_config,
+                     config_confirmed=options.confirm_config, smash_closed=options.smash_closed)
     except (OSError, RuntimeError) as error:
         raise SystemExit(str(error)) from error
 

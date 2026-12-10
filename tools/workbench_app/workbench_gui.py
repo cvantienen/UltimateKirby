@@ -215,11 +215,9 @@ class Controller:
             if not path or not str(path).strip():
                 raise ValueError('Choose a local sequence file')
             return transfer.Endpoint('local', str(path))
-        if kind not in {'switch1', 'switch2', 'switch1-staged', 'switch2-staged'}:
-            raise ValueError('Unknown sequence endpoint')
-        name = kind.split('-')[0]
-        return transfer.Endpoint(name, transfer.STAGED if kind.endswith('-staged') else transfer.ACTIVE,
-                                 self.app.port(name), self.app.host(name))
+        if kind not in {'switch1', 'switch2'}:
+            raise ValueError('Choose a configuration endpoint; legacy staging is unsupported')
+        return transfer.Endpoint(kind, str(path).strip() if path and str(path).strip().startswith('/') else transfer.ACTIVE, self.app.port(kind), self.app.host(kind))
 
     def perform(self, data):
         if self.app.offline_smoke:
@@ -257,38 +255,18 @@ class Controller:
                 self.app.validate_release_targets(targets)
             self.app.preferences['gui_target'] = target
             self.app.save_preferences()
-            sequences_synced = False
-            sync_plan = None
-            if action in {'ship', 'upload'}:
-                sync_plan = self.app.prepare_device_sequences(targets[0][1])
-                if action == 'ship' or data.get('sequences_confirmed') is True:
-                    data['sequences_confirmed'] = True
             if action in {'ship', 'build'}:
-                if sync_plan and sync_plan.get('original') != sources.assemble(sources.SOURCE):
-                    sync_plan = self.app.prepare_device_sequences(targets[0][1])
-                with self.app.stage_device_sequences(sync_plan) if sync_plan else contextlib.nullcontext():
-                    self.app.history.perform('set-version', {'version': release}, lambda: set_version(workbench.PROJECT_ROOT / 'Cargo.toml', release))
-                    self.app.build_release(cache)
+                if version() != release:
+                    raise ValueError('Choose the current project version; builds do not change versions')
+                self.app.build_release(cache)
                 if version() != release:
                     raise RuntimeError('Source version changed during build; upload cancelled')
             if action in {'ship', 'upload', 'verify'}:
-                # Validate every selected payload against the authoritative selected-device snapshot.
-                if sync_plan and sync_plan.get('original') != sources.assemble(sources.SOURCE):
-                    sync_plan = self.app.prepare_device_sequences(targets[0][1])
-                with self.app.stage_device_sequences(sync_plan) if sync_plan else contextlib.nullcontext():
-                    for host, name in targets:
-                        self.app.run('upload-preview', helper('upload_switch.py', host, '-v', release,
-                            '--port', self.app.port(name),
-                            '--replace-sequences', '--dry-run'),
-                            {'version': release, 'target': name, 'host': host})
-                if action in {'ship', 'upload'} and data.get('ready') is True:
-                    if not data.get('sequences_confirmed'):
-                        raise ValueError('Confirm synchronizing selected-device sequences and replacing active files')
-                    self.app.history.perform('device-sequence-sync',
-                        {'source': sync_plan['origin'], 'destination': str(sources.SOURCE)},
-                        lambda: self.app.apply_device_sequences(sync_plan))
-                    sequences_synced = True
-                if not self.app.upload_release(release, targets, verify=action == 'verify', sequences_synced=sequences_synced, sequence_plan=sync_plan):
+                for host, name in targets:
+                    self.app.run('upload-preview', helper('upload_switch.py', host, '-v', release,
+                        '--port', self.app.port(name), '--dry-run'),
+                        {'version': release, 'target': name, 'host': host})
+                if not self.app.upload_release(release, targets, verify=action == 'verify'):
                     raise RuntimeError('Some Switches failed; inspect individual upload results')
             return {'version': release, 'targets': [name for _, name in targets]}
         if action == 'validate':
@@ -302,7 +280,7 @@ class Controller:
             fighter = str(data.get('fighter', '')).strip() or None
             plans = []
             def prepare():
-                plan = transfer.prepare(source, destination, fighter)
+                plan = transfer.prepare(source, destination, fighter, include_menu=data.get("include_menu") is True)
                 plans.append(plan)
                 return plan.details()
             self.app.history.perform('sequence-preview', {'source': source.label(), 'destination': destination.label(), 'fighter': fighter}, prepare)
@@ -314,6 +292,7 @@ class Controller:
             self.preview = {**self.plan.details(), 'description': self.plan.description,
                             'requires_ready': source.kind != 'local' or destination.kind != 'local',
                             'form': {k: data.get(k, '') for k in ('source', 'destination', 'source_file', 'destination_file', 'fighter')}}
+            self.preview['form']['include_menu'] = data.get('include_menu') is True
             return self.preview
         if action == 'commit':
             if not self.plan or data.get('plan_id') != self.plan_id or data.get('confirmed') is not True:
@@ -349,7 +328,14 @@ class Controller:
     def split(self, action, data):
         """Break a combined sequence file into the repository's per-fighter sources."""
         if action == 'breakdown-preview':
-            endpoint = self.endpoint(data.get('breakdown_endpoint'), data.get('breakdown_file'))
+            if data.get('breakdown_endpoint') != 'local':
+                raise ValueError('Legacy import requires a local export')
+            class ImportEndpoint:
+                kind = 'local'
+                path = str(Path(data.get('breakdown_file', '')).expanduser().resolve())
+                def label(self):
+                    return self.path
+            endpoint = ImportEndpoint()
             destination = str(data.get('breakdown_destination', '')).strip() or str(sources.SOURCE)
             for key in ('breakdown_endpoint', 'breakdown_file', 'breakdown_destination'):
                 self.app.preferences['gui_' + key] = data.get(key, '')
@@ -359,7 +345,7 @@ class Controller:
                 plan = self.app.breakdown_plan(endpoint, destination)
                 plans.append(plan)
                 print(sources.describe_breakdown(plan))
-                return {k: v for k, v in plan.items() if k not in {'data', 'original', 'original_files'}}
+                return {k: v for k, v in plan.items() if k not in {'data', 'original', 'original_files', 'import_original'}}
             summary = self.app.history.perform(
                 'breakdown-preview', {'source': endpoint.label(), 'destination': destination}, prepare)
             self.breakdown = plans[0]
@@ -462,10 +448,10 @@ def launch(app):
                'destination_file': str(DEFAULT_FILE),
                'fighter': app.preferences.get('gui_fighter', ''),
                'editor_endpoint': app.preferences.get('gui_editor_endpoint', 'local'),
-               'editor_file': app.preferences.get('gui_editor_file', str(DEFAULT_FILE)),
+               'editor_file': app.preferences.get('gui_editor_file', str(sources.SOURCE.parent / 'fighters/kirby.toml')),
                'editor_fighter': app.preferences.get('gui_editor_fighter', ''),
-               'breakdown_endpoint': app.preferences.get('gui_breakdown_endpoint', 'switch1'),
-               'breakdown_file': app.preferences.get('gui_breakdown_file', str(DEFAULT_FILE)),
+               'breakdown_endpoint': 'local',
+               'breakdown_file': app.preferences.get('gui_breakdown_file', ''),
                'breakdown_destination': app.preferences.get('gui_breakdown_destination', str(sources.SOURCE)),
                'switch1_port': app.port('switch1'), 'switch2_port': app.port('switch2'),
                'switch1_host': app.host('switch1'), 'switch2_host': app.host('switch2'),

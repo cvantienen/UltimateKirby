@@ -23,13 +23,13 @@ from workbench_history import History
 
 class GuiTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = tempfile.TemporaryDirectory(dir=Path.cwd())
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        source = self.root / 'sequences.txt'
+        source = self.root / 'config.toml'
         source.write_bytes(b'[universal.settings]\nenabled=true\n')
         (self.root / 'fighters').mkdir()
-        for name, value in [('SOURCE', source), ('GENERATED', self.root / 'assembled/sequences.txt')]:
+        for name, value in [('SOURCE', source)]:
             mocked = patch.object(sources, name, value)
             mocked.start()
             self.addCleanup(mocked.stop)
@@ -474,55 +474,42 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
         self.assertEqual(manifest.read_bytes(), saved)
 
     def test_build_failure_prevents_upload_and_does_not_fall_back_to_old_release(self):
-        with patch.object(gui, 'set_version', return_value={}), patch.object(self.app, 'prepare_device_sequences', return_value={'original': sources.assemble(sources.SOURCE), 'data': sources.assemble(sources.SOURCE)}), patch.object(self.app, 'build_release', side_effect=RuntimeError('build failed')), patch.object(self.app, 'upload_release') as upload:
+        with patch.object(gui, 'version', return_value='2.2.5'), patch.object(self.app, 'build_release', side_effect=RuntimeError('build failed')), patch.object(self.app, 'upload_release') as upload:
             with self.assertRaisesRegex(RuntimeError, 'build failed'):
                 self.gui.perform({'action': 'ship', 'version': '2.2.5', 'target': 'all', 'ready': True})
             upload.assert_not_called()
 
-    def test_one_click_ship_builds_requested_target_then_previews_fixed_routes(self):
+    def test_ship_builds_then_previews_plugin_only_without_config_reads(self):
         events = []
-        plan = {'original': sources.assemble(sources.SOURCE), 'data': sources.assemble(sources.SOURCE), 'origin': 'switch1'}
-        with patch.object(gui, 'set_version', side_effect=lambda *a: events.append('version')), patch.object(gui, 'version', return_value='2.2.5'), patch.object(self.app, 'prepare_device_sequences', side_effect=lambda *args: (events.append('sync') or dict(plan))),  patch.object(self.app.history, 'perform', side_effect=lambda action, details, operation: operation()), patch.object(self.app, 'build_release', side_effect=lambda *a: events.append(('build', a))), patch.object(self.app, 'run', side_effect=lambda *a: events.append(('preview', a))), patch.object(self.app, 'upload_release', return_value=True) as upload, patch.object(self.app, 'apply_device_sequences', side_effect=lambda *a: events.append('apply')):
-            self.gui.perform({'action': 'ship', 'version': '2.2.5', 'target': 'all', 'ready': True, 'sequences_confirmed': True, 'switch1_host': '192.168.1.106', 'switch2_host': '192.168.1.142', 'cargo_home': '/tmp/cache'})
-        self.assertIn('version', events)
-        self.assertIn(('build', ('/tmp/cache',)), events)
-        self.assertIn('apply', events)
-        previews = [e[1][1] for e in events if isinstance(e, tuple) and e[0] == 'preview']
-        self.assertEqual(len(previews), 2)
-        self.assertTrue(all('--dry-run' in p for p in previews))
-        self.assertTrue(all('--replace-sequences' in p for p in previews))
-        upload.assert_called_once_with('2.2.5', list(workbench.TARGETS), verify=False, sequences_synced=True, sequence_plan=plan)
+        with patch.object(gui, 'version', return_value='2.2.5'), patch.object(sources, 'config_files') as config_read, patch.object(self.app, 'build_release', side_effect=lambda *a: events.append('build')), patch.object(self.app, 'run', side_effect=lambda *a: events.append(a)), patch.object(self.app, 'upload_release', return_value=True) as upload, patch.object(gui, 'set_version') as set_version:
+            self.gui.perform({'action': 'ship', 'version': '2.2.5', 'target': 'all', 'ready': True})
+        assert events[0] == 'build'
+        previews = [event[1] for event in events[1:]]
+        assert len(previews) == 2
+        assert all('--dry-run' in command and '--replace-sequences' not in command for command in previews)
+        config_read.assert_not_called()
+        set_version.assert_not_called()
+        upload.assert_called_once_with('2.2.5', list(workbench.TARGETS), verify=False)
 
-    def test_single_device_sync_uses_selected_device_only(self):
-        plan = {'original': sources.assemble(sources.SOURCE), 'data': sources.assemble(sources.SOURCE), 'origin': 'switch2'}
-        with patch.object(self.app, 'prepare_device_sequences', return_value=plan) as prepare, \
-                patch.object(self.app, 'apply_device_sequences', return_value={}), patch.object(self.app, 'run') as preview, \
-                patch.object(self.app, 'upload_release', return_value=True) as upload:
-            self.gui.perform({'action': 'upload', 'version': '2.2.5', 'target': 'switch2', 'ready': True, 'sequences_confirmed': True})
-        prepare.assert_called_once_with('switch2')
-        self.assertEqual([name for _, name in upload.call_args.args[1]], ['switch2'])
-        self.assertIn('--replace-sequences', preview.call_args.args[1])
-        self.assertNotIn('-d', preview.call_args.args[1])
+    def test_folder_preview_and_commit_keep_boolean_menu_form_state(self):
+        origin, destination = self.root / 'repo', self.root / 'device'
+        for root in (origin, destination):
+            root.mkdir()
+            (root / 'fighters').mkdir()
+            (root / 'config.toml').write_text('[universal.settings]\nenabled=true\n')
+            (root / 'fighters/kirby.toml').write_text('[kirby.settings]\nenabled=true\n')
+        result = self.gui.perform({'action': 'preview', 'source': 'local', 'destination': 'local',
+                                  'source_file': str(origin), 'destination_file': str(destination)})
+        assert result['form']['include_menu'] is False
+        assert len(result['files']) == 2
+        saved = self.gui.perform({'action': 'commit', 'plan_id': self.gui.plan_id, 'confirmed': True})
+        assert saved['unchanged']
 
-    def test_ship_synchronizes_switch1_before_build_and_uses_configured_targets(self):
-        events = []
-        plan = {'original': sources.assemble(sources.SOURCE), 'data': sources.assemble(sources.SOURCE), 'origin': 'switch1'}
-        with (patch.object(gui, 'set_version', return_value={}),
-              patch.object(gui, 'version', return_value='2.2.5'),
-              patch.object(self.app, 'prepare_device_sequences', side_effect=lambda *args: (events.append('sync') or dict(plan))),
-              patch.object(self.app.history, 'perform', side_effect=lambda action, details, operation: events.append(action) or operation()),
-              patch.object(self.app, 'build_release', side_effect=lambda *args: events.append('build')),
-              patch.object(self.app, 'run', side_effect=lambda *args: events.append('preview')),
-              patch.object(self.app, 'upload_release', return_value=True) as upload,
-              patch.object(self.app, 'apply_device_sequences', side_effect=lambda *args: events.append('apply'))):
-            self.gui.perform({'action': 'ship', 'version': '2.2.5', 'target': 'all', 'ready': True,
-                              'switch1_host': '10.0.0.10', 'switch2_host': '10.0.0.11'})
-        self.assertIn('sync', events)
-        self.assertIn('build', events)
-        self.assertEqual(upload.call_args.args[1], [('10.0.0.10', 'switch1'), ('10.0.0.11', 'switch2')])
-        self.assertTrue(upload.call_args.kwargs['verify'] is False)
-        self.assertTrue(upload.call_args.kwargs['sequences_synced'])
-        self.assertIn('apply', events)
+    def test_single_device_upload_uses_selected_device_only(self):
+        with patch.object(self.app, 'run') as preview, patch.object(self.app, 'upload_release', return_value=True) as upload:
+            self.gui.perform({'action': 'upload', 'version': '2.2.5', 'target': 'switch2', 'ready': True})
+        assert [name for _, name in upload.call_args.args[1]] == ['switch2']
+        assert '--replace-sequences' not in preview.call_args.args[1]
 
     def test_configured_switch_ips_must_be_private_ipv4_addresses(self):
         with self.assertRaises(ValueError):
@@ -546,7 +533,6 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
             for switch2_port in (5000, 6000):
                 with self.subTest(action=action, port=switch2_port), \
                      patch.object(gui, 'set_version') as set_version, \
-                     patch.object(self.app, 'prepare_device_sequences') as prepare, \
                      patch.object(self.app, 'build_release') as build, \
                      patch.object(self.app, 'run') as preview, \
                      patch.object(self.app, 'upload_release') as upload:
@@ -554,19 +540,17 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
                         self.gui.perform({'action': action, 'version': '2.2.5', 'target': 'all',
                                           'ready': True, 'switch1_host': '10.0.0.2',
                                           'switch2_host': '10.0.0.2', 'switch2_port': switch2_port})
-                    for operation in (set_version, prepare, build, preview, upload):
+                    for operation in (set_version, build, preview, upload):
                         operation.assert_not_called()
 
     def test_one_switch_can_build_standard_without_uploading(self):
         with patch.object(gui, 'set_version', return_value={}), \
              patch.object(gui, 'version', return_value='2.2.5'), \
              patch.object(self.app, 'build_release') as build, \
-             patch.object(self.app, 'prepare_device_sequences') as prepare, \
              patch.object(self.app, 'upload_release') as upload:
             self.gui.perform({'action': 'build', 'version': '2.2.5', 'target': 'all',
                               'switch1_host': '10.0.0.2', 'switch2_host': '10.0.0.2'})
             self.assertEqual(build.call_args.args, ('',))
-            prepare.assert_not_called()
             upload.assert_not_called()
 
     def test_upload_requires_ready_and_source_version_change_blocks_ship(self):
@@ -574,7 +558,7 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
             with self.assertRaisesRegex(ValueError, 'Close Smash'):
                 self.gui.perform({'action': 'upload', 'version': '2.2.5'})
             run.assert_not_called()
-        with patch.object(gui, 'set_version', return_value={}), patch.object(gui, 'version', return_value='9.9.9'), patch.object(self.app, 'prepare_device_sequences', return_value={'original': sources.assemble(sources.SOURCE), 'data': sources.assemble(sources.SOURCE), 'origin': 'switch1'}), patch.object(self.app, 'run'), patch.object(self.app, 'build_release'), patch.object(self.app, 'upload_release') as upload, patch.object(self.app, 'apply_device_sequences'):
+        with patch.object(gui, 'version', side_effect=['2.2.5', '9.9.9']), patch.object(self.app, 'build_release'), patch.object(self.app, 'upload_release') as upload:
             with self.assertRaisesRegex(RuntimeError, 'changed during build'):
                 self.gui.perform({'action': 'ship', 'version': '2.2.5', 'ready': True})
             upload.assert_not_called()
@@ -634,14 +618,14 @@ EDITED = b"[universal.settings]\nx=1\n[kirby.neutral.a]\nstart_delay=0\nactions=
 
 class BreakdownTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = tempfile.TemporaryDirectory(dir=Path.cwd())
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.source = self.root / 'kirby_assist' / 'sequences.txt'
+        self.source = self.root / 'kirby_assist' / 'config.toml'
         (self.source.parent / 'fighters').mkdir(parents=True)
         self.source.write_bytes(b'[universal.settings]\nx=1\n')
-        (self.source.parent / 'fighters' / 'yoshi.txt').write_bytes(b'[yoshi.roll.p]\nstart_delay=0\nactions=b:4\n')
-        (self.source.parent / 'fighters' / 'retired.txt').write_bytes(b'[retired.neutral.a]\nactions=wait:0\n')
+        (self.source.parent / 'fighters' / 'yoshi.toml').write_bytes(b'[yoshi.roll.p]\nstart_delay = 0\nactions = \"b:4\"\n')
+        (self.source.parent / 'fighters' / 'retired.toml').write_bytes(b'[retired.neutral.a]\nactions=\"wait:0\"\n')
         self.app = workbench.Workbench(History(self.root / 'state'))
         self.gui = gui.Controller(self.app)
         validator = patch.object(gui.transfer, 'validate_sequences')
@@ -649,9 +633,11 @@ class BreakdownTests(unittest.TestCase):
         self.addCleanup(validator.stop)
 
     def preview(self, combined):
-        with patch.object(gui.transfer, 'read', return_value=combined), contextlib.redirect_stdout(io.StringIO()):
-            return self.gui.perform({'action': 'breakdown-preview', 'breakdown_endpoint': 'switch1',
-                                     'breakdown_file': '', 'breakdown_destination': str(self.source)})
+        export = self.root / 'legacy.txt'
+        export.write_bytes(combined)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return self.gui.perform({'action': 'breakdown-preview', 'breakdown_endpoint': 'local',
+                                     'breakdown_file': str(export), 'breakdown_destination': str(self.source)})
 
     def test_preview_classifies_new_replaced_and_removed_files_without_writing(self):
         plan = self.preview(EDITED)
@@ -659,8 +645,8 @@ class BreakdownTests(unittest.TestCase):
         self.assertEqual([e['fighter'] for e in plan['removed']], ['retired'])
         # Identical fighter bodies are reported as unchanged rather than rewritten.
         self.assertEqual([e['fighter'] for e in plan['unchanged']], ['yoshi'])
-        self.assertFalse((self.source.parent / 'fighters' / 'kirby.txt').exists())
-        self.assertTrue((self.source.parent / 'fighters' / 'retired.txt').exists())
+        self.assertFalse((self.source.parent / 'fighters' / 'kirby.toml').exists())
+        self.assertTrue((self.source.parent / 'fighters' / 'retired.toml').exists())
 
     def test_commit_writes_sources_only_after_a_matching_confirmed_plan(self):
         plan = self.preview(EDITED)
@@ -669,62 +655,54 @@ class BreakdownTests(unittest.TestCase):
                 self.gui.perform({'action': 'breakdown-commit', 'plan_id': 'stale', 'confirmed': True})
             with self.assertRaisesRegex(ValueError, 'Confirm replacing'):
                 self.gui.perform({'action': 'breakdown-commit', 'plan_id': plan['plan_id']})
-            self.assertTrue((self.source.parent / 'fighters' / 'retired.txt').exists())
+            self.assertTrue((self.source.parent / 'fighters' / 'retired.toml').exists())
             result = self.gui.perform({'action': 'breakdown-commit', 'plan_id': plan['plan_id'], 'confirmed': True})
         self.assertEqual(result['created'], ['kirby'])
         self.assertEqual(result['removed'], ['retired'])
-        self.assertFalse((self.source.parent / 'fighters' / 'retired.txt').exists())
-        self.assertIn(b'actions=a:4', (self.source.parent / 'fighters' / 'kirby.txt').read_bytes())
-        self.assertEqual(gui.sources.assemble(self.source), gui.sources.canonical_bundle(EDITED))
+        self.assertFalse((self.source.parent / 'fighters' / 'retired.toml').exists())
+        self.assertIn(b'actions = \"a:4\"', (self.source.parent / 'fighters' / 'kirby.toml').read_bytes())
+        self.assertEqual(set(gui.sources.config_files(self.source)), {"config.toml", "fighters/kirby.toml", "fighters/yoshi.toml"})
         self.assertTrue(Path(result['backup']).is_dir())
 
     def test_breakdown_rejects_post_preview_edits_and_file_membership_changes(self):
         for change in ('edit', 'add', 'remove'):
             with self.subTest(change=change):
                 plan = self.preview(EDITED)
-                path = self.source.parent / 'fighters' / 'yoshi.txt'
+                path = self.source.parent / 'fighters' / 'yoshi.toml'
                 original = path.read_bytes()
-                added = path.with_name('new_fighter.txt')
+                added = path.with_name('new_fighter.toml')
                 if change == 'edit':
                     path.write_bytes(original + b'# concurrent edit\n')
                 elif change == 'add':
-                    added.write_bytes(b'[new_fighter.neutral.a]\nactions=a:4\n')
+                    added.write_bytes(b'[new_fighter.neutral.a]\nactions=\"a:4\"\n')
                 else:
                     path.unlink()
-                before = {p.name: p.read_bytes() for p in path.parent.glob('*.txt')}
+                before = {p.name: p.read_bytes() for p in path.parent.glob('*.toml')}
                 with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(RuntimeError, 'changed'):
                     self.gui.perform({'action': 'breakdown-commit', 'plan_id': plan['plan_id'], 'confirmed': True})
-                self.assertEqual({p.name: p.read_bytes() for p in path.parent.glob('*.txt')}, before)
+                self.assertEqual({p.name: p.read_bytes() for p in path.parent.glob('*.toml')}, before)
                 path.write_bytes(original)
                 added.unlink(missing_ok=True)
 
-    def test_breakdown_requires_a_split_source_destination(self):
-        plain = self.root / 'loose.txt'
-        plain.write_bytes(EDITED)
-        with patch.object(gui.transfer, 'read', return_value=EDITED), contextlib.redirect_stdout(io.StringIO()):
-            with self.assertRaisesRegex(RuntimeError, 'fighters/ directory|deployment/ultimate'):
-                self.gui.perform({'action': 'breakdown-preview', 'breakdown_endpoint': 'switch1',
-                                  'breakdown_file': '', 'breakdown_destination': str(plain)})
+    def test_breakdown_requires_local_legacy_export(self):
+        with self.assertRaisesRegex(ValueError, 'local export'):
+            self.gui.perform({'action': 'breakdown-preview', 'breakdown_endpoint': 'switch1', 'breakdown_destination': str(self.source)})
 
 
 class FighterEditorTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = tempfile.TemporaryDirectory(dir=Path.cwd())
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.file = self.root / 'sequences.txt'
-        self.file.write_bytes(EDITED)
+        self.file = self.root / 'kirby.toml'
+        self.file.write_bytes(b'[kirby.neutral.a]\nstart_delay=0\nactions=\"a:4\"\n')
         self.app = workbench.Workbench(History(self.root / 'state'))
         self.gui = gui.Controller(self.app)
-        for module in (gui.fighter_editor, gui.transfer):
-            validator = patch.object(module, 'validate_sequences')
-            validator.start()
-            self.addCleanup(validator.stop)
 
     def load(self, endpoint='local'):
         with contextlib.redirect_stdout(io.StringIO()):
             return self.gui.perform({'action': 'editor-load', 'editor_endpoint': endpoint,
-                                     'editor_file': str(self.file)})
+                                     'editor_file': str(self.file) if endpoint == 'local' else '/ultimate/kirby_assist/fighters/kirby.toml'})
 
     def edit(self, text, fighter='kirby'):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -733,19 +711,19 @@ class FighterEditorTests(unittest.TestCase):
 
     def test_local_edit_saves_one_fighter_without_the_switch_ready_flag(self):
         metadata = self.load()
-        self.assertEqual(metadata['fighters'], ['kirby', 'yoshi'])
+        self.assertEqual(metadata['fighters'], ['kirby'])
         self.assertFalse(metadata['requires_ready'])
-        preview = self.edit('[kirby.neutral.a]\nstart_delay=0\nactions=a:12\n')
+        preview = self.edit('[kirby.neutral.a]\nstart_delay=0\nactions=\"a:12\"\n')
         self.assertEqual(preview['changes']['changed'], ['kirby.neutral.a'])
         with contextlib.redirect_stdout(io.StringIO()):
             result = self.gui.perform({'action': 'editor-commit', 'plan_id': preview['plan_id'], 'confirmed': True})
         self.assertTrue(result['verified'])
-        self.assertEqual(self.file.read_bytes(), EDITED.replace(b'a:4', b'a:12'))
+        self.assertIn(b'a:12', self.file.read_bytes())
 
     def test_switch_destination_still_requires_closed_game_and_confirmation(self):
-        with patch.object(gui.transfer, 'read', return_value=EDITED):
+        with patch.object(gui.transfer, 'read', return_value=self.file.read_bytes()):
             self.assertTrue(self.load('switch1')['requires_ready'])
-            preview = self.edit('[kirby.neutral.a]\nstart_delay=0\nactions=a:12\n')
+            preview = self.edit('[kirby.neutral.a]\nstart_delay=0\nactions=\"a:12\"\n')
             self.assertTrue(preview['requires_ready'])
             with contextlib.redirect_stdout(io.StringIO()):
                 with self.assertRaisesRegex(ValueError, 'Close Smash'):
@@ -758,45 +736,42 @@ class FighterEditorTests(unittest.TestCase):
         for text in ('[yoshi.roll.p]\nstart_delay=0\nactions=b:9\n', 'actions=a:1\n'):
             with self.assertRaises(ValueError):
                 self.edit(text)
-        self.assertEqual(self.file.read_bytes(), EDITED)
+        self.assertIn(b'actions="a:4"', self.file.read_bytes())
 
     def test_commit_rejects_a_stale_plan_and_requires_a_loaded_file(self):
         with self.assertRaisesRegex(ValueError, 'Load a sequence file'):
             self.gui.perform({'action': 'editor-fighter', 'fighter': 'kirby'})
         self.load()
-        preview = self.edit('[kirby.neutral.a]\nstart_delay=0\nactions=a:12\n')
+        preview = self.edit('[kirby.neutral.a]\nstart_delay=0\nactions=\"a:12\"\n')
         with contextlib.redirect_stdout(io.StringIO()):
             self.gui.perform({'action': 'editor-discard'})
             with self.assertRaisesRegex(ValueError, 'Preview the fighter edit'):
                 self.gui.perform({'action': 'editor-commit', 'plan_id': preview['plan_id'], 'confirmed': True})
-        self.assertEqual(self.file.read_bytes(), EDITED)
+        self.assertIn(b'actions="a:4"', self.file.read_bytes())
 
-    def test_emptying_a_fighter_deletes_only_their_sections(self):
+    def test_empty_fighter_document_rejected_before_overwrite(self):
         self.load()
-        preview = self.edit('')
-        self.assertTrue(preview['delete_fighter'])
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.gui.perform({'action': 'editor-commit', 'plan_id': preview['plan_id'], 'confirmed': True})
-        data = self.file.read_bytes()
-        self.assertNotIn(b'kirby', data)
-        self.assertIn(b'[yoshi.roll.p]\nstart_delay=0\nactions=b:4', data)
-        self.assertIn(b'[universal.settings]', data)
+        with self.assertRaises(ValueError):
+            self.edit('')
+        self.assertIn(b'actions="a:4"', self.file.read_bytes())
 
     def test_split_repository_sources_are_edited_per_fighter_file(self):
         source = self.root / 'kirby_assist'
         (source / 'fighters').mkdir(parents=True)
-        universal = source / 'sequences.txt'
+        universal = source / 'config.toml'
         universal.write_bytes(b'[universal.settings]\nx=1\n')
-        (source / 'fighters' / 'kirby.txt').write_bytes(b'[kirby.neutral.a]\nstart_delay=0\nactions=a:4\n')
-        (source / 'fighters' / 'yoshi.txt').write_bytes(b'[yoshi.roll.p]\nstart_delay=0\nactions=b:4\n')
-        self.file = universal
+        fighter = source / 'fighters/kirby.toml'
+        fighter.write_bytes(self.file.read_bytes())
+        other = source / 'fighters/yoshi.toml'
+        other.write_bytes(b'[yoshi.roll.p]\nactions="b:4"\n')
+        self.file = fighter
         self.load()
-        preview = self.edit('[kirby.neutral.a]\nstart_delay=0\nactions=a:12\n')
+        preview = self.edit('[kirby.neutral.a]\nstart_delay=0\nactions="a:12"\n')
         with contextlib.redirect_stdout(io.StringIO()):
             self.gui.perform({'action': 'editor-commit', 'plan_id': preview['plan_id'], 'confirmed': True})
-        self.assertIn(b'actions=a:12', (source / 'fighters' / 'kirby.txt').read_bytes())
-        self.assertEqual((source / 'fighters' / 'yoshi.txt').read_bytes(),
-                         b'[yoshi.roll.p]\nstart_delay=0\nactions=b:4\n')
+        self.assertIn(b'a:12', fighter.read_bytes())
+        self.assertEqual(other.read_bytes(), b'[yoshi.roll.p]\nactions="b:4"\n')
+        self.assertEqual(universal.read_bytes(), b'[universal.settings]\nx=1\n')
 
 
 if __name__ == '__main__':

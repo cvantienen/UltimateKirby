@@ -11,9 +11,9 @@ use crate::shared::native_input::MAPPER_ZR;
 use crate::settings_menu::menu_toggle_pressed;
 use crate::settings_menu::monitor_chord;
 
-/// Training compatibility applies only when it is installed and in use.
-pub fn active(installed: bool, training: bool) -> bool {
-    installed && training
+/// Training compatibility follows the actual game scene, without probing other plugins.
+pub fn active(training: bool) -> bool {
+    training
 }
 
 /// The overlay chord, Plus, or one of `pad_buttons` held with D-pad up/down.

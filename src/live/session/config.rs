@@ -1,5 +1,5 @@
-//! Startup-only SD configuration. sequences.txt is the sole ledge option catalog;
-//! a missing file leaves empty menus with no compiled response fallback.
+//! Startup-only split TOML configuration. Missing fighter files leave empty menus;
+//! there is no combined-file or compiled response fallback.
 //! Technical: Loads and validates startup configuration and the SD-card sequence
 //! catalog before the live hooks are installed.
 //! Plain English: This module reads the user's settings and sequence choices at startup.
@@ -23,7 +23,9 @@ use kirby_assist_core::sequence_config::SequenceLibrary;
 use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
 
 /// SD-card path for the optional sequence catalog.
-const SEQUENCES_PATH: &str = "sd:/ultimate/kirby_assist/sequences.txt";
+const CONFIG_PATH: &str = "sd:/ultimate/kirby_assist/config.toml";
+const FIGHTERS_PATH: &str = "sd:/ultimate/kirby_assist/fighters";
+const MAX_AGGREGATE_BYTES: u64 = 4 * 1024 * 1024;
 /// Type alias for the loaded configuration, including the live config, fighter profiles, and sequence library.
 /// Groups the validated settings, fighter profile catalog, and sequence library.
 type LoadedConfig = (Box<LiveConfig>, FighterProfiles, SequenceLibrary);
@@ -52,20 +54,39 @@ pub(super) fn load_config() -> Result<LoadedConfig, String> {
 #[inline(never)]
 fn load_on_worker() -> Result<LoadedConfig, String> {
     super::settings_menu::recover_saved_file()?;
-    let sequences = match read_optional_text(SEQUENCES_PATH)? {
-        Some(source) => {
-            Catalog::parse(&source).map_err(|error| format!("{SEQUENCES_PATH}: {error}"))?
-        }
-        None => Catalog::default(),
-    };
+    let sequences = load_catalog()?;
     let config = catalog_settings(&sequences)?;
     if let Ok(mut state) = super::STATE.lock() {
         state
-            .presentation.settings_menu
+            .presentation
+            .settings_menu
             .get_or_insert_with(Default::default)
             .load_appearance();
     }
     prepare_runtime(config, sequences)
+}
+
+fn load_catalog() -> Result<Catalog, String> {
+    use kirby_assist_core::sequence_config::toml_format::validate_owner;
+    let mut catalog = Catalog::default();
+    let mut bytes = 0u64;
+    let mut load = |path: &str, owner: Option<&str>| -> Result<(), String> {
+        if let Some(source) = read_optional_text(path)? {
+            bytes += source.len() as u64;
+            if bytes > MAX_AGGREGATE_BYTES {
+                return Err("Configuration exceeds aggregate read limit".into());
+            }
+            validate_owner(&source, owner).map_err(|e| format!("{path}: {e}"))?;
+            catalog.merge(Catalog::parse_toml(&source).map_err(|e| format!("{path}: {e}"))?)?;
+        }
+        Ok(())
+    };
+    load(CONFIG_PATH, None)?;
+    for profile in FighterProfiles::default().all_profiles() {
+        let path = format!("{FIGHTERS_PATH}/{}.toml", profile.name);
+        load(&path, Some(profile.name))?;
+    }
+    Ok(catalog)
 }
 
 fn read_optional_text(path: &str) -> Result<Option<String>, String> {
@@ -95,7 +116,7 @@ fn read_bounded_text(reader: impl Read) -> io::Result<String> {
 fn catalog_settings(sequences: &Catalog) -> Result<LiveConfig, String> {
     match sequences.universal.as_deref() {
         Some(settings) => {
-            LiveConfig::parse(settings).map_err(|error| format!("{SEQUENCES_PATH}: {error}"))
+            LiveConfig::parse(settings).map_err(|error| format!("{CONFIG_PATH}: {error}"))
         }
         None => Ok(LiveConfig::default()),
     }

@@ -33,7 +33,7 @@ fn target() -> Opponent {
 fn kirby_authored_nair_waits_exactly_five_frames_after_the_jump_input() {
     let file = Catalog::parse(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
+        "/tests/fixtures/legacy_sequences.txt"
     )))
     .unwrap();
     let mut profiles = FighterProfiles::default();

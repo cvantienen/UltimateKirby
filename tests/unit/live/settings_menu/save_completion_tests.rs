@@ -215,9 +215,9 @@ fn repository_lucina_and_kirby_keep_distinct_catalogs_and_l_mode_switching() {
     use kirby_assist_core::shared::native_input::MAPPER_X;
     const MAPPER_R_STICK: u32 = MENU_STICK_CLICK;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deployment/ultimate/kirby_assist");
-    let source = [root.join("sequences.txt"), root.join("fighters/lucina.txt"), root.join("fighters/kirby.txt")]
+    let source = [root.join("config.toml"), root.join("fighters/lucina.toml"), root.join("fighters/kirby.toml")]
         .into_iter().map(|path| std::fs::read_to_string(path).unwrap()).collect::<Vec<_>>().join("\n");
-    let catalog = Catalog::parse(&source).unwrap();
+    let catalog = Catalog::parse_toml(&source).unwrap();
     let mut profiles = FighterProfiles::default();
     catalog.validate(&profiles).unwrap();
     profiles.add_sequence_templates(&catalog.templates);

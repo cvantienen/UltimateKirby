@@ -654,7 +654,7 @@ impl FighterProfiles {
     pub(crate) fn from_test_file() -> Self {
         let catalog = crate::sequence_config::Catalog::parse(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
+            "/tests/fixtures/legacy_sequences.txt"
         )))
         .unwrap();
         let mut profiles = Self::default();
@@ -796,6 +796,10 @@ impl FighterProfiles {
     }
 
     /// Returns the profile associated with the fighter identity.
+    pub fn all_profiles(&self) -> impl Iterator<Item = &FighterProfile> {
+        self.profiles.values()
+    }
+
     pub fn profile(&self, fighter_kind: i32) -> Option<&FighterProfile> {
         // Native playable kinds are 0..FIGHTER_KIND_TERM (0x5e), exclusive.
         // Missing/invalid identities are inert; never substitute another fighter's

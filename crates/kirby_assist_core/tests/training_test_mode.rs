@@ -15,11 +15,10 @@ use kirby_assist_core::settings_menu::MENU_TOGGLE_CHORD;
 use kirby_assist_core::runtime::training_test;
 
 #[test]
-fn compatibility_requires_installed_training_without_a_logging_dependency() {
-    for installed in [false, true] {
+fn compatibility_uses_training_scene_without_an_installation_dependency() {
         for training in [false, true] {
-            let active = training_test::active(installed, training);
-            assert_eq!(active, installed && training);
+            let active = training_test::active(training);
+            assert_eq!(active, training);
             let original=LiveConfig::parse("auto_mash = true\nauto_tech = true\nauto_sdi = true\nturbo_walk_strength = 0.4\nledge_trap = true\nauto_turn_tilts_active = true").unwrap();
             assert_eq!(
                 format!("{original:?}"),
@@ -27,7 +26,6 @@ fn compatibility_requires_installed_training_without_a_logging_dependency() {
                 "compatibility must not silently disable gameplay features"
             );
         }
-    }
 }
 
 #[test]

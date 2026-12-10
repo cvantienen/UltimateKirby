@@ -1,14 +1,7 @@
 #!/usr/bin/env python3
-"""Upload one prepared release to the project's switch1 and switch2 Switches.
-
-Usage:
-    python3 tools/release/upload_all_switches.py -v 1.7.6
-    python3 tools/release/upload_all_switches.py -v 1.7.6 --dry-run
-    python3 tools/release/upload_all_switches.py -v 1.7.6 --replace-sequences --smash-closed
-
-Both Switches receive the same Standard package. Each target is attempted even if another target is unavailable.
-Sequences are staged by default; --replace-sequences replaces the active file
-after verified backups, using the current assembled fighter configurations.
+"""Upload selected plugins to both saved routes; plugin-only by default.
+Each target is attempted independently. Optional explicit TOML configuration
+sync occurs only after that target's plugin has been uploaded and verified.
 """
 from __future__ import annotations
 
@@ -42,14 +35,15 @@ def deployment_plan(version: str) -> tuple[tuple[str, str], ...]:
 def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-v", "--version", required=True, type=upload_switch.release_version)
-    parser.add_argument("--replace-sequences", action="store_true", help="back up and replace active sequences.txt on both Switches")
+    parser.add_argument("--config-direction", choices=("repo-to-switch", "switch-to-repo"))
+    parser.add_argument("--confirm-config", action="store_true")
+    parser.add_argument("--fighter")
+    parser.add_argument("--include-menu", action="store_true")
     parser.add_argument("--smash-closed", action="store_true", help="confirm Smash is fully closed on both Switches")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--verify-only", action="store_true")
     options = parser.parse_args(argv)
-    if options.replace_sequences and not options.smash_closed and not (options.dry_run or options.verify_only):
-        parser.error("Close Smash on BOTH Switches, then use --replace-sequences --smash-closed")
     return options
 
 
@@ -61,7 +55,7 @@ def main() -> None:
         project_root = Path(os.environ["KIRBY_ASSIST_FROZEN_ROOT"]).resolve()
         upload_switch.PROJECT_ROOT = project_root
         upload_switch.DEFAULT_RELEASE_ROOT = project_root.parent
-        upload_switch.DEPLOYMENT_SEQUENCES = project_root / "deployment/ultimate/kirby_assist/sequences.txt"
+        upload_switch.DEPLOYMENT_CONFIG = project_root / "deployment/ultimate/kirby_assist/config.toml"
     options = parse_options()
     failures: list[str] = []
     uploader = tool_paths.helper_path(tool_paths.TOOLS_ROOT, "upload_switch.py")
@@ -75,8 +69,14 @@ def main() -> None:
             "-v",
             options.version,
         ]
-        if options.replace_sequences:
-            command.append("--replace-sequences")
+        if options.config_direction:
+            command += ['--config-direction', options.config_direction]
+        if options.confirm_config:
+            command.append('--confirm-config')
+        if options.fighter:
+            command += ['--fighter', options.fighter]
+        if options.include_menu:
+            command.append('--include-menu')
         if options.smash_closed:
             command.append("--smash-closed")
         if options.dry_run:

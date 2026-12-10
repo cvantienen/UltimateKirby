@@ -18,22 +18,22 @@ or the repository source is authoritative before replacing anything.
    underscores belong inside IDs. `name` is a label, not a command.
 3. Set `start_delay = 0` explicitly. Add one `actions = ...` line: commas separate
    steps, colons separate parameters, `+` combines simultaneous buttons. No
-   trailing comma. `#` starts a comment even inside a quoted label.
+   trailing comma. `#` starts a TOML comment outside a quoted string.
 4. Begin with explicit durations. Change one parameter, check syntax, then test
    in Training. Parser success does not guarantee move eligibility, a hit or
    compatibility with an older installed plugin.
 5. Save deliberately. Selecting/cycling, testing, closing the editor or toggling
    modes does not autosave. In-game Y writes the exact validated draft.
 
-```ini
+```toml
 [yoshi.y.two_presses]
-name = Two A presses
+name = "Two A presses"
 start_delay = 2
 timeout = 120
 spatial_timeout = 30
 while_held = false
 # A press, release gap, then another distinct press.
-actions = press:a:1, release:2, press:a:1
+actions = "press:a:1, release:2, press:a:1"
 ```
 
 This valid example waits two input frames, presses A for one, releases for two,
@@ -60,49 +60,35 @@ tracking ON and automatic stance positioning OFF. This is a source snapshot,
 not a promise about a user's SD file or per-fighter overrides. The absent
 `sequence_input_delay_frames` key uses default 0. Shared settings never merge from config.txt.
 
-The editable repository sources are split under `deployment/ultimate/kirby_assist/`:
+The editable repository sources are independent TOML documents under
+`deployment/ultimate/kirby_assist/`:
 
-- `sequences.txt`: universal settings and named generic Training templates.
-- `fighters/<fighter>.txt`: all of that fighter's settings, ledge/button recipes and automatic reactions, for example `fighters/bowser.txt`.
-- `assembled/sequences.txt`: generated combined catalog for validation/tests. Edit the source files above; generated edits are replaced on assembly.
+- `config.toml`: `[universal.settings]` and named `[template.id]` tables.
+- `fighters/<fighter>.toml`: `[fighter.settings]` and `[fighter.slot.id]` tables.
+- `menu.json`: separate menu preferences, preserved unless explicitly transferred.
 
-Build and sequence-upload tools assemble the current sources automatically into
-one Switch `sd:/ultimate/kirby_assist/sequences.txt`. Smash still reads one file
-at startup, with no includes, extra disk reads or parsing during matches.
-`[universal.settings]` is the sole shared source; omitted keys use Rust defaults.
-Without that section the loader uses `LiveConfig::default`; `config.txt` is not read.
-These are authoring-layout paths, not extra files parsed during gameplay.
-Supplied values mentioned above are a verified source snapshot; your saved SD
-file can differ and must be checked separately.
+There is no assembled fighter catalog on disk. Build/package and default uploads
+never read, assemble or validate configuration. Plugin upload/read-back verification
+comes first; configuration sync is an optional explicit operation afterwards.
+Choose repo→Switch or Switch→repo, whole config folder or one fighter. Previews,
+rechecks and verified backups precede configuration overwrites. Timestamps never
+choose authority. See [Workbench](WORKBENCH.md) for exact commands.
 
-A fighter's actual saved recipes and startup switches may differ from Rust defaults.
-Do not infer a configured response from its fighter name. Missing ledge entries
-remain missing: there is no compiled ledge-recipe fallback.
+The fighter editor reads an individual `fighters/<name>.toml`, previews the diff
+and writes only that file. Other fighters, universal settings and menu preferences
+remain untouched. Combined live editing is unavailable; no legacy runtime fallback.
 
-To assemble or check without building/uploading the mod:
-
-```sh
-python3 tools/sequences/sequence_sources.py
-python3 tools/sequences/sequence_sources.py --check
-```
-
-To change one fighter without hand-editing files, use the Workbench **Edit
-fighter** tab (or item 5 in `--cli`). It reads a chosen file once, shows only
-that fighter's sections, diffs the proposed result and writes back through the
-split sources, so only `fighters/<fighter>.txt` changes. See
-[the workbench guide](WORKBENCH.md).
-
-Training saves still update the Switch's combined file. Download that file before
-rebuilding if it has newer edits. A Workbench transfer to the repository source
-path splits it back into fighter files with backups and readback checks. Or import
-an already downloaded copy explicitly:
+Convert an already downloaded legacy file explicitly and locally:
 
 ```sh
+python3 tools/sequences/sequence_sources.py --import-file /path/to/downloaded-sequences.txt --dry-run
 python3 tools/sequences/sequence_sources.py --import-file /path/to/downloaded-sequences.txt
+python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
 ```
 
-Imports back up replaced sources under `.sequence-sync-backups/`; do not replace
-the universal source directly with an entire combined Switch file.
+Import preserves section identities and key/value semantics, quotes strings,
+retains numeric/boolean types, and backs up replaced sources. It never generates
+a combined document. `config.txt` and legacy/staged sequence files are not synced.
 
 Fighter banners group settings, ledge responses, button recipes and mode
 sequences. Saving, renaming, deleting and transferring recipes in a master file
@@ -111,7 +97,7 @@ category stays unchanged. Organization runs only during explicit file operations
 not during gameplay. This format requires an updated mod build; do not send the
 new master file to an older installed build.
 
-`sd:/ultimate/kirby_assist/sequences.txt` controls ordered controller inputs after
+`sd:/ultimate/kirby_assist/config.toml` plus `fighters/<name>.toml` control ordered controller inputs after
 code recognizes the opponent's ledge option. It can add choices or replace an
 existing choice. Recognition, target identity, controller routing, menu controls,
 trigger release, match resets and interruption handling stay in code.
@@ -131,7 +117,7 @@ the file and prevents hook installation; validate before uploading.
 Projectile defense is an independent **Auto-reflect** Assist row. It currently
 supports only Mr. Game & Watch and requires an explicit fighter settings section:
 
-```ini
+```toml
 [mr_game_and_watch.settings]
 reflect_default = true
 reflect_startup = 6
@@ -198,12 +184,12 @@ one recipe per event per fighter. `auto_grab` is retired and rejected. The fixed
 shielded-grab path is separate from the six-event recipe catalog; current live
 automatic grabs do not begin an unshielded approach.
 
-```ini
+```toml
 [yoshi.roll.my_roll_response]
-name = My roll response
+name = "My roll response"
 start_delay = 0
-reaction = auto_roll:30:12
-actions = range:fighter_range_instant, press:r:4
+reaction = "auto_roll:30:12"
+actions = "range:fighter_range_instant, press:r:4"
 ```
 
 This is a valid starter, not a statement about supplied file values. Replace an
@@ -233,16 +219,16 @@ These choices call an input helper rather than an authored tape. They cannot con
 
 Use an ordinary recipe when you want a short-hop input on a button:
 
-```ini
+```toml
 [bowser.r3.short_hop]
-name = Short hop
+name = "Short hop"
 start_delay = 0
-actions = short_hop:1
+actions = "short_hop:1"
 default = true
 
 [bowser.x.short_hop_helper]
-name = Short hop helper X
-builtin = normal
+name = "Short hop helper X"
+builtin = "normal"
 default = true
 ```
 
@@ -258,13 +244,13 @@ These slots/roles require a matching plugin version.
 
 ## Sections and frame timing
 
-```ini
+```toml
 [kirby.drop.jump_up_b]
-name = Hop into Up B
+name = "Hop into Up B"
 start_delay = 0
 timeout = 180
 spatial_timeout = 30
-actions = Short Hop, wait:2, up_special:1, wait:12, down_special:1
+actions = "Short Hop, wait:2, up_special:1, wait:12, down_special:1"
 ```
 
 Frame 0 is the first eligible observation of the recognized option. This recipe
@@ -302,11 +288,9 @@ normalized headers/properties, unknown inputs and invalid numbers are errors.
 Names normalize case, spaces and hyphens; labels keep their authored spelling.
 Comments start with `#`. IDs/labels marked `test` / `[TEST]` are diagnostic.
 
-The parser ignores everything from `#` onward, so assembly strips comments and
-blank lines from the copy written to the Switch and measures the 512 KiB limit
-against those uploaded bytes. Repository sources and `assembled/sequences.txt`
-keep their documentation; no option, value or ordering changes. Fighter-level
-transfers leave the destination's own text alone.
+TOML comments start with `#` outside quoted strings; quoted names can contain `#`.
+Transfers preserve the selected document's bytes rather than stripping comments
+or assembling fighter sources. Each document is bounded and independently owned.
 
 ## Universal moves and raw controls
 
@@ -316,16 +300,16 @@ frame; full hop requires explicit duration. Adjacent identical buttons remain he
 See [all shortcuts, aliases and bounds](SEQUENCE_SYNTAX_CHEATSHEET.md#attack-special-jump-and-dodge-shortcuts)
 and [literal controller inputs](SEQUENCE_SYNTAX_CHEATSHEET.md#literal-inputs-holds-release-and-repeated-presses).
 
-```ini
+```toml
 [mario.neutral.dash_attack]
 start_delay = 0
-name = Dash Attack
-actions = face:opponent, dash_attack:2:1
+name = "Dash Attack"
+actions = "face:opponent, dash_attack:2:1"
 
 [kirby.attack.shield_then_up_b]
 start_delay = 0
-name = Timed shield into Up B
-actions = shield:15, release, up_special:2
+name = "Timed shield into Up B"
+actions = "shield:15, release, up_special:2"
 ```
 
 The first inserts dash then A; simultaneous stick+A does not insert a dash.
@@ -381,12 +365,12 @@ spatial timeout cannot launch a late follow-up.
 X, Y and all four D-pad directions have separate recipe lists for each fighter, using the same actions,
 start delay and per-action timing controls as ledge recipes:
 
-```ini
+```toml
 [kirby.x.my_route]
-name = My X route
+name = "My X route"
 default = true
 start_delay = 2
-actions = short_hop, wait:3, hold:a:4
+actions = "short_hop, wait:3, hold:a:4"
 ```
 
 Use `[yoshi.x.ID]`, `[kirby.y.ID]`, `[kirby.dpad_up.ID]`,
@@ -485,7 +469,7 @@ statistics still exist for other tools; they do not choose or delay file inputs.
 List file options and initial delays without building the Switch mod:
 
 ```sh
-cargo run --offline --manifest-path crates/kirby_assist_core/Cargo.toml --example validate_sequences -- --list-options deployment/ultimate/kirby_assist/assembled/sequences.txt kirby
+python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist/fighters/kirby.toml
 ```
 
 ## Online timing and limits
@@ -524,7 +508,7 @@ backup/read-back and recovery instructions.
 For local-only syntax validation from the repository:
 
 ```sh
-python3 tools/sequences/sequence_validation.py "/path/to/my-sequences.txt"
+python3 tools/sequences/sequence_validation.py "/path/to/fighters/kirby.toml"
 ```
 
 ### Copy sequences between Switches
@@ -537,7 +521,7 @@ No transfer is performed by the menu editor documentation.
 
 ### Transfer one fighter between Switches
 
-Only settings actually saved in `sequences.txt` transfer; in-memory drafts do
+Only settings actually saved in `fighters/<name>.toml` transfer; in-memory drafts do
 not. Preserve the destination's unrelated fighter/settings sections and verify
 the resulting file with a matching parser. External replacement requires a
 restart because gameplay uses the loaded in-memory catalog.
@@ -567,7 +551,7 @@ Malformed action counts are rejected before slicing/serialization. If a worker
 exits without publishing completion, saving is unlocked and an unconfirmed-save
 error is shown rather than leaving the editor permanently busy.
 No SD read/parse/write runs on the input/render callback. After a recipe or
-fighter-settings save, the worker reopens the canonical `sequences.txt`, checks
+fighter-settings save, the worker reopens the selected fighter TOML document, checks
 its bytes against the expected saved text, validates it and reloads the owned
 saved catalog from that file—not from the pre-save draft. An unchanged save
 also reloads the file without rewriting it or replacing the backup. If the file
@@ -604,7 +588,7 @@ no loaded ledge recipes and Ledge Trap mode is OFF. Only that test is enabled;
 it does not turn on automatic ledge trapping. The start refreshes the existing
 bounded opponent roster so a first test has a target without a prior ledge visit.
 Rows with no file entries show empty Custom templates until configured. External FTP replacement of
-sequences.txt requires restarting Smash; in-game saves refresh the saved catalog.
+configuration TOML files requires restarting Smash; in-game saves refresh the saved catalog.
 
 
 In either build, **Step tools → Recipe options** opens list management for the selected recipe: Rename, Add,
@@ -646,9 +630,9 @@ The file syntax remains `tap:BUTTONS:X:Y:HOLD:RELEASE:TOTAL` for compatibility.
 The following is an **actions-line fragment**, not a standalone file: place it
 inside a unique `[fighter.slot.id]` recipe with explicit `start_delay = 0`.
 
-```ini
+```toml
 # Down-tilt inputs every 12 frames for a 120-frame block
-actions = tap:a:0:-0.6:1:11:120
+actions = "tap:a:0:-0.6:1:11:120"
 ```
 
 This occupies one execution step. Total includes presses and releases; it may
@@ -680,12 +664,12 @@ competing bound buttons and higher-priority cancellation still apply. Release
 and press again after cancellation. Explicit X Test can also loop a held recipe;
 press X again or leave the test to stop it.
 
-```ini
+```toml
 [kirby.y.repeat_down_tilt]
-name = Repeat down tilt
+name = "Repeat down tilt"
 start_delay = 0
 while_held = true
-actions = tap:a:0:-0.6:1:11:120
+actions = "tap:a:0:-0.6:1:11:120"
 ```
 
 This sends down-tilt inputs every 12 native-progress frames while Y is held.
@@ -722,11 +706,11 @@ immediate Training Save processing. See [template copying](LEDGE_MENU.md#copy-an
 
 Add templates to the universal source using the same action and timing syntax:
 
-```ini
+```toml
 [template.short_shield]
-name = Short shield
+name = "Short shield"
 start_delay = 0
-actions = input:zr:0:0:4
+actions = "input:zr:0:0:4"
 ```
 
 In the Training editor's step tools, choose **Copy recipe / use template...**,
@@ -755,7 +739,7 @@ See [reaction rules](REACTION_RULES.md) before migrating an old file.
 
 New builds accept an optional `[fighter.settings]` section, separate from recipes:
 
-```ini
+```toml
 [yoshi.settings]
 walk_strength = 0.28
 grab_range = 14
@@ -795,14 +779,16 @@ python3 tools/sequences/sequence_validation.py
 Check any saved copy, including paths with spaces:
 
 ```sh
-python3 tools/sequences/sequence_validation.py "/path/to/sequences.txt"
-python3 tools/sequences/upload_sequences.py --file "/path/to/sequences.txt" --check-only
+python3 tools/sequences/sequence_validation.py "/path/to/fighters/kirby.toml"
+python3 tools/sequences/sync_sequences.py --direction repo-to-switch --target switch2 --fighter kirby --dry-run
 ```
 
-These use the current Rust parser, including fighter settings, reaction activation,
-recipe syntax, numeric bounds and menu-capacity/default checks. Success reports
-recipe and fighter-settings section counts; syntax errors show the line and section
-when available. They run a host validator, not an installable mod build.
+These opt-in desktop checks use stdlib `tomllib` for syntax/types/ownership, then
+invoke the offline Rust host validator for exact runtime parser and catalog
+semantics. Explicit imports, transfers and fighter edits validate frozen bytes
+before configuration overwrites. Only the host validator may compile; no Switch
+plugin build or connection occurs. Checks do not certify action eligibility,
+in-game timing or the installed plugin version.
 
 External installation/transfer is separate from local validation. Use the
 [Workbench guide](WORKBENCH.md) for a deliberate transfer and recovery procedure.
@@ -825,11 +811,11 @@ sequence instead of guessing. The old `ledge` direction keeps its existing
 opponent-position fallback for compatibility. Recipe movement remains independent
 of automatic stance positioning.
 
-```ini
+```toml
 [yoshi.roll.ledge_walk_example]
-name = Walk away from saved ledge
+name = "Walk away from saved ledge"
 start_delay = 0
-actions = walk:away_from_ledge:4:50%, face:opponent, grab:fighter_range
+actions = "walk:away_from_ledge:4:50%, face:opponent, grab:fighter_range"
 ```
 
 `walk:away_from_ledge:4:50%` walks four horizontal world units at 50% stick input.
@@ -840,11 +826,11 @@ These are simulated inputs, not position/physics changes.
 Under **Conditions / checks**, insert **If facing ledge**, **If back to ledge**
 and **End facing block** to put different responses in the same get-up recipe:
 
-```ini
+```toml
 [yoshi.neutral.facing_example]
-name = Grab facing ledge / Nair facing away
+name = "Grab facing ledge / Nair facing away"
 start_delay = 0
-actions = if_facing_ledge, press:r:4, else_facing, short_hop_nair:4, end_facing
+actions = "if_facing_ledge, press:r:4, else_facing, short_hop_nair:4, end_facing"
 ```
 
 At the sequence's first observation, remember whether your facing points toward

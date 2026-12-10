@@ -70,7 +70,7 @@ fn settings(kind: i32) -> AssistSettings {
 #[test]
 fn generic_templates_never_become_roll_dodge_or_grab_followups_and_fighter_grab_ranges_are_kept() {
     let saved = Catalog::parse(include_str!(
-        "../../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
+        "fixtures/legacy_sequences.txt"
     ))
     .unwrap();
     let templates_only =
@@ -202,7 +202,7 @@ fn unconfigured_fighters_never_get_up_b_from_generic_grab_backup_even_with_empty
 #[test]
 fn yoshi_and_lucina_keep_saved_grab_limits_and_only_their_explicit_backup_metadata() {
     let file = Catalog::parse(include_str!(
-        "../../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
+        "fixtures/legacy_sequences.txt"
     ))
     .unwrap();
     let mut profiles = FighterProfiles::default();

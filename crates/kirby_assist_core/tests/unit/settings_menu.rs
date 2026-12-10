@@ -5,7 +5,7 @@ fn file_profiles() -> crate::fighters::fighter_profiles::FighterProfiles {
         .get_or_init(|| {
             let catalog = crate::sequence_config::Catalog::parse(include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
+                "/tests/fixtures/legacy_sequences.txt"
             )))
             .unwrap();
             let mut profiles = crate::fighters::fighter_profiles::FighterProfiles::default();

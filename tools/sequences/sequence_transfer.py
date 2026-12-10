@@ -1,29 +1,23 @@
-"""Prepared, validated local/Switch sequence transfers. Existing sync helpers stay unchanged."""
+"""Explicit configuration-folder or fighter transfers with immutable previews."""
 from __future__ import annotations
-
-import sys as _tool_sys
-from pathlib import Path as _ToolPath
-_tool_sys.path.insert(0, str(_ToolPath(__file__).resolve().parents[1]))
-import tool_paths
-
-
-from dataclasses import dataclass
-from datetime import datetime, timezone
-import ftplib
-import os
+import sys
 from pathlib import Path, PurePosixPath
-import stat
-import tempfile
-
-from sequence_validation import MAX_BYTES, validate_sequences
-from sequence_sources import (SOURCE, GENERATED, assemble, is_split_source,
-                              canonical_bundle, replace_sources, strip_comments,
-                              write_generated)
-from sync_sequences import ACTIVE, replace_fighter, store_verified
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import tool_paths
+from dataclasses import dataclass
+import ftplib
+import hashlib
+import io
+import json
+import os
+import re
+import secrets
+from sequence_sources import SOURCE, MAX_BYTES, ID, validate_toml, write_generated
+from sequence_validation import validate_sequences, validate_document
 from upload_all_switches import TARGETS
 from workbench_history import digest
 
-STAGED = "/ultimate/kirby_assist/sequences.upload.txt"
+ACTIVE = '/ultimate/kirby_assist'
 
 
 @dataclass(frozen=True)
@@ -34,29 +28,36 @@ class Endpoint:
     address: str | None = None
 
     def __post_init__(self):
-        if self.kind not in ("local", "switch1", "switch2"):
-            raise ValueError("Endpoint must be local, switch1 or switch2")
-        if self.kind != "local" and self.path not in (ACTIVE, STAGED):
-            raise ValueError("Only active/staged sequence files may be transferred")
+        if self.kind not in ('local', 'switch1', 'switch2'):
+            raise ValueError('Endpoint must be local, switch1 or switch2')
         if not 1 <= self.port <= 65535:
-            raise ValueError("FTP port must be 1..65535")
-        if self.kind == "local":
-            object.__setattr__(self, "path", str(Path(self.path).expanduser().resolve()))
+            raise ValueError('FTP port must be 1..65535')
+        if self.kind == 'local':
+            requested = Path(self.path).expanduser()
+            if requested.is_symlink() or requested.parent.is_symlink():
+                raise ValueError('Symlink configuration paths are unsupported')
+            path = requested.resolve()
+            if path.suffix and path.name != 'config.toml':
+                if path.suffix != '.toml' or not ID.fullmatch(path.stem) or path.stem in ('universal', 'template'):
+                    raise ValueError('Use a config folder, config.toml or fighter TOML file')
+            object.__setattr__(self, 'path', str(path))
         else:
+            if self.path != ACTIVE and not re.fullmatch(ACTIVE + r'/fighters/[a-z][a-z0-9_]*\.toml', self.path) and self.path != ACTIVE + '/config.toml':
+                raise ValueError('Only the configuration folder or TOML files may be transferred')
             from lan_network import private_ipv4
-            object.__setattr__(self, "address", private_ipv4(self.host))
+            object.__setattr__(self, 'address', private_ipv4(self.host))
 
     @property
-    def host(self) -> str:
-        if self.kind == "local":
-            raise ValueError("Local files do not have a Switch address")
-        return self.address or next(host for host, target in TARGETS if target == self.kind)
+    def host(self):
+        if self.kind == 'local':
+            raise ValueError('Local endpoint has no host')
+        return self.address or next(host for host, name in TARGETS if name == self.kind)
 
-    def label(self) -> str:
-        return self.path if self.kind == "local" else f"{self.kind} {self.host}:{self.port}{self.path}"
+    def label(self):
+        return self.path if self.kind == 'local' else f'{self.kind} {self.host}:{self.port}{self.path}'
 
 
-def connect(endpoint: Endpoint):
+def connect(endpoint):
     from lan_network import require_direct_lan_route
     require_direct_lan_route(endpoint.host)
     ftp = ftplib.FTP()
@@ -69,39 +70,103 @@ def connect(endpoint: Endpoint):
         raise
 
 
-def remote_read(ftp, path: str) -> bytes | None:
+def remote_read(ftp, path):
     data = bytearray()
     def receive(block):
         if len(data) + len(block) > MAX_BYTES:
-            raise RuntimeError("Remote sequences file exceeds 512 KiB")
+            raise RuntimeError('Remote configuration exceeds 512 KiB')
         data.extend(block)
     try:
-        ftp.retrbinary("RETR " + path, receive)
+        ftp.retrbinary('RETR ' + path, receive)
     except (ftplib.error_perm, ftplib.error_temp) as error:
-        if str(error)[:3] not in ("450", "550"):
+        if str(error)[:3] not in ('450', '550'):
             raise
         names = ftp.nlst(str(PurePosixPath(path).parent))
-        if any(PurePosixPath(n.rstrip("/")).name == PurePosixPath(path).name for n in names):
-            raise RuntimeError(f"Existing destination cannot be read: {path}") from error
+        if any(PurePosixPath(name.rstrip('/')).name == PurePosixPath(path).name for name in names):
+            raise RuntimeError('Existing destination cannot be read: ' + path) from error
         return None
     return bytes(data)
 
 
-def read(endpoint: Endpoint) -> bytes | None:
-    if endpoint.kind != "local":
+def folder(endpoint):
+    return not endpoint.path.endswith('.toml') or endpoint.path.endswith('/config.toml')
+
+
+def base(endpoint):
+    return endpoint.path.rsplit('/', 1)[0] if endpoint.path.endswith('/config.toml') else endpoint.path
+
+
+def file_names(endpoint, fighter=None, include_menu=False):
+    if fighter:
+        if not ID.fullmatch(fighter) or fighter in ('universal', 'template'):
+            raise ValueError('Invalid fighter ID')
+        return ['fighters/' + fighter + '.toml'] if folder(endpoint) else [PurePosixPath(endpoint.path).name]
+    if not folder(endpoint):
+        name = PurePosixPath(endpoint.path).name
+        if name[:-5] in ('universal', 'template'):
+            raise ValueError('Invalid fighter filename')
+        return [name]
+    names = ['config.toml']
+    if endpoint.kind == 'local':
+        root = Path(base(endpoint))
+        if root.is_symlink() or (root / 'fighters').is_symlink():
+            raise ValueError('Symlink configuration folders are unsupported')
+        names += ['fighters/' + path.name for path in sorted((root / 'fighters').glob('*.toml'))]
+        if include_menu and (root / 'menu.json').exists():
+            names.append('menu.json')
+    else:
         with connect(endpoint) as ftp:
-            return remote_read(ftp, endpoint.path)
-    path = Path(endpoint.path)
+            directory = base(endpoint) + '/fighters'
+            # Listing failure is not interpreted as an empty configuration folder.
+            entries = ftp.nlst(directory)
+            for entry in entries:
+                name = PurePosixPath(entry.rstrip('/')).name
+                if name.endswith('.toml'):
+                    if not ID.fullmatch(name[:-5]) or name[:-5] in ('universal', 'template'):
+                        raise ValueError('Invalid remote fighter filename')
+                    names.append('fighters/' + name)
+            if include_menu:
+                names.append('menu.json')
+    return sorted(set(names))
+
+
+def path_for(endpoint, name):
+    return str(PurePosixPath(base(endpoint)) / name) if folder(endpoint) else endpoint.path
+
+
+def read_file(endpoint, name):
+    path = path_for(endpoint, name)
+    if endpoint.kind != 'local':
+        with connect(endpoint) as ftp:
+            return remote_read(ftp, path)
+    path = Path(path)
+    root = Path(base(endpoint)) if folder(endpoint) else path.parent
+    if path.is_symlink() or root.is_symlink() or path.parent.is_symlink():
+        raise ValueError('Symlink configuration files are unsupported')
     try:
-        if is_split_source(path):
-            return assemble(path)
-        with path.open("rb") as handle:
+        with path.open('rb') as handle:
             data = handle.read(MAX_BYTES + 1)
     except FileNotFoundError:
         return None
     if len(data) > MAX_BYTES:
-        raise RuntimeError("Local sequence file exceeds 512 KiB")
+        raise ValueError('Configuration exceeds 512 KiB')
     return data
+
+
+def validate_file(name, data):
+    if name == 'menu.json':
+        json.loads(data)
+    else:
+        owner = None if name == 'config.toml' else PurePosixPath(name).stem
+        if owner in ('universal', 'template') or owner is not None and not ID.fullmatch(owner):
+            raise ValueError('Invalid fighter filename')
+        validate_document(data, owner)
+
+
+def read(endpoint):
+    """Single-document editor read; folder transfers use per-file snapshots."""
+    name = 'config.toml' if folder(endpoint) else PurePosixPath(endpoint.path).name
+    return read_file(endpoint, name)
 
 
 @dataclass(frozen=True)
@@ -114,117 +179,123 @@ class Plan:
     updated: bytes
     description: str
 
-    def details(self) -> dict:
-        return {"source": self.source.label(), "destination": self.destination.label(),
-                "fighter": self.fighter, "sha256": digest(self.updated), "bytes": len(self.updated),
-                "original_sha256": digest(self.original) if self.original is not None else None}
+    def details(self):
+        return {'source': self.source.label(), 'destination': self.destination.label(), 'fighter': self.fighter,
+                'sha256': digest(self.updated), 'bytes': len(self.updated), 'original_sha256': digest(self.original) if self.original is not None else None}
 
 
-def is_generated_destination(endpoint: Endpoint) -> bool:
-    return endpoint.kind == "local" and Path(endpoint.path).resolve() == GENERATED.resolve()
+@dataclass(frozen=True)
+class FolderPlan:
+    source: Endpoint
+    destination: Endpoint
+    fighter: str | None
+    source_files: dict
+    originals: dict
+    description: str
+    include_menu: bool = False
+
+    def details(self):
+        return {'source': self.source.label(), 'destination': self.destination.label(), 'fighter': self.fighter,
+                'bytes': sum(map(len, self.source_files.values())), 'files': [
+                    {'path': name, 'bytes': len(data), 'sha256': digest(data), 'original_sha256': digest(self.originals[name]) if self.originals[name] is not None else None}
+                    for name, data in self.source_files.items()]}
 
 
-def prepare(source: Endpoint, destination: Endpoint, fighter: str | None = None) -> Plan:
+def prepare(source, destination, fighter=None, *, include_menu=False):
     if source == destination:
-        raise RuntimeError("Source and destination are identical")
-    data = read(source)
-    if data is None:
-        raise RuntimeError("Source file is missing")
-    validate_sequences(data)
-    original = read(destination)
-    if fighter:
-        if original is None:
-            raise RuntimeError("Create a whole destination file first; fighter merge requires an existing file")
-        validate_sequences(original)
-        updated, added, removed = replace_fighter(data, original, fighter)
-        description = f"Replace {removed} sections for {fighter} with {added} source sections; other fighters preserved"
-    else:
-        updated = data
-        description = "Replace the WHOLE file (all fighters/settings)"
-    if destination.kind=="local" and is_split_source(Path(destination.path)):
-        updated=canonical_bundle(updated)
-    elif destination.kind!="local" and not fighter:
-        # Switch-bound whole-file writes drop repo-only comments; the parser
-        # ignores them and fighter merges keep the destination's own text.
-        updated=strip_comments(updated)
-    validate_sequences(updated)
-    return Plan(source, destination, fighter, data, original, updated, description)
+        raise ValueError('Source and destination are identical')
+    if folder(source) != folder(destination):
+        raise ValueError('Choose two configuration folders or two fighter TOML files')
+    if fighter and not folder(source) and PurePosixPath(source.path).stem != fighter:
+        raise ValueError('Selected fighter does not match the source file')
+    names = file_names(source, fighter, include_menu)
+    files, originals = {}, {}
+    for name in names:
+        data = read_file(source, name)
+        if data is None:
+            raise ValueError('Source file is missing: ' + name)
+        validate_file(name, data)
+        if not folder(destination) and PurePosixPath(destination.path).name != name:
+            raise ValueError('Fighter filenames must match')
+        files[name] = data
+        originals[name] = read_file(destination, name)
+    return FolderPlan(source, destination, fighter, files, originals,
+                      f'Copy {len(files)} selected files; unselected files and menu.json are preserved. No timestamp authority selection.', include_menu)
 
 
-def commit(plan: Plan, backup_root: Path) -> dict:
-    if plan.destination.kind=="local" and is_split_source(Path(plan.destination.path)) and canonical_bundle(plan.updated)!=plan.updated:
-        raise RuntimeError("Split-source destination needs a fresh canonical transfer preview; nothing overwritten")
-    # Recheck both sides after the user reviews the immutable preview.
-    if read(plan.source) != plan.source_data:
-        raise RuntimeError("Source changed after preview; prepare again")
-    if read(plan.destination) != plan.original:
-        raise RuntimeError("Destination changed after preview; nothing overwritten")
-    if plan.original == plan.updated:
-        print("Destination already matches; no write needed.")
-        return {"unchanged": True, **plan.details()}
-    backup_root.mkdir(parents=True, exist_ok=True)
-    snapshot = Path(tempfile.mkdtemp(prefix=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S-"), dir=backup_root))
-    for name, data in (("source.txt", plan.source_data), ("destination-before.txt", plan.original), ("result.txt", plan.updated)):
-        if data is not None:
-            with (snapshot / name).open("xb") as handle:
-                handle.write(data)
-                handle.flush()
-                os.fsync(handle.fileno())
-    print(f"Recovery snapshots: {snapshot}")
-    endpoint = plan.destination
-    if endpoint.kind == "local" and is_generated_destination(endpoint):
-        # The assembled bundle and the split fighter sources are one logical
-        # file. Keep both in sync whenever the computer copy is replaced.
-        split_source = SOURCE.resolve()
-        current_sources = assemble(split_source)
-        if current_sources != plan.original:
-            raise RuntimeError("Split fighter sources changed before replacement")
-        replace_sources(split_source, plan.updated, snapshot / 'sources', expected=plan.original)
-        try:
-            write_generated(plan.updated, GENERATED)
-        except BaseException:
-            replace_sources(split_source, current_sources, snapshot / 'sources-rollback')
+def store_verified(ftp, path, data):
+    ftp.storbinary('STOR ' + path, io.BytesIO(data))
+    if remote_read(ftp, path) != data:
+        raise RuntimeError('Read-back verification failed: ' + path)
+
+
+def ensure_parent(ftp, path):
+    parent = str(PurePosixPath(path).parent)
+    try:
+        ftp.cwd(parent)
+    except ftplib.error_perm as error:
+        if str(error)[:3] != '550':
             raise
-        if read(endpoint) != plan.updated:
-            raise RuntimeError(f"Local verification failed; recovery copy: {snapshot}")
-    elif endpoint.kind == "local" and is_split_source(Path(endpoint.path)):
-        replace_sources(Path(endpoint.path),plan.updated,snapshot/'sources',expected=plan.original)
-    elif endpoint.kind == "local":
-        path = Path(endpoint.path)
-        descriptor, temp_name = tempfile.mkstemp(prefix=path.name + ".workbench-", dir=path.parent)
-        temporary = Path(temp_name)
-        try:
-            with os.fdopen(descriptor, "wb") as handle:
-                handle.write(plan.updated)
-                handle.flush()
-                os.fsync(handle.fileno())
-            if path.exists():
-                temporary.chmod(stat.S_IMODE(path.stat().st_mode))
-            if read(endpoint) != plan.original:
-                raise RuntimeError("Local destination changed before replacement")
-            os.replace(temporary, path)
-            if read(endpoint) != plan.updated:
-                raise RuntimeError(f"Local verification failed; recovery copy: {snapshot}")
-        finally:
-            temporary.unlink(missing_ok=True)
+        ftp.mkd(parent)
+
+
+def commit(plan, backup_root):
+    if isinstance(plan, Plan):
+        if read(plan.source) != plan.source_data:
+            raise RuntimeError('Source changed after preview')
+        name = 'config.toml' if folder(plan.destination) else PurePosixPath(plan.destination.path).name
+        validate_file(name, plan.updated)
+        plan = FolderPlan(plan.source, plan.destination, plan.fighter, {name: plan.updated}, {name: plan.original}, plan.description)
     else:
+        if file_names(plan.source, plan.fighter, plan.include_menu) != sorted(plan.source_files):
+            raise RuntimeError('Source file selection changed after preview')
+        for name, raw in plan.source_files.items():
+            if read_file(plan.source, name) != raw:
+                raise RuntimeError('Source changed after preview: ' + name)
+    for name, raw in plan.source_files.items():
+        validate_file(name, raw)
+    for name, original in plan.originals.items():
+        if read_file(plan.destination, name) != original:
+            raise RuntimeError('Destination changed after preview: ' + name)
+    if all(plan.source_files[name] == original for name, original in plan.originals.items()):
+        return {'unchanged': True, **plan.details()}
+    snapshot = Path(backup_root) / secrets.token_hex(12)
+    snapshot.mkdir(parents=True)
+    for name, raw in plan.source_files.items():
+        write_generated(raw, snapshot / 'source' / name)
+    for name, original in plan.originals.items():
+        if original is not None:
+            write_generated(original, snapshot / 'before' / name)
+            if (snapshot / 'before' / name).read_bytes() != original:
+                raise RuntimeError('Local backup verification failed')
+    endpoint = plan.destination
+    if endpoint.kind != 'local':
         with connect(endpoint) as ftp:
-            if remote_read(ftp, endpoint.path) != plan.original:
-                raise RuntimeError("Switch file changed before backup; nothing overwritten")
-            backup = endpoint.path + ".workbench.bak"
-            if plan.original is not None:
-                store_verified(ftp, backup, plan.original)
-            if remote_read(ftp, endpoint.path) != plan.original:
-                raise RuntimeError("Switch file changed during backup; active write cancelled")
-            try:
-                store_verified(ftp, endpoint.path, plan.updated)
-            except (OSError, EOFError, ftplib.Error, RuntimeError, KeyboardInterrupt) as error:
-                if plan.original is not None:
-                    try:
-                        store_verified(ftp, endpoint.path, plan.original)
-                    except (OSError, EOFError, ftplib.Error, RuntimeError) as restore:
-                        raise RuntimeError(f"Transfer and rollback failed; destination may be incomplete. Restore {snapshot / 'destination-before.txt'}. {restore}") from error
-                    raise RuntimeError(f"Transfer failed; original restored and verified. {error}") from error
-                raise RuntimeError(f"Transfer failed; newly created file may be incomplete. Source snapshot: {snapshot}") from error
-    print("Transfer complete; destination bytes verified.")
-    return {"verified": True, "backup": str(snapshot), **plan.details()}
+            # Back up EVERY selected existing file before the first config overwrite.
+            for name, original in plan.originals.items():
+                path = path_for(endpoint, name)
+                if remote_read(ftp, path) != original:
+                    raise RuntimeError('Destination changed before backup: ' + name)
+                if original is not None:
+                    store_verified(ftp, path + '.workbench.bak', original)
+            for name, original in plan.originals.items():
+                if remote_read(ftp, path_for(endpoint, name)) != original:
+                    raise RuntimeError('Destination changed during backup: ' + name)
+            for name, raw in plan.source_files.items():
+                path = path_for(endpoint, name)
+                if remote_read(ftp, path) != plan.originals[name]:
+                    raise RuntimeError('Destination changed before overwrite: ' + name + '; recovery: ' + str(snapshot))
+                ensure_parent(ftp, path)
+                store_verified(ftp, path, raw)
+    else:
+        for name, original in plan.originals.items():
+            if read_file(endpoint, name) != original:
+                raise RuntimeError('Destination changed during backup: ' + name)
+        for name, raw in plan.source_files.items():
+            path = Path(path_for(endpoint, name))
+            if read_file(endpoint, name) != plan.originals[name]:
+                raise RuntimeError('Destination changed before overwrite: ' + name + '; recovery: ' + str(snapshot))
+            write_generated(raw, path)
+            if path.read_bytes() != raw:
+                raise RuntimeError('Local read-back failed; recovery copy: ' + str(snapshot))
+    return {'verified': True, 'backup': str(snapshot), **plan.details()}

@@ -13,7 +13,7 @@ fn both_native_aegis_identities_enable_their_own_editable_menus_without_inherite
     let profiles = FighterProfiles::default();
     profiles.validate().unwrap();
     let file = Catalog::parse(include_str!(
-        "../../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
+        "fixtures/legacy_sequences.txt"
     ))
     .unwrap();
     file.validate(&profiles).unwrap();

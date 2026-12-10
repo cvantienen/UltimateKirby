@@ -456,7 +456,7 @@ fn configured_grab_dodge_grab_keeps_a_zero_input_receipt_until_native_catch() {
 #[test]
 fn supplied_catalog_exposes_native_grab_modes_and_configured_entries() {
     let c = Catalog::parse(include_str!(
-        "../../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
+        "fixtures/legacy_sequences.txt"
     ))
     .unwrap();
     let p = FighterProfiles::default();

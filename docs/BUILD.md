@@ -27,12 +27,11 @@ verify native ABI correctness, controller routing, or actual in-game timing.
 python3 tools/release/build.py
 ```
 
-The existing builder assembles/validates sequences, compiles Standard, checks the
-NRO header, and packages installation files and documentation. It also creates
-source/archive backups; packaging is broader than compilation.
+The builder compiles Standard, checks the NRO header, and packages the plugin
+and documentation. It never reads, assembles or validates configuration. It also creates
+source/archive backups (excluding deployment configuration); packaging is broader than compilation.
 Outputs include `releases/Standard/`, the versioned Standard ZIP, and a sibling
-`Latestbuild-<version>/` directory. Python 3.9+ is supported; older Python uses
-`tomli` from `requirements-docs.txt`.
+`Latestbuild-<version>/` directory. Desktop TOML configuration tools require Python 3.11+ with stdlib `tomllib`.
 
 **Packaging metadata and bundled install text may contain historical networking
 claims. They do not prove current native telemetry support.** No native UDP
@@ -49,10 +48,23 @@ python3 tools/release/upload_switch.py <SWITCH_IP> -v <VERSION>
 ```
 
 Dry-run checks local inputs without connecting. Verify-only reads remote files.
-Default upload stages `sequences.upload.txt`, not active `sequences.txt`.
-`--preserve-sequences` skips sequences; active replacement requires
-`--replace-sequences --smash-closed`.
+Default upload sends and verifies **only the plugin**, with no configuration
+reads, staging or backup delay. To sync configuration explicitly **after** the
+plugin is verified:
 
-The uploader backs up selected existing files and verifies transferred bytes.
-A partial failure is not an atomic rollback. Retain backups and keep Smash closed
-until installation is complete. Do not install duplicate copies of this plugin.
+```sh
+python3 tools/release/upload_switch.py <SWITCH_IP> -v <VERSION> --config-direction repo-to-switch --confirm-config --smash-closed
+python3 tools/release/upload_switch.py <SWITCH_IP> -v <VERSION> --config-direction switch-to-repo --fighter kirby --confirm-config
+```
+
+Configuration is `config.toml` beside independent `fighters/<name>.toml`, never a
+combined file. Omit `--fighter` for the config folder; `menu.json` remains separate
+and untouched unless `--include-menu` is supplied. Configuration previews, source
+and destination rechecks, and verified backups occur after plugin verification
+and before config overwrites. No timestamp comparison chooses authority.
+`config.txt`, `sequences.txt` and `sequences.upload.txt` are never transferred.
+See [Workbench](WORKBENCH.md) for local legacy import and standalone sync.
+
+A partial config failure is not atomic and does not roll back an already verified
+plugin. Retain backups and keep Smash closed during device configuration writes.
+Do not install duplicate copies of this plugin.

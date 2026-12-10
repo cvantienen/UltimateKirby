@@ -88,5 +88,5 @@ fn startup_settings_use_only_universal_section_or_rust_defaults() {
     assert_eq!(config.controls.auto_mash, LiveConfig::default().controls.auto_mash);
     let mut catalog = Catalog::default();
     catalog.universal = Some("unknown_setting=true".into());
-    assert!(catalog_settings(&catalog).unwrap_err().contains(SEQUENCES_PATH));
+    assert!(catalog_settings(&catalog).unwrap_err().contains(CONFIG_PATH));
 }

@@ -75,7 +75,7 @@ fn tc(frame: f32, previous_guard: bool) -> TechContext {
 #[test]
 fn bowser_shield_getup_attack_grab_waits_with_explicit_fighter_range() {
     let cat = Catalog::parse(include_str!(
-        "../../../deployment/ultimate/kirby_assist/assembled/sequences.txt"
+        "fixtures/legacy_sequences.txt"
     ))
     .unwrap();
     let mut seq = cat

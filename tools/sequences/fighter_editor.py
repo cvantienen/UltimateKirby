@@ -140,6 +140,8 @@ class Session:
 
     def load(self, endpoint):
         """Read the endpoint once; later edits diff against this exact snapshot."""
+        if transfer.folder(endpoint):
+            raise ValueError('Select an individual fighters/<name>.toml file for editing; folder sync is separate')
         data = transfer.read(endpoint)
         if data is None:
             raise ValueError(f'No sequence file to edit at {endpoint.label()}')
@@ -180,12 +182,10 @@ class Session:
         current = self.get(fighter, load_id)
         fighter = current['fighter']
         updated, changes = merge(self.original, fighter, drafts)
-        if self.destination.kind=='local' and transfer.is_split_source(Path(self.destination.path)):
-            updated=transfer.canonical_bundle(updated)
         validate_sequences(updated)
         folder = self.directory / secrets.token_hex(16)
         folder.mkdir(parents=True)
-        source = folder / 'validated.txt'
+        source = folder / (Path(self.destination.path).name if self.destination.path.endswith('.toml') else 'config.toml')
         source.write_bytes(updated)
         plan = transfer.Plan(transfer.Endpoint('local', str(source)), self.destination, fighter,
             updated, self.original, updated,

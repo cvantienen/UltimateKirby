@@ -86,7 +86,7 @@ function paintActivity(rows) {
 const workspaceSections = {
   home: { label: 'Home', pages: [] },
   live: { label: 'Live monitor', pages: [['connections', 'Connection hub'], ['telemetry', 'Telemetry view'], ['gameLogs', 'Game log viewer'], ['raw', 'Raw archive']] },
-  workshop: { label: 'Edit & transfer', pages: [['editor', 'Fighter editor'], ['lanEditor', 'Live config editor'], ['sequences', 'Sequence transfers']] },
+  workshop: { label: 'Edit & transfer', pages: [['editor', 'Fighter editor'], ['lanEditor', 'Live config editor'], ['sequences', 'TOML configuration transfers']] },
   releases: { label: 'Build & releases', pages: [['ship', 'Build & upload'], ['history', 'Release activity']] }
 };
 const sectionPages = new Map(Object.entries(workspaceSections).flatMap(([section, info]) => info.pages.map(([page]) => [page, section])));
@@ -165,7 +165,7 @@ function initWorkspace() {
     heading.remove();
   }
   const ftp = connectionPanel.querySelector('.connection-group'); ftp.id = 'ftp-settings';
-  ftp.querySelector('summary').textContent = 'FTP destinations · release & sequence file transfers';
+  ftp.querySelector('summary').textContent = 'FTP destinations · release & explicit TOML configuration transfers';
   $('ship').querySelector('.card').append(ftp);
   for (const button of document.querySelectorAll('[onclick]')) {
     if (button.textContent.includes('FTP destinations')) {
