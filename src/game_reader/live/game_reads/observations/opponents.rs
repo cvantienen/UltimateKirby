@@ -337,6 +337,7 @@ pub(in super::super) unsafe fn rule_targets(
             kirby_assist_core::policies::spot_dodge::roll_read::Target {
                 id,
                 status,
+                situation,
                 motion: motion.kind,
                 frame: motion.frame,
                 rate: motion.rate,

@@ -887,6 +887,8 @@ pub mod roll_read {
         pub id: u32,
         /// native fighter status.
         pub status: i32,
+        /// Copied native ground/air situation.
+        pub situation: i32,
         /// Copied native motion identity for the configurable rule clock.
         pub motion: u64,
         /// current native animation frame.

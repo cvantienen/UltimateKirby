@@ -46,6 +46,7 @@ fn combined_trigger_roundtrips_and_requires_both_crossing_and_vulnerability() {
             frame,
             rate: 1.,
             position: [x, 0.],
+            situation: crate::fighters::native_states::situation::GROUND,
             velocity_x: 0.,
             vulnerable_in: Some(vuln),
             actionable_in: Some(6.),

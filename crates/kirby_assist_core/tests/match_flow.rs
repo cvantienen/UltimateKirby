@@ -80,6 +80,7 @@ fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_
             frame,
             rate: 1.,
             position: e.position,
+            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
             velocity_x: 0.,
             vulnerable_in: None,
             actionable_in: None,
@@ -307,6 +308,7 @@ fn grounded_damage_interrupts_a_fixed_automatic_grab() {
             rate: 1.,
             position: [20., 0.],
             vulnerable_in: Some(0.),
+            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
             velocity_x: 0.,
             actionable_in: None,
         });

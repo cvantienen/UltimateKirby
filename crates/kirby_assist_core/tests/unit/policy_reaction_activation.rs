@@ -59,6 +59,7 @@ fn only_enabled_control_groups_can_start_and_disabling_cancels_playback() {
         frame: 1.,
         rate: 1.,
         position: [5., 0.],
+        situation: crate::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
         vulnerable_in: Some(0.),
         actionable_in: Some(5.),

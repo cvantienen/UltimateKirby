@@ -44,4 +44,28 @@ pub(crate) unsafe fn battle_menu_ready_go() -> Option<bool> {
     Some(game::is_ready_go(manager))
 }
 
+pub(crate) unsafe fn fighter_stock_count(id: u32) -> Option<u64> {
+    let manager = active_fighter_manager()?;
+    if !game::is_ready_go(manager) || !game::is_active(id) {
+        return None;
+    }
+    let entry = game::game_entry_id(id);
+    if !(0..8).contains(&entry) {
+        return None;
+    }
+    let information = game::fighter_information(manager, entry);
+    if !game::object_pointer_aligned(information) {
+        return None;
+    }
+    let stocks = game::stock_count(information);
+    if fighter_manager_instance() != Some(manager) || !game::is_ready_go(manager)
+        || game::is_result(manager) || !game::is_active(id)
+        || game::game_entry_id(id) != entry
+        || game::fighter_information(manager, entry) != information
+    {
+        return None;
+    }
+    Some(stocks)
+}
+
 pub(super) use game::game_entry_id;

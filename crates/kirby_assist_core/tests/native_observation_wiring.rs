@@ -9,12 +9,15 @@ use kirby_assist_core::sequence_config::SequenceLibrary;
 use std::sync::{atomic::AtomicUsize, Mutex, OnceLock};
 #[path = "../../../src/game_reader/native.rs"]
 mod native_abi;
+#[path = "../../../src/game_reader/sampling.rs"]
+mod sampling;
 mod native_params {
     pub const PARAM_GROUND_BRAKE: u64 = 0x0c8cc9db76;
     pub const PARAM_AIR_ACCEL_Y: u64 = 0xba18057d9;
     pub const PARAM_AIR_SPEED_Y_STABLE: u64 = 0x12ec5626fe;
 }
 thread_local! {
+    static CURRENT_SAMPLE: std::cell::Cell<Option<sampling::MatchSample>> = const { std::cell::Cell::new(None) };
     static LINKS:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
     static LINK_READS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};
     static INVALIDATE_GEOMETRY_ON_SCALE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -91,6 +94,10 @@ impl Actor {
     }
 }
 mod game_reader {
+    pub fn current() -> Option<super::sampling::MatchSample> {
+        super::CURRENT_SAMPLE.with(|sample| sample.get())
+            .filter(|sample| sample.fighter(sample.local, std::time::Instant::now()).is_some())
+    }
     pub use kirby_assist_core::shared::native_input::controller_index;
     pub unsafe fn manager_pointer(slot: *const *mut Object) -> *mut Object {
         slot.read()
@@ -1157,6 +1164,53 @@ fn real_frame_cache_keeps_sixteen_actor_roster_copies_scoped_to_one_observation(
     assert_eq!(reads.roster(), Some(roster));
     assert_eq!(frame::FrameReads::default().roster(), None);
     assert_eq!(reads.known_statuses(), [None; 16]);
+}
+
+#[test]
+fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
+    let _lock = ROSTER_TEST_LOCK.lock().unwrap();
+    struct ResetSample;
+    impl Drop for ResetSample {
+        fn drop(&mut self) {
+            CURRENT_SAMPLE.with(|sample| sample.set(None));
+            STATE.lock().unwrap().session_route.ledge_roster = None;
+        }
+    }
+    let _reset = ResetSample;
+    let stale_roster = std::array::from_fn(|i| (i == 0).then_some(99));
+    STATE.lock().unwrap().session_route.ledge_roster = Some((stale_roster, 1));
+    let reads = frame::FrameReads::default();
+    assert_eq!(reads.roster(), Some(stale_roster));
+    let fighter = sampling::FighterSample {
+        id: 1, kind: 0, team: 0, status: kirby_assist_core::fighters::native_states::status::WAIT,
+        previous_status: 0, situation: 0, motion: 1, frame: 2., rate: 1.,
+        position: [0.; 2], facing: 1., velocity: [0.; 2], damage: 0.,
+        stopped: false, damage_stop: false, capture: false, capture_links: [false; 2],
+        hitstop: None, reaction: None, shield_stun: None,
+        additional: sampling::AdditionalFighterFacts::default(), stocks: None,
+    };
+    let mut sample = sampling::MatchSample {
+        generation: 1, update: 1, captured: std::time::Instant::now(), local: 1, stage_id: None,
+        roster_ids: std::array::from_fn(|i| match i { 0 => Some(1), 1 => Some(2), _ => None }),
+        fighters: [None; 16],
+    };
+    sample.fighters[0] = Some(fighter);
+    sample.fighters[1] = Some(sampling::FighterSample { id: 2, stopped: true, ..fighter });
+    CURRENT_SAMPLE.with(|current| current.set(Some(sample)));
+    let mut roster = [None; 16];
+    roster[0] = Some(1);
+    roster[1] = Some(2);
+    assert_eq!(reads.roster(), Some(roster), "reader identities replace memoized legacy roster");
+    let statuses = reads.known_statuses();
+    assert_eq!(statuses[0], Some((1, fighter.status)));
+    assert_eq!(statuses[1], Some((2, fighter.status)));
+    assert!(reads.known_guard_clock(1).is_none(), "stopped opponents cannot advance guard tails");
+    sample.fighters[1].as_mut().unwrap().stopped = false;
+    CURRENT_SAMPLE.with(|current| current.set(Some(sample)));
+    let fresh = frame::FrameReads::default();
+    let (id, clock) = fresh.known_guard_clock(1).unwrap();
+    assert_eq!(id, 2);
+    assert_eq!((clock.motion, clock.frame, clock.rate, clock.stopped), (1, 2., 1., false));
 }
 
 #[test]

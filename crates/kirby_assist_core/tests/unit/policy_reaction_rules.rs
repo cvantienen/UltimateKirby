@@ -45,6 +45,7 @@ fn target(frame: f32, x: f32) -> Target {
         frame,
         rate: 1.,
         position: [x, 0.],
+        situation: crate::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
         vulnerable_in: Some(0.),
         actionable_in: Some(5.),

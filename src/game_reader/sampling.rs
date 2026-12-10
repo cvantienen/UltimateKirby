@@ -4,6 +4,44 @@ use std::time::{Duration, Instant};
 pub const CAPACITY: usize = 16;
 pub const FRESHNESS: Duration = Duration::from_millis(35);
 
+pub const OBSERVED_TRANSITIONS: [i32; 16] = {
+    use kirby_assist_core::fighters::native_states::transition_terms as t;
+    [t::PASSIVE, t::PASSIVE_FB, t::PASSIVE_WALL, t::PASSIVE_CEIL,
+     t::CONT_ESCAPE_AIR, t::CONT_ESCAPE, t::CONT_GUARD_ON, t::CONT_CATCH,
+     t::CONT_JUMP_SQUAT, t::CONT_JUMP_SQUAT_BUTTON, t::CONT_SPECIAL_HI,
+     t::CONT_SPECIAL_LW, t::CONT_ATTACK_S3, t::CONT_ATTACK_HI3,
+     t::CONT_ATTACK_LW3, t::CONT_ATTACK_AIR]
+};
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ShieldHealth {
+    pub current: f32,
+    pub maximum: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct JumpCounts {
+    pub used: i32,
+    pub maximum: i32,
+}
+
+impl JumpCounts {
+    pub fn remaining(self) -> i32 {
+        self.maximum - self.used
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AdditionalFighterFacts {
+    pub shield: Option<ShieldHealth>,
+    pub jumps: Option<JumpCounts>,
+    /// Native down, left, right, and up contact flags; not predicted contacts.
+    pub ground_contact: [bool; 4],
+    /// Native whole-body hit status; not individual hurtbox coverage.
+    pub hit_status: Option<i32>,
+    pub transitions: [bool; 16],
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct FighterSample {
     pub id: u32,
@@ -26,6 +64,15 @@ pub struct FighterSample {
     pub hitstop: Option<u64>,
     pub reaction: Option<f32>,
     pub shield_stun: Option<i32>,
+    pub additional: AdditionalFighterFacts,
+    pub stocks: Option<u64>,
+}
+
+impl FighterSample {
+    pub fn transition(&self, term: i32) -> Option<bool> {
+        OBSERVED_TRANSITIONS.iter().position(|observed| *observed == term)
+            .map(|index| self.additional.transitions[index])
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -34,10 +81,19 @@ pub struct MatchSample {
     pub update: u64,
     pub captured: Instant,
     pub local: u32,
+    pub stage_id: Option<i32>,
+    pub roster_ids: [Option<u32>; CAPACITY],
     pub fighters: [Option<FighterSample>; CAPACITY],
 }
 
 impl MatchSample {
+    pub fn roster(&self, now: Instant) -> Option<[Option<u32>; CAPACITY]> {
+        if now.checked_duration_since(self.captured)? > FRESHNESS {
+            return None;
+        }
+        Some(self.roster_ids)
+    }
+
     pub fn fighter(&self, id: u32, now: Instant) -> Option<FighterSample> {
         if now.checked_duration_since(self.captured)? > FRESHNESS {
             return None;
@@ -78,6 +134,10 @@ impl Sampler {
                 sampled: 0,
             },
         }
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     pub fn invalidate(&mut self) {
@@ -126,7 +186,55 @@ impl Sampler {
             update: self.update,
             captured: now,
             local,
+            stage_id: None,
+            roster_ids: std::array::from_fn(|i| {
+                ids[i].filter(|id| !ids[..i].contains(&Some(*id)))
+            }),
             fighters,
         });
+    }
+}
+
+/// Conservative status categories, not action readiness or an exhaustive state model.
+/// False means no match in the verified category, not that the fighter can act.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StatusFacts {
+    /// Song/sleep reactions, including their entry and waking phases.
+    pub sleeping: bool,
+    /// Only the verified BURY status; other bury phases are not inferred.
+    pub buried: bool,
+    /// Shield-break dizzy entry, loop and exit, not general hitstun.
+    pub stunned: bool,
+    /// The DOWN family, including get-ups and damage while downed.
+    pub knockdown: bool,
+    pub getup: bool,
+    /// Ledge attack, climb, roll and jump phases, excluding catch/hang.
+    pub ledge_recovery: bool,
+    /// FALL_SPECIAL only; landing lag is not classified as falling.
+    pub special_fall: bool,
+    /// Generic specials plus verified kind-specific up-special continuations only.
+    pub special: bool,
+    pub up_special: bool,
+}
+
+impl FighterSample {
+    /// Interpret copied kind/status values without reading or changing native state.
+    pub fn status_facts(&self) -> StatusFacts {
+        use kirby_assist_core::fighters::native_states::{self, status};
+
+        let current = self.status;
+        let up_special = native_states::up_special_status(self.kind, current);
+        StatusFacts {
+            sleeping: (status::DAMAGE_SONG_START..=status::DAMAGE_SONG_END).contains(&current)
+                || (status::DAMAGE_SLEEP_START..=status::SLEEP_END).contains(&current),
+            buried: current == status::BURY,
+            stunned: (status::FURAFURA_STAND..=status::FURAFURA_END).contains(&current),
+            knockdown: (status::DOWN..=status::DOWN_REFLECT_LR).contains(&current),
+            getup: (status::DOWN_STAND..=status::DOWN_STAND_ATTACK).contains(&current),
+            ledge_recovery: (status::CLIFF_ATTACK..=status::CLIFF_JUMP3).contains(&current),
+            special_fall: current == status::FALL_SPECIAL,
+            special: (status::SPECIAL_N..=status::SPECIAL_LW).contains(&current) || up_special,
+            up_special,
+        }
     }
 }

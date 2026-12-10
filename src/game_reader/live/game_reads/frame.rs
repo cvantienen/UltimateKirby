@@ -60,15 +60,31 @@ impl FrameReads {
         capture_link(_id, object) -> bool =
             CaptureLink: Bool(game::is_link(object, 0) || game::is_link(object, 2));
     }
-    /// Returns copied object/status pairs already present in the fact cache.
+    /// Seeds reader snapshot clocks and returns copied object/status pairs.
     pub fn known_statuses(&self) -> [Option<(u32, i32)>; 16] {
+        self.seed_current_clocks();
         self.facts.known_statuses()
+    }
+    fn seed_current_clocks(&self) {
+        let Some(sample) = game::current() else { return; };
+        for fighter in sample.fighters.into_iter().flatten() {
+            for (field, fact) in [
+                (Field::Status, Fact::Int(fighter.status)),
+                (Field::Motion, Fact::Motion(fighter.motion)),
+                (Field::Frame, Fact::Float(fighter.frame)),
+                (Field::Rate, Fact::Float(fighter.rate)),
+                (Field::Stop, Fact::Bool(fighter.stopped)),
+            ] {
+                self.facts.read(fighter.id, field, || fact);
+            }
+        }
     }
     /// Converts a cached status/motion/frame/rate tuple into a guard clock.
     pub fn known_guard_clock(
         &self,
         own: u32,
     ) -> Option<(u32, kirby_assist_core::policies::autopilot_guard::GuardClock)> {
+        self.seed_current_clocks();
         self.facts
             .known_progress_clock(own)
             .map(|(id, status, motion, frame, rate)| {
@@ -86,8 +102,11 @@ impl FrameReads {
     }
     /// Share copied roster IDs only within this accepted observation. Every
     /// consumer still revalidates native identity/team before reading fighters.
-    /// Lazily obtains the roster snapshot stored in shared callback state.
+    /// Prefers fresh reader identities, falling back to callback state without a lease.
     pub fn roster(&self) -> Option<kirby_assist_core::shared::observations::battle_objects::FightersInGame> {
+        if let Some(sample) = game::current() {
+            return sample.roster(std::time::Instant::now());
+        }
         self.roster.read(|| {
             super::STATE
                 .try_lock()

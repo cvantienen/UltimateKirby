@@ -72,6 +72,7 @@ fn targets(status: i32, x: f32, y: f32) -> [Option<Target>; 8] {
         frame: 0.,
         rate: 1.,
         position: [x, y],
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
         vulnerable_in: Some(0.),
         actionable_in: None,
@@ -130,6 +131,26 @@ fn all_current_events_roundtrip_and_reject_duplicate_recipes_in_any_slot() {
             .is_err());
     }
     assert_eq!(rules.len, 6);
+}
+
+#[test]
+fn shield_grab_acquisition_checks_copied_native_opponent_situation() {
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
+    for (native_situation, native_status) in [(situation::GROUND, status::WAIT), (situation::AIR, status::FALL)] {
+        for (predicate, expected_situation) in [("enemy_grounded", situation::GROUND), ("enemy_airborne", situation::AIR)] {
+            let sequence = recipe("auto_shield_grab", 20., 24., &format!("check:{predicate}:0,input:r:0:0:4"));
+            let c = own(kind, status::GUARD, 0.);
+            let mut target = targets(native_status, 8., 0.);
+            target[0].as_mut().unwrap().situation = native_situation;
+            let output = OutOfShield::new().sample_automatic_configured(
+                true, c, lc(c), target, None, true, 20., Some(12.), settings(kind),
+                AutomaticConfig { shield_grab: Some(&sequence), backup: None },
+            );
+            assert_eq!(output.requested & MAPPER_R != 0, native_situation == expected_situation,
+                "situation {native_situation}, predicate {predicate}");
+        }
+    }
 }
 
 #[test]

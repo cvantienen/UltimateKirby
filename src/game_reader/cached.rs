@@ -73,44 +73,49 @@ pub fn complete() -> bool {
         && current().is_some_and(|s| s.fighter(s.local, Instant::now()).is_some())
 }
 
-fn unavailable() {
+pub(super) fn unavailable() {
     MISSING.with(|m| m.set(true));
 }
 
 pub fn current() -> Option<MatchSample> {
-    SAMPLE.with(|s| *s.borrow())
+    SAMPLE.with(|s| {
+        let sample = *s.borrow();
+        sample.filter(|sample| sample.fighter(sample.local, Instant::now()).is_some())
+    })
 }
 
-pub struct SampleLease;
+pub struct SampleLease {
+    previous: Option<MatchSample>,
+    missing: bool,
+}
 impl SampleLease {
     pub fn install(sample: Option<MatchSample>) -> Self {
-        SAMPLE.with(|s| *s.borrow_mut() = sample);
-        MISSING.with(|m| m.set(false));
-        Self
+        let previous = SAMPLE.with(|s| s.replace(sample));
+        let missing = MISSING.with(|m| m.replace(false));
+        super::queries::clear();
+        Self { previous, missing }
     }
 }
 impl Drop for SampleLease {
     fn drop(&mut self) {
-        SAMPLE.with(|s| *s.borrow_mut() = None);
+        SAMPLE.with(|s| *s.borrow_mut() = self.previous);
+        MISSING.with(|m| m.set(self.missing));
+        super::queries::clear();
     }
 }
 
 macro_rules! query {
     ($($name:ident -> $ty:ty = $field:ident, $missing:expr;)*) => {$ (
         pub unsafe fn $name(object: *mut native::Object) -> $ty {
-            let found = SAMPLE.with(|s| {
-                let s = s.borrow();
-                let sample = s.as_ref()?;
-                let id = native::battle_object_id(object);
-                sample.fighter(id, Instant::now())
-            });
+            let found = super::queries::admitted_object(object)
+                .and_then(|id| current()?.fighter(id, Instant::now()));
             if let Some(f) = found {
                 count(stringify!($name), true);
                 return f.$field;
             }
-            if native::battle_object_id(object) >> 28 != 0 {
+            if super::queries::admitted_object(object).is_some_and(|id| id >> 28 != 0) {
                 count(stringify!($name), false);
-                return native::$name(object);
+                return super::queries::$name(object);
             }
             unavailable();
             $missing
@@ -132,18 +137,15 @@ query! {
 macro_rules! axis {
     ($name:ident, $field:ident, $axis:expr) => {
         pub unsafe fn $name(object: *mut native::Object) -> f32 {
-            let found = SAMPLE.with(|s| {
-                s.borrow()
-                    .as_ref()
-                    .and_then(|s| s.fighter(native::battle_object_id(object), Instant::now()))
-            });
+            let found = super::queries::admitted_object(object)
+                .and_then(|id| current()?.fighter(id, Instant::now()));
             if let Some(f) = found {
                 count(stringify!($name), true);
                 return f.$field[$axis];
             }
-            if native::battle_object_id(object) >> 28 != 0 {
+            if super::queries::admitted_object(object).is_some_and(|id| id >> 28 != 0) {
                 count(stringify!($name), false);
-                return native::$name(object);
+                return super::queries::$name(object);
             }
             unavailable();
             f32::NAN
@@ -156,11 +158,8 @@ axis!(pos_y, position, 1);
 macro_rules! keyed {
     ($name:ident($arg:ident: $argty:ty), $ty:ty, $condition:expr, $value:expr, $missing:expr) => {
         pub unsafe fn $name(object: *mut native::Object, $arg: $argty) -> $ty {
-            let found = SAMPLE.with(|s| {
-                s.borrow()
-                    .as_ref()
-                    .and_then(|s| s.fighter(native::battle_object_id(object), Instant::now()))
-            });
+            let found = super::queries::admitted_object(object)
+                .and_then(|id| current()?.fighter(id, Instant::now()));
             if let Some(f) = found {
                 if $condition {
                     if let Some(value) = ($value)(f) {
@@ -169,12 +168,13 @@ macro_rules! keyed {
                     }
                 }
             }
-            if $condition && native::battle_object_id(object) >> 28 == 0 {
+            if super::queries::admitted_object(object).is_none()
+                || ($condition && native::battle_object_id(object) >> 28 == 0) {
                 unavailable();
                 return ($missing);
             }
             count(stringify!($name), false);
-            native::$name(object, $arg)
+            super::queries::$name(object, $arg)
         }
     };
 }
@@ -206,16 +206,25 @@ keyed!(
     |f: super::sampling::FighterSample| Some(f.velocity[1]),
     f32::NAN
 );
-keyed!(work_float(key: i32), f32, key == kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME, |f: super::sampling::FighterSample| f.reaction, f32::NAN);
-keyed!(work_int(key: i32), i32, key == kirby_assist_core::fighters::native_states::work_ids::FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME, |f: super::sampling::FighterSample| f.shield_stun, i32::MAX);
+keyed!(work_float(key: i32), f32,
+    matches!(key, 0x6 | 0x8) || key == kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME,
+    |f: super::sampling::FighterSample| match key {
+        0x8 => f.additional.shield.map(|shield| shield.maximum),
+        0x6 => f.additional.shield.map(|shield| shield.current),
+        _ => f.reaction,
+    }, f32::NAN);
+keyed!(work_int(key: i32), i32,
+    matches!(key, 0x10000002 | 0x10000003) || key == kirby_assist_core::fighters::native_states::work_ids::FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME,
+    |f: super::sampling::FighterSample| match key {
+        0x10000002 => f.additional.jumps.map(|jumps| jumps.used),
+        0x10000003 => f.additional.jumps.map(|jumps| jumps.maximum),
+        _ => f.shield_stun,
+    }, i32::MAX);
 
 pub unsafe fn hitstop_remaining(object: *mut native::Object) -> u64 {
-    let found = SAMPLE.with(|s| {
-        s.borrow()
-            .as_ref()
-            .and_then(|s| s.fighter(native::battle_object_id(object), Instant::now()))
-            .and_then(|f| f.hitstop)
-    });
+    let found = super::queries::admitted_object(object)
+        .and_then(|id| current()?.fighter(id, Instant::now()))
+        .and_then(|f| f.hitstop);
     if let Some(value) = found {
         count("hitstop_remaining", true);
         value
@@ -240,7 +249,17 @@ pub unsafe fn fighter_kind(id: u32) -> i32 {
             .and_then(|s| s.fighter(id, Instant::now()))
     });
     count("fighter_kind", found.is_some());
-    found
-        .map(|f| f.kind)
-        .unwrap_or_else(|| native::fighter_kind(id))
+    if let Some(f) = found {
+        return f.kind;
+    }
+    if id >> 28 != 0 && current().is_some_and(|s| s.fighter(s.local, Instant::now()).is_some())
+        && native::is_active(id)
+    {
+        let object = native::module_accessor(id);
+        if super::queries::admitted_object(object) == Some(id) {
+            return native::fighter_kind(id);
+        }
+    }
+    unavailable();
+    -1
 }

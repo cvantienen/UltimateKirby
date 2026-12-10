@@ -136,15 +136,10 @@ pub fn legacy_to_toml(source: &str) -> Result<String, String> {
         } else {
             let (key, raw) = line.split_once('=').ok_or("Invalid legacy property")?;
             let raw = raw.trim();
-            let value = if raw == "true" || raw == "false" || raw.parse::<i64>().is_ok() {
-                raw.to_owned()
-            } else if let Ok(number) = raw.parse::<f64>() {
-                if !number.is_finite() {
-                    return Err("Nonfinite numeric value".into());
-                }
-                // TOML requires a decimal part for floating point values.
-                format!("{number:?}")
-            } else {
+            let value = if matches!(
+                key.trim(),
+                "name" | "actions" | "reaction" | "mode" | "builtin" | "activation" | "auto_tilt"
+            ) {
                 let text = if key.trim() == "name" {
                     raw.strip_prefix('"')
                         .and_then(|v| v.strip_suffix('"'))
@@ -153,6 +148,16 @@ pub fn legacy_to_toml(source: &str) -> Result<String, String> {
                     raw
                 };
                 Value::String(text.to_owned()).to_string()
+            } else if raw == "true" || raw == "false" || raw.parse::<i64>().is_ok() {
+                raw.to_owned()
+            } else if let Ok(number) = raw.parse::<f64>() {
+                if !number.is_finite() {
+                    return Err("Nonfinite numeric value".into());
+                }
+                // TOML requires a decimal part for floating point values.
+                format!("{number:?}")
+            } else {
+                Value::String(raw.to_owned()).to_string()
             };
             output.push_str(&format!("{} = {value}\n", key.trim()));
         }
@@ -223,6 +228,18 @@ mod tests {
         let converted = legacy_to_toml(&toml_to_legacy(source).unwrap()).unwrap();
         assert_eq!(Catalog::parse_toml(&converted).unwrap(), catalog);
     }
+    #[test]
+    fn legacy_names_preserve_string_type_during_migration() {
+        for name in ["123", "true", "false", "1.25", "NaN", "Normal move", "\"123\""] {
+            let source = format!(
+                "[kirby.neutral.test]\nname={name}\nstart_delay=0\nactions=wait:1\n"
+            );
+            let expected = Catalog::parse(&source).unwrap();
+            let converted = legacy_to_toml(&source).unwrap();
+            assert_eq!(Catalog::parse_toml(&converted).unwrap(), expected, "{name}");
+        }
+    }
+
     #[test]
     fn rejects_invalid_toml_and_semantics() {
         assert!(Catalog::parse_toml("[kirby.neutral.test]\nactions = wait:1\n").is_err());

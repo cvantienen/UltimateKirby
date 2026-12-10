@@ -139,7 +139,7 @@ pub(super) unsafe fn prepare_mapper_overlay(
     // Restore 1.0.4's immediate pre-map refresh without its roster
     // scan: only resolve a recently observed human fighter ID.
     // Revalidate identity on every refresh; never retain a pointer.
-    refresh_selected_fighter(index);
+    physical_menu::refresh_selected_fighter(index);
     if let Ok(mut state) = STATE.try_lock() {
         if state.session_route.session.accepts(session_ticket)
             && state.session_route.mapping_index == Some(index)

@@ -9,12 +9,15 @@ use kirby_assist_core::sequence_config::SequenceLibrary;
 use std::sync::{atomic::AtomicUsize, Mutex, OnceLock};
 #[path = "../../../src/game_reader/native.rs"]
 mod native_abi;
+#[path = "../../../src/game_reader/sampling.rs"]
+mod sampling;
 mod native_params {
     pub const PARAM_GROUND_BRAKE: u64 = 0x0c8cc9db76;
     pub const PARAM_AIR_ACCEL_Y: u64 = 0xba18057d9;
     pub const PARAM_AIR_SPEED_Y_STABLE: u64 = 0x12ec5626fe;
 }
 thread_local! {
+    static CURRENT_SAMPLE: std::cell::Cell<Option<sampling::MatchSample>> = const { std::cell::Cell::new(None) };
     static LINKS:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
     static LINK_READS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};
     static INVALIDATE_GEOMETRY_ON_SCALE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -87,6 +90,10 @@ impl Actor {
     }
 }
 mod game_reader {
+    pub fn current() -> Option<super::sampling::MatchSample> {
+        super::CURRENT_SAMPLE.with(|sample| sample.get())
+            .filter(|sample| sample.fighter(sample.local, std::time::Instant::now()).is_some())
+    }
     pub use kirby_assist_core::shared::native_input::controller_index;
     pub unsafe fn manager_pointer(slot: *const *mut Object) -> *mut Object {
         slot.read()

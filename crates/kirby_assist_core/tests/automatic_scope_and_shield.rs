@@ -62,6 +62,7 @@ fn targets(status: i32) -> [Option<ReactionTarget>; 8] {
         frame: 0.,
         rate: 1.,
         position: [10., 0.],
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
         vulnerable_in: Some(0.),
         actionable_in: None,

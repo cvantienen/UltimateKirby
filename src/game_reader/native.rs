@@ -240,6 +240,17 @@ const _: () = {
 // Declarations do not execute queries: a call such as game::status_kind(object)
 // in live.rs does. Changing a type here changes how that call crosses the ABI.
 extern "C" {
+    // Pinned skyline-smash cpp.rs:6468; lua_const.rs:22167-22177 masks.
+    #[link_name = "\u{1}_ZN3app8lua_bind27GroundModule__is_touch_implEPNS_26BattleObjectModuleAccessorEj"]
+    pub fn ground_touch(module_accessor: *mut Object, touch_mask: u32) -> bool;
+    // Pinned skyline-smash cpp.rs:18397; returns a signed HIT_STATUS value.
+    #[link_name = "\u{1}_ZN3app8lua_bind25HitModule__get_whole_implEPNS_26BattleObjectModuleAccessorEi"]
+    pub fn whole_hit_status(module_accessor: *mut Object, index: i32) -> i32;
+    // Pinned skyline-smash cpp.rs:1272,16058; no native pointers retained.
+    #[link_name = "\u{1}_ZN3app5stage12get_stage_idEv"]
+    pub fn stage_id() -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind36FighterInformation__stock_count_implEPNS_18FighterInformationE"]
+    pub fn stock_count(information: *mut Object) -> u64;
     // Pinned skyline-smash cpp.rs, app::smashball::is_training_mode.
     #[link_name = "\u{1}_ZN3app9smashball16is_training_modeEv"]
     /// Queries whether the current scene is Training Mode.

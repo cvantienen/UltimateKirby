@@ -1,7 +1,7 @@
 //! Always-collected fighter facts; expensive geometry and readiness stay separate.
 use super::{
     native as game,
-    sampling::{FighterSample, Source},
+    sampling::{AdditionalFighterFacts, FighterSample, JumpCounts, ShieldHealth, Source, OBSERVED_TRANSITIONS},
 };
 use kirby_assist_core::fighters::native_states::{self, status, work_ids};
 
@@ -11,6 +11,13 @@ macro_rules! read {
         game::$name($($args),*)
     }};
 }
+
+// Work identifiers and contact masks from pinned skyline-smash lua_const.rs.
+const SHIELD_CURRENT: i32 = 0x6;
+const SHIELD_MAXIMUM: i32 = 0x8;
+const JUMPS_USED: i32 = 0x10000002;
+const JUMPS_MAXIMUM: i32 = 0x10000003;
+const CONTACT_MASKS: [u32; 4] = [0x8, 0x2, 0x4, 0x1];
 
 pub struct NativeSource;
 impl Source for NativeSource {
@@ -37,6 +44,21 @@ unsafe fn collect(id: u32) -> Option<FighterSample> {
     let damage_stop = stopped && read!(is_damage_stop, object);
     let damage_status = (status::DAMAGE..=status::DAMAGE_FALL).contains(&status);
     let capture_links = [read!(is_link, object, 0), read!(is_link, object, 2)];
+    let shield_current = read!(work_float, object, SHIELD_CURRENT);
+    let shield_maximum = read!(work_float, object, SHIELD_MAXIMUM);
+    let jumps_used = read!(work_int, object, JUMPS_USED);
+    let jumps_maximum = read!(work_int, object, JUMPS_MAXIMUM);
+    let hit_status = read!(whole_hit_status, object, 0);
+    let additional = AdditionalFighterFacts {
+        shield: (shield_current.is_finite() && shield_maximum.is_finite()
+            && shield_current >= 0. && shield_maximum > 0.)
+            .then_some(ShieldHealth { current: shield_current, maximum: shield_maximum }),
+        jumps: (jumps_used >= 0 && jumps_maximum > 0 && jumps_used <= jumps_maximum)
+            .then_some(JumpCounts { used: jumps_used, maximum: jumps_maximum }),
+        ground_contact: CONTACT_MASKS.map(|mask| read!(ground_touch, object, mask)),
+        hit_status: (0..=3).contains(&hit_status).then_some(hit_status),
+        transitions: OBSERVED_TRANSITIONS.map(|term| read!(transition_enabled, object, term)),
+    };
     let f = FighterSample {
         id,
         kind: read!(fighter_kind, id),
@@ -66,6 +88,8 @@ unsafe fn collect(id: u32) -> Option<FighterSample> {
                 work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME,
             )
         }),
+        additional,
+        stocks: None,
         shield_stun: (status == native_states::GUARD_DAMAGE).then(|| {
             read!(
                 work_int,

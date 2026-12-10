@@ -4,21 +4,29 @@
 //! information to the assistance logic.
 use super::*;
 
+#[path = "observation/admission.rs"]
 mod admission;
+#[path = "observation/collection.rs"]
 mod collection;
+#[path = "observation/combat_collection.rs"]
 mod combat_collection;
+#[path = "observation/damage_collection.rs"]
 mod damage_collection;
+#[path = "observation/defense_collection.rs"]
 mod defense_collection;
 #[path = "../../live/decisions/defense_sampling.rs"]
 mod defense_sampling;
+#[path = "observation/ledge_collection.rs"]
 mod ledge_collection;
 #[path = "../../live/decisions/ledge_sampling.rs"]
 mod ledge_sampling;
+#[path = "observation/native_basics.rs"]
 mod native_basics;
 #[path = "../../live/decisions/publication.rs"]
 mod publication;
 #[path = "../../live/decisions/reaction_sampling.rs"]
 mod reaction_sampling;
+#[path = "observation/snapshot.rs"]
 mod snapshot;
 #[path = "../../live/decisions/survival_sampling.rs"]
 mod survival_sampling;

@@ -76,7 +76,7 @@ impl Runtime {
 /// Returns the `copied_target` result.
 /// Gets the copied target result.
 fn copied_target(target: &ObservedTarget) -> Opponent {
-    target.opponent(crate::fighters::native_states::situation::GROUND, None)
+    target.opponent(target.situation, None)
 }
 
 /// The locked target: live follow facts first, else the copied snapshot.

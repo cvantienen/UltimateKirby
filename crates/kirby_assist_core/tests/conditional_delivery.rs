@@ -71,6 +71,7 @@ fn react(
         frame: 10.,
         rate: 1.,
         position: [10., 0.],
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
         vulnerable_in: None,
         actionable_in: None,

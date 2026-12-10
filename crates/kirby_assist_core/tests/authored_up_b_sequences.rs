@@ -136,6 +136,7 @@ fn target(e: Opponent) -> [Option<kirby_assist_core::policies::spot_dodge::roll_
         frame: 0.,
         rate: 1.,
         position: e.position,
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
         vulnerable_in: None,
         actionable_in: None,

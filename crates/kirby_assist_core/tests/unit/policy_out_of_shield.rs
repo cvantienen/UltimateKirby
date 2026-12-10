@@ -302,6 +302,7 @@ fn copied_target_preserves_common_observation_facts() {
         frame: 5.5,
         rate: 1.25,
         position: [2., -3.],
+        situation: crate::fighters::native_states::situation::AIR,
         velocity_x: 0.5,
         vulnerable_in: Some(0.),
         actionable_in: Some(4.),
@@ -309,6 +310,7 @@ fn copied_target_preserves_common_observation_facts() {
 
     assert_eq!(opponent.id, 7);
     assert_eq!(opponent.status, 12);
+    assert_eq!(opponent.situation, crate::fighters::native_states::situation::AIR);
     assert_eq!(opponent.position, [2., -3.]);
     assert_eq!(opponent.velocity, [0.5, 0.]);
     assert!(opponent.vulnerable);

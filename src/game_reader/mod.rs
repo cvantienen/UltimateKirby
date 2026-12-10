@@ -1,12 +1,20 @@
-//! Central baseline scheduling and native-read boundary. Baseline fields are shared
-//! only within the current mapper callback; feature-specific queries stay live.
+//! Central latest-state sampling and native-read boundary. Fighter facts and
+//! auxiliary queries are shared within one validated game-thread callback lease.
 pub(crate) mod controller;
 mod hid;
 mod native;
+pub(crate) mod queries;
 
 pub(crate) use hid::selected_hid_buttons;
 pub(crate) use kirby_assist_core::shared::native_input::controller_index;
 pub(crate) use native::*;
+pub(crate) use queries::{
+    attack_active, attack_geometry, attack_infliction_now, cancel_enabled, cancel_frame, check_button_on,
+    check_dead_area, clatter_time, cliff_position, hit_status, is_flag, joint_position,
+    link_node_object_id, motion_end_frame,
+    normal_hit_frame, param_float, passable_ground, pos_z, ray_check, scale, team_owner_id,
+    transition_enabled, ground_touch, whole_hit_status,
+};
 
 /// Copies the manager pointer at the already validated singleton slot.
 /// # Safety

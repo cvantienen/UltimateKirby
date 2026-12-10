@@ -31,6 +31,7 @@ fn t(status: i32, x: f32, n: f32) -> Target {
         frame: n,
         rate: 1.,
         position: [x, 0.],
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
         vulnerable_in: Some(999.),
         actionable_in: None,

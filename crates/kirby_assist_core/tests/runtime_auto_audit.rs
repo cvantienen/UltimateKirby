@@ -73,6 +73,7 @@ fn targets(frame: f32) -> [Option<Target>; 8] {
         frame,
         rate: 0.,
         position: [10., 0.],
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
         vulnerable_in: None,
         actionable_in: None,
