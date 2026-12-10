@@ -40,13 +40,9 @@ fn unified_menu_uses_l_only_navigation_and_r3_tap_or_hold() {
     let selected = menu.row;
     menu.input(MAPPER_L, &presets);
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
-    assert!(!menu.mode_rule_list);
-    menu.input(MAPPER_L, &presets);
     assert!(menu.mode_rule_list);
-    menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
-    for _ in 1..30 {
-        menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
-    }
+    menu.input(MAPPER_L, &presets);
+    menu.input(MAPPER_L | MAPPER_ZR, &presets);
     assert_eq!(menu.menu_action_cursor, Some(0));
     menu.input(MAPPER_L, &presets);
     assert_eq!(menu.menu_action_cursor, Some(0));
@@ -54,7 +50,7 @@ fn unified_menu_uses_l_only_navigation_and_r3_tap_or_hold() {
     assert_eq!(selected, menu.mode_editor_origin.unwrap().0);
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
     menu.input(0, &presets);
-    assert_eq!(menu.menu_action_cursor, Some(0));
+    assert_eq!(menu.menu_action_cursor, None);
 }
 
 #[test]
@@ -66,7 +62,7 @@ fn unified_pages_combine_reactions_and_assists_and_ignore_other_controls() {
     assert!(menu.display_rows().contains(&MenuRow::RollRules));
     assert!(menu.display_rows().contains(&MenuRow::AutoTech));
     let row = menu.row;
-    for button in [MAPPER_ZR, MAPPER_R, MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_Y] {
+    for button in [MAPPER_R, MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_Y] {
         tap_menu(&mut menu, &presets, MAPPER_L | button);
         assert_eq!(menu.row, row);
         assert_eq!(menu.training_category, 2);
@@ -77,8 +73,13 @@ fn unified_pages_combine_reactions_and_assists_and_ignore_other_controls() {
     tap_menu(&mut menu, &presets, MAPPER_L | MAPPER_ZL);
     assert_eq!(menu.training_category, 3);
     assert!(menu.tuning_page);
-    tap_menu(&mut menu, &presets, MAPPER_L | MAPPER_ZL);
+    for _ in 0..MenuSelection::TUNING_GROUPS.len() {
+        tap_menu(&mut menu, &presets, MAPPER_L | MAPPER_ZL);
+        if menu.appearance_page() { break; }
+    }
     assert!(menu.appearance_page());
+    tap_menu(&mut menu, &presets, MAPPER_L | MAPPER_ZL);
+    assert!(menu.battle_logs_page());
     tap_menu(&mut menu, &presets, MAPPER_L | MAPPER_ZL);
     assert_eq!(menu.training_category, 0);
 }
@@ -212,7 +213,6 @@ fn spot_punish_starts_on_and_is_reachable_and_toggleable() {
     assert!(!menu.spot_punish);
     menu.input(0, presets);
     menu.input(MAPPER_L | MENU_STICK_CLICK, presets);
-    menu.input(MAPPER_L, presets);
     assert!(menu.mode_rule_list);
     menu.cancel_actions();
     assert!(!menu.spot_punish);
@@ -228,7 +228,6 @@ fn auto_tech_toggles_once_and_survives_input_reset() {
     menu.input(0, presets);
     assert!(!menu.auto_tech);
     menu.input(MAPPER_L | MENU_STICK_CLICK, presets);
-    menu.input(MAPPER_L, presets);
     assert!(menu.auto_tech && menu.cancel_pending);
     menu.input(MAPPER_L | MENU_STICK_CLICK, presets);
     assert!(menu.auto_tech);
@@ -236,7 +235,6 @@ fn auto_tech_toggles_once_and_survives_input_reset() {
     assert!(menu.auto_tech);
     menu.input(0, presets);
     menu.input(MAPPER_L | MENU_STICK_CLICK, presets);
-    menu.input(MAPPER_L, presets);
     assert!(!menu.auto_tech);
 }
 
@@ -250,12 +248,10 @@ fn kirby_helpers_default_on_and_classic_monitor_chord_does_not_toggle() {
     assert!(menu.idle_crouch && menu.tilt_turn);
     menu.row = MenuRow::IdleCrouch;
     menu.input(MAPPER_L | MENU_STICK_CLICK, presets);
-    menu.input(MAPPER_L, presets);
     assert!(!menu.idle_crouch && menu.cancel_pending);
     menu.input(0, presets);
     menu.row = MenuRow::TiltTurn;
     menu.input(MAPPER_L | MENU_STICK_CLICK, presets);
-    menu.input(MAPPER_L, presets);
     assert!(!menu.tilt_turn);
     menu.input(0, presets);
     let hidden = menu.menu_hidden;
@@ -363,7 +359,6 @@ fn mash_is_a_menu_row_and_pad_release_does_not_toggle_twice() {
     menu.input(0, presets);
     menu.row = MenuRow::AutoMash;
     menu.input(MAPPER_L | MENU_STICK_CLICK, presets);
-    menu.input(MAPPER_L, presets);
     assert!(menu.toggle_mash && menu.cancel_pending);
     assert_eq!(
         menu.settings(presets, AssistSettings::default())
@@ -374,7 +369,6 @@ fn mash_is_a_menu_row_and_pad_release_does_not_toggle_twice() {
     assert!(!menu.toggle_mash);
     menu.input(0, presets);
     menu.input(MAPPER_L | MENU_STICK_CLICK, presets);
-    menu.input(MAPPER_L, presets);
     assert!(menu.toggle_mash);
     menu.input(0, presets);
     menu.input(MENU_TOGGLE_CHORD, presets);
@@ -630,7 +624,7 @@ fn direct_controls_keep_training_permissions_and_release_quarantine() {
     for _ in 0..6 {
         menu.input_with_editing(0, &presets, false);
         menu.input_with_editing(MAPPER_L | MAPPER_ZL, &presets, false);
-        assert_ne!(menu.training_category, 3, "fighter editing stays Training-only");
+        assert!(!menu.tuning_save_requested, "fighter saving stays Training-only");
         }
 }
 
@@ -643,15 +637,13 @@ fn direct_appearance_retains_save_and_defaults_without_fighter_browsing() {
     menu.menu_hidden = false;
     assert_eq!(menu.appearance_panel().body.len(), MenuSelection::APPEARANCE_ROWS);
     menu.appearance.theme = 2;
-    menu.appearance_row = 14;
+    menu.appearance_row = 13;
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
-    menu.input(MAPPER_L, &presets);
     assert!(menu.appearance_save_requested);
     assert_eq!(menu.appearance.theme, 2);
     menu.input(0, &presets);
-    menu.appearance_row = 13;
+    menu.appearance_row = 12;
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
-    menu.input(MAPPER_L, &presets);
     assert_eq!(menu.appearance, Appearance::default());
 }
 
@@ -711,6 +703,7 @@ fn fighter_boolean_settings_toggle_both_directions_in_category_and_link_pages() 
                 menu.open_page(MenuRow::FighterSettings);
                 menu.quick_menu = false;
             }
+            menu.tuning_group = MenuSelection::tuning_row_group(row);
             menu.tuning_values[row] = f32::from(initially_enabled);
             menu.tuning_row = row;
             for expected in [!initially_enabled, initially_enabled] {

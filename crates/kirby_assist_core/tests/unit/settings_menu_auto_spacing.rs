@@ -170,9 +170,7 @@ fn opening_and_browsing_recipe_tools_does_not_cancel_held_ledge_or_spacing() {
         m.recipe_editing = false;
         assert!(!m.cancel_pending);
         m.input_with_editing(MAPPER_L, &presets, true);
-        for _ in 0..30 {
-            m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &presets, true);
-        }
+        m.input_with_editing(MAPPER_L | MAPPER_ZR, &presets, true);
         assert!(m.menu_action_cursor.is_some());
         assert!(!m.cancel_pending);
         assert_eq!(m.auto_spacing_held(), spacing);

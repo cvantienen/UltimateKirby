@@ -105,6 +105,11 @@ impl State {
         }
     }
 
+    pub(super) fn ended(&mut self, now: Instant) {
+        self.end(now, EndReason::Ended);
+        self.phase(false, now);
+    }
+
     pub(super) fn phase(&mut self, active: bool, now: Instant) {
         if self.phase_active && !active { self.inactive_since = now; }
         self.phase_active = active;
@@ -227,7 +232,11 @@ pub fn end() {
 }
 
 pub fn ended() {
-    finish(EndReason::Ended);
+    let Some(service) = SERVICE.get() else { return; };
+    let Ok(mut state) = service.state.try_lock() else { return; };
+    state.ended(Instant::now());
+    // A verified result authorizes idle even if subsequent scene callbacks stop.
+    ACTIVE.store(false, Ordering::Release);
 }
 
 fn finish(reason: EndReason) {
@@ -280,7 +289,8 @@ pub(super) fn save_to(directory: &str, bytes: &[u8], active: impl Fn() -> bool) 
     let path = format!("{directory}/match_{stamp}_{sequence}.bin");
     let temporary = format!("{path}.tmp");
     idle()?;
-    let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary).map_err(SaveError::Io)?;
+    // Skyline does not let create_new imply create, unlike the host std library.
+    let mut file = OpenOptions::new().write(true).create(true).create_new(true).open(&temporary).map_err(SaveError::Io)?;
     let result = (|| {
         idle()?;
         // Skyline's filesystem rejects writes beyond EOF, unlike the host filesystem.

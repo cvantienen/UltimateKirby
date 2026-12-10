@@ -20,11 +20,14 @@ fn action(m: &mut MenuSelection, p: &MenuPresets, label: &str, training: bool) -
 
 fn category(m: &mut MenuSelection, p: &MenuPresets, forward: bool, training: bool) -> u32 {
     if !m.training_categories_active { m.set_training_category(0); }
-    let count = if forward { 1 } else { MenuSelection::TRAINING_CATEGORIES.len() - 1 };
+    let target = (m.training_category + MenuSelection::TRAINING_CATEGORIES.len() as u8 - 1)
+        % MenuSelection::TRAINING_CATEGORIES.len() as u8;
+    let count = if forward { 1 } else { 32 };
     let mut mask = 0;
     for _ in 0..count {
         m.input_with_editing(MAPPER_L, p, training);
         mask = m.input_with_editing(MAPPER_L | MAPPER_ZL, p, training);
+        if !forward && m.training_category == target { break; }
     }
     mask
 }
@@ -66,16 +69,15 @@ fn face_shortcuts_are_inert_and_actions_save_without_face_buttons() {
     assert_eq!(consumed & face, 0);
     assert!(!m.appearance_save_requested);
     m.input(MAPPER_L, &p);
-    for _ in 0..30 { m.input(MAPPER_L | MENU_STICK_CLICK, &p); }
+    m.input(MAPPER_L | MAPPER_ZR, &p);
     assert_eq!(m.menu_action_cursor, Some(0));
     for _ in 0..3 {
-        m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+        m.input(MAPPER_L, &p);
         m.input(MAPPER_L | DPAD_DOWN, &p);
     }
     assert_eq!(m.recipe_panel(&p).focus, Some(3));
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK, &p);
-    m.input(MAPPER_L, &p);
     assert!(m.appearance_save_requested);
     assert!(m.menu_action_cursor.is_none());
 }
@@ -104,13 +106,13 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
     let enabled = m.auto_tech;
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
-    m.input_with_editing(MAPPER_L, &p, false);
     assert_eq!(m.auto_tech, !enabled);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
     assert_eq!(m.auto_tech, !enabled);
     m.input_with_editing(0, &p, false);
     category(&mut m, &p, true, false);
-    assert_eq!(m.training_category, MenuSelection::APPEARANCE_CATEGORY);
+    assert_eq!(m.training_category, 3, "fighter settings remain viewable outside Training");
+    assert!(!m.tuning_save_requested);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_Y, &p, false);
     assert!(!m.appearance_save_requested && !m.save_requested);
@@ -528,14 +530,16 @@ fn pages_cycle_directly_without_a_category_screen() {
     m.menu_hidden = false;
     m.set_training_category(0);
     m.input(0, &p);
-    for page in [1, 2, 3, 4, 0] {
+    for _ in 0..32 {
         m.input(MAPPER_L, &p);
         m.input(MAPPER_L | MAPPER_ZL, &p);
-        assert_eq!(m.training_category, page);
+        let page = m.training_category;
         assert!(!m.training_tab_focus);
         m.input(MAPPER_L | MAPPER_ZL, &p);
         assert_eq!(m.training_category, page);
+        if page == 0 { break; }
     }
+    assert_eq!(m.training_category, 0);
 }
 
 #[test]
@@ -620,7 +624,6 @@ fn menu_has_five_ledge_rows_and_separate_buttons_assists_without_editor_or_previ
     let enabled = m.auto_tech;
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
-    m.input_with_editing(MAPPER_L, &p, false);
     assert_eq!(m.auto_tech, !enabled);
     m.input_with_editing(0, &p, false);
     action(&mut m, &p, "Ledge page", false);
@@ -949,7 +952,6 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
     m.row = MenuRow::AutoMash;
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
-    m.input_with_editing(MAPPER_L, &p, false);
     assert!(m.toggle_mash);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
     assert!(!m.toggle_mash);

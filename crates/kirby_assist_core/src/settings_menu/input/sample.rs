@@ -8,7 +8,6 @@ impl MenuSelection {
         let cancel = !allow_editing
             && (self.preview_slot.is_some_and(|slot| !slot.is_button())
                 || self.recipe_editing
-                || self.tuning_page
                 || self.mode_editor_origin.is_some()
                 || self.managing()
                 || self.editor.as_ref().is_some_and(|e| e.command_active()));

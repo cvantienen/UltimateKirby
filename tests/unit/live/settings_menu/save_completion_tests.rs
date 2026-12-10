@@ -120,15 +120,15 @@ fn tap(selection: &mut MenuSelection, profiles: &FighterProfiles, buttons: u32) 
 fn select_action(selection: &mut MenuSelection, profiles: &FighterProfiles, label: &str) {
     let presets = &profiles.profile(15).unwrap().menu_options;
     selection.input(MAPPER_L, presets);
-    for _ in 0..30 { selection.input(MAPPER_L | MENU_STICK_CLICK, presets); }
+    selection.input(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_ZR, presets);
     selection.input(MAPPER_L, presets);
     let index = selection.menu_actions().iter().position(|action| *action == label).unwrap();
     for _ in 0..index {
         selection.input(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN, presets);
         selection.input(MAPPER_L, presets);
     }
+    assert_eq!(selection.menu_action_cursor, Some(index), "action cursor for {label}");
     selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
-    selection.input(MAPPER_L, presets);
 }
 
 #[test]
@@ -747,7 +747,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     };
     let save_action = |menu: &mut SettingsMenu| {
         sample(menu, MAPPER_L);
-        for _ in 0..30 { sample(menu, MAPPER_L | MENU_STICK_CLICK); }
+        sample(menu, MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_ZR);
         sample(menu, MAPPER_L);
         let action = if menu.selections[&15].tuning_page {
             "Save fighter settings"

@@ -3,8 +3,11 @@ use super::*;
 impl MenuSelection {
     /// Returns an optional `tuning_input` value.
     pub(super) fn tuning_input(&mut self, s: &Sample) -> Option<u32> {
-        if !(s.editing && s.allow_editing && self.tuning_page) {
+        if !(s.editing && s.navigation && self.tuning_page) {
             return None;
+        }
+        if !s.allow_editing {
+            return Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS));
         }
         if !(0..crate::fighters::fighter_tuning::COUNT).any(|i| self.tuning_group_visible(i)) {
             self.change_tuning_group(true);

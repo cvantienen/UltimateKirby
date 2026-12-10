@@ -28,7 +28,6 @@ fn settings_navigation_adjustment_reset_and_save_never_start_actions() {
     let tap = |m: &mut MenuSelection, b| {
         m.input(0, &p);
         let consumed = m.input(b | MENU_STICK_CLICK | crate::shared::native_input::MAPPER_L, &p);
-        if b == MENU_STICK_CLICK { m.input(crate::shared::native_input::MAPPER_L, &p); }
         consumed
     };
     tap(&mut m, DPAD_RIGHT);
@@ -38,11 +37,11 @@ fn settings_navigation_adjustment_reset_and_save_never_start_actions() {
     assert_eq!(m.appearance.scale, 105);
     super::super::select_menu_action(&mut m, &p, "Save appearance", true);
     assert!(m.appearance_save_requested);
-    m.appearance_row = 14;
+    m.appearance_row = 13;
     tap(&mut m, MENU_STICK_CLICK);
     assert!(m.appearance_save_requested);
     assert!(!m.save_requested && m.preview_slot.is_none());
-    m.appearance_row = 13;
+    m.appearance_row = 12;
     tap(&mut m, MENU_STICK_CLICK);
     assert_eq!(m.appearance, Appearance::default());
     m.appearance_row = 0;
@@ -65,15 +64,13 @@ fn appearance_actions_require_navigation_but_saving_does_not_require_training() 
     assert_eq!(m.input_with_editing(MAPPER_Y, &p, false) & MAPPER_Y, 0);
     assert!(!m.appearance_save_requested);
     m.input_with_editing(0, &p, false);
-    m.appearance_row = 14;
+    m.appearance_row = 13;
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
-    m.input_with_editing(MAPPER_L, &p, false);
     assert!(m.appearance_save_requested);
     assert!(!m.save_requested && m.preview_slot.is_none());
     m.input_with_editing(0, &p, false);
-    m.appearance_row = 14;
+    m.appearance_row = 13;
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
-    m.input_with_editing(MAPPER_L, &p, false);
     assert!(
         m.appearance_save_requested,
         "the selected Save row must work too"
@@ -137,7 +134,7 @@ fn ordered_appearance_fields_adjust_the_displayed_setting() {
         (3, "Width:"), (4, "Height:"), (5, "Location:"),
         (6, "Position X:"), (7, "Position Y:"), (8, "Horizontal inset:"),
         (9, "Vertical inset:"), (10, "Corner rounding:"),
-        (11, "Background opacity:"), (12, "Show help:"),
+        (11, "Background opacity:"),
     ] {
         m.appearance_row = row;
         let before = m.appearance_panel();

@@ -203,10 +203,10 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     let gap = 6.0 * scale;
     let [width, max_height] = view.appearance.panel_size(display.x, display.y);
     igPushFont(std::ptr::null_mut(), text_size);
-    let compact_controls = c"Hold L: D-pad move/adjust | R3 select (hold: Actions) | ZL next | Minus hide";
+    let compact_controls = c"Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close";
     let footer = view.direct_controls.as_deref().unwrap_or(compact_controls);
     let content_width = (width - 8.0 * scale).max(1.0);
-    let height = if view.mode == 0 && view.focus.is_none() && view.body.is_empty()
+    let height = if !view.battle_logs && view.mode == 0 && view.focus.is_none() && view.body.is_empty()
         && !view.training_tab_focus && view.contextual_help.is_none() && view.status.is_none()
     {
         let rows: f32 = view.values.iter()
@@ -325,16 +325,8 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         0 as _,
     );
     icon_label(
-        if view.training_tab_focus {
-            c"CATEGORIES"
-        } else {
-            current.map_or(c"KIRBY ASSIST", |label| label.as_c_str())
-        },
-        if view.training_tab_focus {
-            MenuIcon::Grid
-        } else {
-            category_icon(view.training_category as usize)
-        },
+        current.map_or(c"KIRBY ASSIST", |label| label.as_c_str()),
+        category_icon(view.training_category as usize),
         scale,
         accent(view),
     );
@@ -344,7 +336,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let footer = if let Some(controls) = &view.direct_controls {
         controls.as_c_str()
     } else {
-        c"Hold L: D-pad move/adjust | R3 select (hold: Actions) | ZL next | Minus hide"
+        c"Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close"
     };
     let footer_height = igCalcTextSize(
         footer.as_ptr(),
@@ -363,18 +355,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         )
         .y + 2.0 * scale
     });
-    let help = view
-        .contextual_help
-        .as_ref()
-        .filter(|_| available.y > line * 12.0);
-    let help_height = help.map_or(0.0, |help| {
-        igCalcTextSize(help.as_ptr(), std::ptr::null(), false, available.x.max(1.0)).y + 4.0 * scale
-    });
-    let help = help.filter(|_| help_height < available.y * 0.25);
-    let help_height = if help.is_some() { help_height } else { 0.0 };
-    let height =
-        (available.y - footer_height - status_height - help_height - 12.0 * scale)
-            .max(1.0);
+    let height = (available.y - footer_height - status_height - 12.0 * scale).max(1.0);
     let shown = igBeginChild_Str(
         c"##workspace".as_ptr(),
         ImVec2_c { x: 0.0, y: height },
@@ -385,8 +366,8 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
             | ImGuiWindowFlags_NoSavedSettings) as _,
     );
     if shown {
-        if view.training_tab_focus {
-            draw_categories(view, scale);
+        if view.battle_logs && view.focus.is_none() {
+            draw_recording_status(scale);
         } else if view.focus.is_some()
             || view.values.is_empty()
             || view.mode != 0
@@ -436,9 +417,6 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     }
     igEndChild();
     igSeparator();
-    if let Some(help) = help {
-        section(help, palette::muted());
-    }
     if let Some(status) = status {
         icon_label(status, MenuIcon::Save, scale, footer_tint(status));
     }
@@ -504,63 +482,6 @@ unsafe fn keep_focus_visible(start: f32) {
     } else if end > top + viewport {
         igSetScrollY((end - viewport - 4.0).max(0.0));
     }
-}
-
-unsafe fn draw_categories(view: &Snapshot, scale: f32) {
-    let shown = igBeginChild_Str(
-        c"##categories".as_ptr(),
-        ImVec2_c {
-            x: 0.0,
-            y: (igGetContentRegionAvail().y - 12.0 * scale).max(1.0),
-        },
-        0 as _,
-        (ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground)
-            as _,
-    );
-    if shown {
-        let columns = 1;
-        let grid = igBeginTable(
-            c"##category_grid".as_ptr(),
-            columns,
-            ImGuiTableFlags_SizingStretchSame as _,
-            ImVec2_c { x: 0.0, y: 0.0 },
-            0.0,
-        );
-        if grid {
-            for (index, label) in view.categories.iter().enumerate() {
-                if index % columns as usize == 0 {
-                    igTableNextRow(0 as _, 0.0);
-                }
-                igTableNextColumn();
-                let selected = index == view.training_category as usize;
-                let row_start = igGetCursorScreenPos().y;
-                let height = igCalcTextSize(
-                    label.as_ptr(),
-                    std::ptr::null(),
-                    false,
-                    (igGetContentRegionAvail().x - igGetTextLineHeightWithSpacing()).max(1.0),
-                )
-                .y;
-                tile(height, scale, accent(view), selected);
-                icon_label(
-                    label,
-                    category_icon(index),
-                    scale,
-                    if selected {
-                        accent(view)
-                    } else {
-                        palette::text()
-                    },
-                );
-                if selected {
-                    keep_focus_visible(row_start);
-                }
-                igSpacing();
-            }
-            igEndTable();
-        }
-    }
-    igEndChild();
 }
 
 unsafe fn draw_detail(detail: &view::Detail) {
@@ -1008,11 +929,16 @@ unsafe fn draw_recording_status(scale: f32) {
         format!("Battle log: {} saved; {} samples observed", status.saved, status.samples)
     };
     if let Ok(message) = std::ffi::CString::new(message) {
-        igSetNextWindowPos(ImVec2_c { x: 8.0 * scale, y: 8.0 * scale },
-            ImGuiCond_Always as _, ImVec2_c { x: 0.0, y: 0.0 });
-        if igBegin(c"##kirby_battle_recording_status".as_ptr(), std::ptr::null_mut(), OVERLAY_FLAGS) {
-            card_text(&message);
+        icon_label(&message, MenuIcon::Save, scale, palette::muted());
+    }
+    for text in [
+        format!("Saved: {}   Failed: {}", status.saved, status.failed),
+        format!("Records: {}   Samples observed: {}", status.records, status.samples),
+        format!("Skipped callbacks: {}", status.skipped),
+        "SD: /ultimate/kirby_assist/battle_logs/".to_owned(),
+    ] {
+        if let Ok(text) = std::ffi::CString::new(text) {
+            card_text(&text);
         }
-        igEnd();
     }
 }

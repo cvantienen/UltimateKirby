@@ -53,8 +53,7 @@ fn appearance_widgets_follow_ordered_fields_and_narrow_width_range() {
         }
     }
     assert!(matches!(&snapshot.body_widgets[5], PanelWidget::Choice { .. }));
-    assert!(matches!(&snapshot.body_widgets[12], PanelWidget::Toggle { .. }));
-    for (row, expected) in [(13, "Restore defaults"), (14, "Save appearance")] {
+    for (row, expected) in [(12, "Restore defaults"), (13, "Save appearance")] {
         match &snapshot.body_widgets[row] {
             PanelWidget::Action { label } => assert_eq!(label.to_str().unwrap(), expected),
             _ => panic!("appearance row {row} must be an action"),
@@ -152,7 +151,7 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
     let command = |menu: &mut MenuSelection, label: &str| {
         let presets = &profile.menu_options;
         menu.input_with_editing(MAPPER_L, presets, true);
-        for _ in 0..30 { menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, true); }
+        menu.input_with_editing(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_ZR, presets, true);
         menu.input_with_editing(MAPPER_L, presets, true);
         let index = menu.menu_actions().iter().position(|action| *action == label).unwrap();
         for _ in 0..index {

@@ -24,8 +24,9 @@ fn direct_menu_keeps_contextual_controls_and_appearance_actions() {
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert!(snapshot.direct_controls.as_ref().unwrap().to_str().unwrap().contains("R3"));
     assert_eq!(snapshot.body.len(), MenuSelection::APPEARANCE_ROWS);
+    assert!(matches!(snapshot.body_widgets[12], PanelWidget::Action { .. }));
     assert!(matches!(snapshot.body_widgets[13], PanelWidget::Action { .. }));
-    assert!(matches!(snapshot.body_widgets[14], PanelWidget::Action { .. }));
+    assert!(!snapshot.body.iter().any(|line| line.to_bytes().starts_with(b"Show help")));
 }
 
 #[test]
@@ -99,7 +100,8 @@ fn labels_and_values_remain_separate_and_help_can_be_hidden() {
         .values
         .iter()
         .any(|v| v.enabled.is_some() && !v.value.to_bytes().is_empty()));
-    assert!(!snapshot.body.is_empty());
+    assert!(snapshot.body.is_empty());
+    assert!(snapshot.contextual_help.is_none());
     selection.appearance.show_help = false;
     assert!(build(profile, &selection, false, 0)
         .unwrap()
@@ -124,7 +126,7 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
     );
     assert!(matches!(
         snapshot.body_widgets[12],
-        PanelWidget::Toggle { enabled: true, .. }
+        PanelWidget::Action { .. }
     ));
     assert_eq!(snapshot.body_widgets.len(), snapshot.body.len());
     assert_eq!(selection.revision, revision);

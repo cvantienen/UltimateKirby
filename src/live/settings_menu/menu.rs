@@ -315,7 +315,6 @@ unsafe extern "C" fn draw() {
     if !menu_requested || !super::super::RUNTIME_ENABLED.load(Ordering::Acquire) {
         return;
     }
-    draw_recording_status(scale);
     let Some(view) =
         RENDER_VIEW.with(|retained| render_snapshot(&VIEW, &mut retained.borrow_mut()))
     else {

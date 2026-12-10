@@ -3,11 +3,14 @@ use super::*;
 impl MenuSelection {
     pub fn menu_actions(&self) -> Vec<&'static str> {
         let mut actions = vec!["Return to page", "Back"];
+        if self.battle_logs_page() {
+            return actions;
+        }
         if self.appearance_page() {
             actions.extend(["Restore appearance defaults", "Save appearance"]);
         } else if self.editing_allowed() {
             if self.tuning_page {
-                actions.extend(["Previous setting group", "Next setting group", "Restore selected setting", "Save fighter settings"]);
+                actions.extend(["Restore selected setting", "Save fighter settings"]);
             } else if self.managing() {
                 actions.extend(["Confirm selected item / erase character", "Insert character", "Save name", "Alphabet / term picker"]);
             } else if self.mode_rule_list {
@@ -27,16 +30,14 @@ impl MenuSelection {
     }
 
     pub(super) fn page_cycle_input(&mut self, s: &Sample) -> Option<u32> {
-        if !s.editing || s.toggled || s.buttons & MAPPER_L == 0 || s.buttons & MAPPER_ZL == 0 {
+        if !s.editing || s.toggled || !s.navigation || s.buttons & MAPPER_ZL == 0 {
             return None;
         }
         if s.pressed & MAPPER_ZL != 0 {
-            let current = if self.training_category < Self::TRAINING_CATEGORIES.len() as u8 {
-                self.training_category
-            } else if self.tuning_page { 3 } else if self.modes_menu { 2 } else if self.button_menu { 1 } else { 0 };
-            let next = cycle(current as usize, Self::TRAINING_CATEGORIES.len(), true) as u8;
-            self.menu_action_cursor = None;
-            self.set_training_category(self.allowed_category(next, true, s.allow_editing));
+            if self.training_category >= Self::TRAINING_CATEGORIES.len() as u8 {
+                self.training_category = if self.tuning_page { 3 } else if self.modes_menu { 2 } else if self.button_menu { 1 } else { 0 };
+            }
+            self.next_menu_page();
         }
         self.pad_quarantine |= MAPPER_ZL;
         Some(s.consume(MAPPER_L | MAPPER_ZL))
@@ -73,6 +74,9 @@ impl MenuSelection {
         if !s.editing || !s.navigation || s.toggled {
             return None;
         }
+        if self.battle_logs_page() {
+            return Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS));
+        }
         let command = s.pressed & EDITOR_OWNED_BUTTONS;
         let held_commands = s.buttons & EDITOR_OWNED_BUTTONS;
         let select = s.pressed & MENU_STICK_CLICK != 0 && s.pad == 0;
@@ -103,6 +107,9 @@ impl MenuSelection {
                 None
             }
         } else if self.tuning_page {
+            if !s.allow_editing {
+                return Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS));
+            }
             if command & MAPPER_Y != 0 {
                 Some("Save fighter settings")
             } else if command & MAPPER_X != 0 {
@@ -117,7 +124,8 @@ impl MenuSelection {
                     == 1.0;
                 self.adjust_tuning(!enabled);
                 self.changed();
-                None
+                self.pad_quarantine |= MENU_STICK_CLICK;
+                return Some(s.consume(MAPPER_L));
             } else {
                 None
             }
@@ -201,21 +209,6 @@ impl MenuSelection {
             } else {
                 None
             }
-        } else if command & (MAPPER_ZL | MAPPER_ZR) != 0 {
-            let forward = command & MAPPER_ZR != 0;
-            let category = if self.training_category < Self::TRAINING_CATEGORIES.len() as u8 {
-                self.training_category
-            } else if self.button_menu {
-                1
-            } else if self.modes_menu {
-                2
-            } else {
-                0
-            };
-            let next = cycle(category as usize, Self::TRAINING_CATEGORIES.len(), forward) as u8;
-            let next = self.allowed_category(next, forward, s.allow_editing);
-            self.set_training_category(next);
-            None
         } else if Self::page_link(self.row) && select {
             Some("Open selected page")
         } else if self.row.slot().is_some() && s.allow_editing {

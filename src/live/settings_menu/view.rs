@@ -123,6 +123,7 @@ pub(super) use presentation_cache::Detail;
 /// Fully owned, revision-tagged presentation data consumed by the draw callback.
 pub(super) struct Snapshot {
     pub(super) direct_controls: Option<CString>,
+    pub(super) battle_logs: bool,
     #[cfg(test)]
     pub(super) details: Vec<Detail>,
     #[cfg(test)]
@@ -342,17 +343,11 @@ fn panel_widgets(
                 };
             }
             if index == 12 {
-                return PanelWidget::Toggle {
-                    label: c"Show help".to_owned(),
-                    enabled: appearance.show_help,
-                };
-            }
-            if index == 13 {
                 return PanelWidget::Action {
                     label: c"Restore defaults".to_owned(),
                 };
             }
-            if index == 14 {
+            if index == 13 {
                 return PanelWidget::Action {
                     label: c"Save appearance".to_owned(),
                 };
@@ -454,10 +449,7 @@ impl Snapshot {
             .slot()
             .map_or(0, |slot| selection.choices[slot as usize]);
         if self.row != selection.row {
-            self.contextual_help = presentation_cache::contextual_help(
-                selection,
-                &selection.recipe_panel(&profile.menu_options),
-            );
+            self.contextual_help = None;
         }
         self.row = selection.row;
         self.revision = selection.revision;
@@ -688,7 +680,7 @@ fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePa
         header.extend(selection.save_status.clone());
         panel.header.extend(header);
         panel.footer = vec![
-            "Hold L: D-pad move/adjust | R3 select (hold: Actions) | ZL next | Minus hide".into()
+            "Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close".into()
         ];
         panel
     } else {
@@ -755,7 +747,7 @@ pub(super) fn build(
             }
         ))?
     };
-    let contextual_help = presentation_cache::contextual_help(selection, &panel);
+    let contextual_help = None;
     // Some help panels repeat the same paragraph in the heading and body.
     // Keep its body copy without hiding status or editor instructions.
     #[cfg(test)]
@@ -864,24 +856,21 @@ pub(super) fn build(
         }
     }
 
-    let categories = if selection.training_categories_active {
-        text_cache::copy_lines(
-            &MenuSelection::TRAINING_CATEGORIES
-                .iter()
-                .map(|s| (*s).to_owned())
-                .collect::<Vec<_>>(),
-        )?
-    } else {
-        Vec::new()
-    };
+    let mut page_labels: Vec<String> = MenuSelection::TRAINING_CATEGORIES
+        .iter().map(|label| (*label).to_owned()).collect();
+    if selection.tuning_page {
+        page_labels[3] = selection.page_title();
+    }
+    let categories = text_cache::copy_lines(&page_labels)?;
     #[cfg(test)]
     let row_context = Vec::new();
     let direct_controls = Some({
-        let controls = "Hold L: D-pad move/adjust | R3 select (hold: Actions) | ZL next | Minus hide";
+        let controls = "Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close";
         CString::new(controls).unwrap()
     });
     Ok(Snapshot {
         direct_controls,
+        battle_logs: selection.battle_logs_page(),
         #[cfg(test)]
         details,
         #[cfg(test)]

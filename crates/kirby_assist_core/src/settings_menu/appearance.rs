@@ -131,7 +131,7 @@ impl Appearance {
 
 impl MenuSelection {
     pub const APPEARANCE_CATEGORY: u8 = 4;
-    pub const APPEARANCE_ROWS: usize = 15;
+    pub const APPEARANCE_ROWS: usize = 14;
 
     pub fn appearance_page(&self) -> bool {
         self.training_categories_active
@@ -169,9 +169,8 @@ impl MenuSelection {
                 format!("Vertical inset: {}%", v.offset_y),
                 format!("Corner rounding: {} px", v.rounding),
                 format!("Background opacity: {}%", v.opacity),
-                format!("Show help: {}", if v.show_help { "ON" } else { "OFF" }),
-                "Restore defaults: R3".into(),
-                "Save appearance: R3".into(),
+                "Restore defaults".into(),
+                "Save appearance".into(),
             ],
             footer: vec![self.appearance_status.clone().unwrap_or_else(|| {
                 "Hold L + D-pad: adjust | Select Save appearance to save | Release L: gameplay"
@@ -201,13 +200,8 @@ impl MenuSelection {
         } else if pad == 0 {
             self.hold.reset();
         }
-        let defaults_row = 13;
+        let defaults_row = 12;
         let save_row = defaults_row + 1;
-        if pressed & MAPPER_A != 0 && self.appearance_row == 12 {
-            self.appearance.show_help = !self.appearance.show_help;
-            self.appearance_status = Some("Unsaved appearance — select Save appearance".into());
-            self.view_changed();
-        }
         if pressed & MAPPER_A != 0 && self.appearance_row == defaults_row || pressed & MAPPER_X != 0
         {
             self.appearance = Appearance::default();
@@ -260,10 +254,9 @@ impl MenuSelection {
             9 => v.offset_y = adjust(v.offset_y, 1, 0, 40),
             10 => v.rounding = adjust(v.rounding, 2, 0, 24),
             11 => v.opacity = adjust(v.opacity, 5, 35, 100),
-            12 => v.show_help = !v.show_help,
             _ => {}
         }
-        if self.appearance_row < 13 {
+        if self.appearance_row < 12 {
             self.appearance_status = Some("Unsaved appearance — select Save appearance".into());
         }
     }

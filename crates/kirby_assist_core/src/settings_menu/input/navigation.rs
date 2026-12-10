@@ -109,18 +109,6 @@ impl MenuSelection {
         }
     }
 
-    pub(super) fn allowed_category(
-        &self,
-        mut category: u8,
-        forward: bool,
-        allow_editing: bool,
-    ) -> u8 {
-        while !allow_editing && category == 3 {
-            category = cycle(category as usize, Self::TRAINING_CATEGORIES.len(), forward) as u8;
-        }
-        category
-    }
-
     /// Full-page controls: D-pad navigation and contextual controller commands.
     pub(super) fn page_input(&mut self, presets: &MenuPresets, s: &Sample, bound: u32) -> u32 {
         if s.toggled || s.pressed & MENU_STICK_CLICK != 0 {

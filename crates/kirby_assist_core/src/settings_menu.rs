@@ -444,7 +444,6 @@ pub struct MenuSelection {
     editor: Option<Box<editor::RecipeEditor>>,
     /// Runtime hold value used by MenuSelection..
     hold: HoldRepeat,
-    select_hold: Option<u16>,
     /// Minus hides/shows the panel and never starts a gameplay tool.
     pub menu_hidden: bool,
     /// First Minus page: saved recipe selection and Training L3 test, without editing.
@@ -610,13 +609,48 @@ impl MenuSelection {
         MenuRow::RollRead,
     ];
     /// Category names shown by the Training menu's tab strip.
-    pub const TRAINING_CATEGORIES: [&'static str; 5] = [
+    pub const TRAINING_CATEGORIES: [&'static str; 6] = [
         "Ledge",
         "Buttons",
         "Reactions & Assists",
-        "Fighter",
-        "Settings",
+        "Fighter settings",
+        "Appearance",
+        "Battle logs",
     ];
+    pub const BATTLE_LOG_CATEGORY: u8 = 5;
+
+    pub fn battle_logs_page(&self) -> bool {
+        self.training_categories_active && self.training_category == Self::BATTLE_LOG_CATEGORY
+    }
+
+    pub fn page_title(&self) -> String {
+        if self.tuning_page {
+            format!("Fighter / {}", Self::TUNING_GROUPS[self.tuning_group.min(Self::TUNING_GROUPS.len() - 1)])
+        } else {
+            Self::TRAINING_CATEGORIES.get(self.training_category as usize)
+                .unwrap_or(&"Kirby Assist").to_string()
+        }
+    }
+
+    fn next_menu_page(&mut self) {
+        if self.tuning_page {
+            let next = ((self.tuning_group + 1)..Self::TUNING_GROUPS.len()).find(|group| {
+                (0..crate::fighters::fighter_tuning::COUNT).any(|i| {
+                    self.tuning_visible(i) && Self::tuning_row_group(i) == *group
+                })
+            });
+            if let Some(group) = next {
+                self.tuning_group = group;
+                self.tuning_row = self.tuning_visible_index(0);
+                self.close_tools();
+                self.menu_action_cursor = None;
+                self.hold.reset();
+                self.content_changed();
+                return;
+            }
+        }
+        self.set_training_category((self.training_category + 1) % Self::TRAINING_CATEGORIES.len() as u8);
+    }
     /// Numeric settings available on the final Training category.
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];
     /// `ASSIST_ROWS` is a configuration value used by the Smash runtime.
@@ -660,8 +694,7 @@ impl MenuSelection {
     }
     /// Builds the rows visible in the current settings page.
     pub fn display_rows(&self) -> &'static [MenuRow] {
-        if self.training_categories_active && self.training_tab_focus
-            || self.appearance_page()
+        if self.appearance_page() || self.battle_logs_page()
         {
             &[]
         } else if self.training_categories_active && self.training_category == 3 && self.tuning_page
@@ -702,6 +735,8 @@ impl MenuSelection {
         self.modes_menu = self.training_category == 2;
         self.quick_menu = false;
         self.recipe_editing = false;
+        self.mode_rule_list = false;
+        self.mode_rule_cursor = 0;
         self.tuning_page = self.training_category == 3;
         self.training_tab_focus = false;
         self.hold.reset();
@@ -712,7 +747,11 @@ impl MenuSelection {
             _ => MenuRow::Neutral,
         };
         if self.tuning_page {
-            self.tuning_group = 0;
+            self.tuning_group = (0..Self::TUNING_GROUPS.len()).find(|group| {
+                (0..crate::fighters::fighter_tuning::COUNT).any(|i| {
+                    self.tuning_visible(i) && Self::tuning_row_group(i) == *group
+                })
+            }).unwrap_or(0);
             self.tuning_row = self.tuning_visible_index(0);
         } else if let Some(row) = self
             .display_rows()
@@ -1116,7 +1155,6 @@ impl MenuSelection {
         self.preview_slot = None;
         self.held_binding = None;
         self.button_latch = 0;
-        self.select_hold = None;
         self.recipe_editing = false;
         self.hold.reset();
         self.previous = None;
@@ -1150,7 +1188,6 @@ impl MenuSelection {
         self.held_binding = None;
         self.preview_slot = None;
         self.hold.reset();
-        self.select_hold = None;
         self.previous = Some(buttons);
         self.pad_quarantine &= layout.binding_ownership(physical);
         self.passthrough_directions = buttons & MAPPER_DPAD_BUTTONS;

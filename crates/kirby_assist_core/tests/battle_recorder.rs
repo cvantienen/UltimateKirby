@@ -152,6 +152,29 @@ fn verified_result_is_ended_and_repeated_end_does_not_replace_reason() {
 }
 
 #[test]
+fn verified_result_releases_save_gate_without_another_phase_callback() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    state.observe(sample(now, 1, 1), now);
+    state.ended(now);
+    assert!(!state.status().waiting_for_idle);
+    state.ended(now + Duration::from_millis(400));
+    assert!(state.take_job(now + Duration::from_millis(499), false).is_none());
+    let buffer = state.take_job(now + Duration::from_millis(500), false).unwrap();
+    assert_eq!(buffer.finish_reason(), Some(EndReason::Ended));
+    state.complete(buffer, Ok(()));
+    state.phase(true, now + Duration::from_secs(1));
+    state.observe(sample(now + Duration::from_secs(1), 2, 1), now + Duration::from_secs(1));
+    assert!(state.status().recording);
+    state.ended(now + Duration::from_secs(2));
+    assert!(state.take_job(now + Duration::from_millis(2500), true).is_none());
+    let buffer = state.take_job(now + Duration::from_millis(2500), false).unwrap();
+    assert_eq!(buffer.generation(), Some(2));
+    state.complete(buffer, Ok(()));
+    assert_eq!(state.status().saved, 2);
+}
+
+#[test]
 fn active_gate_blocks_ready_job_and_new_idle_phase_restarts_grace() {
     let now = Instant::now();
     let mut state = state(now, 1024);
@@ -242,6 +265,8 @@ fn failed_sd_save_preserves_bytes_and_retries_only_after_backoff() {
 fn native_sd_export_allocates_file_before_writing_or_publishing() {
     let source = include_str!("../../../src/game_reader/recorder.rs");
     let save = source.split("pub(super) fn save_to(").nth(1).unwrap();
+    // Host std implies create for create_new; Skyline requires both explicitly.
+    assert!(save.contains(".create(true).create_new(true).open(&temporary)"));
     assert!(save.find("file.set_len(bytes.len() as u64)").unwrap()
         < save.find("file.write_all(chunk)").unwrap());
     assert!(save.find("file.sync_all()").unwrap() < save.find("fs::rename(").unwrap());

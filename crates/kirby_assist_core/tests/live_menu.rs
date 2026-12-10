@@ -37,6 +37,45 @@ mod live_menu;
 mod menu_view;
 
 #[test]
+fn flat_pages_include_fighter_groups_and_logs_without_hold_to_enter() {
+    use kirby_assist_core::settings_menu::{MenuSelection, MENU_STICK_CLICK};
+    use kirby_assist_core::shared::native_input::*;
+    let profiles = FighterProfiles::default();
+    let profile = profiles.profile(6).unwrap();
+    let presets = &profile.menu_options;
+    let mut selection = MenuSelection::new(presets);
+    selection.set_training_category(0);
+    selection.menu_hidden = false;
+    selection.input(0, presets);
+    selection.input(MAPPER_ZL, presets);
+    assert_eq!(selection.training_category, 0, "pages require held L");
+    let mut pages = Vec::new();
+    for _ in 0..32 {
+        selection.input(MAPPER_L, presets);
+        let mask = selection.input(MAPPER_L | MAPPER_ZL, presets);
+        assert_ne!(mask & MAPPER_ZL, 0);
+        assert!(!selection.training_tab_focus);
+        pages.push((selection.training_category, selection.tuning_group));
+        if selection.training_category == 0 { break; }
+    }
+    assert!(pages.contains(&(1, 0)));
+    assert!(pages.iter().any(|(page, _)| *page == 2));
+    assert!(pages.iter().filter(|(page, _)| *page == 3).count() > 1);
+    assert!(pages.iter().any(|(page, _)| *page == MenuSelection::APPEARANCE_CATEGORY));
+    assert!(pages.iter().any(|(page, _)| *page == MenuSelection::BATTLE_LOG_CATEGORY));
+    selection.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
+    let snapshot = menu_view::build(profile, &selection, false, 0).unwrap();
+    assert!(snapshot.battle_logs);
+    assert!(snapshot.values.is_empty());
+    selection.input(MAPPER_L, presets);
+    selection.input(MAPPER_L | MAPPER_ZR, presets);
+    assert_eq!(selection.menu_action_cursor, Some(0));
+    selection.input(MAPPER_L, presets);
+    selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
+    assert!(selection.menu_action_cursor.is_none(), "R3 selects on press");
+}
+
+#[test]
 fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_scope() {
     let _save_guard = live_menu::save_test_guard();
     PROFILES.get_or_init(|| {

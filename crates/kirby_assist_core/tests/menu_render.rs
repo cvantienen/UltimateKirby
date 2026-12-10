@@ -8,6 +8,15 @@
     unexpected_cfgs
 )]
 extern crate self as imgui_api;
+#[path = "../../../src/game_reader/sampling.rs"]
+mod sampling;
+#[path = "../../../src/game_reader/recording.rs"]
+mod recording;
+#[path = "../../../src/game_reader/recorder.rs"]
+mod recorder;
+mod game_reader {
+    pub use crate::recorder::status as recording_status;
+}
 use kirby_assist_core::fighters::fighter_profiles::FighterProfile;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::native_input::*;
@@ -692,7 +701,7 @@ fn auto_resizing_menu_keeps_navigation_horizontal_and_content_visible() {
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(2);
-    for category_list in [false, true] {
+    for category_list in [false] {
         menu.training_tab_focus = category_list;
         let snapshot = view::build(p, &menu, false, 0).unwrap();
         for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0)] {
@@ -720,6 +729,27 @@ fn auto_resizing_menu_keeps_navigation_horizontal_and_content_visible() {
             });
         }
     }
+}
+
+#[test]
+fn battle_logs_render_in_the_menu_workspace_without_a_separate_window() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
+    menu.menu_hidden = false;
+    let snapshot = view::build(profile, &menu, false, 0).unwrap();
+    TRACE.with(|trace| *trace.borrow_mut() = Trace::default());
+    unsafe { full::render(&snapshot, 1280.0, 720.0); }
+    TRACE.with(|trace| {
+        let trace = trace.borrow();
+        assert_eq!(trace.begins, 1);
+        assert_eq!(trace.begins, trace.ends);
+        assert!(trace.text.iter().any(|text| text == "Battle logs"));
+        assert!(trace.text.iter().any(|text| text.starts_with("Saved: ")));
+        assert!(trace.text.iter().any(|text| text.starts_with("Records: ")));
+        assert_eq!((trace.colors, trace.vars, trace.fonts, trace.wraps), (0, 0, 0, 0));
+    });
 }
 
 #[test]
@@ -823,9 +853,9 @@ fn menu_font_scale_does_not_override_saved_dimensions() {
         }
         assert!(measured[1].1 >= measured[0].1);
         assert!(measured[1].1 <= 24.0);
-        for axis in 0..2 {
-            assert_eq!(measured[1].0[axis], measured[0].0[axis]);
-        }
+        assert_eq!(measured[1].0[0], measured[0].0[0]);
+        let maximum = menu.appearance.panel_size(1280.0, 720.0)[1];
+        assert!(measured.iter().all(|(size, _)| size[1] > 0.0 && size[1] <= maximum));
     }
 }
 
@@ -855,16 +885,18 @@ fn category_shortcut_cycles_pages_without_entering_recipe_editor() {
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
-    for category in (1..MenuSelection::TRAINING_CATEGORIES.len() as u8).chain([0]) {
+    for _ in 0..32 {
         input(&mut menu, p, MAPPER_L, true);
         input(&mut menu, p, MAPPER_L | MAPPER_ZL, true);
-        assert_eq!(menu.training_category, category);
+        let category = menu.training_category;
         assert!(!menu.training_tab_focus && !menu.recipe_editing);
         let snapshot = view::build(p, &menu, false, 0).unwrap();
         assert!(!snapshot.training_tab_focus);
         input(&mut menu, p, MAPPER_L | MAPPER_ZL, true);
         assert_eq!(menu.training_category, category, "held ZL must not repeat");
+        if category == 0 { break; }
     }
+    assert_eq!(menu.training_category, 0);
 }
 
 #[test]
@@ -901,13 +933,13 @@ fn categories_fit_content_and_highlighting_settings_does_not_expand_panel() {
             let maximum = menu.appearance.panel_size(1280.0, 720.0);
         assert_eq!(t.window_size[0], maximum[0]);
         assert!(t.window_size[1] > 0. && t.window_size[1] <= maximum[1]);
-            for category in &snapshot.categories {
-                assert!(t.text.iter().any(|text| text == category.to_str().unwrap()));
-            }
+            let label = snapshot.categories[category as usize].to_str().unwrap();
+            assert!(t.text.iter().any(|text| text == label));
+            assert!(!t.finished.iter().any(|region| region.name == "##categories"));
             assert!(!t.widgets.contains(&"button"), "categories remain controller-driven");
         });
     }
-    assert_eq!(sizes[0], sizes[1]);
+    assert_eq!(sizes[0][0], sizes[1][0]);
     menu.training_tab_focus = false;
     let snapshot = view::build(p, &menu, false, 0).unwrap();
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
@@ -936,11 +968,11 @@ fn category_picker_fits_rows_at_handheld_and_docked_sizes_without_shrinking_text
             unsafe { full::render(&snapshot, width, height); }
             TRACE.with(|t| {
                 let t = t.borrow();
-                let category_region = t.finished.iter().find(|r| r.name == "##categories").unwrap();
+                assert!(!t.finished.iter().any(|r| r.name == "##categories"));
                 let font = menu.appearance.font_size(height);
-                assert_eq!(t.window_size, menu.appearance.panel_size(width, height));
-                assert!(category_region.content_max_y <= category_region.height,
-                    "category labels overflow the compact viewport");
+                let maximum = menu.appearance.panel_size(width, height);
+                assert_eq!(t.window_size[0], maximum[0]);
+                assert!(t.window_size[1] <= maximum[1]);
                 assert!((t.smallest_font - font).abs() < 0.001);
                 assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
             });
@@ -966,15 +998,15 @@ fn directions_adjust_appearance_settings_without_leaving_pages() {
         }
     }
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
-    menu.appearance_row = 12;
-    let help = menu.appearance.show_help;
+    menu.appearance_row = 1;
+    let scale = menu.appearance.scale;
     input(&mut menu, p, MAPPER_L, true);
     input(&mut menu, p, MAPPER_L | DPAD_RIGHT, true);
-    assert_ne!(menu.appearance.show_help, help);
+    assert_ne!(menu.appearance.scale, scale);
+    menu.appearance_row = 12;
     input(&mut menu, p, MAPPER_L, true);
     input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
-    input(&mut menu, p, MAPPER_L, true);
-    assert_eq!(menu.appearance.show_help, help);
+    assert_eq!(menu.appearance, kirby_assist_core::settings_menu::Appearance::default());
     menu.appearance_row = 0;
     input(&mut menu, p, MAPPER_L, true);
     input(&mut menu, p, MAPPER_L | DPAD_UP, true);
@@ -992,7 +1024,7 @@ fn refreshed_action_cards_keep_labels_and_one_context_hint() {
     let mut menu = MenuSelection::new(&p.menu_options);
     input(&mut menu, p, 0, true);
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
-    menu.appearance_row = 14;
+    menu.appearance_row = 13;
     let snapshot = view::build(p, &menu, false, 0).unwrap();
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
     unsafe { full::render(&snapshot, 1280.0, 720.0); }
@@ -1113,11 +1145,11 @@ fn direct_controls_restore_and_save_appearance() {
     direct_command(&mut menu, p, "Save appearance", true);
     assert!(menu.appearance_save_requested);
     assert!(menu.appearance_status.as_ref().unwrap().contains("Defaults restored"));
-    menu.appearance_row = 14;
+    menu.appearance_row = 13;
     input(&mut menu, p, 0, true);
     menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p.menu_options, true);
-    let mask = menu.input_with_editing(MAPPER_L, &p.menu_options, true);
     assert!(menu.appearance_save_requested);
+    let mask = menu.input_with_editing(MAPPER_L, &p.menu_options, true);
     assert_eq!(mask & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y), 0);
     assert!(!menu.save_requested && menu.preview_slot.is_none());
 }
@@ -1127,7 +1159,7 @@ fn sequence_preview_publishes_steps_without_enabling_editing() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
-    menu.row = MenuRow::XSequence;
+    menu.row = MenuRow::Neutral;
     let before = (menu.choices, menu.revision, menu.recipe_editing);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
     assert!(!snapshot.body.is_empty());
@@ -1149,7 +1181,7 @@ fn cached_punctuation_has_font_safe_fallback_without_losing_user_text() {
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
-    assert!(snapshot.navigation.as_ref().unwrap().to_str().unwrap().contains("Settings -"));
+    assert!(snapshot.navigation.as_ref().unwrap().to_str().unwrap().contains("Appearance -"));
     assert!(!snapshot.body.iter().any(|line| line.to_string_lossy().contains('·')));
 }
 
@@ -1194,7 +1226,7 @@ fn full_renderer_preserves_category_content_and_balances_all_clipping_paths() {
                         assert!(t
                             .text
                             .iter()
-                            .any(|s| s == MenuSelection::TRAINING_CATEGORIES[category]));
+                            .any(|s| s == snapshot.categories[category].to_str().unwrap()));
                         {
                             assert!(!t.finished.iter().any(|r| r.name == "##reference"));
                             if tab_focus || snapshot.focus.is_none() && !snapshot.values.is_empty()
@@ -1369,9 +1401,7 @@ fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, traini
     };
     input(m, p, 0, training);
     if command != MENU_STICK_CLICK {
-        for _ in 0..30 {
-            input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
-        }
+        input(m, p, MAPPER_L | MAPPER_ZR, training);
         input(m, p, MAPPER_L, training);
         let label = if label == "Categories" { "Back" } else { label };
         let cursor = m.menu_actions().iter().position(|action| *action == label).unwrap();
@@ -1380,7 +1410,6 @@ fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, traini
             input(m, p, MAPPER_L, training);
         }
         input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
-        input(m, p, MAPPER_L, training);
     } else {
         input(m, p, MAPPER_L | command, training);
         {
@@ -1516,7 +1545,7 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
             MenuSelection::TRAINING_CATEGORIES.len()
         );
         let controls = snapshot.direct_controls.as_ref().unwrap().to_str().unwrap();
-        assert!(controls.contains("D-pad") && controls.contains("R3 select (hold: Actions)"));
+        assert!(controls.contains("D-pad") && controls.contains("R3 select"));
         assert!(!controls.contains("R3 edit") && !controls.contains("A manage"));
     }
     input(&mut m, p, 0, true);
@@ -1574,15 +1603,13 @@ fn training_help_is_present_once_without_losing_controls() {
     m.row = MenuRow::AutoMash;
     m.appearance.show_help = true;
     let snapshot = view::build(p, &m, false, 0).unwrap();
-    assert!(snapshot
-        .body
-        .iter()
-        .any(|line| line.to_str().unwrap().contains("escape inputs")));
+    assert!(snapshot.body.is_empty());
+    assert!(snapshot.contextual_help.is_none());
     assert!(!snapshot
         .header
         .iter()
         .any(|line| line.to_str().unwrap().starts_with("Help:")));
-    assert!(snapshot.direct_controls.as_ref().unwrap().to_str().unwrap().contains("Minus hide"));
+    assert!(snapshot.direct_controls.as_ref().unwrap().to_str().unwrap().contains("Minus close"));
     assert_eq!(
         snapshot.categories.len(),
         MenuSelection::TRAINING_CATEGORIES.len()
@@ -1614,7 +1641,11 @@ fn training_categories_publish_only_their_options_and_rebuild_without_mutation()
             }));
         if category >= 3 {
             assert!(snapshot.values.is_empty());
-            assert!(!snapshot.body.is_empty());
+            if category == MenuSelection::BATTLE_LOG_CATEGORY {
+                assert!(snapshot.battle_logs && snapshot.body.is_empty());
+            } else {
+                assert!(!snapshot.body.is_empty());
+            }
         } else {
             assert!(!snapshot.values.is_empty());
             assert!(snapshot.values.iter().any(|value| value.row == m.row));
@@ -2212,8 +2243,8 @@ fn combined_reactions_and_assists_render_section_headers_and_compact_controls() 
     assert!(text.iter().any(|line| line == "ASSISTS"));
     let controls = snapshot.direct_controls.as_ref().unwrap().to_str().unwrap();
     assert!(controls.contains("Hold L: D-pad"));
-    assert!(controls.contains("R3 select (hold: Actions)"));
-    assert!(!controls.contains("ZR"));
+    assert!(controls.contains("R3 select"));
+    assert!(controls.contains("ZR actions"));
 }
 
 #[test]
