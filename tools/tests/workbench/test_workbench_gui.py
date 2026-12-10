@@ -491,6 +491,20 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
         set_version.assert_not_called()
         upload.assert_called_once_with('2.2.5', list(workbench.TARGETS), verify=False)
 
+    def test_upload_passes_only_checked_replacement_parts(self):
+        for parts in (('fighters',), ('config',), ('menu',), ('fighters', 'config', 'menu')):
+            with self.subTest(parts=parts), patch.object(self.app, 'run'), \
+                 patch.object(self.app, 'upload_release', return_value=True) as upload:
+                self.gui.perform({'action': 'upload', 'version': '2.2.5', 'target': 'switch2', 'ready': True,
+                                  **{'replace_' + part: True for part in parts}})
+                assert upload.call_args.kwargs['config_parts'] == list(parts)
+
+    def test_verify_does_not_replace_checked_configuration(self):
+        with patch.object(self.app, 'run'), patch.object(self.app, 'upload_release', return_value=True) as upload:
+            self.gui.perform({'action': 'verify', 'version': '2.2.5', 'target': 'switch2',
+                              'replace_fighters': True, 'replace_config': True, 'replace_menu': True})
+        assert upload.call_args.kwargs == {'verify': True}
+
     def test_folder_preview_and_commit_keep_boolean_menu_form_state(self):
         origin, destination = self.root / 'repo', self.root / 'device'
         for root in (origin, destination):

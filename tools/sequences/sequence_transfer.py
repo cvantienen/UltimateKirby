@@ -96,7 +96,20 @@ def base(endpoint):
     return endpoint.path.rsplit('/', 1)[0] if endpoint.path.endswith('/config.toml') else endpoint.path
 
 
-def file_names(endpoint, fighter=None, include_menu=False):
+def file_names(endpoint, fighter=None, include_menu=False, parts=None):
+    if parts is not None:
+        if not parts or not set(parts) <= {'fighters', 'config', 'menu'} or fighter or not folder(endpoint):
+            raise ValueError('Choose configuration parts for a folder transfer')
+        names = []
+        if 'config' in parts:
+            names.append('config.toml')
+        if 'fighters' in parts:
+            names += [name for name in file_names(endpoint) if name.startswith('fighters/')]
+            if not any(name.startswith('fighters/') for name in names):
+                raise ValueError('No fighter TOML files found in source')
+        if 'menu' in parts:
+            names.append('menu.json')
+        return sorted(names)
     if fighter:
         if not ID.fullmatch(fighter) or fighter in ('universal', 'template'):
             raise ValueError('Invalid fighter ID')
@@ -193,6 +206,7 @@ class FolderPlan:
     originals: dict
     description: str
     include_menu: bool = False
+    parts: tuple[str, ...] | None = None
 
     def details(self):
         return {'source': self.source.label(), 'destination': self.destination.label(), 'fighter': self.fighter,
@@ -201,14 +215,14 @@ class FolderPlan:
                     for name, data in self.source_files.items()]}
 
 
-def prepare(source, destination, fighter=None, *, include_menu=False):
+def prepare(source, destination, fighter=None, *, include_menu=False, parts=None):
     if source == destination:
         raise ValueError('Source and destination are identical')
     if folder(source) != folder(destination):
         raise ValueError('Choose two configuration folders or two fighter TOML files')
     if fighter and not folder(source) and PurePosixPath(source.path).stem != fighter:
         raise ValueError('Selected fighter does not match the source file')
-    names = file_names(source, fighter, include_menu)
+    names = file_names(source, fighter, include_menu, parts)
     files, originals = {}, {}
     for name in names:
         data = read_file(source, name)
@@ -220,7 +234,8 @@ def prepare(source, destination, fighter=None, *, include_menu=False):
         files[name] = data
         originals[name] = read_file(destination, name)
     return FolderPlan(source, destination, fighter, files, originals,
-                      f'Copy {len(files)} selected files; unselected files and menu.json are preserved. No timestamp authority selection.', include_menu)
+                      f'Copy {len(files)} selected files; all unselected files are preserved. No timestamp authority selection.',
+                      include_menu, tuple(parts) if parts is not None else None)
 
 
 def store_verified(ftp, path, data):
@@ -247,7 +262,7 @@ def commit(plan, backup_root):
         validate_file(name, plan.updated)
         plan = FolderPlan(plan.source, plan.destination, plan.fighter, {name: plan.updated}, {name: plan.original}, plan.description)
     else:
-        if file_names(plan.source, plan.fighter, plan.include_menu) != sorted(plan.source_files):
+        if file_names(plan.source, plan.fighter, plan.include_menu, plan.parts) != sorted(plan.source_files):
             raise RuntimeError('Source file selection changed after preview')
         for name, raw in plan.source_files.items():
             if read_file(plan.source, name) != raw:

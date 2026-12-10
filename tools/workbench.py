@@ -391,22 +391,30 @@ class Workbench:
         return True
 
 
-    def upload_release(self, release, targets, *, verify=False, **unused):
-        """Upload plugins only; explicit configuration transfers are separate."""
+    def upload_release(self, release, targets, *, verify=False, config_parts=None, **unused):
+        """Verify plugins first, then replace explicitly selected configuration files."""
         upload_switch.release_version(release)
         self.validate_release_targets(targets)
+        if config_parts and (verify or not set(config_parts) <= {'fighters', 'config', 'menu'}):
+            raise ValueError('Configuration replacement requires an upload and valid selected parts')
         failures = []
         for host, name in targets:
             argv = helper('upload_switch.py', host, '-v', release, '--port', self.port(name))
             if verify:
                 argv.append('--verify-only')
+            if config_parts:
+                argv += ['--config-direction', 'repo-to-switch', '--confirm-config', '--smash-closed',
+                         '--repo-config', str(sequence_sources.SOURCE.parent)]
+                for part in config_parts:
+                    argv += ['--config-part', part]
             details = {'version': release, 'target': name, 'host': host, 'command': argv}
             try:
                 self.history.perform('verify' if verify else 'upload', details, lambda argv=argv: self.execute(argv))
             except (OSError, RuntimeError) as error:
                 failures.append(name)
                 print(f'{name}: {error}')
-        print('Plugins verified; configuration untouched.' if not failures else 'Failed/unconfirmed targets: ' + ', '.join(failures))
+        print(('Plugins and selected configuration verified.' if config_parts else 'Plugins verified; configuration untouched.')
+              if not failures else 'Failed/unconfirmed targets: ' + ', '.join(failures))
         return not failures
 
 

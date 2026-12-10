@@ -266,7 +266,10 @@ class Controller:
                     self.app.run('upload-preview', helper('upload_switch.py', host, '-v', release,
                         '--port', self.app.port(name), '--dry-run'),
                         {'version': release, 'target': name, 'host': host})
-                if not self.app.upload_release(release, targets, verify=action == 'verify'):
+                config_parts = [part for part in ('fighters', 'config', 'menu')
+                                if action != 'verify' and data.get('replace_' + part) is True]
+                if not self.app.upload_release(release, targets, verify=action == 'verify',
+                                               **({'config_parts': config_parts} if config_parts else {})):
                     raise RuntimeError('Some Switches failed; inspect individual upload results')
             return {'version': release, 'targets': [name for _, name in targets]}
         if action == 'validate':

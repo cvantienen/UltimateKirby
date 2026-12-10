@@ -138,12 +138,18 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
                  password='', dry_run=False, verify_only=False, version=None,
                  replace_sequences=False, preserve_sequences=False, plugin_only=True,
                  config_direction=None, fighter=None, include_menu=False,
-                 repo_config=None, config_confirmed=False, smash_closed=False):
+                 repo_config=None, config_confirmed=False, smash_closed=False, config_parts=None):
     host = ftp_ip(host)
     root_path = PurePosixPath(ftp_root(root))
     payloads = upload_payloads(source, replace_sequences=replace_sequences)
     plan = tuple((str(root_path / remote), data) for remote, data in payloads)
-    print('Plugin-only upload; configuration/menu files are untouched by default.', flush=True)
+    print('Plugin verification first; unselected configuration files remain untouched.', flush=True)
+    if config_parts is not None:
+        if not config_parts or not set(config_parts) <= {'fighters', 'config', 'menu'}:
+            raise ValueError('Choose fighters, config or menu configuration parts')
+        if config_direction != 'repo-to-switch' or fighter or include_menu:
+            raise ValueError('Configuration parts require repo-to-switch without fighter/include-menu options')
+        print('Replace configuration parts after plugin verification: ' + ', '.join(config_parts), flush=True)
     for remote, data in plan:
         print(f'  {remote} ({len(data)} bytes; SHA-256 {hashlib.sha256(data).hexdigest()})', flush=True)
     if config_direction not in (None, 'repo-to-switch', 'switch-to-repo'):
@@ -183,7 +189,8 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
         local = Endpoint('local', str(repo_config or SOURCE.parent))
         remote = Endpoint(target, '/ultimate/kirby_assist', port, host)
         origin, destination = (local, remote) if config_direction == 'repo-to-switch' else (remote, local)
-        config_plan = prepare(origin, destination, fighter, include_menu=include_menu)
+        config_plan = prepare(origin, destination, fighter, include_menu=include_menu,
+                              **({'parts': config_parts} if config_parts is not None else {}))
         print(config_plan.description, flush=True)
         print(config_plan.details(), flush=True)
         print(commit(config_plan, PROJECT_ROOT / '.sequence-sync-backups/upload-config'), flush=True)
@@ -202,6 +209,8 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument('--fighter', help='only this fighter TOML; omit for the whole configuration folder')
     parser.add_argument('--include-menu', action='store_true', help='explicitly include separate menu.json')
     parser.add_argument('--repo-config', type=Path)
+    parser.add_argument('--config-part', action='append', dest='config_parts',
+                        choices=('fighters', 'config', 'menu'), help='replace only selected parts; repeat to combine')
     parser.add_argument('--confirm-config', action='store_true')
     parser.add_argument('--smash-closed', action='store_true')
     mode = parser.add_mutually_exclusive_group()
@@ -225,7 +234,8 @@ def main() -> None:
                      version=options.version,
                      config_direction=options.config_direction, fighter=options.fighter,
                      include_menu=options.include_menu, repo_config=options.repo_config,
-                     config_confirmed=options.confirm_config, smash_closed=options.smash_closed)
+                     config_confirmed=options.confirm_config, smash_closed=options.smash_closed,
+                     config_parts=options.config_parts)
     except (OSError, RuntimeError) as error:
         raise SystemExit(str(error)) from error
 

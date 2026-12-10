@@ -69,6 +69,60 @@ def test_dry_run_never_connects_and_legacy_switch_rejected(tmp_path):
         upload.parse_options(['192.168.1.142', '-v', '1.7.6', '--replace-sequences'])
 
 
+@pytest.mark.parametrize('parts', [('fighters',), ('config',), ('menu',), ('fighters', 'config', 'menu')])
+def test_selected_configuration_parts_follow_plugin_verification(tmp_path, parts):
+    events = []
+    class Plan:
+        description = 'selected preview'
+        def details(self): return {}
+    def prepare(*args, **kwargs):
+        assert events[-1] == 'RETR /' + str(upload.PLUGIN)
+        assert kwargs['parts'] == parts
+        return Plan()
+    with patch.object(upload.ftplib, 'FTP', return_value=FTP(events)), \
+         patch.object(transfer, 'prepare', side_effect=prepare), patch.object(transfer, 'commit') as commit:
+        upload.upload_files(plugin(tmp_path), '192.168.1.142', config_direction='repo-to-switch',
+                            config_confirmed=True, smash_closed=True, config_parts=parts)
+        commit.assert_called_once()
+
+
+@pytest.mark.parametrize('parts', [('fighters',), ('config',), ('menu',), ('fighters', 'config', 'menu')])
+def test_selected_folder_transfer_preserves_unselected_files(tmp_path, parts):
+    source, destination = tmp_path / 'source', tmp_path / 'destination'
+    for root, enabled in ((source, 'true'), (destination, 'false')):
+        (root / 'fighters').mkdir(parents=True)
+        (root / 'config.toml').write_text('[universal.settings]\nenabled=' + enabled + '\n')
+        (root / 'fighters/kirby.toml').write_text('[kirby.settings]\nenabled=' + enabled + '\n')
+        (root / 'menu.json').write_text('{}' if enabled == 'true' else '{"old": true}')
+    before = {name: (destination / name).read_bytes() for name in ('config.toml', 'fighters/kirby.toml', 'menu.json')}
+    plan = transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(destination)), parts=parts)
+    expected = {name for name, part in [('config.toml', 'config'), ('fighters/kirby.toml', 'fighters'), ('menu.json', 'menu')] if part in parts}
+    assert set(plan.source_files) == expected
+    transfer.commit(plan, tmp_path / 'backups')
+    for name in before:
+        assert (destination / name).read_bytes() == ((source / name).read_bytes() if name in expected else before[name])
+
+
+def test_selected_menu_requires_source_file(tmp_path):
+    source, destination = tmp_path / 'source', tmp_path / 'destination'
+    source.mkdir()
+    destination.mkdir()
+    with pytest.raises(ValueError, match='Source file is missing: menu.json'):
+        transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(destination)), parts=('menu',))
+
+
+def test_selected_fighters_recheck_selection_before_commit(tmp_path):
+    source, destination = tmp_path / 'source', tmp_path / 'destination'
+    for root in (source, destination):
+        (root / 'fighters').mkdir(parents=True)
+    (source / 'fighters/kirby.toml').write_text('[kirby.settings]\nenabled=true\n')
+    plan = transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(destination)), parts=('fighters',))
+    (source / 'fighters/mario.toml').write_text('[mario.settings]\nenabled=true\n')
+    with pytest.raises(RuntimeError, match='selection changed'):
+        transfer.commit(plan, tmp_path / 'backups')
+    assert not (destination / 'fighters/kirby.toml').exists()
+
+
 def test_unconfirmed_config_transfer_fails_without_connection(tmp_path):
     with patch.object(upload.ftplib, 'FTP') as ftp:
         with pytest.raises(ValueError, match='confirm'):
