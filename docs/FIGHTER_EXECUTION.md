@@ -12,9 +12,9 @@ Teaching example, not the supplied Kirby default:
 
 ```ini
 [kirby.neutral.my_timing_example]
-name = Timing example
+name = "Timing example"
 start_delay = 2
-actions = Short Hop, wait:1, Neutral Air, wait:2, up_special:1
+actions = "Short Hop, wait:1, Neutral Air, wait:2, up_special:1"
 ```
 
 Recognition is frame zero: 0–1 wait, 2 Jump, 3 release, 4 neutral A,

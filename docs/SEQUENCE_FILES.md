@@ -1,7 +1,8 @@
 # Sequence files: beginner guide
 
-Supplied-file values below are existing documentation snapshots, not reverified
-deployment assets; inspect your active SD file. Rust/parser behavior is source-checked.
+Supplied values are existing documentation snapshots, not reverified assets.
+Inspect active SD TOML. For menu editing, **hold physical L**; L+R3 selects and
+L+ZR opens Actions. [Menu commands](LEDGE_MENU.md) are canonical.
 
 For a complete copy/paste reference, use the [sequence text syntax cheat sheet](SEQUENCE_SYNTAX_CHEATSHEET.md) or its [searchable HTML version](SEQUENCE_SYNTAX_CHEATSHEET.html).
 
@@ -18,7 +19,7 @@ or the repository source is authoritative before replacing anything.
    underscores belong inside IDs. `name` is a label, not a command.
 3. Set `start_delay = 0` explicitly. Add one `actions = ...` line: commas separate
    steps, colons separate parameters, `+` combines simultaneous buttons. No
-   trailing comma. `#` starts a TOML comment outside a quoted string.
+   trailing comma. Quote strings; `#` starts a TOML comment outside strings.
 4. Begin with explicit durations. Change one parameter, check syntax, then test
    in Training. Parser success does not guarantee move eligibility, a hit or
    compatibility with an older installed plugin.
@@ -90,12 +91,9 @@ Import preserves section identities and key/value semantics, quotes strings,
 retains numeric/boolean types, and backs up replaced sources. It never generates
 a combined document. `config.txt` and legacy/staged sequence files are not synced.
 
-Fighter banners group settings, ledge responses, button recipes and mode
-sequences. Saving, renaming, deleting and transferring recipes in a master file
-refreshes these headers and keeps each fighter together. Choice order within a
-category stays unchanged. Organization runs only during explicit file operations,
-not during gameplay. This format requires an updated mod build; do not send the
-new master file to an older installed build.
+Each fighter TOML owns only that fighter's settings and recipes; `config.toml`
+owns universal settings/templates. Do not insert another fighter's tables.
+Use a plugin supporting this format; legacy combined files are not loaded.
 
 `sd:/ultimate/kirby_assist/config.toml` plus `fighters/<name>.toml` control ordered controller inputs after
 code recognizes the opponent's ledge option. It can add choices or replace an
@@ -109,8 +107,9 @@ changing fighters or ending a match releases the old live menus and rules.
 Generic editor templates are shared once. Activation uses the in-memory index,
 without reading fighter files or scanning the cast during gameplay. Ordinary
 timeline steps use fixed numeric inputs; idle menu polls allocate nothing.
-Missing sections mean missing options; a missing file leaves empty ledge menus. One invalid section rejects
-the file and prevents hook installation; validate before uploading.
+Missing sections mean missing options; a missing file leaves empty ledge menus. One invalid document/section rejects startup configuration and prevents hook
+installation; validate before uploading. Each document is at most 512 KiB and
+startup reads at most 4 MiB across all documents.
 
 ## Automatic projectile reflection
 
@@ -128,52 +127,11 @@ reflect_height = 16
 reflect_half_depth = 5
 ```
 
-Bucket starts absorbing/reflecting on native frame 6; the configuration cannot
-make that earlier. See [Fighter Data](FIGHTER_DATA.md) for the canonical
-fighter-specific move facts.
-`reflect_margin` adds an early activation allowance to the current straight-line
-contact prediction. It inserts no wait. `reflect_max_hold` bounds the pre-delivery attempt, not a confirmed bucket hold. The three body values are
-prediction estimates, not changes to the native hitbox. Exact setting bounds
-are listed in the [syntax cheat sheet](SEQUENCE_SYNTAX_CHEATSHEET.md).
-
-The existing ATTACK observer records at most 32 projectile identities while needed,
-including a fresh generation for each native attack. Reused weapon/item IDs and
-new attack phases do not inherit a previous shot's duplicate guard. There is no
-post-reflection cooldown: a new shot is eligible on the first observation where
-Bucket is ready and not full. Duplicate observations of the same attack stay
-suppressed, including after a cancelled input.
-The detector revalidates identity, active attack, team, situation and native
-reflectable/absorbable flags; direct melee attacks are excluded. A swept 3D
-envelope uses current relative velocity and at most 16 active hitbox geometry
-reads per observation. There is no roster search, file I/O, allocation or network
-work in this detector. Disabled/unconfigured/unsupported scopes make no native
-projectile queries. Dead projectile IDs are retired from the shared ring.
-
-Only native-ready movement or ordinary jump/fall may start Bucket. Holding
-shield, attacks, grabs, rolls, tumble, capture, recovery, safety input and ledge
-trapping suppress admission. Already committed punishes retain ownership. The
-grounded mode can turn toward a rear shot before Down+B; an airborne rear shot
-is ignored rather than forcing a turn/recovery input. An active automatic bucket
-does not switch targets or replay a consumed attack after cancellation.
-Confirmation requires a final delivered Down+Special packet and observed native
-Bucket startup. Missing acceptance has both native-progress and delivery bounds.
-After its initial pulse, a delayed native receipt keeps automatic ownership
-reserved while leaving physical movement free and sending no repeated special
-input. A last-resort mapper-poll bound also releases frozen/unseen startup or
-turn requests; duplicate copies of one poll do not spend that bound twice.
-
-Absorbable attacks are absorbed; eligible nonabsorbable shots may be reflected.
-A gauge of three or more suspends the mode: it does not dump oil to empty Bucket.
-It releases on catch/reflect/end, vanished threat, manual takeover or interruption.
-Master OFF, spectating, match exit and fighter changes use the normal teardown.
-
-This is prediction from live hitboxes, not guaranteed immunity: shots already too
-close for startup, curved/bouncing paths, reflector limits, unknown/preexisting
-projectiles not observed by ATTACK, crowd limits and unsuitable spacing can miss.
-The body envelope and delivery timing need on-device calibration. Additional
-fighters require a verified move/resource adapter; copying these settings into an
-unsupported fighter does not enable it. Rebuild the mod before deploying the new
-settings, since older plugins do not recognize the new keys.
+These fields tune prediction, not Bucket's native frame-six startup or hitbox.
+They do not enable an unsupported fighter. Full Bucket suspends the mode without
+an automatic oil discharge. Committed owners, manual intent, native readiness and
+ledge activation constrain admission. See [Projectile reflect](PROJECTILE_REFLECT.md)
+for observation/delivery limits and [Fighter settings](FIGHTER_SETTINGS.md) for bounds.
 
 ## Auto react sequence group
 
@@ -226,15 +184,16 @@ start_delay = 0
 actions = "short_hop:1"
 default = true
 
-[bowser.x.short_hop_helper]
-name = "Short hop helper X"
+[bowser.x.default_input]
+name = "Default"
 builtin = "normal"
 default = true
 ```
 
 Keep only one `default = true` per fighter/button row. The Training editor's
-save-as-default action handles this automatically. R3/L3 are reserved for menu
-navigation while visible; their gameplay assignments work when the menu is hidden.
+save-as-default action handles this automatically. Physical L enables menu navigation. Without L, gameplay assignments remain
+effective even with the menu visible; compact L3 testing has page-specific
+precedence. See [menu commands](LEDGE_MENU.md).
 Current empty-slot defaults are **L mode swap** for R3 and **Default** elsewhere. An explicit saved manual
 default or first available manual recipe can replace that fallback. Default is not an authored short-hop tape. See [current controls](CONTROLS.md).
 Do not confuse the menu's built-in fallback with an explicit saved default;
@@ -272,7 +231,8 @@ the duration (1–255). `wait:N` releases buttons and neutralizes both sticks fo
 N frames (0–255); `release` is `wait:1`. Adjacent inputs sharing a button keep it
 held: insert a release when you want another press. `wait:0` consumes no frame.
 
-Section keys are independent of property order. `start_delay` is required; other keys are optional:
+Recipe fields are independent; place compatibility `activation` after `mode`
+because TOML feeds the ordered semantic parser. `start_delay` is required for literal recipes:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -283,12 +243,15 @@ Section keys are independent of property order. `start_delay` is required; other
 
 There are at most 32 **expanded** steps, 2432 sections, and 32 ledge choices per
 fighter/situation. Dash Attack expands to two steps; a checked grab adds a range
-step; a turnaround prefix adds Face. Files are limited to 512 KiB. Duplicate
+step; a turnaround prefix adds Face. Each TOML document and decoded semantic text is limited to 512 KiB. Duplicate
 normalized headers/properties, unknown inputs and invalid numbers are errors.
 Names normalize case, spaces and hyphens; labels keep their authored spelling.
 Comments start with `#`. IDs/labels marked `test` / `[TEST]` are diagnostic.
 
-TOML comments start with `#` outside quoted strings; quoted names can contain `#`.
+TOML comments start with `#` outside quoted strings. The runtime adapter rejects
+`#`, newline and carriage return inside string values, even if TOML itself permits
+them. `name`, `actions`, `reaction`, `builtin`, `mode`, `activation` and `auto_tilt`
+require TOML strings; numeric/boolean properties keep their native TOML types.
 Transfers preserve the selected document's bytes rather than stripping comments
 or assembling fighter sources. Each document is bounded and independently owned.
 
@@ -316,16 +279,6 @@ The first inserts dash then A; simultaneous stick+A does not insert a dash.
 The second uses fixed waits, not shield-hit confirmation. Raw axes are −1..1;
 facing/opponent references mirror horizontal sign only. C-stick follows the game's
 mapping. Strength scales stick magnitude, not native speed.
-
-# Dash for 2 frames, then hold forward+A for 1 frame.
-actions = face:opponent, dash_attack:2:1
-
-[kirby.attack.shield_then_up_b]
-start_delay = 0
-name = Timed shield into Up B
-# Fixed timing; this does not wait for a block.
-actions = shield:15, release, up_special:2
-```
 
 For exact button/stick combinations:
 
@@ -379,8 +332,7 @@ copied between fighters. With no explicit saved default, the permanent fallback 
 Startup validation accepts this permanent Default built-in selection even after a non-default recipe has been saved; a default is not required for button lists.
 With the menu hidden, a fresh single-button press runs the selected recipe once.
 Simultaneous binding buttons do not launch multiple timelines; chords inside a
-sequence remain supported. Run-once holds do not repeat; `while_held=true` loops the whole tape until release. In the menu, X remains
-Test and Y remains Save in the editor. R3 on Default built-in opens a separate
+sequence remain supported. Run-once holds do not repeat; `while_held=true` loops the whole tape until release. In the menu, L+X tests and L+Y saves in Training. L+R3 on Default built-in opens a separate
 Custom template; Default built-in remains permanently available.
 
 Old `[universal.x.ID]` and `[universal.y.ID]` sections are rejected; migrate
@@ -407,8 +359,7 @@ Face, distance walking/running, approach, range and shield-until-block checks
 can depend on observations or finish early. These show **variable checks**;
 subsequent frames are earliest positions marked `F…+ after checks`, not fixed
 promises. Existing maximum duration/spatial timeout fields still apply. Empty
-unused slots do not add time. No native reads, rendering-time calculation or
-execution/timing change was added; the summary rebuilds with the cached editor.
+unused slots do not add time. The summary uses the cached editor; it does not measure native startup.
 
 ## Mode bindings and migration
 
@@ -417,8 +368,10 @@ picker has Default (`normal`), Ledge trump, L mode swap and Counter. R3's
 fallback is L mode swap; other slots use Default. Literal short-hop input remains
 `actions = short_hop:1`; the retired built-in name `short_hop` is rejected.
 
-Old `mode`/`activation` binding sections require explicit migration rather
-than silently loading excluded entries. Retired trigger-binding and universal
+Bounded compatibility `mode`/`activation` sections still parse for supported
+fighter/button rows and cannot contain actions, conditions, delays or looping.
+Their identities are not current generic button-to-mode admission; migrate useful
+actions explicitly rather than assuming live toggle behavior. Retired trigger-binding and universal
 X/Y sections are rejected, as are known retired settings/helper names. Preserve
 meaningful actions in supported fighter-specific X/Y/D-pad/L3/R3 recipes, then
 validate. The loader does not rewrite or discard your saved file automatically.
@@ -430,7 +383,7 @@ release so closing a menu cannot start a gameplay tape.
 
 ## Editing button holds and checks
 
-R3 opens the highlighted recipe; adjust **Hold input for** (normally 1–255) and
+L + R3 opens the highlighted recipe; adjust **Hold input for** (normally 1–255) and
 **Delay before** separately. Delay releases input; hold retains buttons/stick.
 Hitstop pauses progress. A missed update wholly inside a button hold can preserve
 it; crossing an action boundary/release/delay cancels rather than skipping edges.
@@ -452,7 +405,7 @@ Waiting range checks use spatial timeout; instant checks do not wait. Add a Grab
 input after a standalone range check. The imported Kirby **Grab / rear nair**
 tape `shield_until_block:90, grab` has no hidden rear-Nair branch.
 
-Y alone saves in Training; wait for success/error before another operation.
+L + Y saves in Training; wait for success/error before another operation.
 Closing/testing does not save, and match end discards unsaved drafts. Exact
 [editor commands](LEDGE_MENU.md#faster-recipe-editing) and
 [save safety](#in-game-save-safety) apply.
@@ -462,7 +415,7 @@ Closing/testing does not save, and match end discards unsaved drafts. Exact
 Every loaded ledge choice is a file entry. `default = true` selects an initial
 choice within its row. Deleting an entry removes it; no Rust fallback or `code:ID`
 route replaces it. A label does not imply hidden branches or perfect spacing.
-This guide does not certify a roster-wide count or the supplied file's recipes.
+This guide does not certify a roster-wide count or the supplied files' recipes.
 
 The old config.txt is not read; move-choice/timing keys are not a source. Fighter reference
 statistics still exist for other tools; they do not choose or delay file inputs.
@@ -515,8 +468,8 @@ python3 tools/sequences/sequence_validation.py "/path/to/fighters/kirby.toml"
 
 Choose the copy to keep explicitly. Save and wait before leaving Training; close
 Smash before external replacement. Follow the Workbench transfer/recovery guide
-rather than guessing which file is newer. Whole-file replacement affects all
-fighters and shared settings; a fighter transfer affects only that fighter.
+rather than guessing which file is newer. Replacing `config.toml` affects shared settings/templates; replacing a fighter
+TOML affects only that fighter. A folder transfer affects all included documents.
 No transfer is performed by the menu editor documentation.
 
 ### Transfer one fighter between Switches
@@ -530,7 +483,7 @@ restart because gameplay uses the loaded in-memory catalog.
 
 
 Editing, saving, renaming, adding and deleting are Training-only in the Standard build.
-**Y Save** immediately starts one short-lived background worker. There is no
+**L + Y Save** immediately starts one short-lived background worker. There is no
 pending-save queue and no need to exit Training. Until the result is consumed,
 a second Save/Delete returns a busy/retry message rather than storing another
 snapshot. Visible menu pages pause editing/navigation until completion is consumed,
@@ -591,13 +544,10 @@ Rows with no file entries show empty Custom templates until configured. External
 configuration TOML files requires restarting Smash; in-game saves refresh the saved catalog.
 
 
-In either build, **Step tools → Recipe options** opens list management for the selected recipe: Rename, Add,
-Duplicate, Delete or Save as startup default. Accepting a name returns to the
-editor; press **Y** to save it with the current actions. Confirmed Delete starts
-an immediate write. Wait for each result before saving another recipe. A saved
-Custom can be renamed/edited/deleted; blank templates and Default built-in remain
-permanent.
-
+[Recipe management](LEDGE_MENU.md#beginner-walkthrough-create-test-name-and-save)
+provides Rename/Add/Duplicate/Delete; name acceptance changes memory, then Save
+persists it. Confirmed Delete writes immediately. Permanent Default/empty templates
+cannot be deleted or saved as ordinary recipes.
 
 A fighter may start with no ledge sections and acquire its first recipe in the
 in-game editor. Startup-empty lists no longer disable held-binding trapping. Only the
@@ -638,9 +588,8 @@ actions = "tap:a:0:-0.6:1:11:120"
 This occupies one execution step. Total includes presses and releases; it may
 truncate the final press. Hitstop pauses the frame budget, duplicate observations
 do not add taps, and missed native updates cancel rather than catch up edges.
-Existing cancellation and timeout rules apply. No hooks, native queries, readiness
-checks, physics changes, runtime allocations or workers are added. An updated mod
-build is required; older builds may reject `tap` syntax.
+Existing cancellation/timeout rules apply. Older plugins may reject `tap`; use a
+matching build. The action adds no native move-readiness check.
 
 The independent **Button activation** setting applies to every custom X/Y/D-pad
 recipe, whether or not it contains Repeated taps. Choose **Run once** or **Loop
@@ -648,7 +597,7 @@ while held**; looping repeats the full sequence, including its actions and delay
 
 ### Hold a binding to repeat its recipe
 
-On **Button recipes**, choose an X/Y/D-pad recipe, press R3, then scroll to
+On **Button recipes**, hold L, choose an X/Y/D-pad recipe, press R3, then scroll to
 **Button activation** near the bottom (above Action slots). Set it to **Loop while held**. The default remains **Run once**, preserving
 existing recipes. This setting is not offered for ledge-trap categories.
 
@@ -676,31 +625,30 @@ This sends down-tilt inputs every 12 native-progress frames while Y is held.
 For a uniform repeated-tap interval across passes, make TOTAL a multiple of
 HOLD+RELEASE (120 is a multiple of 12). The script does not insert a release at
 loop boundaries; explicit release gaps remain necessary for a new button edge.
-Zero-time loops are stopped rather than spinning. No readiness checks or native
-move/physics changes are introduced. In-game activation changes are stored with
-the recipe by normal Save; installing the updated mod is required first.
+Zero-time loops are stopped rather than spinning. In-game activation changes persist with normal Save; this introduces no native
+readiness or move/physics changes.
 
 
 ### Insert, delete, reorder and find actions
 
-A opens Step tools; ZL/ZR jumps steps; R+Up/Down reorders with delay/settings.
-The grouped picker uses Left/Right for category, Up/Down for action, A apply/B cancel.
+With L held, Actions → Step tools opens action operations; Actions offers
+Previous/Next step (avoiding ZL category precedence); R+Up/Down reorders.
+The grouped picker uses Left/Right for category, Up/Down for action, R3 confirm/B cancel.
 Insert adds no timing; delete removes its step and before-delay. One Undo snapshot
 and expanded 32-step checks apply. Edits remain in memory until Y saves.
 See [complete editor commands](LEDGE_MENU.md#faster-recipe-editing).
 
 ### Reuse a recipe as a starter
 
-In the destination editor, **A → Copy recipe / use template...** browses any configured
+In the destination editor, **Actions → Step tools → Copy recipe / use template...** browses any configured
 ledge or X/Y/D-pad recipe for the current fighter. Left/Right chooses category,
-Up/Down chooses source, A applies the whole sequence, B returns. Empty source
+Up/Down chooses source, R3 confirms the whole sequence, B returns. Empty source
 categories are skipped. Copy step and Paste step before/after reuse one action
 with its settings and before-delay across recipes. Current unsaved
 source edits are included. This replaces the destination actions/delays/start
 and timeout settings, keeps its name and activation, and leaves the source
 unchanged. Undo and explicit Save still apply. Add a new recipe first if you
-want to keep the destination's existing version too. No SD changes occur until
-immediate Training Save processing. See [template copying](LEDGE_MENU.md#copy-another-recipe-as-a-template).
+want to keep the destination's existing version too. No SD changes occur until explicit Training Save. See [template copying](LEDGE_MENU.md#copy-another-recipe-as-a-template).
 
 ### Named generic Training templates
 
@@ -715,7 +663,7 @@ actions = "input:zr:0:0:4"
 
 In the Training editor's step tools, choose **Copy recipe / use template...**,
 then **Generic templates** with Left/Right. Select a name with Up/Down and apply
-with A; B cancels. Add a new recipe first to retain the original. Applying copies
+with R3; B cancels. Add a new recipe first to retain the original. Applying copies
 actions and timing settings while keeping the destination name, activation and
 reaction/range conditions. Undo and explicit Save work as usual. Templates are
 inert: they are never fighter options, automatic fallbacks or mode bindings.
@@ -770,7 +718,7 @@ their previous behavior.
 
 ## Validate before installing
 
-From the project directory, check the default deployment file without FTP:
+From the project directory, check the default TOML configuration without FTP:
 
 ```sh
 python3 tools/sequences/sequence_validation.py
@@ -853,12 +801,8 @@ before `grab:fighter_range`. The facing predicate itself adds no wait, but the
 actual turnaround and attack still follow native game input/animation rules.
 Install a matching new build before using this syntax; older builds reject it.
 
-Save-as-default releases its source catalog before validating the replacement;
-recipe saves release the finished validation catalog before formatting. These
-reduce transient save memory without weakening validation. The persistence API
-also rejects assist rules as ledge/button startup defaults. These source-level
-checks do not establish the cause or resolution of a reported Switch crash;
-matching the installed build and latest crash report is still required.
+Assist rules cannot become ledge/button startup defaults. Successful source/host
+checks do not establish resolution of a hardware save crash.
 
 ### Ground-only safety
 
@@ -886,7 +830,6 @@ readable without changing their inputs/timings.
 
 ## Rust beginner: extending the grammar or editor safely
 
-This is a maintenance map, not executable changes made by this docs update.
 Rust `enum` variants model different action shapes; a `match` handles each.
 `Option` means a value may be absent; `Result` is success or a validation error.
 `pub` controls visibility. Private parser/editor helpers deliberately remain

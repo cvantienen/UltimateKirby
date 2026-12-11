@@ -248,3 +248,21 @@ test('local fighter portraits and selected stage backdrops render with fallback'
   h.$('show-fighters').checked=false;h.$('show-fighters').dispatchEvent(new h.dom.window.Event('change'));
   assert.equal(h.$('arena').querySelectorAll('circle').length,0);
 });
+
+test('v5 losses retain unknown ranges, evidence values and export data', async t => {
+  const loss = {reason: 1, name: 'callback contention', domain: 1, count: '2', generation: '7', from_update: '1', to_update: '2', from_time_us: null, to_time_us: null, count_lower_bound: true, queries: 0, controllers: 0};
+  const enriched = rows.map(row => ({...row, losses: [loss], queries: [{query: 38, name: 'reserved_launch_x', value_type: 'f32', value: -3.5, raw_value: '3227516928', args: ['55','0','0','0','0'], object: 42, update: row.update, time_us: String(row.time_us), source: 'native'}]}));
+  const current = {...summary, version: 5, coverage: {loss_observations: 3, loss_reasons: 1, loss_domains: 1, loss_details_incomplete: true}};
+  const h = await setup(false, current, enriched);t.after(() => h.dom.window.close());
+  h.$('library').value = 'abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.match(h.$('losses').textContent, /callback contention/);
+  assert.match(h.$('losses').textContent, /lower bound/);
+  assert.match(h.$('losses').textContent, /unavailable–unavailable/);
+  assert.doesNotMatch(h.$('losses').textContent, /null/);
+  assert.match(h.$('queries').textContent, /reserved_launch_x/);
+  assert.match(h.$('queries').textContent, /-3.5/);
+  assert.match(h.$('summary').textContent, /Loss details incomplete: true/);
+  assert.ok(Array.from(h.$('event-type').options).some(option => option.value === 'loss'));
+  h.$('library').value = '';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.equal(h.$('losses').textContent, 'No sample');
+});

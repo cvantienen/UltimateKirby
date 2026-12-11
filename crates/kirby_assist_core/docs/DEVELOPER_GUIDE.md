@@ -46,8 +46,9 @@ Large responsibilities have local children instead of expanding the entry files:
   specials and Final Smash constants.
 - Ledge trapping separates attempt state, identity and timeline action helpers;
   reaction rules separate their schema; spot-dodge policy owns its roll reader.
-- Sequence configuration separates layout and library operations. The menu
-  separates page construction and editor adjustments.
+- Sequence configuration separates layout and library operations. The portable
+  menu separates appearance, bindings, catalog, choices, editor/input, mode editor,
+  pages and panel construction.
 - Shared controller input/receipts, mapper-hook admission, manual handoff/takeover
   and DI trajectory calculations have dedicated children.
 
@@ -81,7 +82,9 @@ educational Guard-deadline helper as live tech.
 
 Profiles supply identity/reference facts, not compiled recipes. Parse/validate
 catalogs at startup/save time. `[universal.settings]`, fighter overrides and Rust
-fallbacks differ; `config.txt` is not read. Saved tapes are feature-specific;
+setting defaults differ. Native startup reads `config.toml` plus independent
+`fighters/<name>.toml`; missing fighter recipes leave empty menus and legacy
+combined files are not runtime fallbacks. Saved tapes are feature-specific;
 there is no universal confirmed-combo backend.
 
 ## Checks and maintenance
@@ -108,10 +111,17 @@ Compatibility APIs are not proof of executable features: reserved
 and hidden-but-loadable built-in tokens remain intact. Removing these requires
 an explicit public-API/saved-setting migration decision.
 
-Save work runs on the serialized worker, not rendering/input callbacks. SD writes
-use allocation/verification/rollback contracts, but host fixtures cannot certify
-Skyline filesystem behavior. Menu dimensions/appearance and save controls belong
-in their user guides, not this API overview.
+The root native menu delegates derived settings/rules to `cache.rs`, controller
+edit/save routing to `input.rs`, and worker reconciliation to `completion.rs`.
+Completion checks fighter/recipe identity and saved snapshots, preserving newer
+unsaved edits. Save work runs on the serialized worker, not rendering/input
+callbacks; mapper maintenance consumes results. Host fixtures cannot certify
+Skyline filesystem behavior. Controls/appearance belong in user guides.
+
+The root `game_reader` sampler/lease, query/controller collection and v5 recorder
+are separate responsibilities from these portable policies and menu models.
+See [Telemetry](TELEMETRY.md) for exact wire sizes and incomplete coverage; do not
+turn logger metadata into new native scans or a claim of full reconstruction.
 
 For a cross-module refactor, run the existing host targets together after focused
 checks:

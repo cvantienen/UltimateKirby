@@ -14,7 +14,7 @@ Other fighter-object/trainer/random constants are not automatic aliases.
 | --- | --- | --- |
 | Profile | Exact identity and menu/configuration namespace | No substituted profile or ledge response |
 | Embedded fighter data | Exact-kind stats/move-frame facts | Unknown/ambiguous, never copied from another fighter |
-| Startup sequence file | Selected labels and controller timelines | Empty/no selected tape, not a compiled move |
+| Startup fighter TOML file | Selected labels and controller timelines | Empty/no selected tape, not a compiled move |
 
 The core expects 90 embedded records, but profile validation checks exact
 identity/data correspondence separately. Data lookups apply equally to player

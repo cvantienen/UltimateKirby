@@ -45,6 +45,10 @@ enum Query {
     IsDamageStop = 35,
     PosX = 36,
     PosY = 37,
+    ReservedLaunchX = 38,
+    ReservedLaunchY = 39,
+    TotalHitStatus = 40,
+    AttackerEntry = 41,
 }
 
 impl Query {
@@ -82,6 +86,19 @@ pub(crate) fn finish(sample: super::sampling::MatchSample) {
     observations(|queries, controllers, coverage| super::recorder::enrich(sample, queries, controllers, coverage));
 }
 
+pub(crate) fn recording_enabled() -> bool { super::recorder::enabled() }
+
+/// Final output is observable even when policy admission or receipt publication fails.
+/// Preserve independently established route provenance, never infer it from output.
+pub(crate) fn final_mapped(index: i32, mapped: super::recording::ControllerState) {
+    if !super::recorder::enabled() { return; }
+    let current = OBSERVATIONS.with(|o| {
+        let o = o.borrow();
+        o.controllers[..o.controller_len].iter().any(|c| c.index == index && c.current)
+    });
+    controller(index, None, Some(mapped), current);
+}
+
 pub(crate) fn controller(index: i32, physical: Option<super::recording::ControllerState>, mapped: Option<super::recording::ControllerState>, current: bool) {
     if !super::recorder::enabled() { return; }
     if !(0..8).contains(&index) { dropped_controller(); return; }
@@ -89,7 +106,7 @@ pub(crate) fn controller(index: i32, physical: Option<super::recording::Controll
     if physical.is_some_and(|state| !valid(state)) || mapped.is_some_and(|state| !valid(state)) {
         dropped_controller(); return;
     }
-    let Some(sample) = cached::current() else { return; };
+    let Some(sample) = cached::current().filter(|_| cached::complete()) else { dropped_controller(); return; };
     OBSERVATIONS.with(|observations| {
         let mut observations = observations.borrow_mut();
         observations.coverage.scope |= 2;
@@ -99,7 +116,7 @@ pub(crate) fn controller(index: i32, physical: Option<super::recording::Controll
             let previous = (slot < observations.controller_len).then_some(observations.controllers[slot]);
             if slot == observations.controller_len { observations.controller_len += 1; }
             observations.controllers[slot] = super::recording::ControllerObservation {
-                index, object: sample.local, update: sample.update, captured: Instant::now(), current,
+                index, object: if current { sample.local } else { 0 }, update: sample.update, captured: Instant::now(), current,
                 physical: physical.or(previous.and_then(|c| c.physical)), mapped,
             };
         } else { observations.coverage.controller_dropped = observations.coverage.controller_dropped.saturating_add(1); }
@@ -360,7 +377,16 @@ float_query!(param_float, ParamFloat, parameter_table_hash: u64, parameter_hash:
 float_query!(scale, Scale);
 float_query!(pos_z, PosZ);
 float_query!(clatter_time, ClatterTime, clatter_kind: i32);
-float_query!(work_float, WorkFloat, work_id: i32);
+pub unsafe fn work_float(object: *mut native::Object, work_id: i32) -> f32 {
+    use kirby_assist_core::fighters::native_states::work_ids::*;
+    let query = match work_id {
+        FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X => Query::ReservedLaunchX,
+        FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y => Query::ReservedLaunchY,
+        _ => Query::WorkFloat,
+    };
+    f32::from_bits(scalar(object, query, arguments!(work_id), f32::NAN.to_bits() as u64,
+        || native::work_float(object, work_id).to_bits() as u64) as u32)
+}
 float_query!(damage_percent, DamagePercent, damage_slot: i32);
 float_query!(speed_x, SpeedX, reserve_type: i32);
 float_query!(speed_y, SpeedY, reserve_type: i32);
@@ -371,7 +397,10 @@ pub unsafe fn previous_status(object: *mut native::Object, history_index: u32) -
 }
 
 pub unsafe fn work_int(object: *mut native::Object, work_id: i32) -> i32 {
-    scalar(object, Query::WorkInt, arguments!(work_id), (-1_i32) as u64,
+    let query = if work_id == kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID {
+        Query::AttackerEntry
+    } else { Query::WorkInt };
+    scalar(object, query, arguments!(work_id), (-1_i32) as u64,
         || native::work_int(object, work_id) as u64) as i32
 }
 
@@ -396,7 +425,7 @@ bool_query!(passable_ground, PassableGround, true);
 bool_query!(cancel_enabled, CancelEnabled, false);
 bool_query!(is_link, IsLink, true, link_kind: i32);
 
-integer_query!(hit_status, HitStatus, hit_status_index: i32);
+integer_query!(hit_status, TotalHitStatus, hit_status_index: i32);
 integer_query!(link_node_object_id, LinkNodeObjectId, link_kind: i32);
 integer_query!(team_owner_id, TeamOwnerId);
 

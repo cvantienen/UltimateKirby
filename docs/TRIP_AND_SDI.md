@@ -22,7 +22,7 @@ The trip route's timing/range is compiled, not a saved response tape.
 - Native smash startup releases ownership instead of charging. Target/facing
   loss, air, wrong action, damage/capture, mode/scope/clock loss or expiry cancel.
 
-Source: `fighters/kirby.rs::TripFollowup` and
-`src/live/fighters/kirby_followups.rs`. Watching, fresh attributed trip,
+Source: `fighters/kirby/trip_followup.rs` (re-exported as
+`fighters::kirby::TripFollowup`) and `src/live/fighters/kirby_followups.rs`. Watching, fresh attributed trip,
 mapped Attack and connected smash are distinct facts. Safety/Counter admission
 is governed by [Mode rules](MODE_RULES.md), including device limits.

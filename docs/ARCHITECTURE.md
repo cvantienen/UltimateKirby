@@ -15,20 +15,20 @@ startup catalog/settings → actor/controller/session admission
 ```
 
 `src/live.rs` installs hooks and coordinates the native mapper transaction.
-`src/live/observation.rs` and `src/live/mapper.rs` retain the ordered observation
-and delivery pipelines. The portable `AssistRuntime` is an example/host adapter
+`src/game_reader/live/observation.rs` and `src/live/mapper.rs` retain the ordered
+observation and delivery pipelines. The portable `AssistRuntime` is an example/host adapter
 loop, not a complete model of those separate live callbacks.
 
 ## Boundaries and current owners
 
 | Boundary | Physical source location |
 | --- | --- |
-| Callback-local `FrameReads`, observation facade and roster | `src/live/game_reads/` |
-| Identity, opponents, stage and threats | `src/live/game_reads/observations/` |
+| Callback-local `FrameReads`, observation facade and roster | `src/game_reader/live/game_reads/` |
+| Identity, opponents, stage and threats | `src/game_reader/live/game_reads/observations/` |
 | Configuration, retained state, reset, Training and master switch | `src/live/session/` |
-| Native controller layout/history/restoration | `src/live/input/controller.rs` |
-| Counter, reflection, hitboxes and ATTACK source tracking | `src/live/defense/` |
-| Damage and native tech prediction | `src/live/survival/` |
+| Native controller layout/history/restoration | `src/game_reader/controller.rs` |
+| Counter, reflection, hitboxes and ATTACK source tracking | `src/game_reader/live/defense/` |
+| Damage and native tech prediction | `src/game_reader/live/survival/` |
 | Kirby native follow-up adapter | `src/live/fighters/kirby_followups.rs` |
 | Portable policy, configuration, observations and decisions | `crates/kirby_assist_core/src/` |
 
@@ -37,7 +37,7 @@ See [Code map](CODE_MAP.md) for physical files versus public module paths.
 <a id="3-publish-through-the-shared-state-boundary"></a>
 ## Retained state and publication
 
-`session/state.rs::State` has explicit `session_route`, `delivery`, `combat`,
+`src/live/session/state.rs::State` has explicit `session_route`, `delivery`, `combat`,
 `survival` and `presentation` groups under one shared mutex. Feature `Runtime`
 wrappers group policy state, current output and associated receipt bookkeeping;
 they do not introduce independent locks or fully isolated feature execution.
@@ -51,11 +51,24 @@ mutable synchronized catalogs.
 
 ## Configuration and output
 
-The active catalog is `sd:/ultimate/kirby_assist/sequences.txt`.
-`[universal.settings]`, fighter overrides and Rust fallbacks are distinct;
-`config.txt` is not read. External edits require restarting Smash. Explicit
-Training saves use a serialized worker and a separately consumed live result,
-not an all-files/disk/runtime transaction.
+Startup reads `sd:/ultimate/kirby_assist/config.toml` and independent
+`fighters/<name>.toml` files. Missing fighter files leave empty menus, not
+compiled response recipes. `[universal.settings]`, fighter overrides and Rust
+setting defaults are distinct; legacy combined files are not runtime fallbacks.
+External edits require restarting Smash. Explicit Training saves use a serialized
+worker and a separately consumed live result, not an all-files/disk/runtime transaction.
+
+The root menu delegates derived settings/rules to
+`src/live/settings_menu/cache.rs`, controller edits/save requests to `input.rs`,
+and snapshot-aware worker result
+reconciliation to `completion.rs`. Rendering and persistence remain separate.
+A successful save of an earlier snapshot does not mark newer edits saved.
+
+`src/game_reader/` owns baseline sampling, callback-local leases, auxiliary
+queries, controller copies and the bounded v5 battle logger. Recording is separate
+from assistance admission and adds no native scans for its query/loss extensions.
+It retains observations, not a full game reconstruction; see the
+[recording contract](WORKBENCH.md#battle-recordings).
 
 Policies propose controller output; [ownership](ACTION_OWNERSHIP.md) selects
 admissible work. The mapper temporarily updates coherent physical-input fields,

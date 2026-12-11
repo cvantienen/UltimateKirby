@@ -100,15 +100,16 @@ class FighterDocsTests(unittest.TestCase):
                 patch.object(docs, "file_assists", return_value=[]), \
                 patch.object(docs, "fighter_data_snapshot", return_value={6: {"moves": [], "stats": []}}):
             text, _ = docs.render("kirby")
-        self.assertIn("supplied file defaults, not Rust defaults", text)
-        self.assertIn("not your installed or unsaved menu state", text)
-        self.assertIn("runtime guarantees", text)
-        self.assertIn("current automatic grabs require your shield", text)
-        self.assertIn("dormant legacy rule lists, not live arbitration", text)
-        self.assertIn("universal held Defense policies are dormant", text)
-        self.assertIn("rejected and require explicit migration", text)
-        self.assertIn("retired tuning names loadable or roundtrippable", text)
-        self.assertIn("only when deployment text and canonical data asset reads are authorized", text)
+        self.assertIn("supplied file default, not a Rust default or current selection", text)
+        self.assertIn("| Neutral | **Manual** |", text)
+        self.assertIn("Source snapshot, not live menu state", text)
+        self.assertIn("Saved records are not proof of current trigger admission", text)
+        self.assertIn("../FIGHTERS.md#reference-conventions", text)
+        self.assertIn("../FIGHTERS.md#saved-assist-records", text)
+        self.assertIn("`fighters/kirby.toml`, loaded independently at startup", text)
+        self.assertIn("native move tables do not schedule them", text)
+        self.assertIn("no on-device reliability", text)
+        self.assertIn("../FIGHTERS.md#sources-and-maintenance", text)
 
 if __name__ == "__main__":
     unittest.main()

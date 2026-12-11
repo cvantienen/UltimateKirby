@@ -28,7 +28,8 @@ turbo_walk_strength = 0.35
 ```
 
 This is the currently supplied universal creep value; Rust fallback is 0.45.
-It is normalized stick strength, not guaranteed world speed. Merge only the key
+It is normalized stick strength, not guaranteed world speed. The parser accepts
+0.05–0.6, but the current Turbo helper caps output strength at 0.45. Merge only the key
 into your actual settings section; saving/reloading is documented in
 [Sequence files](SEQUENCE_FILES.md). Changing it does not change native crouch
 animation rate or introduce a physics speed multiplier.

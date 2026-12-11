@@ -39,7 +39,7 @@ keep it manual. Capture mash has first safety priority; actual tech preparation/
 press can precede DI, otherwise DI precedes SDI. Lost hitstop/eligibility,
 environment, selection or session removes output; no wall-time catch-up is added.
 
-Source: `src/live/survival/damage.rs`, `shared/survival/auto_di.rs` and
+Source: `src/game_reader/live/survival/damage.rs`, `shared/survival/auto_di.rs` and
 `shared/survival/combat_assist.rs`. [Trip follow-up](TRIP_AND_SDI.md) is unrelated.
 Mapped stick is not proof native DI/SDI sampling or displacement succeeded;
 see [Mode rules](MODE_RULES.md#verification).

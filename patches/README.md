@@ -29,19 +29,18 @@ crash resolved. GPU-completion synchronization before destroying/reusing resourc
 is a separate unresolved requirement; the patch deliberately does not invent
 queue waits or replace shared rendering hooks without further review.
 
-## Silent match-end investigation
+## Historical investigation—not current device validation
 
 The installed renderer was read again and matched the previously disassembled
 host byte-for-byte (SHA-256
 `61e19e1b593826b1216228c6536cf2603b512154a8fecc548203e245bb86ed3e`).
 The release-order patch therefore has not reached that installed host merely
-through Kirby Assist rebuilds. An isolated patched source copy was prepared at
-`/private/tmp/kirby-matchend-imgui-fix`; it has not been built or deployed.
-The patch applied cleanly and the existing dependency-order harnesses passed.
+through Kirby Assist rebuilds. A historical isolated patched source copy passed patch/dependency-order checks;
+its temporary location is not a maintained artifact or evidence of deployment.
 
-The latest two reports show a game MainThread null access and a separate
-NxSystemThread SDK assertion, not a directly identified Kirby save-worker frame.
-The active sequences file validates (1555 recipe sections, one fighter-settings
-section). These facts do not establish the renderer as the cause or exclude
-earlier memory corruption. Native GPU completion/resource reuse remains to be
-verified before calling the console crash fixed.
+Earlier reports showed a game MainThread null access and an NxSystemThread SDK
+assertion, not a directly identified Kirby save-worker frame. Those reports and
+old sequence-validation counts do not establish the current device state, prove
+the renderer caused the crash, or exclude earlier memory corruption. Native GPU
+completion/resource reuse still requires device verification before calling the
+console crash fixed.

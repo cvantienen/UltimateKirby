@@ -13,6 +13,7 @@ hitboxes, and fighter status remain controlled by the game.
 | Edit input sequences | [Sequence files](SEQUENCE_FILES.md), [syntax](SEQUENCE_SYNTAX_CHEATSHEET.md), [editor actions](EDITOR_ACTION_CHEATSHEET.md) |
 | Find fighter-specific information | [Fighters](FIGHTERS.md) |
 | Build/package or use local tools | [Build](BUILD.md), [Workbench](WORKBENCH.md) |
+| Inspect recorded fight observations and coverage | [Workbench battle logs](WORKBENCH.md) |
 
 ## Understand a feature
 

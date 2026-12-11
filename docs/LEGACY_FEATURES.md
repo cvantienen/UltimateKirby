@@ -35,7 +35,9 @@ assisted dodge against an incoming grab.
 
 ## Telemetry and remote editing
 
-The current Rust plugin has no historical native UDP transport or logger.
+Historical UDP telemetry and remote editing are not active native services.
+Current bounded binary battle recording is separate: see
+[recording settings](SETTINGS_REFERENCE.md#installation-routing-and-input-layout).
 Desktop viewer/broker controls are not a sender. See
 [networking status](UNIFIED_NETWORKING.md) and [Workbench](WORKBENCH.md).
 

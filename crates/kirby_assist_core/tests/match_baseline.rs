@@ -517,6 +517,61 @@ fn auxiliary_queries_share_exact_keys_and_refresh_at_lease_boundaries() {
 }
 
 #[test]
+fn exact_launch_vulnerability_and_attacker_queries_do_not_add_native_reads() {
+    use kirby_assist_core::fighters::native_states::work_ids::*;
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut controller = live::controller::Controller { connected: 1 };
+    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let object = unsafe { native::module_accessor(1) };
+    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let before = READS.with(|r| r.borrow().len());
+    for _ in 0..2 {
+        unsafe {
+            game_reader::cached::work_float(object, FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X);
+            game_reader::cached::work_float(object, FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y);
+            game_reader::cached::work_int(object, FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID);
+            game_reader::queries::hit_status(object, 0);
+        }
+    }
+    assert_eq!(READS.with(|r| r.borrow().len()), before + 4);
+    game_reader::queries::observations(|queries, _, _| {
+        let actual: Vec<_> = queries.iter().map(|q| (q.query, q.value_type, q.args)).collect();
+        assert_eq!(actual, vec![
+            (38, 4, [FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X as u64, 0, 0, 0, 0]),
+            (39, 4, [FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y as u64, 0, 0, 0, 0]),
+            (41, 2, [FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID as u64, 0, 0, 0, 0]),
+            (40, 3, [0; 5]),
+        ]);
+    });
+}
+
+#[test]
+fn passthrough_output_keeps_unknown_route_and_copied_physical_input() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut controller = live::controller::Controller { connected: 1 };
+    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    game_reader::queries::controller(0, Some(game_reader::recording::ControllerState { buttons: 42, ..Default::default() }), None, false);
+    game_reader::queries::final_mapped(0, game_reader::recording::ControllerState { buttons: 7, ..Default::default() });
+    game_reader::queries::observations(|_, controllers, _| {
+        assert_eq!(controllers.len(), 1);
+        assert_eq!(controllers[0].object, 0);
+        assert!(!controllers[0].current);
+        assert_eq!(controllers[0].physical.unwrap().buttons, 42);
+        assert_eq!(controllers[0].mapped.unwrap().buttons, 7);
+    });
+    game_reader::queries::controller(0, None, Some(game_reader::recording::ControllerState::default()), true);
+    game_reader::queries::final_mapped(0, game_reader::recording::ControllerState { buttons: 8, ..Default::default() });
+    game_reader::queries::observations(|_, controllers, _| {
+        assert_eq!(controllers[0].object, sample.local);
+        assert!(controllers[0].current);
+        assert_eq!(controllers[0].mapped.unwrap().buttons, 8);
+    });
+}
+
+#[test]
 fn nested_leases_restore_outer_snapshot_and_rejection_state() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
@@ -529,6 +584,11 @@ fn nested_leases_restore_outer_snapshot_and_rejection_state() {
         let _inner = game_reader::cached::SampleLease::install(None);
         assert!(unsafe { game_reader::queries::scale(object) }.is_nan());
         assert!(!game_reader::cached::complete());
+        game_reader::queries::final_mapped(0, game_reader::recording::ControllerState::default());
+        game_reader::queries::observations(|_, controllers, coverage| {
+            assert!(controllers.is_empty());
+            assert_eq!(coverage.controller_dropped, 1);
+        });
     }
     assert!(game_reader::cached::complete());
     assert_eq!(unsafe { game_reader::cached::damage_percent(object, 0) }, 10.);

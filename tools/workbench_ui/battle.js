@@ -164,6 +164,10 @@ function overview() {
     }
   }
   renderAvailableReadSummary(metrics);
+  if (summary.version >= 5) {
+    for (const [label, key] of [["Retained loss ranges", "loss_observations"], ["Loss reason mask", "loss_reasons"], ["Loss domain mask", "loss_domains"], ["Loss details incomplete", "loss_details_incomplete"]])
+      node("div", `${label}: ${displayValue(summary.coverage?.[key])}`, metrics).className = "metric";
+  }
   node(
     "div",
     "Native top-ranked entries (0-based): " +
@@ -293,6 +297,19 @@ function renderCaptureCoverage(row) {
   node("p", `Capture scope mask: ${displayValue(coverage.scope)} · query drops: ${displayValue(coverage.query_dropped)} · controller drops: ${displayValue(coverage.controller_dropped)} · unavailable queries: ${displayValue(coverage.unavailable_queries)}`, parent);
   node("p", `Declared scopes: ${captureScope(coverage.scope)}. Scope flags describe bounded capture, not complete fight coverage.`, parent);
 }
+function renderLosses(row) {
+  const parent = $("losses");
+  parent.replaceChildren();
+  for (const loss of row.losses || []) {
+    const card = node("div", "", parent);
+    node("strong", `${loss.name ?? "Unknown capture loss"} · count ${displayValue(loss.count)}${loss.count_lower_bound ? " (lower bound)" : ""}`, card);
+    node("p", `Generation ${displayValue(loss.generation)} · updates ${displayValue(loss.from_update)}–${displayValue(loss.to_update)}`, card);
+    node("p", `Observed time range ${displayValue(loss.from_time_us)}–${displayValue(loss.to_time_us)} µs · domain mask ${displayValue(loss.domain)}`, card);
+    node("p", `Affected queries ${displayValue(loss.queries)} · controllers ${displayValue(loss.controllers)}. Counts may overlap coverage and header counters; do not add them together.`, card);
+  }
+  if (!(row.losses || []).length)
+    node("p", "No retained loss ranges in this sample; this does not establish complete capture.", parent);
+}
 function renderSample(row) {
   currentRow = row || null;
   if (!row) {
@@ -302,6 +319,7 @@ function renderSample(row) {
     $("controller").textContent = "No observations in this recording";
     $("queries").textContent = "No observations in this recording";
     $("capture-coverage").textContent = "No observations in this recording";
+    $("losses").textContent = "No observations in this recording";
     $("sample-quality").textContent = "";
     $("clock").textContent = "0.000s";
     return;
@@ -314,6 +332,7 @@ function renderSample(row) {
   renderControllers(row);
   renderQueries(row);
   renderCaptureCoverage(row);
+  renderLosses(row);
   $("fighters").replaceChildren();
   $("arena").replaceChildren();
   for (const f of row.fighters) {
@@ -591,6 +610,7 @@ async function openLog(id) {
   $("controller").textContent = "No sample";
   $("queries").textContent = "No sample";
   $("capture-coverage").textContent = "No sample";
+  $("losses").textContent = "No sample";
   $("event-page").textContent = "0 events";
   $("events-back").disabled = $("events-next").disabled = true;
   $("clock").textContent = "0.000s";

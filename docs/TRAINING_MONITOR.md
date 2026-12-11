@@ -1,10 +1,11 @@
 # Training handoff and honest monitoring
 
-Current source supports controller handoff and Training recipe editing/testing,
-**not native UDP telemetry, diagnostic log streams or calibration-result delivery**.
-Desktop Workbench dashboards/protocols are separate tooling, not evidence that
-this plugin publishes data. See [networking status](UNIFIED_NETWORKING.md).
-No documentation update installs a monitor, renderer fix or Switch artifact.
+Current source supports controller handoff, Training recipe editing/testing and
+bounded native v5 Battle Logs, **not native UDP telemetry or calibration-result
+streams**. Workbench imports/retrieves recorded files rather than monitoring a
+live publisher. See [Workbench](WORKBENCH.md),
+[recording coverage](WORKBENCH.md#battle-recordings) and
+[networking status](UNIFIED_NETWORKING.md).
 
 ## Menu versus Training passthrough
 
@@ -25,8 +26,11 @@ the menu after modal handoff; neither rearms consumed recipes nor forces native 
 
 ## Enable diagnostic observation, not a physics experiment
 
-Historical diagnostic controls/streams are not implemented in the current native
-plugin. Do not expect a Perf menu, RAM log subscription or automatic evidence card.
+Historical diagnostic controls/streams are not implemented. The current battle
+recorder uses one fixed 18 MiB buffer when enabled, followed by worker saving at
+observed idle; it is not a Perf menu, RAM subscription or automatic evidence card.
+Auxiliary query/controller/loss extensions add no new native scans, but neither
+complete capture nor negligible workload is established.
 For a repeatable manual trial:
 
 1. Fix stage, fighter, opponent, positions, damage, recipe and enabled helpers.
@@ -36,33 +40,17 @@ For a repeatable manual trial:
    menu selection nor a parser/save success proves native acceptance or a hit.
 5. If using external monitoring, label its overhead and configuration.
 
-## Unified diagnostic stream
+## Monitoring boundaries
 
-The former Switch UDP 4244 / desktop UDP 4245 stream description is historical.
-No native transport/logger implementation is present in current source; desktop
-receivers and archived protocol data do not enable a Switch publisher.
-[Networking status](UNIFIED_NETWORKING.md) documents the boundary.
+The old Switch UDP 4244 / desktop UDP 4245 streams and diagnostic echo listener
+are not implemented. Workbench live monitor, telemetry dashboard, event-feed and
+raw stream capture views are removed; recorded Battle Logs import/playback remain.
+See [networking](UNIFIED_NETWORKING.md) and [Workbench](WORKBENCH.md).
 
-## Network round-trip measurements
-
-A desktop network measurement is not game-frame timing, one-way latency or
-native input acceptance. Current plugin source exposes no diagnostic echo listener.
-
-## Desktop monitoring
-
-The Workbench live monitor, telemetry dashboard, game-event feed, and raw capture
-views have been removed. Recorded Battle Logs import/playback remain available;
-see [Workbench](WORKBENCH.md). This removal does not change native Training menu
-behavior or restore any native network implementation.
-
-## What measurements mean
-
-- 1000 microseconds = 1 ms; a nominal 60 FPS frame is about 16.67 ms shared system-wide.
-- Inclusive sampled timings can overlap; adding them double-counts work.
-- Draw-callback gaps include pauses/loading; they are not verified game FPS.
-- Payload estimates are not total RAM; growth alone does not prove a leak.
-- Queue/drop metrics require an actual producer, not assumptions from old docs.
-- External delay settings are trial metadata, not automatically measured compensation.
+Recorded times are measured microseconds (1000 = 1 ms), not verified FPS or
+network delay. Draw gaps include pauses/loading; inclusive timings can overlap.
+Payload size is not total RAM, and growth alone does not prove a leak. External
+delay settings remain trial metadata, not automatic compensation.
 
 ## Labelled latency and workload trials
 
@@ -84,11 +72,15 @@ Do not infer live logging availability from explanatory source comments.
 ## Rust extension and useful evidence
 
 Preserve first-entry cancellation, sticky fresh-Minus exit, controller identity
-and session timestamps when changing handoff. Keep file I/O/logging out of gameplay
-callbacks. Source files are physically grouped; public Rust module APIs remain stable.
+and session timestamps when changing handoff. Keep filesystem I/O and allocating
+log work out of gameplay callbacks; the existing recorder appends bounded copied
+bytes there and saves on its worker. The root menu's cache/input/completion
+children preserve edit and snapshot
+contracts; physical grouping does not create new switches or independent locks.
 
 For a report, provide installed package/hash, controller layout, fighter, mode/
 binding, exact trigger, expected behavior and observed native result. Retain original
 crash reports locally and protect private data. Current plugin cannot supply the old
-telemetry/calibration streams. Host checks cannot certify installed ABI, online timing,
+telemetry/calibration streams; v5 files can provide only their recorded observations
+and loss/coverage evidence. Host checks cannot certify installed ABI, online timing,
 renderer stability or a resolved hardware crash. Build/deploy requires a separate request.

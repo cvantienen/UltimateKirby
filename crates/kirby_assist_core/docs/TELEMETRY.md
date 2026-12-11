@@ -1,29 +1,19 @@
-# Historical telemetry reference: unsupported by current plugin
+# Battle recording and telemetry boundaries
 
-Current native source has no telemetry codec, native logger or UDP transport
-implementation. The former `src/diagnostics/` and core `src/telemetry.rs` paths
-are absent. There is no supported stream activation, native `LEDGE RESULT`
-logging, live result-card recorder or plugin connection protocol to configure.
+The current native plugin implements bounded v5 binary Battle Logs, not the
+historical UDP telemetry/remote editor/calibration-result streams. The portable
+core remains an input-policy library; the logger lives in root
+`src/game_reader/{sampling,queries,recording,recorder}.rs`.
 
-Earlier descriptions of UDP 4244/4245, KATM/ASDT groups, mailbox sizes, freshness
-windows, token-free/keyed versions and feature detail packets were historical.
-They are not a verified protocol contract for the current source. Do not claim
-those ports are opened or those packets emitted, and do not use desktop tooling
-readiness as evidence that native streaming exists.
+The maintained [Workbench recording contract](../../../docs/WORKBENCH.md#battle-recordings)
+owns activation, the fixed 18 MiB buffer, 128-byte header, typed 37+4 queries,
+controller/coverage TLVs and 64-byte loss payloads. It also explains explicit FTP
+retrieval/local import, versions 1–5 decoding and observation-map playback.
 
-See the maintained [Unified networking](../../../docs/UNIFIED_NETWORKING.md)
-and [Workbench](../../../docs/WORKBENCH.md) support notes. This page is retained
-as a short landing page for old references, not an implementation or setup guide.
-
-## Future integration boundary
-
-Any future transport requires separately authorized implementation and verified
-source/protocol documentation. Keep native observations read-only, copy values
-rather than pointers and distinguish preferences, proposals, selected ownership,
-mapping, native startup and contact. Missing facts remain unknown. Desktop graphs,
-historical packet formats and host/build success cannot certify a current device
-stream, ABI, accuracy, latency or performance.
-
-No network, provider, device, test or build operation ran for this documentation
-refresh. The existing core remains an input-policy library, not a native telemetry
-service; see [Developer guide](DEVELOPER_GUIDE.md).
+These are bounded callback observations, not full-game reconstruction or complete
+controller/native API capture. Missing facts and unknown loss locations remain
+unknown; mapped output does not prove ownership, acceptance or attribution.
+Source/host checks do not establish Switch ABI, performance or online compatibility.
+See [networking](../../../docs/UNIFIED_NETWORKING.md),
+[timing](../../../docs/OBSERVATIONS_AND_TIMING.md) and
+[Developer guide](DEVELOPER_GUIDE.md).

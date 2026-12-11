@@ -28,8 +28,9 @@ python3 tools/release/build.py
 ```
 
 The builder compiles Standard, checks the NRO header, and packages the plugin
-and documentation. It never reads, assembles or validates configuration. It also creates
-source/archive backups (excluding deployment configuration); packaging is broader than compilation.
+and maintained documentation. It does not assemble or validate device
+configuration. Source archives omit deployment configuration and private/generated
+state; packaging is broader than compilation.
 Outputs include `releases/Standard/`, the versioned Standard ZIP, and a sibling
 `Latestbuild-<version>/` directory. Desktop TOML configuration tools require Python 3.11+ with stdlib `tomllib`.
 

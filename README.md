@@ -29,5 +29,8 @@ See [build and release](docs/BUILD.md) before packaging or installing.
 - Game reads, derived predictions, configuration, and runtime history are distinct.
 - Ownership selects one proposal; mapped delivery and native move confirmation differ.
 - Saved overrides are not replaced merely because Rust defaults change.
-- Desktop Workbench networking tools do not establish native plugin streaming support.
+- Native [v5 Battle Logs](docs/WORKBENCH.md#battle-recordings) retain bounded
+  observations and loss/coverage metadata, not a full game replay or UDP stream.
+- [Workbench](docs/WORKBENCH.md) imports or explicitly retrieves recordings;
+  desktop transport tools do not establish native plugin streaming support.
 - Builds, uploads, commits, and pushes are separate explicit operations.

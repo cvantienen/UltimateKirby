@@ -47,19 +47,16 @@ queued expiry or denied owner/safety admission cancels. Ordinary physical
 input does not automatically cancel an already-owned route. The underlying move
 may continue after assist hands back; only requested controls are removed.
 
-## Practice and Rust extension
+## Practice and source
 
-Test fresh first-hit versus shield and late-hit cases, descent versus ascent,
+Compare fresh first-hit versus shield/late-hit cases, descent versus ascent,
 landing versus staying airborne, both facings and manual control after smash
-startup. Delivery can miss native acceptance; spacing, DI, percent and queues
-still determine outcome. No on-device success or zero-miss certification is
-implied.
+startup. Use [manual calibration](CALIBRATION_CARD.md) to separate delivery,
+native acceptance and contact; spacing, DI, percent and queues still affect outcome.
 
-Rust beginners can follow `src/live/fighters/kirby_followups.rs::fair_hit_window`,
-`fair_context` and `fair`: the adapter only admits/read-copies the hit facts;
-`FairFollowup` in the Kirby policy owns progression. `Option<FairFollowup>` is
-created only while enabled and cleared when disabled. Add focused fresh-hit,
-late-hit, landing, velocity, duplicate/stop and interruption tests when extending
-this route. Do not alter animations, hitboxes, physics or status to force it.
-See [Trip follow-up](TRIP_AND_SDI.md) for the different confirmed-trip route and
+Source: `src/live/fighters/kirby_followups.rs::{fair_hit_window, fair_context, fair}`
+admits copied facts; `fighters/kirby/fair_followup.rs` owns progression, publicly
+re-exported as `fighters::kirby::FairFollowup`. State is created while enabled
+and cleared when disabled. All assistance is input-only.
+See [Trip follow-up](TRIP_AND_SDI.md) for the independent trip route and
 [Input recipes](INPUT_RECIPES.md) for literal versus native-confirmed playback.

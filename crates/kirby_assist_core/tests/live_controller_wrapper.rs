@@ -35,6 +35,27 @@ fn held_mode_pipeline_preserves_safety_and_reserves_failed_overlay_inputs() {
 }
 
 #[test]
+fn leased_mapper_exits_capture_final_output_without_resampling_physical_packets() {
+    let live = include_str!("../../../src/live.rs");
+    let map = live.split("unsafe fn map_controls(").nth(1).unwrap()
+        .split("// Exported ControlModule symbol").next().unwrap();
+    let lease = map.split("impl Drop for RecordingLease").nth(1).unwrap()
+        .split("let _recording_lease").next().unwrap();
+    assert!(lease.find("if let Some(sample)").unwrap() < lease.find("controller::mapped_inputs").unwrap());
+    assert!(lease.find("is_aligned()").unwrap() < lease.find("controller::mapped_inputs").unwrap());
+    assert!(lease.find("queries::recording_enabled()").unwrap() < lease.find("controller::mapped_inputs").unwrap());
+    assert!(lease.find("queries::final_mapped").unwrap() < lease.find("queries::finish").unwrap());
+    assert!(!lease.contains("controller_from_wrapper"));
+    assert!(!lease.contains("trace("));
+    assert_eq!(map.matches("mapper::restore_passthrough(saved, index)").count(), 5);
+    let mapper = include_str!("../../../src/live/mapper.rs");
+    let restore = mapper.split("pub(super) unsafe fn restore_passthrough(").nth(1).unwrap()
+        .split("unsafe fn compose_overlay").next().unwrap();
+    assert!(restore.find("queries::controller").unwrap() < restore.find("saved.restore()").unwrap());
+    assert!(!restore.contains("trace("));
+}
+
+#[test]
 fn native_entrypoints_preserve_callback_exclusion() {
     let live = include_str!("../../../src/live.rs");
     let map = live.split("unsafe fn map_controls(").nth(1).unwrap()

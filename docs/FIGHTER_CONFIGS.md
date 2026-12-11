@@ -7,9 +7,9 @@ The startup catalog supplies labels, order, defaults and literal input tapes;
 there is no compiled recipe fallback. Tuning changes policy estimates, not moves.
 
 Repository fighter text sources are
-`deployment/ultimate/kirby_assist/fighters/<name>.txt`; assembly combines them
-with the master catalog. The active path is
-`sd:/ultimate/kirby_assist/sequences.txt`. A source snapshot does not prove what
+`deployment/ultimate/kirby_assist/fighters/<name>.toml`. Runtime loads
+`sd:/ultimate/kirby_assist/fighters/<name>.toml` independently; shared
+settings/templates live in `sd:/ultimate/kirby_assist/config.toml`. A source snapshot does not prove what
 is installed. External edits require restarting Smash; explicit Training saves
 have a serialized worker and separately consumed live result.
 
@@ -17,10 +17,10 @@ have a serialized worker and separately consumed live result.
 
 1. Use the exact profile prefix (for example `captain_falcon`, `donkey_kong`,
    `krool`, `pacman`, `littlemac`), not a display nickname.
-2. In Training open Minus, select the row/button and inspect its actions.
+2. In Training open Minus, hold L to navigate, select the row/button and inspect its actions.
 3. Edit explicit start delay, holds/releases and predicates. Native move startup
    is not inserted; an explicit numeric range does not inherit tuning.
-4. Save with Y alone and wait for confirmation. A draft is not persistence;
+4. Save with L + Y (no other command buttons) and wait for confirmation. A draft is not persistence;
    resetting a draft and changing future startup defaults are different operations.
 5. Calibrate both sides; mapping a button does not prove startup or contact.
 
@@ -29,14 +29,14 @@ have a serialized worker and separately consumed live result.
 
 Teaching example, not a guaranteed punish:
 
-```ini
+```toml
 [kirby.neutral.my_nair]
-name = My delayed Nair
+name = "My delayed Nair"
 start_delay = 2
 default = false
 timeout = 240
 spatial_timeout = 60
-actions = Short Hop, wait:1, Neutral Air, Drift:Opponent:25%:8
+actions = "Short Hop, wait:1, Neutral Air, Drift:Opponent:25%:8"
 ```
 
 Use unique IDs and required `start_delay` (0–3600). File order is menu order;
@@ -72,4 +72,3 @@ own admission, receipt and cancellation adapter. Append stable tuning fields.
 
 Generated pages require authorized data/deployment reads; do not hand-edit their
 markers. Host checks validate syntax/reference contracts, not device acceptance.
-No code, assets, builds or tests changed in this refresh.

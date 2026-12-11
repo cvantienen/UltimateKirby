@@ -2,13 +2,14 @@
 
 ## Native collection
 
-`src/live/game_reads/frame.rs::FrameReads` lazily reuses copied facts within one
-validated fighter callback. The next callback reads afresh, even at the same
-mapper tick. Its bounded identity cache retains no native pointers and does not
-make sequential engine reads atomic. Extra identities read through rather than
-silently replacing cached fighters.
+`src/game_reader/live/game_reads/frame.rs::FrameReads` lazily reuses copied facts within one
+validated callback. It can seed status/motion clocks and roster from the current
+`game_reader` sample lease; otherwise queries use callback-local caching/read-through.
+It is not retained as a later callback's cache. Its bounded identity cache retains
+no native pointers and does not make sequential engine reads atomic. Extra
+identities read through rather than silently replacing cached fighters.
 
-`game_reads/observations.rs` is the facade over `observations/{identity,opponents,
+`src/game_reader/live/game_reads/observations.rs` is the facade over `observations/{identity,opponents,
 stage,threats}.rs` and `fighter_roster.rs`. Readiness, contact, transition and
 hit-confirmation queries remain demand-driven; do not cache permissions across
 callbacks. Resolve active objects and validate identity/team before native reads.
@@ -56,16 +57,23 @@ clock. Tapes do not backfill missed taps or learn network-delay offsets.
 
 ## Tech and diagnostics
 
-`src/live/survival/tech.rs` supplies bounded floor/wall/ceiling forecasts;
+`src/game_reader/live/survival/tech.rs` supplies bounded floor/wall/ceiling forecasts;
 core `shared/survival/tech_input.rs::TechInput` schedules Guard release/press and
 matching mapper acknowledgment. Reserved launch is pending movement during
 hitstop, not actual displacement. Airborne motion alone does not authorize tech.
 
-For manual calibration, record request, mapping and native observations separately
-where evidence is available. Current native telemetry/logging is not implemented;
-old result-card and streaming descriptions are unsupported. Missing evidence
-remains unknown and cannot establish system heat, exact collision or why Smash
-rejected input. See [Calibration](CALIBRATION_CARD.md) and
+The native v5 battle logger retains bounded callback observations, typed auxiliary
+query results, physical/final mapped controller copies where available, and loss/
+coverage metadata. It is not a UDP stream, result-card service or simulation-frame
+recorder. Query/controller timestamps are observation times; loss ranges do not
+synthesize missing frames. Controller mapping is not native acceptance, and a
+whole-body hit status or attacker-entry read is not an attribution ledger.
+
+For calibration, distinguish requested, mapped and observed native behavior.
+Missing facts remain unknown: recordings cannot establish exact collision, system
+heat or every reason Smash rejected input. See the
+[wire/coverage contract](WORKBENCH.md#battle-recordings),
+[Workbench](WORKBENCH.md), [Calibration](CALIBRATION_CARD.md) and
 [safety](RUNTIME_SAFETY.md).
 
 ## Evidence and extensions
@@ -73,6 +81,6 @@ rejected input. See [Calibration](CALIBRATION_CARD.md) and
 Use the callback-local cache for new reusable facts; keep argument-dependent
 queries scoped. Test duplicates, hitstop, changed rates/motions, invalid clocks,
 identity loss, budget exhaustion and rejected delivery at the owning boundary.
-Historical test counts/failures are not a current baseline. This documentation
-refresh ran no checks or device trials; existing host/build verification is not
-Switch compatibility, native timing or perfect behavior-parity certification.
+Historical test counts/failures are not a current baseline. Host/build
+verification is not Switch compatibility, native timing or perfect behavior-parity
+certification.

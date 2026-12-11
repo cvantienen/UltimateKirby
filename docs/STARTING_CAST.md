@@ -4,7 +4,7 @@ The original eight are Mario (`mario`), Donkey Kong (`donkey_kong`), Link (`link
 Samus (`samus`), Yoshi (`yoshi`), Kirby (`kirby`), Fox (`fox`) and Pikachu
 (`pikachu`). Each has its own exact-kind profile and preserved reference in
 [Fighters](FIGHTERS.md). There is no starting-cast fallback or shared copied
-startup table; authored files can supply five ledge rows and button/reaction records.
+startup table; independent fighter TOML files can supply five ledge rows and button/reaction records.
 
 ## First edit
 

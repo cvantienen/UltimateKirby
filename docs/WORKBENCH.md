@@ -6,12 +6,10 @@ Launch the existing desktop UI from the project directory:
 python3 tools/workbench.py
 ```
 
-Workbench uses a black/charcoal theme with neutral navigation and chart accents.
-The header wraps long project paths on narrow screens.
-
 Workbench provides local sequence editing, build/release operations, transfer tools,
-and recorded Battle Logs analysis. Live monitoring and telemetry/capture have been removed. Opening it does not itself authorize a build, upload,
-or device mutation. Keep the launcher running; Close ends its owned services.
+and recorded Battle Logs analysis. Desktop live monitoring/raw stream capture
+views are removed; native binary battle recording is implemented separately.
+Opening Workbench does not itself authorize a build, upload or device mutation. Keep the launcher running; Close ends its owned services.
 
 ## Code organization
 
@@ -23,8 +21,9 @@ or device mutation. Keep the launcher running; Close ends its owned services.
 - `tools/workbench_ui/index.html`: static workspace markup; `dashboard.js` handles presentation and `operations.js` handles interactive operations.
 - `tools/tests/workbench/` and `tools/tests/web/`: Python workflow and browser regression tests, separate from production code.
 
-Bootstrap CSS is loaded with one pinned CDN link. Local styling and bundled Lucide/Chart.js remain available without that CDN; Bootstrap JavaScript is not needed.
-Native HTML disclosures replace generated layout. JavaScript remains necessary for asynchronous operations, preview invalidation, clipboard access, and recorded playback. Navigation alone never initiates device operations.
+Local styling and bundled icons/charts work without the pinned Bootstrap CSS CDN;
+JavaScript is required for operations and playback. Navigation never initiates
+device operations.
 
 ## Workflows
 
@@ -35,6 +34,7 @@ Native HTML disclosures replace generated layout. JavaScript remains necessary f
 | Transfer files | Explicit FTP operation; close Smash before active replacement |
 | Offline UI check | `python3 tools/workbench.py --web --offline-smoke` |
 
+<a id="battle-recordings"></a>
 ## Battle Logs
 
 Open **Battle Logs** in Workbench navigation. The page keeps read-only FTP
@@ -56,18 +56,71 @@ state directory. SHA-256 identities deduplicate imports and downloads. The local
 library displays up to 500 newest recordings; the API pages observations and
 events rather than returning an entire match on each playback request.
 
-The decoder follows the game's `KBRYREC` version 1 binary format (maximum 8 MiB),
-including optional shield, jumps, stocks, controller values and stage ID. Unknown
-native statuses and fighter kinds retain numeric IDs. Unsupported, malformed,
-out-of-order, or incomplete files are rejected without archiving them. Gap,
-truncation, missing-fighter and unconfirmed-end warnings remain visible.
+The decoder accepts `KBRYREC` versions 1–5 with a 128-byte header and an
+18 MiB cap. Current v5 recordings include optional fighter/stage/controller data,
+bounded attack-observed objects, typed auxiliary query results and loss/coverage
+TLVs. Unknown native statuses and fighter kinds retain numeric IDs. Unsupported,
+malformed, out-of-order or structurally incomplete files are rejected without
+archiving; valid partial/truncated recordings retain warnings. Gap, missing-fighter,
+unconfirmed-end and incomplete-loss-detail evidence remain visible.
+The wire reference is `crates/kirby_assist_core/docs/TELEMETRY.md`.
+
+### Native recording contract
+
+Startup `[universal.settings]` accepts `battle_log_enabled` (Rust default `true`)
+and `battle_log_max_mib` (1–18, default 18). The native runtime always reserves
+**one fixed 18 MiB buffer** when enabled; the size setting does not reduce it.
+The byte cap includes the header; the record limit is 100,000. Append/finish do
+not allocate, access native state or perform file I/O. A full buffer truncates
+rather than recycling within that match. A worker saves/recycles the single
+buffer only after observed inactive phase and 500 ms grace; missing callbacks
+alone do not establish match end. Startup/save failure or a skipped later match
+while the buffer is pending/writing remains possible.
+
+Current v5 extends the **128-byte**, little-endian `KBRYREC` header/records with
+bounded TLVs (`u16` kind, `u32` length):
+
+| Kind | Payload |
+| --- | --- |
+| 1 | 72-byte typed query: object, update/time, ID/type/source, five arguments and value |
+| 2 | 25-byte controller prefix plus present 32-byte physical/mapped states |
+| 3 | 16-byte scope/query-drop/controller-drop/unavailable counts |
+| 4 | 64-byte loss reason/domain, known flags, count, generation/update/time ranges and query/controller counts |
+
+The 37 established query IDs plus four v5 IDs (38–41: reserved launch X/Y,
+total hit status, attacker entry) retain boolean, sign-extended i32, u64 or
+f32-bit values; source 1 means native. These are actual instrumented reads,
+not guaranteed fields per sample. The extension schema bounds queries at 256,
+controllers at eight and loss TLVs at 64. Query/loss extensions add no new native
+scans; existing baseline/object/controller sampling still has workload.
+
+Header byte 15 is a loss-reason bitmap, 121 a domain bitmap; 122/124/126 hold
+saturated u16 omitted query/controller/unavailable counts. Flag bit 5 marks
+saturation, bit 6 incomplete/unavailable loss detail. The winner-entry mask at
+120 requires authoritative-result flag bit 4; it is not a kill/object-ID ledger.
+Loss reasons distinguish contention, invalid/stale observations, queue/buffer
+exhaustion, excluded scope and update discontinuity. Counts overlap with header/
+coverage summaries: do not sum blindly. Unknown ranges and lower bounds remain
+explicit; times are observations, not synthesized missing-frame intervals.
+
+Scope bits identify scalar lease (1), controller callback (2) and bounded objects
+(4), not all native APIs. Auxiliary values depend on the valid synchronous lease
+and callers' queries; geometry/direct reads are excluded. At most 32 remembered
+attack-observed weapons/items are sampled, not all allocations. DEAD/REBIRTH
+packets retain identity/status, with unavailable combat facts rather than a live
+pose. Neither whole-body hit status nor attacker-entry queries form a complete
+hurtbox or causal-attribution model. Source/host checks do not certify device
+ABI, complete capture, performance or online compatibility.
 
 Playback is a **recorded position map**, not a native Smash replay: no inferred
 frames, interpolation, stage platforms, hitboxes, move execution, or physics.
 Damage increases do not identify the attacker or prove a combo; stock decreases
 are observed counts, not attributed kills. Events are not inferred across long
-observation gaps or absent fighter samples. Controller presses cannot be
-reconstructed when the game did not record input metadata. Offline smoke mode
+observation gaps or absent fighter samples. Controller records preserve measured
+values where present, not complete press/edge histories: physical held bits and
+unnormalized mapped axes differ, and mapped triggers are explicitly unavailable.
+Auxiliary reads are callback-lease observations, not all APIs or every-frame facts;
+loss/coverage counts overlap and must not be summed blindly. Offline smoke mode
 permits local import/playback but blocks FTP. Opening Workbench never initiates
 FTP retrieval automatically.
 
@@ -108,13 +161,13 @@ exclude deployment configuration.
 Plugin upload is the fast default:
 
 ```sh
-python3 tools/release/upload_switch.py 192.168.1.142 -v 1.7.6
+python3 tools/release/upload_switch.py 192.168.1.142 -v VERSION
 ```
 
 Optional configuration sync starts **after** plugin upload/read-back verification:
 
 ```sh
-python3 tools/release/upload_switch.py 192.168.1.142 -v 1.7.6 --config-direction repo-to-switch --fighter kirby --confirm-config --smash-closed
+python3 tools/release/upload_switch.py 192.168.1.142 -v VERSION --config-direction repo-to-switch --fighter kirby --confirm-config --smash-closed
 ```
 
 For a separate read-only preview (FTP reads only), then an explicitly confirmed

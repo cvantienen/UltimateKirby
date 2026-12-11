@@ -5,8 +5,8 @@
 This page belongs to profile **`mr_game_and_watch`** (`fighter_kinds::MR_GAME_AND_WATCH`), not a
 roster-position index. Use `[mr_game_and_watch.settings]` for overrides and
 `[mr_game_and_watch.neutral.my_response]` (or jump/roll/attack/drop) for an authored option.
-The tables below preserve documented choices, defaults and literal inputs; their
-asset sources were not revalidated for this documentation update.
+Generated tables below were refreshed from this profile’s TOML file and canonical
+fighter data. Maintained override/support notes are separate; neither is device certification.
 
 [Configure and save](../FIGHTER_CONFIGS.md), [tune](../FIGHTER_SETTINGS.md),
 and [calibrate](../FIGHTER_EXECUTION.md) through the shared guides.
@@ -39,11 +39,12 @@ this exact profile key; new native prediction requires a verified adapter.
 
 [All fighters](../FIGHTERS.md) · [Controls](../CONTROLS.md)
 
-Native fighter kind **28** (`mr_game_and_watch`). Preserved source snapshot, not live menu state.
+Native fighter kind **28** (`mr_game_and_watch`). Source snapshot, not live menu state.
+See [reference conventions](../FIGHTERS.md#reference-conventions).
 
 ## Saved ledge responses
 
-Bold marks the snapshot’s saved default, not a Rust default.
+Bold marks the supplied file default, not a Rust default or current selection.
 [Menu and activation](../CONTROLS.md).
 
 | Row | Saved choices, in menu order |
@@ -53,6 +54,8 @@ Bold marks the snapshot’s saved default, not a Rust default.
 | Roll | **Bury hammers**; Grab |
 | Attack | Shield GRAB; **Shield > Up-B** |
 | Drop | **Shield**; beans; Bury hammers |
+
+Labels are authored configuration; inspect ordered inputs below. The game decides acceptance.
 
 ## Saved assist rules
 
@@ -97,12 +100,13 @@ ambiguous entries remain unverified reference data.
 | Standing reach reference | 12.5 world units |
 | Shield-grab startup | 10 |
 
-Approximate root-based reach, not animated grab/hurtbox geometry or a timing gate.
-Range checks must be explicit in the recipe.
+Reach is an approximate root-based reference, not an animated grab/hurtbox model.
+The file decides whether to request an explicit range check. No native timing gate
+is inferred from this table; input delivery and the game's buffering rules still matter.
 
 ## Baseline fighter stats
 
-Preserved [Fighter Data](../FIGHTER_DATA.md) baseline, not live instance modifiers.
+[Fighter Data](../FIGHTER_DATA.md) baseline, not live instance modifiers.
 
 | Stat | Fighter data |
 | --- | --- |
@@ -119,7 +123,7 @@ Preserved [Fighter Data](../FIGHTER_DATA.md) baseline, not live instance modifie
 
 ## Execution and calibration
 
-Snapshot recipe source: `fighters/mr_game_and_watch.txt`, assembled into `sequences.txt`.
+Recipe source: `fighters/mr_game_and_watch.toml`, loaded independently at startup.
 `start_delay` and waits are explicit; native move tables do not schedule them.
 
 | Situation / ID | Start delay | Ordered inputs |
@@ -138,13 +142,13 @@ Snapshot recipe source: `fighters/mr_game_and_watch.txt`, assembled into `sequen
 | Drop / `down_tilt_shield` | 0 | `face:opponent, hold_until_manual:b:0:0` |
 | Drop / `down_smash` | 0 | `face:opponent, down_smash:1` |
 
-[Calibrate manually](../FIGHTERS.md#manual-calibration); no native telemetry or
-on-device reliability is established by these tables.
+[Calibrate manually](../FIGHTERS.md#manual-calibration); no on-device reliability
+is established by these tables.
 
 ## Source and edits
 
 [Sources and maintenance](../FIGHTERS.md#sources-and-maintenance) distinguish
-preserved generated tables from maintained guidance. External file edits need a
+generated tables from maintained guidance. External file edits need a
 Smash restart; Rust/data changes require a separately authorized build/install.
 
 <!-- END GENERATED FIGHTER REFERENCE -->

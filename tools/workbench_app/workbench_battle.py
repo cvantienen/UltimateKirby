@@ -23,10 +23,11 @@ QUERY_NAMES = (
     'work_int', 'previous_status', 'damage_percent', 'speed_x', 'speed_y', 'is_link',
     'status_kind', 'situation_kind', 'motion_kind', 'motion_frame', 'motion_rate', 'facing',
     'team', 'is_stop', 'is_damage_stop', 'pos_x', 'pos_y',
+    'reserved_launch_x', 'reserved_launch_y', 'total_hit_status', 'attacker_entry',
 )
 QUERY_BOOL = {5, 6, 7, 8, 9, 13, 17, 26, 34, 35}
-QUERY_I32 = {19, 21, 22, 27, 28}
-QUERY_U64 = {10, 15, 16, 18, 29, 33}
+QUERY_I32 = {19, 21, 22, 27, 28, 41}
+QUERY_U64 = {10, 15, 16, 18, 29, 33, 40}
 QUERY_ARGUMENTS = {
     2: (('motion_hash', 'u64'), ('alternate', 'bool')),
     3: (('motion_hash', 'u64'), ('alternate', 'bool')),
@@ -43,7 +44,11 @@ QUERY_ARGUMENTS = {
     22: (('history_index', 'u32'),), 23: (('damage_slot', 'i32'),),
     24: (('reserve_type', 'i32'),), 25: (('reserve_type', 'i32'),),
     26: (('link_kind', 'i32'),),
+    38: (('work_id', 'i32'),), 39: (('work_id', 'i32'),),
+    40: (('hit_status_index', 'i32'),), 41: (('work_id', 'i32'),),
 }
+LOSS_REASONS = {1: 'Contention', 2: 'Invalid observation', 3: 'Stale generation',
+                4: 'Queue overflow', 5: 'Full buffer', 6: 'Excluded scope', 7: 'Update hole'}
 
 
 def typed_query_value(raw, kind):
@@ -59,9 +64,10 @@ def typed_query_value(raw, kind):
     return value if math.isfinite(value) else None
 
 
-def capture_extension(reader, row):
+def capture_extension(reader, row, version, recording_generation):
     length = reader.take('I')
-    if not 22 <= length <= 256 * 78 + 8 * 95 + 22 or length != len(reader.data) - reader.offset:
+    maximum_length = 256 * 78 + 8 * 95 + 22 + (64 * 70 if version >= 5 else 0)
+    if not 22 <= length <= maximum_length or length != len(reader.data) - reader.offset:
         raise ValueError('Invalid battle capture extension length')
     end = reader.offset + length
     while reader.offset < end:
@@ -76,7 +82,7 @@ def capture_extension(reader, row):
             object_id, update, elapsed, query, value_type, source = payload.take('IQQHBB')
             args, raw = payload.take('5Q'), payload.take('Q')
             expected_type = 1 if query in QUERY_BOOL else 2 if query in QUERY_I32 else 3 if query in QUERY_U64 else 4
-            if not 1 <= query <= 37 or value_type != expected_type or source != 1:
+            if not 1 <= query <= (41 if version >= 5 else 37) or value_type != expected_type or source != 1:
                 raise ValueError('Invalid query ID, value type, or source')
             if (value_type == 1 and raw > 1
                     or value_type == 2 and typed_query_value(raw, 'i32') % (1 << 64) != raw
@@ -118,8 +124,30 @@ def capture_extension(reader, row):
             row['capture_coverage'] = {'scope': scope, 'query_dropped': query_dropped,
                                        'controller_dropped': controller_dropped,
                                        'unavailable_queries': unavailable}
+        elif kind == 4 and version >= 5:
+            if payload_length != 64 or len(row['losses']) >= 64:
+                raise ValueError('Invalid loss payload length or count')
+            reason, domain, flags, reserved, count, generation, first_update, last_update, first_time, last_time, queries, controllers = payload.take('BBHI6Q2I')
+            if (reason not in LOSS_REASONS or not domain or domain & ~15 or flags & ~15 or reserved
+                    or (flags & 1 and generation != recording_generation)
+                    or (not flags & 1 and generation)
+                    or (not flags & 2 and (first_update or last_update))
+                    or (not flags & 4 and (first_time or last_time))
+                    or (flags & 2 and first_update > last_update)
+                    or (flags & 4 and first_time > last_time)
+                    or (reason == 6 and (count or domain != 8 or flags & 6))):
+                raise ValueError('Invalid loss reason, domain, flags, or bounds')
+            row['losses'].append({
+                'reason': reason, 'name': LOSS_REASONS[reason], 'domain': domain,
+                'count': str(count), 'generation': str(generation) if flags & 1 else None,
+                'from_update': str(first_update) if flags & 2 else None,
+                'to_update': str(last_update) if flags & 2 else None,
+                'from_time_us': first_time if flags & 4 else None,
+                'to_time_us': last_time if flags & 4 else None,
+                'count_lower_bound': bool(flags & 8), 'queries': queries, 'controllers': controllers,
+            })
         else:
-            raise ValueError('Unknown version 4 capture TLV kind')
+            raise ValueError(f'Unknown version {version} capture TLV kind')
         if kind in (1, 2) and (str(update) != row['update'] or elapsed < row['time_us']):
             raise ValueError('Invalid capture observation provenance')
     if row['capture_coverage'] is None:
@@ -186,12 +214,14 @@ def decode(data, vocabulary=None):
     if not 128 <= len(data) <= MAX_BYTES or data[:8] != b'KBRYREC\0':
         raise ValueError('Expected a KBRYREC battle log (128 bytes to 18 MiB)')
     version, header_size = struct.unpack_from('<HH', data, 8)
-    if version not in (1, 2, 3, 4) or header_size != 128 or data[12] != 1:
+    if version not in (1, 2, 3, 4, 5) or header_size != 128 or data[12] != 1:
         raise ValueError('Unsupported battle log version, header, or time unit')
     flags, reason = data[13:15]
     result_present = version >= 2 and bool(flags & 16)
-    if (flags & ~(15 if version == 1 else 63 if version >= 4 else 31) or reason not in REASONS or data[15]
-            or data[121] or (version < 4 and any(data[122:128])) or (data[120] and not result_present)
+    if (flags & ~(127 if version >= 5 else 63 if version == 4 else 15 if version == 1 else 31)
+            or reason not in REASONS or (data[15] & ~127 if version >= 5 else data[15])
+            or (data[121] & ~15 if version >= 5 else data[121])
+            or (version < 4 and any(data[122:128])) or (data[120] and not result_present)
             or (result_present and not data[120])):
         raise ValueError('Unknown battle header flags or reserved bytes')
     fields = struct.unpack_from('<13Q', data, 16)
@@ -203,6 +233,8 @@ def decode(data, vocabulary=None):
         if flags & 32 and 65535 not in omissions:
             raise ValueError('Invalid capture omission saturation flag')
         header.update(zip(('omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries'), omissions))
+    if version >= 5:
+        header.update(loss_reasons=data[15], loss_domains=data[121], loss_details_incomplete=bool(flags & 64))
     if header['byte_length'] != len(data) or not len(data) <= header['payload_limit'] <= MAX_BYTES:
         raise ValueError('Battle log byte length or payload limit mismatch')
     if not 0 <= header['count'] <= min(header['record_limit'], 100_000) or header['duration_us'] > 2**53 - 1:
@@ -226,7 +258,7 @@ def decode(data, vocabulary=None):
                'interval_us': elapsed - last_time if index else None,
                'update_gap': str(update - last_update - 1) if index else '0',
                'stage': reader.take('i') if options & 1 else None, 'roster': [], 'fighters': [], 'objects': [],
-               'queries': [], 'controllers': [], 'capture_coverage': None}
+               'queries': [], 'controllers': [], 'capture_coverage': None, 'losses': []}
         for slot in range(16):
             if roster_mask & (1 << slot):
                 row['roster'].append({'slot': slot, 'id': reader.take('I')})
@@ -258,7 +290,7 @@ def decode(data, vocabulary=None):
                                        'position': reader.take('3f'), 'velocity': reader.take('2f'),
                                        'active_attacks': reader.take('H')})
         if options & 8:
-            capture_extension(reader, row)
+            capture_extension(reader, row, version, generation)
         retained_time = max([elapsed] + [int(observation['time_us']) for observation in row['queries'] + row['controllers']])
         if retained_time > header['duration_us']:
             raise ValueError('Capture timestamp exceeds battle duration')
@@ -285,6 +317,34 @@ def decode(data, vocabulary=None):
         offset += length
     if offset != len(data) or (records and (int(records[0]['update']) != header['first_update'] or last_update != header['last_update'] or retained_time != header['duration_us'])):
         raise ValueError('Battle log header does not match records')
+    losses = [loss for row in records for loss in row['losses']]
+    located_reasons = sum({1 << (loss['reason'] - 1) for loss in losses})
+    unlocated_reasons = header.get('loss_reasons', 0) & ~located_reasons & ~(1 << 5)
+    def loss_obscures(event):
+        if event['type'] != 'damage':
+            return False
+        if flags & 64 or unlocated_reasons:
+            return True
+        row = records[event['index']]
+        before = records[event['index'] - 1]
+        for loss in losses:
+            if loss['reason'] == 6 or loss['generation'] not in (None, str(header['generation'])):
+                continue
+            if loss['from_time_us'] is not None:
+                if loss['from_time_us'] <= row['time_us'] and loss['to_time_us'] >= before['time_us']:
+                    return True
+            elif loss['from_update'] is not None:
+                if int(loss['from_update']) <= int(row['update']) and int(loss['to_update']) >= int(before['update']):
+                    return True
+            else:
+                return True
+        return False
+    events = [event for event in events if not loss_obscures(event)]
+    for row in records:
+        for loss in row['losses']:
+            events.append({'index': row['index'], 'time_us': loss['from_time_us'], 'type': 'loss',
+                           'text': f"{loss['name']} · {loss['count']} (loss and omission counters may overlap)",
+                           'loss': loss})
     intervals = sorted(row['interval_us'] for row in records[1:])
     coverage = {
         'timing': 'Callback observations; simulation-frame coverage is not verified',
@@ -308,6 +368,10 @@ def decode(data, vocabulary=None):
         'omitted_controllers': header.get('omitted_controllers', 0),
         'omitted_unavailable_queries': header.get('omitted_unavailable_queries', 0),
         'omission_counts_saturated': bool(flags & 32),
+        'loss_observations': len(losses),
+        'loss_reasons': header.get('loss_reasons', 0),
+        'loss_domains': header.get('loss_domains', 0),
+        'loss_details_incomplete': bool(flags & 64),
     }
     warnings = [coverage['timing'],
                 'Objects are attack-observed only; absence does not prove no projectiles/items existed',
@@ -324,6 +388,12 @@ def decode(data, vocabulary=None):
             warnings.append('Capture observations were dropped or scalar queries were unavailable; coverage is incomplete')
         if coverage['omission_counts_saturated']:
             warnings.append('Header capture omission counters saturated; omitted counts are lower bounds')
+    if version >= 5:
+        warnings.append('Loss details, capture coverage and header omission counters overlap; never sum them')
+        if flags & 64:
+            warnings.append('Loss details are incomplete or unlocated; no loss interval is inferred')
+        if data[15] or data[121] or losses:
+            warnings.append('Recording has explicit loss or excluded-scope evidence; absence is not proof of complete capture')
     for condition, text in ((reason == 0, 'Recording was not finalized'), (reason != 1, 'Match end is not confirmed'),
                             (flags & 8 or header['full_drops'], 'Recording reached its buffer limit'),
                             (header['gaps'] or header['omitted_callbacks'], 'Callbacks were omitted or observation gaps occurred'),

@@ -50,27 +50,24 @@ The global `auto_turn_tilts_active` fallback is false and `auto_turn_tilts`
 directions default OFF; direction settings and current mode admission are distinct.
 A direct startup example enables both shared admission and a direction:
 
-```ini
+```toml
 [universal.settings]
 auto_turn_tilts_active = true
-auto_turn_tilts = down
+auto_turn_tilts = "down"
 ```
 
-The direction parser accepts comma/space/pipe-separated down/forward/up names
-and `none`/`off` disables it. `down`, `d`, `dtilt`; `forward`, `side`, `f`,
-`ftilt`; `up`, `u`, `utilt` are accepted aliases. Empty/unknown values are errors.
-Keep the canonical [Fighter settings](FIGHTER_SETTINGS.md) workflow for per-fighter
-save/reset; numeric tuning inheritance is not the same as toggling the current
-helper ON. No universal key list is duplicated here.
+See [shared tilt keys/aliases](SETTINGS_REFERENCE.md#physical-tilt-and-kirby-follow-ups)
+and [fighter save/reset](FIGHTER_SETTINGS.md). Direction inheritance and the current
+helper ON switch are separate.
 
 ## Worked literal input example
 
-```ini
+```toml
 [kirby.x.practice_hop]
-name = Practice neutral hop attack
+name = "Practice neutral hop attack"
 start_delay = 0
 timeout = 120
-actions = input:x+a:0:0:1, wait:1
+actions = "input:x+a:0:0:1, wait:1"
 ```
 
 This file experiment requests those physical buttons with neutral main stick

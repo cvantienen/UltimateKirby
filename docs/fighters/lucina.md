@@ -5,8 +5,8 @@
 This page belongs to profile **`lucina`** (`fighter_kinds::LUCINA`), not a
 roster-position index. Use `[lucina.settings]` for overrides and
 `[lucina.neutral.my_response]` (or jump/roll/attack/drop) for an authored option.
-The tables below preserve documented choices, defaults and literal inputs; their
-asset sources were not revalidated for this documentation update.
+Generated tables below were refreshed from this profile’s TOML file and canonical
+fighter data. Maintained override/support notes are separate; neither is device certification.
 
 [Configure and save](../FIGHTER_CONFIGS.md), [tune](../FIGHTER_SETTINGS.md),
 and [calibrate](../FIGHTER_EXECUTION.md) through the shared guides.
@@ -49,11 +49,12 @@ this exact profile key; new native prediction requires a verified adapter.
 
 [All fighters](../FIGHTERS.md) · [Controls](../CONTROLS.md)
 
-Native fighter kind **22** (`lucina`). Preserved source snapshot, not live menu state.
+Native fighter kind **22** (`lucina`). Source snapshot, not live menu state.
+See [reference conventions](../FIGHTERS.md#reference-conventions).
 
 ## Saved ledge responses
 
-Bold marks the snapshot’s saved default, not a Rust default.
+Bold marks the supplied file default, not a Rust default or current selection.
 [Menu and activation](../CONTROLS.md).
 
 | Row | Saved choices, in menu order |
@@ -61,8 +62,10 @@ Bold marks the snapshot’s saved default, not a Rust default.
 | Neutral | SIDE B; B; Forward tilt; **F-tilt**; f-smash |
 | Jump | N-air; **F-air**; F-TILT; F SMASH |
 | Roll | **Down smash**; Grab; F SMASH |
-| Attack | Shield > f Tilt; Shield > range-checked grab; **Shield > Up-B**; Shield > Uair; Shield > Fair |
+| Attack | Shield > range-checked grab; **Shield > Up-B**; Shield > Uair; Shield > Fair |
 | Drop | Shield; Down tilt > shield; Hop fair (near); **Hop dair (near)**; Low smash (spacing) |
+
+Labels are authored configuration; inspect ordered inputs below. The game decides acceptance.
 
 ## Saved assist rules
 
@@ -71,9 +74,9 @@ Saved records are not proof of current trigger admission. See
 
 | Assist trigger | Priority | Saved rule | Section |
 | --- | --- | --- | --- |
-| `auto_air_dodge` | — | Air dodge > Up B | `lucina.roll.auto_air_dodge` |
+| `auto_air_dodge` | — | Air dodge > Up tilt | `lucina.roll.auto_air_dodge` |
 | `auto_grab_dodged` | — | Dodged grab > Up B | `lucina.roll.auto_grab_dodged` |
-| `auto_roll` | — | Roll > Up B | `lucina.roll.auto_roll` |
+| `auto_roll` | — | Roll > Down tilt | `lucina.roll.auto_roll` |
 | `auto_shield_backup` | — | Shield backup > Up B | `lucina.roll.auto_shield_backup` |
 | `auto_shield_grab` | — | Automatic grab (shielded) | `lucina.roll.auto_shield_grab` |
 | `auto_spot_dodge` | — | Spot dodge > Up B | `lucina.roll.auto_spot_dodge` |
@@ -109,12 +112,13 @@ ambiguous entries remain unverified reference data.
 | Standing reach reference | 14.5 world units |
 | Shield-grab startup | 10 |
 
-Approximate root-based reach, not animated grab/hurtbox geometry or a timing gate.
-Range checks must be explicit in the recipe.
+Reach is an approximate root-based reference, not an animated grab/hurtbox model.
+The file decides whether to request an explicit range check. No native timing gate
+is inferred from this table; input delivery and the game's buffering rules still matter.
 
 ## Baseline fighter stats
 
-Preserved [Fighter Data](../FIGHTER_DATA.md) baseline, not live instance modifiers.
+[Fighter Data](../FIGHTER_DATA.md) baseline, not live instance modifiers.
 
 | Stat | Fighter data |
 | --- | --- |
@@ -131,7 +135,7 @@ Preserved [Fighter Data](../FIGHTER_DATA.md) baseline, not live instance modifie
 
 ## Execution and calibration
 
-Snapshot recipe source: `fighters/lucina.txt`, assembled into `sequences.txt`.
+Recipe source: `fighters/lucina.toml`, loaded independently at startup.
 `start_delay` and waits are explicit; native move tables do not schedule them.
 
 | Situation / ID | Start delay | Ordered inputs |
@@ -148,7 +152,6 @@ Snapshot recipe source: `fighters/lucina.txt`, assembled into `sequences.txt`.
 | Roll / `down_smash` | 0 | `drift:away_from_opponent:0.5:4, facing_input:a:0:-1:20` |
 | Roll / `grab` | 0 | `drift:away_from_opponent:0.5:8, range:fighter_range, input:r:0:0:1` |
 | Roll / `f_smash` | 0 | `drift:away_from_opponent:1:15, controller_input:b:1:0:0:0:1:opponent:opponent, wait:10, controller_input:b:1:0:0:0:1:opponent:opponent, wait:10, controller_input:b:1:0:0:0:1:opponent:opponent, wait:10, controller_input:b:0:0:0:0:1:opponent:opponent` |
-| Attack / `shield_nair` | 0 | `shield_until_block:90, facing_input:x:0:0:1, tap:b:0:0:1:11:60` |
 | Attack / `shield_grab` | 0 | `shield_until_block:90, check:enemy_in_front:0, range:fighter_range_instant, input:r:0:0:1` |
 | Attack / `shield_up_b` | 0 | `shield_until_block:90, opponent_input:b:0.3:0.7:1` |
 | Attack / `shield_up_air` | 0 | `shield_until_block:90, opponent_input:a+x:0:1:4` |
@@ -159,13 +162,13 @@ Snapshot recipe source: `fighters/lucina.txt`, assembled into `sequences.txt`.
 | Drop / `short_hop_dair` | 0 | `facing_input:a+x:0:-1:4, drift:opponent:1:5` |
 | Drop / `down_smash` | 0 | `face:opponent, down_smash:1` |
 
-[Calibrate manually](../FIGHTERS.md#manual-calibration); no native telemetry or
-on-device reliability is established by these tables.
+[Calibrate manually](../FIGHTERS.md#manual-calibration); no on-device reliability
+is established by these tables.
 
 ## Source and edits
 
 [Sources and maintenance](../FIGHTERS.md#sources-and-maintenance) distinguish
-preserved generated tables from maintained guidance. External file edits need a
+generated tables from maintained guidance. External file edits need a
 Smash restart; Rust/data changes require a separately authorized build/install.
 
 <!-- END GENERATED FIGHTER REFERENCE -->

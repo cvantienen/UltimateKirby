@@ -1,9 +1,10 @@
 # Calibration evidence and historical result cards
 
-Current native source does **not** implement the former diagnostic recorder,
-logger or UDP stream. `LEDGE RESULT`, `INPUT PATH`, automatic result cards and
-Workbench live native logs are not supported plugin features. Desktop viewers
-or historical screenshots do not establish current plugin availability.
+The former diagnostic recorder and UDP stream are not implemented. `LEDGE RESULT`,
+`INPUT PATH` and automatic calibration cards remain historical features.
+The current **battle recorder** saves bounded native snapshots, available queries,
+controller metadata and capture losses; it does not generate those cards or prove
+move acceptance. See [Workbench](WORKBENCH.md) for its coverage and limits.
 
 This short page retains a calibration entry point and incoming links; it is not
 an activation guide. See [Workbench](WORKBENCH.md) and
@@ -33,12 +34,13 @@ no current automatic first-active/vulnerable-active diagnostic snapshots.
 
 Older cards described request/mapped/native stamps, protection, gap/height,
 optional windows, wait/end reasons and a four-second telemetry watchdog. Those
-fields are historical, not current emitted evidence or gameplay timing controls.
-No recorder/logger implementation exists at the previously documented
-`src/diagnostics/` paths. Do not restore the old claims from stale fixtures.
+cards are historical, not current gameplay timing controls. Current battle logs
+have their own versioned schema and availability/provenance rules; similar field
+names do not make them replacements for old diagnostic cards. The retired
+`src/diagnostics/` paths remain absent.
 
 Native animation frames are motion-local; wall milliseconds include pauses/stalls
 and cannot be converted into frame-perfect or network latency. Another hook can
-change delivery independently. No device trials, tests or builds ran for this
-refresh. See [execution](FIGHTER_EXECUTION.md) and
+change delivery independently. Documentation validation is not a device trial or
+native timing measurement. See [execution](FIGHTER_EXECUTION.md) and
 [timing](OBSERVATIONS_AND_TIMING.md).

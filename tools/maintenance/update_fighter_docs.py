@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Refresh fighter pages from file menus and canonical fighter facts, without building.
+"""Refresh fighter pages from independently owned TOML menus and fighter facts.
+
+Requires authorized reads of data/Ultimate_stats.json and all 90 registered
+fighters/<profile>.toml assets; --check reads those same assets. No builds.
 
 This deliberately supports only the static catalog syntax used in this repo.
 Unknown expressions fail before any pages are written; it never executes Rust.
@@ -12,8 +15,8 @@ _tool_sys.path.insert(0, str(_ToolPath(__file__).resolve().parents[1]))
 import tool_paths
 
 import argparse
-import configparser
 from functools import lru_cache
+import tomllib
 import json
 from pathlib import Path
 import re
@@ -91,15 +94,25 @@ def profile_catalog():
 
 @lru_cache(maxsize=1)
 def sequence_catalog():
-    parser = configparser.RawConfigParser(strict=True)
-    parser.read_string(assemble(ROOT / "deployment/ultimate/kirby_assist/sequences.txt").decode())
-    return parser
+    """Read only independently owned fighter TOML documents, never legacy bundles."""
+    sections = {}
+    for name, _ in profile_catalog().values():
+        path = ROOT / "deployment/ultimate/kirby_assist/fighters" / f"{name}.toml"
+        document = tomllib.loads(assemble(path).decode())
+        for slot, choices in document[name].items():
+            if slot == "settings":
+                continue
+            for choice, values in choices.items():
+                if not isinstance(values, dict):
+                    raise ValueError(f"Unsupported fighter table: {name}.{slot}.{choice}")
+                sections[f"{name}.{slot}.{choice}"] = values
+    return sections
 
 
 def file_menu(module):
     name, _ = profile_catalog()[module]
     result = [{"selected": 0, "options": []} for _ in ROWS]
-    for section in sequence_catalog().sections():
+    for section in sequence_catalog():
         parts = section.split(".")
         # Fighter policy sections and button recipes are not ledge-response rows.
         if len(parts) != 3 or parts[1] not in [r.lower() for r in ROWS]:
@@ -110,8 +123,8 @@ def file_menu(module):
         values = sequence_catalog()[section]
         if values.get("reaction", "off").split(":", 1)[0].strip() != "off":
             continue  # Assist rules are not manual ledge choices/defaults.
-        if values.getboolean("default", fallback=False): row["selected"] = len(row["options"])
-        row["options"].append({"id": choice, "name": values.get("name", choice).strip('"'),
+        if values.get("default", False): row["selected"] = len(row["options"])
+        row["options"].append({"id": choice, "name": values.get("name", choice),
                                "start_delay": values["start_delay"], "actions": values["actions"]})
     return result
 
@@ -119,7 +132,7 @@ def file_menu(module):
 def file_assists(module):
     name, _ = profile_catalog()[module]
     rules = []
-    for section in sequence_catalog().sections():
+    for section in sequence_catalog():
         if section.split(".")[0] != name:
             continue
         values = sequence_catalog()[section]
@@ -129,7 +142,7 @@ def file_assists(module):
             continue
         simple = fields[0].strip() in SHORT_AUTO_EVENTS
         priority = 1 if simple else int(fields[6])
-        rules.append((fields[0], priority, values.get("name", section).strip('"'), section))
+        rules.append((fields[0], priority, values.get("name", section), section))
     return sorted(rules, key=lambda r: (r[0], r[1]))
 
 
@@ -147,35 +160,27 @@ def render(module):
         assert len({c['id'] for c in row['options']}) == len(row['options']), module
     lines = ["# " + title(module), "", BEGIN, "",
              "[All fighters](../FIGHTERS.md) · [Controls](../CONTROLS.md)", "",
-             "Native fighter kind **%s** (`%s`). This reference follows the canonical fighter data;" % (kind, module),
-             "it is not a device-calibration result. Recipe text and native data are source snapshots,",
-             "not your installed or unsaved menu state, native acceptance or runtime guarantees. No fighter-specific file loads during a match.", "",
+             "Native fighter kind **%s** (`%s`). Source snapshot, not live menu state." % (kind, module),
+             "See [reference conventions](../FIGHTERS.md#reference-conventions).", "",
              "## Saved ledge responses", "",
-             "The unified menu starts hidden in every battle; **Minus** opens it. Training enables editing tools in the same menu.",
-             "Up/Down selects a row; Left/Right cycles its",
-             "choices. Activate the configured Ledge Assist binding to run selected responses; consult Controls for your layout. Bold choices are supplied file defaults, not Rust defaults.", "",
+             "Bold marks the supplied file default, not a Rust default or current selection.",
+             "[Menu and activation](../CONTROLS.md).", "",
              "| Row | Saved choices, in menu order |", "| --- | --- |"]
     for name, row in zip(ROWS, menu):
         names = [choice['name'] for choice in row['options']]
         choices = ["**%s**" % name if index == row['selected'] else name
                    for index, name in enumerate(names)]
         lines.append("| %s | %s |" % (name, "; ".join(choices)))
-    lines += ["", "These names are shown in the menu exactly as authored in the sequence file.",
-              "Input timelines hand back control after their last step; the game decides acceptance.",
-              "Selecting a choice never changes native moves, hitboxes, physics or animation speed.", "",
+    lines += ["", "Labels are authored configuration; inspect ordered inputs below. The game decides acceptance.", "",
               "## Native move reference (not scheduling)", "",
-              "These independent game facts do not schedule file inputs. They are inclusive animation-frame spans, not input-to-hit",
-              "delays or proof that every phase of a multihit move stays active.", "",
+              "Inclusive animation-frame spans, not input schedules. Preserve multihit gaps;",
+              "ambiguous entries remain unverified reference data.", "",
               "| Move | Stored frames |", "| --- | --- |"]
     # Put assist lists beside, never inside, the manual ledge-choice table.
     marker = lines.index("## Native move reference (not scheduling)")
     assists = ["## Saved assist rules", "",
-               "These are saved configuration records, not proof that a trigger is currently admitted.",
-               "they are not selected ledge/button recipes. Auto react has one sequence per event;",
-               "priority numbers describe dormant legacy rule lists, not live arbitration. `auto_grab` is rejected by the current parser; current automatic grabs require your shield. Vulnerable-ledge punishment is retired.", "",
-               "Rich shield-pressure and universal held Defense policies are dormant, unlike active ledge guard/OOS.",
-               "Known retired saved settings and helper bindings are rejected and require explicit migration;",
-               "reserved schema positions do not make retired tuning names loadable or roundtrippable.", "",
+               "Saved records are not proof of current trigger admission. See",
+               "[assist-record conventions](../FIGHTERS.md#saved-assist-records).", "",
                "| Assist trigger | Priority | Saved rule | Section |", "| --- | --- | --- | --- |"]
     rules = file_assists(module)
     for trigger, priority, label, section in rules:
@@ -227,8 +232,7 @@ def render(module):
               "## Execution and calibration", ""]
     table = {stat["key"]: stat["value"] for stat in facts["stats"]}
     section = ["## Baseline fighter stats", "",
-               "From the canonical [Fighter Data catalog](../FIGHTER_DATA.md); baseline facts,",
-               "not instance modifiers or a replacement for live observations.", "",
+               "[Fighter Data](../FIGHTER_DATA.md) baseline, not live instance modifiers.", "",
                "| Stat | Fighter data |", "| --- | --- |"]
     for key, label in [("weight.weight", "Weight"), ("walkspeed.walkspeed", "Walk speed"),
                        ("dashandrun.initialdash", "Initial dash"), ("dashandrun.runspeed", "Run speed"),
@@ -237,9 +241,8 @@ def render(module):
                        ("jumpheight.shorthop", "Short-hop height"), ("jumpheight.fullhop", "Full-hop height")]:
         section.append("| %s | %s |" % (label, table.get(key, "Unknown")))
     lines[-2:-2] = section + [""]
-    lines += [f"Option definitions and input delays come from `fighters/{source_name}.txt`, assembled into the Switch’s `sequences.txt`. Each option",
-              "has an explicit `start_delay`; waits between actions are literal native frames.",
-              "No compiled fighter recipe, adaptive-hop policy or native move window schedules them.", "",
+    lines += [f"Recipe source: `fighters/{source_name}.toml`, loaded independently at startup.",
+              "`start_delay` and waits are explicit; native move tables do not schedule them.", "",
               "| Situation / ID | Start delay | Ordered inputs |", "| --- | --- | --- |"]
     for situation, row in zip(ROWS, menu):
         for choice in row["options"]:
@@ -255,24 +258,11 @@ def render(module):
     if module.startswith("ice_climbers"):
         lines += ["", "Nana has a registered native identity, not an extra selectable fighter or partner",
                   "AI/desync tool. The selected-human controller checks still apply."]
-    lines += ["", "Spacing, resource requirements, opponent steering, stage geometry and online",
-              "input arrival still affect contact. There is no learned-delay compensation.",
-              "Use the [diagnostic result card](../CALIBRATION_CARD.md),",
-              "[execution/calibration](../FIGHTER_EXECUTION.md) and the",
-              "[roster/data catalog notes](../NON_DLC_ROSTER.md)",
-              "before treating an option as reliable in a particular setup.", "",
-              "## Source and edits", "",
-              "Paths are relative to the repository root:", "",
-              "- Registration: `crates/kirby_assist_core/src/fighters/fighter_profiles.rs`.",
-              "- Stats and move frames: `data/Ultimate_stats.json`.",
-              "- Recipes and overrides: `deployment/ultimate/kirby_assist/fighters/<fighter>.txt`; universal settings/templates: `deployment/ultimate/kirby_assist/sequences.txt`.",
-              "- Shared input runner: `crates/kirby_assist_core/src/policies/ledge_trap.rs`.",
-              "", "[Adding a response](../FIGHTER_CONFIGS.md) explains registration and shared helpers.",
-              "Recipes are saved file configuration. External file edits need a Smash restart;",
-              "Rust/reference-data changes need a separately authorized build/install.",
-              "Refresh this reference with `python3 tools/maintenance/update_fighter_docs.py` after catalog edits,",
-              "only when deployment text and canonical data asset reads are authorized. Generation reads",
-              "`data/Ultimate_stats.json`; it is not a documentation-only runtime check or device certification.", "", END]
+    lines += ["", "[Calibrate manually](../FIGHTERS.md#manual-calibration); no on-device reliability",
+              "is established by these tables.", "", "## Source and edits", "",
+              "[Sources and maintenance](../FIGHTERS.md#sources-and-maintenance) distinguish",
+              "generated tables from maintained guidance. External file edits need a",
+              "Smash restart; Rust/data changes require a separately authorized build/install.", "", END]
     return "\n".join(lines) + "\n", int(kind)
 
 
@@ -292,7 +282,7 @@ def outputs():
         result[path] = content
     index = ["<!-- BEGIN INDIVIDUAL FIGHTER LINKS -->", "", "## Individual fighter pages", "",
              "Each registered fighter form has its own source-based reference, including",
-             "all five file-authored lists, supplied defaults, input schedules and canonical fighter facts. These tables are repository snapshots, not live menu state.", "",
+             "all five file-authored lists, supplied defaults, input schedules and native fighter facts. These tables are repository snapshots, not live menu state.", "",
              "| Fighter | Fighter | Fighter |", "| --- | --- | --- |"]
     links = ["[%s](fighters/%s.md)" % (title(m), m) for m in sorted(modules, key=title)]
     for i in range(0, len(links), 3): index.append("| " + " | ".join((links[i:i+3] + [""] * 3)[:3]) + " |")

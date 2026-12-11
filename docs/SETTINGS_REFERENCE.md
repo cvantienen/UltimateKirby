@@ -16,30 +16,30 @@ move speed, invincibility, damage, or whether Smash accepts the request.
 
 | Layer | Source | Takes effect |
 | --- | --- | --- |
-| Shared startup settings | `[universal.settings]` in `SD:/ultimate/kirby_assist/sequences.txt` | Restart after external edits; controls installation, routing and shared preferences |
-| Fighter tuning | `[fighter.settings]` in the same file | External edit: restart. Training: explicit save/publication; startup rows remain future-match preferences |
-| Recipes / rules | `[fighter.slot.id]`, `[template.id]` | External edit: restart. Training drafts are in memory until explicitly saved |
+| Shared startup settings | `[universal.settings]` in `SD:/ultimate/kirby_assist/config.toml` | Restart after external edits; routing and shared preferences |
+| Fighter tuning | `[fighter.settings]` in `fighters/<name>.toml` | External edit: restart. Training: explicit save/publication; startup rows remain future-match preferences |
+| Recipes / rules | `[fighter.slot.id]` in fighter TOML; `[template.id]` in `config.toml` | External edit: restart. Training drafts are in memory until explicitly saved |
 | Match choices | Menu ON/OFF and selected responses | Immediate when admitted; reset at confirmed match end, not stock loss |
 
-Shared settings come only from `sequences.txt`; absent keys/section use Rust defaults.
-`config.txt` is not read. Missing `sequences.txt` leaves an empty recipe catalog,
-never compiled fighter-response tapes. Supplied tech/DI/SDI are ON while Rust
+Shared settings come only from `config.toml`; absent keys/section use Rust defaults.
+Neither `config.txt` nor legacy `sequences.txt` is read. Missing fighter TOML
+leaves that fighter's recipe catalog empty, never compiled response tapes. Supplied tech/DI/SDI are ON while Rust
 fallbacks are OFF; installed files, fighter overrides and current switches can differ.
 
 ## 2. Make a first safe text edit
 
 1. Close Smash; back up the active file before replacing it.
 2. Edit one exact key under `[universal.settings]` or `[fighter.settings]`.
-   Recipe `actions` belongs in neither settings section. Preserve unrelated text.
+   Recipe `actions` belongs in neither settings section; strings require TOML quotes. Preserve unrelated text.
 3. [Validate](SEQUENCE_FILES.md#validate-before-installing), install the reviewed
    configuration, then restart. Text edits do not require a plugin rebuild.
 4. Test a repeatable Training case; distinguish mode ON, requested input and native acceptance.
 
-```ini
+```toml
 [universal.settings]
 enabled = true
 player_index = 0
-control_layout = default
+control_layout = "default"
 auto_mash = false
 auto_tech = false
 auto_di = false
@@ -70,9 +70,10 @@ Omitted keys use Rust defaults; this defines no recipes.
 
 ## 4. Shared settings reference
 
-The following keys are accepted by the current `LiveConfig` parser. Values in
+The following keys are accepted by the current `LiveConfig` parser. Quote TOML
+string values; booleans/numbers are not strings. Values in
 “Rust fallback” apply only when a key is absent from the chosen shared source.
-“Supplied” describes the repository's current master shared section, not a
+“Supplied” describes the repository's documented shared-section snapshot, not a
 promise about a user's installed SD card.
 
 ### Installation, routing and input layout
@@ -82,7 +83,7 @@ promise about a user's installed SD card.
 | `enabled` | `true` | `true` | Boolean. `false` prevents startup hook installation; changing it requires restart. The outside-battle runtime gesture is a separate temporary switch |
 | `player_index` | `0` | `0` | Integer `0..7`: physical local controller identity, not fighter-manager position or Arena participant number. The old `npad_id` alias is rejected |
 | `battle_log_enabled` | `true` | `true` | Records copied mapper-callback snapshots; no extra native reads. Saves versioned binary logs to `sd:/ultimate/kirby_assist/battle_logs` after a confirmed inactive phase. Not guaranteed per-frame coverage |
-| `battle_log_max_mib` | `8` | `8` | Integer `1..8`; fixed preallocated RAM budget. Full logs stop and retain a truncated flag. Pending saves skip subsequent matches rather than allocate another buffer |
+| `battle_log_max_mib` | `18` | Not reverified | Legacy integer `1..18`; accepted but does not resize capture. v5 uses a fixed 18 MiB buffer. Full capture stops with a truncated flag; pending saves skip subsequent matches rather than allocate another buffer |
 | `control_layout` | `default` | `default` | `default` or `brother`, case-insensitive values. Selects translation of canonical assisted inputs; does not alter Smash's saved control profile |
 | `takeover` | `false` | `true` | Boolean. Allows the active raw mash/tech helper to release relevant physical controls. It does not make every feature own every input |
 | `sequence_input_delay_frames` | `0` | omitted → `0` | Integer `0..120`. Explicit sequence queue compensation; no automatic network-delay measurement or guaranteed online synchronization |
@@ -154,7 +155,8 @@ Neither changes the range in an explicit `range:...` recipe step. See
 
 <a id="retired-saved-names-require-migration"></a>
 
-The loader reads only `sequences.txt`; `config.txt` is removed. Unsupported
+The loader reads only split `config.toml` / fighter TOML; neither legacy
+`sequences.txt` nor `config.txt` is a runtime source. Unsupported
 shared/fighter keys, headers and built-ins fail ordinary validation, never silent
 ignore or automatic migration. Edit old files explicitly before restart:
 
@@ -193,8 +195,8 @@ model contracts, not rejected names or a second live response controller.
 | Auto Defense (dormant) | Former held-defense policy has no production caller; migrate retired bindings | [Auto Defense](LEGACY_FEATURES.md#universal-auto-defense) |
 | Projectile reflect | Supported fighter switch/reflect settings; no generic universal counter recipe | [Projectile reflect](PROJECTILE_REFLECT.md) |
 | Ledge trump | Assign its button built-in; not the retired ledge-trump mode | [Ledge trump](LEDGE_TRUMP.md) |
-| Turbo t-bag | Assign its button built-in and set creep strength | [Turbo controls](TURBO_CONTROLS.md) |
-| Training test / diagnostics | Training editor controls; native telemetry/log streams are not implemented in current source | [Training monitor](TRAINING_MONITOR.md), [Calibration](CALIBRATION_CARD.md) |
+| Turbo t-bag | Retained saved helper, not a fresh picker entry; creep strength | [Turbo controls](TURBO_CONTROLS.md) |
+| Training test / diagnostics | Training editor; read-only Battle logs status. Historical UDP telemetry/calibration delivery is absent | [Training monitor](TRAINING_MONITOR.md), [Calibration](CALIBRATION_CARD.md) |
 
 The built-in token `normal` labels **Default**. Empty R3 uses L mode swap;
 other empty slots use Default. Saved explicit defaults and manual recipes take
@@ -209,13 +211,12 @@ all agree.
 
 ## 6. Save from Training without losing work
 
-Use [Ledge menu](LEDGE_MENU.md) for exact page-specific controls. The general
-workflow is: choose the fighter and row, edit one value or tape, test a safe
-repeatable case, request Save, and wait for the completion message. A busy worker
-rejects additional save requests rather than accumulating unlimited snapshots.
-A displayed edit and a successful disk save are different states.
+Hold physical L for menu commands; L+ZR opens contextual Actions. Edit, test,
+Save and wait for completion. Busy saves are rejected, not queued. A displayed
+edit is not disk persistence. [Exact menu controls](LEDGE_MENU.md) and
+[save transactions](SEQUENCE_FILES.md#in-game-save-safety) are canonical.
 
-Save a recipe and save it **as startup default** when you want it selected in a
+Save a recipe **as startup default** when you want it selected in a
 new session; ordinary current-match selection alone is not a permanent default.
 Save fighter tuning for numeric/boolean settings. Do not assume editing a
 `*_default` setting immediately flips every related live switch. Keep Smash open
@@ -242,7 +243,8 @@ Neither source edits nor host checks update an installed plugin or verify Switch
 ## 8. Diagnose a setting that seems to do nothing
 
 - Verify the **active SD file**, section and exact spelling, not just a local
-  source copy. Shared settings must be in `[universal.settings]`; `config.txt` is not read.
+  source copy. Shared settings must be in `[universal.settings]` in `config.toml`; neither
+  `config.txt` nor `sequences.txt` is read.
 - Distinguish a stored startup default from a current match switch.
 - Confirm the controlled fighter supports that helper and the assigned button
   is not currently consumed by visible-menu navigation.

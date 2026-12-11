@@ -9,11 +9,11 @@ fighter status. A recipe requesting Down+B still asks Smash to accept Down+B.
 
 ## Where values come from
 
-1. Shared settings are resolved from `[universal.settings]`; absent keys/section
+1. Shared settings are resolved from `[universal.settings]` in `config.toml`; absent keys/section
    use Rust defaults, never `config.txt`; see [configuration](SEQUENCE_FILES.md).
 2. The exact native fighter profile supplies grab reference facts. Missing facts
    stay unknown; another fighter is never substituted.
-3. `[fighter.settings]` overrides individual policy values. The stable tuning
+3. `[fighter.settings]` in `fighters/<name>.toml` overrides individual policy values. The stable tuning
    schema below comes from `fighters/fighter_tuning.rs`: `KEYS`, `DEFAULTS`,
    `Tuning::values`, `bounds`, `set` and `visible`.
 4. A recipe's explicit ranges, delays and inputs are separate. Editing a tuning
@@ -28,18 +28,19 @@ also differ. Per-fighter pages list their actual repository overrides.
 
 ## Edit, apply, save and recover
 
-Open Minus in Training, then **Fighter settings**. Up/Down chooses a visible
-row; Left/Right changes it using the increment listed below. **X** restores the
-configured startup value, not necessarily the Rust fallback. **Y alone** saves;
-wait for the result before leaving. **R3** returns. Current numeric policy edits
-can be used by live decisions; a row labelled **at startup** records a future
-match preference, not a substitute for the current mode switch. Turn that mode
-on/off on the ON/OFF page separately. Save is not automatic; external file edits
-require a restart. See [menu controls](LEDGE_MENU.md) and [sequence persistence](SEQUENCE_FILES.md).
+Open Minus in Training, hold physical L, then select **Fighter settings**.
+With L held: Up/Down chooses a row, Left/Right adjusts numbers, R3 toggles
+booleans, X clears the selected override, and Y saves (release other command
+buttons). L+ZL advances available setting groups before cycling category; L+ZR
+opens Actions, including Save fighter settings and Back. Reset restores the
+resolved configured baseline, not necessarily Rust fallback. Save is explicit;
+wait for completion. Numeric edits can affect live decisions, but **at startup**
+rows set future preferences, not current mode switches. External edits require
+restart. [Menu commands](LEDGE_MENU.md) / [Save safety](SEQUENCE_FILES.md#in-game-save-safety).
 
 In the text file use the registered profile name, e.g.:
 
-```ini
+```toml
 [lucina.settings]
 grab_dodge_lookahead = 7
 counter_default = true
@@ -168,11 +169,11 @@ The min/max columns are inclusive; the menu increment does not constrain file de
 | `counter_height` | Counter: body height; Lucina only | 16 | 1–60; 0.5 | world units | current |
 | `counter_half_depth` | Counter: body half-depth; Lucina only | 5 | 1–30; 0.5 | world units | current |
 | `counter_aim_after_activation` | Counter: aim after activation; Lucina only | false | true / false; toggle | boolean | current input aiming only |
-| `auto_spacing_minimum_distance` | Auto-spacing: minimum distance; hidden in Fighter Settings | 15 | 0–150; 0.5 | world units | current |
+| `auto_spacing_minimum_distance` | Spacing: retreat below this gap; all fighters | 15 | 0–150; 0.5 | world units | current |
 | `auto_di_default` | Auto DI (experimental); all fighters | false | true / false; toggle | boolean | startup |
 | `auto_sdi_default` | Auto SDI (experimental); all fighters | false | true / false; toggle | boolean | startup |
 | `auto_spacing_engagement_height` | Spacing: attack engagement height | 12 | 0–100; 0.5 | world units | current vertical root-distance gate |
-| `auto_spacing_engagement_range` | Spacing: attack engagement range; hidden in Fighter Settings | 20 | 0–150; 0.5 | world units | current |
+| `auto_spacing_engagement_range` | Spacing: attack horizontal gap; all fighters | 20 | 0–150; 0.5 | world units | current |
 | `auto_spacing_ground_retreat_stick` | Spacing: max ground retreat stick %; all fighters | 1 (100%) | 0–1; 0.01 (menu: 0–100%; 1%) | stick fraction | automatic retreat only; 100% permits full native stick |
 | `auto_spacing_air_retreat_stick` | Spacing: max air retreat stick %; all fighters | 1 (100%) | 0–1; 0.01 (menu: 0–100%; 1%) | stick fraction | automatic retreat only; aerial selection/manual drift unchanged |
 
@@ -250,5 +251,4 @@ policy through a typed accessor or `apply`; merely adding a slider does nothing.
 Have the configuration/menu owners verify serialization and current/startup
 routing. Add focused parser, default, bounds and policy tests in
 `tests/unit/fighter_tuning_overrides.rs` and the consuming policy's existing
-fixtures. Keep recipes, input simulation and native state separate. No executable
-Rust changes or Switch builds are part of this documentation update.
+fixtures. Keep recipes, input simulation and native state separate.

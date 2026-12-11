@@ -26,7 +26,8 @@ range settings, not a seventh event or unshielded dash-grab chase.
 
 ## Configure in Training
 
-Use the relevant mode's Training list in [Controls](CONTROLS.md). Edit a current
+Open the relevant mode's Training list with L + R3; L + ZR opens Actions
+for Add/Manage, and L + Y saves. See [menu commands](LEDGE_MENU.md). Edit a current
 event or add a missing one, then edit actions, delays and maximum X/Y limits.
 The simple editor does not expose legacy priority/minimum-range/side/crossing
 fields. Preview is explicit; Save is explicit, not autosave. Outside Training,
@@ -36,13 +37,13 @@ headers, actions, controller names, validation and save safety.
 
 Example starter (not bundled defaults or measured punish reach):
 
-```ini
+```toml
 [kirby.roll.practice_roll]
-name = Practice roll response
+name = "Practice roll response"
 start_delay = 0
 timeout = 120
-reaction = auto_roll:18:12
-actions = input:a:0:-1:2, wait:1
+reaction = "auto_roll:18:12"
+actions = "input:a:0:-1:2, wait:1"
 ```
 
 A zero start delay means immediate input on admission, not synchronization to

@@ -16,14 +16,12 @@ Drop spikes can take either fighter offstage; no label adds recovery.
 ## Configure, save and expand
 
 Read the preserved reference for [Krool](fighters/krool.md) and [Isabelle](fighters/isabelle.md).
-Follow [configuration and saving](FIGHTER_CONFIGS.md),
-[tuning](FIGHTER_SETTINGS.md) and [extension contracts](FIGHTER_CONFIGS.md#extend-the-rust-code).
-Use the exact profile key and existing input actions; new prediction needs a
-verified adapter. File edits require restart; current activation is separate.
+Use [Ledge trap](LEDGE_TRAP.md) for the shared saved-response lifecycle,
+[configuration and saving](FIGHTER_CONFIGS.md) for profile files/restart, and
+[tuning](FIGHTER_SETTINGS.md) for settings. Current activation is separate.
+New prediction needs a verified adapter; see
+[extension contracts](FIGHTER_CONFIGS.md#extend-the-rust-code).
 
-## Verify the intended outcome
-
-Use [manual calibration](FIGHTERS.md#manual-calibration) to distinguish requested
-inputs, native acceptance and contact. Check the fighter-specific state/resource
-assumptions above. Tables are preserved snapshots, not installed state or device
-certification; no current native telemetry stream is implied.
+Verify attack phases, projectile timing and capture handback with
+[manual calibration](CALIBRATION_CARD.md). Reference tables are preserved
+snapshots, not installed state or device certification.

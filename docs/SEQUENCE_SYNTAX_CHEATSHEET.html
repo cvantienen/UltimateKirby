@@ -7,11 +7,14 @@ Source-parser reference: controller inputs/checks, never native physics, hitbox 
 Square brackets in syntax rows mean optional suffixes, not action characters;
 actual section headers do use brackets. Colons divide parameters, commas divide
 actions, <code>+</code> forms one simultaneous chord. Actions execute in order. Ordinary
-property order is independent except legacy <code>activation</code> must follow <code>mode</code>.
-Save UTF-8 plain text. <code>#</code> comments always win over quoting.</p>
+property order is independent in TOML. Save UTF-8 TOML; quote string-valued
+properties (<code>name</code>, <code>actions</code>, <code>reaction</code>, <code>builtin</code>, <code>mode</code>, <code>activation</code>,
+<code>auto_tilt</code>). Numbers and booleans stay unquoted. <code>#</code> starts comments outside
+strings, but the runtime rejects <code>#</code> and newlines inside string values.</p>
 <p><a href="SEQUENCE_FILES.md#your-first-edit-without-learning-rust">First edit</a>. Installed
 values can differ from the supplied snapshot and Rust defaults. Absent shared
-keys use Rust defaults; <code>config.txt</code> is not read.</p>
+keys use Rust defaults; neither <code>config.txt</code> nor <code>sequences.txt</code> is read.
+Table examples below show action/property values; quote strings when pasting into TOML.</p>
 <h2>Most-used copy/paste examples</h2>
 <table>
 <thead>
@@ -23,39 +26,39 @@ keys use Rust defaults; <code>config.txt</code> is not read.</p>
 <tbody>
 <tr>
 <td>Hold shield for exactly four input frames</td>
-<td><code>actions = shield:4</code></td>
+<td><code>actions = "shield:4"</code></td>
 </tr>
 <tr>
 <td>Hold Grab for four input frames</td>
-<td><code>actions = press:r:4</code></td>
+<td><code>actions = "press:r:4"</code></td>
 </tr>
 <tr>
 <td>Wait four frames</td>
-<td><code>actions = wait:4</code></td>
+<td><code>actions = "wait:4"</code></td>
 </tr>
 <tr>
 <td>Immediately cancel unless within this fighter's grab reach, then Grab</td>
-<td><code>actions = grab:fighter_range_instant</code></td>
+<td><code>actions = "grab:fighter_range_instant"</code></td>
 </tr>
 <tr>
 <td>Immediately require enemy within 20 horizontal units</td>
-<td><code>actions = check:enemy_within:20:0, press:r:4</code></td>
+<td><code>actions = "check:enemy_within:20:0, press:r:4"</code></td>
 </tr>
 <tr>
 <td>Turn away from opponent</td>
-<td><code>actions = face:away_from_opponent</code></td>
+<td><code>actions = "face:away_from_opponent"</code></td>
 </tr>
 <tr>
 <td>Up-B followed by 69 input frames of full opponent-directed drift</td>
-<td><code>actions = up_b:4, drift:opponent:1:69</code></td>
+<td><code>actions = "up_b:4, drift:opponent:1:69"</code></td>
 </tr>
 <tr>
 <td>Run to 15 units inward from the opponent's ledge</td>
-<td><code>actions = run_to_ledge:15:1:1:6:180</code></td>
+<td><code>actions = "run_to_ledge:15:1:1:6:180"</code></td>
 </tr>
 <tr>
 <td>React to an enemy roll within 40 X / 12 Y</td>
-<td><code>reaction = auto_roll:40:12</code></td>
+<td><code>reaction = "auto_roll:40:12"</code></td>
 </tr>
 </tbody>
 </table>
@@ -72,16 +75,16 @@ frame of Grab</strong>. It does not hold Grab for four frames. Use <code>press:r
 </thead>
 <tbody>
 <tr>
-<td><code>deployment/ultimate/kirby_assist/fighters/bowser.txt</code></td>
+<td><code>deployment/ultimate/kirby_assist/fighters/bowser.toml</code></td>
 <td>Bowser-only sections; use the corresponding fighter file for each character</td>
 </tr>
 <tr>
-<td><code>deployment/ultimate/kirby_assist/sequences.txt</code></td>
+<td><code>deployment/ultimate/kirby_assist/config.toml</code></td>
 <td>Universal settings and generic editor templates</td>
 </tr>
 <tr>
-<td><code>assembled/sequences.txt</code></td>
-<td>Combined generated bundle; edit the source files above</td>
+<td>Independent documents</td>
+<td>No assembled bundle, runtime include/import or legacy fallback</td>
 </tr>
 <tr>
 <td><code>[bowser.neutral.my_option]</code></td>
@@ -101,16 +104,16 @@ frame of Grab</strong>. It does not hold Grab for four frames. Use <code>press:r
 </tr>
 <tr>
 <td><code># comment</code></td>
-<td>Whole-line or trailing comment; <code>#</code> starts a comment even inside a quoted name</td>
+<td>Whole-line or trailing comment; runtime rejects <code>#</code> inside a string value</td>
 </tr>
 <tr>
-<td><code>actions = ACTION, ACTION, ACTION</code></td>
+<td><code>actions = "ACTION, ACTION, ACTION"</code></td>
 <td>One line, in execution order; no empty items or trailing comma</td>
 </tr>
 </tbody>
 </table>
 <p>Use lowercase canonical spelling and <code>true</code> / <code>false</code>. IDs use letters, digits
-and underscores, up to 48 characters. Keep each fighter file owned by its named fighter. No runtime include/import syntax exists; tooling assembles the files before upload.</p>
+and underscores, up to 48 characters. Keep each fighter file owned by its named fighter. No runtime include/import syntax exists; files remain independently owned.</p>
 <p><strong>SLOT values:</strong> <code>neutral</code>, <code>jump</code>, <code>roll</code>, <code>attack</code>, <code>drop</code>, <code>x</code>, <code>y</code>,
 <code>dpad_up</code>, <code>dpad_down</code>, <code>dpad_left</code>, <code>dpad_right</code>, <code>l3</code>, <code>r3</code>.
 Aliases: <code>neutral_getup</code>, <code>jump_getup</code>, <code>roll_getup</code>, <code>getup_attack</code>, <code>ledge_drop</code>,
@@ -118,14 +121,14 @@ Aliases: <code>neutral_getup</code>, <code>jump_getup</code>, <code>roll_getup</
 L/R/ZL/ZR (including LZ/RZ aliases) section bindings and old universal X/Y binding sections are retired
 and rejected; they are not additional active button slots.</p>
 <pre><code class="language-ini">[bowser.neutral.example]
-name = Example ledge response
+name = &quot;Example ledge response&quot;
 default = false
 start_delay = 0
 timeout = 120
 spatial_timeout = 60
 ground_only = false
 while_held = false
-actions = shield:4, grab:fighter_range_instant
+actions = &quot;shield:4, grab:fighter_range_instant&quot;
 </code></pre>
 <h2>Sequence properties</h2>
 <table>
@@ -139,7 +142,7 @@ actions = shield:4, grab:fighter_range_instant
 <tbody>
 <tr>
 <td><code>name</code> / <code>label</code></td>
-<td>Optional text, 1–64 UTF-8 bytes; matching outer double quotes allowed</td>
+<td>Optional TOML string, 1–64 UTF-8 bytes</td>
 <td>Menu label; avoid control characters and <code>#</code></td>
 </tr>
 <tr>
@@ -149,7 +152,7 @@ actions = shield:4, grab:fighter_range_instant
 </tr>
 <tr>
 <td><code>actions</code></td>
-<td>Required nonempty comma-separated action line</td>
+<td>Required TOML string of comma-separated actions</td>
 <td>At most <strong>32 expanded actions</strong>; some aliases expand into several steps</td>
 </tr>
 <tr>
@@ -200,9 +203,9 @@ actions = shield:4, grab:fighter_range_instant
 </tbody>
 </table>
 <p>Do not repeat properties in one section. Builtins do not require <code>start_delay</code>;
-if supplied it must be 0. The file limit is 512 KiB; the catalog limit is 2432
+if supplied it must be 0. Each document is limited to 512 KiB; startup aggregate is 4 MiB. The catalog limit is 2432
 parsed sequence/template entries, including at most 64 generic templates. Menu capacity is bounded per fighter/slot;
-validate the assembled file before uploading.
+each document is limited to 512 KiB and startup reads to 4 MiB aggregate.
 An editor Empty step has no text execution token; remove unused steps.</p>
 <h2>Parameters, directions and button names</h2>
 <table>
@@ -272,77 +275,77 @@ inside onstage reaction recipes. Opponent/facing directions are suitable there.<
 <tbody>
 <tr>
 <td><code>press:BUTTONS[:F]</code></td>
-<td><code>actions = press:a+x:4</code></td>
+<td><code>actions = "press:a+x:4"</code></td>
 <td>Buttons with neutral stick; default F=1</td>
 </tr>
 <tr>
 <td><code>hold:BUTTONS[:F]</code></td>
-<td><code>actions = hold:zr:4</code></td>
+<td><code>actions = "hold:zr:4"</code></td>
 <td>Same timed input semantics as press; use explicit duration</td>
 </tr>
 <tr>
 <td><code>a[:F]</code>, <code>b[:F]</code>, <code>x[:F]</code>, <code>y[:F]</code>, <code>l[:F]</code>, <code>r[:F]</code>, <code>zl[:F]</code>, <code>zr[:F]</code></td>
-<td><code>actions = zr:4</code></td>
+<td><code>actions = "zr:4"</code></td>
 <td>Individual canonical button; default F=1</td>
 </tr>
 <tr>
 <td><code>input:BUTTONS:X:Y:F</code></td>
-<td><code>actions = input:r:0:0:4</code></td>
+<td><code>actions = "input:r:0:0:4"</code></td>
 <td>Absolute screen-relative left stick</td>
 </tr>
 <tr>
 <td><code>facing_input:BUTTONS:X:Y:F</code></td>
-<td><code>actions = facing_input:a:1:0:4</code></td>
+<td><code>actions = "facing_input:a:1:0:4"</code></td>
 <td>X relative to facing at step entry</td>
 </tr>
 <tr>
 <td><code>opponent_input:BUTTONS:X:Y:F</code></td>
-<td><code>actions = opponent_input:a:1:0:4</code></td>
+<td><code>actions = "opponent_input:a:1:0:4"</code></td>
 <td>X relative to current target side at entry; needs a fresh target</td>
 </tr>
 <tr>
 <td><code>controller_input:BUTTONS:LX:LY:RX:RY:F[:LEFT_REF[:RIGHT_REF]]</code></td>
-<td><code>actions = controller_input:a+b:0.5:0:-1:0:4:opponent:facing</code></td>
+<td><code>actions = "controller_input:a+b:0.5:0:-1:0:4:opponent:facing"</code></td>
 <td>Both sticks plus buttons; omitted references are <code>screen</code></td>
 </tr>
 <tr>
 <td><code>stick:X:Y:F</code></td>
-<td><code>actions = stick:-0.5:0:4</code></td>
+<td><code>actions = "stick:-0.5:0:4"</code></td>
 <td>Left stick only, absolute screen direction</td>
 </tr>
 <tr>
 <td><code>cstick:X:Y:F</code></td>
-<td><code>actions = cstick:0:1:4</code></td>
+<td><code>actions = "cstick:0:1:4"</code></td>
 <td>Right-stick input</td>
 </tr>
 <tr>
 <td><code>tap:BUTTONS:X:Y:HOLD:GAP:TOTAL</code></td>
-<td><code>actions = tap:a:0:0:1:2:12</code></td>
+<td><code>actions = "tap:a:0:0:1:2:12"</code></td>
 <td>Repeated pulses; HOLD/GAP 1–255, TOTAL 1–3600</td>
 </tr>
 <tr>
 <td><code>wait[:F]</code> / <code>release[:F]</code></td>
-<td><code>actions = wait:4</code></td>
+<td><code>actions = "wait:4"</code></td>
 <td>Neutral/released sequence input; default 1; 0 is accepted as an immediate step</td>
 </tr>
 <tr>
 <td><code>hold_until_manual:BUTTONS:X:Y</code></td>
-<td><code>actions = hold_until_manual:a:0:0</code></td>
+<td><code>actions = "hold_until_manual:a:0:0"</code></td>
 <td>Nonempty held buttons until manual takeover; no F parameter</td>
 </tr>
 <tr>
 <td><code>facing_hold_until_manual:BUTTONS:X:Y</code></td>
-<td><code>actions = facing_hold_until_manual:a:1:0</code></td>
+<td><code>actions = "facing_hold_until_manual:a:1:0"</code></td>
 <td>Same, with facing-relative X</td>
 </tr>
 <tr>
 <td><code>shield_until_manual</code></td>
-<td><code>actions = shield_until_manual</code></td>
+<td><code>actions = "shield_until_manual"</code></td>
 <td>Grounded shield until manual takeover</td>
 </tr>
 <tr>
 <td><code>shield_until_block:F</code></td>
-<td><code>actions = shield_until_block:90</code></td>
+<td><code>actions = "shield_until_block:90"</code></td>
 <td>Hold shield for the hit/block handoff, bounded by F</td>
 </tr>
 </tbody>
@@ -368,152 +371,152 @@ determine the actual move; these are not forced move commands.</p>
 <tbody>
 <tr>
 <td><code>jab</code>, <code>attack</code></td>
-<td><code>actions = jab:4</code></td>
+<td><code>actions = "jab:4"</code></td>
 <td>Neutral A</td>
 </tr>
 <tr>
 <td><code>forward_tilt</code>, <code>f_tilt</code>, <code>ftilt</code></td>
-<td><code>actions = forward_tilt:4</code></td>
+<td><code>actions = "forward_tilt:4"</code></td>
 <td>A with 0.6 forward stick before S scaling</td>
 </tr>
 <tr>
 <td><code>up_tilt</code>, <code>u_tilt</code>, <code>utilt</code></td>
-<td><code>actions = up_tilt:4</code></td>
+<td><code>actions = "up_tilt:4"</code></td>
 <td>A with 0.6 up stick</td>
 </tr>
 <tr>
 <td><code>down_tilt</code>, <code>d_tilt</code>, <code>dtilt</code></td>
-<td><code>actions = down_tilt:4</code></td>
+<td><code>actions = "down_tilt:4"</code></td>
 <td>A with 0.6 down stick</td>
 </tr>
 <tr>
 <td><code>forward_smash</code>, <code>f_smash</code>, <code>fsmash</code></td>
-<td><code>actions = forward_smash:4</code></td>
+<td><code>actions = "forward_smash:4"</code></td>
 <td>A with full forward stick</td>
 </tr>
 <tr>
 <td><code>up_smash</code>, <code>u_smash</code>, <code>usmash</code></td>
-<td><code>actions = up_smash:4</code></td>
+<td><code>actions = "up_smash:4"</code></td>
 <td>A with full up stick</td>
 </tr>
 <tr>
 <td><code>down_smash</code>, <code>d_smash</code>, <code>dsmash</code></td>
-<td><code>actions = down_smash:4</code></td>
+<td><code>actions = "down_smash:4"</code></td>
 <td>A with full down stick</td>
 </tr>
 <tr>
 <td><code>nair</code>, <code>neutral_air</code>, <code>neutral_aerial</code></td>
-<td><code>actions = nair:4</code></td>
+<td><code>actions = "nair:4"</code></td>
 <td>Neutral A; requires appropriate airborne state for Nair</td>
 </tr>
 <tr>
 <td><code>fair</code>, <code>forward_air</code>, <code>forward_aerial</code></td>
-<td><code>actions = fair:4</code></td>
+<td><code>actions = "fair:4"</code></td>
 <td>Forward A</td>
 </tr>
 <tr>
 <td><code>bair</code>, <code>back_air</code>, <code>back_aerial</code></td>
-<td><code>actions = bair:4</code></td>
+<td><code>actions = "bair:4"</code></td>
 <td>Backward A</td>
 </tr>
 <tr>
 <td><code>uair</code>, <code>up_air</code>, <code>up_aerial</code></td>
-<td><code>actions = uair:4</code></td>
+<td><code>actions = "uair:4"</code></td>
 <td>Up A</td>
 </tr>
 <tr>
 <td><code>dair</code>, <code>down_air</code>, <code>down_aerial</code></td>
-<td><code>actions = dair:4</code></td>
+<td><code>actions = "dair:4"</code></td>
 <td>Down A</td>
 </tr>
 <tr>
 <td><code>neutral_special</code>, <code>neutral_b</code>, <code>special</code></td>
-<td><code>actions = neutral_special:4</code></td>
+<td><code>actions = "neutral_special:4"</code></td>
 <td>Neutral B</td>
 </tr>
 <tr>
 <td><code>side_special</code>, <code>side_b</code></td>
-<td><code>actions = side_b:4</code></td>
+<td><code>actions = "side_b:4"</code></td>
 <td>Forward B</td>
 </tr>
 <tr>
 <td><code>up_special</code>, <code>up_b</code>, <code>final_cutter</code></td>
-<td><code>actions = up_b:4</code></td>
+<td><code>actions = "up_b:4"</code></td>
 <td>Up B; native character/state determines the special</td>
 </tr>
 <tr>
 <td><code>down_special</code>, <code>down_b</code>, <code>stone</code></td>
-<td><code>actions = down_b:4</code></td>
+<td><code>actions = "down_b:4"</code></td>
 <td>Down B</td>
 </tr>
 <tr>
 <td><code>short_hop</code>, <code>shorthop</code>, <code>jump</code></td>
-<td><code>actions = short_hop:1</code></td>
+<td><code>actions = "short_hop:1"</code></td>
 <td>X pulse; actual jump height depends on native input duration/state</td>
 </tr>
 <tr>
 <td><code>full_hop</code>, <code>fullhop</code></td>
-<td><code>actions = full_hop:4</code></td>
+<td><code>actions = "full_hop:4"</code></td>
 <td>Explicit F is required; the name alone is invalid</td>
 </tr>
 <tr>
 <td><code>shield</code></td>
-<td><code>actions = shield:4</code></td>
+<td><code>actions = "shield:4"</code></td>
 <td>ZR</td>
 </tr>
 <tr>
 <td><code>dash</code></td>
-<td><code>actions = dash:1</code></td>
+<td><code>actions = "dash:1"</code></td>
 <td>Full forward stick, no attack</td>
 </tr>
 <tr>
 <td><code>crouch</code>, <code>fast_fall</code></td>
-<td><code>actions = fast_fall:4</code></td>
+<td><code>actions = "fast_fall:4"</code></td>
 <td>Down stick; fast-fall requires native aerial eligibility</td>
 </tr>
 <tr>
 <td><code>roll_forward</code></td>
-<td><code>actions = roll_forward:4</code></td>
+<td><code>actions = "roll_forward:4"</code></td>
 <td>Shield + forward stick</td>
 </tr>
 <tr>
 <td><code>roll_backward</code></td>
-<td><code>actions = roll_backward:4</code></td>
+<td><code>actions = "roll_backward:4"</code></td>
 <td>Shield + backward stick</td>
 </tr>
 <tr>
 <td><code>spot_dodge</code></td>
-<td><code>actions = spot_dodge:4</code></td>
+<td><code>actions = "spot_dodge:4"</code></td>
 <td>Shield + down stick</td>
 </tr>
 <tr>
 <td><code>air_dodge</code></td>
-<td><code>actions = air_dodge:4</code></td>
+<td><code>actions = "air_dodge:4"</code></td>
 <td>Neutral shield input; requires appropriate airborne state</td>
 </tr>
 <tr>
 <td><code>dash_attack:DASH_F[:ATTACK_F]</code>, <code>dashattack</code></td>
-<td><code>actions = dash_attack:1:4</code></td>
+<td><code>actions = "dash_attack:1:4"</code></td>
 <td>Two expanded steps: dash then forward A; default durations 1 / 1</td>
 </tr>
 <tr>
 <td><code>short_hop_nair</code>, <code>short_hop_fair</code>, <code>short_hop_bair</code>, <code>short_hop_uair</code>, <code>short_hop_dair</code></td>
-<td><code>actions = short_hop_bair:4</code></td>
+<td><code>actions = "short_hop_bair:4"</code></td>
 <td>Simultaneous X + directional A, not a separate delayed aerial</td>
 </tr>
 <tr>
 <td><code>short_hop_neutral_air</code>, <code>short_hop_forward_air</code>, <code>short_hop_back_air</code>, <code>short_hop_up_air</code>, <code>short_hop_down_air</code></td>
-<td><code>actions = short_hop_neutral_air:4</code></td>
+<td><code>actions = "short_hop_neutral_air:4"</code></td>
 <td>Long-name paired aliases; <code>shorthop_</code> prefix is also accepted</td>
 </tr>
 <tr>
 <td><code>turnaround_ACTION</code> / <code>turn_around_ACTION</code></td>
-<td><code>actions = turnaround_short_hop_nair:4</code></td>
+<td><code>actions = "turnaround_short_hop_nair:4"</code></td>
 <td>Prepends <code>face:backward</code> to a supported shortcut; consumes another expanded step</td>
 </tr>
 </tbody>
 </table>
-<p>Examples of strength scaling: <code>actions = side_special:4:50%</code>.
+<p>Examples of strength scaling: <code>actions = "side_special:4:50%"</code>.
 Use <code>press:a+x:F</code> or <code>controller_input</code> for explicit simultaneous combinations.
 Turnaround prefixes belong to the shortcut family, not arbitrary tokens such as
 <code>turnaround_walk</code>. Plain <code>grab</code> is the separate range syntax below.</p>
@@ -529,87 +532,87 @@ Turnaround prefixes belong to the shortcut family, not arbitrary tokens such as
 <tbody>
 <tr>
 <td><code>face:DIR</code></td>
-<td><code>actions = face:away_from_opponent</code></td>
+<td><code>actions = "face:away_from_opponent"</code></td>
 <td>Instant if already facing correctly; otherwise inputs a turn until facing matches or spatial timeout</td>
 </tr>
 <tr>
 <td><code>face_DIR</code></td>
-<td><code>actions = face_opponent</code></td>
+<td><code>actions = "face_opponent"</code></td>
 <td>Underscore alias for <code>face:DIR</code></td>
 </tr>
 <tr>
 <td><code>walk:DIR:UNITS:S[:GAP]</code></td>
-<td><code>actions = walk:opponent:8:50%:1</code></td>
+<td><code>actions = "walk:opponent:8:50%:1"</code></td>
 <td>UNITS 0–100; S 0.1–0.95; optional GAP 0–60 only with <code>opponent</code></td>
 </tr>
 <tr>
 <td><code>run:DIR:UNITS</code></td>
-<td><code>actions = run:opponent:8</code></td>
+<td><code>actions = "run:opponent:8"</code></td>
 <td>UNITS 0–100; distance completion, not a frame count</td>
 </tr>
 <tr>
 <td><code>drift:DIR:S:F</code>, <code>drift_for</code></td>
-<td><code>actions = drift:opponent:1:69</code></td>
+<td><code>actions = "drift:opponent:1:69"</code></td>
 <td>S 0–1; timed horizontal stick, not a distance target</td>
 </tr>
 <tr>
 <td><code>walk_to_opponent:S:F:GAP</code></td>
-<td><code>actions = walk_to_opponent:50%:30:10</code></td>
+<td><code>actions = "walk_to_opponent:50%:30:10"</code></td>
 <td>S 0.1–0.95; GAP 0–60; stops on reaching the gap or duration</td>
 </tr>
 <tr>
 <td><code>drift_to_opponent:S:F:GAP</code></td>
-<td><code>actions = drift_to_opponent:0.5:12:3</code></td>
+<td><code>actions = "drift_to_opponent:0.5:12:3"</code></td>
 <td>Air approach; S 0.1–1; GAP 0–60</td>
 </tr>
 <tr>
 <td><code>chase_if_far:GAP:S:F</code></td>
-<td><code>actions = chase_if_far:10:1:14</code></td>
+<td><code>actions = "chase_if_far:10:1:14"</code></td>
 <td>GAP 0–100, S 0–1; skip if already near, otherwise timed chase</td>
 </tr>
 <tr>
 <td><code>run_to_ledge:OFFSET:S[:TOLERANCE[:BRAKE[:MAX_F]]]</code></td>
-<td><code>actions = run_to_ledge:15:1:1:6:180</code></td>
+<td><code>actions = "run_to_ledge:15:1:1:6:180"</code></td>
 <td>OFFSET 0–200 inward; S 0.3–1; tolerance 0–20 (default 1); brake 0–100 (default 6); MAX_F 1–3600 (default 180)</td>
 </tr>
 <tr>
 <td><code>range:ignore</code></td>
-<td><code>actions = range:ignore, press:r:4</code></td>
+<td><code>actions = "range:ignore, press:r:4"</code></td>
 <td>No distance restriction</td>
 </tr>
 <tr>
 <td><code>range:N</code></td>
-<td><code>actions = range:12, press:r:4</code></td>
+<td><code>actions = "range:12, press:r:4"</code></td>
 <td>N 0–60 horizontal units; can wait up to spatial timeout</td>
 </tr>
 <tr>
 <td><code>range:fighter_range</code></td>
-<td><code>actions = range:fighter_range, press:r:4</code></td>
+<td><code>actions = "range:fighter_range, press:r:4"</code></td>
 <td>Can wait for this fighter's configured standing grab reach</td>
 </tr>
 <tr>
 <td><code>range:fighter_range_instant</code></td>
-<td><code>actions = range:fighter_range_instant, press:r:4</code></td>
+<td><code>actions = "range:fighter_range_instant, press:r:4"</code></td>
 <td>Fresh target required; cancel immediately if outside standing reach</td>
 </tr>
 <tr>
 <td><code>grab</code> / <code>grab:ignore</code></td>
-<td><code>actions = grab</code></td>
+<td><code>actions = "grab"</code></td>
 <td>One-frame R input, no range check</td>
 </tr>
 <tr>
 <td><code>grab:N</code></td>
-<td><code>actions = grab:12</code></td>
+<td><code>actions = "grab:12"</code></td>
 <td>Waiting horizontal range check (0–60), then one-frame R</td>
 </tr>
 <tr>
 <td><code>grab:fighter_range</code></td>
-<td><code>actions = grab:fighter_range</code></td>
+<td><code>actions = "grab:fighter_range"</code></td>
 <td>Waiting fighter-range check, then one-frame R</td>
 </tr>
 <tr>
 <td><code>grab:fighter_range_instant</code></td>
-<td><code>actions = grab:fighter_range_instant</code></td>
+<td><code>actions = "grab:fighter_range_instant"</code></td>
 <td>Immediate fighter-range check, then one-frame R</td>
 </tr>
 </tbody>
@@ -630,22 +633,22 @@ prove vulnerability, front-facing geometry or native grab availability.</p>
 <tbody>
 <tr>
 <td><code>check:CONDITION[:WAIT]</code></td>
-<td><code>actions = check:enemy_in_front:0, press:r:4</code></td>
+<td><code>actions = "check:enemy_in_front:0, press:r:4"</code></td>
 <td>Boolean condition; WAIT omitted = 0</td>
 </tr>
 <tr>
 <td><code>check:enemy_within:DISTANCE[:WAIT]</code></td>
-<td><code>actions = check:enemy_within:20:0, press:r:4</code></td>
+<td><code>actions = "check:enemy_within:20:0, press:r:4"</code></td>
 <td>Horizontal separation at most DISTANCE, 0–100</td>
 </tr>
 <tr>
 <td><code>check:enemy_outside:DISTANCE[:WAIT]</code></td>
-<td><code>actions = check:enemy_outside:20:0, shield:4</code></td>
+<td><code>actions = "check:enemy_outside:20:0, shield:4"</code></td>
 <td>Horizontal separation at least DISTANCE; 0–100 (inclusive)</td>
 </tr>
 <tr>
 <td><code>require:CONDITION[:WAIT]</code></td>
-<td><code>actions = require:self_grounded:0, shield:4</code></td>
+<td><code>actions = "require:self_grounded:0, shield:4"</code></td>
 <td>Alias for check; distance conditions keep the distance argument</td>
 </tr>
 </tbody>
@@ -655,7 +658,7 @@ prove vulnerability, front-facing geometry or native grab availability.</p>
 <code>enemy_behind</code>. Distance conditions: <code>enemy_within</code>, <code>enemy_outside</code>.
 With WAIT=0, failure cancels the remaining sequence immediately; success continues
 in that observation. A positive WAIT deliberately waits up to that many native
-frames. Example: <code>actions = check:enemy_shielding:8, press:r:4</code>.</p>
+frames. Example: <code>actions = "check:enemy_shielding:8, press:r:4"</code>.</p>
 <h2>Facing conditionals: no turning or decision-wait frames</h2>
 <table>
 <thead>
@@ -693,13 +696,13 @@ frames. Example: <code>actions = check:enemy_shielding:8, press:r:4</code>.</p>
 </table>
 <pre><code class="language-ini">[bowser.neutral.facing_example]
 start_delay = 0
-actions = if_facing_opponent, press:r:4, else_facing, up_b:4, end_facing
+actions = &quot;if_facing_opponent, press:r:4, else_facing, up_b:4, end_facing&quot;
 </code></pre>
 <p>Blocks cannot nest. Opponent-facing conditions use the current opponent when
 evaluated; ledge-facing conditions retain their sequence-start reference.
 These choose a branch; <code>face:DIR</code> is the separate action that actually turns.</p>
 <h2>Current automatic reactions</h2>
-<p>Use <code>reaction = EVENT:MAX_X:MAX_Y</code>. Distances are 0–100 world units.
+<p>Use <code>reaction = "EVENT:MAX_X:MAX_Y"</code>. Distances are 0–100 world units.
 MAX_Y is the absolute vertical difference <strong>between the fighters</strong>, not height
 above stage. Equal-height platforms can therefore have a difference of 0;
 MAX_Y=0 does not prove that either fighter is grounded.</p>
@@ -714,42 +717,42 @@ MAX_Y=0 does not prove that either fighter is grounded.</p>
 <tbody>
 <tr>
 <td><code>auto_roll</code></td>
-<td><code>reaction = auto_roll:40:12</code></td>
+<td><code>reaction = "auto_roll:40:12"</code></td>
 <td>Auto react; enemy forward/back roll</td>
 </tr>
 <tr>
 <td><code>auto_spot_dodge</code></td>
-<td><code>reaction = auto_spot_dodge:35:12</code></td>
+<td><code>reaction = "auto_spot_dodge:35:12"</code></td>
 <td>Auto react; enemy spot dodge</td>
 </tr>
 <tr>
 <td><code>auto_air_dodge</code></td>
-<td><code>reaction = auto_air_dodge:40:24</code></td>
+<td><code>reaction = "auto_air_dodge:40:24"</code></td>
 <td>Auto react; enemy air dodge</td>
 </tr>
 <tr>
 <td><code>auto_shield_grab</code></td>
-<td><code>reaction = auto_shield_grab:25:10</code></td>
+<td><code>reaction = "auto_shield_grab:25:10"</code></td>
 <td>Automatic grabs; shielded front grab against vulnerable/grabbable target</td>
 </tr>
 <tr>
 <td><code>auto_grab_dodged</code></td>
-<td><code>reaction = auto_grab_dodged:35:12</code></td>
+<td><code>reaction = "auto_grab_dodged:35:12"</code></td>
 <td>Grab avoidance; follow-up after the assisted grab dodge</td>
 </tr>
 <tr>
 <td><code>auto_shield_backup</code></td>
-<td><code>reaction = auto_shield_backup:25:15</code></td>
+<td><code>reaction = "auto_shield_backup:25:15"</code></td>
 <td>Automatic grabs; configured shield backup when the grab does not qualify</td>
 </tr>
 </tbody>
 </table>
 <pre><code class="language-ini">[bowser.roll.auto_roll_example]
-name = Roll punish example
+name = &quot;Roll punish example&quot;
 start_delay = 0
 timeout = 240
-reaction = auto_roll:40:12
-actions = up_b:4, drift:opponent:1:69
+reaction = &quot;auto_roll:40:12&quot;
+actions = &quot;up_b:4, drift:opponent:1:69&quot;
 </code></pre>
 <p><code>auto_grab</code> is retired and is not an accepted reaction event. Automatic grabs
 start only while shielding (<code>GUARD_ON</code> with grab readiness, or <code>GUARD</code>) against
@@ -768,8 +771,8 @@ core consumers; they are <strong>not executed by the unified Auto-react list</st
 Do not use them to add a new current automatic punish.</p>
 <pre><code class="language-ini">[yoshi.attack.legacy_example]
 start_delay = 0
-reaction = shield_hit:grounded:0:23:10:front:1
-actions = press:r:4
+reaction = &quot;shield_hit:grounded:0:23:10:front:1&quot;
+actions = &quot;press:r:4&quot;
 </code></pre>
 <table>
 <thead>
@@ -812,24 +815,24 @@ actions = press:r:4
 <code>shield_roll_cross_vulnerable</code>, <code>shield_roll_away</code>, <code>shield_roll_away_vulnerable</code>,
 <code>shield_pressure_vulnerable</code>.
 <code>ledge_regrab</code> is inert compatibility syntax. To omit a trigger, omit <code>reaction</code>;
-bare <code>reaction = off</code> is <strong>not valid</strong>. Its full compatibility form is
-<code>reaction = off:grounded:0:0:0:any:1</code>.
+bare <code>reaction = "off"</code> is <strong>not valid</strong>. Its full compatibility form is
+<code>reaction = "off:grounded:0:0:0:any:1"</code>.
 The six automatic events also parse in the long format, but normalize to their
 short semantics: grounded admission, zero minimum, either side, Menu control and
 priority 1. Extra legacy fields do not customize those automatic events.</p>
 <h2>Generic Training templates and built-in button roles</h2>
 <pre><code class="language-ini">[template.quick_shield]
-name = Four-frame shield
+name = &quot;Four-frame shield&quot;
 start_delay = 0
-actions = shield:4
+actions = &quot;shield:4&quot;
 </code></pre>
 <p>Templates may contain actions, timings and <code>ground_only</code>. No active reaction, <code>default=true</code>,
 mode, builtin or <code>while_held=true</code>. They appear in the Training editor's generic
 template picker; choosing one copies its recipe into your fighter's sequence.</p>
 <pre><code class="language-ini">[yoshi.x.short_hop_button]
-name = Short hop button
+name = &quot;Short hop button&quot;
 start_delay = 0
-actions = short_hop:1
+actions = &quot;short_hop:1&quot;
 default = true
 </code></pre>
 <p>Current visible built-ins are <strong>Default</strong>, <strong>Ledge trump</strong>, <strong>L mode swap</strong> and
@@ -839,7 +842,7 @@ stable Default identity, not a short-hop tape. R3 defaults to L mode swap and
 other empty slots to Default, after saved defaults/manual recipes resolve.</p>
 <p>Known retired built-ins <code>short_hop</code>, <code>auto_defense_hold</code>,
 <code>auto_defense_toggle</code>, <code>auto_spacing</code> and <code>auto_spacing_toggle</code> are
-rejected. Use <code>actions = short_hop:1</code> for literal jump input and L mode swap
+rejected. Use <code>actions = "short_hop:1"</code> for literal jump input and L mode swap
 for spacing. Universal held-defense is dormant; active ledge guard/OOS are
 separate. <code>Builtin::AutoSpacing</code> and <code>AutoSpacingToggle</code> variants were removed;
 active L-selected spacing is unchanged. Loadable but not fresh picker choices: <code>ledge_assist</code>, <code>turbo_teabag</code>,
@@ -852,8 +855,9 @@ Do not combine builtins with actions or infer native move acceptance from a labe
 <p>Place under <code>[FIGHTER.settings]</code>; omit a key to retain its default. Numbers here
 are ordinary decimal numbers, <strong>not percentage strings</strong>. Booleans use true/false.
 Detailed meanings and fighter restrictions: <a href="FIGHTER_SETTINGS.md">fighter settings</a>.
-Seven retired punish/roll keys still parse but do not tune current Auto-react
-recipes; edit the corresponding <code>reaction = auto_*:X:Y</code> entry instead.</p>
+Seven retired punish/roll keys are rejected in saved fighter settings, despite
+reserved schema positions. Remove them explicitly; tune current recipes through
+<code>reaction = "auto_*:X:Y"</code> instead.</p>
 <pre><code class="language-ini">[yoshi.settings]
 grab_dodge_default = true
 out_of_shield_default = true
@@ -1025,37 +1029,37 @@ out_of_shield_default = true
 <tr>
 <td><code>punish_down_reach</code></td>
 <td>0–100</td>
-<td>Legacy punish: down-smash reach — retired; compatibility only</td>
+<td>Legacy punish: down-smash reach — rejected saved key; reserved schema only</td>
 </tr>
 <tr>
 <td><code>punish_forward_reach</code></td>
 <td>0–100</td>
-<td>Legacy punish: forward-smash reach — retired; compatibility only</td>
+<td>Legacy punish: forward-smash reach — rejected saved key; reserved schema only</td>
 </tr>
 <tr>
 <td><code>punish_height</code></td>
 <td>0–60</td>
-<td>Legacy punish: height tolerance — retired; compatibility only</td>
+<td>Legacy punish: height tolerance — rejected saved key; reserved schema only</td>
 </tr>
 <tr>
 <td><code>roll_smash_height</code></td>
 <td>0–60</td>
-<td>Legacy roll: smash height — retired; compatibility only</td>
+<td>Legacy roll: smash height — rejected saved key; reserved schema only</td>
 </tr>
 <tr>
 <td><code>roll_smash_watch</code></td>
 <td>0–150</td>
-<td>Legacy roll: smash watch distance — retired; compatibility only</td>
+<td>Legacy roll: smash watch distance — rejected saved key; reserved schema only</td>
 </tr>
 <tr>
 <td><code>roll_grab_height</code></td>
 <td>0–60</td>
-<td>Legacy roll: grab height — retired; compatibility only</td>
+<td>Legacy roll: grab height — rejected saved key; reserved schema only</td>
 </tr>
 <tr>
 <td><code>roll_grab_watch</code></td>
 <td>0–150</td>
-<td>Legacy roll: grab watch distance — retired; compatibility only</td>
+<td>Legacy roll: grab watch distance — rejected saved key; reserved schema only</td>
 </tr>
 <tr>
 <td><code>crouch_range</code></td>
@@ -1220,7 +1224,7 @@ tilt_turn_up = true
 Auto-react ranges. Compatibility flags do not create active menu bindings.</p>
 <pre><code class="language-ini">[universal.settings]
 enabled = true
-control_layout = default
+control_layout = &quot;default&quot;
 auto_tech = true
 </code></pre>
 <table>
@@ -1258,6 +1262,14 @@ auto_tech = true
 <tr>
 <td><code>player_index</code></td>
 <td>Integer 0–7; selected physical controller (<code>npad_id</code> is rejected)</td>
+</tr>
+<tr>
+<td><code>battle_log_enabled</code></td>
+<td>Boolean; default <code>true</code>; records copied callback samples in RAM</td>
+</tr>
+<tr>
+<td><code>battle_log_max_mib</code></td>
+<td>Integer 1–8; default <code>8</code>; fixed RAM budget, stop and mark truncated when full</td>
 </tr>
 <tr>
 <td><code>tech_lookahead_frames</code></td>
@@ -1321,8 +1333,9 @@ The exact <a href="SETTINGS_REFERENCE.md#retired-saved-names-require-migration">
 separates retired saved names from retained dormant model metadata. Unknown
 keys also fail. <code>config.txt</code> is not read; absent shared settings use Rust defaults.</p>
 <h2>Validate before uploading</h2>
-<pre><code class="language-sh">python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist/fighters/bowser.txt
-python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist/sequences.txt
+<pre><code class="language-sh">python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist/fighters/bowser.toml
+# Validate independent TOML through the current workbench save/import workflow.
+# No combined sequences.txt exists in the live loader.
 </code></pre>
 <p>The second assembles/validates the Standard catalog. Neither builds/uploads the
 Switch mod; parser success is not native acceptance, a hit or correct match timing.</p></main><script>const input=document.getElementById('query'),rows=[...document.querySelectorAll('tbody tr')],count=document.getElementById('count');function filter(){const terms=input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);let visible=0;for(const row of rows){const text=row.textContent.toLowerCase();row.hidden=!terms.every(term=>text.includes(term));if(!row.hidden)visible++;}count.textContent=visible+' / '+rows.length+' rows';}input.addEventListener('input',filter);filter();</script></body></html>

@@ -9,7 +9,7 @@
 - [Timing](OBSERVATIONS_AND_TIMING.md), [ownership](ACTION_OWNERSHIP.md) and
   [safety](RUNTIME_SAFETY.md): their respective contracts.
 - Feature/settings/sequence guides: exact controls, accepted fields and behavior.
-- [Backlog](MAINTAINING.md): unverified work, not release promises.
+- This page: documentation workflow and unverified follow-up, not release promises.
 
 Prefer short links to repeated walkthroughs. Preserve linked anchors or small
 landing pages when consolidating. Do not delete pages merely because tests or
@@ -28,7 +28,8 @@ python3 -m venv .venv-docs
 Run setup only when needed/authorized. Source pages live in `docs/`; `mkdocs.yml`
 owns navigation. Use relative Markdown links for pages and inline repository paths
 for Rust/configuration outside the published tree. Generated `site/` is not source.
-No preview/build/dependency installation ran for this refresh.
+Use an existing documentation environment when available; install dependencies only
+when the chosen check reports they are missing.
 
 ## Generated references
 
@@ -67,6 +68,8 @@ doubles/Training integration and executable/acceptance/performance validation.
 Audit source-contract checkers after file moves before relying on them. These
 are unverified candidates, not confirmed bugs or release commitments.
 
-Native telemetry/calibration/logging claims must be checked against implementation,
-not desktop tooling or old test fixtures. Current plugin transport/recorder paths
-are absent; do not document live UDP activation or automatic result cards.
+Check telemetry and calibration claims against current code, not old fixtures.
+The plugin now records bounded native observations, available queries, controller
+metadata and capture losses in versioned battle logs; the workbench decodes v1–v5.
+This is not exhaustive fight reconstruction or native UDP telemetry. See
+[Workbench](WORKBENCH.md) for coverage, import/export and device-validation limits.

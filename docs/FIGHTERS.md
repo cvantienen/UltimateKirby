@@ -9,7 +9,7 @@ sections never borrow Kirby or another fighter's actions.
 
 A **profile** tells the runtime which fighter it is and supplies independent
 grab facts. A **recipe** tells it which controller inputs to request. The 90
-profiles begin with empty menu lists in Rust; `sequences.txt` supplies options
+profiles begin with empty menu lists in Rust; independent fighter TOML files supply options
 at startup. Registration alone never enables an attack or creates a default
 script. Five ledge rows are Neutral, Jump, Roll, Attack and Drop; eight profile
 button slots are X, Y, D-pad directions, L3 and R3. Current control binding
@@ -50,10 +50,8 @@ saved preference and current activation.
 
 ## Individual fighter pages
 
-Each registered identity has a preserved reference with five file-authored
-lists, supplied defaults, input schedules and native fighter facts. These tables
-were not regenerated or revalidated against assets in this documentation update;
-they are not current installed/menu state. See the conventions below.
+Each registered fighter form has its own source-based reference, including
+all five file-authored lists, supplied defaults, input schedules and native fighter facts. These tables are repository snapshots, not live menu state.
 
 | Fighter | Fighter | Fighter |
 | --- | --- | --- |
@@ -106,7 +104,7 @@ they are not current installed/menu state. See the conventions below.
 - **Bold** means the preserved file's saved default, not a Rust fallback or
   current menu selection. Labels may differ from actions: inspect ordered inputs.
 - Profiles start with empty menu lists in Rust. Missing selections do not borrow
-  another fighter's script. File configuration is assembled at startup, not loaded
+  another fighter's script. Fighter TOML configuration is loaded at startup, not loaded
   as a fighter-specific file during a match.
 - Native move frames are inclusive animation-frame references, not input-to-hit
   delays. Separate active phases stay separate; ambiguous/compound entries are
@@ -132,9 +130,8 @@ Use [execution/calibration](FIGHTER_EXECUTION.md) to check both facings, repeata
 spacing, grounded/airborne state, resources, emitted inputs and native acceptance.
 Include hitstop, interruptions and online arrival. Explicit `start_delay`, waits,
 movement and drift control delivery; they do not guarantee contact or recovery.
-No learned-delay compensation or current native UDP/logging telemetry is
-established by this documentation. A result card can record manual observations,
-not certify an available native stream or on-device hit reliability.
+No learned-delay compensation or on-device hit reliability is established by
+these tables. A result card records manual observations, not certification.
 
 ## Sources and maintenance
 
@@ -146,19 +143,24 @@ Paths are relative to the repository root:
 | Verified adapter capability | `crates/kirby_assist_core/src/shared/controller/fighter_capabilities.rs` |
 | Input-policy tuning schema | `crates/kirby_assist_core/src/fighters/fighter_tuning.rs` |
 | Native stats and move-frame catalog | `data/Ultimate_stats.json` |
-| Recipe/override assets | `deployment/ultimate/kirby_assist/fighters/<fighter>.txt` |
-| Assembled settings/templates | `deployment/ultimate/kirby_assist/sequences.txt` |
+| Recipe/override assets | `deployment/ultimate/kirby_assist/fighters/<fighter>.toml` |
+| Independent shared settings/templates | `deployment/ultimate/kirby_assist/config.toml` |
 | Shared input runner | `crates/kirby_assist_core/src/policies/ledge_trap.rs` |
 
 Individual pages contain marked generated reference blocks plus maintained
-Configure/support guidance. This update preserves their tables and defaults;
-it does **not** re-read data/deployment assets or run a generator.
-`tools/maintenance/update_fighter_docs.py` was inspected: it reads those assets,
-replaces marked blocks on all fighter pages and the index, and preserves text
-outside the markers. Its current template repeats the old boilerplate and would
-undo this compaction; its `--check` is therefore not a validation of this edit.
-Update the template before regenerating, with separately authorized asset reads.
-Maintained guidance and these shared conventions must survive regeneration.
+Configure/support guidance. All 90 pages and this index were refreshed from the
+explicitly authorized 91 assets: `data/Ultimate_stats.json` and each registered
+`deployment/ultimate/kirby_assist/fighters/<profile>.toml` file. No shared
+`config.toml` or other data/deployment contents were needed for this generation.
+
+`tools/maintenance/update_fighter_docs.py` reads independently owned fighter
+TOML, preserving authored choice order, defaults and text outside generated
+markers. Its shared template follows these concise conventions; missing/malformed
+fighter files fail before pages are written. The generator and `--check` both
+completed successfully. Tables now reflect those repository assets, not installed
+or unsaved menu state, native input acceptance or on-device reliability.
+Maintained override/support notes remain separate from generated facts; future
+regeneration requires the same explicit asset-read permission.
 
 [Add responses](FIGHTER_CONFIGS.md) using existing actions under the exact profile
 key. New primitives/adapters require reviewed Rust changes and a separately

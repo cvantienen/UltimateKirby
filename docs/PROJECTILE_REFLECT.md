@@ -33,5 +33,5 @@ admission. Stop produces no new special. Mapping proves delivery, not absorption
 reflection or optimal timing.
 
 Source: `fighters/game_and_watch.rs` owns `Reflector` and `Runtime`;
-`src/live/defense/reflect.rs` supplies copied native facts. See
+`src/game_reader/live/defense/reflect.rs` supplies copied native facts. See
 [Mode rules](MODE_RULES.md) for ownership and verification limits.

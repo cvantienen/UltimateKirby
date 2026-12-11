@@ -31,6 +31,6 @@ that retaliation hit. Counter-held admission has special safety/GrabDodge rules;
 do not describe it as universally subordinate to Safety.
 
 Source: `fighters/auto_counter.rs` owns policy and `Runtime` state/output;
-`src/live/defense/counter.rs` observes native facts. Reused geometry from
+`src/game_reader/live/defense/counter.rs` observes native facts. Reused geometry from
 `policies::defense_response` does not activate universal Auto defense.
 See [Auto defense](LEGACY_FEATURES.md#universal-auto-defense) and [verification limits](MODE_RULES.md#verification).

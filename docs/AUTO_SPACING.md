@@ -53,6 +53,6 @@ if Jump and spacing Attack coincide, Attack is suppressed to avoid the native
 jump+attack short-hop macro. Manual walking outside ownership is unchanged.
 
 Source: `policies/movement/auto_spacing.rs` owns `Spacing` and its `Runtime`;
-`src/live/observation/defense_sampling.rs` evaluates it and mapper delivery
+`src/live/decisions/defense_sampling.rs` evaluates it and mapper delivery
 acknowledges output. Public Rust path remains `policies::auto_spacing`.
 Input delivery is not move startup or a hit. See [verification limits](MODE_RULES.md#verification).

@@ -60,11 +60,15 @@ or consumed events are not deferred attacks.
 Policies propose `ControllerOutput`: `requested` holds buttons, `owned` defines
 replacement/release authority and optional `stick` is an override. `None` is not
 neutral. `src/live/mapper.rs` resolves intents, applies the temporary overlay,
-restores physical fields and records only current matching receipts.
+restores physical fields and records only current matching receipts. The separate
+battle recorder may retain final mapped output even when policy admission or
+receipt publication fails; that observation does not grant ownership or prove
+native acceptance. Its controller coverage is bounded, not a complete input
+history; see the [recording contract](WORKBENCH.md#battle-recordings).
 
 Feature Runtime wrappers group state/output/receipts, not independent locks or
 universal isolation. A new owner needs admission, conflicts, cancellation,
 handback and receipt wiring—not merely a priority number. See
 [Development](DEVELOPMENT.md), [safety](RUNTIME_SAFETY.md) and
 [configured reactions](REACTION_RULES.md). Host checks do not prove device input
-acceptance; none were run for this documentation refresh.
+acceptance; source contracts alone do not establish device behavior.

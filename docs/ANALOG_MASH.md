@@ -25,6 +25,6 @@ saved keys, not live speed controls. The generic `policies::tools::AutoMash`
 button-pulse preset is different from live analog mash.
 
 Source: `shared/input/live_input.rs::RawAutoControls` (public `live_input`) and
-`src/live/observation/survival_sampling.rs`. Generated direction count is not a
+`src/live/decisions/survival_sampling.rs`. Generated direction count is not a
 verified simulation clock or proof of faster escape. See
 [verification limits](MODE_RULES.md#verification).

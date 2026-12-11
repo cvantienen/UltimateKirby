@@ -12,12 +12,12 @@ Neither `shield_pressure::Pressure` nor universal `Defense` has a production cal
 
 | Event | Mode / scope | Example |
 | --- | --- | --- |
-| `auto_roll` | Auto react; opponent ordinary roll | `reaction = auto_roll:30:12` |
-| `auto_spot_dodge` | Auto react; opponent spot dodge | `reaction = auto_spot_dodge:30:12` |
-| `auto_air_dodge` | Auto react; opponent air dodge | `reaction = auto_air_dodge:40:20` |
-| `auto_shield_grab` | Automatic grabs; you shield, target vulnerable/grabbable/front | `reaction = auto_shield_grab:25:10` |
-| `auto_grab_dodged` | Grab avoidance; after confirmed assisted dodge recovery | `reaction = auto_grab_dodged:25:10` |
-| `auto_shield_backup` | Automatic grabs; configured response when no legal grab wins | `reaction = auto_shield_backup:25:15` |
+| `auto_roll` | Auto react; opponent ordinary roll | `reaction = "auto_roll:30:12"` |
+| `auto_spot_dodge` | Auto react; opponent spot dodge | `reaction = "auto_spot_dodge:30:12"` |
+| `auto_air_dodge` | Auto react; opponent air dodge | `reaction = "auto_air_dodge:40:20"` |
+| `auto_shield_grab` | Automatic grabs; you shield, target vulnerable/grabbable/front | `reaction = "auto_shield_grab:25:10"` |
+| `auto_grab_dodged` | Grab avoidance; after confirmed assisted dodge recovery | `reaction = "auto_grab_dodged:25:10"` |
+| `auto_shield_backup` | Automatic grabs; configured response when no legal grab wins | `reaction = "auto_shield_backup:25:15"` |
 
 Each event has at most one saved sequence per fighter. X/Y are maximum absolute
 root-position separations, 0–100 world units. No minimum distance, numeric
@@ -26,10 +26,10 @@ offered in the simple editor. Those legacy fields are not current live arbitrati
 Native grounded/readiness gates still apply. A check inside the selected tape
 can cancel it but does not choose a different response for that consumed event.
 
-Training: Minus → Assist modes → Auto react → L3/R3. Select → A/R3 edits;
-+ Add → Left/Right chooses a missing event → A/R3/X creates its draft. The
-Automatic grabs and Grab avoidance rows open subsets of that same catalog.
-Y alone saves; wait for the result. B/L3 returns to the same assist row.
+Training: Minus opens the menu; physical L is required for visible-page
+navigation. L+ZL advances categories, L+ZR toggles Actions and L+R3 selects.
+Open Auto react, Automatic grabs or Grab avoidance through Assist modes;
+use the linked setup guide for the current draft/save workflow.
 Start delays/holds/actions are edited normally; saving does not enable a mode.
 Current live automatic grabs are shield-only; the fixed fallback is not an
 unshielded `auto_grab` recipe. Missing custom follow-up/backup means no such
@@ -37,11 +37,11 @@ attack. [Complete current setup and handoff](REACTION_RULES.md).
 
 ```ini
 [yoshi.roll.roll_starter]
-name = Roll starter, not a supplied default
+name = "Roll starter, not a supplied default"
 start_delay = 0
 timeout = 180
-reaction = auto_roll:30:12
-actions = check:enemy_in_front:0, range:fighter_range_instant, press:r:4
+reaction = "auto_roll:30:12"
+actions = "check:enemy_in_front:0, range:fighter_range_instant, press:r:4"
 ```
 
 This valid example requests Grab only if its in-tape checks pass. Native input

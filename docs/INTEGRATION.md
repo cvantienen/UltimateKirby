@@ -19,7 +19,11 @@ A successful build does not certify every internal game layout or another plugin
 
 Plugin destination:
 `atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libkirby_assist.nro`.
-The active catalog is `ultimate/kirby_assist/sequences.txt`.
+Startup configuration is `ultimate/kirby_assist/config.toml` plus independent
+`ultimate/kirby_assist/fighters/<name>.toml`. Missing fighter files leave empty
+menus; legacy `sequences.txt`/`config.txt` files are not runtime fallbacks.
+`menu.json` stores separate menu preferences. Preserve configuration during
+plugin-only replacement; see [Workbench transfer boundaries](WORKBENCH.md).
 
 The native loader validates catalogs, mapper signature and manager prerequisites
 before installing hooks. Failed prerequisites can leave assistance unavailable

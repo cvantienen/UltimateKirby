@@ -9,7 +9,7 @@ mapper tick and request age answer different questions; no one gate replaces
 another. Software epochs are wrapping identifiers, not universal allocation IDs.
 
 Current owners are `src/live/session/{state,runtime,training,master_switch}.rs`,
-`src/live/observation.rs`, `src/live/mapper.rs` and the hook in `src/live.rs`.
+`src/game_reader/live/observation.rs`, `src/live/mapper.rs` and the hook in `src/live.rs`.
 Runtime disable revokes participation and cancels pending work; a failed reset
 lock cannot authorize re-enabling. Training passthrough cancels active policies;
 handback evaluates fresh facts, not the old tape.
@@ -20,7 +20,7 @@ A request must match the mapper tick and bounded 35 ms lifetime. The separate
 250 ms fighter-callback lease cannot be renewed by mapper polling alone.
 Preparation and finalization revalidate route, controller, session and publication.
 
-`src/live/input/controller.rs` pins the declared ABI and coherent button history.
+`src/game_reader/controller.rs` pins the declared ABI and coherent button history.
 The overlay surrounds the original mapper call; physical fields are explicitly
 restored afterward. `ControllerRestore` has no automatic crash-safe `Drop`
 rollback. A rejected post-map receipt cannot undo the original mapper call.
@@ -54,11 +54,23 @@ adapter needs its own stale-output watchdog. With human input but missing contex
 or observation it writes physical input to release prior assistance. It is not
 the entire live callback lifecycle.
 
+## Recording safety and coverage
+
+The v5 battle recorder owns one fixed 18 MiB preallocated buffer, independent of
+policy admission. Append/finish do not allocate or perform native reads/file I/O;
+saving belongs to the worker after observed idle and grace. Saturation truncates,
+not full reconstruction. Auxiliary query/loss extensions introduce no new native
+scans, but existing sampling and controller callbacks still have workload.
+Missing callbacks, query/controller drops, excluded geometry/direct reads and
+unavailable mapped triggers remain explicit limitations. Recorded mapped input
+is not native acceptance. See the
+[recording contract](WORKBENCH.md#battle-recordings).
+
 ## Evidence boundary
 
 FFI declarations, offset assertions, host stubs and successful compilation verify
 only their source/host contracts. They do not certify the executable, device ABI,
 crash handling, acceptance, online compatibility, frame time or temperature.
-Existing host/build evidence is not device evidence; this docs refresh ran no
-checks or deployment. See [architecture](ARCHITECTURE.md) and
+Existing host/build evidence is not device evidence. See
+[architecture](ARCHITECTURE.md) and
 [timing](OBSERVATIONS_AND_TIMING.md).

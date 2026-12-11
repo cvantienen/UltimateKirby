@@ -8,19 +8,23 @@ Rust `#[path]` declarations can preserve a different public module path.
 | Physical file/group | Responsibility |
 | --- | --- |
 | `src/lib.rs`, `src/live.rs` | Entry point, hook setup and mapper transaction |
-| `src/live/observation.rs`, `observation/` | Admission, collection, evaluation and publication |
+| `src/game_reader/{mod,baseline,coordinator,cached,queries}.rs` | Native facade, bounded baseline sampling and synchronous read leases |
+| `src/game_reader/{sampling,objects,recording,recorder}.rs` | Copied sample schemas, bounded objects, v5 wire format and single-buffer writer |
+| `src/game_reader/live/observation.rs`, `observation/` | Admission, collection, evaluation and publication |
 | `src/live/mapper.rs`, `mapper/` | Fresh input, proposals, ownership, overlay and acknowledgment |
-| `src/live/game_reads/frame.rs` | Callback-local `FrameReads` cache |
-| `src/live/game_reads/observations.rs` | Facade preserving observation entry points |
-| `src/live/game_reads/observations/{identity,opponents,stage,threats}.rs` | Scoped read-only queries |
-| `src/live/game_reads/fighter_roster.rs` | Bounded identities, local human/controller route |
+| `src/game_reader/live/game_reads/frame.rs` | Callback-local `FrameReads` cache |
+| `src/game_reader/live/game_reads/observations.rs` | Facade preserving observation entry points |
+| `src/game_reader/live/game_reads/observations/{identity,opponents,stage,threats}.rs` | Scoped read-only queries |
+| `src/game_reader/live/game_reads/fighter_roster.rs` | Bounded identities, local human/controller route |
 | `src/live/session/{config,state,runtime,training,master_switch}.rs` | Startup, retained groups, lifecycle and gates |
-| `src/live/input/controller.rs` | Native controller ABI, input history and explicit restoration |
-| `src/live/defense/{counter,reflect,hitboxes,attack_sources}.rs` | Native defensive observations and source tracker |
-| `src/live/survival/{damage,tech}.rs` | Launch facts and bounded contact prediction |
+| `src/game_reader/controller.rs` | Native controller ABI, input history and explicit restoration |
+| `src/game_reader/live/defense/{counter,reflect,hitboxes,attack_sources}.rs` | Native defensive observations and source tracker |
+| `src/game_reader/live/survival/{damage,tech}.rs` | Launch facts and bounded contact prediction |
 | `src/live/fighters/kirby_followups.rs` | Native Kirby-to-core follow-up contexts |
-| `src/live/settings_menu.rs`, `settings_menu/` | Live menu, rendering and save worker/results |
-| `src/game_ffi.rs` | Native declarations/ABI boundary |
+| `src/live/settings_menu.rs` | Per-fighter selections and menu orchestration |
+| `src/live/settings_menu/{cache,input,completion}.rs` | Derived settings/rules, edit/save routing and identity/snapshot-aware results |
+| `src/live/settings_menu/{menu,save,preferences}.rs`, `menu/` | Rendering, serialized persistence and appearance preferences |
+| `src/game_reader/native.rs` | Native declarations/ABI boundary |
 
 `live::frame`, `live::state`, `live::controller` and other existing native
 module names remain; moving a file does not add hooks or change callback order.
@@ -42,7 +46,13 @@ All paths below start at `crates/kirby_assist_core/src/`.
 | `shared/observations/`, `shared/timing.rs`, `shared/survival/` | Copied facts, progress and survival policy |
 | `fighters/` | Exact-kind data/profiles/statuses and character-specific policies |
 | `fighters/ganondorf.rs` | Grounded Flame Choke release/contact helpers |
-| `config/`, `sequence_config/`, `settings_menu/`, `runtime/` | Configuration, saved tapes, editor and generic runner |
+| `config/`, `sequence_config/` | Settings/schema validation, split TOML catalogs and authored tapes |
+| `settings_menu.rs`, `settings_menu/` | Portable choices, bindings, pages, panel and editor state |
+| `runtime.rs`, `runtime/` | Master gestures, session fences and Training tests |
+
+The generic `AssistRuntime` belongs to `policies::assist`; it is not the native
+callback coordinator. Recording wire types belong to root `game_reader`, not a
+core telemetry service.
 
 There are no legacy crate-root compatibility aliases. Preserved paths such as
 `live_input` are explicit declarations, not duplicated implementations.
@@ -54,7 +64,8 @@ feature state/output/receipts without making all features independent.
 
 Follow one trigger through configuration → observation → policy → state/reset
 → ownership → mapping/receipt. Start with [Development](DEVELOPMENT.md) and the
-core `docs/DEVELOPER_GUIDE.md`; avoid treating a declared module as live wiring.
+core guide `crates/kirby_assist_core/docs/DEVELOPER_GUIDE.md`;
+avoid treating a declared module as live wiring.
 
 Private tests under each package's `tests/unit/` are included in production
 module test scopes. Use a library name filter, not `--test` for a nested unit

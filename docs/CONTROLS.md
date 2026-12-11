@@ -1,165 +1,104 @@
 # Current controls
 
-Supplied-file values below are existing documentation snapshots, not reverified
-deployment assets; inspect your active SD file. Rust/parser behavior is source-checked.
+Kirby Assist simulates controller inputs; it never changes physics, hitboxes,
+move definitions or fighter status. ON permits eligibility checks, not guaranteed
+moves. Use the selected local physical controller (`player_index = 0` by default).
 
-Use this page for physical buttons and mode activation. Use
-[Settings and modes](SETTINGS_REFERENCE.md) for the complete configuration
-layers, accepted keys, defaults, bounds and extension workflow; use
-[Ledge menu](LEDGE_MENU.md) for exact page-specific edit/save controls.
+[Settings](SETTINGS_REFERENCE.md) owns keys/defaults;
+[Ledge menu](LEDGE_MENU.md) owns editor commands;
+[Sequence files](SEQUENCE_FILES.md) owns tapes and save safety.
+Installed TOML, fighter overrides and current match choices can differ.
 
-The Standard build includes input-only gameplay assists and ImGui; current native
-source does not implement telemetry/log streams or calibration-result delivery.
-The retired **Perf** / performance-log controls are not menu options. A mode being ON means its eligibility checks may run, not that a move is
-guaranteed. Recipe-driven reactions need a matching saved action tape.
-
-Rust defaults, supplied SD values and current match selections differ. Supplied
-tech/DI/SDI are ON but Rust fallback is OFF; mash is OFF in both. Check the active
-file, fighter overrides and menu rather than assuming one universal default.
-
-Ledge trump is an assignable **Built-in: Ledge trump**, not the retired standalone
-ledge-trump mode. Spacing uses the L mode swap; Counter is selectable for
-Lucina. The former universal Auto Defense policy and retired helper bindings
-are not live features. Their detailed guides explain
-support, prediction and interruption limits.
-
-These bindings describe the current source with the supplied configuration.
-Use the selected local controller (`player_index = 0` by default).
-
-While spacing manually with ledge autopilot held, normal horizontal walking is
-capped at **0.33** stick; nearly full horizontal input uses **0.50** with the
-default config. The fast cap requires at least 95% horizontal and no more than
-15% vertical input. Lighter stick inputs and vertical control remain available.
-
-Onstage [roll reactions](ROLL_READ.md) use saved reaction sequences; the old
-fixed grab/down-smash selector is removed. The separate ledge Roll row still
-controls responses to ledge roll get-ups.
+## Gameplay and menu controls
 
 | Input | Action |
 | --- | --- |
-| Hold L | Run the selected L mode: ledge assistance or auto spacing |
-| R3 without L | Default Ledge/Spacing mode swap; saved conflicting R3 assignments are not overwritten automatically |
-| L + R3, visible menu | Tap to select; hold to open Actions, without swapping L mode |
-| D-pad Up/Down, any selector page | Select the previous/next visible row; holding repeats with acceleration |
-| D-pad Left/Right, any selector page | Change the hovered recipe or mode; hold to cycle recipes, but ON/OFF toggles change once per press |
-| ZL/ZR, Training selector or fighter settings | Previous/next grouped category: Ledge, Buttons, Reactions, Assists, Fighter; works without scrolling to the top |
-| Hold R + D-pad, Training selector | Jump eight rows with Up/Down or eight saved choices with Left/Right |
-| Hold R + Up/Down, fighter settings | Jump eight visible settings, stopping at the beginning/end; ordinary Up/Down still wraps |
-| ZL/ZR or hold R + Up/Down, Training rule list | Jump eight rules, stopping at the beginning/end; hold ordinary Up/Down to scroll |
-| D-pad, recipe editor | Up/Down selects a field; Left/Right adjusts its value. Choose a different recipe in compact |
-| D-pad, menu hidden | Current fighter's saved recipe/helper; empty ordinary slots use Default |
-| Minus | Open the ledge home from hidden; close from any page |
-| Hold Plus+Minus outside battle (~0.35 seconds) | Toggle the entire mod ON/OFF; works on Arena character select/results |
-| Hold a retained supported Turbo t-bag assignment (not a fresh picker/default) | Fast crouch/creep; release to stop |
-| Auto-mash row, Left/Right | Toggle mash ON/OFF |
-| Press X | Current fighter's saved X binding; empty-slot fallback is Default |
-| Press Y | Current fighter's saved Y recipe/helper; inspect its row rather than assuming passthrough |
-| L3/R3 on a sequence-driven assist in Training | Open its simple event list (one recipe per event) |
+| Hold L | Selected L mode: Ledge assistance or Auto-Spacing & Attack |
+| R3 without menu navigation | Default Ledge/Spacing swap; explicit saved R3 choices win |
+| Minus | Open/close the battle menu; does not run turbo |
+| Hold L + D-pad, visible menu | Up/Down selects; Left/Right changes recipe/numeric/mode values (toggles once per press) |
+| L + R3, visible menu | Select/open the focused page, recipe or rule; toggle a focused boolean |
+| L + ZL | Next category; on Fighter settings, advances available setting groups before leaving |
+| L + ZR | Open/close contextual Actions; L + Up/Down chooses, L + R3 confirms |
+| L + R + D-pad, selector | Jump eight rows/choices; normal direction holds accelerate |
+| L + X/Y, Training editor | Test/Save; release other command buttons before Save |
+| L + A, Training editor | Manage recipe; use Actions → Step tools for action operations |
+| L + ZL+ZR, Training editor | Step tools |
+| L + ZL/ZR, Training editor | Previous/next step (ZL's page-cycle precedence also applies; Actions offers explicit step commands) |
+| L + R + Up/Down, Training editor | Reorder selected step with its delay/settings |
+| L + X, Fighter settings | Clear the selected override; restore resolved startup value |
+| L + Y, Fighter settings | Save overrides; wait for completion |
+| L + B / contextual Back | Return without saving |
+| X/Y, D-pad, L3/R3 without navigation | Current fighter's saved recipe/helper; empty R3 uses L mode swap, others Default |
+| Plus+Minus outside battle (~0.35 seconds) | Runtime master ON/OFF; release both before repeating |
 
-The A+B jab-to-grab shortcut and old Y Finisher binding are removed. X/Y/D-pad
-and L3/R3 bindings are fighter specific. L/R/ZL/ZR are not custom binding slots.
-L retains its legacy fixed walk/ledge role on the default layout; R/ZL/ZR retain
-the game's normal configured actions. Old saved trigger-binding sections are
-rejected at startup and cannot consume or remap triggers. The internal built-in
-`normal` token displays **Default**; literal `short_hop:1` is a separate tape. Configure an explicit tape when you need different input
-behavior, and verify the current slot's displayed helper or saved recipe. Recipes run
-once per fresh press or loop while held, according to the recipe setting.
-Generic button-to-mode assignments are removed;
-legacy rich reaction toggle metadata is dormant, not a current runtime workflow. Hard-coded
-D-pad slide, B-reverse and Down-trump bindings are removed.
+**Physical L is the navigation modifier on every visible page, including
+Training.** Without L, gameplay assignments remain effective. Do not use old
+bare-D-pad or bare-Y editing instructions. L+ZR, not holding R3, opens Actions.
+Categories are **Ledge, Buttons, Reactions & Assists, Fighter settings,
+Appearance, Battle logs**. Appearance is saved separately in `menu.json`;
+Battle logs is read-only status, not the retired Perf control.
+Training permits edit/test/save; other battles permit saved choices and modes.
+No editor is available on title, Arena results or character select.
 
-Training sequence assists open the simple event catalog with L3/R3: Up/Down
-selects, A/R3 edits, X adds, Y manages, B/L3 returns. Editor Y saves; current
-catalog has one recipe per event, not legacy numeric priority arbitration.
-
-Grab avoidance forecasts ordinary standing/dash/pivot grabs using fighter facts,
-requests a native-ready grounded spot dodge, and consumes an attempt only after
-acceptance or terminal loss of the window. Command grabs are not modeled.
-`auto_grab_dodged` requires assisted-dodge acceptance/recovery. See [grab dodge](GRAB_DODGE.md).
-
-Effective held/toggled ledge assistance admits approximate grounded defensive
-shielding; releasing the binding with toggle OFF disengages it. Grabs are not
-attack-hitbox threats. Committed responses retain priority. Retired auto-duck,
-Y Finisher and hard-coded D-pad routes do not run; use explicit saved tapes.
-
-The unified Standard menu uses translucent rounded panels and category accents.
-Training enables editing tools in the same layout. Help visibility follows the
-saved appearance preference; save/error statuses and edited values remain visible.
+Navigation owns its controls through release; release directions before hidden-menu
+recipes. A committed button tape is not queued behind another input owner.
+Run once and Loop while held are recipe settings. Missing event tapes do not
+create automatic responses. Temporary choices/toggles survive stocks but reset
+at confirmed match end. Saving a recipe is distinct from Save as startup default.
 
 ## Controller mapping
 
-### Training Modpack installed
+Default layout: map **A Attack, B Special, R Grab, ZR Shield, X and ZL Jump**.
+Set **C-stick Tilt Attack** for Kirby's forward-facing attack-cancel bair and
+physical side/up tilt correction; keep Tap Jump OFF for directional recipes.
+Raw sequence buttons pass through the game's mapping: different mappings can
+change or prevent a move. The built-in jump delivery path also marks mapped Jump.
+
+`control_layout = "brother"` translates canonical assisted inputs to **R/ZR Jump,
+ZL Shield, L Special, X Grab, A Attack**, including R+ZR two-button short hop.
+It does not rewrite Smash's saved controller profile. Physical L remains menu
+navigation; trigger custom bindings are disabled in both layouts.
+
+Custom slots are fighter-specific **X/Y, four D-pad directions, L3/R3**.
+L/R/ZL/ZR saved binding headers are rejected and cannot remap triggers. Default
+layout L retains walking/ledge or selected spacing behavior. A+B jab-to-grab,
+Y Finisher and hard-coded slide/B-reverse/Down-trump routes are removed.
+
+## Built-in assignments
+
+The fresh picker offers **Default**, **Ledge trump**, **L mode swap**, **Counter**.
+Counter is Lucina-only. `builtin = "normal"` means Default (stable ID
+`__normal_button`), not Short hop. Use `actions = "short_hop:1"` for that tape.
+Retained `ledge_assist`, `turbo_teabag` and `counter_toggle` remain loadable but
+are not fresh picker entries. Turbo alternates Down/release per local input update;
+its saved creep setting controls stick strength, not native speed.
+
+Explicit saved defaults/manual choices precede supported empty-slot fallbacks.
+Old spacing/Defense helper names are rejected; use L mode swap for Spacing.
+Universal Auto Defense is dormant, distinct from ledge shielding and OOS.
+[Migration](SETTINGS_REFERENCE.md#retired-saved-names-require-migration) distinguishes
+rejected names from retained compatibility grammar.
+
+Held ledge assistance permits configured approximate grounded shielding and manual
+walking limits. With the documented 0.35 baseline, partial walking caps at 0.33;
+nearly full horizontal input caps at 0.50 (at least 95% horizontal, at most 15%
+vertical). Fine/vertical control stays available. Range/anchor limits cannot
+stop momentum. [L versus toggle](LEDGE_MENU.md#l-and-the-autopilot-toggle).
+
+## Training Modpack coexistence
 
 Only when **Training Modpack detected + Training Mode**:
 
-- **Press Minus:** open the ledge home; close from any page.
-  Open the Button recipes / Assist modes / Ledge traps rows with Left/Right
-  to switch pages directly.
-  **Press R3 on compact:** open the highlighted recipe directly for editing.
-  **R3 in the editor:** return to compact. **Minus:** close.
-  The compact view shows Neutral, Jump, Roll, Getup Attack and Drop
-  together; it switches saved responses without editing or managing recipes.
-  The effective held ledge helper can remain active with the compact selector
-  visible. Do not assume it is X: fixed/default-layout L and any saved helper
-  assignment determine activation. D-pad navigation takes menu precedence.
-  The assigned ledge binding takes over from a running recipe test.
-  **L3** tests/stops the highlighted ledge recipe in Training’s compact selector. Ordinary A/B and
-  other gameplay buttons pass through; a manual action cancels a running test.
-  The first page contains five ledge lists; the second contains eight button bindings (X/Y, D-pad, L3/R3). The modes page shows
-  every available mode and its current
-  ON/OFF state or selected behavior; fighter/mode restrictions still apply.
-  On compact and modes pages, Up/Down selects a row and Left/Right changes it.
-  Action editing retains Up/Down for fields and Left/Right for values. Release
-  each control before pressing it again. Menu navigation blocks
-  and cancels D-pad specials, including held directions through closing/release.
-- Supported gameplay tools retain their own startup/current switches and
-  admission rules. Fixed L is not universally remapped to short hop and X is
-  not universally autopilot; use the current fighter's button choices.
-  Hard-coded slides and the old Y finisher are retired. Auto-mash remains an
-  independent optional switch.
-- Default **ZL+Up load / ZL+Down save** keeps our panel visible and resumes
-  automatically on release, including held ledge-binding practice. No R3 tap needed.
-- Real **Plus** or known Training menu/recording chords hand the complete
-  controller back to Training and cancel pending assist input. After closing
-  Training's menu/recording, **tap Minus** to resume with our menu visible.
-- Leave Minus unassigned in Training's custom shortcuts. Custom Training chords
-  beyond the defaults are not automatically detected.
+- Minus opens/closes our panel; leave Minus unassigned in custom Training shortcuts.
+- Default **ZL+Up load / ZL+Down save**, without the L navigation modifier, keeps
+  our panel visible and resumes on release, including held-binding practice.
+- Real Plus and recognized Training menu/recording chords hand the controller
+  back to Training and cancel pending assist input. Tap Minus after closing
+  Training's tool to resume with our panel visible.
+- Custom Training chords beyond recognized defaults are not automatically detected.
 
-This uses stock Training Modpack and no additional hook/companion. Standalone Switches and non-Training modes use **Minus** for our menu. See
-[compatibility](INTEGRATION.md#training-modpack).
-
-Map **A to Attack**, **B to Special**, **R to Grab**, **ZR to Shield**, and
-**both X and ZL to Jump**. Kirby's forward-facing attack-cancel bair also needs
-**C-stick set to Tilt Attack**. Keep Tap Jump off for directional input recipes.
-Recipes change raw inputs before your mapping, so a different mapping can
-change or prevent their intended actions. The built-in jump helper also marks
-the final mapped Jump input so its physical assignment does not depend on X being Jump.
-
-Set `control_layout = brother` for R/ZR Jump, ZL Shield, L Special, X Grab and
-A Attack. Trigger custom mappings are disabled in this layout too. Saved X/Y,
-D-pad and stick-click choices remain effective; L3 can still be assigned a helper. Assisted canonical inputs are
-translated back to those physical buttons, including R+ZR for a two-button
-short hop; Minus remains the menu control.
-
-## Remap built-in button actions
-
-Current selectable built-ins are **Default**, **Ledge trump**, **L mode swap
-(ledge / spacing)** and **Counter**. Counter admission remains Lucina-only.
-`builtin = normal` now labels Default; `__normal_button` is its stable ID,
-not an authored short-hop tape. Use `actions = short_hop:1` for explicit jump
-input instead of the rejected `builtin = short_hop` name.
-
-An explicit saved default wins, then a manual recipe, then the supported slot
-fallback. R3 defaults to L mode swap; other slots default to Default. Fixed L
-keeps the existing walking/ledge or selected spacing behavior. The old empty
-L3 Auto-defense, D-pad Down Turbo and R3 Counter fallback claims are obsolete.
-
-Saved `auto_defense_hold`/`auto_defense_toggle` and
-`auto_spacing`/`auto_spacing_toggle` helper names are rejected. Use the L
-mode swap for spacing; universal held-defense is dormant, distinct from active
-ledge guard and OOS. Legacy turbo/ledge/counter-toggle identities retained in
-source are not all offered by `Builtin::MENU`. Check the selected row and
-[retired-name migration](SETTINGS_REFERENCE.md#retired-saved-names-require-migration).
+No companion hook is required. [Compatibility](INTEGRATION.md#training-modpack).
 
 ## Runtime master switch
 
@@ -175,7 +114,8 @@ even while master OFF. Small read-only presence checks maintain the lock outside
 mapper callbacks. OFF cancels assistance, overlays, association and menu state;
 mapper input passes through. ON requires a fresh validated association and restores
 configured preferences, not every optional mode. An already-started save may finish.
-No native transport/logging service is enabled by this switch.
+This switch does not enable historical UDP telemetry; battle recording has its
+own startup setting.
 After a successful toggle, a tiny translucent
 **Kirby Assist: ON** or **Kirby Assist: OFF** confirmation appears in the top-left
 for 1.8 seconds. It is not left visible across unrelated game screens.
@@ -187,78 +127,22 @@ matching native controller ownership and identity recheck are required. Missing,
 expired, CPU/recycled/other-controller routes pass through and clear local state,
 without changing master preference or querying network services.
 
-## Menu behavior
+## Mode behavior
 
-The unified menu starts hidden at every battle entry; **Minus** opens/closes it.
-**L + ZL** cycles categories, **L + Up/Down** moves through rows and
-**L + Left/Right** changes choices or toggles. Tap **L + R3** to select; hold it
-to open Actions. Bare R3 keeps its configured gameplay binding, defaulting to
-Ledge/Spacing mode swap. Training enables editing tools in this same menu.
-Navigation suppresses its owned inputs, not unrelated gameplay buttons.
-Closing the menu skips menu drawing. The separate small
-bottom mode indicator remains visible during battle, showing the selected Ledge
-or Spacing mode even when L is released. Its screen-relative placement near the
-configured player's damage panel needs an in-game check for the current HUD layout.
+[Mode rules](MODE_RULES.md) defines admission/commitment priorities. Automatic
+tech and damage-stick tools use startup/current switches, not mash's switch.
+SDI yields the final three launch-input frames to DI; Survival is the default,
+Adaptive retains survival behavior and explicit Escape can worsen survival.
+See [DI/SDI](DI_SDI.md). Kirby Idle crouch needs safe non-passable ground and a
+nearby enemy (fallback X45/Y20); Tilt face changes physical C-stick direction,
+not Attack edges. [Posture](INPUT_RECIPES.md).
 
-Training retains the full editor: page links, R3 editing, step tools and
-**Step tools → Recipe options** for Add/Duplicate/Rename/Delete/Save as startup default. **Y** saves immediately
-using one temporary worker; wait for completion before another save. No queue or
-outside-battle wait. At confirmed match end, menu/editor data is freed and next
-match loads saved recipe defaults. Unsaved edits/selections are discarded.
-
-Opening/closing the menu or changing a saved choice cancels pending manual-tool
-inputs. Release directions held while closing before using a hidden-menu tool.
-Minus toggles visibility and no longer triggers turbo teabag. Native safety can interrupt when needed. An acquired ledge setup is
-protected from competing configured actions until its response finishes.
-
-Temporary mode toggles survive stocks but reset with the match menu session. Disabling mash does not disable tech. Automatic tech and SDI otherwise follow their startup settings;
-selected DI/SDI responses own gameplay input rather than yielding to physical
-stick movement. SDI stops for the final three launch-input frames; automatic DI
-defaults to Survival. Legacy Adaptive also uses survival behavior. Explicit
-Escape remains available but can worsen survival. See [DI/SDI behavior](DI_SDI.md).
-
-See [the menu](LEDGE_MENU.md), [shortcuts](TURBO_CONTROLS.md),
-[ledge trump](LEDGE_TRUMP.md), [recovery cover](LEGACY_FEATURES.md#two-frame-and-regrab-punish), and
-[fighters](FIGHTERS.md).
-
-Kirby has **Idle crouch**. Every fighter has a **Tilt face** ON/OFF row,
-initially ON; its per-fighter direction settings default to down tilt for Kirby/Yoshi/Lucina
-and OFF otherwise.
-Idle crouch requires an enemy within 45 horizontal / 20 vertical units and starts
-immediately when Kirby is idle; passable platforms remain excluded.
-See [input recipes and posture](INPUT_RECIPES.md). For overlay shortcut conflicts
-and stats setup, see [Training and monitoring](TRAINING_MONITOR.md). Minus
-replaces the old two-stick chord and no longer runs turbo teabag.
-
-Do not infer active Yoshi jab-lock/tech-chase behavior from retained dormant
-helpers or old row names; current file-authored responses need explicit admission.
-
-
-The current **Auto-Spacing & Attack** built-in is active code, distinct from
-manual held-L walking and explicit Walk/Run/Drift recipe steps. It has
-fighter-specific engagement/retreat settings and L mode-swap activation; see
-[Auto-Spacing & Attack](AUTO_SPACING.md). Counter is Lucina-only; the former
-universal Auto Defense policy is dormant, not another active spacing helper. See
-[Counter](AUTO_COUNTER.md) and [Auto Defense](LEGACY_FEATURES.md#universal-auto-defense).
-
-## Menu availability and saves
-
-Battle-only selector; Training-only editor/test/save. No Arena/title/character-select
-editor. Plus+Minus master toggle is outside-battle only. Minus opens/closes;
-L+ZL cycles categories; L+R3 selects/opens Actions; bare R3 keeps its binding.
-
-Y alone starts one short-lived Training save worker. Busy Save/Delete is rejected,
-not queued. Wait for success/error. Verified replacement/backups remain; saved
-recipes survive, match drafts/selections do not. See [save safety](SEQUENCE_FILES.md#in-game-save-safety).
-
-Automatic grabs/Grab avoidance use `auto_shield_grab`, `auto_shield_backup` and
-`auto_grab_dodged` responses, not live long-form `shield_hit` priority rules.
-Fighter settings edits startup switches/forecast separately from current mode ON/OFF.
-
-Button activation is Run once or Loop while held; the latter repeats the full tape
-until release. Repeated taps offers A/B/three tilts with released gap and total duration.
-A opens Step tools; ZL/ZR jumps steps; R+Up/Down reorders with delay/settings.
-B backs out without saving; Y saves/X tests. See [editor commands](LEDGE_MENU.md#faster-recipe-editing).
+Onstage rolls use saved Auto react tapes, separate from ledge Roll. Grab avoidance
+models ordinary standing/dash/pivot grabs, not command grabs. Automatic grabs use
+shielded front-target admission and `auto_shield_grab`/`auto_shield_backup`;
+`auto_grab_dodged` follows confirmed assisted dodge. Active Spacing is distinct
+from held-L walking; Counter is Lucina-only. No retained metadata restores
+Yoshi jab-lock, Shield pressure or universal Auto Defense.
 
 ## Buttons during automatic input sequences
 
@@ -302,12 +186,3 @@ this built-in delivery step. No game statuses, moves or physics are modified.
 
 The held walk helper continues to cap manual movement after a ledge response
 finishes; the response completing does not turn off a still-held walk modifier.
-
-The turbo helper alternates Down/release per local input update. Fixed L retains
-legacy autopilot takeover in hidden and compact menus; it cannot be reassigned
-to short hop or another recipe.
-
-L3 defaults to Default, not Turbo or Auto Defense; saved fighter choices can override it. In Training's compact
-selector, L3 tests the hovered recipe and R3 opens editing; physical bindings
-have page-specific menu precedence. See [Ledge menu](LEDGE_MENU.md) before
-attempting a gameplay helper while an editor page is open.

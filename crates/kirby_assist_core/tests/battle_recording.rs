@@ -138,6 +138,17 @@ fn workbench_decodes_native_recording_fields_without_loss() {
             },
         )
         .unwrap();
+    recording.note_loss(recording::LossObservation {
+        reason: recording::LossReason::Contention,
+        domain: 1,
+        count: 2,
+        generation: Some(first.generation),
+        updates: Some((21, 22)),
+        captured: None,
+        queries: 0,
+        controllers: 0,
+        lower_bound: false,
+    });
     recording.set_result(recording::MatchResult { winners: 4 });
     recording.finish(EndReason::Ended).unwrap();
     let script = r#"
@@ -146,7 +157,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[1]) / 'tools/workbench_app'))
 from workbench_battle import decode
 parsed = decode(sys.stdin.buffer.read())
-assert parsed['summary']['version'] == 4
+assert parsed['summary']['version'] == 5
 assert parsed['summary']['winner_entries'] == [2]
 row = parsed['records'][0]
 assert row['roster'] == [{'slot': 2, 'id': 71}]
@@ -171,6 +182,10 @@ assert c['physical']['triggers'] == [0., .5]
 assert c['mapped']['sticks'] == [-127., 127., 0., 0.]
 assert c['mapped']['triggers'] is None and not c['mapped']['triggers_available']
 assert row['capture_coverage'] == {'scope': 7, 'query_dropped': 2, 'controller_dropped': 0, 'unavailable_queries': 1}
+loss = next(loss for loss in row['losses'] if loss['reason'] == 1)
+assert (loss['count'], loss['generation'], loss['from_update'], loss['to_update']) == ('2', '7', '21', '22')
+assert loss['from_time_us'] is None and loss['to_time_us'] is None
+assert any(event['type'] == 'loss' for event in parsed['events'])
 "#;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut child = Command::new("python3")
@@ -219,7 +234,7 @@ fn records_actual_callback_timing_and_finalizes_versioned_metadata() {
     recording.finish(EndReason::Interrupted).unwrap();
     let bytes = recording.bytes();
     assert_eq!(&bytes[..8], b"KBRYREC\0");
-    assert_eq!(u16_at(bytes, 8), 4);
+    assert_eq!(u16_at(bytes, 8), 5);
     assert_eq!(u16_at(bytes, 10), 128);
     assert_eq!(bytes[12], 1);
     assert_eq!(bytes[14], EndReason::Interrupted as u8);
@@ -575,7 +590,7 @@ fn v4_extensions_preserve_typed_values_controller_provenance_and_atomic_limits()
     let packet = &recording.as_bytes()[HEADER_LEN..];
     assert_eq!(packet[32], 8);
     assert_eq!(u32_at(packet, 0) as usize, packet.len());
-    assert_eq!(u32_at(packet, 37), 78 + 95 + 22);
+    assert_eq!(u32_at(packet, 37), 78 + 95 + 22 + 70 + 70);
     assert_eq!(u16_at(packet, 41), 1);
     assert_eq!(u32_at(packet, 43), 72);
     assert_eq!(u32_at(packet, 47), 99);
@@ -801,4 +816,136 @@ fn v4_rejects_nonfinite_channels_and_preserves_omissions_after_truncation() {
     assert_eq!(u16_at(recording.as_bytes(), 124), 6);
     assert_eq!(u16_at(recording.as_bytes(), 126), 5);
     assert_eq!(recording.as_bytes()[13] & 32, 32);
+}
+
+#[test]
+fn v5_loss_ranges_are_optional_and_can_precede_observations() {
+    use recording::{Coverage, LossObservation, LossReason};
+    let now = Instant::now();
+    let sample = MatchSample {
+        fighters: [None; CAPACITY],
+        roster_ids: [None; CAPACITY],
+        ..sample(now)
+    };
+    let mut buffer = RecordingBuffer::new(2048, 10).unwrap();
+    buffer.begin(sample.generation, now).unwrap();
+    buffer.append(&sample).unwrap();
+    let capacity = buffer.allocated_capacity();
+    buffer.note_loss(LossObservation {
+        reason: LossReason::Invalid,
+        domain: 1,
+        count: 1,
+        generation: Some(sample.generation),
+        updates: Some((23, 23)),
+        captured: Some((now, now)),
+        queries: 0,
+        controllers: 0,
+        lower_bound: false,
+    });
+    buffer
+        .attach_observations(
+            sample.generation,
+            sample.update,
+            &[],
+            &[],
+            Coverage::default(),
+        )
+        .unwrap();
+    let packet = &buffer.as_bytes()[HEADER_LEN..];
+    assert_eq!(u32_at(packet, 37) as usize, packet.len() - 41);
+    assert_eq!(u16_at(packet, 41), 4);
+    assert_eq!(u32_at(packet, 43), 64);
+    assert_eq!(&packet[47..49], &[2, 1]);
+    assert_eq!(u16_at(packet, 49), 7);
+    assert_eq!(u64_at(packet, 63), sample.generation);
+    assert_eq!(u64_at(packet, 71), 23);
+    assert_eq!(u64_at(packet, 87), 0);
+    assert_eq!(u16_at(packet, 111), 3);
+    assert_eq!(u16_at(packet, 133), 4);
+    assert_eq!(packet[139], 6);
+    assert_eq!(u16_at(packet, 141), 1);
+    assert_eq!(u64_at(packet, 147), 0);
+    assert_eq!(buffer.allocated_capacity(), capacity);
+}
+
+#[test]
+fn v5_exhaustion_retains_header_reason_without_appending_or_inventing_times() {
+    use recording::{Coverage, LossReason};
+    let now = Instant::now();
+    let sample = MatchSample {
+        fighters: [None; CAPACITY],
+        roster_ids: [None; CAPACITY],
+        ..sample(now)
+    };
+    let mut buffer = RecordingBuffer::new(HEADER_LEN + 37, 10).unwrap();
+    buffer.begin(sample.generation, now).unwrap();
+    buffer.append(&sample).unwrap();
+    let packet = buffer.as_bytes()[HEADER_LEN..].to_vec();
+    buffer.finish(EndReason::Truncated).unwrap();
+    buffer.note_omissions(1);
+    buffer.note_full_drop();
+    buffer.sample_loss(
+        &sample,
+        LossReason::BufferExhaustion,
+        1,
+        Some((23, 23)),
+        true,
+        0,
+        0,
+    );
+    buffer.note_coverage_loss(
+        sample.generation,
+        Coverage {
+            query_dropped: 3,
+            ..Default::default()
+        },
+    );
+    assert_eq!(&buffer.as_bytes()[HEADER_LEN..], packet);
+    assert_eq!(buffer.as_bytes()[15] & 0b00111000, 0b00111000);
+    assert_eq!(buffer.as_bytes()[121], 1 | 2 | 8);
+    assert_ne!(buffer.as_bytes()[13] & 64, 0);
+    assert_eq!(u64_at(buffer.as_bytes(), 96), 0);
+    assert_eq!(buffer.metrics().omitted_callbacks, 1);
+}
+
+#[test]
+fn v5_loss_detail_limit_keeps_counter_fallback_and_stale_auxiliary_is_rejected() {
+    use recording::{Coverage, LossReason, QueryObservation};
+    let now = Instant::now();
+    let sample = MatchSample {
+        fighters: [None; CAPACITY],
+        roster_ids: [None; CAPACITY],
+        ..sample(now)
+    };
+    let mut buffer = RecordingBuffer::new(8192, 10).unwrap();
+    buffer.begin(sample.generation, now).unwrap();
+    buffer.append(&sample).unwrap();
+    for _ in 0..64 {
+        buffer.sample_loss(&sample, LossReason::Invalid, 1, Some((23, 23)), true, 0, 0);
+    }
+    let length = buffer.as_bytes().len();
+    buffer.note_omissions(1);
+    buffer.sample_loss(&sample, LossReason::Invalid, 1, Some((23, 23)), true, 0, 0);
+    assert_eq!(buffer.as_bytes().len(), length);
+    assert_ne!(buffer.as_bytes()[13] & 64, 0);
+    let query = QueryObservation {
+        object: 1,
+        update: sample.update,
+        captured: now - sampling::FRESHNESS - Duration::from_millis(1),
+        query: 38,
+        value_type: 4,
+        args: [0; 5],
+        value: 0,
+    };
+    assert!(matches!(
+        buffer.attach_observations(
+            sample.generation,
+            sample.update,
+            &[query],
+            &[],
+            Coverage::default()
+        ),
+        Err(RecordingError::StaleSample)
+    ));
+    assert_eq!(buffer.as_bytes().len(), length);
 }

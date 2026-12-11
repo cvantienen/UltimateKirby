@@ -151,6 +151,16 @@ pub(super) unsafe fn prepare_mapper_overlay(
     Some(prep)
 }
 
+/// Copies an already-owned physical packet before restoring a passthrough overlay.
+pub(super) unsafe fn restore_passthrough(saved: ControllerRestore, index: i32) {
+    game::queries::controller(index, Some(game::recording::ControllerState {
+        buttons: saved.physical.held as u64,
+        sticks: [saved.stick[0], saved.stick[1], saved.right_stick[0], saved.right_stick[1]],
+        triggers: saved.triggers,
+    }), None, false);
+    saved.restore();
+}
+
 /// Runs every overlay stage for one admitted poll while holding the state lock.
 unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut MapperPreparation) {
     let Some(object) = state

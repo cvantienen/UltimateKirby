@@ -269,26 +269,36 @@ unsafe fn map_controls(
 
     let sample = game::sample_mapper(wrapper, index);
     let _sample_lease = game::SampleLease::install(sample);
-    struct RecordingLease(Option<game::sampling::MatchSample>);
+    struct RecordingLease(Option<game::sampling::MatchSample>, i32, *mut c_void);
     impl Drop for RecordingLease {
         fn drop(&mut self) {
             if let Some(sample) = self.0 {
+                if game::queries::recording_enabled() && !self.2.is_null() && self.2.cast::<MappedInputs>().is_aligned() {
+                    // The trampoline has returned on every leased exit. Copy only
+                    // its result buffer, not the possibly overlaid physical packet.
+                    let mapped = unsafe { controller::mapped_inputs(self.2) };
+                    game::queries::final_mapped(self.1, game::recording::ControllerState {
+                        buttons: mapped.buttons as u64,
+                        sticks: [mapped.left_x as f32, mapped.left_y as f32, mapped.right_x as f32, mapped.right_y as f32],
+                        triggers: [0.0; 2],
+                    });
+                }
                 game::queries::finish(sample);
             }
         }
     }
-    let _recording_lease = RecordingLease(sample);
+    let _recording_lease = RecordingLease(sample, index, output);
     if sample.is_none() {
         let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);
-        if let Some(saved) = restore { saved.restore(); }
+        if let Some(saved) = restore { mapper::restore_passthrough(saved, index); }
         return;
     }
     let Some(admission) = mapper::admit_mapper_callback(wrapper, index) else {
         let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);
         if let Some(saved) = restore {
-            saved.restore();
+            mapper::restore_passthrough(saved, index);
         }
 
         return;
@@ -320,7 +330,7 @@ unsafe fn map_controls(
         let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);
         if let Some(saved) = restore {
-            saved.restore();
+            mapper::restore_passthrough(saved, index);
         }
 
         return;
@@ -329,7 +339,7 @@ unsafe fn map_controls(
         let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);
         if let Some(saved) = restore {
-            saved.restore();
+            mapper::restore_passthrough(saved, index);
         }
         return;
     }
@@ -337,7 +347,7 @@ unsafe fn map_controls(
     // map_controls itself here would recurse into our hook instead.
     if !feature_activity_allowed() {
         if let Some(saved) = preparation.restore.take() {
-            saved.restore();
+            mapper::restore_passthrough(saved, index);
         }
         original!()(mappings, index, output, wrapper, arg);
 
