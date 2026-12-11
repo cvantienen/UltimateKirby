@@ -394,6 +394,34 @@ fn all_raw_fighter_fields_and_optional_controller_values_are_encoded() {
 }
 
 #[test]
+fn input_controller_bytes_preserve_presence_order_and_float_bits() {
+    let state = recording::ControllerState {
+        buttons: u64::MAX,
+        sticks: [-0.0, f32::from_bits(0x7fc01234), f32::INFINITY, -1.25],
+        triggers: [f32::NEG_INFINITY, f32::from_bits(1)],
+    };
+    for (physical, mapped) in [(None, None), (Some(state), None), (None, Some(state)), (Some(state), Some(state))] {
+        let first = sample(Instant::now());
+        let input = recording::InputMetadata { controller_id: 4, physical, mapped };
+        let mut recording = Recording::new(4096).unwrap();
+        recording.begin(&first).unwrap();
+        recording.append_with_input(&first, Some(&input)).unwrap();
+        recording.finish(EndReason::Ended).unwrap();
+        let mut expected = 4u32.to_le_bytes().to_vec();
+        expected.push(u8::from(physical.is_some()) | (u8::from(mapped.is_some()) << 1));
+        for state in [physical, mapped].into_iter().flatten() {
+            expected.extend_from_slice(&state.buttons.to_le_bytes());
+            for bits in [0x80000000u32, 0x7fc01234, 0x7f800000, (-1.25f32).to_bits(), 0xff800000, 1] {
+                expected.extend_from_slice(&bits.to_le_bytes());
+            }
+        }
+        let record = &recording.bytes()[HEADER_LEN..];
+        assert_eq!(&record[37 + 4 + 74..], expected);
+        assert_eq!(u32_at(record, 0) as usize, record.len());
+    }
+}
+
+#[test]
 fn battle_context_preserves_attack_slots_links_and_stage_contact() {
     for targets in [
         [None, None],

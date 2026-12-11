@@ -162,24 +162,17 @@ impl MenuSelection {
             } else {
                 None
             }
-        } else if self.managing() {
-            if select {
-                let mut confirm = *s;
-                confirm.buttons = MAPPER_L | MAPPER_A;
-                confirm.pressed = MAPPER_A;
-                self.manage_page_input(presets, &confirm);
-            } else {
-                self.manage_page_input(presets, s);
-            }
-            self.pad_quarantine |=
-                s.buttons & (EDITOR_OWNED_BUTTONS | MENU_STICK_CLICK | MAPPER_DPAD_BUTTONS);
-            return Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS));
-        } else if self
-            .editor
-            .as_ref()
-            .is_some_and(|editor| editor.command_active())
+        } else if self.managing()
+            || self.editor.as_ref().is_some_and(|editor| editor.command_active())
         {
-            if command & (MAPPER_X | MAPPER_Y) != 0 {
+            let mut input = *s;
+            if select {
+                input.buttons = MAPPER_L | MAPPER_A;
+                input.pressed = MAPPER_A;
+            }
+            if self.managing() {
+                self.manage_page_input(presets, &input);
+            } else if command & (MAPPER_X | MAPPER_Y) != 0 {
                 self.close_editor_commands();
                 let action = if command & MAPPER_Y != 0 {
                     "Save sequence"
@@ -188,13 +181,8 @@ impl MenuSelection {
                 };
                 self.activate_menu_action(presets, s, action);
                 self.content_changed();
-            } else if select {
-                let mut confirm = *s;
-                confirm.buttons = MAPPER_L | MAPPER_A;
-                confirm.pressed = MAPPER_A;
-                self.editor_command_input(presets, &confirm);
             } else {
-                self.editor_command_input(presets, s);
+                self.editor_command_input(presets, &input);
             }
             self.pad_quarantine |=
                 s.buttons & (EDITOR_OWNED_BUTTONS | MENU_STICK_CLICK | MAPPER_DPAD_BUTTONS);

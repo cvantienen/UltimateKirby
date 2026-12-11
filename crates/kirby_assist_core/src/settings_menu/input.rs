@@ -328,10 +328,7 @@ mod navigation {
             }
             if let Some(pad) = self.compact_direction(s) {
                 if pad & (DPAD_UP | DPAD_DOWN) != 0 {
-                    for _ in 0..Self::navigation_steps(s.buttons) {
-                        self.navigate_row(pad == DPAD_DOWN);
-                    }
-                    self.view_changed();
+                    self.page_direction(presets, s);
                 } else if let Some(slot) = self.row.slot() {
                     let before = self.choices[slot as usize];
                     for _ in 0..Self::navigation_steps(s.buttons) {

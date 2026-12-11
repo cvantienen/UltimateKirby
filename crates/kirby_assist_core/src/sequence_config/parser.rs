@@ -57,36 +57,26 @@ pub(super) fn strip_comment(line: &str) -> &str {
 
 /// Section headers that will hold a 32-action recipe.
 fn count_sections(source: &str) -> Result<usize, String> {
-    let templates = source
+    let mut templates = 0;
+    let mut count = 0;
+    for header in source
         .lines()
-        .filter(|line| {
-            matches!(
-                classify_section_header(strip_comment(line)),
-                Some(SectionHeader::Template { .. })
-            )
-        })
-        .take(MAX_TEMPLATES + 1)
-        .count();
+        .filter_map(|line| classify_section_header(strip_comment(line)))
+    {
+        match header {
+            SectionHeader::Template { countable, .. } => {
+                templates += 1;
+                count += usize::from(countable);
+            }
+            SectionHeader::Entry => count += 1,
+            _ => {}
+        }
+    }
     if templates > MAX_TEMPLATES {
         return Err(format!(
             "at most {MAX_TEMPLATES} generic templates are allowed"
         ));
     }
-    let count = source
-        .lines()
-        .filter(|line| {
-            matches!(
-                classify_section_header(strip_comment(line)),
-                Some(
-                    SectionHeader::Template {
-                        countable: true,
-                        ..
-                    } | SectionHeader::Entry
-                )
-            )
-        })
-        .take(MAX_ENTRIES + 1)
-        .count();
     if count > MAX_ENTRIES {
         return Err(format!(
             "at most {MAX_ENTRIES} sequence sections are allowed"
@@ -345,56 +335,42 @@ impl Parser {
             return Err(format!("line {line_number}: expected key = value"));
         };
         match self.body {
-            Body::Universal => self.universal_property(key, value, line_number),
+            Body::Universal => {
+                let key = key.trim().to_ascii_lowercase();
+                if !self.universal_keys.insert(key.clone()) {
+                    return Err(format!("line {line_number}: duplicate universal key {key}"));
+                }
+                self.universal
+                    .as_mut()
+                    .expect("universal body follows its header")
+                    .push_str(&format!("{key} = {}\n", value.trim()));
+                Ok(())
+            }
             Body::Tuning(kind) => self
                 .tuning
                 .get_mut(&kind)
                 .expect("settings section registered by its header")
                 .set(key.trim(), value.trim())
                 .map_err(|e| format!("line {line_number}: {e}")),
-            Body::Recipe => self.recipe_property(key, value.trim(), line_number),
+            Body::Recipe => {
+                let Some((entry, _)) = self.current.as_mut() else {
+                    return Err(format!(
+                        "line {line_number}: name/actions must follow a section"
+                    ));
+                };
+                let Some(key) = RecipeKey::parse(&key.trim().to_ascii_lowercase()) else {
+                    return Err(format!(
+                        "line {line_number}: supported keys are name, actions, builtin, default, start_delay, timeout, spatial_timeout, while_held, ground_only, auto_tilt and reaction"
+                    ));
+                };
+                let bit = 1 << key as u16;
+                if self.seen & bit != 0 {
+                    return Err(format!("line {line_number}: duplicate {}", key.name()));
+                }
+                self.seen |= bit;
+                apply_recipe_key(entry, key, value.trim(), line_number)
+            }
         }
-    }
-
-    fn universal_property(
-        &mut self,
-        key: &str,
-        value: &str,
-        line_number: usize,
-    ) -> Result<(), String> {
-        let key = key.trim().to_ascii_lowercase();
-        if !self.universal_keys.insert(key.clone()) {
-            return Err(format!("line {line_number}: duplicate universal key {key}"));
-        }
-        self.universal
-            .as_mut()
-            .expect("universal body follows its header")
-            .push_str(&format!("{key} = {}\n", value.trim()));
-        Ok(())
-    }
-
-    fn recipe_property(
-        &mut self,
-        key: &str,
-        value: &str,
-        line_number: usize,
-    ) -> Result<(), String> {
-        let Some((entry, _)) = self.current.as_mut() else {
-            return Err(format!(
-                "line {line_number}: name/actions must follow a section"
-            ));
-        };
-        let Some(key) = RecipeKey::parse(&key.trim().to_ascii_lowercase()) else {
-            return Err(format!(
-                "line {line_number}: supported keys are name, actions, builtin, default, start_delay, timeout, spatial_timeout, while_held, ground_only, auto_tilt and reaction"
-            ));
-        };
-        let bit = 1 << key as u16;
-        if self.seen & bit != 0 {
-            return Err(format!("line {line_number}: duplicate {}", key.name()));
-        }
-        self.seen |= bit;
-        apply_recipe_key(entry, key, value, line_number)
     }
 
     /// Completes the active operation and records its final state.

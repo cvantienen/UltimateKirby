@@ -237,6 +237,9 @@ fn preset_kind(action: Action) -> Option<usize> {
 
 /// Checks whether same preset shape.
 fn same_preset_shape(action: Action, preset: Action) -> bool {
+    if std::mem::discriminant(&action) != std::mem::discriminant(&preset) {
+        return false;
+    }
     match (action, preset) {
         (
             Action::Input {
@@ -280,21 +283,14 @@ fn same_preset_shape(action: Action, preset: Action) -> bool {
             Action::IfFacingOpponent { away: action_away },
             Action::IfFacingOpponent { away: preset_away },
         ) => action_away == preset_away,
-        (Action::LedgePosition { .. }, Action::LedgePosition { .. }) => true,
         (Action::Range(action), Action::Range(preset)) => {
             std::mem::discriminant(&action) == std::mem::discriminant(&preset)
         }
         (Action::CStick { stick: action, .. }, Action::CStick { stick: preset, .. }) => {
             action == preset
         }
-        (
-            Action::Input { .. }
-            | Action::Controller { .. }
-            | Action::CStick { .. }
-            | Action::Approach { .. },
-            _,
-        ) => false,
-        _ => std::mem::discriminant(&action) == std::mem::discriminant(&preset),
+        (Action::Controller { .. }, _) => false,
+        _ => true,
     }
 }
 
@@ -794,18 +790,13 @@ impl RecipeEditor {
         }
     }
     pub fn picker_field(&self, key: (usize, usize)) -> bool {
-        self.recipes.get(&key).is_some_and(|recipe| {
-            matches!(
-                focus(&fields(recipe), self.cursor),
-                Field::Kind(_) | Field::Buttons(_)
-            )
-        })
+        matches!(self.focused_field(key), Some(Field::Kind(_) | Field::Buttons(_)))
     }
 
     pub fn repeatable(&self, key: (usize, usize)) -> bool {
-        self.recipes.get(&key).is_some_and(|r| {
+        self.focused_field(key).is_some_and(|field| {
             !matches!(
-                focus(&fields(r), self.cursor),
+                field,
                 Field::Kind(_)
                     | Field::ShieldHold(_)
                     | Field::Direction(_)

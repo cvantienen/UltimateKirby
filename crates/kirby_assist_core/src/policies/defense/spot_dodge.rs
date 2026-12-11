@@ -42,9 +42,24 @@ pub fn ground_status(status: i32) -> bool {
 fn stationary_guard(c: Context) -> bool {
     crate::policies::out_of_shield::ground_grab_state(c.status) && c.rate == 0.0
 }
-/// Checks whether valid clock rate.
-fn valid_clock_rate(c: Context) -> bool {
-    c.rate.is_finite() && (c.rate > 0.0 || stationary_guard(c))
+fn valid_ground_context(c: Context) -> bool {
+    c.situation == crate::fighters::native_states::situation::GROUND
+        && ground_status(c.status)
+        && c.motion != crate::shared::timing::NO_MOTION_KIND
+        && c.frame.is_finite()
+        && c.frame >= 0.0
+        && c.rate.is_finite()
+        && (c.rate > 0.0 || stationary_guard(c))
+}
+
+fn dodge_output(delivered: bool) -> ControllerOutput {
+    let mut output = if delivered {
+        crate::policies::move_input::output([0.; 2], 0)
+    } else {
+        crate::policies::move_input::output([0.0, -1.0], MAPPER_ZR)
+    };
+    output.owned = crate::policies::ledge_trap::SEQUENCE_BUTTONS;
+    output
 }
 /// Runtime Smash data carried by `Target`.
 #[derive(Clone, Copy)]
@@ -600,8 +615,7 @@ impl SpotDodge {
             self.dodge_delivered = true;
             self.mark_used(target);
             self.dodge_wait_tick(tick);
-            self.output = crate::policies::move_input::output([0.; 2], 0);
-            self.output.owned = crate::policies::ledge_trap::SEQUENCE_BUTTONS;
+            self.output = dodge_output(true);
         }
     }
     /// Rejected mapped packets still spend the bounded attempt budget; they
@@ -750,15 +764,7 @@ impl SpotDodge {
             self.cancel_pending();
             return self.output;
         }
-        if enabled
-            && c.stopped
-            && c.situation == crate::fighters::native_states::situation::GROUND
-            && ground_status(c.status)
-            && c.motion != crate::shared::timing::NO_MOTION_KIND
-            && c.frame.is_finite()
-            && c.frame >= 0.0
-            && valid_clock_rate(c)
-        {
+        if enabled && c.stopped && valid_ground_context(c) {
             return self.output;
         }
         let old = self.tracks;
@@ -796,14 +802,7 @@ impl SpotDodge {
             self.previous = None;
             return self.output;
         }
-        if !enabled
-            || c.situation != crate::fighters::native_states::situation::GROUND
-            || c.motion == crate::shared::timing::NO_MOTION_KIND
-            || !c.frame.is_finite()
-            || c.frame < 0.0
-            || !valid_clock_rate(c)
-            || !ground_status(c.status)
-        {
+        if !enabled || !valid_ground_context(c) {
             // No observed dodge means this grab has not been handled. A
             // temporary uninterruptible state must not suppress a later legal
             // request for the same still-threatening grab.
@@ -846,8 +845,9 @@ impl SpotDodge {
         }
         if let Some(id) = self.target {
             self.age += elapsed;
-            if self.age >= crate::policies::move_input::ACCEPTANCE_TIMEOUT
-                || self.mapped >= 24
+            let exhausted =
+                self.age >= crate::policies::move_input::ACCEPTANCE_TIMEOUT || self.mapped >= 24;
+            if exhausted
                 // A delivered packet awaits native confirmation, not another
                 // forecast. Target loss must not discard its bounded receipt.
                 || !self.dodge_delivered
@@ -858,20 +858,15 @@ impl SpotDodge {
                 // Only exhaust an attempt after its bounded delivery budget.
                 // A changed forecast may become threatening again before the
                 // grab ends; native ESCAPE is the actual acceptance signal.
-                if self.age >= crate::policies::move_input::ACCEPTANCE_TIMEOUT || self.mapped >= 24
-                {
+                if exhausted {
                     self.mark_used(id);
                 }
                 self.cancel_pending();
-            } else if self.dodge_delivered {
-                self.output = crate::policies::move_input::output([0.; 2], 0);
-                self.output.owned = crate::policies::ledge_trap::SEQUENCE_BUTTONS;
             } else {
                 // One continuous Down+Guard request. Re-flicking Down every
                 // two frames can queue a second dodge behind the first online.
                 // Native ESCAPE confirmation releases both sources immediately.
-                self.output = crate::policies::move_input::output([0.0, -1.0], MAPPER_ZR);
-                self.output.owned = crate::policies::ledge_trap::SEQUENCE_BUTTONS;
+                self.output = dodge_output(self.dodge_delivered);
             }
             return self.output;
         }
@@ -882,8 +877,7 @@ impl SpotDodge {
             self.mapped = 0;
             self.last_mapped = None;
             // Down+Guard requests spot dodge, with no horizontal roll input.
-            self.output = crate::policies::move_input::output([0.0, -1.0], MAPPER_ZR);
-            self.output.owned = crate::policies::ledge_trap::SEQUENCE_BUTTONS;
+            self.output = dodge_output(false);
         }
         self.output
     }

@@ -54,6 +54,12 @@ const RECORD_BASE_LEN: usize = 37;
 const FIGHTER_BASE_LEN: usize = 74;
 const OBJECT_LEN: usize = 42;
 
+macro_rules! write_le {
+    ($out:expr, $($value:expr),+ $(,)?) => {
+        $($out.extend_from_slice(&$value.to_le_bytes());)+
+    };
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FinishReason {
@@ -452,18 +458,13 @@ impl RecordingBuffer {
         let roster_mask = slot_mask(&sample.roster_ids);
         let fighter_mask = slot_mask(&sample.fighters);
         let out = &mut self.bytes;
-        out.extend_from_slice(&(length as u32).to_le_bytes());
-        out.extend_from_slice(&sample.generation.to_le_bytes());
-        out.extend_from_slice(&sample.update.to_le_bytes());
-        out.extend_from_slice(&elapsed.to_le_bytes());
-        out.extend_from_slice(&sample.local.to_le_bytes());
+        write_le!(out, (length as u32), sample.generation, sample.update, elapsed, sample.local);
         out.push(
             u8::from(sample.stage_id.is_some())
                 | (u8::from(input.is_some()) << 1)
                 | (u8::from(!objects.is_empty()) << 2),
         );
-        out.extend_from_slice(&roster_mask.to_le_bytes());
-        out.extend_from_slice(&fighter_mask.to_le_bytes());
+        write_le!(out, roster_mask, fighter_mask);
         if let Some(stage) = sample.stage_id {
             out.extend_from_slice(&stage.to_le_bytes());
         }
@@ -480,10 +481,7 @@ impl RecordingBuffer {
         if !objects.is_empty() {
             out.extend_from_slice(&(objects.len() as u32).to_le_bytes());
             for object in objects {
-                out.extend_from_slice(&object.id.to_le_bytes());
-                out.extend_from_slice(&object.kind.to_le_bytes());
-                out.extend_from_slice(&object.owner.to_le_bytes());
-                out.extend_from_slice(&object.status.to_le_bytes());
+                write_le!(out, object.id, object.kind, object.owner, object.status);
                 for value in object.position.into_iter().chain(object.velocity) {
                     out.extend_from_slice(&value.to_le_bytes());
                 }
@@ -575,10 +573,7 @@ impl RecordingBuffer {
         out[start..start + 4].copy_from_slice(&(previous + extension as u32).to_le_bytes());
         for q in queries {
             write_tlv(out, 1, 72);
-            out.extend_from_slice(&q.object.to_le_bytes());
-            out.extend_from_slice(&q.update.to_le_bytes());
-            out.extend_from_slice(&micros(q.captured.duration_since(origin)).to_le_bytes());
-            out.extend_from_slice(&q.query.to_le_bytes());
+            write_le!(out, q.object, q.update, micros(q.captured.duration_since(origin)), q.query);
             out.extend_from_slice(&[q.value_type, 1]);
             for arg in q.args { out.extend_from_slice(&arg.to_le_bytes()); }
             out.extend_from_slice(&q.value.to_le_bytes());
@@ -586,10 +581,7 @@ impl RecordingBuffer {
         for c in controllers {
             let len = 25 + usize::from(c.physical.is_some()) * 32 + usize::from(c.mapped.is_some()) * 32;
             write_tlv(out, 2, len as u32);
-            out.extend_from_slice(&c.index.to_le_bytes());
-            out.extend_from_slice(&c.object.to_le_bytes());
-            out.extend_from_slice(&c.update.to_le_bytes());
-            out.extend_from_slice(&micros(c.captured.duration_since(origin)).to_le_bytes());
+            write_le!(out, c.index, c.object, c.update, micros(c.captured.duration_since(origin)));
             out.push(u8::from(c.physical.is_some()) | (u8::from(c.mapped.is_some()) << 1)
                 | (u8::from(c.current) << 2) | (u8::from(c.mapped.is_some()) << 3));
             for state in [c.physical, c.mapped].into_iter().flatten() { write_controller(out, state); }
@@ -654,14 +646,12 @@ impl RecordingBuffer {
         self.bytes.extend_from_slice(&[loss.reason as u8, loss.domain]);
         let known = u16::from(loss.generation.is_some()) | (u16::from(updates.is_some()) << 1)
             | (u16::from(elapsed.is_some()) << 2) | (u16::from(loss.lower_bound) << 3);
-        self.bytes.extend_from_slice(&known.to_le_bytes());
-        self.bytes.extend_from_slice(&0u32.to_le_bytes());
+        write_le!(self.bytes, known, 0u32);
         for value in [loss.count, loss.generation.unwrap_or(0), updates.map_or(0, |v| v.0),
             updates.map_or(0, |v| v.1), elapsed.map_or(0, |v| v.0), elapsed.map_or(0, |v| v.1)] {
             self.bytes.extend_from_slice(&value.to_le_bytes());
         }
-        self.bytes.extend_from_slice(&loss.queries.to_le_bytes());
-        self.bytes.extend_from_slice(&loss.controllers.to_le_bytes());
+        write_le!(self.bytes, loss.queries, loss.controllers);
         let total = self.bytes.len() - self.last_record;
         self.bytes[self.last_record..self.last_record + 4].copy_from_slice(&(total as u32).to_le_bytes());
         let length = self.bytes.len() - extension - 4;
@@ -794,7 +784,7 @@ impl RecordingBuffer {
 fn micros(duration: Duration) -> u64 {
     duration.as_micros().min(u64::MAX as u128) as u64
 }
-fn slot_mask<T>(slots: &[Option<T>; 16]) -> u16 {
+fn slot_mask<T, const N: usize>(slots: &[Option<T>; N]) -> u16 {
     slots
         .iter()
         .enumerate()
@@ -836,9 +826,7 @@ fn fighter_len(f: &FighterSample) -> usize {
         }
 }
 fn write_fighter(out: &mut Vec<u8>, f: &FighterSample) {
-    out.extend_from_slice(&f.id.to_le_bytes());
-    out.extend_from_slice(&f.kind.to_le_bytes());
-    out.extend_from_slice(&f.team.to_le_bytes());
+    write_le!(out, f.id, f.kind, f.team);
     for value in [f.status, f.previous_status, f.situation] {
         out.extend_from_slice(&value.to_le_bytes());
     }
@@ -863,31 +851,18 @@ fn write_fighter(out: &mut Vec<u8>, f: &FighterSample) {
         f.capture_links[1],
     ]) as u8);
     out.push(bool_mask(&f.additional.ground_contact) as u8);
-    out.extend_from_slice(&bool_mask(&f.additional.transitions).to_le_bytes());
-    out.extend_from_slice(&fighter_options(f).to_le_bytes());
-    if let Some(value) = f.hitstop {
-        out.extend_from_slice(&value.to_le_bytes());
-    }
-    if let Some(value) = f.reaction {
-        out.extend_from_slice(&value.to_le_bytes());
-    }
-    if let Some(value) = f.shield_stun {
-        out.extend_from_slice(&value.to_le_bytes());
-    }
+    write_le!(out, bool_mask(&f.additional.transitions), fighter_options(f));
+    write_optional(out, f.hitstop.map(u64::to_le_bytes));
+    write_optional(out, f.reaction.map(f32::to_le_bytes));
+    write_optional(out, f.shield_stun.map(i32::to_le_bytes));
     if let Some(value) = f.additional.shield {
-        out.extend_from_slice(&value.current.to_le_bytes());
-        out.extend_from_slice(&value.maximum.to_le_bytes());
+        write_le!(out, value.current, value.maximum);
     }
     if let Some(value) = f.additional.jumps {
-        out.extend_from_slice(&value.used.to_le_bytes());
-        out.extend_from_slice(&value.maximum.to_le_bytes());
+        write_le!(out, value.used, value.maximum);
     }
-    if let Some(value) = f.additional.hit_status {
-        out.extend_from_slice(&value.to_le_bytes());
-    }
-    if let Some(value) = f.stocks {
-        out.extend_from_slice(&value.to_le_bytes());
-    }
+    write_optional(out, f.additional.hit_status.map(i32::to_le_bytes));
+    write_optional(out, f.stocks.map(u64::to_le_bytes));
     if let Some(battle) = f.additional.battle {
         out.extend_from_slice(&battle.entry_id.to_le_bytes());
         for value in [battle.position_z, battle.scale, battle.motion_end] {
@@ -899,25 +874,14 @@ fn write_fighter(out: &mut Vec<u8>, f: &FighterSample) {
             battle.infliction_hit,
         ]) as u8);
         out.extend_from_slice(&battle.active_attacks.to_le_bytes());
-        out.push(
-            u8::from(battle.capture_targets[0].is_some())
-                | (u8::from(battle.capture_targets[1].is_some()) << 1),
-        );
+        out.push(slot_mask(&battle.capture_targets) as u8);
         for target in battle.capture_targets.into_iter().flatten() {
             out.extend_from_slice(&target.to_le_bytes());
         }
         out.extend_from_slice(&battle.dead_area.to_le_bytes());
     }
     if f.additional.surfaces.iter().any(Option::is_some) {
-        out.push(
-            f.additional
-                .surfaces
-                .iter()
-                .enumerate()
-                .fold(0u8, |mask, (i, value)| {
-                    mask | (u8::from(value.is_some()) << i)
-                }),
-        );
+        out.push(slot_mask(&f.additional.surfaces) as u8);
         for surface in f.additional.surfaces.iter().flatten() {
             for value in surface.position.into_iter().chain(surface.normal) {
                 out.extend_from_slice(&value.to_le_bytes());
@@ -933,16 +897,18 @@ fn write_input(out: &mut Vec<u8>, input: &InputMetadata) {
     out.extend_from_slice(&input.controller_id.to_le_bytes());
     out.push(u8::from(input.physical.is_some()) | (u8::from(input.mapped.is_some()) << 1));
     for state in [input.physical, input.mapped].into_iter().flatten() {
-        out.extend_from_slice(&state.buttons.to_le_bytes());
-        for value in state.sticks.into_iter().chain(state.triggers) {
-            out.extend_from_slice(&value.to_le_bytes());
-        }
+        write_controller(out, state);
+    }
+}
+
+fn write_optional<const N: usize>(out: &mut Vec<u8>, bytes: Option<[u8; N]>) {
+    if let Some(bytes) = bytes {
+        out.extend_from_slice(&bytes);
     }
 }
 
 fn write_tlv(out: &mut Vec<u8>, kind: u16, length: u32) {
-    out.extend_from_slice(&kind.to_le_bytes());
-    out.extend_from_slice(&length.to_le_bytes());
+    write_le!(out, kind, length);
 }
 fn write_controller(out: &mut Vec<u8>, state: ControllerState) {
     out.extend_from_slice(&state.buttons.to_le_bytes());

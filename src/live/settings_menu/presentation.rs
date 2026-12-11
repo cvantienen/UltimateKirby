@@ -11,6 +11,23 @@ fn accent(view: &Snapshot) -> ImVec4_c {
     color(r, g, b, 1.0)
 }
 
+unsafe fn measure_text(text: &CStr, width: f32) -> ImVec2_c {
+    igCalcTextSize(text.as_ptr(), std::ptr::null(), false, width)
+}
+
+unsafe fn push_style_spacing(slot: i32, x: f32, y: f32) {
+    igPushStyleVar_Vec2(slot as _, ImVec2_c { x, y });
+}
+
+unsafe fn begin_child(label: &CStr, size: ImVec2_c, no_saved_settings: bool) -> bool {
+    let mut flags =
+        ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground;
+    if no_saved_settings {
+        flags |= ImGuiWindowFlags_NoSavedSettings;
+    }
+    igBeginChild_Str(label.as_ptr(), size, 0 as _, flags as _)
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum MenuIcon {
     Grid,
@@ -232,7 +249,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
                 .sum()
         };
         let status = view.status.as_ref().map_or(0.0, |text| {
-            igCalcTextSize(text.as_ptr(), std::ptr::null(), false, content_width).y + 4.0 * scale
+            measure_text(text, content_width).y + 4.0 * scale
         });
         let sections = if view.training_category == 2 && view.mode == 0 {
             2.0
@@ -242,7 +259,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
         (rows
             + status
             + igGetTextLineHeightWithSpacing() * (2.0 + sections)
-            + igCalcTextSize(footer.as_ptr(), std::ptr::null(), false, content_width).y
+            + measure_text(footer, content_width).y
             + 40.0 * scale)
             .min(max_height)
     };
@@ -266,27 +283,9 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
         ImGuiStyleVar_WindowRounding as _,
         view.appearance.rounding as f32 * scale,
     );
-    igPushStyleVar_Vec2(
-        ImGuiStyleVar_WindowPadding as _,
-        ImVec2_c {
-            x: 4.0 * scale,
-            y: 3.0 * scale,
-        },
-    );
-    igPushStyleVar_Vec2(
-        ImGuiStyleVar_ItemSpacing as _,
-        ImVec2_c {
-            x: gap,
-            y: 3.0 * scale,
-        },
-    );
-    igPushStyleVar_Vec2(
-        ImGuiStyleVar_FramePadding as _,
-        ImVec2_c {
-            x: 4.0 * scale,
-            y: 2.0 * scale,
-        },
-    );
+    push_style_spacing(ImGuiStyleVar_WindowPadding as _, 4.0 * scale, 3.0 * scale);
+    push_style_spacing(ImGuiStyleVar_ItemSpacing as _, gap, 3.0 * scale);
+    push_style_spacing(ImGuiStyleVar_FramePadding as _, 4.0 * scale, 2.0 * scale);
     style::design::push_theme(accent(view), scale);
     let (mut position, pivot) = view.appearance.placement(display.x, display.y);
     position[0] = position[0].clamp(width * pivot[0], display.x - width * (1.0 - pivot[0]));
@@ -360,33 +359,17 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     } else {
         c"Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close"
     };
-    let footer_height = igCalcTextSize(
-        footer.as_ptr(),
-        std::ptr::null(),
-        false,
-        available.x.max(1.0),
-    )
-    .y;
+    let footer_height = measure_text(footer, available.x.max(1.0)).y;
     let status = view.status.as_ref();
     let status_height = status.map_or(0.0, |status| {
-        igCalcTextSize(
-            status.as_ptr(),
-            std::ptr::null(),
-            false,
+        measure_text(
+            status,
             (available.x - igGetTextLineHeightWithSpacing() * 0.9).max(1.0),
         )
         .y + 2.0 * scale
     });
     let height = (available.y - footer_height - status_height - 12.0 * scale).max(1.0);
-    let shown = igBeginChild_Str(
-        c"##workspace".as_ptr(),
-        ImVec2_c { x: 0.0, y: height },
-        0 as _,
-        (ImGuiWindowFlags_NoInputs
-            | ImGuiWindowFlags_NoScrollbar
-            | ImGuiWindowFlags_NoBackground
-            | ImGuiWindowFlags_NoSavedSettings) as _,
-    );
+    let shown = begin_child(c"##workspace", ImVec2_c { x: 0.0, y: height }, true);
     if shown {
         if view.battle_logs && view.focus.is_none() {
             draw_recording_status(scale);
@@ -399,8 +382,8 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 && view.row.slot().is_some()
                 && igGetContentRegionAvail().y >= line * 8.0
             {
-                let shown = igBeginChild_Str(
-                    c"##preview_choices".as_ptr(),
+                let shown = begin_child(
+                    c"##preview_choices",
                     ImVec2_c {
                         x: 0.0,
                         y: {
@@ -419,10 +402,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
                             rows.max(line).min(available.y * 0.35)
                         },
                     },
-                    0 as _,
-                    (ImGuiWindowFlags_NoInputs
-                        | ImGuiWindowFlags_NoScrollbar
-                        | ImGuiWindowFlags_NoBackground) as _,
+                    false,
                 );
                 if shown {
                     draw_value_rows(view, scale);
@@ -539,9 +519,8 @@ unsafe fn draw_detail(detail: &view::Detail) {
     }
     if let Some(label) = &detail.label {
         let width = igGetContentRegionAvail().x;
-        let label_width = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, f32::MAX).x;
-        let value_width =
-            igCalcTextSize(detail.value.as_ptr(), std::ptr::null(), false, f32::MAX).x;
+        let label_width = measure_text(label, f32::MAX).x;
+        let value_width = measure_text(&detail.value, f32::MAX).x;
         section(
             label,
             if detail.control {
@@ -558,7 +537,7 @@ unsafe fn draw_detail(detail: &view::Detail) {
     if detail.label.is_some() && !detail.control {
         let p = igGetCursorScreenPos();
         let width = igGetContentRegionAvail().x.max(1.0);
-        let size = igCalcTextSize(detail.value.as_ptr(), std::ptr::null(), false, width);
+        let size = measure_text(&detail.value, width);
         ImDrawList_AddRectFilled(
             igGetWindowDrawList(),
             p,
@@ -618,17 +597,13 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
     }
     let scroll_rows = view.mode == 0;
     let visible = !scroll_rows
-        || igBeginChild_Str(
-            c"##menu_values".as_ptr(),
+        || begin_child(
+            c"##menu_values",
             ImVec2_c {
                 x: 0.0,
                 y: (igGetContentRegionAvail().y - 4.0 * scale).max(1.0),
             },
-            0 as _,
-            (ImGuiWindowFlags_NoInputs
-                | ImGuiWindowFlags_NoScrollbar
-                | ImGuiWindowFlags_NoBackground
-                | ImGuiWindowFlags_NoSavedSettings) as _,
+            true,
         );
     if visible {
         let mut previous_section = None;
@@ -676,17 +651,16 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
 
 unsafe fn body_row_height(view: &Snapshot, index: usize, width: f32, scale: f32) -> f32 {
     let line = &view.body[index];
-    let inline = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, f32::MAX).x <= width;
-    let mut row_height = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, width).y;
+    let inline = measure_text(line, f32::MAX).x <= width;
+    let mut row_height = measure_text(line, width).y;
     if !inline {
         if let Some(details) = view.body_details.get(index) {
             row_height = details
                 .iter()
                 .map(|detail| {
-                    let value =
-                        igCalcTextSize(detail.value.as_ptr(), std::ptr::null(), false, width);
+                    let value = measure_text(&detail.value, width);
                     detail.label.as_ref().map_or(value.y, |label| {
-                        let label = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width);
+                        let label = measure_text(label, width);
                         if label.x + value.x + 6.0 <= width {
                             label.y.max(value.y)
                         } else {
@@ -724,13 +698,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let notice = c"More content below; select an option to edit";
     let notice_height = if view.focus.is_none() && igGetContentRegionAvail().y > size * 4.0 {
         igPushFont(std::ptr::null_mut(), size);
-        let height = igCalcTextSize(
-            notice.as_ptr(),
-            std::ptr::null(),
-            false,
-            igGetContentRegionAvail().x.max(1.0),
-        )
-        .y;
+        let height = measure_text(notice, igGetContentRegionAvail().x.max(1.0)).y;
         igPopFont();
         height + 3.0 * scale
     } else {
@@ -740,28 +708,14 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let height =
         (igGetContentRegionAvail().y - spacing * 2.0 - 12.0 * scale - notice_height).max(1.0);
     let mut overflow = false;
-    let shown = igBeginChild_Str(
-        c"##recipe_actions".as_ptr(),
-        ImVec2_c { x: 0.0, y: height },
-        0 as _,
-        (ImGuiWindowFlags_NoInputs
-            | ImGuiWindowFlags_NoScrollbar
-            | ImGuiWindowFlags_NoBackground
-            | ImGuiWindowFlags_NoSavedSettings) as _,
-    );
+    let shown = begin_child(c"##recipe_actions", ImVec2_c { x: 0.0, y: height }, true);
     if shown {
         // These forms have no controller cursor. Keep their text readable; do
         // not imply that an inaccessible overflow can be scrolled with a mouse.
         let fitted = view.focus.is_none();
         if fitted {
             igPushFont(std::ptr::null_mut(), size);
-            igPushStyleVar_Vec2(
-                ImGuiStyleVar_ItemSpacing as _,
-                ImVec2_c {
-                    x: 2.0 * scale,
-                    y: size * 0.12,
-                },
-            );
+            push_style_spacing(ImGuiStyleVar_ItemSpacing as _, 2.0 * scale, size * 0.12);
         }
         for (index, line) in view.body.iter().enumerate() {
             let focused = view.focus == Some(index);
@@ -836,9 +790,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 _ => {
                     if let Some(details) = view.body_details.get(index) {
                         let width = igGetContentRegionAvail().x.max(1.0);
-                        let inline =
-                            igCalcTextSize(line.as_ptr(), std::ptr::null(), false, f32::MAX).x
-                                <= width;
+                        let inline = measure_text(line, f32::MAX).x <= width;
                         for (part, detail) in details.iter().enumerate() {
                             if inline && part > 0 {
                                 igSameLine(0.0, 6.0 * scale);
@@ -886,13 +838,7 @@ unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec2_c) {
     );
     igPushFont(std::ptr::null_mut(), 13.0 * scale);
     igPushStyleVar_Float(ImGuiStyleVar_WindowRounding as _, 8.0 * scale);
-    igPushStyleVar_Vec2(
-        ImGuiStyleVar_WindowPadding as _,
-        ImVec2_c {
-            x: 12.0 * scale,
-            y: 8.0 * scale,
-        },
-    );
+    push_style_spacing(ImGuiStyleVar_WindowPadding as _, 12.0 * scale, 8.0 * scale);
     igPushStyleColor_Vec4(ImGuiCol_WindowBg as _, palette::surface(0.96));
     igPushStyleColor_Vec4(
         ImGuiCol_Text as _,

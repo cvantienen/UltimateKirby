@@ -1,6 +1,25 @@
 //! Opponent acquisition and interpreted timing.
 use super::*;
 
+unsafe fn roster_opponent(
+    reads: &super::super::frame::FrameReads,
+    id: u32,
+    own_id: u32,
+    team: u64,
+) -> Option<*mut game::Object> {
+    if id == own_id
+        || id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
+        || !game::is_active(id)
+    {
+        return None;
+    }
+    let enemy = game::module_accessor(id);
+    if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
+        return None;
+    }
+    Some(enemy)
+}
+
 unsafe fn observed_cliff_position(
     reads: &super::super::frame::FrameReads,
     object: *mut game::Object,
@@ -33,16 +52,9 @@ pub(in super::super) unsafe fn posture_opponent(
     let team = reads.team(own);
     let mut nearest: Option<(f32, [f32; 2])> = None;
     for id in roster.into_iter().flatten() {
-        if id == own_id
-            || id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
-            || !game::is_active(id)
-        {
+        let Some(enemy) = roster_opponent(reads, id, own_id, team) else {
             continue;
-        }
-        let enemy = game::module_accessor(id);
-        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
-            continue;
-        }
+        };
         let dx = reads.pos_x(enemy) - own_x;
         let dy = reads.pos_y(enemy) - own_y;
         let distance = dx * dx + dy * dy;
@@ -104,16 +116,9 @@ pub(in super::super) unsafe fn spacing_opponent(
     let team = reads.team(own);
     let mut nearest: Option<(f32, Opponent)> = None;
     for id in roster.into_iter().flatten() {
-        if id == own_id
-            || id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
-            || !game::is_active(id)
-        {
+        let Some(enemy) = roster_opponent(reads, id, own_id, team) else {
             continue;
-        }
-        let enemy = game::module_accessor(id);
-        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
-            continue;
-        }
+        };
         let status = reads.status_kind(enemy);
         let situation = reads.situation_kind(enemy);
         if !matches!(
@@ -200,18 +205,10 @@ pub(in super::super) unsafe fn combat_targets(
         -1
     };
     let own_team = reads.team(own);
-    for id in roster.into_iter() {
-        let Some(id) = id.filter(|id| {
-            *id != own_id
-                && *id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
-                && game::is_active(*id)
-        }) else {
+    for id in roster.into_iter().flatten() {
+        let Some(enemy) = roster_opponent(reads, id, own_id, own_team) else {
             continue;
         };
-        let enemy = game::module_accessor(id);
-        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || reads.team(enemy) == own_team {
-            continue;
-        }
         if watch_sdi {
             let dx = own_x - reads.pos_x(enemy);
             let direction = if dx.is_finite() && dx.abs() > 0.5 {
@@ -295,18 +292,10 @@ pub(in super::super) unsafe fn rule_targets(
     let grab_from = grab_range
         .filter(|r| r[0].is_finite() && r[0] > 0. && r[1].is_finite() && r[1] >= 0.)
         .map(|r| (own_position, reads.facing(own), r));
-    for id in roster.into_iter() {
-        let Some(id) = id.filter(|id| {
-            *id != own_id
-                && *id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
-                && game::is_active(*id)
-        }) else {
+    for id in roster.into_iter().flatten() {
+        let Some(e) = roster_opponent(reads, id, own_id, team) else {
             continue;
         };
-        let e = game::module_accessor(id);
-        if !game::object_pointer_aligned(e) || game::battle_object_id(e) != id || reads.team(e) == team {
-            continue;
-        }
         let status = reads.status_kind(e);
         if status >= kirby_assist_core::fighters::native_states::status::FINAL
             && kirby_assist_core::fighters::native_states::fighter_noncombat(reads.fighter_kind(e), status)
@@ -731,19 +720,11 @@ pub(in super::super) unsafe fn grab_targets(
     };
     let own_position = [reads.pos_x(own), reads.pos_y(own)];
     let team = reads.team(own);
-    for id in roster.into_iter() {
-        let Some(id) = id.filter(|id| {
-            *id != own_id
-                && *id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
-                && game::is_active(*id)
-        }) else {
+    for id in roster.into_iter().flatten() {
+        // Skip if the enemy is null, the ID doesn't match, or the enemy is on the same team.
+        let Some(enemy) = roster_opponent(reads, id, own_id, team) else {
             continue;
         };
-        let enemy = game::module_accessor(id);
-        // Skip if the enemy is null, the ID doesn't match, or the enemy is on the same team.
-        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
-            continue;
-        }
         // Skip if the enemy is not in a grab state or is otherwise unavailable.
         let status = reads.status_kind(enemy);
         if !matches!(

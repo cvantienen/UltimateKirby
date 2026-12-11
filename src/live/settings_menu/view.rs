@@ -761,11 +761,10 @@ pub(super) fn build(
         || panel
             .header
             .iter()
-            .any(|line| line.starts_with("COPY RECIPE"))
-        || selection.assist_rule_page() && !selection.recipe_editing;
+            .any(|line| line.starts_with("COPY RECIPE"));
     let body = if !show_details {
         Vec::new()
-    } else if source_owned_body {
+    } else if source_owned_body || selection.assist_rule_page() && !selection.recipe_editing {
         panel
             .body
             .iter()
@@ -794,11 +793,6 @@ pub(super) fn build(
         }
         (details, controls)
     };
-    let source_owned_body = selection.managing()
-        || panel
-            .header
-            .iter()
-            .any(|line| line.starts_with("COPY RECIPE"));
     let body_details: Vec<Vec<Detail>> = body
         .iter()
         .enumerate()

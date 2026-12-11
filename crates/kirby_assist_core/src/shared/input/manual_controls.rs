@@ -117,9 +117,7 @@ mod assist_handoff {
                 0
             };
             self.blocked &= !(requested & guards);
-            if active {
-                self.blocked |= human.held & guards & owned & !requested & !pressed;
-            }
+            self.blocked |= self.protected;
             self.blocked
         }
     }
@@ -581,17 +579,15 @@ impl ManualOverlay {
             // Analog values remain authoritative. These coarse direction bits
             // keep full crouch input consistent without marking gentle walking
             // as a fully deflected digital stick direction.
-            if x >= 0.5 && consumed & MAPPER_LEFT_STICK_RIGHT == 0 {
-                requested |= MAPPER_LEFT_STICK_RIGHT;
-            }
-            if x <= -0.5 && consumed & MAPPER_LEFT_STICK_LEFT == 0 {
-                requested |= MAPPER_LEFT_STICK_LEFT;
-            }
-            if y >= 0.5 && consumed & MAPPER_LEFT_STICK_UP == 0 {
-                requested |= MAPPER_LEFT_STICK_UP;
-            }
-            if y <= -0.5 && consumed & MAPPER_LEFT_STICK_DOWN == 0 {
-                requested |= MAPPER_LEFT_STICK_DOWN;
+            for (active, direction) in [
+                (x >= 0.5, MAPPER_LEFT_STICK_RIGHT),
+                (x <= -0.5, MAPPER_LEFT_STICK_LEFT),
+                (y >= 0.5, MAPPER_LEFT_STICK_UP),
+                (y <= -0.5, MAPPER_LEFT_STICK_DOWN),
+            ] {
+                if active && consumed & direction == 0 {
+                    requested |= direction;
+                }
             }
         }
         let clear_autorepeat = owned
@@ -659,22 +655,16 @@ pub fn sequence_taunt_reservation(consumed: u32, requested: u32, owned: u32) -> 
 /// Determines whether reserved taunt inputs must be suppressed.
 /// Checks whether the reserved taunt buttons should be ignored.
 pub fn suppress_reserved_taunts(mapped_buttons: u32, consumed: u32) -> u32 {
-    let sides = if consumed & DPAD_SIDES != 0 {
-        crate::shared::native_input::MAPPED_TAUNT_SIDES
-    } else {
-        0
+    use crate::shared::native_input::{
+        bits_if, MAPPED_TAUNT_DOWN, MAPPED_TAUNT_SIDES, MAPPED_TAUNT_UP,
     };
-    let down = if consumed & crate::policies::ledge_trap::DPAD_DOWN != 0 {
-        crate::shared::native_input::MAPPED_TAUNT_DOWN
-    } else {
-        0
-    };
-    let up = if consumed & DPAD_UP != 0 {
-        crate::shared::native_input::MAPPED_TAUNT_UP
-    } else {
-        0
-    };
-    mapped_buttons & !(sides | down | up)
+    mapped_buttons
+        & !(bits_if(consumed & DPAD_SIDES != 0, MAPPED_TAUNT_SIDES)
+            | bits_if(
+                consumed & crate::policies::ledge_trap::DPAD_DOWN != 0,
+                MAPPED_TAUNT_DOWN,
+            )
+            | bits_if(consumed & DPAD_UP != 0, MAPPED_TAUNT_UP))
 }
 
 #[cfg(test)]

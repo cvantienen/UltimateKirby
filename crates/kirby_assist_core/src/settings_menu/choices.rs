@@ -46,13 +46,10 @@ impl<'a> Source<'a> {
     }
     /// Returns the display name associated with the value.
     pub fn name(&self) -> &'a str {
+        if self.builtin() == Some(Builtin::Normal) {
+            return Builtin::Normal.label();
+        }
         match self {
-            Self::Draft(d) if d.sequence.builtin == Some(Builtin::Normal) => {
-                Builtin::Normal.label()
-            }
-            Self::Saved(c) if c.sequence.builtin == Some(Builtin::Normal) => {
-                Builtin::Normal.label()
-            }
             Self::Draft(d) => &d.name,
             Self::Saved(c) => c.name,
             Self::Builtin(b) => b.label(),
@@ -73,6 +70,15 @@ impl<'a> Source<'a> {
             Self::Saved(c) => c.sequence.builtin,
             Self::Builtin(b) => Some(*b),
             Self::BReverse | Self::Custom => None,
+        }
+    }
+    fn draft(&self) -> catalog::Draft {
+        catalog::Draft {
+            id: self.id().into(),
+            name: self.name().into(),
+            sequence: self.sequence(),
+            new: self.allow_new(),
+            ..Default::default()
         }
     }
     pub fn sequence(&self) -> Sequence {
@@ -556,10 +562,7 @@ impl MenuSelection {
         forward: bool,
     ) -> usize {
         let visible = self.quick_choices(presets, slot);
-        if visible.is_empty() {
-            return self.choices[slot as usize];
-        }
-        let missing_index = if forward { visible.len() - 1 } else { 0 };
+        let missing_index = if forward { visible.len().saturating_sub(1) } else { 0 };
         Self::cycle_visible_choices(
             &visible,
             self.choices[slot as usize],
@@ -647,11 +650,9 @@ impl MenuSelection {
             return;
         };
         let original = catalog::Draft {
-            id: source.id().into(),
-            name: source.name().into(),
-            sequence: source.sequence(),
+            new: false,
             deleted,
-            ..Default::default()
+            ..source.draft()
         };
         let draft = self
             .catalog_mut()
@@ -765,13 +766,7 @@ impl MenuSelection {
             return;
         };
         let permanent = source.builtin().is_some() || source.id() == "universal_b_reverse";
-        let draft = catalog::Draft {
-            id: source.id().into(),
-            name: source.name().into(),
-            sequence: source.sequence(),
-            new: source.allow_new(),
-            ..Default::default()
-        };
+        let draft = source.draft();
         if permanent && matches!(event, catalog::Event::Rename(_) | catalog::Event::Delete) {
             self.save_status =
                 Some("Built-in actions are permanent; select a recipe to rename/delete".into());

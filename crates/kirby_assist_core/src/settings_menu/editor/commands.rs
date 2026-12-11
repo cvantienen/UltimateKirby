@@ -411,7 +411,7 @@ impl RecipeEditor {
     pub fn command_active(&self) -> bool {
         self.modal.is_some()
     }
-    fn focused_field(&self, key: (usize, usize)) -> Option<Field> {
+    pub(super) fn focused_field(&self, key: (usize, usize)) -> Option<Field> {
         let r = self.recipes.get(&key)?;
         Some(focus(&fields(r), self.cursor))
     }
