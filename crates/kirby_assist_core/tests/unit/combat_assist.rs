@@ -1,4 +1,4 @@
-//! Regression cases for damage-hitstop SDI.
+// Regression cases for damage-hitstop SDI.
 use super::*;
 
 #[test]

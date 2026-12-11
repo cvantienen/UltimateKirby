@@ -97,10 +97,7 @@ pub fn simple_readiness(
         }
         result[event] = if start.up_special {
             c.can_act || airborne_ready(c)
-        } else if matches!(
-            c.status,
-            crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
-        ) && !c.can_act
+        } else if crate::policies::out_of_shield::ground_grab_state(c.status) && !c.can_act
         {
             *shield.get_or_insert_with(&mut shield_ready)
         } else {

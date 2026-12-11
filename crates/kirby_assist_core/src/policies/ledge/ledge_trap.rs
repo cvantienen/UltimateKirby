@@ -4,16 +4,364 @@
 use crate::fighters::fighter_profiles::presets::PresetSlot;
 pub use crate::shared::native_input::ASSIST_BUTTONS;
 use crate::shared::native_input::MAPPER_L;
-#[path = "ledge_trap/attempt.rs"]
-mod attempt;
+mod attempt {
+    //! Read-only native-progress clock; no fighter timing, retries or wall-clock input scheduling.
+    use super::{GameplayContext, Opponent};
+    /// Type alias for the `Stamp` data used by this policy.
+    type Stamp = (i32, u64, f32, f32);
+    /// Runtime Smash data carried by `NativeAttempt`.
+    #[derive(Default)]
+    pub(crate) struct NativeAttempt {
+        previous: Option<Stamp>,
+        previous_enemy: Option<(u32, Stamp)>,
+        enemy_was_fresh: bool,
+        age: f32,
+        pub expired: bool,
+    }
+    impl NativeAttempt {
+        /// Constructs a new value with the type’s initial state.
+        pub const fn new() -> Self {
+            Self {
+                previous: None,
+                previous_enemy: None,
+                enemy_was_fresh: false,
+                age: 0.,
+                expired: false,
+            }
+        }
+
+        /// Rebase a completed loop without discarding native actor stamps.
+        pub fn consume(&mut self, frames: f32) {
+            self.age -= frames;
+        }
+        pub fn elapsed(&self) -> f32 {
+            self.age
+        }
+        /// Advances the pause.
+        pub fn advance_pause(
+            &mut self,
+            ctx: GameplayContext,
+            enemy: Option<Opponent>,
+            timeout: u16,
+        ) {
+            if ctx.stopped {
+                self.enemy_was_fresh = false;
+                return;
+            }
+            if ctx.motion_kind == crate::shared::timing::NO_MOTION_KIND
+                || !ctx.motion_frame.is_finite()
+                || ctx.motion_frame < 0.0
+                || !ctx.motion_rate.is_finite()
+                || ctx.motion_rate < 0.0
+            {
+                self.expired = true;
+                return;
+            }
+            let current = (
+                ctx.status,
+                ctx.motion_kind,
+                ctx.motion_frame,
+                ctx.motion_rate,
+            );
+            let own = progress(self.previous, current);
+            let fresh = enemy
+                .and_then(|e| {
+                    e.motion
+                        .map(|m| (e.id, (e.status, m.kind, m.frame, m.rate)))
+                })
+                .filter(|(_, m)| {
+                    m.1 != 0 && m.2.is_finite() && m.2 >= 0.0 && m.3.is_finite() && m.3 > 0.0
+                });
+            let other = fresh
+                .and_then(|(id, m)| {
+                    self.previous_enemy
+                        .filter(|(before, _)| *before == id)
+                        .map(|(_, before)| progress(Some(before), m))
+                })
+                .unwrap_or(0.0);
+            // Prefer our clock; never add the two actors' elapsed times. After a
+            // missing opponent sample or hitstop, rebase instead of charging a gap.
+            // Shield/edge balancing may hold a pose at a positive reported rate;
+            // only these known static states opt into opponent-clock fallback.
+            let delta = if own > 0.0 {
+                own
+            } else if super::needs_opponent_clock(ctx.status, ctx.motion_rate)
+                && self.enemy_was_fresh
+            {
+                other
+            } else {
+                0.0
+            };
+            self.previous = Some(current);
+            if let Some(stamp) = fresh {
+                self.previous_enemy = Some(stamp);
+            }
+            self.enemy_was_fresh = fresh.is_some();
+            if !delta.is_finite() || !(0.0..=8.0).contains(&delta) {
+                self.expired = true;
+                return;
+            }
+            // Motion frames are f32; tiny division error must not turn an exact
+            // one-frame wait into two. This is precision normalization, not delay.
+            let nearest = delta.round();
+            let delta = if (delta - nearest).abs() < 0.001 {
+                nearest
+            } else {
+                delta
+            };
+            self.age += delta;
+            let nearest = self.age.round();
+            if (self.age - nearest).abs() < 0.001 {
+                self.age = nearest;
+            }
+            self.expired |= self.age > f32::from(timeout);
+        }
+    }
+    fn progress(previous: Option<Stamp>, current: Stamp) -> f32 {
+        let Some(p) = previous else {
+            return 0.0;
+        };
+        if p.3 == 0.0 && current.3 == 0.0 {
+            return 0.0;
+        }
+        if p.0 != current.0 || p.1 != current.1 {
+            return 1.0;
+        }
+        if current.2 < p.2 {
+            return 1.0;
+        } // One observed animation wrap.
+        if current.2 == p.2 {
+            return 0.0;
+        }
+        // Locomotion and special phases can change rate within one motion.
+        // Dividing a new-rate update by the old rate can invent a missed frame.
+        // Normalize only an exact single update; real gaps still abort.
+        let advance = current.2 - p.2;
+        if ((1..=8).contains(&current.0)
+            || current.0 >= crate::fighters::native_states::status::SPECIAL_N)
+            && !super::sequence_interrupted(current.0)
+            && p.3 > 0.0
+            && current.3 > 0.0
+            && (p.3 - current.3).abs() > 0.0001
+            && (advance - current.3).abs() <= 0.001 * current.3.max(1.0)
+        {
+            return 1.0;
+        }
+        let rate = if p.3 > 0.0 {
+            p.3
+        } else if current.3 > 0.0 {
+            current.3
+        } else {
+            return 0.0;
+        };
+        (current.2 - p.2) / rate
+    }
+
+    #[cfg(test)]
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/unit/policy_ledge_trap_attempt.rs"
+    ));
+}
 pub(crate) use attempt::NativeAttempt;
 #[path = "ledge_trap/file_timeline.rs"]
 mod file_timeline;
 pub use file_timeline::Timeline as InputTimeline;
 #[path = "ledge_trap/identity.rs"]
 mod identity;
-#[path = "ledge_trap/visits.rs"]
-mod visits;
+mod visits {
+    //! Match-owned ledge memory, independent of temporary input owners and L releases.
+    //! Only already-observed opponents are inspected; no roster/geometry queries.
+    use super::{
+        finite2, finite_opponent, is_hanging, is_ledge_option, AssistSettings, ControllerOutput,
+        GameplayContext, LedgeTrap, Opponent,
+    };
+    use crate::policies::ledge_position::LedgeSpot;
+
+    /// Runtime Smash data carried by `Visit`.
+    #[derive(Clone, Copy)]
+    struct Visit {
+        /// battle-object ID.
+        id: u32,
+        last_status: i32,
+        armed: bool,
+        handled: bool,
+    }
+    /// Runtime Smash data carried by `LedgeVisits`.
+    #[derive(Default)]
+    pub struct LedgeVisits {
+        owner: Option<(u32, i32)>,
+        visits: [Option<Visit>; 8],
+        replace: usize,
+        ledge: Option<LedgeSpot>,
+        visit_epoch: u64,
+    }
+    /// Runtime Smash data carried by `Observation`.
+    #[derive(Clone, Copy)]
+    struct Observation {
+        new_visit: bool,
+        allowed: bool,
+    }
+    impl LedgeVisits {
+        /// Constructs a new value with the type’s initial state.
+        pub const fn new() -> Self {
+            Self {
+                owner: None,
+                visits: [None; 8],
+                replace: 0,
+                ledge: None,
+                visit_epoch: 0,
+            }
+        }
+        /// Sets the owner.
+        pub fn set_owner(&mut self, id: u32, kind: i32) {
+            if self.owner != Some((id, kind)) {
+                *self = Self::default();
+                self.owner = Some((id, kind));
+            }
+        }
+        /// Visits the epoch.
+        pub fn visit_epoch(&self) -> u64 {
+            self.visit_epoch
+        }
+        pub fn walking_ledge(&self) -> Option<LedgeSpot> {
+            self.ledge
+        }
+        /// Records the time of the latest fighter observation.
+        fn observe(&mut self, e: Opponent, own: [f32; 2]) -> Observation {
+            let index = self
+                .visits
+                .iter()
+                .position(|v| v.is_some_and(|v| v.id == e.id))
+                .or_else(|| self.visits.iter().position(Option::is_none))
+                .unwrap_or_else(|| {
+                    let i = self.replace;
+                    self.replace = (i + 1) % 8;
+                    i
+                });
+            let old = self.visits[index].filter(|v| v.id == e.id);
+            // A real new cliff state can also reveal a visit whose hang was missed.
+            // A standing fighter's sticky previous_status is never a new visit.
+            let new_visit = is_hanging(e.status) && old.is_none_or(|v| !is_hanging(v.last_status))
+                || is_ledge_option(e.status)
+                    && old.is_none_or(|v| {
+                        !is_hanging(v.last_status) && !is_ledge_option(v.last_status)
+                    });
+            let mut visit = old.unwrap_or(Visit {
+                id: e.id,
+                last_status: e.status,
+                armed: false,
+                handled: false,
+            });
+            if new_visit {
+                visit.armed = true;
+                visit.handled = false;
+                self.visit_epoch = self.visit_epoch.wrapping_add(1);
+                // Keep the last real grabbed edge until a fresh cliff anchor is
+                // available; a clock-only regrab observation supplies no new edge.
+            } else if old.is_none()
+                && is_hanging(e.previous_status)
+                && e.situation == crate::fighters::native_states::situation::AIR
+            {
+                visit.armed = true; // First observation of an actual ledge release/drop.
+            }
+            if is_hanging(e.status) {
+                if let Some(edge) = e.cliff_position.filter(|p| finite2(*p)) {
+                    let previous = self
+                        .ledge
+                        .filter(|s| {
+                            (s.edge[0] - edge[0]).abs() <= 2.0 && (s.edge[1] - edge[1]).abs() <= 2.0
+                        })
+                        .map(|s| s.inward);
+                    let dx = own[0] - edge[0];
+                    let inward = previous
+                        .or_else(|| (dx.is_finite() && dx.abs() > 0.001).then_some(dx.signum()));
+                    if let Some(inward) = inward {
+                        self.ledge = Some(LedgeSpot { edge, inward });
+                    }
+                }
+            }
+            visit.last_status = e.status;
+            let allowed = visit.armed && !visit.handled;
+            self.visits[index] = Some(visit);
+            Observation { new_visit, allowed }
+        }
+        fn claim(&mut self, id: u32) {
+            if let Some(v) = self.visits.iter_mut().flatten().find(|v| v.id == id) {
+                v.handled = true;
+            }
+        }
+    }
+
+    /// Preserve one response per visit even when this engine is recreated.
+    /// Explicit editor previews remain independently repeatable.
+    impl LedgeTrap {
+        /// Samples the with visits.
+        pub fn sample_with_visits(
+            &mut self,
+            visits: &mut LedgeVisits,
+            settings: AssistSettings,
+            tick: i64,
+            ctx: GameplayContext,
+            enemy: Option<Opponent>,
+        ) -> ControllerOutput {
+            if self.preview.is_some() {
+                return self.sample(settings, tick, ctx, enemy);
+            }
+            let observed = enemy
+                .filter(finite_opponent)
+                .map(|e| (e, visits.observe(e, ctx.position)));
+            if settings.enabled && ctx.held && ctx.gameplay {
+                if let Some((e, visit)) = observed {
+                    // A fresh grab or a landing ends a drop response, including a
+                    // long shield hold. Other committed responses keep their inputs.
+                    let drop_ended = self.file_timeline.is_some()
+                        && self.slot
+                            == Some(crate::fighters::fighter_profiles::presets::PresetSlot::Drop)
+                        && self.target == Some(e.id)
+                        && (visit.new_visit
+                            || (e.situation == crate::fighters::native_states::situation::GROUND
+                                && !is_ledge_option(e.status)));
+                    if drop_ended
+                        || (self.file_timeline.is_none()
+                            && (visit.new_visit || self.complete && visit.allowed))
+                    {
+                        *self = Self { ..Self::default() };
+                    }
+                    let continuing = self.file_timeline.is_some() && self.target == Some(e.id);
+                    if !continuing && !visit.allowed {
+                        self.visit_consumed = true;
+                        self.last_output = ControllerOutput::default();
+                        return self.last_output;
+                    }
+                }
+            }
+            let out = self.sample(settings, tick, ctx, enemy);
+            if let Some((e, _)) = observed {
+                if self.target == Some(e.id) && self.slot.is_some() {
+                    visits.claim(e.id);
+                }
+            }
+            out
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/unit/policy_ledge_trap_visits.rs"
+        ));
+    }
+
+    #[cfg(test)]
+    mod preview_tests {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/unit/policy_ledge_trap_previews.rs"
+        ));
+    }
+}
 use crate::config::settings::AssistSettings;
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::observations::gameplay::GameplayContext;

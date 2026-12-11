@@ -184,10 +184,7 @@ pub(crate) fn direct_shield_input(
     right: [f32; 2],
 ) -> ControllerOutput {
     use crate::shared::native_input::*;
-    if matches!(
-        status,
-        crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
-    ) && out
+    if ground_grab_state(status) && out
         .stick
         .is_some_and(|stick| is_direct_shield_cancel(out.requested, stick, right))
     {

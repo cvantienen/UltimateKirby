@@ -214,12 +214,7 @@ impl Tuning {
             | AUTO_SPACING_AERIAL_MOVE..=AUTO_SPACING_AERIAL_COMMITMENT => false,
             AUTO_SPACING_MINIMUM_DISTANCE | AUTO_SPACING_ENGAGEMENT_RANGE => true,
             CROUCH_RANGE..=CROUCH_HEIGHT => kind == crate::fighters::fighter_kinds::KIRBY,
-            TILT_TURN_DOWN..=TILT_TURN_UP => matches!(
-                kind,
-                crate::fighters::fighter_kinds::KIRBY
-                    | crate::fighters::fighter_kinds::YOSHI
-                    | crate::fighters::fighter_kinds::LUCINA
-            ),
+            TILT_TURN_DOWN..=TILT_TURN_UP => tilt_turn_down_default(kind),
             _ => i < COUNT,
         }
     }

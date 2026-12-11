@@ -4,8 +4,8 @@
 //! The live adapter supplies a bounded collision forecast through [`TechContext`]
 //! and this scheduler handles timing, release, cooldown, and native delivery.
 pub use crate::fighters::ganondorf::DEFAULT_GANON_PASSIVE_TRIGGER_FRAME;
-use crate::shared::survival::tech_prediction::is_tech_status;
-use crate::shared::survival::tech_prediction::is_tumble_status;
+use crate::fighters::native_states::status;
+use crate::shared::survival::tech_prediction::{is_tech_status, is_tumble_status};
 /// Sets the default value for passive trigger frame.
 /// Holds the DEFAULT PASSIVE TRIGGER FRAME value.
 pub const DEFAULT_PASSIVE_TRIGGER_FRAME: u16 = 12;
@@ -222,9 +222,7 @@ impl TechOutput {
 /// Final simulated controller Guard, after the original mapper's binding and
 /// flick filtering. Only the selected native-eligible safety request calls this.
 pub fn mapped_guard(buttons: u32, output: TechOutput) -> u32 {
-    use crate::shared::native_input::MAPPED_CATCH;
-    use crate::shared::native_input::MAPPED_GUARD;
-    use crate::shared::native_input::MAPPED_GUARD_HOLD;
+    use crate::shared::native_input::{MAPPED_CATCH, MAPPED_GUARD, MAPPED_GUARD_HOLD};
     let buttons = if output.owns_guard {
         buttons & !(MAPPED_GUARD | MAPPED_GUARD_HOLD | MAPPED_CATCH)
     } else {
@@ -491,11 +489,7 @@ impl TechInput {
         // Native success is authoritative even on a transition observation
         // whose animation clock is not available yet. Do not let the old
         // attempt's synthetic lockout survive into a later eligible impact.
-        if matches!(
-            ctx.status,
-            crate::fighters::native_states::status::PASSIVE
-                ..=crate::fighters::native_states::status::PASSIVE_CEIL
-        ) {
+        if matches!(ctx.status, status::PASSIVE..=status::PASSIVE_CEIL) {
             self.reason = TechReason::NativeSuccess;
             self.cooldown = 0.0;
             self.last = Some(ctx);

@@ -352,10 +352,7 @@ impl GuardHold {
         let threat = threat || c.status == crate::fighters::native_states::GUARD_DAMAGE;
         let stationary_guard = source_aware
             && c.rate == 0.
-            && matches!(
-                c.status,
-                crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
-            );
+            && crate::policies::out_of_shield::ground_grab_state(c.status);
         // Normalize only the copied clock; the opponent supplies elapsed time
         // while the native guard pose has zero playback rate.
         let c = if stationary_guard {
@@ -428,10 +425,7 @@ impl GuardHold {
         if source_aware
             && !c.stopped
             && elapsed == 0.
-            && matches!(
-                c.status,
-                crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
-            )
+            && crate::policies::out_of_shield::ground_grab_state(c.status)
         {
             if let Some(delta) = enemy_elapsed {
                 elapsed = delta;

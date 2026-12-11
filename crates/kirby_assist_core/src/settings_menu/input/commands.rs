@@ -302,7 +302,7 @@ impl MenuSelection {
             "Confirm focused item" if self.mode_rule_list => {
                 self.mode_list_input(presets, MAPPER_A, MAPPER_A);
             }
-            "Confirm focused item" => {
+            "Confirm focused item" | "Previous step" | "Next step" => {
                 self.editor_command_input(presets, &command);
             }
             "Categories" => self.set_training_category(self.training_category),
@@ -346,7 +346,8 @@ impl MenuSelection {
                 }
             }
             "Open rule list" => self.open_mode_list(presets, self.row),
-            "Manage recipe" => {
+            "Manage recipe" | "Confirm selected item / erase character" | "Insert character"
+            | "Save name" => {
                 self.manage_page_input(presets, &command);
             }
             "Test / stop sequence" => {
@@ -386,15 +387,9 @@ impl MenuSelection {
                 command.pressed = MAPPER_ZL | MAPPER_ZR;
                 self.editor_command_input(presets, &command);
             }
-            "Previous step" | "Next step" => {
-                self.editor_command_input(presets, &command);
-            }
             "Alphabet / term picker" => {
                 command.buttons = MAPPER_L | MAPPER_ZL;
                 command.pressed = MAPPER_ZL;
-                self.manage_page_input(presets, &command);
-            }
-            "Confirm selected item / erase character" | "Insert character" | "Save name" => {
                 self.manage_page_input(presets, &command);
             }
             _ => {}

@@ -1,7 +1,7 @@
 # Standalone host-testable logic crate; intentionally has no Skyline dependency.
 # From the project root:
 # cargo test --manifest-path crates/kirby_assist_core/Cargo.toml
-# cargo run --manifest-path crates/kirby_assist_core/Cargo.toml --example walkthrough
+# cargo run --manifest-path crates/kirby_assist_core/Cargo.toml --example validate_sequences
 # Add portable policy/helpers here; keep native game calls in the main plugin.
 [package]
 name = "kirby_assist_core"

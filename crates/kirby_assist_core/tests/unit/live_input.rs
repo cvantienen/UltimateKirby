@@ -1,4 +1,4 @@
-//! Existing regression cases for `live_input`. Kept outside the runtime code.
+// Existing regression cases for `live_input`. Kept outside the runtime code.
 use super::*;
 
 // Behavior tests explicitly enable both tools; auto-mash still starts OFF.

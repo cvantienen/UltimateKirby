@@ -102,10 +102,7 @@ impl ShieldUpB {
         let ready = c.grounded
             && !c.stopped
             && !lc.stopped
-            && matches!(
-                c.status,
-                crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
-            )
+            && crate::policies::out_of_shield::ground_grab_state(c.status)
             && c.shield_ready
             && c.can_up_special;
         if !allowed || !lc.gameplay || !self.receipt_pending() && !ready {

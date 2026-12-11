@@ -1,6 +1,14 @@
 //! Shared read-only native state vocabulary (skyline-smash d2ca90d lua_const).
 //! Own incapacitation and opponent punishability are deliberately distinct.
-pub mod fighter_status;
+pub mod fighter_status {
+    //! Fighter-specific status IDs verified against the pinned native constant table.
+    //! The fighter prefix matters because the same number can mean different states.
+
+    mod final_smash;
+    mod special;
+    pub use final_smash::*;
+    pub use special::*;
+}
 mod kind_statuses;
 pub use kind_statuses::up_special_status;
 pub mod status {

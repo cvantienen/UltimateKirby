@@ -8,6 +8,7 @@
 // Ignore only numerical rest, not genuine slow tumble/contact motion.
 /// `APPROACH_EPSILON` is a configuration value used by the Smash runtime.
 const APPROACH_EPSILON: f32 = 0.0001;
+use crate::fighters::native_states::{situation as situation_kind, status as status_kind};
 
 /// Spend the existing ray budget in the last five damage-hitstop frames rather
 /// than waiting until the last two. Global stop/unknown timers remain excluded.
@@ -101,9 +102,7 @@ impl FloorMotionHistory {
 /// The pinned status range covering damage-fly/reflect/fall, not ordinary
 /// airborne movement. Broadening it carelessly could cause unrelated dodges.
 pub fn is_tumble_status(status: i32) -> bool {
-    (crate::fighters::native_states::status::DAMAGE_FLY
-        ..=crate::fighters::native_states::status::DAMAGE_FALL)
-        .contains(&status)
+    (status_kind::DAMAGE_FLY..=status_kind::DAMAGE_FALL).contains(&status)
 }
 
 /// Statuses in which a shield press can be a tech or release request: tumble,
@@ -112,11 +111,7 @@ pub fn is_tumble_status(status: i32) -> bool {
 /// native adapter; aerial releases never receive a contact forecast.
 pub fn is_tech_status(status: i32) -> bool {
     is_tumble_status(status)
-        || matches!(
-            status,
-            crate::fighters::native_states::status::STOP_WALL
-                | crate::fighters::native_states::status::STOP_CEIL
-        )
+        || matches!(status, status_kind::STOP_WALL | status_kind::STOP_CEIL)
         || crate::fighters::ganondorf::guard_lockout_status(status)
 }
 
@@ -159,7 +154,7 @@ impl TechGate {
 pub fn tech_gate(status: i32, situation: i32, passive_disabled: bool, stopped: bool) -> TechGate {
     if !is_tumble_status(status) {
         TechGate::OutsideTumble
-    } else if situation != crate::fighters::native_states::situation::AIR {
+    } else if situation != situation_kind::AIR {
         TechGate::NotAirborne
     } else if passive_disabled {
         TechGate::PassiveDisabled
@@ -182,8 +177,8 @@ pub fn tech_gate_with_floor(
 ) -> TechGate {
     tech_gate(
         status,
-        if situation == crate::fighters::native_states::situation::GROUND && native_floor_tech {
-            crate::fighters::native_states::situation::AIR
+        if situation == situation_kind::GROUND && native_floor_tech {
+            situation_kind::AIR
         } else {
             situation
         },

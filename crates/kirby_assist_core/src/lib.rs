@@ -2,7 +2,7 @@
 //!
 //! The types in this crate are deliberately *logical*, not reverse-engineered
 //! Switch controller structs. The implemented Switch adapter in `src/live.rs`
-//! converts requests using `native_input`; examples use a pretend adapter.
+//! converts requests using `native_input`; the host validator checks configuration.
 //!
 //! Canonical module paths expose responsibility directly; no legacy root aliases.
 //!

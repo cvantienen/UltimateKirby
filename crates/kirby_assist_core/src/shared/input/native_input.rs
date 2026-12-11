@@ -8,6 +8,9 @@
 //! To support another button, verify its native position, add a conversion, and
 //! test held/pressed/released behavior plus preservation of unrelated inputs.
 use crate::live_input::{HID_A, HID_B, HID_L, HID_R, HID_X, HID_Y, HID_ZL, HID_ZR};
+use crate::shared::controller::action_owner::Owner;
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::survival::tech_input::{self, TechOutput};
 
 // MappedInputs::buttons is a different word from ControlModule button IDs.
 // Pinned HDR ext.rs a8f98eace1c6a7b45c88cb3f0ac1ef05426624dc, Buttons.
@@ -436,14 +439,14 @@ pub fn selected_controller_mapper(
 // Unsupported request bits naturally produce no native bits.
 /// Gets the mapper buttons result.
 pub fn mapper_buttons(hid: u64) -> u32 {
-    (u32::from(hid & HID_A != 0) * MAPPER_A)
-        | (u32::from(hid & HID_B != 0) * MAPPER_B)
-        | (u32::from(hid & HID_X != 0) * MAPPER_X)
-        | (u32::from(hid & HID_Y != 0) * MAPPER_Y)
-        | (u32::from(hid & HID_L != 0) * MAPPER_L)
-        | (u32::from(hid & HID_R != 0) * MAPPER_R)
-        | (u32::from(hid & HID_ZL != 0) * MAPPER_ZL)
-        | (u32::from(hid & HID_ZR != 0) * MAPPER_ZR)
+    bits_if(hid & HID_A != 0, MAPPER_A)
+        | bits_if(hid & HID_B != 0, MAPPER_B)
+        | bits_if(hid & HID_X != 0, MAPPER_X)
+        | bits_if(hid & HID_Y != 0, MAPPER_Y)
+        | bits_if(hid & HID_L != 0, MAPPER_L)
+        | bits_if(hid & HID_R != 0, MAPPER_R)
+        | bits_if(hid & HID_ZL != 0, MAPPER_ZL)
+        | bits_if(hid & HID_ZR != 0, MAPPER_ZR)
 }
 
 /// Converts read-only HID menu samples without expanding gameplay tape ownership.
@@ -558,7 +561,7 @@ pub struct ReceiptRequirements {
     pub grab_target: Option<u32>,
     pub dodge_punish_target: Option<u32>,
     pub dodge_target: Option<u32>,
-    pub up_special: Option<(u32, crate::shared::controller::action_owner::Owner)>,
+    pub up_special: Option<(u32, Owner)>,
 }
 
 impl ReceiptRequirements {
@@ -585,12 +588,11 @@ pub struct ProposalMetadata {
 impl ProposalMetadata {
     pub fn cancel_right_stick(
         self,
-        owner: Option<crate::shared::controller::action_owner::Owner>,
-        output: crate::shared::observations::gameplay::ControllerOutput,
+        owner: Option<Owner>,
+        output: ControllerOutput,
         situation: i32,
         fresh: bool,
     ) -> Option<[f32; 2]> {
-        use crate::shared::controller::action_owner::Owner;
         if owner == Some(Owner::Spacing) && output.owned & MAPPER_A == 0 {
             return None;
         }
@@ -625,7 +627,7 @@ pub struct MapperOutputAdjustments {
     pub literal_request: Option<u32>,
     pub spacing_attack: Option<(bool, [f32; 2], [f32; 2])>,
     pub release_guard: bool,
-    pub tech_output: Option<crate::shared::survival::tech_input::TechOutput>,
+    pub tech_output: Option<TechOutput>,
 }
 
 impl MapperOutputAdjustments {
@@ -653,7 +655,7 @@ impl MapperOutputAdjustments {
             buttons = mapped_literal_buttons(buttons, requested);
         }
         if let Some(tech) = self.tech_output {
-            buttons = crate::shared::survival::tech_input::mapped_guard(buttons, tech);
+            buttons = tech_input::mapped_guard(buttons, tech);
         }
         if let Some((attack, selected_left, selected_right)) = self.spacing_attack {
             let packet = mapped_spacing_input(buttons, attack, selected_left, selected_right);

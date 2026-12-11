@@ -1,4 +1,4 @@
-//! Existing regression cases for `manual_controls`. Kept outside the runtime code.
+// Existing regression cases for `manual_controls`. Kept outside the runtime code.
 use super::*;
 
 #[test]
