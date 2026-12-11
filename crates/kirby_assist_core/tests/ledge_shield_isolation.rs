@@ -1,25 +1,24 @@
 //! Ledge ownership, literal shield timing, and first-legal-frame shield grabs.
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Intent;
-use kirby_assist_core::shared::controller::action_owner::Owner;
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
 use kirby_assist_core::policies::grab_handoff::GrabHandoff;
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
 use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_R;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
 use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
 use kirby_assist_core::policies::out_of_shield::Context;
 use kirby_assist_core::policies::out_of_shield::OutOfShield;
 use kirby_assist_core::policies::spot_dodge::roll_read::Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::sequence_config::Sequence;
-use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_R;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
 fn c(status: i32, frame: f32) -> GameplayContext {
     GameplayContext {
         held: true,
@@ -43,7 +42,8 @@ fn own(context: GameplayContext) -> Context {
         frame: context.motion_frame,
         rate: context.motion_rate,
         stopped: context.stopped,
-        grounded: context.situation == kirby_assist_core::fighters::native_states::situation::GROUND,
+        grounded: context.situation
+            == kirby_assist_core::fighters::native_states::situation::GROUND,
         position: context.position,
         facing: context.facing,
         shield_ready: true,
@@ -84,12 +84,8 @@ fn enemy(status: i32, x: f32, frame: f32) -> Opponent {
         ..Default::default()
     }
 }
-fn settings() -> AssistSettings {
-    AssistSettings {
-        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        ..Default::default()
-    }
-}
+mod support;
+use support::bowser_settings as settings;
 fn recipe(event: &str, actions: &str) -> Sequence {
     Catalog::parse(&format!(
         "[bowser.roll.test]\nstart_delay=0\nreaction={event}:35:24\nactions={actions}\n"
@@ -155,7 +151,10 @@ fn saved_bowser_chase_grab_cannot_restore_retired_unshielded_runs() {
     for frame in 1..70 {
         let out = sample(
             &mut tool,
-            c(kirby_assist_core::fighters::native_states::CATCH, frame as f32),
+            c(
+                kirby_assist_core::fighters::native_states::CATCH,
+                frame as f32,
+            ),
             targets(
                 kirby_assist_core::fighters::native_states::CAPTURE_PULLED,
                 10.,
@@ -203,7 +202,12 @@ fn a_fresh_shield_grab_is_sent_on_its_first_legal_observation_without_dropping_g
         kirby_assist_core::fighters::native_states::GUARD_ON,
         kirby_assist_core::fighters::native_states::GUARD,
     ] {
-        for enemy_status in [0, kirby_assist_core::fighters::native_states::GUARD, 0x27, 0x57] {
+        for enemy_status in [
+            0,
+            kirby_assist_core::fighters::native_states::GUARD,
+            0x27,
+            0x57,
+        ] {
             let mut tool = OutOfShield::new();
             let out = sample(
                 &mut tool,
@@ -288,7 +292,10 @@ fn ledge_takeover_waits_for_prior_receipts_and_never_replaces_a_queued_grab_with
         Some(Owner::RollRead),
     ] {
         let mut h = GrabHandoff::new();
-        h.observe_native(true, Some(c(kirby_assist_core::fighters::native_states::GUARD, 0.)));
+        h.observe_native(
+            true,
+            Some(c(kirby_assist_core::fighters::native_states::GUARD, 0.)),
+        );
         h.mapped(0, previous, true, true, true);
         let mut ownership = ActionOwnership::new();
         if let Some(owner) = previous {
@@ -340,7 +347,10 @@ fn a_ledge_tapes_own_grab_receipt_preserves_both_authored_four_frame_shield_hold
     let mut tape = InputTimeline::new(sequence, enemy(0x77, 10., 0.));
     let mut h = GrabHandoff::new();
     for tick in 0..12 {
-        let context = c(kirby_assist_core::fighters::native_states::GUARD, tick as f32);
+        let context = c(
+            kirby_assist_core::fighters::native_states::GUARD,
+            tick as f32,
+        );
         h.observe_native(true, Some(context));
         h.reserve_ledge_inputs();
         let out = tape.sample(
@@ -460,11 +470,20 @@ fn stopped_or_missing_clock_samples_cannot_be_charged_to_a_queued_grab() {
 #[test]
 fn a_new_ledge_grab_requires_the_prior_receipt_to_end_and_a_new_input_edge() {
     let mut h = GrabHandoff::new();
-    h.observe_native(true, Some(c(kirby_assist_core::fighters::native_states::GUARD, 0.)));
+    h.observe_native(
+        true,
+        Some(c(kirby_assist_core::fighters::native_states::GUARD, 0.)),
+    );
     h.mapped(0, Some(Owner::OutOfShield), true, true, true);
     assert!(!h.reserve_ledge_inputs());
-    h.observe_native(true, Some(c(kirby_assist_core::fighters::native_states::CATCH, 0.)));
-    h.observe_native(true, Some(c(kirby_assist_core::fighters::native_states::GUARD, 0.)));
+    h.observe_native(
+        true,
+        Some(c(kirby_assist_core::fighters::native_states::CATCH, 0.)),
+    );
+    h.observe_native(
+        true,
+        Some(c(kirby_assist_core::fighters::native_states::GUARD, 0.)),
+    );
     h.mapped(1, Some(Owner::Ledge), true, true, true);
     assert!(
         !h.pending(),

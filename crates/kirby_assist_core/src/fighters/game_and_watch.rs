@@ -1,14 +1,13 @@
 //! Game & Watch's bounded, input-only projectile defense.
 //! No native writes or queued attacks.
-use crate::policies::autopilot_guard::Hitbox;
 use crate::fighters::fighter_tuning as tuning;
 use crate::fighters::fighter_tuning::Tuning;
-use crate::shared::observations::gameplay::ControllerOutput;
+use crate::policies::autopilot_guard::Hitbox;
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
 use crate::shared::native_input::MAPPER_B;
+use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::timing::AnimationClock;
 use crate::shared::timing::AnimationSample;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 /// Extra frames added to Oil Panic startup when predicting projectile contact.
 const REFLECT_CONTACT_SAFETY_MARGIN_FRAMES: f32 = 2.0;
@@ -72,13 +71,23 @@ impl Config {
         })
     }
     fn valid(self) -> bool {
-        [self.startup, self.margin, self.max_hold, self.half_width, self.height, self.half_depth]
-            .into_iter().all(f32::is_finite)
+        [
+            self.startup,
+            self.margin,
+            self.max_hold,
+            self.half_width,
+            self.height,
+            self.half_depth,
+        ]
+        .into_iter()
+        .all(f32::is_finite)
             && self.startup >= tuning::MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES
             && self.margin >= 0.
             && self.horizon() <= MAX_REFLECTOR_HORIZON_FRAMES
             && self.max_hold > 0.
-            && self.half_width > 0. && self.height > 0. && self.half_depth > 0.
+            && self.half_width > 0.
+            && self.height > 0.
+            && self.half_depth > 0.
     }
 
     /// Keep startup timing unchanged while adapting the estimated body to native size.
@@ -88,7 +97,8 @@ impl Config {
             height: self.height,
             half_depth: self.half_depth,
             ..Default::default()
-        }.scaled_body(scale)?;
+        }
+        .scaled_body(scale)?;
         self.half_width = body.half_width;
         self.height = body.height;
         self.half_depth = body.half_depth;
@@ -108,7 +118,9 @@ pub fn movable(status: i32, situation: i32) -> bool {
             matches!(status, crate::fighters::native_states::status::WAIT..=crate::fighters::native_states::status::JUMP_SQUAT | crate::fighters::native_states::status::SQUAT..=crate::fighters::native_states::status::LANDING_LIGHT | crate::fighters::native_states::status::GUARD_OFF | crate::fighters::native_states::status::OTTOTTO | crate::fighters::native_states::status::OTTOTTO_WAIT)
         }
         // Ordinary jump/fall only.
-        crate::fighters::native_states::situation::AIR => crate::fighters::native_states::jump_or_fall(status),
+        crate::fighters::native_states::situation::AIR => {
+            crate::fighters::native_states::jump_or_fall(status)
+        }
         _ => false,
     }
 }
@@ -438,7 +450,8 @@ impl Reflector {
         threat: Option<Threat>,
     ) -> ControllerOutput {
         let Some(config) = config.filter(|config| {
-            config.valid() && allowed
+            config.valid()
+                && allowed
                 && supports(c.kind)
                 && c.gauge.is_finite()
                 && (0.0..3.0).contains(&c.gauge)
@@ -451,7 +464,11 @@ impl Reflector {
         }
         let status = c.animation.status;
         let recovery_input = c.can_special
-            && crate::fighters::native_states::airborne_damage_input(status, c.situation, Some(0.0));
+            && crate::fighters::native_states::airborne_damage_input(
+                status,
+                c.situation,
+                Some(0.0),
+            );
         if recovery_input && !self.recovery_input {
             // A new damage episode needs a fresh defense, even against the
             // same lingering projectile generation attempted before the hit.
@@ -547,111 +564,8 @@ impl Reflector {
     }
 }
 
-/// Fixed number of projectile source entries retained by [`Sources`].
-pub const SOURCE_CAPACITY: usize = 32;
-/// Sentinel marking a vacant slot in the packed atomic record array.
-const EMPTY_SOURCE: u64 = u64::MAX;
-
-/// Bounded, allocation-free tracker of projectile identities that have
-/// attacked, pairing each battle-object ID with the generation of its attack.
-///
-/// Records are packed into atomics so a concurrent snapshot always observes a
-/// coherent ID/generation pair. Only copied IDs are retained, never native
-/// pointers; callers revalidate identity and team before reading geometry.
-pub struct Sources {
-    /// Packed `generation << 32 | id` records; `EMPTY_SOURCE` marks vacancy.
-    records: [AtomicU64; SOURCE_CAPACITY],
-    /// Round-robin replacement cursor used once every record is occupied.
-    next: AtomicUsize,
-    /// Monotonic wrapping counter assigned to each observed attack.
-    generation: AtomicU32,
-}
-
-impl Default for Sources {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Sources {
-    /// Constructs an empty tracker with generation zero.
-    pub const fn new() -> Self {
-        Self {
-            records: [const { AtomicU64::new(EMPTY_SOURCE) }; SOURCE_CAPACITY],
-            next: AtomicUsize::new(0),
-            generation: AtomicU32::new(0),
-        }
-    }
-
-    /// Records a weapon/item attack, advancing its generation. Non-projectile
-    /// categories are ignored. An already tracked object is refreshed in place
-    /// so a reused article or a fresh attack phase is not suppressed.
-    pub fn remember(&self, id: u32) {
-        if !matches!(
-            id >> 28,
-            crate::shared::observations::battle_objects::OBJECT_CATEGORY_WEAPON
-                | crate::shared::observations::battle_objects::OBJECT_CATEGORY_ITEM
-        ) {
-            return;
-        }
-        let generation = self
-            .generation
-            .fetch_add(1, Ordering::Relaxed)
-            .wrapping_add(1);
-        let record = (u64::from(generation) << 32) | u64::from(id);
-        let mut vacant = None;
-        for (index, slot) in self.records.iter().enumerate() {
-            let old = slot.load(Ordering::Relaxed);
-            if old != EMPTY_SOURCE && old as u32 == id {
-                slot.store(record, Ordering::Relaxed);
-                return;
-            }
-            if old == EMPTY_SOURCE {
-                vacant.get_or_insert(index);
-            }
-        }
-        // Reuse a vacant slot before evicting a live projectile.
-        let index =
-            vacant.unwrap_or_else(|| self.next.fetch_add(1, Ordering::Relaxed) % SOURCE_CAPACITY);
-        self.records[index].store(record, Ordering::Relaxed);
-    }
-
-    /// Copies every occupied record into an owned optional key array.
-    pub fn snapshot(&self) -> [Option<ProjectileKey>; SOURCE_CAPACITY] {
-        std::array::from_fn(|index| {
-            let record = self.records[index].load(Ordering::Relaxed);
-            (record != EMPTY_SOURCE).then_some(ProjectileKey {
-                id: record as u32,
-                generation: (record >> 32) as u32,
-            })
-        })
-    }
-
-    /// Clears the first record matching `id` without erasing a record that a
-    /// concurrent `remember` has already replaced.
-    pub fn forget(&self, id: u32) {
-        for slot in &self.records {
-            let old = slot.load(Ordering::Relaxed);
-            if old != EMPTY_SOURCE
-                && old as u32 == id
-                && slot
-                    .compare_exchange(old, EMPTY_SOURCE, Ordering::Relaxed, Ordering::Relaxed)
-                    .is_ok()
-            {
-                break;
-            }
-        }
-    }
-
-    /// Empties every slot and resets the cursor. The generation counter is
-    /// deliberately retained so reused IDs cannot collide with stale history.
-    pub fn clear(&self) {
-        for slot in &self.records {
-            slot.store(EMPTY_SOURCE, Ordering::Relaxed);
-        }
-        self.next.store(0, Ordering::Relaxed);
-    }
-}
+mod sources;
+pub use sources::{Sources, SOURCE_CAPACITY};
 
 #[cfg(test)]
 #[path = "../../tests/unit/fighter_game_and_watch.rs"]

@@ -1,0 +1,465 @@
+//! Ordered action execution against copied frame observations.
+use super::*;
+
+impl Timeline {
+    /// Parameter and geometry preconditions of an action about to run.
+    pub(super) fn invalid_step(&self, action: Action, f: &Frame) -> Option<&'static str> {
+        if let Action::LedgePosition {
+            offset,
+            strength,
+            tolerance,
+            brake,
+            frames,
+        } = action
+        {
+            if !f.grounded() {
+                return Some("ledge_position_requires_ground");
+            }
+            if !self.entered
+                && (!(0. ..=200.).contains(&offset)
+                    || !(0.3..=1.).contains(&strength)
+                    || !(0. ..=20.).contains(&tolerance)
+                    || !(0. ..=100.).contains(&brake)
+                    || !(1..=3600).contains(&frames))
+            {
+                return Some("invalid_ledge_position");
+            }
+        }
+        (needs_saved_ledge(action) && !f.anchor.is_some_and(finite2))
+            .then_some("saved_ledge_unavailable")
+    }
+    /// Capture per-action references once, at the observation that starts it.
+    pub(super) fn enter(&mut self, action: Action, f: &Frame) -> Option<&'static str> {
+        self.entered = true;
+        self.manual_epoch = f.ctx.manual_input_epoch;
+        self.origin = f.ctx.position[0];
+        match action {
+            Action::LedgePosition { offset, .. } => {
+                let Some(goal) = ledge_goal(f.ctx, f.anchor, f.inward, offset) else {
+                    return Some("ledge_position_unavailable");
+                };
+                self.origin = goal;
+            }
+            Action::Chase { gap, .. } => {
+                self.origin = if f.enemy_dx().abs() > gap { 1. } else { 0. };
+            }
+            _ => {}
+        }
+        self.direction = match action {
+            Action::Controller {
+                reference,
+                cstick_reference,
+                ..
+            } => {
+                let axis = |r| match r {
+                    InputReference::Screen => 1.,
+                    InputReference::Facing => f.ctx.facing.signum(),
+                    InputReference::Opponent => f.direction(Direction::Opponent),
+                };
+                self.cstick_direction = axis(cstick_reference);
+                axis(reference)
+            }
+            Action::OpponentInput { .. } => f.direction(Direction::Opponent),
+            Action::Input { relative: true, .. } | Action::Tap { .. } => f.ctx.facing.signum(),
+            // Grounded backward stick can turn the fighter around.
+            // Keep this action's initial direction rather than chasing
+            // that turnaround and alternating left/right each update.
+            Action::Drift {
+                direction: Direction::Backward,
+                ..
+            } => -f.ctx.facing.signum(),
+            Action::Face(d)
+            | Action::Walk { direction: d, .. }
+            | Action::Run { direction: d, .. } => f.direction(d),
+            _ => 0.0,
+        };
+        None
+    }
+    /// Runs the step.
+    pub(super) fn run_step(&mut self, action: Action, f: &Frame) -> Step {
+        match action {
+            Action::Empty | Action::EndFacing => Step::Advance(f.now),
+            Action::ElseFacing => self
+                .facing_jump()
+                .map_or(Step::End("invalid_facing_block"), Step::Goto),
+            Action::IfFacingLedge { away } => self.branch(
+                away,
+                self.ledge_facing,
+                "saved_ledge_facing_unavailable",
+                f.now,
+            ),
+            Action::IfFacingOpponent { away } => self.branch(
+                away,
+                f.fresh
+                    .and_then(|enemy| facing_toward(f.ctx, enemy.position[0])),
+                "facing_opponent_unavailable",
+                f.now,
+            ),
+            Action::Check {
+                condition,
+                value,
+                wait,
+            } => {
+                if condition_met(condition, f.ctx, f.fresh, value) {
+                    Step::Advance(f.now)
+                } else if f.elapsed >= f32::from(wait) {
+                    Step::End("condition_failed_or_timeout")
+                } else {
+                    Step::Output(neutral())
+                }
+            }
+            Action::ShieldUntilManual | Action::ShieldUntilBlock(_) if !f.grounded() => {
+                Step::Release("shield_requires_ground")
+            }
+            Action::ShieldUntilManual => Step::Output(guard_hold()),
+            Action::ShieldUntilBlock(frames) => {
+                self.blocked |= f.ctx.status == GUARD_DAMAGE;
+                if self.blocked
+                    && !f.ctx.shield_threat
+                    && (f.ctx.status != GUARD_DAMAGE
+                        || f.ctx.shield_stun_frames.is_some_and(|frames| frames <= 0))
+                {
+                    Step::Advance(f.now)
+                } else if !self.blocked && f.elapsed >= f32::from(frames) {
+                    Step::End("shield_wait_timeout")
+                } else {
+                    Step::Output(guard_hold())
+                }
+            }
+            Action::Input {
+                buttons,
+                stick,
+                frames,
+                relative,
+            } => self.step_input(buttons, stick, frames, relative, f),
+            Action::OpponentInput {
+                buttons,
+                stick,
+                frames,
+            } => {
+                if f.fresh.is_none() || frames == 0 {
+                    return Step::End("opponent_input_target_unavailable");
+                }
+                self.step_input(buttons, stick, frames, true, f)
+            }
+            Action::Tap {
+                buttons,
+                stick,
+                hold,
+                gap,
+                frames,
+            } => self.step_tap(buttons, stick, hold, gap, frames, f),
+            Action::Controller {
+                buttons,
+                stick,
+                cstick,
+                frames,
+                reference,
+                cstick_reference,
+            } => {
+                let opponent_relative = |r| matches!(r, InputReference::Opponent);
+                if (opponent_relative(reference) || opponent_relative(cstick_reference))
+                    && f.fresh.is_none()
+                {
+                    return Step::End("controller_target_unavailable");
+                }
+                if frames == 0 {
+                    return Step::End("invalid_controller_duration");
+                }
+                self.step_controller(buttons, stick, cstick, frames, f)
+            }
+            Action::CStick { stick, frames } => {
+                if let Some(end) = self.hold_ended(f, frames) {
+                    return end;
+                }
+                self.right_stick = stick;
+                Step::Output(controls([0.0; 2], cstick_buttons(stick)))
+            }
+            Action::Wait(frames) => self
+                .hold_ended(f, frames)
+                .unwrap_or(Step::Output(neutral())),
+            Action::Drift {
+                direction: d,
+                strength,
+                frames,
+            } => {
+                if let Some(end) = self.hold_ended(f, frames) {
+                    return end;
+                }
+                let dir = if d == Direction::Backward {
+                    self.direction
+                } else {
+                    f.direction(d)
+                };
+                Step::Output(controls([dir * strength, 0.0], 0))
+            }
+            Action::Face(d) => self.step_face(d, f),
+            Action::Walk {
+                units,
+                strength,
+                min_gap,
+                ..
+            } => self.step_walk(units, strength, min_gap, f),
+            Action::Run { units, .. } => self.step_run(units, f),
+            Action::LedgePosition {
+                strength,
+                tolerance,
+                brake,
+                frames,
+                ..
+            } => self.step_ledge_position(strength, tolerance, brake, frames, f),
+            Action::Chase {
+                strength, frames, ..
+            } => self.step_chase(strength, frames, f),
+            Action::Approach {
+                airborne,
+                strength,
+                frames,
+                gap,
+            } => Self::step_approach(airborne, strength, frames, gap, f),
+            Action::Range(range) => self.step_range(range, f),
+        }
+    }
+    fn step_tap(
+        &self,
+        buttons: u32,
+        mut stick: [f32; 2],
+        hold: u8,
+        gap: u8,
+        frames: u16,
+        f: &Frame,
+    ) -> Step {
+        if let Some(end) = self.hold_ended(f, frames) {
+            return end;
+        }
+        let period = (u16::from(hold) + u16::from(gap)).max(1);
+        let phase = f.elapsed.floor() as u16 % period;
+        Step::Output(if phase < u16::from(hold) {
+            stick[0] *= self.direction;
+            let mut output = shield_grab_input(f.ctx.status, controls(stick, buttons), [0.; 2]);
+            output.native_short_hop =
+                buttons & SEQUENCE_JUMP_BUTTONS != 0 && (hold == 1 || buttons & MAPPER_A != 0);
+            output
+        } else {
+            neutral()
+        })
+    }
+    fn step_controller(
+        &mut self,
+        buttons: u32,
+        mut stick: [f32; 2],
+        mut cstick: [f32; 2],
+        frames: u8,
+        f: &Frame,
+    ) -> Step {
+        if let Some(end) = self.hold_ended(f, frames) {
+            return end;
+        }
+        stick[0] *= self.direction;
+        cstick[0] *= self.cstick_direction;
+        self.right_stick = cstick;
+        let mut output = shield_grab_input(
+            f.ctx.status,
+            controls(stick, buttons | cstick_buttons(cstick)),
+            cstick,
+        );
+        output.native_short_hop =
+            buttons & SEQUENCE_JUMP_BUTTONS != 0 && (frames == 1 || buttons & MAPPER_A != 0);
+        Step::Output(output)
+    }
+    fn step_run(&self, units: f32, f: &Frame) -> Step {
+        if self.direction == 0.0 || (f.ctx.position[0] - self.origin) * self.direction >= units {
+            Step::Advance(f.now)
+        } else if self.walk_blocked(f) {
+            Step::End("walk_timeout")
+        } else {
+            Step::Output(controls([self.direction, 0.0], 0))
+        }
+    }
+    fn step_chase(&self, strength: f32, frames: u8, f: &Frame) -> Step {
+        if self.origin == 0. {
+            return Step::Advance(f.now);
+        }
+        if let Some(end) = self.hold_ended(f, frames) {
+            return end;
+        }
+        let dx = f.enemy_dx();
+        if !f.grounded() || !f.safe_ground(dx > 0.) {
+            return Step::End("unsafe_chase");
+        }
+        Step::Output(controls([dx.signum() * strength, 0.], 0))
+    }
+    fn step_approach(airborne: bool, strength: f32, frames: u8, gap: f32, f: &Frame) -> Step {
+        let dx = f.enemy_dx();
+        if dx.abs() <= gap || f.elapsed >= f32::from(frames) {
+            return Step::Advance(f.now);
+        }
+        // A file may place an air approach immediately after Jump;
+        // wait through squat, spending the explicitly configured time.
+        if airborne && f.ctx.situation != situation::AIR {
+            return Step::Output(neutral());
+        }
+        if !airborne && (!f.grounded() || !f.safe_ground(dx > 0.0)) {
+            return Step::End("unsafe_approach");
+        }
+        Step::Output(controls([dx.signum() * strength, 0.0], 0))
+    }
+    /// End of a plain timed hold: the next action starts exactly on the
+    /// boundary, not at the (possibly later) observation.
+    fn hold_ended(&self, f: &Frame, frames: impl Into<f32>) -> Option<Step> {
+        let frames = frames.into();
+        (f.elapsed >= frames).then_some(Step::Advance(self.step_start + frames))
+    }
+    fn facing_jump(&self) -> Option<u8> {
+        Some(self.facing_jumps[usize::from(self.cursor)]).filter(|jump| *jump != u8::MAX)
+    }
+    fn branch(&self, away: bool, toward: Option<bool>, missing: &'static str, now: f32) -> Step {
+        let Some(jump) = self.facing_jump() else {
+            return Step::End("invalid_facing_block");
+        };
+        match toward {
+            None => Step::End(missing),
+            Some(toward) if toward != away => Step::Advance(now),
+            Some(_) => Step::Goto(jump),
+        }
+    }
+    fn step_input(
+        &self,
+        buttons: u32,
+        mut stick: [f32; 2],
+        frames: u8,
+        relative: bool,
+        f: &Frame,
+    ) -> Step {
+        if frames == 0 {
+            if buttons == 0 || buttons & MAPPER_ZR != 0 && !f.grounded() {
+                return Step::Release("invalid_manual_hold_scope");
+            }
+        } else if let Some(end) = self.hold_ended(f, frames) {
+            return end;
+        }
+        if relative {
+            stick[0] *= self.direction;
+        }
+        let mut output = shield_grab_input(f.ctx.status, controls(stick, buttons), [0.; 2]);
+        // A one-frame recipe jump is an intentional short hop. Preserve that
+        // decision until the native mapper handles the cached output instead
+        // of relying on the mapper observing a very short release window.
+        output.native_short_hop =
+            buttons & SEQUENCE_JUMP_BUTTONS != 0 && (frames == 1 || buttons & MAPPER_A != 0);
+        Step::Output(output)
+    }
+    fn step_face(&mut self, d: Direction, f: &Frame) -> Step {
+        // Opponent/ledge references remain absolute targets. A
+        // crossing while native recovery prevents turning must not
+        // leave Face waiting for the opponent's old direction.
+        if matches!(
+            d,
+            Direction::Opponent
+                | Direction::AwayFromOpponent
+                | Direction::Ledge
+                | Direction::SavedLedge
+                | Direction::AwayFromLedge
+        ) {
+            self.direction = f.direction(d);
+        }
+        if facing_satisfied(f.ctx, self.direction) {
+            Step::Advance(f.now)
+        } else if f.elapsed >= f32::from(self.sequence.spatial_timeout) {
+            Step::End("face_timeout")
+        } else {
+            Step::Output(controls([self.direction * 0.3, 0.0], 0))
+        }
+    }
+    /// Shared stop conditions of ground locomotion toward `self.direction`.
+    fn walk_blocked(&self, f: &Frame) -> bool {
+        f.elapsed >= f32::from(self.sequence.spatial_timeout)
+            || !f.grounded()
+            || !f.safe_ground(self.direction > 0.0)
+    }
+    fn step_walk(&self, units: f32, strength: f32, min_gap: Option<f32>, f: &Frame) -> Step {
+        let dir = self.direction;
+        let distance = (f.ctx.position[0] - self.origin) * dir;
+        let gap = f.enemy_dx() * dir;
+        let speed = (f.ctx.velocity[0] * dir).max(0.0);
+        let stopping = if min_gap.is_some() {
+            speed + stopping_distance(f.ctx, speed)
+        } else {
+            0.0
+        };
+        if dir == 0.0
+            || distance + stopping >= units
+            || min_gap.is_some_and(|min| gap <= min + stopping)
+        {
+            Step::Advance(f.now)
+        } else if self.walk_blocked(f) {
+            Step::End("unsafe_ground_or_air")
+        } else {
+            Step::Output(controls([dir * strength, 0.0], 0))
+        }
+    }
+    fn step_ledge_position(
+        &self,
+        strength: f32,
+        tolerance: f32,
+        brake: f32,
+        frames: u16,
+        f: &Frame,
+    ) -> Step {
+        let ctx = f.ctx;
+        let dx = self.origin - ctx.position[0];
+        if !dx.is_finite() || !ctx.velocity[0].is_finite() {
+            return Step::End("ledge_position_unavailable");
+        }
+        if ledge_arrived(ctx, self.origin, tolerance, brake) {
+            return Step::Advance(f.now);
+        }
+        let dir = dx.signum();
+        if !f.grounded() || !f.safe_ground(dir > 0.) || f.elapsed >= f32::from(frames) {
+            return Step::End("ledge_position_timeout_or_unsafe_ground");
+        }
+        let speed = (ctx.velocity[0] * dir).max(0.);
+        let stopping = stopping_distance(ctx, speed);
+        let input = if brake > 0.
+            && (dx.abs() <= tolerance || speed > 0. && dx.abs() <= stopping + speed + tolerance)
+        {
+            0.
+        } else if brake > 0. && dx.abs() < brake {
+            (strength * dx.abs() / brake).clamp(0.3, strength)
+        } else {
+            strength
+        };
+        Step::Output(controls([dir * input, 0.], 0))
+    }
+    fn step_range(&self, range: RangeCheck, f: &Frame) -> Step {
+        if range == RangeCheck::Ignore {
+            return Step::Advance(f.now);
+        }
+        let max = match range {
+            RangeCheck::Verify(value) => value,
+            RangeCheck::FighterGrabRange | RangeCheck::FighterGrabRangeInstant => {
+                if !f.grab_reach.is_finite() || f.grab_reach <= 0.0 {
+                    return Step::End("range_check_failed");
+                }
+                f.grab_reach
+            }
+            RangeCheck::Ignore => unreachable!(),
+        };
+        // Only the non-instant fighter grab range is an authored wait.
+        // Immediate checks must use the target from this observation.
+        if range != RangeCheck::FighterGrabRange && f.fresh.is_none() {
+            return Step::End("range_check_failed");
+        }
+        if f.enemy_dx().abs() <= max {
+            Step::Advance(f.now)
+        } else if range != RangeCheck::FighterGrabRange
+            || f.elapsed >= f32::from(self.sequence.spatial_timeout)
+        {
+            Step::End("range_check_failed")
+        } else if shielding(f.ctx.status) {
+            Step::Output(guard_hold())
+        } else {
+            Step::Output(neutral())
+        }
+    }
+}

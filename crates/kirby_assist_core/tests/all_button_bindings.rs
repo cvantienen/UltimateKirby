@@ -2,21 +2,23 @@
 use kirby_assist_core::config::button_bindings::Builtin;
 use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::manual_controls::TURBO_TRIGGER;
-use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::sequence_config::persist;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::sequence_config::Sequence;
 use kirby_assist_core::settings_menu::MenuRow;
 use kirby_assist_core::settings_menu::MenuSelection;
 use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
+use kirby_assist_core::shared::native_input::*;
 fn menu_action(m: &mut MenuSelection, p: &MenuPresets, label: &str) {
     m.input(0, p);
     m.input(MAPPER_L, p);
     m.input(MAPPER_L | MAPPER_ZR, p);
     m.input(MAPPER_L, p);
-    let index = m.menu_actions().iter().position(|action| *action == label)
+    let index = m
+        .menu_actions()
+        .iter()
+        .position(|action| *action == label)
         .expect("contextual action must be available");
     for _ in 0..index {
         m.input(MAPPER_L | MAPPER_DPAD_DOWN, p);
@@ -37,12 +39,8 @@ fn token(slot: PresetSlot) -> &'static str {
         _ => unreachable!(),
     }
 }
-fn presets(text: &str) -> MenuPresets {
-    let mut p = FighterProfiles::default();
-    p.add_sequence_choices(&Catalog::parse(text).unwrap())
-        .unwrap();
-    p.profile(15).unwrap().menu_options
-}
+mod support;
+use support::bowser_presets as presets;
 fn input(m: &mut MenuSelection, p: &MenuPresets, raw: u32, layout: ControlLayout) -> u32 {
     m.set_binding_input(raw, layout);
     m.input(layout.policy_buttons(raw), p)
@@ -93,12 +91,22 @@ fn battle_button_sequences_survive_committed_polls_in_both_layouts() {
                 for _ in 0..4 {
                     m.set_binding_input(raw, layout);
                     m.input_with_editing(layout.policy_buttons(raw), &p, false);
-                    assert_eq!(m.preview_slot, Some(slot), "{layout:?} {slot:?} held={held}");
+                    assert_eq!(
+                        m.preview_slot,
+                        Some(slot),
+                        "{layout:?} {slot:?} held={held}"
+                    );
                     assert!(!m.cancel_pending);
-                    assert!(m.settings(&p, kirby_assist_core::config::settings::AssistSettings {
-                        enabled: false,
-                        ..Default::default()
-                    }).enabled);
+                    assert!(
+                        m.settings(
+                            &p,
+                            kirby_assist_core::config::settings::AssistSettings {
+                                enabled: false,
+                                ..Default::default()
+                            }
+                        )
+                        .enabled
+                    );
                 }
             }
         }
@@ -111,7 +119,11 @@ fn battle_still_cancels_training_only_previews_and_editors() {
     for editor_open in [false, true] {
         let mut m = MenuSelection::new(&p);
         m.input_with_editing(0, &p, true);
-        m.preview_slot = Some(if editor_open { PresetSlot::Y } else { PresetSlot::Neutral });
+        m.preview_slot = Some(if editor_open {
+            PresetSlot::Y
+        } else {
+            PresetSlot::Neutral
+        });
         m.recipe_editing = editor_open;
         m.input_with_editing(0, &p, false);
         assert!(m.preview_slot.is_none());
@@ -223,22 +235,35 @@ fn stick_click_menu_controls_win_only_when_menu_is_visible() {
         m.show_quick();
         input(&mut m, &p, 0, ControlLayout::Default);
         input(&mut m, &p, slot.button(), ControlLayout::Default);
-        assert_eq!(m.preview_slot, Some(slot), "bare stick clicks keep gameplay bindings");
+        assert_eq!(
+            m.preview_slot,
+            Some(slot),
+            "bare stick clicks keep gameplay bindings"
+        );
         m.preview_slot = None;
         input(&mut m, &p, 0, ControlLayout::Default);
-        input(&mut m, &p, MAPPER_L | MENU_STICK_CLICK, ControlLayout::Default);
+        input(
+            &mut m,
+            &p,
+            MAPPER_L | MENU_STICK_CLICK,
+            ControlLayout::Default,
+        );
         assert!(m.preview_slot.is_none());
         input(&mut m, &p, MAPPER_L, ControlLayout::Default);
-        assert!(m.recipe_editing, "modified R3 opens the focused recipe editor");
+        assert!(
+            m.recipe_editing,
+            "modified R3 opens the focused recipe editor"
+        );
     }
 }
 #[test]
 fn builtin_save_defaults_round_trip_in_every_new_slot() {
     let original = "[bowser.neutral.perfect]\nstart_delay=7\ndefault=true\nactions=down_smash:4\n";
     for slot in PresetSlot::BUTTONS {
-        for builtin in Builtin::ALL.into_iter().filter(|builtin| {
-            Builtin::parse(builtin.token()) == Some(*builtin)
-        }) {
+        for builtin in Builtin::ALL
+            .into_iter()
+            .filter(|builtin| Builtin::parse(builtin.token()) == Some(*builtin))
+        {
             let sequence = Sequence {
                 builtin: Some(builtin),
                 ..Default::default()
@@ -308,7 +333,13 @@ fn builtins_can_be_selected_and_saved_as_default_from_editor() {
         menu_action(&mut m, &p, "Edit sequence");
         assert!(m.recipe_editing);
         menu_action(&mut m, &p, "Save sequence");
-        assert!(m.save_requested && m.default_requested, "builtin={builtin:?} status={:?} row={:?} editing={}", m.save_status, m.row, m.recipe_editing);
+        assert!(
+            m.save_requested && m.default_requested,
+            "builtin={builtin:?} status={:?} row={:?} editing={}",
+            m.save_status,
+            m.row,
+            m.recipe_editing
+        );
         assert!(m
             .recipe_panel(&p)
             .header
@@ -374,11 +405,11 @@ fn builtin_in_compact_selector_is_not_started_as_an_empty_test_tape() {
 
 #[test]
 fn every_button_slot_executes_its_saved_tape_on_ground_and_in_air() {
+    use kirby_assist_core::config::settings::AssistSettings;
+    use kirby_assist_core::policies::ledge_trap::LedgeTrap;
     use kirby_assist_core::shared::observations::gameplay::GameplayContext;
     use kirby_assist_core::shared::observations::gameplay::MotionTiming;
     use kirby_assist_core::shared::observations::gameplay::Opponent;
-    use kirby_assist_core::policies::ledge_trap::LedgeTrap;
-    use kirby_assist_core::config::settings::AssistSettings;
     for slot in PresetSlot::BUTTONS {
         for situation in [
             kirby_assist_core::fighters::native_states::situation::GROUND,
@@ -589,7 +620,10 @@ fn visible_menu_dpad_remaps_work_without_the_menu_modifier() {
 }
 #[test]
 fn assigned_l_remains_active_while_browsing_the_compact_selector() {
-    assert_eq!(Catalog::parse("[bowser.l.ledge]\nbuiltin=ledge_assist\ndefault=true\n").unwrap_err(), "line 1: unknown situation l");
+    assert_eq!(
+        Catalog::parse("[bowser.l.ledge]\nbuiltin=ledge_assist\ndefault=true\n").unwrap_err(),
+        "line 1: unknown situation l"
+    );
     let p = presets("");
     let layout = ControlLayout::Default;
     let mut m = MenuSelection::new(&p);
@@ -613,10 +647,13 @@ fn assigned_l_remains_active_while_browsing_the_compact_selector() {
 }
 #[test]
 fn simulated_sequences_use_default_button_meanings_without_running_custom_bindings() {
-    use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
     use kirby_assist_core::manual_controls::ManualOverlay;
     use kirby_assist_core::manual_controls::TurboOutput;
-    assert_eq!(Catalog::parse("[bowser.l.jump]\nbuiltin=normal\ndefault=true\n").unwrap_err(), "line 1: unknown situation l");
+    use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+    assert_eq!(
+        Catalog::parse("[bowser.l.jump]\nbuiltin=normal\ndefault=true\n").unwrap_err(),
+        "line 1: unknown situation l"
+    );
     let p=presets("[bowser.x.ledge]\nbuiltin=ledge_assist\ndefault=true\n[bowser.dpad_down.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let mut m = MenuSelection::new(&p);
@@ -640,9 +677,9 @@ fn simulated_sequences_use_default_button_meanings_without_running_custom_bindin
 
 #[test]
 fn explicit_sequence_dpad_is_not_suppressed_as_a_custom_physical_binding() {
-    use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
     use kirby_assist_core::manual_controls::sequence_taunt_reservation;
     use kirby_assist_core::manual_controls::suppress_reserved_taunts;
+    use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
     for (dpad, mapped) in [(1, 0x400), (4, 0x1000), (2, 0x6000), (8, 0x6000)] {
         assert_eq!(suppress_reserved_taunts(mapped, 0xf), 0);
         let reserved = sequence_taunt_reservation(0xf, dpad, SEQUENCE_BUTTONS);
@@ -877,9 +914,12 @@ fn retired_trigger_bindings_cannot_consume_jump_guard_or_grab_in_either_layout()
         ("zr", "builtin=ledge_assist"),
     ] {
         let source = format!("[bowser.{slot}.saved]\n{body}\n");
-        assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 1: unknown situation {slot}"));
+        assert_eq!(
+            Catalog::parse(&source).unwrap_err(),
+            format!("line 1: unknown situation {slot}")
+        );
     }
-    let source="[bowser.y.grab]\nstart_delay=0\nactions=grab:4\ndefault=true\n";
+    let source = "[bowser.y.grab]\nstart_delay=0\nactions=grab:4\ndefault=true\n";
     let cat = Catalog::parse(source).unwrap();
     assert_eq!(cat.entries().len(), 1);
     let p = presets(source);
@@ -931,11 +971,18 @@ fn retired_trigger_bindings_cannot_consume_jump_guard_or_grab_in_either_layout()
 #[test]
 fn native_triggers_are_identical_with_selector_hidden_open_and_closed_again() {
     use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
-    for (slot, id, builtin) in [("zl", "jump", "normal"), ("r", "bad", "short_hop"), ("zr", "bad", "turbo_teabag")] {
+    for (slot, id, builtin) in [
+        ("zl", "jump", "normal"),
+        ("r", "bad", "short_hop"),
+        ("zr", "bad", "turbo_teabag"),
+    ] {
         let source = format!("[bowser.{slot}.{id}]\nbuiltin={builtin}\ndefault=true\n");
-        assert_eq!(Catalog::parse(&source).unwrap_err(), format!("line 1: unknown situation {slot}"));
+        assert_eq!(
+            Catalog::parse(&source).unwrap_err(),
+            format!("line 1: unknown situation {slot}")
+        );
     }
-    let p=presets("");
+    let p = presets("");
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         for source in [MAPPER_R, MAPPER_ZL, MAPPER_ZR] {
             let mut m = MenuSelection::new(&p);
@@ -1091,7 +1138,10 @@ fn r3_default_swaps_visible_menu_but_l_r3_only_navigates() {
         battle_input(&mut menu, &p, 0, layout);
         let consumed = battle_input(&mut menu, &p, modifier | r3, layout);
         assert_ne!(layout.physical_buttons(consumed) & r3, 0);
-        assert!(!menu.recipe_editing, "outside Training modified R3 must not open an editor");
+        assert!(
+            !menu.recipe_editing,
+            "outside Training modified R3 must not open an editor"
+        );
         assert!(menu.l_spacing_selected(), "menu gesture cannot double-swap");
         battle_input(&mut menu, &p, r3, layout);
         assert!(menu.l_spacing_selected(), "page press remains quarantined");
@@ -1123,7 +1173,10 @@ fn menu_explicit_r3_recipe_keeps_its_role_and_page_chord_never_starts_it() {
         let consumed = battle_input(&mut menu, &p, modifier | r3, layout);
         assert!(menu.preview_slot.is_none());
         assert_ne!(layout.physical_buttons(consumed) & r3, 0);
-        assert!(!menu.recipe_editing, "outside Training modified R3 must not open an editor");
+        assert!(
+            !menu.recipe_editing,
+            "outside Training modified R3 must not open an editor"
+        );
         assert!(!menu.l_spacing_selected());
     }
 }

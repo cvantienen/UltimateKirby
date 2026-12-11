@@ -2,6 +2,19 @@
 use super::*;
 use crate::{live_input::LiveConfig, settings_menu::MenuSelection};
 
+impl FighterProfiles {
+    pub(crate) fn from_test_file() -> Self {
+        let catalog = crate::sequence_config::Catalog::parse(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/legacy_sequences.txt"
+        )))
+        .unwrap();
+        let mut profiles = Self::default();
+        profiles.add_sequence_choices(&catalog).unwrap();
+        profiles
+    }
+}
+
 #[test]
 fn individual_profile_modules_preserve_public_identities() {
     for (profile, name, kind) in [
@@ -19,7 +32,11 @@ fn individual_profile_modules_preserve_public_identities() {
         ),
         (pyra::profile(), "pyra", pyra::FIGHTER_KIND),
         (mythra::profile(), "mythra", mythra::FIGHTER_KIND),
-        (sora::profile(), "sora", crate::fighters::fighter_kinds::SORA),
+        (
+            sora::profile(),
+            "sora",
+            crate::fighters::fighter_kinds::SORA,
+        ),
     ] {
         assert_eq!(profile.name, name);
         assert_eq!(profile.fighter_kind, kind);
@@ -62,13 +79,22 @@ fn startup_builds_every_fighter_and_five_menus_from_the_file_only() {
 }
 #[test]
 fn non_ledge_numeric_settings_cannot_override_selected_file_scheduling() {
-    for (key, value) in [("ledge_nair_hit_lead_frames", "19"), ("ledge_stone_startup_frames", "13"), ("ledge_stone_hit_lead_frames", "1")] {
+    for (key, value) in [
+        ("ledge_nair_hit_lead_frames", "19"),
+        ("ledge_stone_startup_frames", "13"),
+        ("ledge_stone_hit_lead_frames", "1"),
+    ] {
         let source = format!("ledge_trap=true\n{key}={value}");
-        assert_eq!(LiveConfig::parse(&source).unwrap_err(), format!("invalid config line 2: {key}={value}"));
+        assert_eq!(
+            LiveConfig::parse(&source).unwrap_err(),
+            format!("invalid config line 2: {key}={value}")
+        );
     }
     let config = LiveConfig::parse("ledge_trap=true").unwrap();
     let profiles = FighterProfiles::from_test_file();
-    let profile = profiles.profile(crate::fighters::fighter_kinds::KIRBY).unwrap();
+    let profile = profiles
+        .profile(crate::fighters::fighter_kinds::KIRBY)
+        .unwrap();
     let menu = MenuSelection::new(&profile.menu_options);
     let a = menu.settings(&profile.menu_options, profile.apply(config.assist));
     let b = menu.settings(
@@ -87,7 +113,9 @@ fn file_menu_rebuild_replaces_removed_sections_instead_of_retaining_choices() {
         crate::sequence_config::Catalog::parse("[kirby.neutral.only]\nstart_delay=2\nactions=jab")
             .unwrap();
     profiles.add_sequence_choices(&file).unwrap();
-    let kirby = profiles.profile(crate::fighters::fighter_kinds::KIRBY).unwrap();
+    let kirby = profiles
+        .profile(crate::fighters::fighter_kinds::KIRBY)
+        .unwrap();
     assert_eq!(kirby.menu_options.lists[0].options.len(), 1);
     assert_eq!(kirby.menu_options.lists[0].options[0].id, "only");
     assert!(kirby.menu_options.lists[1].options.is_empty());
@@ -110,7 +138,10 @@ fn retired_ledge_timing_keys_are_rejected_in_older_config_files() {
         "ledge_grab_buffer_frames",
         "ledge_getup_attack",
     ] {
-        assert_eq!(LiveConfig::parse(&format!("# saved setting\n{key}=retired")).unwrap_err(), format!("invalid config line 2: {key}=retired"));
+        assert_eq!(
+            LiveConfig::parse(&format!("# saved setting\n{key}=retired")).unwrap_err(),
+            format!("invalid config line 2: {key}=retired")
+        );
     }
 }
 
@@ -134,9 +165,10 @@ fn profile_grab_facts_follow_the_matching_reference_row() {
     for profile in profiles.profiles.values() {
         let grab_data = profile.grab.grab;
 
-        if let Some(reference) =
-            crate::fighters::fighter_data::ordinary_grab(profile.fighter_kind, crate::fighters::native_states::CATCH)
-        {
+        if let Some(reference) = crate::fighters::fighter_data::ordinary_grab(
+            profile.fighter_kind,
+            crate::fighters::native_states::CATCH,
+        ) {
             assert_eq!(
                 grab_data.standing_startup, reference.first,
                 "{}",

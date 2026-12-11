@@ -47,6 +47,154 @@ fn sample(now: Instant) -> MatchSample {
         fighters,
     }
 }
+#[test]
+fn workbench_decodes_native_recording_fields_without_loss() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let now = Instant::now();
+    let mut first = sample(now);
+    let fighter = first.fighters[2].as_mut().unwrap();
+    fighter.situation = 0;
+    fighter.team = u64::MAX;
+    fighter.hitstop = Some(u64::MAX);
+    fighter.reaction = Some(3.5);
+    fighter.shield_stun = Some(12);
+    fighter.stocks = Some(3);
+    fighter.additional.shield = Some(ShieldHealth {
+        current: 40.0,
+        maximum: 50.0,
+    });
+    fighter.additional.jumps = Some(JumpCounts {
+        used: 1,
+        maximum: 2,
+    });
+    fighter.additional.hit_status = Some(4);
+    fighter.additional.ground_contact = [true, false, true, false];
+    fighter.additional.transitions = [true; 16];
+    fighter.additional.battle = Some(sampling::BattleContext {
+        entry_id: 2,
+        position_z: -2.0,
+        scale: 1.25,
+        motion_end: 45.0,
+        cancel_enabled: true,
+        passable_ground: true,
+        infliction_hit: true,
+        active_attacks: 0x8001,
+        capture_targets: [None, Some(99)],
+        dead_area: 4,
+    });
+    fighter.additional.surfaces[2] = Some(sampling::SurfaceContact {
+        position: [12.0, 30.0],
+        normal: [-1.0, 0.0],
+        material: u64::MAX,
+    });
+    let objects = [sampling::ObjectSample {
+        id: 0x10000001,
+        kind: 19,
+        owner: u64::MAX,
+        status: 4,
+        position: [1.0, 2.0, 3.0],
+        velocity: [-4.0, 5.0],
+        active_attacks: 3,
+    }];
+    let mut recording = Recording::new(4096).unwrap();
+    recording.begin(&first).unwrap();
+    recording.append_with_objects(&first, &objects).unwrap();
+    recording
+        .attach_observations(
+            first.generation,
+            first.update,
+            &[recording::QueryObservation {
+                object: 71,
+                update: first.update,
+                captured: now,
+                query: 20,
+                value_type: 4,
+                args: [55, 0, 0, 0, 0],
+                value: u64::from(3.5f32.to_bits()),
+            }],
+            &[recording::ControllerObservation {
+                index: 0,
+                object: 71,
+                update: first.update,
+                captured: now,
+                current: true,
+                physical: Some(recording::ControllerState {
+                    buttons: u64::MAX,
+                    sticks: [0.0, 1.0, 0.0, 0.0],
+                    triggers: [0.0, 0.5],
+                }),
+                mapped: Some(recording::ControllerState {
+                    buttons: 32,
+                    sticks: [-127.0, 127.0, 0.0, 0.0],
+                    triggers: [0.0, 0.0],
+                }),
+            }],
+            recording::Coverage {
+                scope: 7,
+                query_dropped: 2,
+                controller_dropped: 0,
+                unavailable_queries: 1,
+            },
+        )
+        .unwrap();
+    recording.set_result(recording::MatchResult { winners: 4 });
+    recording.finish(EndReason::Ended).unwrap();
+    let script = r#"
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]) / 'tools/workbench_app'))
+from workbench_battle import decode
+parsed = decode(sys.stdin.buffer.read())
+assert parsed['summary']['version'] == 4
+assert parsed['summary']['winner_entries'] == [2]
+row = parsed['records'][0]
+assert row['roster'] == [{'slot': 2, 'id': 71}]
+f = row['fighters'][0]
+assert (f['slot'], f['id'], f['kind'], f['status'], f['previous_status'], f['situation']) == (2, 71, -2, 11, 10, 0)
+assert f['team'] == f['hitstop'] == '18446744073709551615'
+assert (f['motion'], f['frame'], f['rate'], f['x'], f['y'], f['facing'], f['vx'], f['vy'], f['damage']) == ('0x1234', 1.25, .75, -5., 6., -1., 2., -3., 44.5)
+assert f['stopped'] and not f['damage_stop'] and f['captured']
+assert f['capture_links'] == [False, True]
+assert (f['reaction'], f['shield_stun'], f['shield'], f['jumps'], f['hit_status'], f['stocks']) == (3.5, 12, [40., 50.], [1, 2], 4, '3')
+assert (f['ground_contact'], f['transitions']) == (5, 65535)
+assert f['battle'] == {'entry': 2, 'z': -2., 'scale': 1.25, 'motion_end': 45., 'cancel_enabled': True, 'passable_ground': True, 'infliction_hit': True, 'active_attacks': 32769, 'capture_targets': [None, 99], 'dead_area': 4}
+assert f['surfaces'] == [{'side': 'right', 'position': [12., 30.], 'normal': [-1., 0.], 'material': '18446744073709551615'}]
+assert row['objects'] == [{'id': 268435457, 'kind': 19, 'owner': '18446744073709551615', 'status': 4, 'position': [1., 2., 3.], 'velocity': [-4., 5.], 'active_attacks': 3}]
+q = row['queries'][0]
+assert (q['object'], q['update'], q['query'], q['source'], q['value_type'], q['value']) == (71, '23', 20, 'native', 'f32', 3.5)
+assert q['args'] == ['55', '0', '0', '0', '0']
+c = row['controllers'][0]
+assert (c['index'], c['object'], c['update'], c['verified_current']) == (0, 71, '23', True)
+assert c['physical']['buttons'] == '0xffffffffffffffff'
+assert c['physical']['triggers'] == [0., .5]
+assert c['mapped']['sticks'] == [-127., 127., 0., 0.]
+assert c['mapped']['triggers'] is None and not c['mapped']['triggers_available']
+assert row['capture_coverage'] == {'scope': 7, 'query_dropped': 2, 'controller_dropped': 0, 'unavailable_queries': 1}
+"#;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut child = Command::new("python3")
+        .arg("-c")
+        .arg(script)
+        .arg(root)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(recording.bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 fn u64_at(bytes: &[u8], offset: usize) -> u64 {
     u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
 }
@@ -71,7 +219,7 @@ fn records_actual_callback_timing_and_finalizes_versioned_metadata() {
     recording.finish(EndReason::Interrupted).unwrap();
     let bytes = recording.bytes();
     assert_eq!(&bytes[..8], b"KBRYREC\0");
-    assert_eq!(u16_at(bytes, 8), 3);
+    assert_eq!(u16_at(bytes, 8), 4);
     assert_eq!(u16_at(bytes, 10), 128);
     assert_eq!(bytes[12], 1);
     assert_eq!(bytes[14], EndReason::Interrupted as u8);
@@ -232,12 +380,24 @@ fn all_raw_fighter_fields_and_optional_controller_values_are_encoded() {
 
 #[test]
 fn battle_context_preserves_attack_slots_links_and_stage_contact() {
-    for targets in [[None, None], [Some(88), None], [None, Some(99)], [Some(88), Some(99)]] {
+    for targets in [
+        [None, None],
+        [Some(88), None],
+        [None, Some(99)],
+        [Some(88), Some(99)],
+    ] {
         let mut first = sample(Instant::now());
         first.fighters[2].as_mut().unwrap().additional.battle = Some(sampling::BattleContext {
-            entry_id: 3, position_z: -2.5, scale: 1.25, motion_end: 45.5,
-            cancel_enabled: true, passable_ground: false, infliction_hit: true,
-            active_attacks: 0x8001, capture_targets: targets, dead_area: 4,
+            entry_id: 3,
+            position_z: -2.5,
+            scale: 1.25,
+            motion_end: 45.5,
+            cancel_enabled: true,
+            passable_ground: false,
+            infliction_hit: true,
+            active_attacks: 0x8001,
+            capture_targets: targets,
+            dead_area: 4,
         });
         let mut recording = Recording::new(4096).unwrap();
         recording.begin(&first).unwrap();
@@ -253,7 +413,10 @@ fn battle_context_preserves_attack_slots_links_and_stage_contact() {
         }
         assert_eq!(context[16], 5);
         assert_eq!(u16_at(context, 17), 0x8001);
-        assert_eq!(context[19], u8::from(targets[0].is_some()) | (u8::from(targets[1].is_some()) << 1));
+        assert_eq!(
+            context[19],
+            u8::from(targets[0].is_some()) | (u8::from(targets[1].is_some()) << 1)
+        );
         let mut offset = 20;
         for target in targets.into_iter().flatten() {
             assert_eq!(u32_at(context, offset), target);
@@ -269,11 +432,18 @@ fn battle_context_preserves_attack_slots_links_and_stage_contact() {
 fn surface_contacts_and_projectile_states_are_saved_in_slot_order() {
     let mut first = sample(Instant::now());
     first.fighters[2].as_mut().unwrap().additional.surfaces[2] = Some(sampling::SurfaceContact {
-        position: [12.0, 30.0], normal: [-1.0, 0.0], material: 77,
+        position: [12.0, 30.0],
+        normal: [-1.0, 0.0],
+        material: 77,
     });
     let object = sampling::ObjectSample {
-        id: 0x10000001, kind: 19, owner: 71, status: 4,
-        position: [1.0, 2.0, 3.0], velocity: [-4.0, 5.0], active_attacks: 3,
+        id: 0x10000001,
+        kind: 19,
+        owner: 71,
+        status: 4,
+        position: [1.0, 2.0, 3.0],
+        velocity: [-4.0, 5.0],
+        active_attacks: 3,
     };
     let mut recording = Recording::new(4096).unwrap();
     recording.begin(&first).unwrap();
@@ -301,7 +471,10 @@ fn surface_contacts_and_projectile_states_are_saved_in_slot_order() {
     assert_eq!(u32_at(record, 0) as usize, record.len());
     let mut bounded = Recording::new(recording.bytes().len() - 1).unwrap();
     bounded.begin(&first).unwrap();
-    assert_eq!(bounded.append_with_objects(&first, &[object]).unwrap(), AppendOutcome::Truncated);
+    assert_eq!(
+        bounded.append_with_objects(&first, &[object]).unwrap(),
+        AppendOutcome::Truncated
+    );
     assert_eq!(bounded.bytes().len(), HEADER_LEN);
 }
 
@@ -343,4 +516,289 @@ fn generation_and_backwards_callbacks_are_rejected_without_partial_records() {
     ));
     assert_eq!(recording.bytes().len(), length);
     assert_eq!(recording.metrics().records, 1);
+}
+
+#[test]
+fn v4_extensions_preserve_typed_values_controller_provenance_and_atomic_limits() {
+    use recording::{ControllerObservation, ControllerState, Coverage, QueryObservation};
+    let now = Instant::now();
+    let sample = MatchSample {
+        fighters: [None; CAPACITY],
+        roster_ids: [None; CAPACITY],
+        ..sample(now)
+    };
+    let query = QueryObservation {
+        object: 99,
+        update: sample.update,
+        captured: now,
+        query: 4,
+        value_type: 4,
+        args: [u64::MAX, 42, 0, 0, 0],
+        value: (-3.25f32).to_bits() as u64,
+    };
+    let controller = ControllerObservation {
+        index: 3,
+        object: sample.local,
+        update: sample.update,
+        captured: now,
+        current: true,
+        physical: Some(ControllerState {
+            buttons: u64::MAX,
+            sticks: [1., 2., 3., 4.],
+            triggers: [0.5, 1.],
+        }),
+        mapped: Some(ControllerState {
+            buttons: 7,
+            sticks: [-127., 0., 63., 0.],
+            triggers: [0.; 2],
+        }),
+    };
+    let mut recording = RecordingBuffer::new(2048, 10).unwrap();
+    recording.begin(sample.generation, now).unwrap();
+    recording.append(&sample).unwrap();
+    let capacity = recording.allocated_capacity();
+    recording
+        .attach_observations(
+            sample.generation,
+            sample.update,
+            &[query],
+            &[controller],
+            Coverage {
+                scope: 3,
+                query_dropped: 2,
+                controller_dropped: 1,
+                unavailable_queries: 4,
+            },
+        )
+        .unwrap();
+    assert_eq!(recording.allocated_capacity(), capacity);
+    let packet = &recording.as_bytes()[HEADER_LEN..];
+    assert_eq!(packet[32], 8);
+    assert_eq!(u32_at(packet, 0) as usize, packet.len());
+    assert_eq!(u32_at(packet, 37), 78 + 95 + 22);
+    assert_eq!(u16_at(packet, 41), 1);
+    assert_eq!(u32_at(packet, 43), 72);
+    assert_eq!(u32_at(packet, 47), 99);
+    assert_eq!(u64_at(packet, 51), sample.update);
+    assert_eq!(u64_at(packet, 59), 0);
+    assert_eq!(u16_at(packet, 67), 4);
+    assert_eq!(&packet[69..71], &[4, 1]);
+    assert_eq!(u64_at(packet, 71), u64::MAX);
+    assert_eq!(u64_at(packet, 111), query.value);
+    assert_eq!(u16_at(packet, 119), 2);
+    assert_eq!(u32_at(packet, 121), 89);
+    assert_eq!(packet[149], 15);
+    assert_eq!(u64_at(packet, 150), u64::MAX);
+    assert_eq!(u64_at(packet, 182), 7);
+    assert_eq!(u16_at(packet, 214), 3);
+    assert_eq!(u32_at(packet, 220), 3);
+    assert_eq!(u32_at(packet, 224), 2);
+    assert!(matches!(
+        recording.attach_observations(
+            sample.generation,
+            sample.update,
+            &[],
+            &[],
+            Coverage::default()
+        ),
+        Err(RecordingError::InvalidLimit)
+    ));
+
+    let mut limited = RecordingBuffer::new(HEADER_LEN + 37 + 4 + 22, 10).unwrap();
+    limited.begin(sample.generation, now).unwrap();
+    limited.append(&sample).unwrap();
+    let before = limited.as_bytes()[HEADER_LEN..].to_vec();
+    assert_eq!(
+        limited
+            .attach_observations(
+                sample.generation,
+                sample.update,
+                &[query],
+                &[],
+                Coverage::default()
+            )
+            .unwrap(),
+        AppendOutcome::Truncated
+    );
+    assert_eq!(&limited.as_bytes()[HEADER_LEN..], before);
+    assert_eq!(limited.metrics().dropped_on_full, 1);
+    assert!(matches!(
+        RecordingBuffer::new(recording::DEFAULT_PAYLOAD_LIMIT + 1, 1),
+        Err(RecordingError::InvalidLimit)
+    ));
+}
+
+#[test]
+fn v4_rejects_bad_provenance_and_type_before_mutating_packet() {
+    use recording::{Coverage, QueryObservation};
+    let now = Instant::now();
+    let sample = sample(now);
+    let mut recording = RecordingBuffer::new(2048, 10).unwrap();
+    recording.begin(sample.generation, now).unwrap();
+    recording.append(&sample).unwrap();
+    let mut query = QueryObservation {
+        object: 71,
+        update: sample.update + 1,
+        captured: now,
+        query: 5,
+        value_type: 1,
+        args: [0; 5],
+        value: 1,
+    };
+    let original = recording.as_bytes().to_vec();
+    assert!(matches!(
+        recording.attach_observations(
+            sample.generation,
+            sample.update,
+            &[query],
+            &[],
+            Coverage::default()
+        ),
+        Err(RecordingError::UpdateOutOfOrder)
+    ));
+    query.update = sample.update;
+    query.captured = now - Duration::from_micros(1);
+    assert!(matches!(
+        recording.attach_observations(
+            sample.generation,
+            sample.update,
+            &[query],
+            &[],
+            Coverage::default()
+        ),
+        Err(RecordingError::TimestampOutOfOrder)
+    ));
+    query.captured = now;
+    query.value = 2;
+    assert!(matches!(
+        recording.attach_observations(
+            sample.generation,
+            sample.update,
+            &[query],
+            &[],
+            Coverage::default()
+        ),
+        Err(RecordingError::InvalidObservation)
+    ));
+    query.value = 1;
+    query.value_type = 3;
+    assert!(matches!(
+        recording.attach_observations(
+            sample.generation,
+            sample.update,
+            &[query],
+            &[],
+            Coverage::default()
+        ),
+        Err(RecordingError::InvalidObservation)
+    ));
+    assert_eq!(recording.as_bytes(), original);
+}
+
+#[test]
+fn v4_rejects_nonfinite_channels_and_preserves_omissions_after_truncation() {
+    use recording::{ControllerObservation, ControllerState, Coverage, QueryObservation};
+    let now = Instant::now();
+    let sample = sample(now);
+    let mut recording = RecordingBuffer::new(2048, 10).unwrap();
+    recording.begin(sample.generation, now).unwrap();
+    recording.append(&sample).unwrap();
+    let mut query = QueryObservation {
+        object: 71,
+        update: sample.update,
+        captured: now,
+        query: 4,
+        value_type: 4,
+        args: [0; 5],
+        value: f32::NAN.to_bits() as u64,
+    };
+    let mut controller = ControllerObservation {
+        index: 8,
+        object: 71,
+        update: sample.update,
+        captured: now,
+        current: false,
+        physical: None,
+        mapped: None,
+    };
+    let original = recording.as_bytes().to_vec();
+    for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        query.value = value.to_bits() as u64;
+        assert!(matches!(
+            recording.attach_observations(
+                sample.generation,
+                sample.update,
+                &[query],
+                &[],
+                Coverage::default()
+            ),
+            Err(RecordingError::InvalidObservation)
+        ));
+    }
+    assert!(matches!(
+        recording.attach_observations(
+            sample.generation,
+            sample.update,
+            &[],
+            &[controller],
+            Coverage::default()
+        ),
+        Err(RecordingError::InvalidObservation)
+    ));
+    controller.index = 0;
+    controller.mapped = Some(ControllerState {
+        triggers: [f32::INFINITY, 0.0],
+        ..Default::default()
+    });
+    assert!(matches!(
+        recording.attach_observations(
+            sample.generation,
+            sample.update,
+            &[],
+            &[controller],
+            Coverage::default()
+        ),
+        Err(RecordingError::InvalidObservation)
+    ));
+    assert!(matches!(
+        recording.attach_observations(
+            sample.generation,
+            sample.update,
+            &[],
+            &[],
+            Coverage {
+                scope: 8,
+                ..Default::default()
+            }
+        ),
+        Err(RecordingError::InvalidObservation)
+    ));
+    assert_eq!(recording.as_bytes(), original);
+    query.value = 1f32.to_bits() as u64;
+    query.captured += Duration::from_micros(13);
+    recording
+        .attach_observations(
+            sample.generation,
+            sample.update,
+            &[query],
+            &[],
+            Coverage::default(),
+        )
+        .unwrap();
+    recording.finish(EndReason::Truncated).unwrap();
+    assert_eq!(u64_at(recording.as_bytes(), 96), 13);
+    recording.note_observation_omissions(
+        70_000,
+        2,
+        Coverage {
+            query_dropped: 3,
+            controller_dropped: 4,
+            unavailable_queries: 5,
+            ..Default::default()
+        },
+    );
+    assert_eq!(u16_at(recording.as_bytes(), 122), u16::MAX);
+    assert_eq!(u16_at(recording.as_bytes(), 124), 6);
+    assert_eq!(u16_at(recording.as_bytes(), 126), 5);
+    assert_eq!(recording.as_bytes()[13] & 32, 32);
 }

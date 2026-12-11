@@ -96,6 +96,23 @@ function query(start = 0, time = null) {
   if (time !== null) params.set("time_us", String(Math.round(time)));
   return "/api/battle/log?" + params;
 }
+function renderAvailableReadSummary(metrics) {
+  const coverage = summary.coverage;
+  if (!coverage || !(summary.version >= 4)) return;
+  for (const [key, label] of [
+    ["query_observations", "Available query observations"],
+    ["controller_observations", "Controller observations"],
+    ["capture_records", "Capture coverage records"],
+    ["query_dropped", "Retained-sample query drops"],
+    ["controller_dropped", "Retained-sample controller drops"],
+    ["unavailable_queries", "Retained-sample unavailable queries"],
+    ["omitted_queries", "Header omitted queries"],
+    ["omitted_controllers", "Header omitted controllers"],
+    ["omitted_unavailable_queries", "Header unavailable queries"],
+  ])
+    node("div", `${label}: ${displayValue(coverage[key])}`, metrics).className = "metric";
+  node("div", `Omission counts saturated: ${displayValue(coverage.omission_counts_saturated)}`, metrics).className = "metric";
+}
 function overview() {
   $("summary").replaceChildren();
   const metrics = node("div", "", $("summary"));
@@ -107,6 +124,8 @@ function overview() {
     ["Events", summary.event_count],
     ["Gaps", summary.gaps],
     ["Omitted callbacks", summary.omitted_callbacks],
+    ["Gap duration", seconds(Number(summary.gap_us || 0))],
+    ["Buffer-limit drops", summary.full_drops ?? "unknown"],
   ]) {
     const metric = node("div", name + ": " + value, metrics);
     metric.className = "metric";
@@ -134,6 +153,8 @@ function overview() {
           : (coverage.max_interval_us / 1000).toFixed(2) + " ms",
       ],
       ["Update holes", coverage.update_holes],
+      ["Zero-time intervals", coverage.zero_intervals ?? "unknown"],
+      ["Samples with stage IDs", coverage.stage_samples ?? "unknown"],
       ["Missing fighter observations", coverage.missing_fighter_observations],
       ["Objects observed", coverage.unique_objects],
       ["Samples with objects", coverage.object_samples],
@@ -142,6 +163,7 @@ function overview() {
       node("div", name + ": " + value, metrics).className = "metric";
     }
   }
+  renderAvailableReadSummary(metrics);
   node(
     "div",
     "Native top-ranked entries (0-based): " +
@@ -152,6 +174,8 @@ function overview() {
   ).className = "metric";
   $("warnings").replaceChildren();
   summary.warnings.forEach((text) => node("li", text, $("warnings")));
+  if (summary.coverage?.omission_counts_saturated)
+    node("li", "Available-read omission counters saturated; reported counts are lower bounds, not complete totals.", $("warnings"));
   if (!summary.input_recorded)
     node(
       "li",
@@ -205,12 +229,71 @@ function svg(tag, attributes, text) {
   $("arena").append(element);
   return element;
 }
+function displayValue(value) {
+  if (value == null) return "unavailable";
+  if (Array.isArray(value)) return value.map(displayValue).join(", ");
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+function readProvenance(read) {
+  return `timestamp ${displayValue(read.time_us)} µs · object ${displayValue(read.object)} · update ${displayValue(read.update)}`;
+}
+function renderControllerChannel(parent, label, input) {
+  node("p", input
+    ? `${label}: buttons ${displayValue(input.buttons)} · sticks ${displayValue(input.sticks)} · triggers ${input.triggers_available === false ? "unavailable" : displayValue(input.triggers)}`
+    : `${label}: not recorded in this sample`, parent);
+}
+function renderControllers(row) {
+  const parent = $("controller");
+  parent.replaceChildren();
+  for (const controller of row.controllers || []) {
+    const card = node("div", "", parent);
+    node("strong", `Controller ${displayValue(controller.index)} · ${readProvenance(controller)} · verified-current ${displayValue(controller.verified_current)}`, card);
+    renderControllerChannel(card, "Physical", controller.physical);
+    renderControllerChannel(card, "Mapped", controller.mapped);
+    node("p", "Verified-current refers to capture provenance, not inferred input timing. Mapped triggers are unavailable, not zero.", card);
+  }
+  if (row.input) {
+    node("p", `Controller ${row.input.controller} · local fighter ID ${row.local ?? "unknown"}`, parent);
+    renderControllerChannel(parent, "Physical", row.input.physical);
+    renderControllerChannel(parent, "Mapped", row.input.mapped);
+  } else if (!(row.controllers || []).length)
+    node("p", "Controller inputs not recorded in this sample.", parent);
+}
+function renderQueries(row) {
+  const parent = $("queries");
+  parent.replaceChildren();
+  for (const query of row.queries || []) {
+    const card = node("div", "", parent);
+    node("strong", `${query.name ?? "Unknown query"} · query ${displayValue(query.query)} · source ${displayValue(query.source)}`, card);
+    node("p", readProvenance(query), card);
+    node("p", `Typed value (${displayValue(query.value_type)}): ${displayValue(query.value)} · raw value bits ${displayValue(query.raw_value)}`, card);
+    node("p", `Raw argument bits (u64, no inferred semantics): ${displayValue(query.args)}`, card);
+  }
+  if (!(row.queries || []).length)
+    node("p", "No available queries recorded in this sample; absence is not a zero or false result.", parent);
+}
+function renderCaptureCoverage(row) {
+  const parent = $("capture-coverage");
+  parent.replaceChildren();
+  const coverage = row.capture_coverage;
+  node("p", `Available queries: ${(row.queries || []).length} · controller observations: ${(row.controllers || []).length}`, parent);
+  if (!coverage) {
+    node("p", "Capture scope and available-read drop/unavailable counts were not recorded in this sample.", parent);
+    return;
+  }
+  node("p", `Capture scope mask: ${displayValue(coverage.scope)} · query drops: ${displayValue(coverage.query_dropped)} · controller drops: ${displayValue(coverage.controller_dropped)} · unavailable queries: ${displayValue(coverage.unavailable_queries)}`, parent);
+}
 function renderSample(row) {
   currentRow = row || null;
   if (!row) {
     $("arena").replaceChildren();
     $("fighters").replaceChildren();
     $("raw").textContent = "No observations in this recording";
+    $("controller").textContent = "No observations in this recording";
+    $("queries").textContent = "No observations in this recording";
+    $("capture-coverage").textContent = "No observations in this recording";
+    $("sample-quality").textContent = "";
     $("clock").textContent = "0.000s";
     return;
   }
@@ -219,6 +302,9 @@ function renderSample(row) {
   $("clock").textContent =
     `${seconds(row.time_us)} · Sample ${row.index + 1}/${summary.count} · Update ${row.update} · Stage ${row.stage ?? "not recorded"} · Interval ${row.interval_us == null ? "n/a" : (row.interval_us / 1000).toFixed(2) + " ms"} · Missing updates ${row.update_gap ?? "0"}`;
   $("raw").textContent = JSON.stringify(row, null, 2);
+  renderControllers(row);
+  renderQueries(row);
+  renderCaptureCoverage(row);
   $("fighters").replaceChildren();
   $("arena").replaceChildren();
   for (const f of row.fighters) {
@@ -235,12 +321,11 @@ function renderSample(row) {
     };
     label.append(input, document.createTextNode(` ${f.name} · ${f.id}`));
   }
-  const fighters = $("show-fighters").checked
-    ? row.fighters.filter((f) => !hiddenFighters.has(f.id))
-    : [];
+  const visibleFighters = row.fighters.filter((f) => !hiddenFighters.has(f.id));
+  const fighters = $("show-fighters").checked ? visibleFighters : [];
   const objects = $("show-objects").checked ? row.objects || [] : [];
   const surfaces = $("show-surfaces").checked
-    ? fighters.flatMap((f) => f.surfaces || [])
+    ? visibleFighters.flatMap((f) => f.surfaces || [])
     : [];
   const positioned = fighters.filter((f) => f.situation !== -1);
   const missing = (row.roster || []).filter(
@@ -394,10 +479,10 @@ function renderSample(row) {
         "Lifecycle packet: combat scalars and position unavailable; zeros are placeholders.",
         card,
       );
-    if (f.battle)
+    if (f.battle && f.situation !== -1)
       node(
         "p",
-        `Entry ${f.battle.entry} · depth ${f.battle.z} · scale ${f.battle.scale} · motion end ${f.battle.motion_end} · cancel ${f.battle.cancel_enabled} · hit infliction ${f.battle.infliction_hit} · attacks 0x${f.battle.active_attacks.toString(16)} · capture targets ${f.battle.capture_targets.map((v) => v ?? "none").join(", ")} · dead-area ${f.battle.dead_area}`,
+        `Entry ${f.battle.entry} · depth ${f.battle.z} · scale ${f.battle.scale} · motion end ${f.battle.motion_end} · cancel ${f.battle.cancel_enabled} · passable ground ${f.battle.passable_ground ?? "unknown"} · hit infliction ${f.battle.infliction_hit} · attacks 0x${f.battle.active_attacks.toString(16)} · capture targets ${f.battle.capture_targets.map((v) => v ?? "none").join(", ")} · dead-area ${f.battle.dead_area}`,
         card,
       );
     (f.surfaces || []).forEach((s) =>
@@ -410,9 +495,11 @@ function renderSample(row) {
     node("strong", `${f.name} · slot ${f.slot} · ID ${f.id}`, card);
     node(
       "p",
-      `${f.status_name} (${f.status}) · ${f.damage.toFixed(1)}% · stocks ${f.stocks ?? "unknown"}`,
+      `${f.status_name} (${f.status}) · previous status ${f.previous_status ?? "unknown"} · situation ${f.situation ?? "unknown"} · team ${f.team ?? "unknown"} · stocks ${f.stocks ?? "unknown"}`,
       card,
     );
+    if (f.situation === -1) return;
+    node("p", `Damage ${f.damage.toFixed(1)}% · facing ${f.facing} · animation rate ${f.rate ?? "unknown"}`, card);
     node(
       "p",
       `Position ${f.x.toFixed(2)}, ${f.y.toFixed(2)} · velocity ${f.vx.toFixed(2)}, ${f.vy.toFixed(2)} · motion ${f.motion} · animation frame ${f.frame.toFixed(2)}`,
@@ -420,9 +507,11 @@ function renderSample(row) {
     );
     node(
       "p",
-      `Shield ${f.shield ? f.shield.map((v) => v.toFixed(1)).join("/") : "unknown"} · jumps ${f.jumps ? f.jumps.join("/") + " used/max" : "unknown"} · ${f.damage_stop ? "Damage stop" : f.stopped ? "Stopped" : "Not stopped"}`,
+      `Shield ${f.shield ? f.shield.map((v) => v.toFixed(1)).join("/") : "unknown"} · jumps ${f.jumps ? f.jumps.join("/") + " used/max" : "unknown"} · stopped ${f.stopped ?? "unknown"} · damage stop ${f.damage_stop ?? "unknown"}`,
       card,
     );
+    node("p", `Captured ${f.captured ?? "unknown"} · capture links ${f.capture_links ? f.capture_links.join(", ") : "unknown"} · ground contact mask ${f.ground_contact ?? "unknown"} · transition mask ${f.transitions ?? "unknown"}`, card);
+    node("p", `Hitstop ${f.hitstop ?? "not recorded"} · reaction ${f.reaction ?? "not recorded"} · shield stun ${f.shield_stun ?? "not recorded"} · hit status ${f.hit_status ?? "not recorded"}`, card);
   });
   if (!row.fighters.length)
     node("p", "No fighters observed in this sample.", $("fighters"));
@@ -490,6 +579,11 @@ async function openLog(id) {
   $("arena").replaceChildren();
   $("warnings").replaceChildren();
   $("raw").textContent = "No sample";
+  $("controller").textContent = "No sample";
+  $("queries").textContent = "No sample";
+  $("capture-coverage").textContent = "No sample";
+  $("event-page").textContent = "0 events";
+  $("events-back").disabled = $("events-next").disabled = true;
   $("clock").textContent = "0.000s";
   if (!id) {
     status("Choose a recording.");
@@ -628,7 +722,11 @@ $("play").onclick = () => {
   }
   if (!records.length) return;
   if (selected >= summary.count - 1) {
-    seek(null, 0).then(() => $("play").click());
+    const current = generation;
+    seek(null, 0).then(() => {
+      if (current === generation && summary && selected < summary.count - 1)
+        $("play").click();
+    });
     return;
   }
   playing = true;

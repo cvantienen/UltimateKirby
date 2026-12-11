@@ -1,47 +1,29 @@
 //! Native acceptance, single-dodge delivery and manual throw handoff regressions.
-use kirby_assist_core::shared::controller::action_owner::native_grab_active;
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Intent;
-use kirby_assist_core::shared::controller::action_owner::Owner;
-use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
-use kirby_assist_core::policies::ledge_trap::InputTimeline;
 use kirby_assist_core::manual_controls::ManualOverlay;
 use kirby_assist_core::manual_controls::TurboOutput;
-use kirby_assist_core::shared::native_input::ButtonTrace;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_R;
-use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::policies::defense_response::Response;
+use kirby_assist_core::policies::ledge_trap::InputTimeline;
 use kirby_assist_core::policies::out_of_shield::Context as GrabContext;
 use kirby_assist_core::policies::out_of_shield::OutOfShield;
 use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
 use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::policies::spot_dodge::roll_read::Target as ReactionTarget;
-use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::sequence_config::Sequence;
-use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::policies::spot_dodge::Context;
 use kirby_assist_core::policies::spot_dodge::SpotDodge;
 use kirby_assist_core::policies::spot_dodge::Target;
 use kirby_assist_core::policies::spot_dodge::ESCAPE;
-fn own(frame: f32, status: i32) -> GameplayContext {
-    GameplayContext {
-        held: true,
-        gameplay: true,
-        can_act: true,
-        status,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
-        safe_ground: [true; 2],
-        ..Default::default()
-    }
-}
+use kirby_assist_core::shared::controller::action_owner::native_grab_active;
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::native_input::ButtonTrace;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_R;
+use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+
 fn dodge_context(frame: f32, status: i32) -> Context {
     Context {
         object: 1,
@@ -73,31 +55,12 @@ fn threat(frame: f32) -> [Option<Target>; 8] {
     });
     out
 }
-fn enemy(frame: f32, status: i32) -> Opponent {
-    Opponent {
-        id: 2,
-        status,
-        position: [10., 0.],
-        vulnerable: true,
-        motion: Some(MotionTiming {
-            kind: 2,
-            frame,
-            rate: 1.,
-            remaining: None,
-        }),
-        ..Default::default()
-    }
-}
-fn recipe() -> Sequence {
-    Catalog::parse("[bowser.roll.auto_spot_dodge]\nstart_delay=0\ntimeout=180\nreaction=auto_spot_dodge:35:12\nactions=up_b:4,drift:opponent:1:69\n")
-        .unwrap().entries()[0].sequence
-}
-fn settings() -> AssistSettings {
-    AssistSettings {
-        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        ..Default::default()
-    }
-}
+
+mod support;
+use support::{
+    actionable_context as own, bowser_settings as settings, dodge_followup as recipe,
+    stationary_targets as targets, vulnerable_opponent as enemy,
+};
 fn accepted() -> SpotDodge {
     let mut dodge = SpotDodge::default();
     assert_eq!(
@@ -145,22 +108,6 @@ fn grab_context(c: GameplayContext) -> GrabContext {
         can_up_special: true,
         threatened: false,
     }
-}
-fn targets(status: i32) -> [Option<ReactionTarget>; 8] {
-    let mut out = [None; 8];
-    out[0] = Some(ReactionTarget {
-        id: 2,
-        status,
-        motion: 2,
-        frame: 0.,
-        rate: 1.,
-        position: [10., 0.],
-        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity_x: 0.,
-        vulnerable_in: Some(0.),
-        actionable_in: None,
-    });
-    out
 }
 
 #[test]
@@ -461,16 +408,7 @@ fn mapped_grab_cannot_be_replaced_by_up_b_before_native_acceptance() {
     let mut lost = targets(0);
     lost[0].as_mut().unwrap().position[0] = -10.;
     for tick in 1..24 {
-        let out = grab.sample_automatic(
-            true,
-            grab_context(c),
-            c,
-            lost,
-            None,
-            true,
-            22.,
-            Some(12.),
-        );
+        let out = grab.sample_automatic(true, grab_context(c), c, lost, None, true, 22., Some(12.));
         assert_eq!(out.owned, 0);
         assert!(grab.grab_delivery_pending());
         for _ in 0..5 {
@@ -478,16 +416,7 @@ fn mapped_grab_cannot_be_replaced_by_up_b_before_native_acceptance() {
         }
     }
     grab.delivery_tick(24);
-    let out = grab.sample_automatic(
-        true,
-        grab_context(c),
-        c,
-        lost,
-        None,
-        true,
-        22.,
-        Some(12.),
-    );
+    let out = grab.sample_automatic(true, grab_context(c), c, lost, None, true, 22., Some(12.));
     assert_eq!(
         out.owned, 0,
         "release observation cannot immediately emit backup B"
@@ -530,8 +459,11 @@ fn zero_input_receipt_reservation_blocks_competing_punishes_with_exclusive_neutr
         Some(12.),
     );
     assert_eq!(out, ControllerOutput::default());
-    let packet =
-        kirby_assist_core::shared::controller::action_owner::exclusive_output(Some(Owner::OutOfShield), true, out);
+    let packet = kirby_assist_core::shared::controller::action_owner::exclusive_output(
+        Some(Owner::OutOfShield),
+        true,
+        out,
+    );
     assert_eq!(
         packet.owned,
         kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS
@@ -560,7 +492,8 @@ fn zero_input_receipt_reservation_blocks_competing_punishes_with_exclusive_neutr
             Some(Owner::OutOfShield)
         );
     }
-    for status in kirby_assist_core::fighters::native_states::CATCH..=kirby_assist_core::fighters::native_states::THROW
+    for status in kirby_assist_core::fighters::native_states::CATCH
+        ..=kirby_assist_core::fighters::native_states::THROW
     {
         let mut delivered = OutOfShield::new();
         delivered.sample_automatic(
@@ -601,7 +534,8 @@ fn native_grab_cancels_every_tape_and_active_up_b_and_leaves_throw_input_manual(
             sequence: recipe(),
         })
         .unwrap();
-    for status in kirby_assist_core::fighters::native_states::CATCH..=kirby_assist_core::fighters::native_states::THROW
+    for status in kirby_assist_core::fighters::native_states::CATCH
+        ..=kirby_assist_core::fighters::native_states::THROW
     {
         assert!(native_grab_active(status));
         let mut timeline = InputTimeline::new(recipe(), enemy(0., ESCAPE));
@@ -629,7 +563,10 @@ fn native_grab_cancels_every_tape_and_active_up_b_and_leaves_throw_input_manual(
         let release = timeline.sample(
             settings(),
             own(1., status),
-            Some(enemy(1., kirby_assist_core::fighters::native_states::CAPTURE_PULLED)),
+            Some(enemy(
+                1.,
+                kirby_assist_core::fighters::native_states::CAPTURE_PULLED,
+            )),
             None,
             0.,
         );
@@ -645,7 +582,10 @@ fn native_grab_cancels_every_tape_and_active_up_b_and_leaves_throw_input_manual(
                     true,
                     settings(),
                     own(1., status),
-                    Some(enemy(1., kirby_assist_core::fighters::native_states::CAPTURE_PULLED))
+                    Some(enemy(
+                        1.,
+                        kirby_assist_core::fighters::native_states::CAPTURE_PULLED
+                    ))
                 )
                 .owned,
             0

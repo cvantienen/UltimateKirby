@@ -1,24 +1,24 @@
-use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
-use kirby_assist_core::shared::controller::action_owner::Intent;
-use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::fighter_tuning::Tuning;
 use kirby_assist_core::fighters::fighter_tuning::TILT_TURN_DOWN;
 use kirby_assist_core::fighters::fighter_tuning::TILT_TURN_FORWARD;
 use kirby_assist_core::fighters::fighter_tuning::TILT_TURN_UP;
-use kirby_assist_core::manual_controls::ManualContext;
-use kirby_assist_core::shared::native_input::ButtonTrace;
-use kirby_assist_core::shared::native_input::MAPPER_A;
-use kirby_assist_core::shared::native_input::MAPPER_B;
-use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_LEFT;
-use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_RIGHT;
 use kirby_assist_core::fighters::native_states::situation;
 use kirby_assist_core::fighters::native_states::status;
+use kirby_assist_core::manual_controls::ManualContext;
 use kirby_assist_core::policies::posture::Posture;
 use kirby_assist_core::policies::posture::TiltSettings;
 use kirby_assist_core::policies::posture::TiltSideAliases;
 use kirby_assist_core::sequence_config::persist;
 use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::native_input::ButtonTrace;
+use kirby_assist_core::shared::native_input::MAPPER_A;
+use kirby_assist_core::shared::native_input::MAPPER_B;
+use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_LEFT;
+use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_RIGHT;
 
 fn context() -> ManualContext {
     ManualContext {
@@ -34,34 +34,64 @@ fn context() -> ManualContext {
 
 #[test]
 fn vertical_c_stick_tilts_stay_vertical_and_clear_side_aliases() {
-    use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_UP;
-    use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_DOWN;
     use kirby_assist_core::shared::native_input::mapped_stick_axis;
-    let settings = TiltSettings { down: true, up: true, forward: true };
+    use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_DOWN;
+    use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_UP;
+    let settings = TiltSettings {
+        down: true,
+        up: true,
+        forward: true,
+    };
     for facing in [-1.0, 1.0] {
         for toward in [-1.0, 1.0] {
             for y in [-1.0, 1.0] {
-                let vertical = if y > 0.0 { MAPPER_RIGHT_STICK_UP } else { MAPPER_RIGHT_STICK_DOWN };
-                let physical = ButtonTrace { held: vertical | MAPPER_RIGHT_STICK_LEFT,
+                let vertical = if y > 0.0 {
+                    MAPPER_RIGHT_STICK_UP
+                } else {
+                    MAPPER_RIGHT_STICK_DOWN
+                };
+                let physical = ButtonTrace {
+                    held: vertical | MAPPER_RIGHT_STICK_LEFT,
                     pressed: vertical | MAPPER_RIGHT_STICK_LEFT,
                     previous: vertical | MAPPER_RIGHT_STICK_RIGHT,
-                    released: MAPPER_RIGHT_STICK_RIGHT };
+                    released: MAPPER_RIGHT_STICK_RIGHT,
+                };
                 for x in [-0.7, 0.0, 0.7] {
                     let left = [0.4, 0.0];
-                    let c = ManualContext { facing, ..context() };
-                    let (movement, right) = Posture::configured_c_stick(settings, physical.held,
-                        left, [x, y], Some(toward), c).unwrap();
+                    let c = ManualContext {
+                        facing,
+                        ..context()
+                    };
+                    let (movement, right) = Posture::configured_c_stick(
+                        settings,
+                        physical.held,
+                        left,
+                        [x, y],
+                        Some(toward),
+                        c,
+                    )
+                    .unwrap();
                     assert_eq!(movement, left);
-                    assert_eq!(right, [toward * 0.2, y * 0.8]);
-                    assert!(mapped_stick_axis(right[0]).abs() < 30);
+                    let horizontal = if y < 0.0 { 0.5 } else { 0.2 };
+                    assert_eq!(right, [toward * horizontal, y * 0.8]);
+                    assert!(mapped_stick_axis(right[0]).abs() < 64);
                     assert!(mapped_stick_axis(right[1]).abs() > 63);
                     let trace = TiltSideAliases::default().apply_vertical(physical);
                     assert_eq!(trace.held, vertical);
                     assert_eq!(trace.pressed, vertical);
                     assert_eq!(trace.previous, vertical);
                     assert_eq!(trace.released, 0);
-                    let out = Posture::default().sample_configured(true, false, true, settings,
-                        physical.held, left, [x, y], Some(toward), c);
+                    let out = Posture::default().sample_configured(
+                        true,
+                        false,
+                        true,
+                        settings,
+                        physical.held,
+                        left,
+                        [x, y],
+                        Some(toward),
+                        c,
+                    );
                     assert_eq!(out.stick, Some(left));
                     assert_eq!((out.owned, out.requested), (0, 0));
                 }
@@ -76,30 +106,74 @@ fn stick_plus_a_keeps_native_tilts_and_smash_flicks() {
     use kirby_assist_core::manual_controls::TurboOutput;
     use kirby_assist_core::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS;
     use kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_DOWN;
-    let settings = TiltSettings { down: true, up: true, forward: true };
-    for stick in [[0.0, -1.0], [0.0, 1.0], [-1.0, 0.0], [1.0, 0.0], [0.6, -0.8]] {
+    let settings = TiltSettings {
+        down: true,
+        up: true,
+        forward: true,
+    };
+    for stick in [
+        [0.0, -1.0],
+        [0.0, 1.0],
+        [-1.0, 0.0],
+        [1.0, 0.0],
+        [0.6, -0.8],
+    ] {
         let buttons = MAPPER_A | MAPPER_LEFT_STICK_DIRECTIONS;
-        let physical = ButtonTrace { held: buttons, pressed: buttons, ..Default::default() };
-        let out = Posture::default().sample_configured(true, false, true, settings,
-            buttons, stick, [0.0; 2], Some(-1.0), context());
+        let physical = ButtonTrace {
+            held: buttons,
+            pressed: buttons,
+            ..Default::default()
+        };
+        let out = Posture::default().sample_configured(
+            true,
+            false,
+            true,
+            settings,
+            buttons,
+            stick,
+            [0.0; 2],
+            Some(-1.0),
+            context(),
+        );
         assert_eq!(out, Default::default());
-        let frame = ManualOverlay::default().apply_controls(physical, stick,
-            TurboOutput { stick: out.stick }, 0, out.requested, out.owned);
+        let frame = ManualOverlay::default().apply_controls(
+            physical,
+            stick,
+            TurboOutput { stick: out.stick },
+            0,
+            out.requested,
+            out.owned,
+        );
         assert_eq!(frame.stick, stick);
         assert_eq!(frame.buttons.held, physical.held);
         assert_eq!(frame.buttons.pressed, physical.pressed);
-        assert_eq!(Posture::configured_c_stick(settings, buttons | MAPPER_RIGHT_STICK_DOWN,
-            stick, [0.0, -1.0], Some(-1.0), context()), None);
+        assert_eq!(
+            Posture::configured_c_stick(
+                settings,
+                buttons | MAPPER_RIGHT_STICK_DOWN,
+                stick,
+                [0.0, -1.0],
+                Some(-1.0),
+                context()
+            ),
+            None
+        );
     }
 }
 
 #[test]
 fn forward_c_stick_correction_keeps_requested_tilt_height() {
-    let settings = TiltSettings { down: true, up: true, forward: true };
+    let settings = TiltSettings {
+        down: true,
+        up: true,
+        forward: true,
+    };
     for left in [[-1.0, 0.0], [0.2, -0.8], [0.0, 0.0], [1.0, 0.0]] {
         for y in [-0.4, 0.0, 0.4] {
-            assert_eq!(Posture::configured_c_stick(settings, 0, left, [1.0, y],
-                Some(-1.0), context()), Some((left, [-1.0, y])));
+            assert_eq!(
+                Posture::configured_c_stick(settings, 0, left, [1.0, y], Some(-1.0), context()),
+                Some((left, [-1.0, y]))
+            );
         }
     }
 }
@@ -227,10 +301,7 @@ fn selected_c_stick_tilts_aim_without_creating_attack_buttons() {
                 Some(-facing),
                 c,
             );
-            assert_eq!(
-                out.stick,
-                Some([0.0; 2])
-            );
+            assert_eq!(out.stick, Some([0.0; 2]));
             assert_eq!((out.requested, out.owned), (0, 0));
             assert_eq!(
                 Posture::configured_c_stick(settings, 0, [0.0; 2], right, Some(-facing), c)

@@ -1,5 +1,8 @@
 //! Existing regression cases for `tech_prediction`. Kept outside the runtime code.
 use super::*;
+use crate::fighters::ganondorf::{
+    grounded_ganon_contact_in, grounded_ganon_release, CATCHED_AIR_END_GANON, CATCHED_GANON,
+};
 
 #[test]
 fn grounded_capture_uses_captor_throw_clock_instead_of_tumble_or_velocity() {

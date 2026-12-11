@@ -347,7 +347,7 @@ pub(super) unsafe fn sample_physical_controller(
     physical: ButtonTrace,
     training_test_mode: bool,
 ) -> OverlayFrame {
-    OverlayFrame {
+    let frame = OverlayFrame {
         controller,
         index,
         config,
@@ -361,5 +361,11 @@ pub(super) unsafe fn sample_physical_controller(
         physical_right_stick: controller::right_stick(controller),
         physical_autorepeat: controller::autorepeat(controller),
         physical_triggers: controller::triggers(controller),
-    }
+    };
+    game::queries::controller(index, Some(game::recording::ControllerState {
+        buttons: physical.held as u64,
+        sticks: [frame.physical_stick[0], frame.physical_stick[1], frame.physical_right_stick[0], frame.physical_right_stick[1]],
+        triggers: frame.physical_triggers,
+    }), None, false);
+    frame
 }

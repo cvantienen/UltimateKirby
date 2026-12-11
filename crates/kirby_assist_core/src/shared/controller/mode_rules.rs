@@ -142,7 +142,8 @@ impl LifecycleModes {
             keep_out_of_shield: winner == Some(Owner::OutOfShield) || spacing_defense,
             keep_dodge_response: winner == Some(Owner::OptionRead),
             keep_dodge_defense: winner == Some(Owner::GrabDodge)
-                || matches!(winner, Some(Owner::Spacing | Owner::Counter)) && self.grab_dodge_enabled,
+                || matches!(winner, Some(Owner::Spacing | Owner::Counter))
+                    && self.grab_dodge_enabled,
         }
     }
 
@@ -160,6 +161,17 @@ impl LifecycleModes {
 }
 
 impl ModeRules {
+    fn spacing_response(owner: Owner) -> bool {
+        matches!(
+            owner,
+            Owner::GrabDodge
+                | Owner::OutOfShield
+                | Owner::Defense
+                | Owner::RollRead
+                | Owner::OptionRead
+        )
+    }
+
     pub fn automatic(owner: Owner) -> bool {
         matches!(
             feature(owner).activation,
@@ -198,9 +210,9 @@ impl ModeRules {
                     || owner == Owner::GrabDodge && committed == Some(Owner::Counter));
         }
         self.spacing_held
-                && matches!(owner, Owner::GrabDodge | Owner::OutOfShield | Owner::Defense | Owner::RollRead | Owner::OptionRead)
-                && self.admits(owner)
-                && matches!(committed, None | Some(Owner::Spacing))
+            && Self::spacing_response(owner)
+            && self.admits(owner)
+            && matches!(committed, None | Some(Owner::Spacing))
             || committed == Some(owner)
             || self.admits(owner) && committed.is_none()
     }
@@ -208,7 +220,12 @@ impl ModeRules {
     pub fn selection_priority(self, owner: Owner) -> u8 {
         if (self.spacing_held || self.counter_held) && owner == Owner::GrabDodge {
             102
-        } else if self.spacing_held && matches!(owner, Owner::OutOfShield | Owner::Defense | Owner::RollRead | Owner::OptionRead) {
+        } else if self.spacing_held
+            && matches!(
+                owner,
+                Owner::OutOfShield | Owner::Defense | Owner::RollRead | Owner::OptionRead
+            )
+        {
             101
         } else {
             feature(owner).priority
@@ -219,8 +236,7 @@ impl ModeRules {
         mode.is_some()
             && Some(committed) != mode
             && committed != Owner::Safety
-            && !(mode == Some(Owner::Spacing)
-                && matches!(committed, Owner::GrabDodge | Owner::OutOfShield | Owner::Defense | Owner::RollRead | Owner::OptionRead))
+            && !(mode == Some(Owner::Spacing) && Self::spacing_response(committed))
     }
 
     pub fn counter_hold_displaces(held: bool, previous: bool, committed: Owner) -> bool {

@@ -17,7 +17,9 @@ fn automatic_damage_sticks_default_off_and_saved_preferences_remain_readable() {
     assert!(!defaults.auto_di.enabled);
     assert!(!defaults.controls.auto_tech);
     assert!(!defaults.controls.auto_mash);
-    let menu = crate::settings_menu::MenuSelection::new(&crate::fighters::fighter_profiles::presets::MenuPresets::default());
+    let menu = crate::settings_menu::MenuSelection::new(
+        &crate::fighters::fighter_profiles::presets::MenuPresets::default(),
+    );
     assert!(!menu.auto_tech);
 
     let saved = LiveConfig::parse("auto_sdi = true\nauto_di = true\nauto_di_mode = escape\nauto_tech = true\nauto_mash = true")
@@ -26,16 +28,19 @@ fn automatic_damage_sticks_default_off_and_saved_preferences_remain_readable() {
     assert!(saved.auto_di.enabled);
     assert!(saved.controls.auto_tech);
     assert!(saved.controls.auto_mash);
-    assert_eq!(saved.auto_di.mode, crate::shared::survival::auto_di::Mode::Escape);
+    assert_eq!(
+        saved.auto_di.mode,
+        crate::shared::survival::auto_di::Mode::Escape
+    );
 }
 
 #[test]
 fn battle_logger_defaults_and_explicit_settings_are_parsed() {
     for config in [LiveConfig::default(), LiveConfig::parse("").unwrap()] {
         assert!(config.battle_log_enabled);
-        assert_eq!(config.battle_log_max_mib, 12);
+        assert_eq!(config.battle_log_max_mib, 18);
     }
-    for limit in [1, 4, 8, 12] {
+    for limit in [1, 4, 8, 12, 13, 18] {
         let config = LiveConfig::parse(&format!(
             "battle_log_enabled = false\nbattle_log_max_mib = {limit} # MiB"
         ))
@@ -47,7 +52,7 @@ fn battle_logger_defaults_and_explicit_settings_are_parsed() {
 
 #[test]
 fn battle_logger_rejects_invalid_settings_even_when_disabled() {
-    for value in ["0", "13", "-1", "1.5", "NaN", "4294967296"] {
+    for value in ["0", "19", "-1", "1.5", "NaN", "4294967296"] {
         assert!(LiveConfig::parse(&format!(
             "battle_log_enabled = false\nbattle_log_max_mib = {value}"
         ))
@@ -185,7 +190,10 @@ fn bundled_config_keeps_analog_mash_and_extended_prediction() {
     assert_eq!(config.assist.walk_strength, 0.35);
     assert_eq!(config.assist.stand_distance, 10.0);
     assert_eq!(config.assist.move_strength, 0.65);
-    assert_eq!(config.assist.grab_button, crate::shared::native_input::MAPPER_R);
+    assert_eq!(
+        config.assist.grab_button,
+        crate::shared::native_input::MAPPER_R
+    );
     assert_eq!(config.turbo.walk_strength, 0.35);
     assert_eq!(config.lookahead, 5.0);
 }
@@ -277,7 +285,12 @@ fn one_update_tech_opportunity_is_not_delayed_when_zr_is_released() {
 
 #[test]
 fn retired_ledge_move_and_timing_settings_are_rejected() {
-    assert!(LiveConfig::parse("ledge_trap = true").unwrap().assist.enabled);
+    assert!(
+        LiveConfig::parse("ledge_trap = true")
+            .unwrap()
+            .assist
+            .enabled
+    );
     assert_unsupported_setting("ledge_getup_attack", "FORWARD_TILT");
     assert_unsupported_setting("ledge_grab_buffer_frames", "99");
 }
@@ -310,7 +323,10 @@ fn retired_aerial_settings_are_rejected_and_active_ledge_settings_remain_valid()
     }
     let config = LiveConfig::parse("ledge_trap = true\nledge_grab_button = l").unwrap();
     assert!(config.assist.enabled);
-    assert_eq!(config.assist.grab_button, crate::shared::native_input::MAPPER_L);
+    assert_eq!(
+        config.assist.grab_button,
+        crate::shared::native_input::MAPPER_L
+    );
     assert!(!config.controls.auto_mash);
     assert!(!config.controls.auto_tech);
 }
@@ -558,10 +574,8 @@ fn manual_spacing_config_rejects_nonfinite_and_dash_strength_settings() {
     ] {
         assert!(LiveConfig::parse(source).is_err(), "{source}");
     }
-    let config = LiveConfig::parse(
-        "ledge_manual_spacing = true\nledge_walk_strength = 0.4",
-    )
-    .unwrap();
+    let config =
+        LiveConfig::parse("ledge_manual_spacing = true\nledge_walk_strength = 0.4").unwrap();
     assert!(config.assist.manual_spacing);
     assert_eq!(config.assist.walk_strength, 0.4);
 }
@@ -620,13 +634,23 @@ fn standalone_turn_tilts_parse_selected_directions_without_a_recipe() {
     ] {
         let config = LiveConfig::parse(&format!(
             "auto_turn_tilts_active = true\nauto_turn_tilts = {directions}"
-        )).unwrap();
+        ))
+        .unwrap();
         assert!(config.auto_turn_tilts_active);
-        assert_eq!([config.auto_turn_tilts.down, config.auto_turn_tilts.forward, config.auto_turn_tilts.up], expected);
+        assert_eq!(
+            [
+                config.auto_turn_tilts.down,
+                config.auto_turn_tilts.forward,
+                config.auto_turn_tilts.up
+            ],
+            expected
+        );
     }
     assert!(!LiveConfig::default().auto_turn_tilts_active);
     assert_unsupported_setting("auto_turn_tilit_active", "true");
-    assert!(LiveConfig::parse("auto_turn_tilts_active = true\nauto_turn_tilts = sideways").is_err());
+    assert!(
+        LiveConfig::parse("auto_turn_tilts_active = true\nauto_turn_tilts = sideways").is_err()
+    );
 }
 
 #[test]
@@ -646,17 +670,50 @@ fn config_errors_name_the_offending_line_and_validation_group() {
     assert_eq!(error("auto_tech"), "invalid config line 1: auto_tech");
     assert_eq!(error("nope = 1"), "invalid config line 1: nope = 1");
     for (source, message) in [
-        ("ledge_walk_strength = 0.5", "ledge walk strength must be finite 0.1..0.45"),
-        ("ledge_roll_smash_range = 21", "invalid config line 1: ledge_roll_smash_range = 21"),
-        ("ledge_trap_vertical_range = 21", "ledge trap ranges must be finite and 1..20"),
-        ("ledge_grab_range = 0.5", "invalid config line 1: ledge_grab_range = 0.5"),
-        ("ledge_move_strength = 0", "invalid ledge follow, position, or grab buffer settings"),
-        ("ledge_roll_distance = 1", "invalid config line 1: ledge_roll_distance = 1"),
-        ("ledge_anti_air_height = 0", "invalid config line 1: ledge_anti_air_height = 0"),
-        ("turbo_phase_frames = 11", "invalid config line 1: turbo_phase_frames = 11"),
-        ("turbo_walk_strength = 0.7", "turbo_walk_strength must be 0.05..0.6"),
-        ("player_index = 8", "player_index must be 0..7; tech_lookahead_frames must be 1..5"),
-        ("auto_di_survival_speed = 31", "auto_di_survival_speed must be finite and 0.1..30"),
+        (
+            "ledge_walk_strength = 0.5",
+            "ledge walk strength must be finite 0.1..0.45",
+        ),
+        (
+            "ledge_roll_smash_range = 21",
+            "invalid config line 1: ledge_roll_smash_range = 21",
+        ),
+        (
+            "ledge_trap_vertical_range = 21",
+            "ledge trap ranges must be finite and 1..20",
+        ),
+        (
+            "ledge_grab_range = 0.5",
+            "invalid config line 1: ledge_grab_range = 0.5",
+        ),
+        (
+            "ledge_move_strength = 0",
+            "invalid ledge follow, position, or grab buffer settings",
+        ),
+        (
+            "ledge_roll_distance = 1",
+            "invalid config line 1: ledge_roll_distance = 1",
+        ),
+        (
+            "ledge_anti_air_height = 0",
+            "invalid config line 1: ledge_anti_air_height = 0",
+        ),
+        (
+            "turbo_phase_frames = 11",
+            "invalid config line 1: turbo_phase_frames = 11",
+        ),
+        (
+            "turbo_walk_strength = 0.7",
+            "turbo_walk_strength must be 0.05..0.6",
+        ),
+        (
+            "player_index = 8",
+            "player_index must be 0..7; tech_lookahead_frames must be 1..5",
+        ),
+        (
+            "auto_di_survival_speed = 31",
+            "auto_di_survival_speed must be finite and 0.1..30",
+        ),
     ] {
         assert_eq!(error(source), message, "{source}");
     }
@@ -668,7 +725,10 @@ fn config_choices_keep_their_original_case_rules_and_later_keys_win() {
     use crate::shared::native_input::MAPPER_ZL;
     assert!(LiveConfig::parse("auto_di_mode = Survival").is_err());
     assert_eq!(
-        LiveConfig::parse("auto_di_mode = escape").unwrap().auto_di.mode,
+        LiveConfig::parse("auto_di_mode = escape")
+            .unwrap()
+            .auto_di
+            .mode,
         crate::shared::survival::auto_di::Mode::Escape
     );
     for (value, button) in [("l", MAPPER_L), ("Zl", MAPPER_ZL)] {
@@ -676,9 +736,6 @@ fn config_choices_keep_their_original_case_rules_and_later_keys_win() {
         assert_eq!(config.assist.grab_button, button);
     }
     assert_unsupported_setting("ledge_roll_distance", "AUTO");
-    let config = LiveConfig::parse(
-        "tech_cooldown_frames = 9\ntech_cooldown_frames = 12",
-    )
-    .unwrap();
+    let config = LiveConfig::parse("tech_cooldown_frames = 9\ntech_cooldown_frames = 12").unwrap();
     assert_eq!(config.controls.tech_cooldown, 12);
 }

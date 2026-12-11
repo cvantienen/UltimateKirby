@@ -10,6 +10,9 @@ use crate::shared::observations::state::FighterKind;
 use crate::shared::observations::state::RunContext;
 use crate::shared::observations::state::Scenario;
 
+pub mod button_bindings;
+pub mod settings;
+
 /// Maximum number of scenarios that can be configured without a heap allocator.
 pub const MAX_SCENARIO_RULES: usize = 10;
 
@@ -243,10 +246,6 @@ impl ScenarioRule {
     }
 }
 
-// Compiled only by cargo test on the host; these assertions are not live
-// Switch logging or gameplay callbacks. Add regressions here for new behavior.
-pub mod button_bindings;
-pub mod settings;
 #[cfg(test)]
 #[path = "../tests/unit/config.rs"]
 mod tests;

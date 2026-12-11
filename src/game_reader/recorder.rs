@@ -248,6 +248,8 @@ pub fn install(enabled: bool, _max_mib: u32) {
     }
 }
 
+pub(crate) fn enabled() -> bool { SERVICE.get().is_some() && STARTUP_FAILURE.load(Ordering::Relaxed) == 0 }
+
 pub fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample]) {
     ACTIVE.store(true, Ordering::Release);
     let Some(service) = SERVICE.get() else { return; };
@@ -256,6 +258,22 @@ pub fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample]) {
         return;
     };
     state.observe_objects(sample, Instant::now(), objects);
+}
+
+/// Attach only copied lease observations; contention is an explicit callback omission.
+pub(crate) fn enrich(sample: MatchSample, queries: &[super::recording::QueryObservation], controllers: &[super::recording::ControllerObservation], coverage: super::recording::Coverage) {
+    let Some(service) = SERVICE.get() else { return; };
+    let Ok(mut state) = service.state.try_lock() else {
+        CONTENDED_SAMPLES.fetch_add(1, Ordering::Relaxed);
+        return;
+    };
+    let Some(buffer) = state.buffer.as_mut() else { return; };
+    // Never charge a newer match's observations to a previous pending recording.
+    if buffer.generation() != Some(sample.generation) { return; }
+    if buffer.attach_observations(sample.generation, sample.update, queries, controllers, coverage).is_err() {
+        buffer.note_omissions(1);
+        buffer.note_observation_omissions(queries.len() as u64, controllers.len() as u64, coverage);
+    }
 }
 
 pub fn end() {

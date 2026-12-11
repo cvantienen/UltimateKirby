@@ -30,7 +30,30 @@ pointers. Repository paths below distinguish physical files from public modules;
 | `shared/controller/{action_owner,mode_rules,fighter_capabilities}.rs` | `shared::controller::<child>` |
 | `shared/observations/`, `shared/timing.rs`, `shared/survival/` | Copied facts, clocks and survival policy |
 | `fighters/` | Exact-kind data, tuning/statuses and unique policies, including `ganondorf.rs` |
-| `config/`, `sequence_config/`, `settings_menu/`, `runtime/` | Settings, authored tapes, editor and generic runner |
+| `config/`, `sequence_config/`, `settings_menu/`, `runtime/` | Settings, authored tapes, editor and runtime fences |
+
+The crate entry point declares its public groups; `fighters/mod.rs`,
+`policies/mod.rs` and `shared/mod.rs` own their child declarations. Physical
+policy categories do not add new public namespaces: imports such as
+`policies::ledge_trap` remain stable. Runtime gestures, session fences and
+Training handoff live in `runtime/{runtime_toggle,session,training_test}.rs`
+under the same public paths.
+
+Large responsibilities have local children instead of expanding the entry files:
+
+- Fighter profiles separate presets and spacing; fighter tuning separates its
+  schema; Kirby separates Fair and trip follow-ups; native status tables separate
+  specials and Final Smash constants.
+- Ledge trapping separates attempt state, identity and timeline action helpers;
+  reaction rules separate their schema; spot-dodge policy owns its roll reader.
+- Sequence configuration separates layout and library operations. The menu
+  separates page construction and editor adjustments.
+- Shared controller input/receipts, mapper-hook admission, manual handoff/takeover
+  and DI trajectory calculations have dedicated children.
+
+These are ownership boundaries, not new feature switches or changed controller
+schedules. Existing public types are re-exported where an extraction would
+otherwise change their import path.
 
 `NativeFighterPose`, explicit opponent predictions and separated tech facts
 clarify native/configuration/derived provenance. Some compatibility contexts still
@@ -72,13 +95,33 @@ Reference commands only: pick the existing target/filter matching the task.
 Private `tests/unit/` bodies are included library tests, not standalone integration
 targets. Native exact-source harnesses supply stubs and retain menu suite ownership
 through `owned_menu_tests!`; do not duplicate suites or publicize private helpers.
+Small shared integration fixtures live in `tests/support/`; large menu-render
+suites live in `tests/menu_render/` under the original integration-test target.
+Keeping the existing targets avoids combining unrelated native stub/static state.
+Example validation tests also live in `tests/unit/`, included by their example.
+The native menu keeps pure layout, glyph normalization and text-cache helpers in
+`src/live/settings_menu/{layout,presentation_cache,text_cache}.rs` at the repository root;
+portable harnesses exercise these without installing native hooks.
+
+Compatibility APIs are not proof of executable features: reserved
+`ScenarioAction::PlaybackSlot`/`RecordingSlot`, legacy `AssistSettings` fields
+and hidden-but-loadable built-in tokens remain intact. Removing these requires
+an explicit public-API/saved-setting migration decision.
 
 Save work runs on the serialized worker, not rendering/input callbacks. SD writes
 use allocation/verification/rollback contracts, but host fixtures cannot certify
 Skyline filesystem behavior. Menu dimensions/appearance and save controls belong
 in their user guides, not this API overview.
 
-No checks/builds ran for this refresh. Existing host/build evidence does not prove
-device ABI, timing, performance or perfect parity. See
+For a cross-module refactor, run the existing host targets together after focused
+checks:
+
+```sh
+cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline --all-targets --no-fail-fast
+```
+
+Host evidence does not prove device ABI, timing, performance or perfect parity.
+Do not build, deploy or upload the Switch plugin as part of host-only validation.
+See
 [Code map](../../../docs/CODE_MAP.md), [safety](../../../docs/RUNTIME_SAFETY.md)
 and [telemetry](TELEMETRY.md).

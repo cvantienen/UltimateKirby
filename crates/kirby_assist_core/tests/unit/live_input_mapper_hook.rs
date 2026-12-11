@@ -1,6 +1,13 @@
 mod tests {
     use super::*;
 
+    /// `TEST_BRANCH_PATCH_WORD` is a configuration value used by the Smash runtime.
+    const TEST_BRANCH_PATCH_WORD: u32 = 0x1400_0100;
+    /// `TEST_TARGET_LOW_WORD` is a configuration value used by the Smash runtime.
+    const TEST_TARGET_LOW_WORD: u32 = 0x1234_5000;
+    /// `TEST_TARGET_HIGH_WORD` is a configuration value used by the Smash runtime.
+    const TEST_TARGET_HIGH_WORD: u32 = 0x71;
+
     /// Builds the patched instruction fixture used by tests.
     fn patched(words: &[u32]) -> Vec<u8> {
         let mut bytes = MAPPING_NEEDLE.to_vec();

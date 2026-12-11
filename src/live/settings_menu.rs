@@ -5,13 +5,22 @@
 //! Plain English: This module keeps the in-game settings menu and current choices
 //! up to date.
 use super::PROFILES;
+use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfile;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::settings_menu::MenuSelection;
 use std::collections::BTreeMap;
+
+#[path = "settings_menu/cache.rs"]
+mod cache;
+#[path = "settings_menu/completion.rs"]
+mod completion;
+use cache::{ResolvedSettings, RuleCache};
+#[path = "settings_menu/input.rs"]
+mod input;
+use input::{request_saves, route_input, update_appearance, RouteInput};
 
 /// One mapper-frame snapshot consumed by the settings menu.
 #[derive(Clone, Copy)]
@@ -71,7 +80,11 @@ static SCENE_SAMPLE: std::sync::Mutex<Option<SceneSample>> = std::sync::Mutex::n
 /// Publishes scene facts copied by a synchronous native hook, never by a worker.
 pub(super) fn observe_scene(ready: Option<bool>, training: bool) {
     if let Ok(mut sample) = SCENE_SAMPLE.try_lock() {
-        *sample = Some(SceneSample { seen: std::time::Instant::now(), ready, training });
+        *sample = Some(SceneSample {
+            seen: std::time::Instant::now(),
+            ready,
+            training,
+        });
     }
 }
 
@@ -127,8 +140,9 @@ pub(super) fn poll_maintenance() {
     let Ok(mut state) = super::STATE.try_lock() else {
         return;
     };
-    let cleanup =
-        cleanup && !state.presentation.menu_battle_active && !super::MASTER_IN_MATCH.load(Ordering::Acquire);
+    let cleanup = cleanup
+        && !state.presentation.menu_battle_active
+        && !super::MASTER_IN_MATCH.load(Ordering::Acquire);
     if let Some(menu) = state.presentation.settings_menu.as_mut() {
         if cleanup {
             menu.end_match();
@@ -142,90 +156,6 @@ pub(super) fn poll_maintenance() {
         drop(save::poll());
         if cleanup {
             CLEANUP_PENDING.store(false, Ordering::Release);
-        }
-    }
-}
-
-/// Settings last resolved for the active fighter. They are rebuilt only when
-/// the choices, recipe revision or preview slot that produced them change.
-#[derive(Default)]
-struct ResolvedSettings {
-    /// Last settings value materialized from menu choices.
-    settings: Option<AssistSettings>,
-    /// Choice array used to produce `settings`.
-    choices: Option<[usize; PresetSlot::COUNT]>,
-    /// Recipe revision used to produce `settings`.
-    recipe_revision: Option<u64>,
-    /// Active preview slot used to produce `settings`.
-    preview: Option<PresetSlot>,
-}
-impl ResolvedSettings {
-    /// Checks all cache-key components against the current selection.
-    fn is_current(&self, selection: &MenuSelection) -> bool {
-        self.choices == Some(selection.choices)
-            && self.recipe_revision == Some(selection.recipe_revision)
-            && self.preview == selection.preview_slot
-    }
-    /// Recomputes effective settings only when the selection cache key changes.
-    fn refresh(
-        &mut self,
-        selection: &MenuSelection,
-        profile: &FighterProfile,
-        base: AssistSettings,
-    ) {
-        if self.is_current(selection) {
-            return;
-        }
-        self.settings = Some(selection.settings(&profile.menu_options, profile.apply(base)));
-        self.choices = Some(selection.choices);
-        self.recipe_revision = Some(selection.recipe_revision);
-        self.preview = selection.preview_slot;
-    }
-}
-
-/// Automatic reaction rules resolved for one fighter's recipe revision.
-#[derive(Default)]
-struct RuleCache {
-    /// Fighter kind and recipe revision used for the cached rule set.
-    stamp: Option<(i32, u64)>,
-    /// Owned resolved rules for the current cache stamp.
-    rules: Option<Box<kirby_assist_core::policies::reaction_rules::Resolved>>,
-}
-impl RuleCache {
-    /// Returns rules only when both fighter and revision match the cache stamp.
-    fn get(
-        &self,
-        kind: i32,
-        revision: u64,
-    ) -> Option<&kirby_assist_core::policies::reaction_rules::Resolved> {
-        (self.stamp == Some((kind, revision))).then_some(())?;
-        self.rules.as_deref()
-    }
-    /// Drops the cache and stamp together.
-    fn clear(&mut self) {
-        *self = Self::default();
-    }
-    /// Resolves reaction recipes on cache misses and applies enabled controls.
-    fn refresh(&mut self, kind: i32, selection: &mut MenuSelection, options: &MenuPresets) {
-        if self.stamp != Some((kind, selection.recipe_revision)) {
-            self.stamp = Some((kind, selection.recipe_revision));
-            let resolved = if selection.has_reactions {
-                selection.resolve_reactions(options)
-            } else {
-                Ok(Default::default())
-            };
-            self.rules = match resolved {
-                Ok(r) if r.len > 0 => Some(Box::new(r)),
-                Ok(_) => None,
-                Err(e) => {
-                    selection.save_status = Some(e);
-                    bump_revision(selection);
-                    None
-                }
-            };
-        }
-        if let Some(rules) = self.rules.as_mut() {
-            rules.set_enabled_controls(selection.reaction_enabled_controls());
         }
     }
 }
@@ -303,10 +233,6 @@ impl SettingsMenu {
     fn scoped(&self) -> Option<&MenuSelection> {
         self.current().filter(|_| self.scope)
     }
-    /// Presentation pages never suspend the active fighter's saved assist configuration.
-    fn live(&self) -> Option<&MenuSelection> {
-        self.scoped()
-    }
     /// Native fighter changes can precede the next mapper/menu poll. Never
     /// expose a previous fighter's automatic rules or ranges in that gap.
     pub fn for_fighter(&self, kind: i32) -> Option<&Self> {
@@ -322,93 +248,6 @@ impl SettingsMenu {
     /// Polls the save worker and reconciles a completed result.
     pub(super) fn poll_save_result(&mut self) -> bool {
         save::poll().is_some_and(|result| self.apply_save_result(result, PROFILES.get()))
-    }
-    /// Reconcile a finished save with the selection that requested it. Returns
-    /// true when a delete changed the active fighter's saved-file list.
-    fn apply_save_result(
-        &mut self,
-        result: save::ResultMessage,
-        profiles: Option<&FighterProfiles>,
-    ) -> bool {
-        let result_kind = result.kind;
-        let Some(saved) = self.selections.get_mut(&result_kind) else {
-            return false;
-        };
-        if let Some(tuning) = result.tuning {
-            if result.success {
-                saved.saved_tuning = tuning;
-            }
-            saved.save_status = Some(if result.success && saved.tuning != tuning {
-                "Saved earlier fighter settings; newer edits are unsaved".into()
-            } else {
-                result.message
-            });
-            bump_content(saved);
-            return false;
-        }
-        let profile = profiles.and_then(|p| p.profile(result_kind));
-        // A completed save can arrive after a new match/profile reload.
-        // Numeric draft indices are not identities: never mutate a new
-        // template or different recipe that now occupies the old index.
-        let same_recipe = profile
-            .and_then(|p| saved.choice(&p.menu_options, result.slot, result.index))
-            .is_some_and(|c| result.choice.as_deref() == Some(c.id));
-        if result.success && !same_recipe {
-            saved.save_status = Some(result.message);
-            bump_content(saved);
-            return false;
-        }
-        let file_list_changed = result.success && result.deleted && Some(result_kind) == self.kind;
-        if result.success && result.deleted {
-            saved.cancel_actions();
-        }
-        let snapshot = result
-            .snapshot
-            .as_ref()
-            .map(|(sequence, name)| (*sequence, name.as_deref()));
-        let snapshot_matches = match snapshot {
-            None => saved.recipe_revision == result.revision,
-            Some((sequence, name)) => profile.is_some_and(|profile| {
-                saved.saved_recipe_matches(
-                    &profile.menu_options,
-                    result.slot,
-                    result.index,
-                    sequence,
-                    name,
-                )
-            }),
-        };
-        if result.success && !result.deleted && snapshot_matches {
-            saved.mark_recipe_saved(result.slot, result.index);
-        }
-        if let Some(profile) = profile.filter(|_| result.success) {
-            saved.complete_saved_snapshot(
-                &profile.menu_options,
-                result.slot,
-                result.index,
-                result.deleted,
-                snapshot.map(|(sequence, _)| sequence),
-                snapshot.and_then(|(_, name)| name),
-            );
-            if self.kind == Some(result_kind) {
-                self.resolved.recipe_revision = None;
-                self.rules.stamp = None;
-                self.view_revision = None;
-            }
-        }
-        let current = saved.row.slot() == Some(result.slot)
-            && saved.choices[result.slot as usize] == result.index;
-        saved.save_status = Some(if !current {
-            format!("{:?}: {}", result.slot, result.message)
-        } else if !snapshot_matches
-            && (result.message.starts_with("Saved") || result.message.starts_with("Already saved"))
-        {
-            "Saved earlier snapshot; newer edits are unsaved".into()
-        } else {
-            result.message
-        });
-        bump_content(saved);
-        file_list_changed
     }
     /// Combines the base enablement with current ledge/sequence holds.
     pub fn sequence_enabled(&self, base: bool) -> bool {
@@ -433,9 +272,12 @@ impl SettingsMenu {
         self.scoped().is_some_and(MenuSelection::auto_spacing_held)
     }
     pub fn auto_shield_active(&self, ledge_active: bool, ledge_shield: bool) -> bool {
-        self.scoped().is_some_and(|m| m.auto_shield_active(ledge_active, ledge_shield))
+        self.scoped()
+            .is_some_and(|m| m.auto_shield_active(ledge_active, ledge_shield))
     }
-    pub fn defensive_owner(&self) -> Option<kirby_assist_core::shared::controller::action_owner::Owner> {
+    pub fn defensive_owner(
+        &self,
+    ) -> Option<kirby_assist_core::shared::controller::action_owner::Owner> {
         self.scoped().and_then(MenuSelection::defensive_owner)
     }
     pub fn counter_held(&self) -> bool {
@@ -493,15 +335,18 @@ impl SettingsMenu {
         &self,
         kind: i32,
     ) -> Option<kirby_assist_core::fighters::game_and_watch::Config> {
-        let selection = self.for_fighter(kind)?.live()?;
+        let selection = self.for_fighter(kind)?.scoped()?;
         if !selection.auto_reflect {
             return None;
         }
         kirby_assist_core::fighters::game_and_watch::Config::for_fighter(kind, selection.tuning)
     }
     /// Builds an enabled counter from this fighter's saved settings.
-    pub fn counter_config(&self, kind: i32) -> Option<kirby_assist_core::fighters::auto_counter::Config> {
-        let selection = self.for_fighter(kind)?.live()?;
+    pub fn counter_config(
+        &self,
+        kind: i32,
+    ) -> Option<kirby_assist_core::fighters::auto_counter::Config> {
+        let selection = self.for_fighter(kind)?.scoped()?;
         if !selection.counter_held() {
             return None;
         }
@@ -518,7 +363,9 @@ impl SettingsMenu {
     pub fn rule_config(&self) -> Option<&kirby_assist_core::policies::reaction_rules::Resolved> {
         self.current_rules().filter(|r| {
             r.has_simple_events()
-                && r.enabled_controls & kirby_assist_core::policies::reaction_rules::Control::Menu.bit() != 0
+                && r.enabled_controls
+                    & kirby_assist_core::policies::reaction_rules::Control::Menu.bit()
+                    != 0
         })
     }
     /// Selects cached rules matching the current scoped recipe revision.
@@ -529,20 +376,25 @@ impl SettingsMenu {
     /// Grab avoidance owns its follow-up toggle independently of Auto react.
     /// Only its own event recipe may punish a confirmed grab dodge.
     pub fn grab_dodge_sequence(&self) -> Option<&kirby_assist_core::sequence_config::Sequence> {
-        if !self.live()?.grab_dodge {
+        if !self.scoped()?.grab_dodge {
             return None;
         }
-        self.current_rules()?
-            .automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged)
+        self.current_rules()?.automatic_sequence(
+            kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged,
+        )
     }
     /// All Auto react recipes share a revision cache, independent of the
     /// individual mode switches that continue to control their admission.
     /// Builds the automatic-action view over the cached resolved recipes.
-    pub fn automatic_sequences(&self) -> kirby_assist_core::policies::out_of_shield::AutomaticConfig<'_> {
+    pub fn automatic_sequences(
+        &self,
+    ) -> kirby_assist_core::policies::out_of_shield::AutomaticConfig<'_> {
         let rules = self.current_rules();
         kirby_assist_core::policies::out_of_shield::AutomaticConfig {
             shield_grab: rules.and_then(|r| {
-                r.automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldGrab)
+                r.automatic_sequence(
+                    kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldGrab,
+                )
             }),
             backup: rules.and_then(|r| {
                 r.automatic_sequence(
@@ -557,7 +409,9 @@ impl SettingsMenu {
         [None, r.shield_grab, r.backup].map(|s| s.map(|s| (s.reaction.max, s.reaction.height)))
     }
     /// Returns cached resolved rules when at least one mode is enabled.
-    pub fn automatic_rules(&self) -> Option<&kirby_assist_core::policies::reaction_rules::Resolved> {
+    pub fn automatic_rules(
+        &self,
+    ) -> Option<&kirby_assist_core::policies::reaction_rules::Resolved> {
         self.current_rules()
     }
     /// Records physical passthrough input for the selected fighter's binding state.
@@ -629,24 +483,12 @@ impl SettingsMenu {
     /// This retains the current selection and presentation without authorizing
     /// gameplay settings, native input injection, or new binding activation.
     pub fn input_retained_presentation(&mut self, input: MenuInput) -> u32 {
-        if !input.available || self.kind.is_none() {
-            self.consumed = 0;
-            self.builtin_consumed = 0;
-            self.native_buttons = input.buttons;
-            self.scope = false;
-            self.ledge_held = false;
-            return 0;
-        }
-        let kind = self.kind.unwrap();
-        let Some(profile) = PROFILES.get().and_then(|profiles| profiles.profile(kind)) else {
-            self.consumed = 0;
-            self.builtin_consumed = 0;
-            self.native_buttons = input.buttons;
-            self.scope = false;
-            self.ledge_held = false;
-            return 0;
-        };
-        let Some(selection) = self.selections.get_mut(&kind) else {
+        let profile = self
+            .kind
+            .filter(|_| input.available)
+            .and_then(|kind| Some((kind, PROFILES.get()?.profile(kind)?)))
+            .filter(|(kind, _)| self.selections.contains_key(kind));
+        let Some((kind, profile)) = profile else {
             self.consumed = 0;
             self.builtin_consumed = 0;
             self.native_buttons = input.buttons;
@@ -654,6 +496,7 @@ impl SettingsMenu {
             self.ledge_held = false;
             return 0;
         };
+        let selection = self.selections.get_mut(&kind).unwrap();
         let previous_revision = selection.revision;
         selection.appearance = self.appearance;
         selection.appearance_status = self.appearance_status.clone();
@@ -738,7 +581,8 @@ impl SettingsMenu {
             self.switch_fighter(kind);
         }
         if let std::collections::btree_map::Entry::Vacant(entry) = self.selections.entry(kind) {
-            let Some(selection) = new_selection(profile, kind, &base, grab_default, tech_default) else {
+            let Some(selection) = new_selection(profile, kind, &base, grab_default, tech_default)
+            else {
                 self.scope = false;
                 self.consumed = 0;
                 self.builtin_consumed = 0;
@@ -868,7 +712,14 @@ fn new_selection(
     grab_default: bool,
     tech_default: bool,
 ) -> Option<MenuSelection> {
-    new_selection_from_library(profile, kind, base, grab_default, tech_default, super::SEQUENCES.get())
+    new_selection_from_library(
+        profile,
+        kind,
+        base,
+        grab_default,
+        tech_default,
+        super::SEQUENCES.get(),
+    )
 }
 
 fn new_selection_from_library(
@@ -899,162 +750,17 @@ fn new_selection_from_library(
                 .unwrap();
     }
     s.saved_tuning = s.tuning;
-    s.tuning_values = kirby_assist_core::fighters::fighter_tuning::Tuning::values(profile.apply(*base));
+    s.tuning_values =
+        kirby_assist_core::fighters::fighter_tuning::Tuning::values(profile.apply(*base));
     s.tuning_values[11] = if grab_default { 1.0 } else { 0.0 };
     s.grab_dodge = s.tuning.grab_dodge_default(grab_default);
     s.out_of_shield = s.tuning.oos_default();
-    s.auto_reflect = s.tuning.0[kirby_assist_core::fighters::fighter_tuning::REFLECT_DEFAULT] == Some(1.);
-    s.auto_counter = s.tuning.0[kirby_assist_core::fighters::fighter_tuning::COUNTER_DEFAULT] == Some(1.);
+    s.auto_reflect =
+        s.tuning.0[kirby_assist_core::fighters::fighter_tuning::REFLECT_DEFAULT] == Some(1.);
+    s.auto_counter =
+        s.tuning.0[kirby_assist_core::fighters::fighter_tuning::COUNTER_DEFAULT] == Some(1.);
     s.auto_tech = tech_default;
     Some(s)
-}
-
-#[derive(Clone, Copy)]
-struct RouteInput {
-    bindings_blocked: bool,
-    safety_jump: bool,
-    buttons: u32,
-    physical: u32,
-    layout: kirby_assist_core::shared::native_input::ControlLayout,
-    training: bool,
-}
-
-/// Applies menu input while respecting training-save and binding gates.
-fn route_input(selection: &mut MenuSelection, options: &MenuPresets, input: RouteInput) -> u32 {
-    let RouteInput {
-        bindings_blocked,
-        safety_jump,
-        buttons,
-        physical,
-        layout,
-        training,
-    } = input;
-    // Scene permission was copied before the caller acquired STATE. Do
-    // not call native game functions from this locked menu adapter.
-    selection.block_binding_starts(bindings_blocked);
-    selection.preserve_safety_jump(safety_jump);
-    selection.set_binding_input(physical, layout);
-    let choices_before = (selection.choices, selection.recipe_revision);
-    let consumed = if selection.waits_for_training_save(training, save::busy()) {
-        selection.wait_for_save(buttons)
-    } else {
-        selection.input_with_editing(buttons, options, training)
-    };
-    if !training
-        && !bindings_blocked
-        && selection.preview_slot.is_some_and(|slot| !slot.is_button())
-    {
-        selection.preview_slot = None;
-    }
-    // capture_binding_input already refreshed these once. Repeat only when
-    // this menu input actually changed a choice or its recipe metadata.
-    if choices_before != (selection.choices, selection.recipe_revision) {
-        selection.refresh_native_bindings(options);
-    }
-    consumed
-}
-
-fn update_appearance(
-    selection: &mut MenuSelection,
-    appearance: &mut kirby_assist_core::settings_menu::Appearance,
-    status: &mut Option<String>,
-) {
-    *appearance = selection.appearance;
-    *status = selection.appearance_status.clone();
-    if let Some(message) = preferences::poll(*appearance) {
-        *status = Some(message.clone());
-        selection.appearance_status = Some(message);
-        bump_content(selection);
-    }
-    if std::mem::take(&mut selection.appearance_save_requested) {
-        let message = preferences::request(*appearance);
-        *status = Some(message.clone());
-        selection.appearance_status = Some(message);
-        bump_content(selection);
-    }
-}
-
-// Local editing requires a connected menu controller, not permission to inject
-// gameplay inputs. Training/playback and remote-edit gates remain independent.
-/// Converts pending tuning or recipe edits into explicit save-worker requests.
-fn request_saves(selection: &mut MenuSelection, kind: i32, options: &MenuPresets, training: bool) {
-    let tuning_save = std::mem::take(&mut selection.tuning_save_requested);
-    let recipe_save = selection.save_requested || selection.delete_requested;
-    if !training && (tuning_save || recipe_save) {
-        selection.save_requested = false;
-        selection.delete_requested = false;
-        selection.default_requested = false;
-        selection.save_status = Some("Saving is available only in Training Mode".into());
-        bump_content(selection);
-        return;
-    }
-    if tuning_save {
-        let job = save::Job {
-            kind,
-            slot: PresetSlot::Neutral,
-            index: 0,
-            revision: selection.recipe_revision,
-            choice: String::new(),
-            name: None,
-            delete: false,
-            make_default: false,
-            allow_new: false,
-            sequence: kirby_assist_core::sequence_config::Sequence::default(),
-            tuning: Some(selection.tuning),
-        };
-        selection.save_status = Some(save::request(job, training));
-        bump_revision(selection);
-    }
-    if !(selection.save_requested || selection.delete_requested) {
-        return;
-    }
-    if let Some(slot) = selection.row.slot() {
-        let message = match recipe_job(selection, kind, slot, options) {
-            Ok(job) => save::request(job, training),
-            Err(message) => message.into(),
-        };
-        selection.save_status = Some(message);
-        bump_revision(selection);
-    }
-    selection.save_requested = false;
-    selection.delete_requested = false;
-    selection.default_requested = false;
-}
-/// Captures the selected recipe or delete operation as an immutable save job.
-fn recipe_job(
-    selection: &MenuSelection,
-    kind: i32,
-    slot: PresetSlot,
-    options: &MenuPresets,
-) -> Result<save::Job, &'static str> {
-    let index = selection.choices[slot as usize];
-    let choice = selection
-        .choice(options, slot, index)
-        .ok_or("Save failed: no configured recipe")?;
-    let snapshot = if selection.delete_requested {
-        Some(choice.sequence)
-    } else {
-        selection.recipe_snapshot(options, slot, index)
-    };
-    let sequence =
-        snapshot.ok_or("Save failed: draft exceeds the action limit; remove an action or delay")?;
-    Ok(save::Job {
-        kind,
-        slot,
-        index,
-        revision: selection.recipe_revision,
-        choice: choice.id.to_owned(),
-        allow_new: choice.allow_new,
-        name: selection
-            .name_override(slot, index)
-            .map(str::to_owned)
-            .or_else(|| choice.sequence.mode.map(|m| m.label().to_owned()))
-            .or_else(|| choice.sequence.builtin.map(|b| b.label().to_owned())),
-        delete: selection.delete_requested,
-        make_default: selection.default_requested,
-        sequence,
-        tuning: None,
-    })
 }
 
 /// removed slot kept only so later rows stay aligned.

@@ -1,8 +1,8 @@
 //! Constant, input-only ordinary-grab defense. Root-space geometry is an
 //! approximation, not proof of collision or a guaranteed dodge online.
 use crate::fighters::fighter_tuning;
-use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::native_input::MAPPER_ZR;
+use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::timing::motion_elapsed;
 // Spot dodge becomes intangible after startup; six native frames gives the
 // mapper/online queue margin without firing so early that normal dodge duration
@@ -86,6 +86,15 @@ struct Track {
     /// native animation playback rate.
     rate: f32,
     used: bool,
+}
+
+impl crate::policies::reaction_rules::Tracked for Track {
+    fn id(&self) -> u32 {
+        self.id
+    }
+    fn status(&self) -> i32 {
+        self.status
+    }
 }
 
 /// Type alias for the `Tracks` data used by this policy.
@@ -216,14 +225,7 @@ pub fn contact_with_shape(
     {
         return None;
     }
-    if !matches!(
-        t.status,
-        crate::fighters::native_states::CATCH
-            | crate::fighters::native_states::CATCH_DASH
-            | crate::fighters::native_states::CATCH_TURN
-    ) || t.motion == crate::shared::timing::NO_MOTION_KIND
-        || !t.frame.is_finite()
-        || t.frame < 0.0
+    if !is_grab_target(t)
         || !t.rate.is_finite()
         || t.rate <= 0.0
         || !t.facing.is_finite()
@@ -483,16 +485,7 @@ impl SpotDodge {
     /// Missing samples retain consumption; a positively observed end rearms the
     /// next native grab even when its first observed animation frame is later.
     pub fn observe_statuses<const N: usize>(&mut self, known: &[Option<(u32, i32)>; N]) {
-        for track in &mut self.tracks {
-            if track.is_some_and(|t| {
-                known
-                    .iter()
-                    .flatten()
-                    .any(|(id, status)| *id == t.id && *status != t.status)
-            }) {
-                *track = None;
-            }
-        }
+        crate::policies::reaction_rules::forget_ended(&mut self.tracks, known);
     }
     /// Cancels the response.
     pub fn cancel_response(&mut self) {
@@ -667,7 +660,8 @@ impl SpotDodge {
             return ControllerOutput::default();
         };
         self.punish_clock.advance_pause(context, Some(enemy), 60);
-        if context.situation != crate::fighters::native_states::situation::GROUND || self.punish_clock.expired
+        if context.situation != crate::fighters::native_states::situation::GROUND
+            || self.punish_clock.expired
         {
             self.cancel_response();
             return ControllerOutput::default();
@@ -867,7 +861,8 @@ impl SpotDodge {
                 // Only exhaust an attempt after its bounded delivery budget.
                 // A changed forecast may become threatening again before the
                 // grab ends; native ESCAPE is the actual acceptance signal.
-                if self.age >= crate::policies::move_input::ACCEPTANCE_TIMEOUT || self.mapped >= 24 {
+                if self.age >= crate::policies::move_input::ACCEPTANCE_TIMEOUT || self.mapped >= 24
+                {
                     self.mark_used(id);
                 }
                 self.cancel_pending();
@@ -896,62 +891,5 @@ impl SpotDodge {
         self.output
     }
 }
-pub mod roll_read {
-    //! Shared copied opponent facts used by reaction and out-of-shield policies.
-
-    /// `ESCAPE_F` is a configuration value used by the Smash runtime.
-    pub const ESCAPE_F: i32 = crate::fighters::native_states::ESCAPE_F;
-    /// `ESCAPE_B` is a configuration value used by the Smash runtime.
-    pub const ESCAPE_B: i32 = crate::fighters::native_states::ESCAPE_B;
-
-    /// Runtime Smash data carried by `Target`.
-    #[derive(Clone, Copy)]
-    pub struct Target {
-        /// battle-object ID.
-        pub id: u32,
-        /// native fighter status.
-        pub status: i32,
-        /// Copied native ground/air situation.
-        pub situation: i32,
-        /// Copied native motion identity for the configurable rule clock.
-        pub motion: u64,
-        /// current native animation frame.
-        pub frame: f32,
-        /// native animation playback rate.
-        pub rate: f32,
-        /// world-space position.
-        pub position: [f32; 2],
-        pub velocity_x: f32,
-        pub vulnerable_in: Option<f32>,
-        pub actionable_in: Option<f32>,
-    }
-    impl Target {
-        pub fn vulnerable_now(&self) -> bool {
-            self.vulnerable_in.is_some_and(|v| v.is_finite() && v <= 0.)
-        }
-        /// Copied facts as an `Opponent`. The caller knows the actor's native
-        /// situation and which recovery clock, if any, applies.
-        pub(crate) fn opponent(
-            &self,
-            situation: i32,
-            remaining: Option<f32>,
-        ) -> crate::shared::observations::gameplay::Opponent {
-            crate::shared::observations::gameplay::Opponent {
-                id: self.id,
-                status: self.status,
-                situation,
-                position: self.position,
-                velocity: [self.velocity_x, 0.],
-                motion: Some(crate::shared::observations::gameplay::MotionTiming {
-                    kind: self.motion,
-                    frame: self.frame,
-                    rate: self.rate,
-                    remaining,
-                }),
-                vulnerable: self.vulnerable_now(),
-                vulnerable_in: self.vulnerable_in,
-                ..Default::default()
-            }
-        }
-    }
-}
+#[path = "spot_dodge/roll_read.rs"]
+pub mod roll_read;

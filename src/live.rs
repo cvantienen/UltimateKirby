@@ -269,6 +269,15 @@ unsafe fn map_controls(
 
     let sample = game::sample_mapper(wrapper, index);
     let _sample_lease = game::SampleLease::install(sample);
+    struct RecordingLease(Option<game::sampling::MatchSample>);
+    impl Drop for RecordingLease {
+        fn drop(&mut self) {
+            if let Some(sample) = self.0 {
+                game::queries::finish(sample);
+            }
+        }
+    }
+    let _recording_lease = RecordingLease(sample);
     if sample.is_none() {
         let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);

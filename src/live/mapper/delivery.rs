@@ -169,6 +169,11 @@ pub(super) unsafe fn record_mapped_delivery(
     if !runtime::mapper_output_current(&state, index, session_ticket, publication) {
         return;
     }
+    game::queries::controller(index, None, Some(game::recording::ControllerState {
+        buttons: mapped.buttons as u64,
+        sticks: [mapped.left_x as f32, mapped.left_y as f32, mapped.right_x as f32, mapped.right_y as f32],
+        triggers: [0.0; 2],
+    }), true);
 
     if let Some(tick) = feedback.spacing_tick {
         state.combat.spacing.acknowledge(tick, mapped.buttons);
@@ -287,7 +292,18 @@ pub(super) unsafe fn finish_mapper_overlay(
                 saved.stick,
                 saved.right_stick,
             );
+            let physical = game::recording::ControllerState {
+                buttons: saved.physical.held as u64,
+                sticks: [saved.stick[0], saved.stick[1], saved.right_stick[0], saved.right_stick[1]],
+                triggers: saved.triggers,
+            };
             saved.restore();
+            game::queries::controller(index, Some(physical), if output.is_null() { None } else {
+                Some(game::recording::ControllerState {
+                    buttons: 0, sticks: [left[0] as f32, left[1] as f32, right[0] as f32, right[1] as f32],
+                    triggers: [0.0; 2],
+                })
+            }, false);
             // Reject stale action buttons, but preserve physical walking/drift.
             // Remapping would process native history twice in one poll.
             if !output.is_null() {

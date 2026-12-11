@@ -1,11 +1,16 @@
 //! Lazy, in-memory recipe edits. No parsing, I/O, or allocation in execution.
 use super::cycle;
-use crate::shared::native_input::*;
 use crate::sequence_config::{
     Action, Condition, Direction as D, InputReference as IR, RangeCheck, Sequence, MAX_ACTIONS,
 };
+use crate::shared::native_input::*;
 use std::collections::BTreeMap;
 use std::fmt::Write;
+#[path = "editor/adjustments.rs"]
+mod adjustments;
+#[cfg(test)]
+use adjustments::direction;
+use adjustments::{adjust_field, direction_mut, frames, frames_mut, scalar};
 #[path = "editor/commands.rs"]
 mod commands;
 #[path = "editor/presentation.rs"]
@@ -22,6 +27,13 @@ const fn key(buttons: u32, x: f32, y: f32, frames: u8) -> Action {
         stick: [x, y],
         frames,
         relative: true,
+    }
+}
+const fn check(condition: Condition, value: f32) -> Action {
+    Action::Check {
+        condition,
+        value,
+        wait: 0,
     }
 }
 /// `PRESETS` is a configuration value used by the Smash runtime.
@@ -116,85 +128,27 @@ const PRESETS: &[(&str, Action)] = &[
             frames: 4,
         },
     ),
-    (
-        "Check: I am grounded",
-        Action::Check {
-            condition: Condition::SelfGrounded,
-            value: 0.,
-            wait: 0,
-        },
-    ),
-    (
-        "Check: I am airborne",
-        Action::Check {
-            condition: Condition::SelfAirborne,
-            value: 0.,
-            wait: 0,
-        },
-    ),
-    (
-        "Check: enemy grounded",
-        Action::Check {
-            condition: Condition::EnemyGrounded,
-            value: 0.,
-            wait: 0,
-        },
-    ),
-    (
-        "Check: enemy airborne",
-        Action::Check {
-            condition: Condition::EnemyAirborne,
-            value: 0.,
-            wait: 0,
-        },
-    ),
+    ("Check: I am grounded", check(Condition::SelfGrounded, 0.)),
+    ("Check: I am airborne", check(Condition::SelfAirborne, 0.)),
+    ("Check: enemy grounded", check(Condition::EnemyGrounded, 0.)),
+    ("Check: enemy airborne", check(Condition::EnemyAirborne, 0.)),
     (
         "Check: enemy shielding",
-        Action::Check {
-            condition: Condition::EnemyShielding,
-            value: 0.,
-            wait: 0,
-        },
+        check(Condition::EnemyShielding, 0.),
     ),
     (
         "Check: enemy not shielding",
-        Action::Check {
-            condition: Condition::EnemyNotShielding,
-            value: 0.,
-            wait: 0,
-        },
+        check(Condition::EnemyNotShielding, 0.),
     ),
-    (
-        "Check: enemy in front",
-        Action::Check {
-            condition: Condition::EnemyInFront,
-            value: 0.,
-            wait: 0,
-        },
-    ),
-    (
-        "Check: enemy behind",
-        Action::Check {
-            condition: Condition::EnemyBehind,
-            value: 0.,
-            wait: 0,
-        },
-    ),
+    ("Check: enemy in front", check(Condition::EnemyInFront, 0.)),
+    ("Check: enemy behind", check(Condition::EnemyBehind, 0.)),
     (
         "Check: enemy X distance within",
-        Action::Check {
-            condition: Condition::EnemyWithin,
-            value: 10.,
-            wait: 0,
-        },
+        check(Condition::EnemyWithin, 10.),
     ),
     (
         "Check: enemy X distance outside",
-        Action::Check {
-            condition: Condition::EnemyOutside,
-            value: 10.,
-            wait: 0,
-        },
+        check(Condition::EnemyOutside, 10.),
     ),
     (
         "Repeated taps",
@@ -375,24 +329,19 @@ impl Recipe {
             }
         }
         expanded += pending.div_ceil(255);
-        if expanded > MAX_ACTIONS || original.actions().iter().any(|a| matches!(a,
-            Action::Wait(0) | Action::IfFacingLedge { .. } | Action::IfFacingOpponent { .. }
-                | Action::ElseFacing | Action::EndFacing
-        )) {
-            sequence.len = sequence.len.max(6);
-            let mut recipe = Self {
-                button_recipe: false,
-                sequence,
-                before: [0; MAX_ACTIONS],
-                kinds: [0; MAX_ACTIONS],
-                imported: Vec::new(),
-                edited: 0,
-                modified: false,
-            };
-            for (i, action) in original.actions().iter().enumerate() {
-                recipe.kinds[i] = recipe.kind_for(*action);
-            }
-            return recipe;
+        if expanded > MAX_ACTIONS
+            || original.actions().iter().any(|a| {
+                matches!(
+                    a,
+                    Action::Wait(0)
+                        | Action::IfFacingLedge { .. }
+                        | Action::IfFacingOpponent { .. }
+                        | Action::ElseFacing
+                        | Action::EndFacing
+                )
+            })
+        {
+            return Self::from_steps(sequence, [0; MAX_ACTIONS], original.len as usize);
         }
         sequence.actions.fill(Action::Empty);
         let mut before = [0; MAX_ACTIONS];
@@ -418,7 +367,11 @@ impl Recipe {
             len += 1;
             pending = pending.saturating_sub(255);
         }
-        sequence.len = (len as u8).max(6);
+        sequence.len = len as u8;
+        Self::from_steps(sequence, before, len.max(6))
+    }
+    fn from_steps(mut sequence: Sequence, before: [u8; MAX_ACTIONS], kinds_len: usize) -> Self {
+        sequence.len = sequence.len.max(6);
         let mut recipe = Self {
             button_recipe: false,
             sequence,
@@ -428,7 +381,7 @@ impl Recipe {
             edited: 0,
             modified: false,
         };
-        for (i, action) in sequence.actions().iter().enumerate() {
+        for (i, action) in sequence.actions().iter().take(kinds_len).enumerate() {
             recipe.kinds[i] = recipe.kind_for(*action);
         }
         recipe
@@ -522,20 +475,7 @@ fn action_name(r: &Recipe, i: usize) -> String {
     let action = r.sequence.actions[i];
     if let Some((name, preset)) = PRESETS.get(r.kinds[i]) {
         let same = match (action, *preset) {
-            (
-                Action::Input {
-                    buttons,
-                    stick,
-                    relative,
-                    ..
-                },
-                Action::Input {
-                    buttons: b,
-                    stick: s,
-                    relative: rel,
-                    ..
-                },
-            ) => buttons == b && stick == s && relative == rel,
+            (Action::Input { .. }, Action::Input { .. }) => same_preset_shape(action, *preset),
             (Action::Controller { .. }, _) => false,
             _ => true,
         };
@@ -730,287 +670,12 @@ fn describe_action(action: Action) -> String {
 fn focus(fields: &[Field], cursor: usize) -> Field {
     fields[cursor.min(fields.len() - 1)]
 }
-/// Advances the state machine by one step.
-/// Moves the state machine to its next step.
-fn step(v: f32, delta: f32, min: f32, max: f32) -> f32 {
-    ((v + delta).clamp(min, max) * 100.).round() / 100.
-}
-/// Updates byte.
-fn byte(v: &mut u8, up: bool, min: u8) {
-    *v = if up {
-        v.saturating_add(1)
-    } else {
-        v.saturating_sub(1).max(min)
-    };
-}
-/// 16-bit frame counts share one ceiling.
-fn wide(v: &mut u16, up: bool, min: u16) {
-    *v = if up {
-        v.saturating_add(1).min(3600)
-    } else {
-        v.saturating_sub(1).max(min)
-    };
-}
-/// Updates direction.
-fn direction(v: &mut D, up: bool, onstage: bool) {
-    let mut i = DIRECTIONS.iter().position(|d| d == v).unwrap_or(0);
-    for _ in 0..DIRECTIONS.len() {
-        i = cycle(i, DIRECTIONS.len(), up);
-        if !onstage || !Action::Face(DIRECTIONS[i]).needs_ledge() {
-            *v = DIRECTIONS[i];
-            break;
-        }
-    }
-}
-// Each editable parameter has exactly one accessor; editing, display and
-// validation all read the same location so they cannot drift apart.
-/// The action's main duration in frames and its lowest allowed value.
-fn frames_mut(a: &mut Action) -> Option<(&mut u8, u8)> {
-    match a {
-        Action::Input { frames, .. }
-        | Action::OpponentInput { frames, .. }
-        | Action::Controller { frames, .. }
-        | Action::CStick { frames, .. }
-        | Action::Chase { frames, .. }
-        | Action::Approach { frames, .. }
-        | Action::Drift { frames, .. }
-        | Action::ShieldUntilBlock(frames) => Some((frames, 1)),
-        Action::Wait(frames) | Action::Check { wait: frames, .. } => Some((frames, 0)),
-        _ => None,
-    }
-}
-/// Returns the configured frame count.
-/// Gets the number of frames.
-fn frames(mut a: Action) -> Option<u8> {
-    frames_mut(&mut a).map(|(frames, _)| *frames)
-}
-/// Returns mutable access to the stick value.
-/// Provides mutable access to stick.
-fn stick_mut(a: &mut Action) -> Option<&mut [f32; 2]> {
-    match a {
-        Action::Input { stick, .. }
-        | Action::OpponentInput { stick, .. }
-        | Action::Controller { stick, .. }
-        | Action::CStick { stick, .. } => Some(stick),
-        _ => None,
-    }
-}
-/// Returns mutable access to the direction value.
-/// Provides mutable access to direction.
-fn direction_mut(a: &mut Action) -> Option<&mut D> {
-    match a {
-        Action::Face(d)
-        | Action::Walk { direction: d, .. }
-        | Action::Run { direction: d, .. }
-        | Action::Drift { direction: d, .. } => Some(d),
-        _ => None,
-    }
-}
-/// A bounded number edited in steps of `scale` per button press.
-struct Scalar<'a> {
-    value: &'a mut f32,
-    min: f32,
-    max: f32,
-    scale: f32,
-}
-/// Returns mutable access to the scalar value.
-/// Provides mutable access to scalar.
-fn scalar_mut(a: &mut Action, field: Field) -> Option<Scalar<'_>> {
-    let (value, min, max, scale) = match (a, field) {
-        (Action::Controller { cstick, .. }, Field::CX(_)) => (&mut cstick[0], -1., 1., 0.01),
-        (Action::Controller { cstick, .. }, Field::CY(_)) => (&mut cstick[1], -1., 1., 0.01),
-        (a, Field::X(_)) => (&mut stick_mut(a)?[0], -1., 1., 0.01),
-        (a, Field::Y(_)) => (&mut stick_mut(a)?[1], -1., 1., 0.01),
-        (Action::LedgePosition { strength, .. }, Field::Strength(_)) => (strength, 0.3, 1., 0.01),
-        (Action::Chase { strength, .. } | Action::Drift { strength, .. }, Field::Strength(_)) => {
-            (strength, 0., 1., 0.01)
-        }
-        (
-            Action::Approach {
-                strength, airborne, ..
-            },
-            Field::Strength(_),
-        ) => (strength, 0.1, if *airborne { 1. } else { 0.95 }, 0.01),
-        (Action::Walk { strength, .. }, Field::Strength(_)) => (strength, 0.1, 0.95, 0.01),
-        (Action::LedgePosition { tolerance, .. }, Field::Tolerance(_)) => (tolerance, 0., 20., 0.1),
-        (Action::LedgePosition { brake, .. }, Field::Brake(_)) => (brake, 0., 100., 0.5),
-        (Action::LedgePosition { offset, .. }, Field::Distance(_)) => (offset, 0., 200., 1.),
-        (
-            Action::Walk { units: value, .. }
-            | Action::Run { units: value, .. }
-            | Action::Check { value, .. },
-            Field::Distance(_),
-        ) => (value, 0., 100., 1.),
-        (Action::Range(RangeCheck::Verify(value)), Field::Distance(_)) => (value, 0., 60., 1.),
-        (Action::Chase { gap, .. } | Action::Approach { gap, .. }, Field::Gap(_)) => {
-            (gap, 0., 60., 1.)
-        }
-        _ => return None,
-    };
-    Some(Scalar {
-        value,
-        min,
-        max,
-        scale,
-    })
-}
-/// Gets scalar if it is available.
-fn scalar(mut a: Action, field: Field) -> Option<f32> {
-    scalar_mut(&mut a, field).map(|s| *s.value)
-}
-/// Updates cycle tap input.
-fn cycle_tap_input(action: &mut Action, up: bool) {
-    let Action::Tap {
-        buttons,
-        stick,
-        hold,
-        ..
-    } = action
-    else {
-        return;
-    };
-    let current = TAP_BUTTONS
-        .iter()
-        .position(|(button, axes, _)| button == buttons && axes == stick);
-    let index = match current {
-        Some(i) => cycle(i, TAP_BUTTONS.len(), up),
-        None if up => 0,
-        None => TAP_BUTTONS.len() - 1,
-    };
-    (*buttons, *stick, _) = TAP_BUTTONS[index];
-    *hold = 1;
-}
-/// Updates adjust action.
-fn adjust_action(action: &mut Action, field: Field, up: bool, onstage: bool) {
-    let delta = if up { 1. } else { -1. };
-    match (&mut *action, field) {
-        (_, Field::TapButtons(_)) => cycle_tap_input(action, up),
-        (Action::Tap { gap, .. }, Field::TapGap(_)) => byte(gap, up, 1),
-        (Action::Tap { frames, .. }, Field::Duration(_))
-        | (Action::LedgePosition { frames, .. }, Field::PositionTimeout(_)) => wide(frames, up, 1),
-        (_, Field::Duration(_)) => {
-            if let Some((frames, min)) = frames_mut(action) {
-                byte(frames, up, min);
-            }
-        }
-        (Action::Walk { min_gap, .. }, Field::Gap(_)) => {
-            let old = min_gap.unwrap_or(0.);
-            *min_gap = if !up && old == 0. {
-                None
-            } else {
-                Some(step(old, delta, 0., 60.))
-            };
-        }
-        (_, Field::Direction(_)) => {
-            if let Some(d) = direction_mut(action) {
-                direction(d, up, onstage);
-            }
-            if let Action::Walk {
-                direction, min_gap, ..
-            } = action
-            {
-                if *direction != D::Opponent {
-                    *min_gap = None;
-                }
-            }
-        }
-        _ => {
-            if let Some(Scalar {
-                value,
-                min,
-                max,
-                scale,
-            }) = scalar_mut(action, field)
-            {
-                *value = step(*value, delta * scale, min, max);
-            }
-        }
-    }
-}
 /// Runtime Smash data carried by `CopySource`.
 pub(super) struct CopySource {
     pub slot: super::PresetSlot,
     pub index: usize,
     /// player-facing move/fighter name.
     pub name: String,
-}
-
-/// Updates adjust reference.
-fn adjust_reference(recipe: &mut Recipe, index: usize, right: bool, up: bool) {
-    let old = input_reference(recipe.sequence.actions[index], right);
-    let current = IR::ALL.iter().position(|value| *value == old).unwrap_or(0);
-    let next = cycle(current, IR::ALL.len(), up);
-    set_input_reference(&mut recipe.sequence.actions[index], IR::ALL[next], right);
-}
-
-/// Updates adjust action kind.
-fn adjust_action_kind(recipe: &mut Recipe, index: usize, up: bool) {
-    let count = PRESETS.len() + recipe.imported.len();
-    let mut kind = recipe.kinds[index];
-    for _ in 0..count {
-        kind = cycle(kind, count, up);
-        let action = recipe.action_for(kind);
-        if !recipe.sequence.reaction.active() || !action.needs_ledge() {
-            recipe.kinds[index] = kind;
-            recipe.sequence.actions[index] = action;
-            break;
-        }
-    }
-}
-
-/// Toggles the shield hold.
-fn toggle_shield_hold(recipe: &mut Recipe, index: usize) {
-    match &mut recipe.sequence.actions[index] {
-        Action::Input { frames, .. } => *frames = if *frames == 0 { 4 } else { 0 },
-        Action::ShieldUntilManual => {
-            let shield = key(MAPPER_ZR, 0., 0., 4);
-            recipe.sequence.actions[index] = shield;
-            recipe.kinds[index] = recipe.kind_for(shield);
-        }
-        _ => {}
-    }
-}
-
-/// Updates adjust slots.
-fn adjust_slots(recipe: &mut Recipe, up: bool) {
-    let len = usize::from(recipe.sequence.len);
-    if up && len < MAX_ACTIONS {
-        recipe.sequence.len += 1;
-    } else if !up && len > 1 && recipe.unused(len - 1) {
-        recipe.sequence.len -= 1;
-    }
-}
-
-/// Checks whether adjust field.
-fn adjust_field(recipe: &mut Recipe, field: Field, up: bool, onstage: bool) -> bool {
-    match field {
-        Field::Reaction(0) => {
-            let trigger = recipe.sequence.reaction.trigger;
-            let options = trigger.events();
-            let index = options
-                .iter()
-                .position(|value| *value == trigger)
-                .unwrap_or(0);
-            recipe.sequence.reaction.trigger = options[cycle(index, options.len(), up)];
-        }
-        Field::Reaction(index) => recipe.sequence.reaction.adjust(index, up),
-        Field::WhileHeld => recipe.sequence.while_held = !recipe.sequence.while_held,
-        Field::GroundOnly => recipe.sequence.ground_only = !recipe.sequence.ground_only,
-        Field::Buttons(_) => return false,
-        Field::Reference(index) => adjust_reference(recipe, index, false, up),
-        Field::CReference(index) => adjust_reference(recipe, index, true, up),
-        Field::Start => wide(&mut recipe.sequence.start_delay, up, 0),
-        Field::Slots => adjust_slots(recipe, up),
-        Field::Before(index) => byte(&mut recipe.before[index], up, 0),
-        Field::Kind(index) => adjust_action_kind(recipe, index, up),
-        Field::ShieldHold(index) => toggle_shield_hold(recipe, index),
-        other => {
-            if let Some(index) = field_slot(other) {
-                adjust_action(&mut recipe.sequence.actions[index], other, up, onstage);
-            }
-        }
-    }
-    true
 }
 
 /// Runtime Smash data carried by `RecipeEditor`.
@@ -1041,12 +706,23 @@ impl RecipeEditor {
 
     pub fn preview_timing(sequence: Sequence) -> Vec<(u32, bool)> {
         let mut segments = vec![(u32::from(sequence.start_delay), false)];
-        segments.extend(sequence.actions().iter().filter(|action| **action != Action::Empty).map(|action| {
-            let frames = presentation::scheduled_frames(*action);
-            let conditional = matches!(action, Action::IfFacingLedge { .. }
-                | Action::IfFacingOpponent { .. } | Action::ElseFacing | Action::EndFacing);
-            (frames.unwrap_or(0), frames.is_none() || conditional)
-        }));
+        segments.extend(
+            sequence
+                .actions()
+                .iter()
+                .filter(|action| **action != Action::Empty)
+                .map(|action| {
+                    let frames = presentation::scheduled_frames(*action);
+                    let conditional = matches!(
+                        action,
+                        Action::IfFacingLedge { .. }
+                            | Action::IfFacingOpponent { .. }
+                            | Action::ElseFacing
+                            | Action::EndFacing
+                    );
+                    (frames.unwrap_or(0), frames.is_none() || conditional)
+                }),
+        );
         segments
     }
     pub fn has(&self, key: (usize, usize)) -> bool {
@@ -1119,7 +795,10 @@ impl RecipeEditor {
     }
     pub fn picker_field(&self, key: (usize, usize)) -> bool {
         self.recipes.get(&key).is_some_and(|recipe| {
-            matches!(focus(&fields(recipe), self.cursor), Field::Kind(_) | Field::Buttons(_))
+            matches!(
+                focus(&fields(recipe), self.cursor),
+                Field::Kind(_) | Field::Buttons(_)
+            )
         })
     }
 
@@ -1207,10 +886,6 @@ impl RecipeEditor {
                 .push("A on move: Categories | ZL+ZR: Tools | ZL/ZR: Jump step".into());
         }
         panel
-    }
-    #[cfg(test)]
-    pub fn lines(&self, key: (usize, usize)) -> Vec<String> {
-        self.panel(key, true).into_lines()
     }
 }
 

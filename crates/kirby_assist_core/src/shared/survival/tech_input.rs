@@ -46,9 +46,7 @@ pub fn native_tech_state(
     if (status_kind::PASSIVE..=status_kind::PASSIVE_CEIL).contains(&status) {
         return NativeTechState::Succeeded;
     }
-    if passive_disabled
-        || !matches!(situation, situation_kind::GROUND | situation_kind::AIR)
-    {
+    if passive_disabled || !matches!(situation, situation_kind::GROUND | situation_kind::AIR) {
         return NativeTechState::Inactive;
     }
     if status == status_kind::STOP_WALL && wall_enabled
@@ -57,8 +55,7 @@ pub fn native_tech_state(
         return NativeTechState::Opportunity;
     }
     let tumble = (status_kind::DAMAGE_FLY..=status_kind::DAMAGE_FALL).contains(&status);
-    let playable_situation = matches!(situation, situation_kind::GROUND | situation_kind::AIR);
-    if tumble && playable_situation && (floor_enabled || wall_enabled || ceiling_enabled) {
+    if tumble && (floor_enabled || wall_enabled || ceiling_enabled) {
         NativeTechState::Opportunity
     } else {
         NativeTechState::Inactive
@@ -79,9 +76,7 @@ pub fn native_contact_due(
     use crate::fighters::native_states::status as status_kind;
     !passive_disabled
         && matches!(situation, situation_kind::GROUND | situation_kind::AIR)
-        && (situation == situation_kind::GROUND
-            && is_tumble_status(status)
-            && floor_enabled
+        && (situation == situation_kind::GROUND && is_tumble_status(status) && floor_enabled
             || status == status_kind::STOP_WALL && wall_enabled
             || status == status_kind::STOP_CEIL && ceiling_enabled)
 }
@@ -498,7 +493,8 @@ impl TechInput {
         // attempt's synthetic lockout survive into a later eligible impact.
         if matches!(
             ctx.status,
-            crate::fighters::native_states::status::PASSIVE..=crate::fighters::native_states::status::PASSIVE_CEIL
+            crate::fighters::native_states::status::PASSIVE
+                ..=crate::fighters::native_states::status::PASSIVE_CEIL
         ) {
             self.reason = TechReason::NativeSuccess;
             self.cooldown = 0.0;

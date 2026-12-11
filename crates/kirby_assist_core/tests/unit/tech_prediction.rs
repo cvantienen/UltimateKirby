@@ -1,13 +1,18 @@
 //! Existing regression cases for `tech_prediction`. Kept outside the runtime code.
 use super::*;
+use crate::fighters::ganondorf::CATCHED_GANON;
 
 #[test]
 fn finite_inputs_cannot_emit_overflowed_native_rays() {
-    let body = Body { wall: [100.; 3], ..Body::default() };
+    let body = Body {
+        wall: [100.; 3],
+        ..Body::default()
+    };
     let probes = tech_probes_with_body(f32::MAX, 0., f32::MAX, 0., 1., body);
     assert!(probes.iter().all(Option::is_none));
     assert!(tech_probes_with_body(0., 0., 1., 0., 1., body)
-        .iter().any(Option::is_some));
+        .iter()
+        .any(Option::is_some));
 }
 
 fn crosses_plane(ray: &CollisionRay, axis: usize, position: f32) -> bool {
@@ -206,8 +211,8 @@ fn one_way_platform_is_only_used_by_descending_floor_probes() {
 
 #[test]
 fn native_air_escape_availability_blocks_tech_guard_even_during_tumble() {
-    for status in
-        crate::fighters::native_states::status::DAMAGE_FLY..=crate::fighters::native_states::status::DAMAGE_FALL
+    for status in crate::fighters::native_states::status::DAMAGE_FLY
+        ..=crate::fighters::native_states::status::DAMAGE_FALL
     {
         assert!(tech_press_allowed(status, false));
         assert!(!tech_press_allowed(status, true));
@@ -454,17 +459,46 @@ fn slow_upward_tumble_predicts_floor_only_after_turning_downward() {
 #[test]
 fn copied_motion_forecast_matches_existing_sweep_and_adds_hitstop_once() {
     let motion = NativeTechMotion {
-        position: [0., 10.], current_velocity: [0., -2.], reserved_velocity: None,
-        remaining_stop: 2, surfaces_enabled: [true, false, false],
+        position: [0., 10.],
+        current_velocity: [0., -2.],
+        reserved_velocity: None,
+        remaining_stop: 2,
+        surfaces_enabled: [true, false, false],
     };
     let body = Body::default();
-    let expected = first_contact_swept(0., 10., 0., -2., 5., 0., body,
-        motion.surfaces_enabled, |ray| crosses_plane(&ray, 1, 0.))
-        .map(|frames| frames + 2.);
+    let expected = first_contact_swept(
+        0.,
+        10.,
+        0.,
+        -2.,
+        5.,
+        0.,
+        body,
+        motion.surfaces_enabled,
+        |ray| crosses_plane(&ray, 1, 0.),
+    )
+    .map(|frames| frames + 2.);
     assert!(expected.is_some());
-    assert_eq!(motion.predicted_contact(5., body, |ray| crosses_plane(&ray, 1, 0.)), expected);
-    let invalid = NativeTechMotion { position: [f32::NAN, 0.], ..motion };
-    assert_eq!(invalid.predicted_contact(5., body, |_| panic!("invalid motion must not query stage")), None);
-    let disabled = NativeTechMotion { surfaces_enabled: [false; 3], ..motion };
-    assert_eq!(disabled.predicted_contact(5., body, |_| panic!("disabled surfaces must not query stage")), None);
+    assert_eq!(
+        motion.predicted_contact(5., body, |ray| crosses_plane(&ray, 1, 0.)),
+        expected
+    );
+    let invalid = NativeTechMotion {
+        position: [f32::NAN, 0.],
+        ..motion
+    };
+    assert_eq!(
+        invalid.predicted_contact(5., body, |_| panic!("invalid motion must not query stage")),
+        None
+    );
+    let disabled = NativeTechMotion {
+        surfaces_enabled: [false; 3],
+        ..motion
+    };
+    assert_eq!(
+        disabled.predicted_contact(5., body, |_| panic!(
+            "disabled surfaces must not query stage"
+        )),
+        None
+    );
 }

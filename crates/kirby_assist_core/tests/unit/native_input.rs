@@ -1,19 +1,31 @@
 //! Existing regression cases for `native_input`. Kept outside the runtime code.
+use super::controller_route::*;
 use super::*;
 
 #[test]
 fn stale_overlay_preserves_physical_walking_and_airborne_drift() {
-    assert_eq!(stale_overlay_sticks([-1.0, 0.0], [0.0, 0.0]), ([-127, 0], [0, 0]));
-    assert_eq!(stale_overlay_sticks([0.5, -0.5], [0.0, 1.0]), ([63, -63], [0, 127]));
-    assert_eq!(stale_overlay_sticks([0.0, 0.0], [0.0, 0.0]), ([0, 0], [0, 0]));
+    assert_eq!(
+        stale_overlay_sticks([-1.0, 0.0], [0.0, 0.0]),
+        ([-127, 0], [0, 0])
+    );
+    assert_eq!(
+        stale_overlay_sticks([0.5, -0.5], [0.0, 1.0]),
+        ([63, -63], [0, 127])
+    );
+    assert_eq!(
+        stale_overlay_sticks([0.0, 0.0], [0.0, 0.0]),
+        ([0, 0], [0, 0])
+    );
 }
 
 #[test]
 fn scene_menu_hid_conversion_preserves_navigation_without_changing_assist_conversion() {
-    let hid = crate::live_input::HID_L | crate::live_input::HID_MINUS
-        | (1 << 5) | (1 << 12) | (1 << 15);
-    assert_eq!(menu_mapper_buttons(hid), MAPPER_L | MAPPER_MINUS
-        | (1 << 17) | MAPPER_DPAD_LEFT | MAPPER_DPAD_DOWN);
+    let hid =
+        crate::live_input::HID_L | crate::live_input::HID_MINUS | (1 << 5) | (1 << 12) | (1 << 15);
+    assert_eq!(
+        menu_mapper_buttons(hid),
+        MAPPER_L | MAPPER_MINUS | (1 << 17) | MAPPER_DPAD_LEFT | MAPPER_DPAD_DOWN
+    );
     assert_eq!(mapper_buttons(hid), MAPPER_L);
     assert_eq!(menu_mapper_buttons(1 << 14), MAPPER_DPAD_RIGHT);
     assert_eq!(menu_mapper_buttons(1 << 13), MAPPER_DPAD_UP);

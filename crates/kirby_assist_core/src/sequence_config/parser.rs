@@ -3,14 +3,14 @@
 //! This code runs during startup or an explicit save, never in the frame loop.
 use super::*;
 mod actions;
-use actions::parse_actions;
-pub use actions::validate_facing_blocks;
 use crate::config::button_bindings::Activation;
 use crate::config::button_bindings::Builtin;
 use crate::config::button_bindings::Mode;
 use crate::config::button_bindings::ModeBinding;
 use crate::fighters::fighter_tuning::Tuning;
 use crate::policies::reaction_rules::Rule;
+use actions::parse_actions;
+pub use actions::validate_facing_blocks;
 use std::collections::BTreeMap;
 
 /// Available `SectionHeader` choices for the Smash assistance menu.
@@ -709,33 +709,26 @@ fn check_entry(entry: &Entry, line: usize) -> Result<(), String> {
     {
         return Err(format!("line {line}: templates contain actions/timings only, without defaults, modes, builtins, reactions or held activation"));
     }
+    let has_recipe_conditions = sequence.len != 0
+        || sequence.start_delay != 0
+        || sequence.reaction.active()
+        || sequence.while_held
+        || sequence.ground_only
+        || sequence.auto_tilt.is_some();
     if let Some(binding) = sequence.mode {
         if !entry.slot.is_button() || !binding.mode.supports(entry.fighter_kind) {
             return Err(format!(
                 "line {line}: mode is unavailable for this fighter/button row"
             ));
         }
-        if sequence.len != 0
-            || sequence.start_delay != 0
-            || sequence.reaction.active()
-            || sequence.while_held
-            || sequence.ground_only
-            || sequence.auto_tilt.is_some()
-        {
+        if has_recipe_conditions {
             return Err(format!(
                 "line {line}: mode bindings cannot contain actions, delays or recipe conditions"
             ));
         }
     }
     if sequence.builtin.is_some()
-        && (!entry.slot.is_button()
-            || sequence.mode.is_some()
-            || sequence.len != 0
-            || sequence.start_delay != 0
-            || sequence.reaction.active()
-            || sequence.while_held
-            || sequence.ground_only
-            || sequence.auto_tilt.is_some())
+        && (!entry.slot.is_button() || sequence.mode.is_some() || has_recipe_conditions)
     {
         return Err(format!("line {line}: builtin requires a button row and cannot contain actions, conditions, delays, loops or modes"));
     }
@@ -835,32 +828,5 @@ pub(super) fn valid_id(value: &str) -> bool {
 }
 
 #[cfg(test)]
-mod reliability_tests {
-    use super::*;
-
-    #[test]
-    fn excess_templates_are_rejected_before_recipe_allocation() {
-        let source = (0..=MAX_TEMPLATES)
-            .map(|i| format!("[template.t{i}]\nactions=a\n"))
-            .collect::<String>();
-        assert_eq!(
-            count_sections(&source).unwrap_err(),
-            "at most 64 generic templates are allowed"
-        );
-        assert_eq!(count_sections("[template.t]\nactions=a\n").unwrap(), 1);
-    }
-
-    #[test]
-    fn word_normalization_preserves_aliases_without_fragment_allocations() {
-        assert_eq!(words_id("  UP-B\t  10 Frames \n"), "up_b_10_frames");
-        assert_eq!(words_id("\u{2003}ÉCOLE - テスト"), "École___テスト");
-        assert_eq!(words_id(&" \t".repeat(100_000)), "");
-    }
-
-    #[test]
-    fn universal_duplicate_keys_remain_case_insensitive() {
-        assert!(Catalog::parse("[universal.settings]\nfoo=1\nFOO=2\n")
-            .unwrap_err()
-            .contains("duplicate universal key foo"));
-    }
-}
+#[path = "../../tests/unit/sequence_parser_reliability.rs"]
+mod reliability_tests;

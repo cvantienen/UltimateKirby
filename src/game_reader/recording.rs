@@ -1,4 +1,4 @@
-//! Portable, bounded callback recordings. Version 3 uses little-endian primitives,
+//! Portable, bounded callback recordings. Version 4 uses little-endian primitives,
 //! IEEE-754 f32 bits, microseconds since begin (never inferred frames), and slot masks.
 //! Header offsets: magic 0, version 8, header size 10, time unit 12, flags 13,
 //! finish reason 14, payload limit 16, record limit 24, generation 32, count 40,
@@ -21,6 +21,20 @@
 //! bit 2 adds an attack-observed object count u32 after input, then 42-byte objects:
 //! id u32, kind i32, owner u64, status i32, position[3]/velocity[2] f32, attacks u16.
 //! Objects are bounded attack-observed weapon/items, not exhaustive enumeration.
+//! Version 4 record option bit 3 adds u32 extension length and TLVs: u16 kind,
+//! u32 payload length. Query kind 1 (72 bytes): object u32, update/elapsed u64,
+//! query u16, value type/source u8, args[5]/value u64. Source 1 is native.
+//! Controller kind 2: index i32, object u32, update/elapsed u64, flags u8
+//! (physical/mapped/current bits 0/1/2; bit 3 means mapped triggers unavailable),
+//! present 32-byte controller states. Physical buttons are held bits only;
+//! mapped axes are unnormalized native i8 values copied as f32, and its absent
+//! triggers are zero placeholders explicitly marked by bit 3.
+//! Coverage kind 3 (16 bytes): scope, query drops, controller drops, unavailable
+//! scalar queries as u32. Scope bits scalar lease/controller/bounded objects.
+//! Header 122/124/126 contain saturated u16 omitted query/controller/unavailable
+//! counts (lost extensions included); flag bit 5 marks counter saturation.
+//! Header elapsed at 96 includes the latest retained extension observation.
+//! Scope is not exhaustive API coverage: geometry and direct reads are excluded.
 //! Records remain callback observations, not guaranteed simulation-frame snapshots.
 use super::sampling::{FighterSample, MatchSample, ObjectSample, FRESHNESS};
 use std::collections::TryReserveError;
@@ -29,10 +43,11 @@ use std::time::{Duration, Instant};
 pub const DEFAULT_PAYLOAD_LIMIT: usize = 18 * 1024 * 1024;
 pub const DEFAULT_MAX_RECORDS: u64 = 100_000;
 pub const MAGIC: [u8; 8] = *b"KBRYREC\0";
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 4;
 pub const HEADER_LEN: usize = 128;
 const RECORD_BASE_LEN: usize = 37;
 const FIGHTER_BASE_LEN: usize = 74;
+const OBJECT_LEN: usize = 42;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -85,6 +100,7 @@ impl std::ops::DerefMut for Recording {
 #[derive(Debug)]
 pub enum RecordingError {
     InvalidLimit,
+    InvalidObservation,
     Allocation(TryReserveError),
     Active,
     Inactive,
@@ -97,7 +113,9 @@ pub enum RecordingError {
 impl std::fmt::Display for RecordingError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Allocation(error) => write!(formatter, "Cannot reserve battle recording buffer: {error}"),
+            Self::Allocation(error) => {
+                write!(formatter, "Cannot reserve battle recording buffer: {error}")
+            }
             error => write!(formatter, "Battle recording error: {error:?}"),
         }
     }
@@ -134,6 +152,50 @@ pub struct InputMetadata {
     pub mapped: Option<ControllerState>,
 }
 
+/// Exact successful auxiliary read, not an inferred snapshot field.
+#[derive(Clone, Copy, Debug)]
+pub struct QueryObservation {
+    pub object: u32,
+    pub update: u64,
+    pub captured: Instant,
+    pub query: u16,
+    /// 1 boolean, 2 sign-extended i32, 3 u64, 4 f32 bits in low 32 bits.
+    pub value_type: u8,
+    pub args: [u64; 5],
+    pub value: u64,
+}
+
+pub(crate) fn query_value_type(query: u16) -> Option<u8> {
+    Some(match query {
+        5..=9 | 13 | 17 | 26 | 34 | 35 => 1,
+        19 | 21 | 22 | 27 | 28 => 2,
+        10 | 15 | 16 | 18 | 29 | 33 => 3,
+        1..=37 => 4,
+        _ => return None,
+    })
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ControllerObservation {
+    pub index: i32,
+    pub object: u32,
+    pub update: u64,
+    pub captured: Instant,
+    pub current: bool,
+    pub physical: Option<ControllerState>,
+    pub mapped: Option<ControllerState>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Coverage {
+    /// Instrumented paths: scalar lease=1, controller callback=2, bounded objects=4.
+    /// Does not mean all native APIs, geometry, controllers or objects were read.
+    pub scope: u32,
+    pub query_dropped: u32,
+    pub controller_dropped: u32,
+    pub unavailable_queries: u32,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RecordingMetrics {
     pub records: u64,
@@ -142,6 +204,9 @@ pub struct RecordingMetrics {
     pub gap_microseconds: u64,
     pub dropped_on_full: u64,
     pub missing_fighters: u64,
+    pub omitted_queries: u64,
+    pub omitted_controllers: u64,
+    pub omitted_unavailable_queries: u64,
 }
 
 /// Owns exactly one preallocated buffer. `payload_limit` includes the header;
@@ -163,11 +228,12 @@ pub struct RecordingBuffer {
     active: bool,
     metrics: RecordingMetrics,
     result: Option<MatchResult>,
+    last_record: usize,
 }
 
 impl RecordingBuffer {
     pub fn new(payload_limit: usize, max_records: u64) -> Result<Self, RecordingError> {
-        if payload_limit < HEADER_LEN || payload_limit > u32::MAX as usize || max_records == 0 {
+        if payload_limit < HEADER_LEN || payload_limit > DEFAULT_PAYLOAD_LIMIT || max_records == 0 {
             return Err(RecordingError::InvalidLimit);
         }
         let mut bytes = Vec::new();
@@ -190,6 +256,7 @@ impl RecordingBuffer {
             active: false,
             metrics: RecordingMetrics::default(),
             result: None,
+            last_record: 0,
         })
     }
 
@@ -252,7 +319,11 @@ impl RecordingBuffer {
         self.append_with_objects(sample, &[])
     }
 
-    pub fn append_with_objects(&mut self, sample: &MatchSample, objects: &[ObjectSample]) -> Result<AppendOutcome, RecordingError> {
+    pub fn append_with_objects(
+        &mut self,
+        sample: &MatchSample,
+        objects: &[ObjectSample],
+    ) -> Result<AppendOutcome, RecordingError> {
         self.append_packet(sample, None, objects)
     }
 
@@ -264,7 +335,12 @@ impl RecordingBuffer {
         self.append_packet(sample, input, &[])
     }
 
-    fn append_packet(&mut self, sample: &MatchSample, input: Option<&InputMetadata>, objects: &[ObjectSample]) -> Result<AppendOutcome, RecordingError> {
+    fn append_packet(
+        &mut self,
+        sample: &MatchSample,
+        input: Option<&InputMetadata>,
+        objects: &[ObjectSample],
+    ) -> Result<AppendOutcome, RecordingError> {
         if !self.active {
             return Err(RecordingError::Inactive);
         }
@@ -298,7 +374,11 @@ impl RecordingBuffer {
                 .map(fighter_len)
                 .sum::<usize>()
             + input.map_or(0, input_len)
-            + if objects.is_empty() { 0 } else { 4 + objects.len() * 42 };
+            + if objects.is_empty() {
+                0
+            } else {
+                4 + objects.len() * OBJECT_LEN
+            };
         if self.metrics.records >= self.max_records
             || length > self.payload_limit - self.bytes.len()
         {
@@ -308,6 +388,7 @@ impl RecordingBuffer {
             return Ok(AppendOutcome::Truncated);
         }
         let before = self.bytes.len();
+        self.last_record = before;
         let roster_mask = slot_mask(&sample.roster_ids);
         let fighter_mask = slot_mask(&sample.fighters);
         let out = &mut self.bytes;
@@ -316,8 +397,11 @@ impl RecordingBuffer {
         out.extend_from_slice(&sample.update.to_le_bytes());
         out.extend_from_slice(&elapsed.to_le_bytes());
         out.extend_from_slice(&sample.local.to_le_bytes());
-        out.push(u8::from(sample.stage_id.is_some()) | (u8::from(input.is_some()) << 1)
-            | (u8::from(!objects.is_empty()) << 2));
+        out.push(
+            u8::from(sample.stage_id.is_some())
+                | (u8::from(input.is_some()) << 1)
+                | (u8::from(!objects.is_empty()) << 2),
+        );
         out.extend_from_slice(&roster_mask.to_le_bytes());
         out.extend_from_slice(&fighter_mask.to_le_bytes());
         if let Some(stage) = sample.stage_id {
@@ -361,11 +445,106 @@ impl RecordingBuffer {
         Ok(AppendOutcome::Recorded)
     }
 
+    /// Atomically enrich only the latest matching callback packet. Never allocates.
+    pub fn attach_observations(
+        &mut self, generation: u64, update: u64, queries: &[QueryObservation],
+        controllers: &[ControllerObservation], coverage: Coverage,
+    ) -> Result<AppendOutcome, RecordingError> {
+        if !self.active { return Err(RecordingError::Inactive); }
+        if generation != self.generation { return Err(RecordingError::GenerationChanged); }
+        if self.metrics.records == 0 || update != self.last_update {
+            return Err(RecordingError::UpdateOutOfOrder);
+        }
+        if self.bytes[self.last_record + 32] & 8 != 0 || queries.len() > 256 || controllers.len() > 8 {
+            return Err(RecordingError::InvalidLimit);
+        }
+        for q in queries {
+            if query_value_type(q.query) != Some(q.value_type)
+                || (q.value_type == 1 && q.value > 1)
+                || (q.value_type == 2 && (q.value as i32 as i64 as u64) != q.value)
+                || (q.value_type == 4 && (q.value > u32::MAX as u64 || !f32::from_bits(q.value as u32).is_finite())) {
+                return Err(RecordingError::InvalidObservation);
+            }
+        }
+        if coverage.scope & !7 != 0 { return Err(RecordingError::InvalidObservation); }
+        for c in controllers {
+            if !(0..8).contains(&c.index) || [c.physical, c.mapped].into_iter().flatten()
+                .any(|state| state.sticks.into_iter().chain(state.triggers).any(|v| !v.is_finite())) {
+                return Err(RecordingError::InvalidObservation);
+            }
+        }
+        let origin = self.origin.unwrap();
+        for (observed_update, captured) in queries.iter().map(|q| (q.update, q.captured))
+            .chain(controllers.iter().map(|c| (c.update, c.captured))) {
+            if observed_update != update { return Err(RecordingError::UpdateOutOfOrder); }
+            if captured < origin || micros(captured.duration_since(origin)) < self.last_elapsed {
+                return Err(RecordingError::TimestampOutOfOrder);
+            }
+        }
+        let extension = queries.len() * 78 + controllers.iter().map(|c|
+            31 + usize::from(c.physical.is_some()) * 32 + usize::from(c.mapped.is_some()) * 32
+        ).sum::<usize>() + 22;
+        if extension + 4 > self.payload_limit - self.bytes.len() {
+            self.metrics.dropped_on_full = self.metrics.dropped_on_full.saturating_add(1);
+            self.note_omissions(1);
+            self.note_observation_omissions(queries.len() as u64, controllers.len() as u64, coverage);
+            self.finish(FinishReason::Truncated)?;
+            return Ok(AppendOutcome::Truncated);
+        }
+        let observed_elapsed = queries.iter().map(|q| q.captured).chain(controllers.iter().map(|c| c.captured))
+            .map(|captured| micros(captured.duration_since(origin))).max().unwrap_or(self.last_elapsed);
+        let out = &mut self.bytes;
+        out[self.last_record + 32] |= 8;
+        let old = u32::from_le_bytes(out[self.last_record..self.last_record + 4].try_into().unwrap());
+        out[self.last_record..self.last_record + 4].copy_from_slice(&(old + extension as u32 + 4).to_le_bytes());
+        out.extend_from_slice(&(extension as u32).to_le_bytes());
+        for q in queries {
+            write_tlv(out, 1, 72);
+            out.extend_from_slice(&q.object.to_le_bytes());
+            out.extend_from_slice(&q.update.to_le_bytes());
+            out.extend_from_slice(&micros(q.captured.duration_since(origin)).to_le_bytes());
+            out.extend_from_slice(&q.query.to_le_bytes());
+            out.extend_from_slice(&[q.value_type, 1]);
+            for arg in q.args { out.extend_from_slice(&arg.to_le_bytes()); }
+            out.extend_from_slice(&q.value.to_le_bytes());
+        }
+        for c in controllers {
+            let len = 25 + usize::from(c.physical.is_some()) * 32 + usize::from(c.mapped.is_some()) * 32;
+            write_tlv(out, 2, len as u32);
+            out.extend_from_slice(&c.index.to_le_bytes());
+            out.extend_from_slice(&c.object.to_le_bytes());
+            out.extend_from_slice(&c.update.to_le_bytes());
+            out.extend_from_slice(&micros(c.captured.duration_since(origin)).to_le_bytes());
+            out.push(u8::from(c.physical.is_some()) | (u8::from(c.mapped.is_some()) << 1)
+                | (u8::from(c.current) << 2) | (u8::from(c.mapped.is_some()) << 3));
+            for state in [c.physical, c.mapped].into_iter().flatten() { write_controller(out, state); }
+        }
+        write_tlv(out, 3, 16);
+        for value in [coverage.scope, coverage.query_dropped, coverage.controller_dropped, coverage.unavailable_queries] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        if !controllers.is_empty() { self.flags |= 1; }
+        self.last_elapsed = self.last_elapsed.max(observed_elapsed);
+        self.note_observation_omissions(0, 0, coverage);
+        Ok(AppendOutcome::Recorded)
+    }
+
+    pub(crate) fn note_observation_omissions(&mut self, queries: u64, controllers: u64, coverage: Coverage) {
+        self.metrics.omitted_queries = self.metrics.omitted_queries.saturating_add(queries).saturating_add(coverage.query_dropped as u64);
+        self.metrics.omitted_controllers = self.metrics.omitted_controllers.saturating_add(controllers).saturating_add(coverage.controller_dropped as u64);
+        self.metrics.omitted_unavailable_queries = self.metrics.omitted_unavailable_queries.saturating_add(coverage.unavailable_queries as u64);
+        if self.reason.is_some() { self.finalize_header(); }
+    }
+
     /// Account for callback loss without inventing a timed sampling gap.
     pub fn note_omissions(&mut self, omitted: u64) {
         self.metrics.omitted_callbacks = self.metrics.omitted_callbacks.saturating_add(omitted);
-        if omitted != 0 { self.flags |= 2; }
-        if self.reason.is_some() { self.finalize_header(); }
+        if omitted != 0 {
+            self.flags |= 2;
+        }
+        if self.reason.is_some() {
+            self.finalize_header();
+        }
     }
 
     /// A later verified result may refine an interruption, but never truncation.
@@ -390,7 +569,9 @@ impl RecordingBuffer {
     }
 
     pub fn set_result(&mut self, result: MatchResult) {
-        if self.origin.is_none() || self.bytes.len() < HEADER_LEN { return; }
+        if self.origin.is_none() || self.bytes.len() < HEADER_LEN {
+            return;
+        }
         self.result = Some(result);
         self.flags |= 16;
         self.finalize_header();
@@ -431,6 +612,10 @@ impl RecordingBuffer {
         header[13] = self.flags;
         header[14] = self.reason.map_or(0, |reason| reason as u8);
         header[120] = self.result.map_or(0, |result| result.winners);
+        for (offset, value) in [(122, self.metrics.omitted_queries), (124, self.metrics.omitted_controllers), (126, self.metrics.omitted_unavailable_queries)] {
+            header[offset..offset + 2].copy_from_slice(&(value.min(u16::MAX as u64) as u16).to_le_bytes());
+            if value > u16::MAX as u64 { header[13] |= 32; }
+        }
         for (offset, value) in [
             (16, self.payload_limit as u64),
             (24, self.max_records),
@@ -491,7 +676,9 @@ fn fighter_len(f: &FighterSample) -> usize {
         })
         + if f.additional.surfaces.iter().any(Option::is_some) {
             1 + f.additional.surfaces.iter().flatten().count() * 24
-        } else { 0 }
+        } else {
+            0
+        }
 }
 fn write_fighter(out: &mut Vec<u8>, f: &FighterSample) {
     out.extend_from_slice(&f.id.to_le_bytes());
@@ -551,16 +738,31 @@ fn write_fighter(out: &mut Vec<u8>, f: &FighterSample) {
         for value in [battle.position_z, battle.scale, battle.motion_end] {
             out.extend_from_slice(&value.to_le_bytes());
         }
-        out.push(bool_mask(&[battle.cancel_enabled, battle.passable_ground, battle.infliction_hit]) as u8);
+        out.push(bool_mask(&[
+            battle.cancel_enabled,
+            battle.passable_ground,
+            battle.infliction_hit,
+        ]) as u8);
         out.extend_from_slice(&battle.active_attacks.to_le_bytes());
-        out.push(u8::from(battle.capture_targets[0].is_some()) | (u8::from(battle.capture_targets[1].is_some()) << 1));
+        out.push(
+            u8::from(battle.capture_targets[0].is_some())
+                | (u8::from(battle.capture_targets[1].is_some()) << 1),
+        );
         for target in battle.capture_targets.into_iter().flatten() {
             out.extend_from_slice(&target.to_le_bytes());
         }
         out.extend_from_slice(&battle.dead_area.to_le_bytes());
     }
     if f.additional.surfaces.iter().any(Option::is_some) {
-        out.push(f.additional.surfaces.iter().enumerate().fold(0u8, |mask, (i, value)| mask | (u8::from(value.is_some()) << i)));
+        out.push(
+            f.additional
+                .surfaces
+                .iter()
+                .enumerate()
+                .fold(0u8, |mask, (i, value)| {
+                    mask | (u8::from(value.is_some()) << i)
+                }),
+        );
         for surface in f.additional.surfaces.iter().flatten() {
             for value in surface.position.into_iter().chain(surface.normal) {
                 out.extend_from_slice(&value.to_le_bytes());
@@ -580,5 +782,16 @@ fn write_input(out: &mut Vec<u8>, input: &InputMetadata) {
         for value in state.sticks.into_iter().chain(state.triggers) {
             out.extend_from_slice(&value.to_le_bytes());
         }
+    }
+}
+
+fn write_tlv(out: &mut Vec<u8>, kind: u16, length: u32) {
+    out.extend_from_slice(&kind.to_le_bytes());
+    out.extend_from_slice(&length.to_le_bytes());
+}
+fn write_controller(out: &mut Vec<u8>, state: ControllerState) {
+    out.extend_from_slice(&state.buttons.to_le_bytes());
+    for value in state.sticks.into_iter().chain(state.triggers) {
+        out.extend_from_slice(&value.to_le_bytes());
     }
 }

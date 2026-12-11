@@ -51,70 +51,8 @@ impl BattleHud {
     }
 }
 
-// The test path is used only when this harness owns the nested text-copy suite.
-#[allow(unused_attributes)]
-#[cfg_attr(test, path = "../../../tests/unit/live/settings_menu/view")]
-mod text_cache {
-    //! Explicit owned C-string copies for cached UI. Never reuse a Vec<String>
-    //! allocation as Vec<CString> or transfer the source strings' byte allocations.
-    //! Technical: Copies display strings into separately owned, valid native C strings.
-    //! Plain English: Makes safe text copies for the menu renderer.
-    use std::ffi::CString;
-
-    /// Copies valid UTF-8 bytes into an independently owned NUL-terminated CString.
-    pub(super) fn copy_text(text: &str) -> Result<Option<CString>, &'static str> {
-        if text.as_bytes().contains(&0) {
-            return Ok(None);
-        }
-        let size = text.len().checked_add(1).ok_or("Menu text is too large")?;
-        let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(size)
-            .map_err(|_| "Not enough memory for menu text")?;
-        // The Switch host font may lack punctuation glyphs; keep cached UI text portable.
-        for character in text.chars() {
-            let fallback = match character {
-                '·' | '•' | '–' | '—' => Some(b'-'),
-                '→' | '›' => Some(b'>'),
-                '←' | '‹' => Some(b'<'),
-                _ => None,
-            };
-            if let Some(byte) = fallback {
-                bytes.push(byte);
-            } else {
-                let mut encoded = [0; 4];
-                bytes.extend_from_slice(character.encode_utf8(&mut encoded).as_bytes());
-            }
-        }
-        bytes.push(0);
-        // Safe constructor, including empty strings: every retained entry owns at
-        // least the NUL byte. Exact capacity avoids a shrink/reallocation step.
-        CString::from_vec_with_nul(bytes)
-            .map(Some)
-            .map_err(|_| "Invalid menu text")
-    }
-    /// Reserves and copies each display line into separately owned C strings.
-    pub(super) fn copy_lines(lines: &[String]) -> Result<Vec<CString>, &'static str> {
-        let mut cached = Vec::new();
-        cached
-            .try_reserve_exact(lines.len())
-            .map_err(|_| "Not enough memory for menu rows")?;
-        for source in lines {
-            cached.push(
-                copy_text(source)?
-                    .unwrap_or_else(|| c"Invalid menu text (embedded NUL)".to_owned()),
-            );
-        }
-        Ok(cached)
-    }
-
-    #[cfg(test)]
-    owned_menu_tests! { view;
-        /// Ownership and text-validity regressions for native display copies.
-        #[path = "text_cache_tests.rs"]
-        mod tests;
-    }
-}
+#[path = "text_cache.rs"]
+mod text_cache;
 
 #[path = "presentation_cache.rs"]
 mod presentation_cache;
@@ -339,7 +277,12 @@ fn panel_widgets(
                     .split_once(": ")
                     .map_or("", |(_, value)| value);
                 return PanelWidget::Choice {
-                    label: if index == 0 { c"Accent color" } else { c"Anchor" }.to_owned(),
+                    label: if index == 0 {
+                        c"Accent color"
+                    } else {
+                        c"Anchor"
+                    }
+                    .to_owned(),
                     value: CString::new(value).unwrap_or_default(),
                 };
             }
@@ -458,12 +401,7 @@ impl Snapshot {
     }
     /// Checks layout, fighter, revision, and generation against a publication request.
     #[cfg(test)]
-    pub(super) fn matches_request(
-        &self,
-        fighter: i32,
-        revision: u64,
-        generation: u64,
-    ) -> bool {
+    pub(super) fn matches_request(&self, fighter: i32, revision: u64, generation: u64) -> bool {
         self.matches_session(fighter, generation) && self.revision == revision
     }
     /// Keeps a complete card drawable during updates without crossing session boundaries.
@@ -579,9 +517,7 @@ fn build_values(
             continue;
         };
         let position = if index < count { index + 1 } else { 0 };
-        let position_label = if selection.modes_menu
-            || count == 0
-        {
+        let position_label = if selection.modes_menu || count == 0 {
             String::new()
         } else {
             format!("  ({position} of {count})")
@@ -670,23 +606,16 @@ fn navigation_text(
 
 /// Selects or constructs the panel content appropriate to the active editor page.
 fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePanel {
-    if selection.tuning_page || selection.training_tab_focus {
-        selection.recipe_panel(&profile.menu_options)
-    } else if selection.quick_menu {
-        let mut panel = selection.recipe_panel(&profile.menu_options);
-        let mut header = Vec::new();
+    let mut panel = selection.recipe_panel(&profile.menu_options);
+    if selection.quick_menu && !selection.tuning_page && !selection.training_tab_focus {
         if selection.preview_slot.is_some() {
-            header.push("TEST RUNNING".into());
+            panel.header.push("TEST RUNNING".into());
         }
-        header.extend(selection.save_status.clone());
-        panel.header.extend(header);
-        panel.footer = vec![
-            "Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close".into()
-        ];
-        panel
-    } else {
-        selection.recipe_panel(&profile.menu_options)
+        panel.header.extend(selection.save_status.clone());
+        panel.footer =
+            vec!["Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close".into()];
     }
+    panel
 }
 
 /// Builds a revision-tagged snapshot, owning all text required by rendering.
@@ -702,7 +631,11 @@ pub(super) fn build(
         let text = format!(
             "{} · L: {}",
             navigation_text(profile, selection, &values),
-            if selection.l_spacing_selected() { "SPACING" } else { "LEDGE TRAP" }
+            if selection.l_spacing_selected() {
+                "SPACING"
+            } else {
+                "LEDGE TRAP"
+            }
         );
         Some(text_cache::copy_text(&text)?.ok_or("Invalid menu heading")?)
     };
@@ -859,7 +792,9 @@ pub(super) fn build(
     }
 
     let mut page_labels: Vec<String> = MenuSelection::TRAINING_CATEGORIES
-        .iter().map(|label| (*label).to_owned()).collect();
+        .iter()
+        .map(|label| (*label).to_owned())
+        .collect();
     if selection.tuning_page {
         page_labels[3] = selection.page_title();
     }
@@ -875,7 +810,11 @@ pub(super) fn build(
             "Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close"
         };
         let controls = if let Some(focus) = panel.focus.filter(|_| !body.is_empty()) {
-            format!("{controls} | {} / {}", focus.min(body.len() - 1) + 1, body.len())
+            format!(
+                "{controls} | {} / {}",
+                focus.min(body.len() - 1) + 1,
+                body.len()
+            )
         } else {
             controls.to_owned()
         };

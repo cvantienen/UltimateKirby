@@ -107,9 +107,15 @@ unsafe fn collect(id: u32) -> Option<FighterSample> {
             passable_ground: read!(passable_ground, object),
             infliction_hit: read!(attack_infliction_now, object, game::COLLISION_KIND_MASK_HIT),
             active_attacks, capture_targets,
-            dead_area: read!(check_dead_area, &game::Vector3 {
-                x: read!(pos_x, object), y: read!(pos_y, object), z: position_z,
-            }),
+            dead_area: {
+                let point = game::Vector3 {
+                    x: read!(pos_x, object), y: read!(pos_y, object), z: position_z,
+                };
+                if !point.x.is_finite() || !point.y.is_finite() {
+                    return None;
+                }
+                read!(check_dead_area, &point)
+            },
         });
     }
     let f = FighterSample {

@@ -499,21 +499,20 @@ fn grab(args: &Args, sequence: &mut Sequence) -> Result<(), String> {
 /// facing-relative input. Returns the buttons and unit stick direction.
 fn named_input(name: &str) -> Option<(u32, [f32; 2])> {
     Some(match name {
-        "short_hop" | "shorthop" | "jump" => (X, [0.0; 2]),
-        "full_hop" | "fullhop" => (X, [0.0; 2]),
+        "short_hop" | "shorthop" | "jump" | "full_hop" | "fullhop" => (X, [0.0; 2]),
         "shield" => (ZR, [0.0; 2]),
-        "jab" | "attack" => (A, [0.0; 2]),
+        "jab" | "attack" | "nair" | "neutral_air" | "neutral_aerial" => (A, [0.0; 2]),
         "forward_tilt" | "f_tilt" | "ftilt" => (A, [0.6, 0.0]),
         "up_tilt" | "u_tilt" | "utilt" => (A, [0.0, 0.6]),
         "down_tilt" | "d_tilt" | "dtilt" => (A, [0.0, -0.6]),
-        "forward_smash" | "f_smash" | "fsmash" => (A, [1.0, 0.0]),
-        "up_smash" | "u_smash" | "usmash" => (A, [0.0, 1.0]),
-        "down_smash" | "d_smash" | "dsmash" => (A, [0.0, -1.0]),
-        "nair" | "neutral_air" | "neutral_aerial" => (A, [0.0; 2]),
-        "fair" | "forward_air" | "forward_aerial" => (A, [1.0, 0.0]),
+        "forward_smash" | "f_smash" | "fsmash" | "fair" | "forward_air" | "forward_aerial" => {
+            (A, [1.0, 0.0])
+        }
+        "up_smash" | "u_smash" | "usmash" | "uair" | "up_air" | "up_aerial" => (A, [0.0, 1.0]),
+        "down_smash" | "d_smash" | "dsmash" | "dair" | "down_air" | "down_aerial" => {
+            (A, [0.0, -1.0])
+        }
         "bair" | "back_air" | "back_aerial" => (A, [-1.0, 0.0]),
-        "uair" | "up_air" | "up_aerial" => (A, [0.0, 1.0]),
-        "dair" | "down_air" | "down_aerial" => (A, [0.0, -1.0]),
         "neutral_special" | "neutral_b" | "special" => (B, [0.0; 2]),
         "side_special" | "side_b" => (B, [1.0, 0.0]),
         "up_special" | "up_b" | "final_cutter" => (B, [0.0, 1.0]),
@@ -652,26 +651,5 @@ fn parse_frames(value: &str) -> Option<u16> {
 mod tests;
 
 #[cfg(test)]
-mod reliability_tests {
-    use super::*;
-
-    #[test]
-    fn excessive_action_arguments_are_rejected_before_normalization() {
-        let token = format!("controller_input{}", ":".repeat(MAX_FILE_BYTES as usize - 32));
-        assert_eq!(
-            parse_actions(&token, 1).unwrap_err(),
-            "line 1: action has too many arguments"
-        );
-        assert!(parse_actions("controller_input:a:0:0:0:0:1:screen:screen", 1).is_ok());
-    }
-
-    #[test]
-    fn malformed_public_sequence_length_cannot_panic_or_expand_packed_storage() {
-        let sequence = Sequence {
-            len: u8::MAX,
-            ..Sequence::default()
-        };
-        assert_eq!(sequence.actions().len(), MAX_ACTIONS);
-    }
-
-}
+#[path = "../../../tests/unit/sequence_parser_actions_reliability.rs"]
+mod reliability_tests;

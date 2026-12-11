@@ -1,27 +1,18 @@
 //! Input-driven editor tools only; no game queries, files, workers or execution changes.
 use super::*;
-use crate::policies::ledge_trap::DPAD_DOWN;
 use crate::manual_controls::{DPAD_LEFT, DPAD_RIGHT, DPAD_UP};
+use crate::policies::ledge_trap::DPAD_DOWN;
 use crate::settings_menu::RecipePanel;
 
 /// Available `Modal` choices for the Smash assistance menu.
 #[derive(Clone, Copy)]
 pub(super) enum Modal {
     /// `Buttons` option in the `Modal` Smash policy state.
-    Buttons {
-        slot: usize,
-        item: usize,
-    },
+    Buttons { slot: usize, item: usize },
     /// `Copy` option in the `Modal` Smash policy state.
-    Copy {
-        group: usize,
-        item: usize,
-    },
+    Copy { group: usize, item: usize },
     /// `Tools` option in the `Modal` Smash policy state.
-    Tools {
-        slot: usize,
-        item: usize,
-    },
+    Tools { slot: usize, item: usize },
     /// `Picker` option in the `Modal` Smash policy state.
     Picker {
         slot: usize,
@@ -190,21 +181,26 @@ fn step_item(item: usize, count: usize, nav: u32) -> usize {
         item
     }
 }
-/// The next group in the given direction that has entries; stays put when none do.
-fn next_group(
+/// Horizontal navigation skips empty groups and resets the item; vertical navigation wraps it.
+fn navigate_group(
     group: usize,
-    count: usize,
-    forward: bool,
+    item: usize,
+    groups: usize,
+    items: usize,
+    nav: u32,
     has_entries: impl Fn(usize) -> bool,
-) -> usize {
+) -> (usize, usize) {
+    if nav & (DPAD_LEFT | DPAD_RIGHT) == 0 {
+        return (group, step_item(item, items, nav));
+    }
     let mut next = group;
-    for _ in 0..count {
-        next = cycle(next, count, forward);
+    for _ in 0..groups {
+        next = cycle(next, groups, nav & DPAD_RIGHT != 0);
         if has_entries(next) {
-            return next;
+            return (next, 0);
         }
     }
-    group
+    (group, 0)
 }
 /// Replacing a move keeps its configured hold. Until-takeover (0 frames)
 /// transfers only to another shield button input.
@@ -219,7 +215,13 @@ fn carry_hold(old: Action, new: &mut Action) {
     match new {
         Action::Input {
             buttons, frames, ..
-        } => *frames = if held == 0 && *buttons != MAPPER_ZR { 4 } else { held },
+        } => {
+            *frames = if held == 0 && *buttons != MAPPER_ZR {
+                4
+            } else {
+                held
+            }
+        }
         Action::OpponentInput { frames, .. } | Action::Controller { frames, .. } => {
             *frames = if held == 0 { 4 } else { held }
         }
@@ -346,7 +348,10 @@ impl RecipeEditor {
     /// Takes the copy apply.
     pub fn take_copy_apply(
         &mut self,
-    ) -> Option<(crate::fighters::fighter_profiles::presets::PresetSlot, usize)> {
+    ) -> Option<(
+        crate::fighters::fighter_profiles::presets::PresetSlot,
+        usize,
+    )> {
         self.copy_apply.take()
     }
     /// Rejects the copy.
@@ -726,16 +731,9 @@ impl RecipeEditor {
             }
             return Some((true, false));
         }
-        let (group, item) = if nav & (DPAD_LEFT | DPAD_RIGHT) != 0 {
-            let forward = nav & DPAD_RIGHT != 0;
-            let has_entries = |g| self.copy_count(g) > 0;
-            (
-                next_group(group, COPY_GROUPS.len(), forward, has_entries),
-                0,
-            )
-        } else {
-            (group, step_item(item, count, nav))
-        };
+        let (group, item) = navigate_group(group, item, COPY_GROUPS.len(), count, nav, |g| {
+            self.copy_count(g) > 0
+        });
         self.modal = Some(Modal::Copy { group, item });
         Some((true, false))
     }
@@ -810,14 +808,9 @@ impl RecipeEditor {
             let kind = available[item.min(available.len() - 1)];
             return self.apply_kind(key, slot, kind);
         }
-        let (group, item) = if nav & (DPAD_LEFT | DPAD_RIGHT) != 0 {
-            // Empty groups (notably Saved inputs) cost no extra category stop.
-            let forward = nav & DPAD_RIGHT != 0;
-            let has_entries = |g| !candidates(r, g).is_empty();
-            (next_group(group, GROUPS.len(), forward, has_entries), 0)
-        } else {
-            (group, step_item(item, available.len(), nav))
-        };
+        let (group, item) = navigate_group(group, item, GROUPS.len(), available.len(), nav, |g| {
+            !candidates(r, g).is_empty()
+        });
         self.modal = Some(Modal::Picker { slot, group, item });
         Some((true, false))
     }

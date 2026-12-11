@@ -1,5 +1,6 @@
 //! Exercise the production coordinator, collector and reuse layer without Switch APIs.
 #![allow(dead_code, unused_imports)]
+thread_local! { static CAPTURE_ENABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) }; }
 use std::cell::{Cell, RefCell};
 static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 use std::time::{Duration, Instant};
@@ -9,6 +10,7 @@ thread_local! {
     static READY: Cell<bool> = const { Cell::new(true) };
     static READS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
     static INVALID_RESOURCES: Cell<bool> = const { Cell::new(false) };
+    static POSITION_OVERRIDE: Cell<Option<[f32; 2]>> = const { Cell::new(None) };
 }
 mod native {
     use super::*;
@@ -98,8 +100,12 @@ mod native {
     scalar!(team, u64, |_| 0);
     scalar!(is_stop, bool, |o: *mut Object| (*o).stopped);
     scalar!(is_damage_stop, bool, |o: *mut Object| (*o).stopped);
-    scalar!(pos_x, f32, |o: *mut Object| (*o).id as f32);
-    scalar!(pos_y, f32, |_| 0.0);
+    scalar!(pos_x, f32, |o: *mut Object| POSITION_OVERRIDE.with(|position| {
+        position.get().map_or((*o).id as f32, |position| position[0])
+    }));
+    scalar!(pos_y, f32, |_| POSITION_OVERRIDE.with(|position| {
+        position.get().map_or(0.0, |position| position[1])
+    }));
     scalar!(hitstop_remaining, u64, |_| 3);
     scalar!(motion_end_frame, f32, |_| 30.0);
     scalar!(scale, f32, |_| 1.0);
@@ -179,7 +185,9 @@ mod native {
 mod game_reader {
     pub(crate) use super::native;
     pub mod recorder {
+        pub fn enabled() -> bool { super::super::CAPTURE_ENABLED.with(|e| e.get()) }
         pub fn observe(_: super::sampling::MatchSample, _: &[super::sampling::ObjectSample]) {}
+        pub fn enrich(_: super::sampling::MatchSample, _: &[super::recording::QueryObservation], _: &[super::recording::ControllerObservation], _: super::recording::Coverage) {}
         pub fn result(_: super::recording::MatchResult) {}
         pub fn end() {}
         pub fn phase(_: bool) {}
@@ -271,6 +279,7 @@ fn reset() {
     READS.with(|r| r.borrow_mut().clear());
     READY.with(|r| r.set(true));
     INVALID_RESOURCES.with(|invalid| invalid.set(false));
+    POSITION_OVERRIDE.with(|position| position.set(None));
     game_reader::coordinator::invalidate();
 }
 #[test]
@@ -481,6 +490,22 @@ fn auxiliary_queries_share_exact_keys_and_refresh_at_lease_boundaries() {
         assert_eq!(unsafe { game_reader::queries::param_float(object, 10, 3) }, 13.);
         assert_eq!(READS.with(|r| r.borrow().len()), before + 2);
         assert!(game_reader::cached::complete());
+        game_reader::queries::controller(2, Some(game_reader::recording::ControllerState { buttons: 42, ..Default::default() }), None, false);
+        game_reader::queries::controller(2, None, Some(game_reader::recording::ControllerState { buttons: 7, ..Default::default() }), true);
+        game_reader::queries::observations(|queries, controllers, coverage| {
+            assert_eq!(queries.len(), 2);
+            assert_eq!(queries[0].object, 1);
+            assert_eq!(queries[0].update, sample.update);
+            assert!(queries[0].captured >= sample.captured);
+            assert_eq!((queries[0].query, queries[0].value_type), (4, 4));
+            assert_eq!(queries[0].args, [10, 2, 0, 0, 0]);
+            assert_eq!(queries[0].value, 12f32.to_bits() as u64);
+            assert_eq!(controllers.len(), 1);
+            assert_eq!(controllers[0].physical.unwrap().buttons, 42);
+            assert_eq!(controllers[0].mapped.unwrap().buttons, 7);
+            assert!(controllers[0].current);
+            assert_eq!(coverage.scope, 3);
+        });
     }
     {
         let _lease = game_reader::cached::SampleLease::install(Some(sample));
@@ -559,6 +584,10 @@ fn full_query_cache_does_not_evict_or_replay_overflow_and_stale_reads_are_reject
             assert_eq!(unsafe { game_reader::queries::param_float(object, 1, 256) }, 257.);
         }
         assert_eq!(READS.with(|r| r.borrow().len()), before + 2);
+        game_reader::queries::observations(|queries, _, coverage| {
+            assert_eq!(queries.len(), 256);
+            assert_eq!(coverage.query_dropped, 2);
+        });
     }
     let stale = game_reader::sampling::MatchSample { captured: Instant::now() - Duration::from_millis(40), ..sample };
     let _lease = game_reader::cached::SampleLease::install(Some(stale));
@@ -713,6 +742,27 @@ fn baseline_captures_resources_contact_permissions_stocks_and_stage_without_repe
 }
 
 #[test]
+fn baseline_rejects_nonfinite_xy_before_native_dead_area_probe() {
+    use game_reader::sampling::Source;
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let fighter = game_reader::baseline::NativeSource.fighter(1).unwrap();
+    assert_eq!(fighter.additional.battle.unwrap().dead_area, 1);
+    assert_eq!(READS.with(|reads| reads.borrow().iter()
+        .filter(|name| **name == "check_dead_area").count()), 1);
+    for axis in 0..2 {
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut position = [1., 0.];
+            position[axis] = invalid;
+            POSITION_OVERRIDE.with(|override_position| override_position.set(Some(position)));
+            READS.with(|reads| reads.borrow_mut().clear());
+            assert!(game_reader::baseline::NativeSource.fighter(1).is_none());
+            assert!(!READS.with(|reads| reads.borrow().contains(&"check_dead_area")));
+        }
+    }
+}
+
+#[test]
 fn invalid_resource_values_remain_unknown_and_cannot_trigger_native_fallback() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
@@ -771,4 +821,31 @@ fn local_death_and_rebirth_reject_samples_but_respawn_reacquires_same_match() {
     assert!(respawn.update > first.update);
     assert_eq!(respawn.local, 1);
     assert_eq!(respawn.fighters.iter().flatten().count(), 2);
+}
+
+#[test]
+fn disabled_recording_skips_capture_and_nonfinite_queries_are_unavailable_only() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut controller = live::controller::Controller { connected: 1 };
+    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let object = unsafe { native::module_accessor(1) };
+    CAPTURE_ENABLED.with(|enabled| enabled.set(false));
+    {
+        let _lease = game_reader::cached::SampleLease::install(Some(sample));
+        assert_eq!(unsafe { game_reader::queries::param_float(object, 10, 2) }, 12.);
+        game_reader::queries::observations(|_, _, _| panic!("disabled capture invoked receiver"));
+    }
+    CAPTURE_ENABLED.with(|enabled| enabled.set(true));
+    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    assert_eq!(unsafe { game_reader::queries::param_float(object, 10, 3) }, 13.);
+    game_reader::queries::controller(-1, None, None, false);
+    game_reader::queries::controller(0, Some(game_reader::recording::ControllerState {
+        sticks: [f32::NAN; 4], ..Default::default()
+    }), None, false);
+    game_reader::queries::observations(|queries, controllers, coverage| {
+        assert_eq!(queries.len(), 1);
+        assert!(controllers.is_empty());
+        assert_eq!(coverage.controller_dropped, 2);
+    });
 }

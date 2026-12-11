@@ -161,6 +161,26 @@
           ></svg>
           <p id="sample-quality" role="status"></p>
           <div id="fighters"></div>
+          <section aria-label="Available-read coverage">
+            <h3>Available-read coverage</h3>
+            <div id="capture-coverage">No sample</div>
+            <p>
+              Available reads are observed query results, not a complete fight
+              reconstruction. Query arguments are raw 64-bit bits; their meanings
+              are not inferred. Missing queries and channels are unavailable, not
+              zero. Geometry and platform passthrough remain unknown unless
+              explicitly observed; this is not a complete stage mesh, hitbox
+              geometry, or full-fight capture.
+            </p>
+          </section>
+          <section aria-label="Available queries">
+            <h3>Available queries</h3>
+            <div id="queries">No sample</div>
+          </section>
+          <section aria-label="Recorded controller data">
+            <h3>Recorded controller data</h3>
+            <div id="controller">No sample</div>
+          </section>
           <details>
             <summary>Raw observation and controller data</summary>
             <pre id="raw">No sample</pre>

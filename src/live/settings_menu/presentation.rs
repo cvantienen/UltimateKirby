@@ -11,10 +11,6 @@ fn accent(view: &Snapshot) -> ImVec4_c {
     color(r, g, b, 1.0)
 }
 
-unsafe fn tile(height: f32, scale: f32, tint: ImVec4_c, selected: bool) {
-    style::design::surface(height, scale, tint, selected);
-}
-
 #[derive(Clone, Copy)]
 pub(super) enum MenuIcon {
     Grid,
@@ -210,25 +206,45 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
         max_height
     } else {
         let rows: f32 = if view.focus.is_some() || !view.body.is_empty() {
-            view.body.iter().enumerate().map(|(index, _)| {
-                let action = matches!(view.body_widgets.get(index), Some(view::PanelWidget::Action { .. }));
-                let inset = if action { igGetTextLineHeightWithSpacing() * 0.9 } else { 0.0 };
-                body_row_height(view, index, (content_width - inset).max(1.0), scale)
-                    + igGetTextLineHeightWithSpacing() - igGetTextLineHeight()
-                    + 4.0 * scale
-            }).sum()
+            view.body
+                .iter()
+                .enumerate()
+                .map(|(index, _)| {
+                    let action = matches!(
+                        view.body_widgets.get(index),
+                        Some(view::PanelWidget::Action { .. })
+                    );
+                    let inset = if action {
+                        igGetTextLineHeightWithSpacing() * 0.9
+                    } else {
+                        0.0
+                    };
+                    body_row_height(view, index, (content_width - inset).max(1.0), scale)
+                        + igGetTextLineHeightWithSpacing()
+                        - igGetTextLineHeight()
+                        + 4.0 * scale
+                })
+                .sum()
         } else {
-            view.values.iter()
+            view.values
+                .iter()
                 .map(|value| value_row_height(value, content_width, scale) + 2.0 * scale)
                 .sum()
         };
         let status = view.status.as_ref().map_or(0.0, |text| {
             igCalcTextSize(text.as_ptr(), std::ptr::null(), false, content_width).y + 4.0 * scale
         });
-        let sections = if view.training_category == 2 && view.mode == 0 { 2.0 } else { 0.0 };
-        (rows + status + igGetTextLineHeightWithSpacing() * (2.0 + sections)
+        let sections = if view.training_category == 2 && view.mode == 0 {
+            2.0
+        } else {
+            0.0
+        };
+        (rows
+            + status
+            + igGetTextLineHeightWithSpacing() * (2.0 + sections)
             + igCalcTextSize(footer.as_ptr(), std::ptr::null(), false, content_width).y
-            + 40.0 * scale).min(max_height)
+            + 40.0 * scale)
+            .min(max_height)
     };
     for (slot, value) in [
         (ImGuiCol_WindowBg, {
@@ -246,7 +262,10 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
         igPushStyleColor_Vec4(slot as _, value);
     }
     igPushStyleVar_Float(ImGuiStyleVar_WindowBorderSize as _, 1.0 * scale);
-    igPushStyleVar_Float(ImGuiStyleVar_WindowRounding as _, view.appearance.rounding as f32 * scale);
+    igPushStyleVar_Float(
+        ImGuiStyleVar_WindowRounding as _,
+        view.appearance.rounding as f32 * scale,
+    );
     igPushStyleVar_Vec2(
         ImGuiStyleVar_WindowPadding as _,
         ImVec2_c {
@@ -304,19 +323,11 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     igPopFont();
 }
 
-unsafe fn toggle_height(label: &CStr, width: f32) -> f32 {
-    style::design::toggle_height(label, width)
-}
-
 unsafe fn value_row_height(value: &view::SavedChoice, width: f32, scale: f32) -> f32 {
     if value.enabled.is_some() {
-        return toggle_height(&value.label, width);
+        return style::design::toggle_height(&value.label, width);
     }
     style::design::choice_height(&value.label, &value.value, width, scale)
-}
-
-unsafe fn draw_toggle(label: &CStr, enabled: bool) {
-    style::design::toggle(label, enabled);
 }
 
 /// The compact heading and navigation leave the controller-focused list room to scroll.
@@ -633,7 +644,10 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             if view.training_category == 2 && view.mode == 0 {
                 let reaction = MenuSelection::REACTION_ROWS.contains(&value.row);
                 if previous_section != Some(reaction) {
-                    section(if reaction { c"REACTIONS" } else { c"ASSISTS" }, accent(view));
+                    section(
+                        if reaction { c"REACTIONS" } else { c"ASSISTS" },
+                        accent(view),
+                    );
                     igSeparator();
                     previous_section = Some(reaction);
                 }
@@ -662,31 +676,25 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
 
 unsafe fn body_row_height(view: &Snapshot, index: usize, width: f32, scale: f32) -> f32 {
     let line = &view.body[index];
-    let inline =
-        igCalcTextSize(line.as_ptr(), std::ptr::null(), false, f32::MAX).x <= width;
+    let inline = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, f32::MAX).x <= width;
     let mut row_height = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, width).y;
     if !inline {
         if let Some(details) = view.body_details.get(index) {
             row_height = details
-        .iter()
-        .map(|detail| {
-            let value = igCalcTextSize(
-                detail.value.as_ptr(),
-                std::ptr::null(),
-                false,
-                width,
-            );
-            detail.label.as_ref().map_or(value.y, |label| {
-                let label =
-            igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width);
-                if label.x + value.x + 6.0 <= width {
-            label.y.max(value.y)
-                } else {
-            label.y + value.y + 2.0 * scale
-                }
-            }) + 2.0 * scale
-        })
-        .sum();
+                .iter()
+                .map(|detail| {
+                    let value =
+                        igCalcTextSize(detail.value.as_ptr(), std::ptr::null(), false, width);
+                    detail.label.as_ref().map_or(value.y, |label| {
+                        let label = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width);
+                        if label.x + value.x + 6.0 <= width {
+                            label.y.max(value.y)
+                        } else {
+                            label.y + value.y + 2.0 * scale
+                        }
+                    }) + 2.0 * scale
+                })
+                .sum();
         }
     }
     match view.body_widgets.get(index) {
@@ -700,7 +708,7 @@ unsafe fn body_row_height(view: &Snapshot, index: usize, width: f32, scale: f32)
             row_height = style::design::button_height(label, width, scale);
         }
         Some(view::PanelWidget::Toggle { label, .. }) => {
-            row_height = toggle_height(label, width);
+            row_height = style::design::toggle_height(label, width);
         }
         Some(view::PanelWidget::Meter { label, value, .. }) => {
             row_height = style::design::meter_height(label, value, width);
@@ -729,7 +737,8 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
         0.0
     };
     let spacing = igGetTextLineHeightWithSpacing() - igGetTextLineHeight();
-    let height = (igGetContentRegionAvail().y - spacing * 2.0 - 12.0 * scale - notice_height).max(1.0);
+    let height =
+        (igGetContentRegionAvail().y - spacing * 2.0 - 12.0 * scale - notice_height).max(1.0);
     let mut overflow = false;
     let shown = igBeginChild_Str(
         c"##recipe_actions".as_ptr(),
@@ -781,7 +790,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 view.body_widgets.get(index),
                 Some(view::PanelWidget::Choice { .. } | view::PanelWidget::Field { .. })
             ) {
-                tile(
+                style::design::surface(
                     row_height,
                     scale,
                     if action {
@@ -805,32 +814,18 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 igIndent(inset);
             }
             match view.body_widgets.get(index) {
-                Some(view::PanelWidget::Choice { label, value }) => {
-                    style::design::choice(
-                        label,
-                        value,
-                        None,
-                        false,
-                        focused,
-                        scale,
-                        accent(view),
-                    );
+                Some(
+                    view::PanelWidget::Choice { label, value }
+                    | view::PanelWidget::Field { label, value },
+                ) => {
+                    style::design::choice(label, value, None, false, focused, scale, accent(view));
                 }
                 Some(view::PanelWidget::Action { label }) => {
                     style::design::button(label, focused, scale, palette::action());
                 }
-                Some(view::PanelWidget::Field { label, value }) => {
-                    style::design::choice(
-                        label,
-                        value,
-                        None,
-                        false,
-                        focused,
-                        scale,
-                        accent(view),
-                    );
+                Some(view::PanelWidget::Toggle { label, enabled }) => {
+                    style::design::toggle(label, *enabled)
                 }
-                Some(view::PanelWidget::Toggle { label, enabled }) => draw_toggle(label, *enabled),
                 Some(view::PanelWidget::Meter {
                     label,
                     fraction,
@@ -933,7 +928,10 @@ unsafe fn draw_recording_status(scale: f32) {
     } else if !status.enabled {
         "Battle log: disabled".to_owned()
     } else if let Some(error) = status.last_error {
-        format!("Battle log: SD error {error:?} ({:?}); retry pending", status.last_os_error)
+        format!(
+            "Battle log: SD error {error:?} ({:?}); retry pending",
+            status.last_os_error
+        )
     } else if let Some(error) = status.capture_error {
         format!("Battle log: {error}; {} records", status.records)
     } else if status.waiting_for_idle {
@@ -943,14 +941,20 @@ unsafe fn draw_recording_status(scale: f32) {
     } else if status.recording {
         format!("Battle log: recording {} samples", status.records)
     } else {
-        format!("Battle log: {} saved; {} samples observed", status.saved, status.samples)
+        format!(
+            "Battle log: {} saved; {} samples observed",
+            status.saved, status.samples
+        )
     };
     if let Ok(message) = std::ffi::CString::new(message) {
         icon_label(&message, MenuIcon::Save, scale, palette::muted());
     }
     for text in [
         format!("Saved: {}   Failed: {}", status.saved, status.failed),
-        format!("Records: {}   Samples observed: {}", status.records, status.samples),
+        format!(
+            "Records: {}   Samples observed: {}",
+            status.records, status.samples
+        ),
         format!("Skipped callbacks: {}", status.skipped),
         "SD: /ultimate/kirby_assist/battle_logs/".to_owned(),
     ] {

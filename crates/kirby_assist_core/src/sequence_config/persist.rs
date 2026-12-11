@@ -134,7 +134,9 @@ fn action(a: Action) -> Result<String, String> {
         } => {
             let names = button_names(buttons)?;
             if buttons == 0 || hold == 0 || gap == 0 || frames == 0 {
-                return Err("Repeated taps require a button and positive hold, gap and duration".into());
+                return Err(
+                    "Repeated taps require a button and positive hold, gap and duration".into(),
+                );
             }
             format!(
                 "tap:{names}:{}:{}:{hold}:{gap}:{frames}",
@@ -313,33 +315,24 @@ pub fn update(
 }
 
 fn recipe_properties(kind: i32, slot: PresetSlot, sequence: &Sequence) -> Result<String, String> {
+    let invalid_binding_recipe = !slot.is_button()
+        || sequence.len != 0
+        || sequence.start_delay != 0
+        || sequence.reaction.active()
+        || sequence.while_held
+        || sequence.ground_only
+        || sequence.auto_tilt.is_some();
     let mut properties = if let Some(builtin) = sequence.builtin {
         if matches!(builtin, crate::config::button_bindings::Builtin::Normal) {
             String::from("builtin = normal\n")
         } else {
-        if !slot.is_button()
-            || sequence.len != 0
-            || sequence.mode.is_some()
-            || sequence.start_delay != 0
-            || sequence.reaction.active()
-            || sequence.while_held
-            || sequence.ground_only
-            || sequence.auto_tilt.is_some()
-        {
-            return Err("Built-in helpers cannot include recipe actions or conditions".into());
-        }
-        format!("builtin = {}\n", builtin.token())
+            if invalid_binding_recipe || sequence.mode.is_some() {
+                return Err("Built-in helpers cannot include recipe actions or conditions".into());
+            }
+            format!("builtin = {}\n", builtin.token())
         }
     } else if let Some(binding) = sequence.mode {
-        if !slot.is_button()
-            || !binding.mode.supports(kind)
-            || sequence.len != 0
-            || sequence.start_delay != 0
-            || sequence.reaction.active()
-            || sequence.while_held
-            || sequence.ground_only
-            || sequence.auto_tilt.is_some()
-        {
+        if invalid_binding_recipe || !binding.mode.supports(kind) {
             return Err("Mode bindings cannot include recipe actions or conditions".into());
         }
         format!(

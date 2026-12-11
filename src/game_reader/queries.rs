@@ -6,44 +6,137 @@ use std::time::Instant;
 const CAPACITY: usize = 256;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u16)]
 enum Query {
-    MotionEndFrame,
-    NormalHitFrame,
-    CancelFrame,
-    ParamFloat,
-    IsFlag,
-    TransitionEnabled,
-    CheckButtonOn,
-    AttackInflictionNow,
-    AttackActive,
-    HitStatus,
-    Scale,
-    PosZ,
-    PassableGround,
-    ClatterTime,
-    LinkNodeObjectId,
-    TeamOwnerId,
-    CancelEnabled,
-    RayCheck,
-    CheckDeadArea,
-    WorkFloat,
-    WorkInt,
-    PreviousStatus,
-    DamagePercent,
-    SpeedX,
-    SpeedY,
-    IsLink,
-    StatusKind,
-    SituationKind,
-    MotionKind,
-    MotionFrame,
-    MotionRate,
-    Facing,
-    Team,
-    IsStop,
-    IsDamageStop,
-    PosX,
-    PosY,
+    MotionEndFrame = 1,
+    NormalHitFrame = 2,
+    CancelFrame = 3,
+    ParamFloat = 4,
+    IsFlag = 5,
+    TransitionEnabled = 6,
+    CheckButtonOn = 7,
+    AttackInflictionNow = 8,
+    AttackActive = 9,
+    HitStatus = 10,
+    Scale = 11,
+    PosZ = 12,
+    PassableGround = 13,
+    ClatterTime = 14,
+    LinkNodeObjectId = 15,
+    TeamOwnerId = 16,
+    CancelEnabled = 17,
+    RayCheck = 18,
+    CheckDeadArea = 19,
+    WorkFloat = 20,
+    WorkInt = 21,
+    PreviousStatus = 22,
+    DamagePercent = 23,
+    SpeedX = 24,
+    SpeedY = 25,
+    IsLink = 26,
+    StatusKind = 27,
+    SituationKind = 28,
+    MotionKind = 29,
+    MotionFrame = 30,
+    MotionRate = 31,
+    Facing = 32,
+    Team = 33,
+    IsStop = 34,
+    IsDamageStop = 35,
+    PosX = 36,
+    PosY = 37,
+}
+
+impl Query {
+    fn value_type(self) -> u8 {
+        super::recording::query_value_type(self as u16).unwrap()
+    }
+}
+
+struct Observations {
+    queries: [super::recording::QueryObservation; CAPACITY],
+    controllers: [super::recording::ControllerObservation; 8],
+    controller_len: usize,
+    len: usize,
+    coverage: super::recording::Coverage,
+}
+thread_local! {
+    static OBSERVATIONS: RefCell<Observations> = RefCell::new(Observations {
+        queries: [super::recording::QueryObservation { object: 0, update: 0, captured: Instant::now(), query: 1, value_type: 4, args: [0; 5], value: 0 }; CAPACITY],
+        controllers: [super::recording::ControllerObservation { index: 0, object: 0, update: 0, captured: Instant::now(), current: false, physical: None, mapped: None }; 8],
+        len: 0, controller_len: 0, coverage: super::recording::Coverage::default(),
+    });
+}
+
+pub(crate) fn observations(f: impl FnOnce(&[super::recording::QueryObservation], &[super::recording::ControllerObservation], super::recording::Coverage)) {
+    if !super::recorder::enabled() { return; }
+    OBSERVATIONS.with(|observations| {
+        let observations = observations.borrow();
+        // The receiver only encodes Rust values under try_lock: no native call,
+        // lease mutation, filesystem I/O or reentry occurs while this is borrowed.
+        f(&observations.queries[..observations.len], &observations.controllers[..observations.controller_len], observations.coverage);
+    });
+}
+
+pub(crate) fn finish(sample: super::sampling::MatchSample) {
+    observations(|queries, controllers, coverage| super::recorder::enrich(sample, queries, controllers, coverage));
+}
+
+pub(crate) fn controller(index: i32, physical: Option<super::recording::ControllerState>, mapped: Option<super::recording::ControllerState>, current: bool) {
+    if !super::recorder::enabled() { return; }
+    if !(0..8).contains(&index) { dropped_controller(); return; }
+    let valid = |state: super::recording::ControllerState| state.sticks.into_iter().chain(state.triggers).all(f32::is_finite);
+    if physical.is_some_and(|state| !valid(state)) || mapped.is_some_and(|state| !valid(state)) {
+        dropped_controller(); return;
+    }
+    let Some(sample) = cached::current() else { return; };
+    OBSERVATIONS.with(|observations| {
+        let mut observations = observations.borrow_mut();
+        observations.coverage.scope |= 2;
+        let slot = observations.controllers[..observations.controller_len].iter().position(|c| c.index == index)
+            .or_else(|| (observations.controller_len < 8).then_some(observations.controller_len));
+        if let Some(slot) = slot {
+            let previous = (slot < observations.controller_len).then_some(observations.controllers[slot]);
+            if slot == observations.controller_len { observations.controller_len += 1; }
+            observations.controllers[slot] = super::recording::ControllerObservation {
+                index, object: sample.local, update: sample.update, captured: Instant::now(), current,
+                physical: physical.or(previous.and_then(|c| c.physical)), mapped,
+            };
+        } else { observations.coverage.controller_dropped = observations.coverage.controller_dropped.saturating_add(1); }
+    });
+}
+
+fn dropped_controller() {
+    OBSERVATIONS.with(|o| {
+        let mut o = o.borrow_mut();
+        o.coverage.controller_dropped = o.coverage.controller_dropped.saturating_add(1);
+    });
+}
+
+fn observe_query(key: Key, value: u64, update: u64) {
+    if !super::recorder::enabled() { return; }
+    if key.query.value_type() == 4 && !f32::from_bits(value as u32).is_finite() {
+        unavailable_observation(); return;
+    }
+    OBSERVATIONS.with(|observations| {
+        let mut observations = observations.borrow_mut();
+        if observations.len < CAPACITY {
+            let index = observations.len;
+            observations.queries[index] = super::recording::QueryObservation {
+                object: key.id, update, captured: Instant::now(), query: key.query as u16,
+                value_type: key.query.value_type(), args: key.args, value,
+            };
+            observations.len += 1;
+        } else { observations.coverage.query_dropped = observations.coverage.query_dropped.saturating_add(1); }
+    });
+}
+
+fn unavailable_observation() {
+    if !super::recorder::enabled() { return; }
+    OBSERVATIONS.with(|o| {
+        let mut o = o.borrow_mut();
+        o.coverage.unavailable_queries = o.coverage.unavailable_queries.saturating_add(1);
+    });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -74,6 +167,13 @@ thread_local! {
 }
 
 pub(super) fn clear() {
+    if super::recorder::enabled() {
+        OBSERVATIONS.with(|o| {
+            let mut o = o.borrow_mut();
+            o.len = 0; o.controller_len = 0;
+            o.coverage = super::recording::Coverage { scope: 1, ..Default::default() };
+        });
+    }
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         cache.entries = [None; CAPACITY];
@@ -139,6 +239,7 @@ unsafe fn spatial_or_scalar(
     read: impl FnOnce() -> u64,
 ) -> u64 {
     let Some(before) = permit() else {
+        unavailable_observation();
         cached::unavailable();
         return missing;
     };
@@ -148,10 +249,12 @@ unsafe fn spatial_or_scalar(
         None => Some(before.3),
     };
     let Some(id) = id else {
+        unavailable_observation();
         cached::unavailable();
         return missing;
     };
     if permit() != Some(before) || CACHE.with(|cache| cache.borrow().epoch) != epoch {
+        unavailable_observation();
         cached::unavailable();
         return missing;
     }
@@ -177,9 +280,11 @@ unsafe fn spatial_or_scalar(
     if !same_object || permit() != Some(before)
         || CACHE.with(|cache| cache.borrow().epoch) != epoch
     {
+        unavailable_observation();
         cached::unavailable();
         return missing;
     }
+    observe_query(key, value, before.1);
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         if cache.len < CAPACITY {
@@ -475,4 +580,20 @@ pub unsafe fn check_dead_area(point: *const native::Vector3) -> i32 {
         point.z.to_bits() as u64, 0, 0];
     spatial_or_scalar(None, Query::CheckDeadArea, args, (-1_i32) as u64,
         || native::check_dead_area(&point) as u64) as i32
+}
+
+#[cfg(test)]
+mod observation_tests {
+    #[test]
+    fn nonfinite_query_results_are_counted_but_not_published() {
+        super::clear();
+        let key = super::Key { id: 1, query: super::Query::ParamFloat, args: [0; 5] };
+        for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            super::observe_query(key, value.to_bits() as u64, 1);
+        }
+        super::observations(|queries, _, coverage| {
+            assert!(queries.is_empty());
+            assert_eq!(coverage.unavailable_queries, 3);
+        });
+    }
 }

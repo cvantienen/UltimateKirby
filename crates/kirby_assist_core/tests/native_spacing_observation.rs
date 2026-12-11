@@ -1,14 +1,16 @@
 //! Typecheck the complete production observation/frame modules on the host.
 //! Execute copied-ID snapshots and native adapters against local read-only stubs.
 #![allow(dead_code, unexpected_cfgs, unused_imports)]
-use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::policies::ledge_position::LedgePosition;
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
 use kirby_assist_core::sequence_config::SequenceLibrary;
+use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
 use std::sync::{atomic::AtomicUsize, Mutex, OnceLock};
 #[path = "../../../src/game_reader/native.rs"]
 mod native_abi;
+#[path = "../../../src/game_reader/recording.rs"]
+mod recording;
 #[path = "../../../src/game_reader/sampling.rs"]
 mod sampling;
 mod native_params {
@@ -56,7 +58,8 @@ impl Actor {
         let mut geometry: native_abi::AttackGeometry = unsafe { std::mem::zeroed() };
         geometry.y = 8.;
         geometry.size = 2.;
-        geometry.situation = kirby_assist_core::fighters::native_states::situation::ATTACK_GROUND_MASK;
+        geometry.situation =
+            kirby_assist_core::fighters::native_states::situation::ATTACK_GROUND_MASK;
         Self {
             header: 0,
             id,
@@ -90,9 +93,17 @@ impl Actor {
     }
 }
 mod game_reader {
+    pub mod recording {
+        pub use crate::recording::MatchResult;
+    }
     pub fn current() -> Option<super::sampling::MatchSample> {
-        super::CURRENT_SAMPLE.with(|sample| sample.get())
-            .filter(|sample| sample.fighter(sample.local, std::time::Instant::now()).is_some())
+        super::CURRENT_SAMPLE
+            .with(|sample| sample.get())
+            .filter(|sample| {
+                sample
+                    .fighter(sample.local, std::time::Instant::now())
+                    .is_some()
+            })
     }
     pub use kirby_assist_core::shared::native_input::controller_index;
     pub unsafe fn manager_pointer(slot: *const *mut Object) -> *mut Object {
@@ -165,14 +176,28 @@ mod game_reader {
     pub unsafe fn motion_rate(_: *mut Object) -> f32 {
         1.
     }
-    pub unsafe fn motion_end_frame(_: *mut Object) -> f32 { 30. }
-    pub unsafe fn cancel_frame(_: *mut Object, _: u64, _: bool) -> f32 { 30. }
-    pub unsafe fn normal_hit_frame(_: *mut Object, _: u64, _: bool) -> f32 { 0. }
-    pub unsafe fn cancel_enabled(_: *mut Object) -> bool { false }
-    pub unsafe fn hit_status(_: *mut Object, _: i32) -> u64 { 0 }
+    pub unsafe fn motion_end_frame(_: *mut Object) -> f32 {
+        30.
+    }
+    pub unsafe fn cancel_frame(_: *mut Object, _: u64, _: bool) -> f32 {
+        30.
+    }
+    pub unsafe fn normal_hit_frame(_: *mut Object, _: u64, _: bool) -> f32 {
+        0.
+    }
+    pub unsafe fn cancel_enabled(_: *mut Object) -> bool {
+        false
+    }
+    pub unsafe fn hit_status(_: *mut Object, _: i32) -> u64 {
+        0
+    }
     pub unsafe fn cliff_position(o: *mut Object) -> Vector3 {
         let position = actor(o).position;
-        Vector3 { x: position[0], y: position[1], z: position[2] }
+        Vector3 {
+            x: position[0],
+            y: position[1],
+            z: position[2],
+        }
     }
     pub unsafe fn previous_status(o: *mut Object, index: u32) -> i32 {
         assert_eq!(index, 0);
@@ -274,7 +299,9 @@ mod game_reader {
 use game_reader as game;
 struct Menu;
 impl Menu {
-    fn preview_slot(&self) -> Option<kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot> {
+    fn preview_slot(
+        &self,
+    ) -> Option<kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot> {
         None
     }
 }
@@ -294,9 +321,7 @@ struct PresentationState {
     settings_menu: Option<Menu>,
 }
 static STATE: Mutex<State> = Mutex::new(State {
-    session_route: SessionRouteState {
-        ledge_roster: None,
-    },
+    session_route: SessionRouteState { ledge_roster: None },
     combat: CombatState {
         ledge: kirby_assist_core::policies::ledge_trap::Runtime::new(),
         ledge_position: None,
@@ -304,19 +329,26 @@ static STATE: Mutex<State> = Mutex::new(State {
     presentation: PresentationState {
         settings_menu: None,
     },
-
 });
 static PROFILES: OnceLock<FighterProfiles> = OnceLock::new();
 static SEQUENCES: OnceLock<Mutex<SequenceLibrary>> = OnceLock::new();
 static MANAGER_SLOT: AtomicUsize = AtomicUsize::new(0);
 mod attack_sources {
     use super::*;
-    pub fn projectiles() -> [Option<kirby_assist_core::fighters::game_and_watch::ProjectileKey>; 32] {
+    pub fn projectiles() -> [Option<kirby_assist_core::fighters::game_and_watch::ProjectileKey>; 32]
+    {
         let mut result = [None; 32];
         SOURCES.with(|sources| {
-            for (slot, source) in sources.borrow().iter().filter(|a| matches!(a.id >> 28, 1 | 4)).enumerate().take(32) {
+            for (slot, source) in sources
+                .borrow()
+                .iter()
+                .filter(|a| matches!(a.id >> 28, 1 | 4))
+                .enumerate()
+                .take(32)
+            {
                 result[slot] = Some(kirby_assist_core::fighters::game_and_watch::ProjectileKey {
-                    id: source.id, generation: 1,
+                    id: source.id,
+                    generation: 1,
                 });
             }
         });
@@ -346,7 +378,13 @@ fn source_reads() -> frame::FrameReads {
         let _lock = ROSTER_TEST_LOCK.lock().unwrap();
         let mut roster = [None; 16];
         SOURCES.with(|sources| {
-            for (slot, source) in sources.borrow().iter().filter(|a| a.id >> 28 == 0).enumerate().take(16) {
+            for (slot, source) in sources
+                .borrow()
+                .iter()
+                .filter(|a| a.id >> 28 == 0)
+                .enumerate()
+                .take(16)
+            {
                 roster[slot] = Some(source.id);
             }
         });
@@ -379,7 +417,9 @@ fn ledge_observer_skips_nonfinite_candidates_instead_of_hiding_valid_target() {
         STATE.lock().unwrap().session_route.ledge_roster = Some((roster, 0));
         let target = unsafe {
             observations::nearest_ledge_opponent(
-                &frame::FrameReads::default(), own.object(), 1,
+                &frame::FrameReads::default(),
+                own.object(),
+                1,
                 kirby_assist_core::config::settings::AssistSettings::default(),
             )
         };
@@ -397,7 +437,8 @@ fn spacing_observer_supplies_timing_and_ranks_full_spatial_distance() {
     let mut nearby = Box::new(Actor::new(3));
     nearby.position = [12., 0., 0.];
     SOURCES.with(|sources| *sources.borrow_mut() = vec![overhead, nearby]);
-    let target = unsafe { observations::spacing_opponent(&source_reads(), own.object(), 1) }.unwrap();
+    let target =
+        unsafe { observations::spacing_opponent(&source_reads(), own.object(), 1) }.unwrap();
     assert_eq!(target.id, 3);
     assert!(target.vulnerable);
     assert_eq!(target.vulnerable_in, Some(0.));

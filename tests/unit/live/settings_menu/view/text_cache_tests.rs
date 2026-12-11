@@ -1,5 +1,18 @@
 use super::*;
 #[test]
+fn portable_punctuation_preserves_other_unicode_and_rejects_nul() {
+    assert_eq!(
+        copy_text("·•–—→›←‹ / Saving… 日本語")
+            .unwrap()
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "---->><< / Saving… 日本語"
+    );
+    assert!(copy_text("→\0←").unwrap().is_none());
+}
+
+#[test]
 /// Checks empty, Unicode, error, and embedded-NUL line handling and ownership.
 fn copies_empty_unicode_and_error_rows_without_aliasing_sources() {
     let lines = vec![
@@ -10,7 +23,10 @@ fn copies_empty_unicode_and_error_rows_without_aliasing_sources() {
     ];
     let result = copy_lines(&lines).unwrap();
     assert_eq!(result.len(), 4);
-    assert_eq!(result[3].to_str().unwrap(), "Invalid menu text (embedded NUL)");
+    assert_eq!(
+        result[3].to_str().unwrap(),
+        "Invalid menu text (embedded NUL)"
+    );
     assert_eq!(result[0].as_bytes_with_nul(), b"\0");
     assert_eq!(result[1].to_str().unwrap(), lines[1]);
     assert_eq!(result[2].to_str().unwrap(), "Saving…");

@@ -1,6 +1,22 @@
 //! Opponent acquisition and interpreted timing.
 use super::*;
 
+unsafe fn observed_cliff_position(
+    reads: &super::super::frame::FrameReads,
+    object: *mut game::Object,
+    status: i32,
+) -> Option<[f32; 2]> {
+    if status != kirby_assist_core::fighters::native_states::status::CLIFF_WAIT {
+        return None;
+    }
+    let p = game::cliff_position(object);
+    (p.x.is_finite()
+        && p.y.is_finite()
+        && (p.x - reads.pos_x(object)).abs() <= 12.0
+        && (p.y - reads.pos_y(object)).abs() <= 64.0)
+        .then_some([p.x, p.y])
+}
+
 /// finds the nearest valid enemy fighter and returns that enemy’s position relative to you.
 /// # Safety
 /// Native manager and object state must remain valid during this synchronous query.
@@ -484,16 +500,7 @@ pub(in super::super) unsafe fn tracked_ledge_clock(reads: &super::super::frame::
         && motion.rate > 0.0)
         .then_some(motion);
     let status = reads.status_kind(object);
-    let cliff_position = if status == kirby_assist_core::policies::ledge_trap::CLIFF_WAIT {
-        let p = game::cliff_position(object);
-        (p.x.is_finite()
-            && p.y.is_finite()
-            && (p.x - reads.pos_x(object)).abs() <= 12.0
-            && (p.y - reads.pos_y(object)).abs() <= 64.0)
-            .then_some([p.x, p.y])
-    } else {
-        None
-    };
+    let cliff_position = observed_cliff_position(reads, object, status);
     Some(Opponent {
         id,
         status,
@@ -570,16 +577,7 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
             continue;
         }
         let vulnerable = game::hit_status(enemy, 0) == 0;
-        let cliff_position = if status == kirby_assist_core::fighters::native_states::status::CLIFF_WAIT {
-            let p = game::cliff_position(enemy);
-            (p.x.is_finite()
-                && p.y.is_finite()
-                && (p.x - reads.pos_x(enemy)).abs() <= 12.0
-                && (p.y - reads.pos_y(enemy)).abs() <= 64.0)
-                .then_some([p.x, p.y])
-        } else {
-            None
-        };
+        let cliff_position = observed_cliff_position(reads, enemy, status);
         if let (Some(spot), Some(cliff)) = (locked_spot, cliff_position) {
             if (spot.edge[0] - cliff[0]).abs() > 4.0 || (spot.edge[1] - cliff[1]).abs() > 6.0 {
                 continue;

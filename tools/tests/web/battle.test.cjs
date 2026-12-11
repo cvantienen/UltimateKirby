@@ -105,6 +105,120 @@ test('complete JSON export includes analysis events regardless of selected filte
   assert.ok(h.calls.some(call=>call.url.includes('event_type=all')));
 });
 
+test('native fighter and controller details preserve optional zeros and absent channels',async t=>{
+  const nativeRows=rows.map(row=>({...row,local:42,input:{controller:0,physical:{buttons:'0x8000000000000001',sticks:[0,1,-1,0],triggers:[0,0.5]}},fighters:row.fighters.map(f=>({...f,team:'18446744073709551615',previous_status:9,situation:0,rate:0,captured:false,capture_links:[false,true],ground_contact:3,transitions:16,hitstop:'0',reaction:0,shield_stun:0,hit_status:0,stopped:true,damage_stop:true,battle:{entry:0,z:0,scale:1,motion_end:45,cancel_enabled:false,passable_ground:true,infliction_hit:false,active_attacks:0,capture_targets:[null,null],dead_area:0}}))}));
+  const h=await setup(false,summary,nativeRows);t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  const text=h.$('fighters').textContent;
+  for(const value of ['previous status 9','team 18446744073709551615','animation rate 0','Captured false','capture links false, true','ground contact mask 3','transition mask 16','Hitstop 0','reaction 0','shield stun 0','hit status 0','passable ground true','stopped true','damage stop true'])assert.ok(text.includes(value),value);
+  assert.match(h.$('controller').textContent,/Controller 0 · local fighter ID 42/);
+  assert.match(h.$('controller').textContent,/buttons 0x8000000000000001/);
+  assert.match(h.$('controller').textContent,/Mapped: not recorded in this sample/);
+  h.$('library').value='';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.equal(h.$('controller').textContent,'No sample');
+  assert.equal(h.$('events-next').disabled,true);assert.equal(h.$('event-page').textContent,'0 events');
+});
+
+test('lifecycle placeholders are not presented as observed combat data',async t=>{
+  const lifecycleRows=rows.map(row=>({...row,fighters:row.fighters.map(f=>({...f,situation:-1,stocks:'2',shield:[0,0],rate:0,battle:{entry:0,z:0,scale:0,motion_end:0,cancel_enabled:false,infliction_hit:false,active_attacks:0,capture_targets:[null,null],dead_area:0}}))}));
+  const h=await setup(false,summary,lifecycleRows);t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.match(h.$('fighters').textContent,/Lifecycle packet/);assert.match(h.$('fighters').textContent,/stocks 2/);
+  assert.doesNotMatch(h.$('fighters').textContent,/0\.0%|Position 0|Shield 0|scale 0|Not stopped/);
+  assert.equal(h.$('arena').querySelectorAll('circle').length,0);
+  assert.match(h.$('controller').textContent,/not recorded in this sample/);
+});
+
+function availableReadFixture() {
+  const logSummary={...summary,version:4,input_recorded:true,coverage:{query_observations:9,controller_observations:3,capture_records:3,query_dropped:0,controller_dropped:2,unavailable_queries:4,omitted_queries:'18446744073709551615',omitted_controllers:'0',omitted_unavailable_queries:'4',omission_counts_saturated:true}};
+  const logRows=rows.map(row=>({...row,queries:[
+    {object:0,update:'18446744073709551615',time_us:'0',query:20,name:'<work_float>',value_type:'f32',source:'native',raw_value:'1080033280',value:3.5,args:['18446744073709551615','0','0','0','0'],arguments:{work_id:55}},
+    {object:42,update:'0',time_us:'0',query:1,name:'zero_read',value_type:'u64',source:'native',raw_value:'0',value:'0',args:['0','0','0','0','0']},
+    {object:42,update:'0',time_us:'0',query:2,name:'false_read',value_type:'bool',source:'native',raw_value:'0',value:false,args:['0','0','0','0','0']},
+  ],controllers:[{index:0,object:0,update:'18446744073709551615',time_us:'0',verified_current:false,physical:{buttons:'0x8000000000000001',sticks:[0,1,-1,0],triggers:[0,0.5],triggers_available:true},mapped:{buttons:'0x0',sticks:[0,0,0,0],triggers:null,triggers_available:false}}],capture_coverage:{scope:0,query_dropped:0,controller_dropped:2,unavailable_queries:4}}));
+  return {logSummary,logRows};
+}
+
+for(const version of [1,2])test(`v${version} samples retain legacy rendering without available-read data`,async t=>{
+  const h=await setup(false,{...summary,version,coverage:{query_observations:0}},rows);t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.match(h.$('fighters').textContent,/<unsafe>/);
+  assert.match(h.$('queries').textContent,/No available queries recorded/);
+  assert.match(h.$('capture-coverage').textContent,/counts were not recorded/);
+  assert.match(h.$('controller').textContent,/not recorded in this sample/);
+  assert.doesNotMatch(h.$('summary').textContent,/Available query observations/);
+});
+
+test('v4 available reads show typed values, raw precision, provenance and scoped coverage safely',async t=>{
+  const {logSummary,logRows}=availableReadFixture();
+  const h=await setup(false,logSummary,logRows);t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  const text=h.$('queries').textContent;
+  for(const value of ['<work_float>','query 20','source native','timestamp 0 µs','object 0','update 18446744073709551615','Typed value (f32): 3.5','Typed value (u64): 0','Typed value (bool): false','Raw argument bits (u64, no inferred semantics): 18446744073709551615, 0, 0, 0, 0'])assert.ok(text.includes(value),value);
+  assert.equal(h.$('queries').querySelector('work_float'),null);
+  assert.doesNotMatch(text,/work_id/);
+  assert.match(h.$('controller').textContent,/Controller 0 · timestamp 0 µs · object 0 · update 18446744073709551615 · verified-current false/);
+  assert.match(h.$('controller').textContent,/Physical: buttons 0x8000000000000001 · sticks 0, 1, -1, 0 · triggers 0, 0.5/);
+  assert.match(h.$('controller').textContent,/Mapped: buttons 0x0 · sticks 0, 0, 0, 0 · triggers unavailable/);
+  assert.match(h.$('capture-coverage').textContent,/Capture scope mask: 0 · query drops: 0 · controller drops: 2 · unavailable queries: 4/);
+  for(const value of ['Available query observations: 9','Controller observations: 3','Retained-sample query drops: 0','Header omitted queries: 18446744073709551615','Omission counts saturated: true'])assert.ok(h.$('summary').textContent.includes(value),value);
+  assert.match(h.dom.window.document.body.textContent,/Geometry and platform passthrough remain unknown/);
+  h.$('library').value='';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.equal(h.$('queries').textContent,'No sample');assert.equal(h.$('capture-coverage').textContent,'No sample');
+});
+
+test('v4 missing values and coverage remain unavailable, not fabricated zeros',async t=>{
+  const {logSummary,logRows}=availableReadFixture();
+  logRows[0].queries[0].value=null;logRows[0].queries[0].raw_value='18446744073709551615';
+  logRows[0].controllers[0].verified_current=null;logRows[0].controllers[0].physical=null;
+  logRows[0].capture_coverage=null;logRows[1].queries=[];logRows[1].controllers=[];
+  const h=await setup(false,logSummary,logRows);t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.match(h.$('queries').textContent,/Typed value \(f32\): unavailable · raw value bits 18446744073709551615/);
+  assert.match(h.$('controller').textContent,/verified-current unavailable/);
+  assert.match(h.$('controller').textContent,/Physical: not recorded in this sample/);
+  assert.match(h.$('capture-coverage').textContent,/counts were not recorded/);
+  h.$('next').click();await h.flush();
+  assert.match(h.$('queries').textContent,/absence is not a zero or false result/);
+  assert.match(h.$('controller').textContent,/not recorded in this sample/);
+});
+
+test('complete v4 JSON export preserves all reads, coverage and 64-bit strings',async t=>{
+  const {logSummary,logRows}=availableReadFixture();
+  const h=await setup(false,logSummary,logRows);t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  h.$('next').click();await h.flush();h.$('event-type').value='stock';
+  h.$('export-json').click();await h.flush();await h.flush();
+  const blob=h.downloads.find(item=>item instanceof h.dom.window.Blob);
+  const text=await new Promise((resolve,reject)=>{const reader=new h.dom.window.FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsText(blob);});
+  const exported=JSON.parse(text);
+  assert.deepEqual(exported.records,logRows);assert.deepEqual(exported.summary,logSummary);
+  assert.equal(exported.records[0].queries[0].args[0],'18446744073709551615');
+  assert.equal(exported.records[0].controllers[0].mapped.triggers,null);
+  assert.equal(exported.events[0].type,'damage');
+});
+
+test('failed restart from the final sample does not retry recursively',async t=>{
+  const h=await setup();t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  h.$('last').click();await h.flush();
+  let attempts=0;
+  h.dom.window.fetch=async()=>{attempts++;throw new Error('Recording unavailable');};
+  h.$('play').click();await h.flush();
+  assert.equal(attempts,1);assert.equal(h.$('play').textContent,'Play');
+  assert.match(h.$('status').textContent,/Recording unavailable/);
+});
+
+test('surface layer remains visible independently of fighter markers',async t=>{
+  const contactRows=rows.map(row=>({...row,fighters:row.fighters.map(f=>({...f,situation:0,surfaces:[{side:'down',position:[0,0],normal:[0,1],material:'0'}]}))}));
+  const h=await setup(false,summary,contactRows);t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  h.$('show-fighters').checked=false;h.$('show-fighters').dispatchEvent(new h.dom.window.Event('change'));
+  assert.equal(h.$('arena').querySelectorAll('circle').length,1);
+  h.$('show-surfaces').checked=false;h.$('show-surfaces').dispatchEvent(new h.dom.window.Event('change'));
+  assert.equal(h.$('arena').querySelectorAll('circle').length,0);
+});
+
 test('local fighter portraits and selected stage backdrops render with fallback',async t=>{
   const visualRows=rows.map(row=>({...row,fighters:row.fighters.map(f=>({...f,kind:6,situation:0}))}));
   const h=await setup(false,summary,visualRows);t.after(()=>h.dom.window.close());

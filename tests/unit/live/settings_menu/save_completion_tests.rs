@@ -3,27 +3,39 @@
 use super::*;
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::shared::native_input::MAPPER_L;
-use kirby_assist_core::shared::native_input::MAPPER_Y;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::sequence_config::Sequence;
 use kirby_assist_core::settings_menu::MenuRow;
 use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
+use kirby_assist_core::shared::native_input::MAPPER_L;
+use kirby_assist_core::shared::native_input::MAPPER_Y;
 
 #[test]
 fn ready_go_local_route_activates_live_l_modes_and_passive_defense() {
     let _guard = save_test_guard();
     PROFILES.get_or_init(FighterProfiles::default);
-    for layout in [kirby_assist_core::shared::native_input::ControlLayout::Default,
-        kirby_assist_core::shared::native_input::ControlLayout::Brother] {
+    for layout in [
+        kirby_assist_core::shared::native_input::ControlLayout::Default,
+        kirby_assist_core::shared::native_input::ControlLayout::Brother,
+    ] {
         let mut menu = SettingsMenu::default();
-        let gameplay = kirby_assist_core::runtime::session::battle_scope_active(true, Some(true), false, true);
+        let gameplay =
+            kirby_assist_core::runtime::session::battle_scope_active(true, Some(true), false, true);
         let mut input = MenuInput {
-            available: true, gameplay, bindings_blocked: false, safety_jump: false,
+            available: true,
+            gameplay,
+            bindings_blocked: false,
+            safety_jump: false,
             fighter_kind: Some(kirby_assist_core::fighters::fighter_kinds::KIRBY),
-            buttons: 0, physical: 0, layout, base: AssistSettings::default(),
-            mash_default: true, grab_default: true, tech_default: true,
-            damage_defaults: [true; 2], training: false,
+            buttons: 0,
+            physical: 0,
+            layout,
+            base: AssistSettings::default(),
+            mash_default: true,
+            grab_default: true,
+            tech_default: true,
+            damage_defaults: [true; 2],
+            training: false,
         };
         menu.input(input);
         assert!(menu.scope);
@@ -38,10 +50,16 @@ fn ready_go_local_route_activates_live_l_modes_and_passive_defense() {
                 let spacing = menu.current().unwrap().l_spacing_selected();
                 assert_eq!(menu.auto_spacing_held(), spacing);
                 assert_eq!(menu.ledge_held, !spacing);
-                assert!(menu.reserves_automatic_modes());
+                assert_eq!(menu.reserves_automatic_modes(), !spacing);
             }
             assert!(menu.auto_tech(false));
-            assert_eq!(menu.damage_sticks(kirby_assist_core::fighters::fighter_kinds::KIRBY, input.damage_defaults), [true; 2]);
+            assert_eq!(
+                menu.damage_sticks(
+                    kirby_assist_core::fighters::fighter_kinds::KIRBY,
+                    input.damage_defaults
+                ),
+                [true; 2]
+            );
         }
         assert!(!menu.ledge_held && !menu.auto_spacing_held());
         assert!(!menu.reserves_automatic_modes());
@@ -75,12 +93,24 @@ fn initial_selection_defers_contended_catalog_and_retries_saved_defaults() {
     let saved = std::sync::Mutex::new(Default::default());
     let library = saved.lock().unwrap();
     assert!(new_selection_from_library(
-        profile, kind, &AssistSettings::default(), true, true, Some(&saved)
-    ).is_none());
+        profile,
+        kind,
+        &AssistSettings::default(),
+        true,
+        true,
+        Some(&saved)
+    )
+    .is_none());
     drop(library);
     assert!(new_selection_from_library(
-        profile, kind, &AssistSettings::default(), true, true, Some(&saved)
-    ).is_some());
+        profile,
+        kind,
+        &AssistSettings::default(),
+        true,
+        true,
+        Some(&saved)
+    )
+    .is_some());
 }
 
 #[test]
@@ -88,7 +118,9 @@ fn missing_sequence_library_preserves_r3_mode_swap_for_counter_fighters() {
     let profiles = FighterProfiles::default();
     let kind = kirby_assist_core::fighters::fighter_kinds::LUCINA;
     let profile = profiles.profile(kind).unwrap();
-    let mut selection = new_selection_from_library(profile, kind, &AssistSettings::default(), true, true, None).unwrap();
+    let mut selection =
+        new_selection_from_library(profile, kind, &AssistSettings::default(), true, true, None)
+            .unwrap();
     let presets = &profile.menu_options;
     selection.menu_hidden = true;
     selection.input(0, presets);
@@ -120,14 +152,28 @@ fn tap(selection: &mut MenuSelection, profiles: &FighterProfiles, buttons: u32) 
 fn select_action(selection: &mut MenuSelection, profiles: &FighterProfiles, label: &str) {
     let presets = &profiles.profile(15).unwrap().menu_options;
     selection.input(MAPPER_L, presets);
-    selection.input(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_ZR, presets);
+    selection.input(
+        MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_ZR,
+        presets,
+    );
     selection.input(MAPPER_L, presets);
-    let index = selection.menu_actions().iter().position(|action| *action == label).unwrap();
+    let index = selection
+        .menu_actions()
+        .iter()
+        .position(|action| *action == label)
+        .unwrap();
     for _ in 0..index {
-        selection.input(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN, presets);
+        selection.input(
+            MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN,
+            presets,
+        );
         selection.input(MAPPER_L, presets);
     }
-    assert_eq!(selection.menu_action_cursor, Some(index), "action cursor for {label}");
+    assert_eq!(
+        selection.menu_action_cursor,
+        Some(index),
+        "action cursor for {label}"
+    );
     selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
 }
 
@@ -144,12 +190,22 @@ fn main_menu_save_requests_are_rejected_before_capturing_recipe_jobs() {
         selection.save_requested = !tuning;
         selection.default_requested = true;
         request_saves(&mut selection, 15, presets, false);
-        assert_eq!(selection.save_status.as_deref(), Some("Saving is available only in Training Mode"));
-        assert!(!selection.save_requested && !selection.tuning_save_requested && !selection.default_requested);
+        assert_eq!(
+            selection.save_status.as_deref(),
+            Some("Saving is available only in Training Mode")
+        );
+        assert!(
+            !selection.save_requested
+                && !selection.tuning_save_requested
+                && !selection.default_requested
+        );
         assert!(!save::busy());
         let revision = selection.revision;
         request_saves(&mut selection, 15, presets, false);
-        assert_eq!(selection.revision, revision, "a handled request must not retry every poll");
+        assert_eq!(
+            selection.revision, revision,
+            "a handled request must not retry every poll"
+        );
     }
 }
 
@@ -172,7 +228,11 @@ fn prepared() -> (FighterProfiles, SettingsMenu, save::ResultMessage, Sequence) 
         kirby_assist_core::manual_controls::DPAD_RIGHT,
     );
     select_action(&mut selection, &profiles, "Save sequence");
-    assert!(selection.save_requested, "save failed: {:?}; row={:?}; editing={}", selection.save_status, selection.row, selection.recipe_editing);
+    assert!(
+        selection.save_requested,
+        "save failed: {:?}; row={:?}; editing={}",
+        selection.save_status, selection.row, selection.recipe_editing
+    );
     let sequence = selection
         .recipe_snapshot(presets, PresetSlot::Roll, 0)
         .unwrap();
@@ -214,9 +274,17 @@ fn repository_lucina_and_kirby_keep_distinct_catalogs_and_l_mode_switching() {
     use kirby_assist_core::shared::native_input::MAPPER_L;
     use kirby_assist_core::shared::native_input::MAPPER_X;
     const MAPPER_R_STICK: u32 = MENU_STICK_CLICK;
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deployment/ultimate/kirby_assist");
-    let source = [root.join("config.toml"), root.join("fighters/lucina.toml"), root.join("fighters/kirby.toml")]
-        .into_iter().map(|path| std::fs::read_to_string(path).unwrap()).collect::<Vec<_>>().join("\n");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../deployment/ultimate/kirby_assist");
+    let source = [
+        root.join("config.toml"),
+        root.join("fighters/lucina.toml"),
+        root.join("fighters/kirby.toml"),
+    ]
+    .into_iter()
+    .map(|path| std::fs::read_to_string(path).unwrap())
+    .collect::<Vec<_>>()
+    .join("\n");
     let catalog = Catalog::parse_toml(&source).unwrap();
     let mut profiles = FighterProfiles::default();
     catalog.validate(&profiles).unwrap();
@@ -226,10 +294,20 @@ fn repository_lucina_and_kirby_keep_distinct_catalogs_and_l_mode_switching() {
         let profile = profiles.profile(kind).unwrap();
         let presets = &profile.menu_options;
         let mut selection = MenuSelection::new(presets);
-        let sample = |selection: &mut MenuSelection, buttons| route_input(selection, presets, RouteInput {
-            bindings_blocked: false, safety_jump: false, buttons, physical: buttons,
-            layout: ControlLayout::Default, training: false,
-        });
+        let sample = |selection: &mut MenuSelection, buttons| {
+            route_input(
+                selection,
+                presets,
+                RouteInput {
+                    bindings_blocked: false,
+                    safety_jump: false,
+                    buttons,
+                    physical: buttons,
+                    layout: ControlLayout::Default,
+                    training: false,
+                },
+            )
+        };
         sample(&mut selection, 0);
         sample(&mut selection, MAPPER_L);
         assert!(selection.ledge_held(MAPPER_L));
@@ -238,7 +316,10 @@ fn repository_lucina_and_kirby_keep_distinct_catalogs_and_l_mode_switching() {
         sample(&mut selection, MAPPER_R_STICK);
         assert!(selection.l_spacing_selected());
         sample(&mut selection, MAPPER_R_STICK);
-        assert!(selection.l_spacing_selected(), "held R3 must not repeatedly toggle");
+        assert!(
+            selection.l_spacing_selected(),
+            "held R3 must not repeatedly toggle"
+        );
         sample(&mut selection, 0);
         sample(&mut selection, MAPPER_L);
         assert!(selection.auto_spacing_held());
@@ -249,7 +330,11 @@ fn repository_lucina_and_kirby_keep_distinct_catalogs_and_l_mode_switching() {
         assert!(!selection.l_spacing_selected());
         if kind == fighter_kinds::LUCINA {
             sample(&mut selection, 0);
-            assert_eq!(sample(&mut selection, MAPPER_X) & MAPPER_X, 0, "X keeps its normal input");
+            assert_eq!(
+                sample(&mut selection, MAPPER_X) & MAPPER_X,
+                0,
+                "X keeps its normal input"
+            );
         }
         let resolved = profiles.settings_for_fighter(Some(kind), AssistSettings::default());
         assert_eq!(resolved.fighter_kind, kind);
@@ -261,28 +346,52 @@ fn gameplay_button_tapes_survive_non_training_menu_routing() {
     use kirby_assist_core::shared::native_input::ControlLayout;
     use kirby_assist_core::shared::native_input::MAPPER_X;
     let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&Catalog::parse(
-        "[kirby.x.gameplay]\ndefault=true\nstart_delay=0\nactions=hold:a:4\n",
-    ).unwrap()).unwrap();
-    let presets = &profiles.profile(kirby_assist_core::fighters::fighter_kinds::KIRBY).unwrap().menu_options;
+    profiles
+        .add_sequence_choices(
+            &Catalog::parse("[kirby.x.gameplay]\ndefault=true\nstart_delay=0\nactions=hold:a:4\n")
+                .unwrap(),
+        )
+        .unwrap();
+    let presets = &profiles
+        .profile(kirby_assist_core::fighters::fighter_kinds::KIRBY)
+        .unwrap()
+        .menu_options;
     for training in [false, true] {
         let mut selection = MenuSelection::new(presets);
         selection.choices[PresetSlot::X as usize] = 0;
-        let sample = |selection: &mut MenuSelection, buttons, blocked| route_input(
-            selection, presets, RouteInput {
-                bindings_blocked: blocked, safety_jump: false, buttons, physical: buttons,
-                layout: ControlLayout::Default, training,
-            },
-        );
+        let sample = |selection: &mut MenuSelection, buttons, blocked| {
+            route_input(
+                selection,
+                presets,
+                RouteInput {
+                    bindings_blocked: blocked,
+                    safety_jump: false,
+                    buttons,
+                    physical: buttons,
+                    layout: ControlLayout::Default,
+                    training,
+                },
+            )
+        };
         sample(&mut selection, 0, false);
         assert_ne!(sample(&mut selection, MAPPER_X, false) & MAPPER_X, 0);
-        assert_eq!(selection.preview_slot, Some(PresetSlot::X), "gameplay tape lost with training={training}");
+        assert_eq!(
+            selection.preview_slot,
+            Some(PresetSlot::X),
+            "gameplay tape lost with training={training}"
+        );
         selection.preview_slot = None;
         sample(&mut selection, MAPPER_X, false);
-        assert!(selection.preview_slot.is_none(), "holding must not restart a completed tape");
+        assert!(
+            selection.preview_slot.is_none(),
+            "holding must not restart a completed tape"
+        );
         sample(&mut selection, 0, true);
         sample(&mut selection, MAPPER_X, true);
-        assert!(selection.preview_slot.is_none(), "committed owners must block new tapes");
+        assert!(
+            selection.preview_slot.is_none(),
+            "committed owners must block new tapes"
+        );
     }
 }
 
@@ -436,16 +545,26 @@ fn confirmed_match_end_preserves_profiles_but_releases_actionable_metadata() {
 #[test]
 fn appearance_no_longer_browses_another_fighter() {
     use kirby_assist_core::shared::native_input::ControlLayout;
-    use kirby_assist_core::shared::native_input::MAPPER_L;
     use kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT;
+    use kirby_assist_core::shared::native_input::MAPPER_L;
     let _guard = save_test_guard();
     PROFILES.get_or_init(FighterProfiles::default);
     let mut menu = SettingsMenu::default();
     let input = |buttons| MenuInput {
-        available: true, gameplay: false, bindings_blocked: true, safety_jump: false,
-        fighter_kind: None, buttons, physical: buttons, layout: ControlLayout::Default,
-        base: AssistSettings::default(), mash_default: false, grab_default: false,
-        tech_default: false, damage_defaults: [false; 2], training: false,
+        available: true,
+        gameplay: false,
+        bindings_blocked: true,
+        safety_jump: false,
+        fighter_kind: None,
+        buttons,
+        physical: buttons,
+        layout: ControlLayout::Default,
+        base: AssistSettings::default(),
+        mash_default: false,
+        grab_default: false,
+        tech_default: false,
+        damage_defaults: [false; 2],
+        training: false,
     };
     menu.input(input(0));
     let original = menu.kind;
@@ -457,7 +576,11 @@ fn appearance_no_longer_browses_another_fighter() {
     menu.input(input(0));
     assert_eq!(menu.kind, original);
     let selection = menu.current().unwrap();
-    assert!(!selection.appearance_panel().body.iter().any(|line| line.contains("Browse fighter")));
+    assert!(!selection
+        .appearance_panel()
+        .body
+        .iter()
+        .any(|line| line.contains("Browse fighter")));
     assert!(selection.appearance_page() && !selection.menu_hidden);
     assert_eq!(selection.appearance_row, 8);
     assert!(!selection.training_tab_focus);
@@ -468,16 +591,26 @@ fn appearance_no_longer_browses_another_fighter() {
 #[test]
 fn retained_appearance_adjustments_are_not_discarded_on_the_next_poll() {
     use kirby_assist_core::shared::native_input::ControlLayout;
-    use kirby_assist_core::shared::native_input::MAPPER_L;
     use kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT;
+    use kirby_assist_core::shared::native_input::MAPPER_L;
     let _guard = save_test_guard();
     PROFILES.get_or_init(FighterProfiles::default);
     let mut menu = SettingsMenu::default();
     let input = |buttons| MenuInput {
-        available: true, gameplay: false, bindings_blocked: true, safety_jump: false,
-        fighter_kind: None, buttons, physical: buttons, layout: ControlLayout::Default,
-        base: AssistSettings::default(), mash_default: false, grab_default: false,
-        tech_default: false, damage_defaults: [false; 2], training: false,
+        available: true,
+        gameplay: false,
+        bindings_blocked: true,
+        safety_jump: false,
+        fighter_kind: None,
+        buttons,
+        physical: buttons,
+        layout: ControlLayout::Default,
+        base: AssistSettings::default(),
+        mash_default: false,
+        grab_default: false,
+        tech_default: false,
+        damage_defaults: [false; 2],
+        training: false,
     };
     menu.input(input(0));
     let selection = menu.current_mut().unwrap();
@@ -529,7 +662,9 @@ fn no_fighter_menu_preserves_selection_without_claiming_gameplay_scope() {
     menu.input(battle);
     assert!(menu.scope);
     assert_eq!(menu.kind, battle.fighter_kind);
-    assert!(menu.for_fighter(kirby_assist_core::fighters::fighter_kinds::KIRBY).is_none());
+    assert!(menu
+        .for_fighter(kirby_assist_core::fighters::fighter_kinds::KIRBY)
+        .is_none());
 }
 
 #[test]
@@ -747,17 +882,26 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     };
     let save_action = |menu: &mut SettingsMenu| {
         sample(menu, MAPPER_L);
-        sample(menu, MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_ZR);
+        sample(
+            menu,
+            MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_ZR,
+        );
         sample(menu, MAPPER_L);
         let action = if menu.selections[&15].tuning_page {
             "Save fighter settings"
         } else {
             "Save sequence"
         };
-        let index = menu.selections[&15].menu_actions().iter()
-            .position(|label| *label == action).expect("contextual Save action");
+        let index = menu.selections[&15]
+            .menu_actions()
+            .iter()
+            .position(|label| *label == action)
+            .expect("contextual Save action");
         for _ in 0..index {
-            sample(menu, MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN);
+            sample(
+                menu,
+                MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN,
+            );
             sample(menu, MAPPER_L);
         }
         sample(menu, MAPPER_L | MENU_STICK_CLICK);

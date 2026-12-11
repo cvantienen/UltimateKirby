@@ -8,10 +8,6 @@
 // Ignore only numerical rest, not genuine slow tumble/contact motion.
 /// `APPROACH_EPSILON` is a configuration value used by the Smash runtime.
 const APPROACH_EPSILON: f32 = 0.0001;
-#[cfg(test)]
-use crate::fighters::ganondorf::{
-    grounded_ganon_contact_in, grounded_ganon_release, CATCHED_AIR_END_GANON, CATCHED_GANON,
-};
 
 /// Spend the existing ray budget in the last five damage-hitstop frames rather
 /// than waiting until the last two. Global stop/unknown timers remain excluded.
@@ -19,7 +15,10 @@ pub fn late_damage_stop_prediction(remaining: u64, input_delay: f32) -> bool {
     input_delay.is_finite()
         && remaining > 0
         && remaining as f32
-            <= input_delay.clamp(0.0, crate::shared::survival::tech_input::MAX_INPUT_DELAY_FRAMES) + 5.0
+            <= input_delay.clamp(
+                0.0,
+                crate::shared::survival::tech_input::MAX_INPUT_DELAY_FRAMES,
+            ) + 5.0
 }
 
 /// During victim hitstop the reserved new launch is more useful than frozen
@@ -69,7 +68,9 @@ impl FloorMotionHistory {
     /// Estimate only small, recent downward acceleration in the same native
     /// motion. Discontinuities/new hits/unknown clocks fall back to linear rays.
     pub fn sample(&mut self, now: FloorMotionSample) -> f32 {
-        if !crate::shared::timing::clock_known(now.motion, now.frame, now.rate) || !now.vy.is_finite() {
+        if !crate::shared::timing::clock_known(now.motion, now.frame, now.rate)
+            || !now.vy.is_finite()
+        {
             *self = Self::default();
             return 0.0;
         }
@@ -100,7 +101,8 @@ impl FloorMotionHistory {
 /// The pinned status range covering damage-fly/reflect/fall, not ordinary
 /// airborne movement. Broadening it carelessly could cause unrelated dodges.
 pub fn is_tumble_status(status: i32) -> bool {
-    (crate::fighters::native_states::status::DAMAGE_FLY..=crate::fighters::native_states::status::DAMAGE_FALL)
+    (crate::fighters::native_states::status::DAMAGE_FLY
+        ..=crate::fighters::native_states::status::DAMAGE_FALL)
         .contains(&status)
 }
 
@@ -112,7 +114,8 @@ pub fn is_tech_status(status: i32) -> bool {
     is_tumble_status(status)
         || matches!(
             status,
-            crate::fighters::native_states::status::STOP_WALL | crate::fighters::native_states::status::STOP_CEIL
+            crate::fighters::native_states::status::STOP_WALL
+                | crate::fighters::native_states::status::STOP_CEIL
         )
         || crate::fighters::ganondorf::guard_lockout_status(status)
 }
@@ -523,9 +526,18 @@ impl NativeTechMotion {
         if ![x, y, vx, vy].iter().all(|v| v.is_finite()) {
             return None;
         }
-        first_contact_swept(x, y, vx, vy, horizon.clamp(1.0, 20.0), 0.0,
-            body, self.surfaces_enabled, collides)
-            .map(|frames| frames + self.remaining_stop as f32)
+        first_contact_swept(
+            x,
+            y,
+            vx,
+            vy,
+            horizon.clamp(1.0, 20.0),
+            0.0,
+            body,
+            self.surfaces_enabled,
+            collides,
+        )
+        .map(|frames| frames + self.remaining_stop as f32)
     }
 }
 

@@ -1,12 +1,9 @@
 //! Authored Up-B sequences control follow-through without fighter-specific tracking.
+use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::manual_controls::ManualTakeover;
 use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
 use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
-use kirby_assist_core::manual_controls::ManualTakeover;
-use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
 use kirby_assist_core::policies::out_of_shield::Context as ShieldContext;
 use kirby_assist_core::policies::out_of_shield::OutOfShield;
@@ -15,16 +12,15 @@ use kirby_assist_core::policies::reaction_rules::Engine;
 use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::sequence_config::Sequence;
-use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
 fn recipe(event: &str) -> Sequence {
     Catalog::parse(&format!("[bowser.roll.test]\nstart_delay=0\ntimeout=240\nground_only=true\nreaction={event}:30:12\nactions=up_b:4,drift:opponent:1:69\n")).unwrap().entries()[0].sequence
 }
-fn settings() -> AssistSettings {
-    AssistSettings {
-        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        ..Default::default()
-    }
-}
+mod support;
+use support::bowser_settings as settings;
 fn history() -> ManualTakeover {
     let mut h = ManualTakeover::default();
     h.sample(0, [0.; 4]);
@@ -407,8 +403,14 @@ fn chasing_never_survives_target_loss_capture_death_damage_ledge_mode_or_native_
         let mut e = Some(enemy(5));
         match case {
             0 => e = None,
-            1 => e.as_mut().unwrap().status = kirby_assist_core::fighters::native_states::CAPTURE_PULLED,
-            2 => e.as_mut().unwrap().status = kirby_assist_core::fighters::native_states::status::DEAD,
+            1 => {
+                e.as_mut().unwrap().status =
+                    kirby_assist_core::fighters::native_states::CAPTURE_PULLED
+            }
+            2 => {
+                e.as_mut().unwrap().status =
+                    kirby_assist_core::fighters::native_states::status::DEAD
+            }
             3 => c.status = kirby_assist_core::fighters::native_states::status::DAMAGE_FLY,
             5 => c.status = kirby_assist_core::fighters::native_states::status::WAIT,
             _ => {}
@@ -909,7 +911,10 @@ fn pending_receipt_never_survives_ledge_stop_damage_capture_target_loss_or_airbo
             2 => c.status = kirby_assist_core::fighters::native_states::CAPTURE_PULLED,
             3 => e = None,
             4 => c.situation = kirby_assist_core::fighters::native_states::situation::AIR,
-            _ => e.as_mut().unwrap().status = kirby_assist_core::fighters::native_states::CAPTURE_PULLED,
+            _ => {
+                e.as_mut().unwrap().status =
+                    kirby_assist_core::fighters::native_states::CAPTURE_PULLED
+            }
         }
         let out = o.sample_automatic_configured(
             case != 0,
@@ -947,10 +952,10 @@ fn pending_receipt_never_survives_ledge_stop_damage_capture_target_loss_or_airbo
 }
 #[test]
 fn passive_receipt_scope_does_not_acquire_and_reserves_priority_without_owning_inputs() {
+    use kirby_assist_core::policies::reaction_rules::AutomaticObservationScope;
     use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
     use kirby_assist_core::shared::controller::action_owner::Intent;
     use kirby_assist_core::shared::controller::action_owner::Owner;
-    use kirby_assist_core::policies::reaction_rules::AutomaticObservationScope;
     for status in [
         kirby_assist_core::fighters::native_states::GUARD_ON,
         kirby_assist_core::fighters::native_states::GUARD,

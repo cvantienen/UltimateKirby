@@ -1,9 +1,9 @@
 use super::*;
+use crate::config::settings::AssistSettings;
 use crate::fighters::fighter_profiles::presets::PresetSlot;
 use crate::fighters::fighter_profiles::FighterProfiles;
-use crate::policies::ledge_trap::DPAD_DOWN;
 use crate::manual_controls::DPAD_RIGHT;
-use crate::config::settings::AssistSettings;
+use crate::policies::ledge_trap::DPAD_DOWN;
 use crate::settings_menu::MenuSelection;
 use crate::settings_menu::MENU_STICK_CLICK;
 
@@ -24,12 +24,29 @@ fn malformed_sequence_length_is_bounded_before_editor_operations() {
 
 #[test]
 fn preview_timing_keeps_delays_inputs_and_variable_checks_distinct() {
-    let mut sequence = Sequence { start_delay: 3, len: 4, ..Sequence::default() };
+    let mut sequence = Sequence {
+        start_delay: 3,
+        len: 4,
+        ..Sequence::default()
+    };
     sequence.actions[0] = Action::Wait(2);
-    sequence.actions[1] = Action::Input { buttons: MAPPER_A, stick: [0.0, 0.0], frames: 4, relative: true };
+    sequence.actions[1] = Action::Input {
+        buttons: MAPPER_A,
+        stick: [0.0, 0.0],
+        frames: 4,
+        relative: true,
+    };
     sequence.actions[2] = Action::ShieldUntilBlock(90);
-    sequence.actions[3] = Action::Input { buttons: MAPPER_ZR, stick: [0.0, 0.0], frames: 0, relative: true };
-    assert_eq!(RecipeEditor::preview_timing(sequence), vec![(3, false), (2, false), (4, false), (0, true), (0, true)]);
+    sequence.actions[3] = Action::Input {
+        buttons: MAPPER_ZR,
+        stick: [0.0, 0.0],
+        frames: 0,
+        relative: true,
+    };
+    assert_eq!(
+        RecipeEditor::preview_timing(sequence),
+        vec![(3, false), (2, false), (4, false), (0, true), (0, true)]
+    );
     sequence.actions[2] = Action::ElseFacing;
     assert!(RecipeEditor::preview_timing(sequence)[3].1);
 }
@@ -70,19 +87,43 @@ fn presets() -> crate::fighters::fighter_profiles::presets::MenuPresets {
     p.profile(6).unwrap().menu_options
 }
 /// Updates the `tap` state using the supplied inputs.
-fn tap(menu: &mut MenuSelection, p: &crate::fighters::fighter_profiles::presets::MenuPresets, button: u32) -> u32 {
+fn tap(
+    menu: &mut MenuSelection,
+    p: &crate::fighters::fighter_profiles::presets::MenuPresets,
+    button: u32,
+) -> u32 {
     let action = match button {
-        MENU_STICK_CLICK => Some(if menu.recipe_editing { "Back" } else { "Edit sequence" }),
-        value if value == MAPPER_A || value == MAPPER_ZL | MAPPER_ZR => Some(if menu.editor.as_ref().is_some_and(|editor| editor.command_active()) {
-            "Confirm focused item"
-        } else { "Step tools" }),
+        MENU_STICK_CLICK => Some(if menu.recipe_editing {
+            "Back"
+        } else {
+            "Edit sequence"
+        }),
+        value if value == MAPPER_A || value == MAPPER_ZL | MAPPER_ZR => Some(
+            if menu
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.command_active())
+            {
+                "Confirm focused item"
+            } else {
+                "Step tools"
+            },
+        ),
         MAPPER_B => Some("Back"),
         MAPPER_X => Some("Test / stop sequence"),
         MAPPER_Y => Some("Save sequence"),
         MAPPER_ZR => Some("Next step"),
-        DPAD_RIGHT if menu.recipe_editing && !menu.editor.as_ref().is_some_and(|editor| editor.command_active()) => {
+        DPAD_RIGHT
+            if menu.recipe_editing
+                && !menu
+                    .editor
+                    .as_ref()
+                    .is_some_and(|editor| editor.command_active()) =>
+        {
             let slot = menu.row.slot().unwrap() as usize;
-            menu.editor.as_ref().is_some_and(|editor| !editor.repeatable((slot, menu.choices[slot])))
+            menu.editor
+                .as_ref()
+                .is_some_and(|editor| !editor.repeatable((slot, menu.choices[slot])))
                 .then_some("Change focused field")
         }
         _ => None,
@@ -91,7 +132,10 @@ fn tap(menu: &mut MenuSelection, p: &crate::fighters::fighter_profiles::presets:
         super::super::select_menu_action(menu, p, action, true)
     } else {
         menu.input(0, p);
-        menu.input(crate::shared::native_input::MAPPER_L | MENU_STICK_CLICK | button, p)
+        menu.input(
+            crate::shared::native_input::MAPPER_L | MENU_STICK_CLICK | button,
+            p,
+        )
     }
 }
 /// Copies the menu can template a button into ledge without changing source or name.
@@ -126,9 +170,13 @@ fn copy_menu_can_template_a_button_into_ledge_without_changing_source_or_name() 
     assert_eq!(target.spatial_timeout, 80);
     assert!(!target.while_held);
     assert_eq!(
-        m.choice(&p, crate::fighters::fighter_profiles::presets::PresetSlot::Neutral, 0)
-            .unwrap()
-            .name,
+        m.choice(
+            &p,
+            crate::fighters::fighter_profiles::presets::PresetSlot::Neutral,
+            0
+        )
+        .unwrap()
+        .name,
         "Keep my name"
     );
     assert_eq!(*p.lists[5].options[0].sequence, source);
@@ -216,8 +264,11 @@ fn editor_tools_consume_controls_cancel_safely_and_do_not_rebuild_while_idle() {
     assert!(menu.recipe_panel(&p).header.join(" ").contains("STEP 1 /"));
     menu.input(MAPPER_ZR | MAPPER_MINUS, &p);
     assert!(menu.menu_hidden);
-    assert_ne!(menu.input(MAPPER_ZR, &p) & MAPPER_ZR, 0,
-        "held direct editor shoulder remains quarantined until release");
+    assert_ne!(
+        menu.input(MAPPER_ZR, &p) & MAPPER_ZR,
+        0,
+        "held direct editor shoulder remains quarantined until release"
+    );
     menu.input(0, &p);
     assert_eq!(menu.input(MAPPER_ZR, &p) & MAPPER_ZR, 0);
 }
@@ -231,17 +282,28 @@ fn direct_save_command_writes_in_editor_and_tools_without_changing_edits() {
         menu.input(0, &p);
         tap(&mut menu, &p, MENU_STICK_CLICK);
         let before = menu
-            .recipe_snapshot(&p, crate::fighters::fighter_profiles::presets::PresetSlot::Neutral, 0)
+            .recipe_snapshot(
+                &p,
+                crate::fighters::fighter_profiles::presets::PresetSlot::Neutral,
+                0,
+            )
             .unwrap();
         if tools {
             tap(&mut menu, &p, MAPPER_A);
         }
         tap(&mut menu, &p, MAPPER_Y);
         assert!(menu.save_requested);
-        assert_eq!(menu.input(crate::shared::native_input::MAPPER_L | MAPPER_Y, &p) & MAPPER_Y, 0,
-            "held direct save command remains owned");
         assert_eq!(
-            menu.recipe_snapshot(&p, crate::fighters::fighter_profiles::presets::PresetSlot::Neutral, 0),
+            menu.input(crate::shared::native_input::MAPPER_L | MAPPER_Y, &p) & MAPPER_Y,
+            0,
+            "held direct save command remains owned"
+        );
+        assert_eq!(
+            menu.recipe_snapshot(
+                &p,
+                crate::fighters::fighter_profiles::presets::PresetSlot::Neutral,
+                0
+            ),
             Some(before)
         );
         tap(&mut menu, &p, MAPPER_Y);
@@ -460,10 +522,18 @@ fn imported_input_is_descriptive_and_can_be_reselected_after_cycling() {
 }
 #[test]
 fn zero_frame_waits_survive_editor_opening() {
-    for actions in ["wait:0", "wait:0,a:1", "a:1,wait:0", "wait:2,wait:0,wait:3,a:1,wait:0"] {
+    for actions in [
+        "wait:0",
+        "wait:0,a:1",
+        "a:1,wait:0",
+        "wait:2,wait:0,wait:3,a:1,wait:0",
+    ] {
         let sequence = crate::sequence_config::Catalog::parse(&format!(
             "[kirby.neutral.zero]\nstart_delay=0\nactions={actions}"
-        )).unwrap().entries()[0].sequence;
+        ))
+        .unwrap()
+        .entries()[0]
+            .sequence;
         let mut editor = RecipeEditor::default();
         editor.ensure((0, 0), sequence);
         assert_eq!(editor.compiled((0, 0)), Some(sequence), "{actions}");
@@ -591,7 +661,6 @@ fn numbered_slot_overview_keeps_hidden_edits_visible_and_marks_saved_state() {
     assert!(!e.lines(key).join("\n").contains("01  Short hop *"));
 }
 
-
 /// Saves the wait consumes inputs without hidden edits or held save replay.
 #[test]
 fn save_wait_consumes_inputs_without_hidden_edits_or_held_save_replay() {
@@ -669,9 +738,16 @@ fn menu_preview_button_is_one_shot_consumed_and_menu_changes_cancel() {
     assert!(menu.recipe_editing);
     assert_eq!(menu.preview_slot, Some(PresetSlot::Neutral));
     tap(&mut menu, &p, DPAD_DOWN);
-    assert_eq!(menu.preview_slot, Some(PresetSlot::Neutral), "cursor movement is presentation only");
+    assert_eq!(
+        menu.preview_slot,
+        Some(PresetSlot::Neutral),
+        "cursor movement is presentation only"
+    );
     tap(&mut menu, &p, MAPPER_X);
-    assert!(menu.preview_slot.is_none(), "explicit test command still stops playback");
+    assert!(
+        menu.preview_slot.is_none(),
+        "explicit test command still stops playback"
+    );
     menu.reset_inputs();
     assert_eq!(menu.preview_slot, None);
     menu.input(0, &p);
@@ -679,7 +755,11 @@ fn menu_preview_button_is_one_shot_consumed_and_menu_changes_cancel() {
     let consumed = menu.input(MAPPER_X | crate::shared::native_input::MAPPER_MINUS, &p);
     assert!(menu.menu_hidden && menu.preview_slot == Some(PresetSlot::Neutral));
     assert_ne!(consumed & crate::shared::native_input::MAPPER_MINUS, 0);
-    assert_eq!(consumed & MAPPER_X, 0, "closing the menu does not capture gameplay X");
+    assert_eq!(
+        consumed & MAPPER_X,
+        0,
+        "closing the menu does not capture gameplay X"
+    );
     assert_eq!(menu.preview_slot, Some(PresetSlot::Neutral));
     let consumed = menu.input(MAPPER_X, &p);
     assert_ne!(
@@ -876,13 +956,13 @@ fn recipe_editor_movement_bounds_and_expansion_limit_keep_valid_snapshots() {
 /// Regression test for `menu_edited_a_hold_continues_after_jab_into_the_next_action`.
 #[test]
 fn menu_edited_a_hold_continues_after_jab_into_the_next_action() {
+    use crate::config::settings::AssistSettings;
     use crate::fighters::fighter_profiles::presets::PresetSlot;
-    use crate::shared::observations::gameplay::GameplayContext;
-    use crate::shared::observations::gameplay::Opponent;
     use crate::policies::ledge_trap::LedgeTrap;
     use crate::shared::native_input::ButtonTrace;
     use crate::shared::native_input::MapperButtonOverlay;
-    use crate::config::settings::AssistSettings;
+    use crate::shared::observations::gameplay::GameplayContext;
+    use crate::shared::observations::gameplay::Opponent;
     let mut source = Sequence::default();
     source.len = 2;
     source.actions[0] = key(MAPPER_A, 0., 0., 4);
@@ -963,13 +1043,27 @@ fn menu_edited_a_hold_continues_after_jab_into_the_next_action() {
 fn selected_editor_field_explains_units_adjustment_and_game_limits() {
     let recipe = Recipe::new(Sequence::default());
     let delay = recipe_panel(&recipe, &fields(&recipe), Some(Field::Start), false, None)
-        .header.join(" ");
+        .header
+        .join(" ");
     assert!(delay.contains("frames after recognition"));
     assert!(delay.contains("Increase for a later response"));
     assert!(delay.contains("Move startup is separate"));
-    let range = recipe_panel(&recipe, &fields(&recipe), Some(Field::Reaction(3)), false, None)
-        .header.join(" ");
+    let range = recipe_panel(
+        &recipe,
+        &fields(&recipe),
+        Some(Field::Reaction(3)),
+        false,
+        None,
+    )
+    .header
+    .join(" ");
     assert!(range.contains("world units"));
     assert!(range.contains("decrease to require closer"));
     assert!(range.contains("does not extend hitboxes"));
+}
+
+impl RecipeEditor {
+    pub fn lines(&self, key: (usize, usize)) -> Vec<String> {
+        self.panel(key, true).into_lines()
+    }
 }

@@ -12,16 +12,33 @@ impl MenuSelection {
             if self.tuning_page {
                 actions.extend(["Restore selected setting", "Save fighter settings"]);
             } else if self.managing() {
-                actions.extend(["Confirm selected item / erase character", "Insert character", "Save name", "Alphabet / term picker"]);
+                actions.extend([
+                    "Confirm selected item / erase character",
+                    "Insert character",
+                    "Save name",
+                    "Alphabet / term picker",
+                ]);
             } else if self.mode_rule_list {
                 actions.extend(["Confirm focused item", "Manage focused rule", "Add rule"]);
             } else if self.recipe_editing {
-                actions.extend(["Manage recipe", "Test / stop sequence", "Save sequence", "Previous step", "Next step", "Step tools"]);
+                actions.extend([
+                    "Manage recipe",
+                    "Test / stop sequence",
+                    "Save sequence",
+                    "Previous step",
+                    "Next step",
+                    "Step tools",
+                ]);
                 if self.mode_editor_origin.is_some() {
                     actions.extend(["Previous rule", "Next rule"]);
                 }
             } else if self.row.slot().is_some() {
-                actions.extend(["Edit sequence", "Manage recipe", "Test / stop sequence", "Save sequence"]);
+                actions.extend([
+                    "Edit sequence",
+                    "Manage recipe",
+                    "Test / stop sequence",
+                    "Save sequence",
+                ]);
             } else if Self::mode_trigger(self.row).is_some() {
                 actions.push("Open rule list");
             }
@@ -35,7 +52,15 @@ impl MenuSelection {
         }
         if s.pressed & MAPPER_ZL != 0 {
             if self.training_category >= Self::TRAINING_CATEGORIES.len() as u8 {
-                self.training_category = if self.tuning_page { 3 } else if self.modes_menu { 2 } else if self.button_menu { 1 } else { 0 };
+                self.training_category = if self.tuning_page {
+                    3
+                } else if self.modes_menu {
+                    2
+                } else if self.button_menu {
+                    1
+                } else {
+                    0
+                };
             }
             self.next_menu_page();
         }
@@ -93,8 +118,11 @@ impl MenuSelection {
             let vertical = s.pad == DPAD_UP || s.pad == DPAD_DOWN;
             let repeat = self.hold.step(if vertical { s.pad } else { 0 });
             if vertical && (s.pad_pressed() || repeat) {
-                self.training_category = cycle(self.training_category as usize,
-                    Self::TRAINING_CATEGORIES.len(), s.pad == DPAD_DOWN) as u8;
+                self.training_category = cycle(
+                    self.training_category as usize,
+                    Self::TRAINING_CATEGORIES.len(),
+                    s.pad == DPAD_DOWN,
+                ) as u8;
                 self.content_changed();
             } else if select {
                 self.set_training_category(self.training_category);
@@ -250,33 +278,6 @@ impl MenuSelection {
         None
     }
 
-    #[cfg(test)]
-    pub(in super::super) fn dispatch_test_command(
-        &mut self,
-        presets: &MenuPresets,
-        label: &str,
-        allow_editing: bool,
-    ) -> u32 {
-        // Contextual actions are invoked while L remains held; simulating a
-        // release here would cancel an active preview before Test / stop runs.
-        self.input_with_editing(MAPPER_L, presets, allow_editing);
-        self.training_tab_focus = false;
-        let sample = Sample {
-            buttons: MAPPER_L,
-            pressed: 0,
-            directions: MAPPER_DPAD_BUTTONS,
-            pad: 0,
-            quarantined: 0,
-            toggled: false,
-            editing: true,
-            allow_editing,
-            navigation: true,
-        };
-        self.activate_menu_action(presets, &sample, label);
-        self.content_changed();
-        sample.consume(MAPPER_L | EDITOR_OWNED_BUTTONS)
-    }
-
     pub(super) fn activate_menu_action(&mut self, presets: &MenuPresets, s: &Sample, action: &str) {
         let mut command = *s;
         command.pad = 0;
@@ -415,3 +416,7 @@ impl MenuSelection {
         None
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/settings_menu_input_commands.rs"]
+mod test_helpers;

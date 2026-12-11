@@ -1,26 +1,24 @@
 //! Released manual jumps and queued grabs under delayed native feedback.
-use kirby_assist_core::shared::controller::action_owner::Intent;
-use kirby_assist_core::shared::controller::action_owner::Owner;
-use kirby_assist_core::policies::defense_response::Response;
 use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::manual_controls::ManualJumpFence;
+use kirby_assist_core::policies::defense_response::Response;
 use kirby_assist_core::policies::grab_handoff::GrabHandoff;
 use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::manual_controls::ManualJumpFence;
-use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
 use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::policies::spot_dodge::roll_read::Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::sequence_config::Sequence;
-use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::settings_menu::MenuSelection;
+use kirby_assist_core::shared::controller::action_owner::Intent;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::native_input::*;
+use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
 fn c(frame: f32) -> GameplayContext {
     GameplayContext {
         gameplay: true,
@@ -59,18 +57,8 @@ fn sequence(actions: &str) -> Sequence {
     .entries()[0]
         .sequence
 }
-fn settings() -> AssistSettings {
-    AssistSettings {
-        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        ..Default::default()
-    }
-}
-fn presets(text: &str) -> MenuPresets {
-    let mut p = FighterProfiles::default();
-    p.add_sequence_choices(&Catalog::parse(text).unwrap())
-        .unwrap();
-    p.profile(15).unwrap().menu_options
-}
+mod support;
+use support::{bowser_presets as presets, bowser_settings as settings};
 fn button(m: &mut MenuSelection, p: &MenuPresets, raw: u32, layout: ControlLayout) {
     m.set_binding_input(raw, layout);
     m.input(layout.policy_buttons(raw), p);

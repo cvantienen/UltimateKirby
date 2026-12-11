@@ -183,7 +183,10 @@ pub fn exclusive_sequence_stick(owned: u32, stick: Option<[f32; 2]>) -> Option<[
 
 /// Walking suppresses a dash flick; explicit full-strength Drift/Run must not.
 pub fn sequence_flick_consumption(owned: u32, walking: bool) -> u32 {
-    bits_if(owned & MAPPER_LEFT_STICK_HORIZONTAL != 0 && walking, MAPPER_LEFT_STICK_HORIZONTAL)
+    bits_if(
+        owned & MAPPER_LEFT_STICK_HORIZONTAL != 0 && walking,
+        MAPPER_LEFT_STICK_HORIZONTAL,
+    )
 }
 
 /// Raw source buttons/axes were already masked before native mapping. Preserve
@@ -281,7 +284,8 @@ pub fn fastest_walk_stick(walk_threshold: f32, dash_threshold: f32) -> Option<f3
     }
     // Packets use 127, but native movement normalizes their bytes by 120.
     // Comparing the pre-map float with dash_stick_x permits dash-sized packets.
-    (1..=120).rev()
+    (1..=120)
+        .rev()
         .find(|&byte| {
             let native = byte as f32 / 120.0;
             native < dash_threshold && native >= walk_threshold
@@ -384,8 +388,17 @@ impl ControlLayout {
 }
 
 /// Battle fallback still reserves built-in assist keys without a fighter proposal.
-pub fn fallback_menu_buttons(layout: ControlLayout, battle: bool, consumed: u32, builtin: u32) -> u32 {
-    layout.physical_buttons(if battle { consumed | builtin } else { consumed & !builtin })
+pub fn fallback_menu_buttons(
+    layout: ControlLayout,
+    battle: bool,
+    consumed: u32,
+    builtin: u32,
+) -> u32 {
+    layout.physical_buttons(if battle {
+        consumed | builtin
+    } else {
+        consumed & !builtin
+    })
 }
 
 /// Mapped action bits, distinct from the physical MAPPER_* button positions.
@@ -461,8 +474,13 @@ pub fn mapped_attack_hold(buttons: u32, requested: bool) -> u32 {
 /// Spacing owns attacks but deliberately preserves the player's mapped jump.
 /// C-stick attacks retain their direction source independently of retreat drift.
 pub fn mapped_spacing_attack(buttons: u32, attack: bool, cstick: bool) -> u32 {
-    let clean = buttons & !(MAPPED_ATTACK_HOLD_BITS | MAPPED_CSTICK_BUTTON
-        | MAPPED_SPECIAL | MAPPED_GUARD | MAPPED_GUARD_HOLD | MAPPED_CATCH);
+    let clean = buttons
+        & !(MAPPED_ATTACK_HOLD_BITS
+            | MAPPED_CSTICK_BUTTON
+            | MAPPED_SPECIAL
+            | MAPPED_GUARD
+            | MAPPED_GUARD_HOLD
+            | MAPPED_CATCH);
     mapped_attack_hold(clean, attack) | bits_if(attack && cstick, MAPPED_CSTICK_BUTTON)
 }
 
@@ -477,13 +495,20 @@ pub fn mapped_spacing_input(
 ) -> (u32, [f32; 2], [f32; 2]) {
     // Do not turn a physical jump into the engine's jump+attack short-hop macro.
     let attack = attack && buttons & MAPPED_JUMP == 0;
-    let cstick = attack && right.iter().all(|v| v.is_finite())
-        && right.iter().any(|v| v.abs() > 0.5);
+    let cstick =
+        attack && right.iter().all(|v| v.is_finite()) && right.iter().any(|v| v.abs() > 0.5);
     // Native AttackRaw also reads the main-stick axis. Keep it aligned with
     // the C-stick so mapper filtering cannot turn a directional attack into jab/nair.
-    let left = if cstick { [right[0] * 0.5, right[1] * 0.5] } else { left };
-    (mapped_spacing_attack(buttons, attack, cstick), left,
-        if cstick { right } else { [0.; 2] })
+    let left = if cstick {
+        [right[0] * 0.5, right[1] * 0.5]
+    } else {
+        left
+    };
+    (
+        mapped_spacing_attack(buttons, attack, cstick),
+        left,
+        if cstick { right } else { [0.; 2] },
+    )
 }
 
 /// Clear stale shield history only after the caller verifies no guard request remains.
@@ -582,7 +607,11 @@ impl ProposalMetadata {
                 Some(Owner::Ledge | Owner::Spacing | Owner::Defense) => true,
                 _ => false,
             };
-        if current { self.right_stick } else { None }
+        if current {
+            self.right_stick
+        } else {
+            None
+        }
     }
 }
 
@@ -631,8 +660,6 @@ impl MapperOutputAdjustments {
             buttons = packet.0;
             left = packet.1.map(mapped_stick_axis);
             right = packet.2.map(mapped_stick_axis);
-        }
-        if self.spacing_attack.is_some() {
             buttons &= !MAPPED_SPECIAL;
         }
         if self.release_guard {
@@ -719,8 +746,6 @@ impl MapperButtonOverlay {
 #[path = "../../../../../src/game_reader/controller_route.rs"]
 mod controller_route;
 pub use controller_route::controller_index;
-#[cfg(test)]
-use controller_route::*;
 
 // Compiled only by cargo test on the host; these assertions are not live
 // Switch logging or gameplay callbacks. Add regressions here for new behavior.

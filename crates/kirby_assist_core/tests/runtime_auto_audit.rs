@@ -1,29 +1,28 @@
 //! Live-mode regressions: stalled delivery, event identity and physical handback.
+use kirby_assist_core::policies::defense_response::Response;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::policies::spot_dodge::Context as DodgeContext;
+use kirby_assist_core::policies::spot_dodge::SpotDodge;
+use kirby_assist_core::policies::spot_dodge::Target as GrabTarget;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::sequence_config::Sequence;
 use kirby_assist_core::shared::controller::action_owner::automatic_escape_request;
 use kirby_assist_core::shared::controller::action_owner::Owner;
-use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
 use kirby_assist_core::shared::native_input::automatic_escape;
 use kirby_assist_core::shared::native_input::ControlLayout;
 use kirby_assist_core::shared::native_input::MAPPER_B;
 use kirby_assist_core::shared::native_input::MAPPER_R;
 use kirby_assist_core::shared::native_input::MAPPER_ZL;
 use kirby_assist_core::shared::native_input::MAPPER_ZR;
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
 use kirby_assist_core::shared::observations::observation::Fact;
 use kirby_assist_core::shared::observations::observation::Field;
 use kirby_assist_core::shared::observations::observation::ObservationSnapshot;
-use kirby_assist_core::policies::reaction_rules::Candidate;
-use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::policies::spot_dodge::roll_read::Target;
-use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::sequence_config::Sequence;
-use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::policies::spot_dodge::Context as DodgeContext;
-use kirby_assist_core::policies::spot_dodge::SpotDodge;
-use kirby_assist_core::policies::spot_dodge::Target as GrabTarget;
 #[test]
 fn native_survival_production_paths_remain_available_during_counter_hold() {
     let sampling = include_str!("../../../src/live/decisions/survival_sampling.rs");
@@ -33,15 +32,25 @@ fn native_survival_production_paths_remain_available_during_counter_hold() {
     assert!(sampling.contains("policy.pause_inputs()"));
 
     let tools = include_str!("../../../src/live/mapper/manual_tools.rs");
-    let damage = tools.split("pub(super) fn sample_damage_sticks(").nth(1).unwrap()
-        .split("pub(super) fn sample_turbo_and_pivot(").next().unwrap();
+    let damage = tools
+        .split("pub(super) fn sample_damage_sticks(")
+        .nth(1)
+        .unwrap()
+        .split("pub(super) fn sample_turbo_and_pivot(")
+        .next()
+        .unwrap();
     assert!(!damage.contains("counter_held()"));
     assert!(damage.contains("damage_enabled && di_enabled && manual_scope && fresh"));
     assert!(damage.contains("damage_enabled && sdi_enabled && manual_scope && fresh"));
 
     let proposals = include_str!("../../../src/live/mapper/proposals.rs");
-    let poll = proposals.split("pub(super) fn poll_gate(").nth(1).unwrap()
-        .split("pub(super) fn arbitrate_owner(").next().unwrap();
+    let poll = proposals
+        .split("pub(super) fn poll_gate(")
+        .nth(1)
+        .unwrap()
+        .split("pub(super) fn arbitrate_owner(")
+        .next()
+        .unwrap();
     assert!(!poll.contains("counter_held()"));
     assert!(poll.contains("if fresh && auto_mash"));
     assert!(poll.contains("state.delivery.mash_stick"));
@@ -51,13 +60,33 @@ fn native_survival_production_paths_remain_available_during_counter_hold() {
     use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent};
     let mut ownership = ActionOwnership::new();
     ownership.set_counter_hold(true);
-    let counter = Intent { owner: Owner::Counter, present: true, committed: true };
+    let counter = Intent {
+        owner: Owner::Counter,
+        present: true,
+        committed: true,
+    };
     assert_eq!(ownership.select(true, &[counter]), Some(Owner::Counter));
-    let absent_safety = Intent { owner: Owner::Safety, present: false, committed: false };
-    assert_eq!(ownership.select(true, &[counter, absent_safety]), Some(Owner::Counter));
-    let native_safety = Intent { present: true, ..absent_safety };
-    assert_eq!(ownership.select(true, &[counter, native_safety]), Some(Owner::Safety));
-    assert_eq!(ownership.select(true, &[counter, absent_safety]), Some(Owner::Counter));
+    let absent_safety = Intent {
+        owner: Owner::Safety,
+        present: false,
+        committed: false,
+    };
+    assert_eq!(
+        ownership.select(true, &[counter, absent_safety]),
+        Some(Owner::Counter)
+    );
+    let native_safety = Intent {
+        present: true,
+        ..absent_safety
+    };
+    assert_eq!(
+        ownership.select(true, &[counter, native_safety]),
+        Some(Owner::Safety)
+    );
+    assert_eq!(
+        ownership.select(true, &[counter, absent_safety]),
+        Some(Owner::Counter)
+    );
 }
 
 fn own(frame: f32, status: i32) -> GameplayContext {
@@ -116,12 +145,8 @@ fn targets(frame: f32) -> [Option<Target>; 8] {
     });
     out
 }
-fn settings() -> AssistSettings {
-    AssistSettings {
-        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        ..Default::default()
-    }
-}
+mod support;
+use support::bowser_settings as settings;
 
 #[test]
 fn frozen_native_clocks_cannot_hold_unconfirmed_automatic_up_b_forever() {
@@ -340,7 +365,10 @@ fn used_roll_survives_a_roster_gap_but_a_known_native_end_rearms_the_next_roll()
         true,
         &rules,
         settings(),
-        own(1., kirby_assist_core::fighters::native_states::status::SPECIAL_HI),
+        own(
+            1.,
+            kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
+        ),
         targets(3.),
         Some(enemy(3.)),
     );
@@ -594,7 +622,10 @@ fn another_fighter_reusing_a_roster_slot_cannot_erase_a_consumed_event() {
         true,
         &rules,
         settings(),
-        own(1., kirby_assist_core::fighters::native_states::status::SPECIAL_HI),
+        own(
+            1.,
+            kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
+        ),
         targets(3.),
         Some(enemy(3.)),
     );

@@ -1,74 +1,21 @@
 //! Admission, shield retention and native-delivery safety regressions.
 use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::observations::gameplay::MotionTiming;
-use kirby_assist_core::shared::observations::gameplay::Opponent;
+use kirby_assist_core::policies::reaction_rules::Candidate;
+use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::shared::native_input::ButtonTrace;
 use kirby_assist_core::shared::native_input::MAPPER_B;
 use kirby_assist_core::shared::native_input::MAPPER_R;
 use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::policies::reaction_rules::Candidate;
-use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::policies::spot_dodge::roll_read::Target as ReactionTarget;
-use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::sequence_config::Sequence;
-use kirby_assist_core::config::settings::AssistSettings;
-fn own(frame: f32, status: i32) -> GameplayContext {
-    GameplayContext {
-        held: true,
-        gameplay: true,
-        can_act: true,
-        status,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
-        safe_ground: [true; 2],
-        ..Default::default()
-    }
-}
-fn enemy(frame: f32, status: i32) -> Opponent {
-    Opponent {
-        id: 2,
-        status,
-        position: [10., 0.],
-        vulnerable: true,
-        motion: Some(MotionTiming {
-            kind: 2,
-            frame,
-            rate: 1.,
-            remaining: None,
-        }),
-        ..Default::default()
-    }
-}
-fn recipe() -> Sequence {
-    Catalog::parse("[bowser.roll.auto_spot_dodge]\nstart_delay=0\ntimeout=180\nreaction=auto_spot_dodge:35:12\nactions=up_b:4,drift:opponent:1:69\n")
-        .unwrap().entries()[0].sequence
-}
-fn settings() -> AssistSettings {
-    AssistSettings {
-        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        ..Default::default()
-    }
-}
-fn targets(status: i32) -> [Option<ReactionTarget>; 8] {
-    let mut out = [None; 8];
-    out[0] = Some(ReactionTarget {
-        id: 2,
-        status,
-        motion: 2,
-        frame: 0.,
-        rate: 1.,
-        position: [10., 0.],
-        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        velocity_x: 0.,
-        vulnerable_in: Some(0.),
-        actionable_in: None,
-    });
-    out
-}
+use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+use kirby_assist_core::shared::observations::gameplay::Opponent;
+
+mod support;
+use support::{
+    actionable_context as own, bowser_settings as settings, dodge_followup as recipe,
+    stationary_targets as targets, vulnerable_opponent as enemy,
+};
 
 #[test]
 fn busy_native_states_never_acquire_even_with_a_cancel_flag() {
@@ -122,7 +69,10 @@ fn busy_native_states_never_acquire_even_with_a_cancel_flag() {
                     settings(),
                     own(0., status),
                     ts,
-                    Some(enemy(0., kirby_assist_core::fighters::native_states::ESCAPE))
+                    Some(enemy(
+                        0.,
+                        kirby_assist_core::fighters::native_states::ESCAPE
+                    ))
                 )
                 .owned,
             0
@@ -136,7 +86,10 @@ fn busy_native_states_never_acquire_even_with_a_cancel_flag() {
                     settings(),
                     own(1., 0),
                     ts,
-                    Some(enemy(1., kirby_assist_core::fighters::native_states::ESCAPE))
+                    Some(enemy(
+                        1.,
+                        kirby_assist_core::fighters::native_states::ESCAPE
+                    ))
                 )
                 .requested
                 & MAPPER_B,
@@ -377,7 +330,10 @@ fn unconfirmed_up_b_never_enters_even_zero_horizontal_drift_or_neutral_release()
 #[test]
 fn unconfirmed_up_b_releases_on_shield_damage_stop_or_attack_recovery() {
     for (status, stop) in [
-        (kirby_assist_core::fighters::native_states::GUARD_DAMAGE, false),
+        (
+            kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
+            false,
+        ),
         (0x27, false),
         (kirby_assist_core::fighters::native_states::GUARD, true),
     ] {
@@ -393,7 +349,10 @@ fn unconfirmed_up_b_releases_on_shield_damage_stop_or_attack_recovery() {
                     true,
                     settings(),
                     own(0., kirby_assist_core::fighters::native_states::GUARD),
-                    Some(enemy(0., kirby_assist_core::fighters::native_states::ESCAPE))
+                    Some(enemy(
+                        0.,
+                        kirby_assist_core::fighters::native_states::ESCAPE
+                    ))
                 )
                 .requested,
             0
@@ -407,7 +366,10 @@ fn unconfirmed_up_b_releases_on_shield_damage_stop_or_attack_recovery() {
                         stopped: stop,
                         ..own(1., status)
                     },
-                    Some(enemy(1., kirby_assist_core::fighters::native_states::ESCAPE))
+                    Some(enemy(
+                        1.,
+                        kirby_assist_core::fighters::native_states::ESCAPE
+                    ))
                 )
                 .owned,
             0

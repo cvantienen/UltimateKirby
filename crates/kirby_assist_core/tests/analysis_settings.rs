@@ -1,17 +1,17 @@
-use kirby_assist_core::policies::autopilot_guard::self;
-use kirby_assist_core::policies::autopilot_guard::Hitbox;
-use kirby_assist_core::fighters::fighter_tuning::*;
-use kirby_assist_core::sequence_config::persist;
-use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::policies::spot_dodge::self;
+use kirby_assist_core::fighters::fighter_tuning::*;
+use kirby_assist_core::policies::autopilot_guard;
+use kirby_assist_core::policies::autopilot_guard::Hitbox;
+use kirby_assist_core::policies::spot_dodge;
 use kirby_assist_core::policies::spot_dodge::Context;
 use kirby_assist_core::policies::spot_dodge::Target;
-use kirby_assist_core::shared::survival::tech_prediction::self;
+use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::Catalog;
+use kirby_assist_core::shared::survival::tech_prediction;
 use kirby_assist_core::shared::survival::tech_prediction::Body;
 
 #[test]
-fn retired_roll_settings_remain_loadable_hidden_and_saveable() {
+fn retired_roll_settings_remain_loadable_hidden_and_are_omitted_on_save() {
     let source = "[kirby.settings]\n\
         punish_down_reach = 14\n\
         punish_forward_reach = 22\n\
@@ -26,7 +26,10 @@ fn retired_roll_settings_remain_loadable_hidden_and_saveable() {
         assert!(!Tuning::visible(6, i));
     }
     let saved = persist::update_tuning(source, 6, original).unwrap();
-    assert_eq!(Catalog::parse(&saved).unwrap().tuning[&6], original);
+    let reparsed = Catalog::parse(&saved).unwrap().tuning[&6];
+    for i in PUNISH_DOWN_REACH..=ROLL_GRAB_WATCH {
+        assert_eq!(reparsed.0[i], None, "{}", KEYS[i]);
+    }
 }
 #[test]
 fn defaults_preserve_geometry_and_per_fighter_references() {
@@ -171,7 +174,9 @@ fn grab_padding_and_height_are_independent_of_the_attackers_reach() {
     assert!(spot_dodge::contact_with_shape(c, e, 6., 4., 8.).is_some());
     e.position[1] = 10.;
     assert!(spot_dodge::contact_with_shape(c, e, 6., 4., 8.).is_none());
-    assert!(spot_dodge::contact_with_shape(c, e, 6., 4., 12.).is_some());
+    // At the rounded reach corner, (3 / 4)^2 + (10 / 12)^2 exceeds one.
+    assert!(spot_dodge::contact_with_shape(c, e, 6., 4., 12.).is_none());
+    assert!(spot_dodge::contact_with_shape(c, e, 6., 4., 16.).is_some());
     assert_eq!(e.reach, 6.);
 }
 #[test]
@@ -188,29 +193,22 @@ fn saved_values_round_trip_per_fighter_and_leave_recipe_inputs_unchanged() {
         } else {
             defaults[i].to_string()
         };
-        match *key {
-            "auto_defense_lead_frames"
-            | "auto_spacing_ground_move" | "auto_spacing_ground_startup"
-            | "auto_spacing_ground_active_frames" | "auto_spacing_ground_reach"
-            | "auto_spacing_ground_height" | "auto_spacing_ground_commitment"
-            | "auto_spacing_aerial_move" | "auto_spacing_aerial_startup"
-            | "auto_spacing_aerial_active_frames" | "auto_spacing_aerial_reach"
-            | "auto_spacing_aerial_height" | "auto_spacing_aerial_commitment"
-            | "auto_spacing_ground_speed" | "auto_spacing_maximum_drift"
-            | "auto_spacing_minimum_drift" | "auto_spacing_ground_braking"
-            | "auto_spacing_air_braking" | "auto_spacing_braking_distance" => {
-                let message = format!("unknown fighter setting {key}");
-                assert_eq!(t.set(key, &text).unwrap_err(), message);
-                assert_eq!(Catalog::parse(&format!("[yoshi.settings]\n{key}={text}")).unwrap_err(), format!("line 2: {message}"));
-            }
-            _ => t.set(key, &text).unwrap(),
-        }
+        t.set(key, &text).unwrap();
+        let parsed = Catalog::parse(&format!("[yoshi.settings]\n{key}={text}")).unwrap();
+        assert_eq!(parsed.tuning[&5].0[i], t.0[i], "{key}");
     }
     let source = "[yoshi.roll.grab]\nstart_delay=0\nactions=grab:4\n";
     let updated = persist::update_tuning(source, 5, t).unwrap();
     assert!(updated.starts_with(source));
     let c = Catalog::parse(&updated).unwrap();
-    assert_eq!(c.tuning[&5], t);
+    let mut expected = t;
+    for i in (PUNISH_DOWN_REACH..=ROLL_GRAB_WATCH)
+        .chain(AUTO_SPACING_GROUND_MOVE..=AUTO_SPACING_AERIAL_COMMITMENT)
+        .chain(AUTO_SPACING_MINIMUM_DRIFT..=AUTO_SPACING_BRAKING_DISTANCE)
+    {
+        expected.0[i] = None;
+    }
+    assert_eq!(c.tuning[&5], expected);
     assert!(c.tuning.get(&6).is_none());
     let mut custom = Tuning::default();
     custom.set("grab_range", "30").unwrap();
@@ -234,10 +232,7 @@ fn zero_shield_tail_still_shields_an_actual_threat_and_specialist_rows_are_filte
     assert!(Tuning::visible(6, CROUCH_RANGE));
     assert!(!Tuning::visible(15, CROUCH_RANGE));
     assert!(Tuning::visible(15, SHIELD_SCAN_X));
-    for key in [
-        "shield_body_half_width",
-        "tech_floor_origin",
-    ] {
+    for key in ["shield_body_half_width", "tech_floor_origin"] {
         assert!(Tuning::default().set(key, "NaN").is_err());
     }
 }
@@ -262,7 +257,12 @@ fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
     m.tuning_group = 3; // Shield defense.
     m.tuning_row = SHIELD_SCAN_Y;
     let panel = m.recipe_panel(&p);
-    assert!(panel.body[panel.focus.unwrap()].contains(LABELS[SHIELD_SCAN_Y]), "{:?} / {:?}", panel.body, panel.focus);
+    assert!(
+        panel.body[panel.focus.unwrap()].contains(LABELS[SHIELD_SCAN_Y]),
+        "{:?} / {:?}",
+        panel.body,
+        panel.focus
+    );
     m.tuning_group = 7; // Only supported auto-spacing settings remain visible.
     m.tuning_row = AUTO_GRAB_FAR;
     let panel = m.recipe_panel(&p);
@@ -281,7 +281,10 @@ fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
     m.tuning_row = PUNISH_HEIGHT;
     m.input(kirby_assist_core::shared::native_input::MAPPER_L, &p);
     assert_eq!(m.tuning_row, SHIELD_SCAN_X);
-    m.input(kirby_assist_core::shared::native_input::MAPPER_L | DPAD_DOWN, &p);
+    m.input(
+        kirby_assist_core::shared::native_input::MAPPER_L | DPAD_DOWN,
+        &p,
+    );
     assert_eq!(m.tuning_row, SHIELD_SCAN_Y);
     m.tuning_row = usize::MAX;
     m.input(kirby_assist_core::shared::native_input::MAPPER_L, &p);

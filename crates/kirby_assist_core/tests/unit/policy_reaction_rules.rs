@@ -1,9 +1,48 @@
 use super::*;
+
+#[test]
+fn self_state_gates_keep_ground_requirements_and_unknown_situations() {
+    use crate::fighters::native_states::{situation, status};
+    let cases = [
+        (SelfState::Grounded, status::FALL),
+        (SelfState::Standing, status::WAIT),
+        (SelfState::Walking, status::WALK),
+        (SelfState::Running, status::DASH),
+        (SelfState::Running, status::RUN),
+        (SelfState::Running, status::TURN_DASH),
+        (SelfState::Running, status::TURN_RUN),
+        (SelfState::Shielding, status::GUARD_ON),
+        (SelfState::Shielding, status::GUARD_DAMAGE),
+    ];
+    for situation in [situation::GROUND, situation::AIR, situation::CLIFF, -1] {
+        let c = GameplayContext {
+            situation,
+            ..context(0.)
+        };
+        assert!(SelfState::Any.matches(c));
+        assert_eq!(SelfState::Airborne.matches(c), situation == situation::AIR);
+        for (state, status) in cases {
+            let c = GameplayContext { status, ..c };
+            assert_eq!(state.matches(c), situation == situation::GROUND);
+        }
+        for state in [
+            SelfState::Standing,
+            SelfState::Walking,
+            SelfState::Running,
+            SelfState::Shielding,
+        ] {
+            assert!(!state.matches(GameplayContext {
+                status: status::FALL,
+                ..c
+            }));
+        }
+    }
+}
 use crate::fighters::fighter_profiles::presets::PresetSlot;
 use crate::fighters::fighter_profiles::FighterProfiles;
-use crate::shared::native_input::*;
 use crate::sequence_config::persist;
 use crate::sequence_config::Catalog;
+use crate::shared::native_input::*;
 #[test]
 fn excessive_reaction_arguments_are_rejected() {
     assert!(Rule::parse(&":".repeat(crate::sequence_config::MAX_FILE_BYTES as usize)).is_err());
