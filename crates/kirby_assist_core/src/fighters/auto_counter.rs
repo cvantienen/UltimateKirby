@@ -784,6 +784,11 @@ impl Counter {
         }
         if recovery_input && !self.recovery_input {
             self.cancel();
+            // Getting hit starts a fresh recovery opportunity, even when the
+            // attacker is still in the motion consumed by our previous counter.
+            self.last = None;
+            self.attempts = 0;
+            self.history.fill(None);
         }
         self.recovery_input = recovery_input;
         let mut animation = c.animation;

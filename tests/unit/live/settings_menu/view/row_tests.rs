@@ -59,6 +59,9 @@ fn selected_recipe_timing_uses_current_choice_and_stays_out_of_categories() {
     let mut selection = MenuSelection::new(&profile.menu_options);
     selection.set_training_category(0);
     let snapshot = build(profile, &selection, false, 0).unwrap();
+    assert!(snapshot.body.is_empty() && snapshot.timing.is_empty());
+    selection.recipe_editing = true;
+    let snapshot = build(profile, &selection, false, 0).unwrap();
     assert_eq!(snapshot.timing.first(), Some(&(3, false)));
     assert!(snapshot.timing_label.is_some());
     selection.training_tab_focus = true;
@@ -197,4 +200,23 @@ fn structured_chrome_keeps_source_owned_names_paths_and_controller_chords() {
         assert_eq!(control.label.as_ref().unwrap().to_str().unwrap(), key);
         assert!(!control.value.to_bytes().contains(&b'|'));
     }
+}
+
+#[test]
+fn focused_pages_disclose_row_count_without_hiding_settings() {
+    let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
+    let profile = profiles.profile(6).unwrap();
+    let mut selection = MenuSelection::new(&profile.menu_options);
+    selection.set_training_category(3);
+    let snapshot = build(profile, &selection, false, 0).unwrap();
+    let count = snapshot.body.len();
+    let focus = snapshot.focus.unwrap();
+    assert!(count > 0);
+    assert!(snapshot.direct_controls.as_ref().unwrap().to_str().unwrap()
+        .ends_with(&format!("| {} / {}", focus + 1, count)));
+    assert_eq!(snapshot.body_widgets.len(), count);
+    selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    let appearance = build(profile, &selection, false, 0).unwrap();
+    assert_eq!(appearance.body.len(), MenuSelection::APPEARANCE_ROWS);
+    assert!(appearance.direct_controls.unwrap().to_str().unwrap().ends_with("/ 14"));
 }

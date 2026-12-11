@@ -14,9 +14,7 @@ use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
 fn menu_action(m: &mut MenuSelection, p: &MenuPresets, label: &str) {
     m.input(0, p);
     m.input(MAPPER_L, p);
-    for _ in 0..30 {
-        m.input(MAPPER_L | MENU_STICK_CLICK, p);
-    }
+    m.input(MAPPER_L | MAPPER_ZR, p);
     m.input(MAPPER_L, p);
     let index = m.menu_actions().iter().position(|action| *action == label)
         .expect("contextual action must be available");
@@ -25,7 +23,6 @@ fn menu_action(m: &mut MenuSelection, p: &MenuPresets, label: &str) {
         m.input(MAPPER_L, p);
     }
     m.input(MAPPER_L | MENU_STICK_CLICK, p);
-    m.input(MAPPER_L, p);
 }
 fn token(slot: PresetSlot) -> &'static str {
     match slot {

@@ -49,18 +49,15 @@ pub mod input {
 
         // & keeps bits shared by both masks. Comparing against `other` asks whether
         // ALL its bits are present, so contains(ATTACK.union(JUMP)) needs both.
-        /// Determines whether the `contains` condition holds.
         pub const fn contains(self, other: Self) -> bool {
             (self.0 & other.0) == other.0
         }
 
         // Bitwise OR combines sets: ATTACK | JUMP means both are held.
-        /// Returns the `union` result.
         pub const fn union(self, other: Self) -> Self {
             Self(self.0 | other.0)
         }
 
-        /// Returns the `difference` result.
         pub const fn difference(self, other: Self) -> Self {
             Self(self.0 & !other.0)
         }
@@ -74,9 +71,7 @@ pub mod input {
     /// A normalized logical stick position. Its numeric range is adapter-defined.
     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
     pub struct StickPosition {
-        /// Runtime x value used by StickPosition..
         pub x: i16,
-        /// Runtime y value used by StickPosition..
         pub y: i16,
     }
 
@@ -97,15 +92,10 @@ pub mod input {
     /// It is NOT layout-compatible with the game's native Controller allocation.
     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
     pub struct ControllerFrame {
-        /// Runtime buttons value used by ControllerFrame..
         pub buttons: ButtonSet,
-        /// Runtime left stick value used by ControllerFrame..
         pub left_stick: StickPosition,
-        /// Runtime right stick value used by ControllerFrame..
         pub right_stick: StickPosition,
-        /// Runtime left trigger value used by ControllerFrame..
         pub left_trigger: u8,
-        /// Runtime right trigger value used by ControllerFrame..
         pub right_trigger: u8,
     }
 
@@ -128,9 +118,7 @@ pub mod input {
     /// A named, inspectable recipe for one logical controller frame.
     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
     pub struct InputRecipe {
-        /// Runtime buttons to add value used by InputRecipe..
         pub buttons_to_add: ButtonSet,
-        /// Runtime left stick value used by InputRecipe..
         pub left_stick: LeftStickIntent,
     }
 
@@ -141,7 +129,6 @@ pub mod input {
             left_stick: LeftStickIntent::PreservePlayer,
         };
 
-        /// Returns the `buttons` result.
         pub const fn buttons(buttons_to_add: ButtonSet) -> Self {
             Self {
                 buttons_to_add,
@@ -149,7 +136,6 @@ pub mod input {
             }
         }
 
-        /// Returns the `buttons_with_left_stick` result.
         pub const fn buttons_with_left_stick(
             buttons_to_add: ButtonSet,
             left_stick: StickPosition,
@@ -165,7 +151,6 @@ pub mod input {
     /// until a directional input path is independently tested.
     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
     pub struct InputPermissions {
-        /// Runtime allow left stick override value used by InputPermissions..
         pub allow_left_stick_override: bool,
     }
 
@@ -174,9 +159,7 @@ pub mod input {
     pub struct ArbitrationResult {
         /// current native animation frame.
         pub frame: ControllerFrame,
-        /// Runtime added buttons value used by ArbitrationResult..
         pub added_buttons: ButtonSet,
-        /// Runtime blocked left stick request value used by ArbitrationResult..
         pub blocked_left_stick_request: bool,
     }
 
@@ -246,7 +229,6 @@ pub(crate) mod up_b_receipt {
         !seen && sent
     }
 
-    /// Returns the `evaluate` result.
     pub(crate) fn evaluate(
         seen: bool,
         native: bool,

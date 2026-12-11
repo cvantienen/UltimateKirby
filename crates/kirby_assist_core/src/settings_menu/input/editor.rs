@@ -123,7 +123,6 @@ impl MenuSelection {
         }
         recipe_changed
     }
-    /// Returns the `manage_page_input` result.
     pub(super) fn manage_page_input(&mut self, presets: &MenuPresets, s: &Sample) -> u32 {
         let before = self.recipe_revision;
         let content_before = self.catalog.as_ref().map_or(0, |c| c.revision);
@@ -172,7 +171,6 @@ impl MenuSelection {
         }
         Some(s.consume(MAPPER_Y))
     }
-    /// Determines whether the `recipe_hold_repeat` condition holds.
     pub(super) fn recipe_hold_repeat(&mut self, s: &Sample) -> bool {
         if s.editing
             && self.recipe_editing

@@ -108,7 +108,7 @@ fn composed_spacing_correction_overrides_history_and_keeps_manual_jump() {
     };
     let stale = MAPPED_SPECIAL | MAPPED_GUARD_HOLD | MAPPED_CATCH;
     assert_eq!(spacing.apply(stale, [127; 2], [-127; 2]),
-        (MAPPED_ATTACK_HOLD_BITS | 0x80, [-63, 0], [127, 0]));
+        (MAPPED_ATTACK_HOLD_BITS | 0x80, [63, 0], [127, 0]));
     assert_eq!(spacing.apply(stale | MAPPED_JUMP, [127; 2], [-127; 2]),
         (MAPPED_JUMP, [-63, 0], [0; 2]));
 }

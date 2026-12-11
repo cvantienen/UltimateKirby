@@ -50,7 +50,6 @@ unsafe fn read_native_pointer(object: *const u8, offset: usize) -> Option<*const
 // These checks reject null, small sentinel and misaligned addresses. They do
 // NOT prove mapped memory or object lifetime; callers must validate the live
 // native callback identity/readiness before entering this chain.
-/// Determines whether the `native_pointer_address` condition holds.
 /// Checks whether native pointer address.
 fn native_pointer_address(pointer: *const u8) -> bool {
     let address = pointer as usize;

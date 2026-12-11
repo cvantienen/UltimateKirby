@@ -9,32 +9,23 @@ use crate::settings_menu::RecipePanel;
 pub(super) enum Modal {
     /// `Buttons` option in the `Modal` Smash policy state.
     Buttons {
-        /// Runtime slot value used by Modal..
         slot: usize,
-        /// Runtime item value used by Modal..
         item: usize,
     },
     /// `Copy` option in the `Modal` Smash policy state.
     Copy {
-        /// Runtime group value used by Modal..
         group: usize,
-        /// Runtime item value used by Modal..
         item: usize,
     },
     /// `Tools` option in the `Modal` Smash policy state.
     Tools {
-        /// Runtime slot value used by Modal..
         slot: usize,
-        /// Runtime item value used by Modal..
         item: usize,
     },
     /// `Picker` option in the `Modal` Smash policy state.
     Picker {
-        /// Runtime slot value used by Modal..
         slot: usize,
-        /// Runtime group value used by Modal..
         group: usize,
-        /// Runtime item value used by Modal..
         item: usize,
     },
 }
@@ -156,7 +147,6 @@ fn group(action: Action) -> usize {
         _ => 5,
     }
 }
-/// Returns the `candidates` result.
 /// Gets the candidates result.
 pub(super) fn candidates(r: &Recipe, category: usize) -> Vec<usize> {
     let ledge_free = |action: Action| !r.sequence.reaction.active() || !action.needs_ledge();
@@ -173,7 +163,6 @@ pub(super) fn candidates(r: &Recipe, category: usize) -> Vec<usize> {
         })
         .collect()
 }
-/// Returns the `changed_steps` result.
 /// Gets the changed steps result.
 fn changed_steps(before: &Recipe, after: &Recipe) -> u32 {
     (0..usize::from(after.sequence.len)).fold(0, |mask, i| {
@@ -187,7 +176,6 @@ fn changed_steps(before: &Recipe, after: &Recipe) -> u32 {
         }
     })
 }
-/// Determines whether the `vertical` condition holds.
 /// Checks whether vertical.
 fn vertical(pad: u32) -> bool {
     pad == DPAD_UP || pad == DPAD_DOWN
@@ -239,7 +227,6 @@ fn carry_hold(old: Action, new: &mut Action) {
     }
 }
 impl RecipeEditor {
-    /// Updates the `close_commands` state using the supplied inputs.
     pub fn close_commands(&mut self) {
         self.modal = None;
         self.return_modal = None;
@@ -274,7 +261,6 @@ impl RecipeEditor {
         self.last_edit = Some("Step copied; paste before/after in any recipe".into());
         true
     }
-    /// Determines whether the `paste_step` condition holds.
     fn paste_step(&mut self, key: (usize, usize), slot: usize, after: bool) -> bool {
         let Some((action, delay)) = self.step_clipboard else {
             self.last_edit = Some("Copy a step first".into());
@@ -417,16 +403,13 @@ impl RecipeEditor {
         changed
     }
 
-    /// Determines whether the `command_active` condition holds.
     pub fn command_active(&self) -> bool {
         self.modal.is_some()
     }
-    /// Returns an optional `focused_field` value.
     fn focused_field(&self, key: (usize, usize)) -> Option<Field> {
         let r = self.recipes.get(&key)?;
         Some(focus(&fields(r), self.cursor))
     }
-    /// Returns an optional `selected_slot` value.
     fn selected_slot(&self, key: (usize, usize)) -> Option<usize> {
         Some(field_slot(self.focused_field(key)?).unwrap_or(0))
     }
@@ -440,7 +423,6 @@ impl RecipeEditor {
         self.modal = None;
         self.return_modal = None;
     }
-    /// Updates the `open_picker` state using the supplied inputs.
     fn open_picker(&mut self, key: (usize, usize), slot: usize) {
         let Some(r) = self.recipes.get(&key) else {
             return;
@@ -462,18 +444,15 @@ impl RecipeEditor {
             item,
         });
     }
-    /// Returns an optional `field_index` value.
     fn field_index(&self, key: (usize, usize), target: Field) -> Option<usize> {
         let r = self.recipes.get(&key)?;
         fields(r).iter().position(|f| *f == target)
     }
-    /// Updates the `focus_slot` state using the supplied inputs.
     fn focus_slot(&mut self, key: (usize, usize), slot: usize) {
         if self.recipes.contains_key(&key) {
             self.cursor = self.field_index(key, Field::Kind(slot)).unwrap_or(0);
         }
     }
-    /// Determines whether the `commit_command` condition holds.
     fn commit_command(
         &mut self,
         key: (usize, usize),
@@ -498,7 +477,6 @@ impl RecipeEditor {
         self.focus_slot(key, focus);
         true
     }
-    /// Determines whether the `undo_edit` condition holds.
     fn undo_edit(&mut self, key: (usize, usize)) -> bool {
         if !self.undo.as_ref().is_some_and(|u| u.0 == key) {
             self.last_edit = Some("No previous edit for this recipe".into());
@@ -520,7 +498,6 @@ impl RecipeEditor {
         self.last_edit = Some("Undid the previous edit".into());
         true
     }
-    /// Determines whether the `structural` condition holds.
     fn structural(&mut self, key: (usize, usize), slot: usize, item: usize) -> bool {
         if item == UNDO {
             return self.undo_edit(key);
@@ -658,7 +635,6 @@ impl RecipeEditor {
         self.focus_slot(key, next);
         Some(())
     }
-    /// Returns an optional `modal_input` value.
     fn modal_input(
         &mut self,
         key: (usize, usize),
@@ -697,7 +673,6 @@ impl RecipeEditor {
             }
         }
     }
-    /// Returns an optional `buttons_modal` value.
     fn buttons_modal(
         &mut self,
         key: (usize, usize),
@@ -764,7 +739,6 @@ impl RecipeEditor {
         self.modal = Some(Modal::Copy { group, item });
         Some((true, false))
     }
-    /// Returns an optional `tools_modal` value.
     fn tools_modal(
         &mut self,
         key: (usize, usize),
@@ -821,7 +795,6 @@ impl RecipeEditor {
         };
         Some((true, changed))
     }
-    /// Returns an optional `picker_modal` value.
     fn picker_modal(
         &mut self,
         key: (usize, usize),
@@ -881,7 +854,6 @@ impl RecipeEditor {
         }
         Some((true, changed))
     }
-    /// Returns an optional `command_panel` value.
     pub fn command_panel(&self, key: (usize, usize)) -> Option<RecipePanel> {
         let modal = self.modal?;
         let r = self.recipes.get(&key)?;
@@ -928,7 +900,6 @@ impl RecipeEditor {
     }
 }
 
-/// Updates the `group_header` state using the supplied inputs.
 /// Updates group header.
 fn group_header(panel: &mut RecipePanel, names: &[&str], group: usize) {
     panel.header.push(format!(
@@ -938,13 +909,11 @@ fn group_header(panel: &mut RecipePanel, names: &[&str], group: usize) {
         names.len()
     ));
 }
-/// Updates the `numbered_row` state using the supplied inputs.
 /// Updates numbered row.
 fn numbered_row(panel: &mut RecipePanel, i: usize, item: usize, text: impl std::fmt::Display) {
     let marker = if i == item { "> " } else { "" };
     panel.body.push(format!("{marker}{:02}  {text}", i + 1));
 }
-/// Updates the `buttons_panel` state using the supplied inputs.
 /// Updates buttons panel.
 fn buttons_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) {
     panel
@@ -964,7 +933,6 @@ fn buttons_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) 
         "Any combination; none = sticks only. Uses normal configured mappings.".into(),
     ]);
 }
-/// Updates the `tools_panel` state using the supplied inputs.
 /// Updates tools panel.
 fn tools_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) {
     panel
@@ -981,7 +949,6 @@ fn tools_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) {
         .footer
         .push("A: Choose | B: Back | Up/Down: Tool".into());
 }
-/// Updates the `picker_panel` state using the supplied inputs.
 /// Updates picker panel.
 fn picker_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, group: usize, item: usize) {
     panel

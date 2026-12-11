@@ -139,11 +139,8 @@ pub fn safety_output_with_deadline(
 /// Represents the intent of an action owner, including whether it is present and committed.
 #[derive(Clone, Copy)]
 pub struct Intent {
-    /// Runtime owner value used by Intent..
     pub owner: Owner,
-    /// Runtime present value used by Intent..
     pub present: bool,
-    /// Runtime committed value used by Intent..
     pub committed: bool,
 }
 impl Intent {
@@ -159,7 +156,6 @@ impl Intent {
             committed: owned_buttons != 0 || receipt,
         }
     }
-    /// Returns the `input_sequence` result.
     pub fn input_sequence(owner: Owner, owned_buttons: u32) -> Self {
         Self::sequence_receipt(owner, owned_buttons, false)
     }
@@ -168,12 +164,9 @@ impl Intent {
 /// Tracks the ownership status of various action sources, including ledge priority and manual takeover.
 #[derive(Default)]
 pub struct ActionOwnership {
-    /// Runtime locked value used by ActionOwnership..
     locked: Option<Owner>,
     modes: ModeRules,
-    /// Runtime manual value used by ActionOwnership..
     manual: crate::manual_controls::ManualTakeover,
-    /// Runtime locked manual value used by ActionOwnership..
     locked_manual: Option<crate::manual_controls::ManualTakeover>,
 }
 impl ActionOwnership {
@@ -212,11 +205,9 @@ impl ActionOwnership {
         displaced
     }
 
-    /// Determines whether the `ledge_priority` condition holds.
     pub fn ledge_priority(&self) -> bool {
         self.modes.ledge_priority
     }
-    /// Updates the `unlock` state using the supplied inputs.
     fn unlock(&mut self) {
         self.locked = None;
         self.locked_manual = None;
@@ -244,7 +235,6 @@ impl ActionOwnership {
     fn automatic(owner: Owner) -> bool {
         ModeRules::automatic(owner)
     }
-    /// Determines whether the `automatic_active` condition holds.
     pub fn automatic_active(&self) -> bool {
         self.locked.is_some_and(Self::automatic)
     }
@@ -254,11 +244,9 @@ impl ActionOwnership {
     pub fn observe_manual(&mut self, buttons: u32, sticks: [f32; 4]) {
         self.manual.sample(buttons, sticks);
     }
-    /// Returns the `physical_inputs` result.
     pub fn physical_inputs(&self) -> &crate::manual_controls::ManualTakeover {
         &self.manual
     }
-    /// Returns the `policy_inputs` result.
     pub fn policy_inputs(&self) -> &crate::manual_controls::ManualTakeover {
         self.locked_manual.as_ref().unwrap_or(&self.manual)
     }
@@ -267,7 +255,6 @@ impl ActionOwnership {
     pub fn set_automatic_suspended(&mut self, active: bool) {
         self.modes.automatic_suspended = active;
     }
-    /// Determines whether the `automatic_suspended` condition holds.
     pub fn automatic_suspended(&self) -> bool {
         self.modes.automatic_suspended
     }
@@ -306,7 +293,6 @@ impl ActionOwnership {
         self.admissible(owner)
     }
 
-    /// Returns an optional `select` value.
     pub fn select(&mut self, valid_scope: bool, intents: &[Intent]) -> Option<Owner> {
         if !valid_scope {
             self.unlock();

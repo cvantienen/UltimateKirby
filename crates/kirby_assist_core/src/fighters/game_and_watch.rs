@@ -71,6 +71,30 @@ impl Config {
             half_depth: values.get(tuning::REFLECT_HALF_DEPTH),
         })
     }
+    fn valid(self) -> bool {
+        [self.startup, self.margin, self.max_hold, self.half_width, self.height, self.half_depth]
+            .into_iter().all(f32::is_finite)
+            && self.startup >= tuning::MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES
+            && self.margin >= 0.
+            && self.horizon() <= MAX_REFLECTOR_HORIZON_FRAMES
+            && self.max_hold > 0.
+            && self.half_width > 0. && self.height > 0. && self.half_depth > 0.
+    }
+
+    /// Keep startup timing unchanged while adapting the estimated body to native size.
+    pub fn scaled_body(mut self, scale: f32) -> Option<Self> {
+        let body = crate::policies::autopilot_guard::Envelope {
+            half_width: self.half_width,
+            height: self.height,
+            half_depth: self.half_depth,
+            ..Default::default()
+        }.scaled_body(scale)?;
+        self.half_width = body.half_width;
+        self.height = body.height;
+        self.half_depth = body.half_depth;
+        Some(self)
+    }
+
     /// Frames of lead time needed to start Oil Panic before projectile contact.
     pub fn horizon(self) -> f32 {
         self.startup + self.margin + REFLECT_CONTACT_SAFETY_MARGIN_FRAMES
@@ -413,8 +437,8 @@ impl Reflector {
         c: Context,
         threat: Option<Threat>,
     ) -> ControllerOutput {
-        let Some(config) = config.filter(|_| {
-            allowed
+        let Some(config) = config.filter(|config| {
+            config.valid() && allowed
                 && supports(c.kind)
                 && c.gauge.is_finite()
                 && (0.0..3.0).contains(&c.gauge)
@@ -429,8 +453,11 @@ impl Reflector {
         let recovery_input = c.can_special
             && crate::fighters::native_states::airborne_damage_input(status, c.situation, Some(0.0));
         if recovery_input && !self.recovery_input {
-            // A new damage episode must not resume a pre-hit projectile attempt.
+            // A new damage episode needs a fresh defense, even against the
+            // same lingering projectile generation attempted before the hit.
             self.cancel();
+            self.attempted.fill(None);
+            self.next = 0;
         }
         self.recovery_input = recovery_input;
         let Some(now) = self.clock.observe(c.animation, false) else {

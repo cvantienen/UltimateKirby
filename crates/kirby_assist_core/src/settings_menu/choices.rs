@@ -10,9 +10,7 @@ pub struct Choice<'a> {
     pub id: &'a str,
     /// player-facing move/fighter name.
     pub name: &'a str,
-    /// Runtime sequence value used by Choice..
     pub sequence: Sequence,
-    /// Runtime allow new value used by Choice..
     pub allow_new: bool,
 }
 /// Identity of a menu choice. Resolving it never copies a timeline, so the
@@ -62,7 +60,6 @@ impl<'a> Source<'a> {
             Self::Custom => "Custom (6 slots)",
         }
     }
-    /// Determines whether the `allow_new` condition holds.
     pub fn allow_new(&self) -> bool {
         match self {
             Self::Draft(d) => d.new,
@@ -70,7 +67,6 @@ impl<'a> Source<'a> {
             Self::Builtin(_) | Self::BReverse | Self::Custom => true,
         }
     }
-    /// Returns an optional `builtin` value.
     pub fn builtin(&self) -> Option<Builtin> {
         match self {
             Self::Draft(d) => d.sequence.builtin,
@@ -79,7 +75,6 @@ impl<'a> Source<'a> {
             Self::BReverse | Self::Custom => None,
         }
     }
-    /// Returns the `sequence` result.
     pub fn sequence(&self) -> Sequence {
         match self {
             Self::Draft(d) => d.sequence,
@@ -124,18 +119,13 @@ fn b_reverse_sequence() -> Sequence {
 /// What the catalog needs from every reaction rule, accumulated in one scan.
 #[derive(Default)]
 struct RuleScan {
-    /// Runtime simplified value used by RuleScan..
     simplified: bool,
-    /// Runtime has reactions value used by RuleScan..
     has_reactions: bool,
     shield_grab: bool,
-    /// Runtime buttons value used by RuleScan..
     buttons: u32,
-    /// Runtime controls value used by RuleScan..
     controls: u8,
 }
 impl RuleScan {
-    /// Updates the `add` state using the supplied inputs.
     fn add(&mut self, rule: crate::policies::reaction_rules::Rule) {
         if self.simplified && rule.trigger.simple().is_none() {
             return;
@@ -295,7 +285,6 @@ impl MenuSelection {
         self.rule_button_mask = scan.buttons;
         self.rule_toggles &= scan.controls;
     }
-    /// Returns the `reaction_enabled_controls` result.
     pub fn reaction_enabled_controls(&self) -> u8 {
         if self.tuning_page {
             return 0;
@@ -307,7 +296,6 @@ impl MenuSelection {
                 0
             }
     }
-    /// Returns an optional `draft` value.
     pub(super) fn draft(&self, slot: PresetSlot, index: usize) -> Option<&catalog::Draft> {
         self.catalog.as_ref()?.drafts.get(&(slot as usize, index))
     }
@@ -315,7 +303,6 @@ impl MenuSelection {
     pub(super) fn catalog_mut(&mut self) -> &mut catalog::Catalog {
         self.catalog.get_or_insert_with(Default::default)
     }
-    /// Returns an optional `source` value.
     pub(super) fn source<'a>(
         &'a self,
         presets: &'a MenuPresets,
@@ -368,7 +355,6 @@ impl MenuSelection {
         self.source(presets, slot, index).and_then(|source| source.builtin())
     }
 
-    /// Returns an optional `choice` value.
     pub fn choice<'a>(
         &'a self,
         presets: &'a MenuPresets,
@@ -402,7 +388,6 @@ impl MenuSelection {
         self.choice_labels(presets, slot, self.choices[slot as usize]).map(|(_, name)| name)
     }
 
-    /// Determines whether the `managing` condition holds.
     pub fn managing(&self) -> bool {
         self.catalog.as_ref().is_some_and(|c| c.active())
     }
@@ -415,13 +400,14 @@ impl MenuSelection {
             .and_then(|c| c.drafts.range((slot_key, 0)..(slot_key + 1, 0)).next_back())
             .map_or(base, |((_, index), _)| base.max(index + 1))
     }
-    /// Returns the `all_choices` result.
-    pub(super) fn all_choices(&self, presets: &MenuPresets, slot: PresetSlot) -> Vec<usize> {
+    pub(super) fn all_choices<'a>(
+        &'a self,
+        presets: &'a MenuPresets,
+        slot: PresetSlot,
+    ) -> impl Iterator<Item = usize> + 'a {
         (0..self.choice_end(presets, slot))
-            .filter(|i| self.source(presets, slot, *i).is_some())
-            .collect()
+            .filter(move |i| self.source(presets, slot, *i).is_some())
     }
-    /// Returns an optional `recipe_snapshot` value.
     pub fn recipe_snapshot(
         &self,
         presets: &MenuPresets,
@@ -440,11 +426,9 @@ impl MenuSelection {
             .map(editor::RecipeEditor::preview_timing)
     }
 
-    /// Returns the `visible_choices` result.
     pub(super) fn visible_choices(&self, presets: &MenuPresets, slot: PresetSlot) -> Vec<usize> {
         let choices: Vec<_> = self
             .all_choices(presets, slot)
-            .into_iter()
             .filter(|index| {
                 self.recipe_snapshot(presets, slot, *index)
                     .is_some_and(|s| !s.reaction.active())
@@ -477,7 +461,6 @@ impl MenuSelection {
             })
             .collect()
     }
-    /// Returns the `template_sources` result.
     pub(super) fn template_sources(
         &self,
         presets: &MenuPresets,
@@ -509,7 +492,6 @@ impl MenuSelection {
         }
         sources
     }
-    /// Determines whether the `quick_choice` condition holds.
     fn quick_choice(&self, presets: &MenuPresets, slot: PresetSlot, index: usize) -> bool {
         self.source(presets, slot, index).is_some_and(|source| {
             source.builtin().is_some()
@@ -529,29 +511,27 @@ impl MenuSelection {
         visible.retain(|i| self.quick_choice(presets, slot, *i));
         visible
     }
+    fn displayed_choices(&self, presets: &MenuPresets, slot: PresetSlot) -> Vec<usize> {
+        if self.quick_menu {
+            self.quick_choices(presets, slot)
+        } else {
+            self.visible_choices(presets, slot)
+        }
+    }
     /// Read-only display names and raw indices in the current controller cycling order.
     pub fn visible_choice_labels<'a>(
         &'a self,
         presets: &'a MenuPresets,
         slot: PresetSlot,
     ) -> Vec<(usize, &'a str)> {
-        let visible = if self.quick_menu {
-            self.quick_choices(presets, slot)
-        } else {
-            self.visible_choices(presets, slot)
-        };
+        let visible = self.displayed_choices(presets, slot);
         visible.into_iter().filter_map(|index| {
             self.choice_labels(presets, slot, index).map(|(_, name)| (index, name))
         }).collect()
     }
 
-    /// Returns the `choice_position` result.
     pub fn choice_position(&self, presets: &MenuPresets, slot: PresetSlot) -> (usize, usize) {
-        let visible = if self.quick_menu {
-            self.quick_choices(presets, slot)
-        } else {
-            self.visible_choices(presets, slot)
-        };
+        let visible = self.displayed_choices(presets, slot);
         (
             visible
                 .iter()
@@ -560,7 +540,6 @@ impl MenuSelection {
             visible.len(),
         )
     }
-    /// Returns the `cycle_choice` result.
     pub(super) fn cycle_choice(
         &self,
         presets: &MenuPresets,
@@ -570,7 +549,6 @@ impl MenuSelection {
         let visible = self.visible_choices(presets, slot);
         Self::cycle_visible_choices(&visible, self.choices[slot as usize], forward, 0)
     }
-    /// Returns the `cycle_quick_choice` result.
     pub(super) fn cycle_quick_choice(
         &self,
         presets: &MenuPresets,
@@ -590,7 +568,6 @@ impl MenuSelection {
         )
     }
 
-    /// Returns the `cycle_visible_choices` result.
     fn cycle_visible_choices(
         visible: &[usize],
         current: usize,
@@ -606,7 +583,6 @@ impl MenuSelection {
             .unwrap_or(missing_index);
         visible[cycle(index, visible.len(), forward)]
     }
-    /// Returns an optional `name_override` value.
     pub fn name_override(&self, slot: PresetSlot, index: usize) -> Option<&str> {
         self.draft(slot, index).map(|d| d.name.as_str())
     }
@@ -646,7 +622,6 @@ impl MenuSelection {
             draft.dirty = false;
         }
     }
-    /// Updates the `complete_file_save` state using the supplied inputs.
     pub fn complete_file_save(
         &mut self,
         presets: &MenuPresets,
@@ -701,7 +676,6 @@ impl MenuSelection {
         // maintenance consumes completion before input.
         self.bump_recipes();
     }
-    /// Updates the `complete_deletion` state using the supplied inputs.
     fn complete_deletion(&mut self, presets: &MenuPresets, slot: PresetSlot, index: usize) {
         let key = (slot as usize, index);
         // A Custom saved at its template index becomes reusable after deletion.
@@ -763,7 +737,6 @@ impl MenuSelection {
             self.editor = Some(editor);
         }
     }
-    /// Updates the `manage_input` state using the supplied inputs.
     pub(super) fn manage_input(&mut self, presets: &MenuPresets, buttons: u32, pressed: u32) {
         let Some(slot) = self.row.slot() else {
             return;
@@ -869,17 +842,18 @@ impl MenuSelection {
         (self.choice_end(presets, slot) >= slot.max_choices() * 2)
             .then(|| "Save and restart before adding more options".into())
     }
-    /// First unused `menu_added_N` id at or after `serial`, with the serial it used.
-    fn fresh_choice_id(
+    /// First unused slot-local id at or after `serial`, including deleted drafts.
+    pub(super) fn fresh_choice_id(
         &self,
         presets: &MenuPresets,
         slot: PresetSlot,
+        prefix: &str,
         mut serial: usize,
     ) -> (String, usize) {
         let options = presets.list(slot).options;
         let slot_key = slot as usize;
         loop {
-            let id = format!("menu_added_{serial}");
+            let id = format!("{prefix}_{serial}");
             let taken = options.iter().any(|c| c.id == id)
                 || self.catalog.as_ref().is_some_and(|c| {
                     c.drafts
@@ -906,7 +880,7 @@ impl MenuSelection {
             return;
         }
         let next = self.choice_end(presets, slot);
-        let (id, serial) = self.fresh_choice_id(presets, slot, next);
+        let (id, serial) = self.fresh_choice_id(presets, slot, "menu_added", next);
         let mut sequence = if copy {
             let Some(sequence) = self.recipe_snapshot(presets, slot, index) else {
                 self.save_status = Some(
@@ -955,7 +929,6 @@ impl MenuSelection {
         self.save_status = Some("New option in memory — configure actions, then Y: Save".into());
         self.open_editor(presets, slot);
     }
-    /// Updates the `open_editor` state using the supplied inputs.
     pub(super) fn open_editor(&mut self, presets: &MenuPresets, slot: PresetSlot) {
         self.mode_rule_list = false;
         let index = self.choices[slot as usize];

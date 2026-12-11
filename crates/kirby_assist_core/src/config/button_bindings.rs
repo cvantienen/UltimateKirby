@@ -97,9 +97,7 @@ impl Activation {
 /// Runtime Smash data carried by `ModeBinding`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModeBinding {
-    /// Runtime mode value used by ModeBinding..
     pub mode: Mode,
-    /// Runtime activation value used by ModeBinding..
     pub activation: Activation,
 }
 impl ModeBinding {

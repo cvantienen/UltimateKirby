@@ -886,3 +886,40 @@ fn custom_roll_toggle_never_reactivates_a_retired_fixed_roll_helper() {
         }
     }
 }
+
+#[test]
+fn fighter_settings_navigation_refreshes_focus_and_edits_selected_value() {
+    use crate::shared::native_input::*;
+    let p = MenuPresets::default();
+    let mut menu = MenuSelection::new(&p);
+    menu.set_training_category(3);
+    menu.menu_hidden = false;
+    menu.input(MAPPER_L, &p);
+    let first = menu.tuning_row;
+    let content = menu.content_revision;
+    menu.input(MAPPER_L | MAPPER_DPAD_DOWN, &p);
+    assert_ne!(menu.tuning_row, first);
+    assert!(menu.content_revision > content);
+    let panel = menu.recipe_panel(&p);
+    assert!(panel.body[panel.focus.unwrap()].starts_with('>'));
+    menu.input(MAPPER_L, &p);
+    menu.input(MAPPER_L | crate::settings_menu::MENU_STICK_CLICK, &p);
+    assert!(menu.tuning.0[menu.tuning_row].is_some());
+}
+
+#[test]
+fn category_focus_navigates_and_opens_fighter_settings() {
+    use crate::shared::native_input::*;
+    let p = MenuPresets::default();
+    let mut menu = MenuSelection::new(&p);
+    menu.set_training_category(2);
+    menu.training_tab_focus = true;
+    menu.menu_hidden = false;
+    menu.input(MAPPER_L, &p);
+    menu.input(MAPPER_L | MAPPER_DPAD_DOWN, &p);
+    assert_eq!(menu.training_category, 3);
+    assert_eq!(menu.recipe_panel(&p).focus, Some(3));
+    menu.input(MAPPER_L, &p);
+    menu.input(MAPPER_L | crate::settings_menu::MENU_STICK_CLICK, &p);
+    assert!(menu.tuning_page && !menu.training_tab_focus);
+}

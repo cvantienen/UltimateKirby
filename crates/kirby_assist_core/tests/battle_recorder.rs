@@ -307,3 +307,21 @@ fn rejected_callback_exposes_capture_error_without_discarding_prior_records() {
     assert!(state.status().capture_error.is_none());
     assert_eq!(state.status().records, 2);
 }
+
+#[test]
+fn observed_sample_counter_restarts_for_each_match_but_saved_total_remains() {
+    let now = Instant::now();
+    let mut state = state(now, 4096);
+    state.observe(sample(now, 7, 1), now);
+    state.observe(sample(now + Duration::from_millis(1), 7, 2), now + Duration::from_millis(1));
+    assert_eq!(state.status().samples, 2);
+    state.ended(now + Duration::from_millis(2));
+    let buffer = state.take_job(now + Duration::from_secs(2), false).unwrap();
+    state.complete(buffer, Ok(()));
+    state.phase(true, now + Duration::from_secs(3));
+    let captured = Instant::now();
+    state.observe(sample(captured, 8, 1), captured);
+    assert_eq!(state.status().samples, 1);
+    assert_eq!(state.status().records, 1);
+    assert_eq!(state.status().saved, 1);
+}

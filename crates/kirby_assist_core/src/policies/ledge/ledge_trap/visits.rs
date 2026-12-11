@@ -11,33 +11,23 @@ use crate::policies::ledge_position::LedgeSpot;
 struct Visit {
     /// battle-object ID.
     id: u32,
-    /// Runtime last status value used by Visit..
     last_status: i32,
-    /// Runtime armed value used by Visit..
     armed: bool,
-    /// Runtime handled value used by Visit..
     handled: bool,
 }
 /// Runtime Smash data carried by `LedgeVisits`.
 #[derive(Default)]
 pub struct LedgeVisits {
-    /// Runtime owner value used by LedgeVisits..
     owner: Option<(u32, i32)>,
-    /// Runtime visits value used by LedgeVisits..
     visits: [Option<Visit>; 8],
-    /// Runtime replace value used by LedgeVisits..
     replace: usize,
-    /// Runtime ledge value used by LedgeVisits..
     ledge: Option<LedgeSpot>,
-    /// Runtime visit epoch value used by LedgeVisits..
     visit_epoch: u64,
 }
 /// Runtime Smash data carried by `Observation`.
 #[derive(Clone, Copy)]
 struct Observation {
-    /// Runtime new visit value used by Observation..
     new_visit: bool,
-    /// Runtime allowed value used by Observation..
     allowed: bool,
 }
 impl LedgeVisits {
@@ -62,7 +52,6 @@ impl LedgeVisits {
     pub fn visit_epoch(&self) -> u64 {
         self.visit_epoch
     }
-    /// Returns an optional `walking_ledge` value.
     pub fn walking_ledge(&self) -> Option<LedgeSpot> {
         self.ledge
     }
@@ -124,7 +113,6 @@ impl LedgeVisits {
         self.visits[index] = Some(visit);
         Observation { new_visit, allowed }
     }
-    /// Updates the `claim` state using the supplied inputs.
     fn claim(&mut self, id: u32) {
         if let Some(v) = self.visits.iter_mut().flatten().find(|v| v.id == id) {
             v.handled = true;

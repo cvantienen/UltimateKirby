@@ -107,10 +107,9 @@ unsafe fn object_has_active_hitbox_threat(
             continue;
         }
         let own_scale = *scan.own_scale.get_or_insert_with(|| game::scale(scan.own));
-        // A nominal standing estimate cannot rule out contact for changed scale.
-        if !(0.99..=1.01).contains(&own_scale) {
+        let Some(envelope) = scan.envelope.scaled_body(own_scale) else {
             return true;
-        }
+        };
         let scale = *scale.get_or_insert_with(|| game::scale(enemy));
         let Some(hitbox) = super::super::hitboxes::world_geometry(enemy, data, scale, target_velocity)
         else {
@@ -131,7 +130,7 @@ unsafe fn object_has_active_hitbox_threat(
             [scan.position[0], scan.position[1], z],
             scan.velocity,
             hitbox,
-            scan.envelope,
+            envelope,
         ) {
             return true;
         }

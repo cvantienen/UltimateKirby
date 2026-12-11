@@ -20,9 +20,7 @@ const MAX_DELIVERY_PACKETS: u8 = 24;
 /// does not advance a recipe or shorten a confirmed move's tracking duration.
 #[derive(Default)]
 pub(crate) struct DeliveryBudget {
-    /// Runtime attempts value used by DeliveryBudget..
     attempts: u8,
-    /// Runtime last tick value used by DeliveryBudget..
     last_tick: Option<i64>,
 }
 impl DeliveryBudget {
@@ -40,7 +38,6 @@ impl DeliveryBudget {
             self.last_tick = Some(tick);
         }
     }
-    /// Determines whether the `exhausted` condition holds.
     pub fn exhausted(&self) -> bool {
         self.attempts >= MAX_DELIVERY_PACKETS
     }
@@ -49,11 +46,8 @@ impl DeliveryBudget {
 /// or input delay. Remember receipt only; never emit/retry inputs while waiting.
 #[derive(Default)]
 pub(crate) struct UpBReceipt {
-    /// Runtime sent value used by UpBReceipt..
     sent: bool,
-    /// Runtime ticks value used by UpBReceipt..
     ticks: u8,
-    /// Runtime last tick value used by UpBReceipt..
     last_tick: Option<i64>,
 }
 impl UpBReceipt {
@@ -75,18 +69,15 @@ impl UpBReceipt {
             self.tick(tick);
         }
     }
-    /// Updates the `tick` state using the supplied inputs.
     pub fn tick(&mut self, tick: i64) {
         if self.sent && self.last_tick != Some(tick) {
             self.last_tick = Some(tick);
             self.ticks = self.ticks.saturating_add(1);
         }
     }
-    /// Determines whether the `sent` condition holds.
     pub fn sent(&self) -> bool {
         self.sent
     }
-    /// Determines whether the `expired` condition holds.
     pub fn expired(&self) -> bool {
         self.ticks >= MAX_DELIVERY_PACKETS
     }
@@ -108,22 +99,16 @@ pub(crate) enum UpBVerdict {
 /// target and the plan-presence gate.
 #[derive(Default)]
 pub(crate) struct UpBFlow {
-    /// Runtime armed value used by UpBFlow..
     armed: bool,
     /// Configured-defense flow: may begin from, and tolerate, the actor's own
     /// spot dodge, and confirms native startup even without a mapper receipt.
     /// Auto-react instead delivers its whole critical B pulse until a receipt
     /// is pending.
     defense: bool,
-    /// Runtime started from dodge value used by UpBFlow..
     started_from_dodge: bool,
-    /// Runtime seen value used by UpBFlow..
     seen: bool,
-    /// Runtime waiting value used by UpBFlow..
     waiting: bool,
-    /// Runtime delivery value used by UpBFlow..
     delivery: DeliveryBudget,
-    /// Runtime receipt value used by UpBFlow..
     receipt: UpBReceipt,
 }
 impl UpBFlow {
@@ -139,7 +124,6 @@ impl UpBFlow {
             receipt: UpBReceipt::new(),
         }
     }
-    /// Updates the `arm` state using the supplied inputs.
     pub fn arm(&mut self, c: crate::shared::observations::gameplay::GameplayContext, defense: bool) {
         *self = Self {
             armed: true,
@@ -152,19 +136,15 @@ impl UpBFlow {
     pub fn disarm(&mut self) {
         *self = Self::new();
     }
-    /// Determines whether the `armed` condition holds.
     pub fn armed(&self) -> bool {
         self.armed
     }
-    /// Determines whether the `started` condition holds.
     pub fn started(&self) -> bool {
         self.armed && (self.seen || self.receipt.sent())
     }
-    /// Determines whether the `receipt_pending` condition holds.
     pub fn receipt_pending(&self) -> bool {
         self.armed && crate::shared::controller::up_b_receipt::pending(self.seen, self.receipt.sent())
     }
-    /// Determines whether the `awaiting` condition holds.
     pub fn awaiting(&self) -> bool {
         self.receipt_pending() && self.waiting
     }
@@ -181,7 +161,6 @@ impl UpBFlow {
             self.receipt.mapped(tick);
         }
     }
-    /// Updates the `tick` state using the supplied inputs.
     pub fn tick(&mut self, tick: i64) {
         if self.receipt_pending() {
             self.receipt.tick(tick);
@@ -286,7 +265,6 @@ pub fn blocks_physical_c_stick(owned: u32) -> bool {
 pub(crate) fn finite_positions(a: [f32; 2], b: [f32; 2]) -> bool {
     a.iter().chain(b.iter()).all(|v| v.is_finite())
 }
-/// Returns the `output` result.
 /// Gets the output result.
 pub fn output(stick: [f32; 2], requested: u32) -> crate::shared::observations::gameplay::ControllerOutput {
     crate::shared::observations::gameplay::ControllerOutput {
@@ -334,7 +312,6 @@ pub fn smash_stick(move_: Smash, facing: f32) -> [f32; 2] {
         Smash::Down => [0.0, -1.0],
     }
 }
-/// Returns the `aerial_stick` result.
 /// Gets the aerial stick result.
 pub fn aerial_stick(move_: Aerial, facing: f32) -> [f32; 2] {
     let facing = if facing < 0.0 { -1.0 } else { 1.0 };
@@ -360,7 +337,6 @@ pub fn aerial_ready(status: i32, situation: i32) -> bool {
                 | crate::fighters::native_states::status::FALL_AERIAL
         )
 }
-/// Returns an optional `fast_fall` value.
 /// Gets fast fall if it is available.
 pub fn fast_fall(velocity_y: f32) -> Option<[f32; 2]> {
     (velocity_y.is_finite() && velocity_y < -0.05).then_some([0.0, -1.0])

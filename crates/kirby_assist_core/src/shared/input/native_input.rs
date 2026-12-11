@@ -416,7 +416,6 @@ pub fn selected_controller_mapper(
 
 // Conversion is per button, not a cast: the two bitfields use different orders.
 // Unsupported request bits naturally produce no native bits.
-/// Returns the `mapper_buttons` result.
 /// Gets the mapper buttons result.
 pub fn mapper_buttons(hid: u64) -> u32 {
     (u32::from(hid & HID_A != 0) * MAPPER_A)
@@ -475,6 +474,9 @@ pub fn mapped_spacing_input(
     let attack = attack && buttons & MAPPED_JUMP == 0;
     let cstick = attack && right.iter().all(|v| v.is_finite())
         && right.iter().any(|v| v.abs() > 0.5);
+    // Native AttackRaw also reads the main-stick axis. Keep it aligned with
+    // the C-stick so mapper filtering cannot turn a directional attack into jab/nair.
+    let left = if cstick { [right[0] * 0.5, right[1] * 0.5] } else { left };
     (mapped_spacing_attack(buttons, attack, cstick), left,
         if cstick { right } else { [0.; 2] })
 }
@@ -637,13 +639,9 @@ impl MapperOutputAdjustments {
 // (off -> on), whereas `held` stays on for as long as a button remains pressed.
 /// Runtime Smash data carried by `ButtonTrace`.
 pub struct ButtonTrace {
-    /// Runtime held value used by ButtonTrace..
     pub held: u32,
-    /// Runtime previous value used by ButtonTrace..
     pub previous: u32,
-    /// Runtime pressed value used by ButtonTrace..
     pub pressed: u32,
-    /// Runtime released value used by ButtonTrace..
     pub released: u32,
 }
 
@@ -651,9 +649,7 @@ pub struct ButtonTrace {
 /// a fresh physical trace each mapping call and restores it after mapping.
 #[derive(Default)]
 pub struct MapperButtonOverlay {
-    /// Runtime last output value used by MapperButtonOverlay..
     last_output: Option<u32>,
-    /// Runtime last affected value used by MapperButtonOverlay..
     last_affected: u32,
 }
 impl MapperButtonOverlay {

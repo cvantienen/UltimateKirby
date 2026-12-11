@@ -75,7 +75,6 @@ impl Scenario {
 // -> active restarts at zero. The live ScenarioCounter implements that contract.
 ///
 pub struct ScenarioSample {
-    /// Runtime scenario value used by ScenarioSample..
     pub scenario: Scenario,
     /// Frame zero is the first frame in this scenario.
     pub frames_active: u32,
@@ -114,7 +113,6 @@ impl FighterObservation {
         active: [ScenarioSample::EMPTY; Self::MAX_SAMPLES],
     };
 
-    /// Returns the `one` result.
     pub const fn one(scenario: Scenario, frames_active: u32) -> Self {
         Self {
             active: [
@@ -127,7 +125,6 @@ impl FighterObservation {
 
     // Return the sample WITH its age; choosing only its name would lose the
     // timing information needed by delayed/pulsing rules.
-    /// Returns an optional `highest_priority` value.
     pub fn highest_priority(self) -> Option<ScenarioSample> {
         self.active
             .into_iter()
@@ -146,9 +143,7 @@ impl Default for FighterObservation {
 /// Facts that must be established before the engine may propose an action.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RunContext {
-    /// Runtime is locally human controlled value used by RunContext..
     pub is_locally_human_controlled: bool,
-    /// Runtime fighter value used by RunContext..
     pub fighter: FighterKind,
 }
 

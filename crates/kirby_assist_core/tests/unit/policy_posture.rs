@@ -19,7 +19,7 @@ fn hitstop_corrects_tilt_inputs_only_during_grounded_tilt_states() {
     let settings = TiltSettings { down: true, forward: true, up: true };
     for status in [status::WAIT, status::ATTACK_LW3, status::ATTACK_S3, status::ATTACK_HI3] {
         let c = ManualContext { status, stopped: true, ..grounded(1.) };
-        for (right, corrected) in [([0., -1.], [-0.2, -0.8]),
+        for (right, corrected) in [([0., -1.], [-0.5, -0.8]),
             ([1., 0.], [-1., 0.]), ([0., 1.], [-0.2, 0.8])] {
             let expected = (status != status::WAIT).then_some(([0.; 2], corrected));
             assert_eq!(Posture::configured_c_stick(settings, 0, [0.; 2], right, Some(-1.), c), expected);
@@ -95,7 +95,7 @@ fn configured_up_a_tilt_and_down_c_stick_keep_their_attack_directions() {
     };
     assert_eq!(
         Posture::configured_c_stick(down, 0, [0.0; 2], [0.0, -1.0], Some(-1.0), grounded(1.0),),
-        Some(([0.0; 2], [-0.2, -0.8]))
+        Some(([0.0; 2], [-0.5, -0.8]))
     );
 }
 

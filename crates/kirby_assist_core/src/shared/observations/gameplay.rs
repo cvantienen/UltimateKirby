@@ -69,9 +69,7 @@ impl ContactEstimate {
 /// Validated native air kinetics for short movement forecasts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AirPhysics {
-    /// Runtime gravity value used by AirPhysics..
     pub gravity: f32,
-    /// Runtime terminal speed value used by AirPhysics..
     pub terminal_speed: f32,
 }
 impl AirPhysics {
@@ -124,9 +122,7 @@ pub struct Opponent {
     pub id: u32,
     /// native fighter status.
     pub status: i32,
-    /// Runtime previous status value used by Opponent..
     pub previous_status: i32,
-    /// Runtime situation value used by Opponent..
     pub situation: i32,
     /// world-space position.
     pub position: [f32; 2],
@@ -142,7 +138,6 @@ pub struct Opponent {
     pub motion: Option<MotionTiming>,
     /// Present for get-up attacks; None preserves conservative block-only behavior.
     pub attack_active: Option<bool>,
-    /// Runtime air physics value used by Opponent..
     pub air_physics: Option<AirPhysics>,
     /// Native cancel deadline, separate from intermediate jump animation ends.
     pub actionable_in: Option<f32>,

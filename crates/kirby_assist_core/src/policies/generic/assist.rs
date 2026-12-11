@@ -54,9 +54,7 @@ pub enum DecisionStatus {
     ),
     /// `AwaitingPlaybackBackend` option in the `DecisionStatus` Smash policy state.
     AwaitingPlaybackBackend {
-        /// Runtime scenario value used by DecisionStatus..
         scenario: Scenario,
-        /// Runtime slot value used by DecisionStatus..
         slot: RecordingSlot,
     },
 }
@@ -66,13 +64,9 @@ pub enum DecisionStatus {
 /// policy consumes `recipe`, while generic examples consume `proposed`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FrameDecision {
-    /// Runtime proposed value used by FrameDecision..
     pub proposed: ControllerFrame,
-    /// Runtime recipe value used by FrameDecision..
     pub recipe: InputRecipe,
-    /// Runtime arbitration value used by FrameDecision..
     pub arbitration: Option<ArbitrationResult>,
-    /// Runtime selected scenario value used by FrameDecision..
     pub selected_scenario: Option<Scenario>,
     /// native fighter status.
     pub status: DecisionStatus,
@@ -86,7 +80,6 @@ pub struct AssistEngine;
 impl AssistEngine {
     // The early returns preserve the fresh human frame when a prerequisite is
     // missing. Do not accidentally substitute a previous automated frame here.
-    /// Returns the `evaluate` result.
     pub fn evaluate(
         &self,
         config: AssistConfig,
@@ -151,7 +144,6 @@ impl AssistEngine {
 }
 
 impl FrameDecision {
-    /// Returns the `unchanged` result.
     const fn unchanged(proposed: ControllerFrame, status: DecisionStatus) -> Self {
         Self {
             proposed,

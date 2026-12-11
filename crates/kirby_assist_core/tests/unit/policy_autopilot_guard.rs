@@ -51,3 +51,20 @@ fn checks_incoming_and_crossing_attacks_without_reacting_to_distant_retreats() {
         [0.; 2]
     ));
 }
+
+#[test]
+fn native_size_scales_body_contact_without_changing_warning_distances() {
+    let base = Envelope::default();
+    let hit = Hitbox { start: [10., 8., 0.], end: [10., 8., 0.], radius: 1., velocity: [0.; 2] };
+    assert!(!active_hitbox_threat_with([0.; 3], [0.; 2], hit, base));
+    let giant = base.scaled_body(2.).unwrap();
+    assert!(active_hitbox_threat_with([0.; 3], [0.; 2], hit, giant));
+    assert_eq!(giant.forecast, base.forecast);
+    assert_eq!(giant.scan_x, base.scan_x);
+    assert_eq!(giant.warning_x, base.warning_x);
+    let distant = Hitbox { start: [40., 8., 0.], end: [40., 8., 0.], ..hit };
+    assert!(!active_hitbox_threat_with([0.; 3], [0.; 2], distant, giant));
+    for invalid in [0., -1., f32::NAN, f32::INFINITY, 10.01] {
+        assert!(base.scaled_body(invalid).is_none());
+    }
+}

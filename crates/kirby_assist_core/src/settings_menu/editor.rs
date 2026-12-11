@@ -268,7 +268,6 @@ const DIRECTIONS: [D; 8] = [
     D::AwayFromLedge,
 ];
 
-/// Returns an optional `preset_kind` value.
 /// Gets preset kind if it is available.
 fn preset_kind(action: Action) -> Option<usize> {
     // Keep an edited action in its preset so users can keep editing its fields.
@@ -282,7 +281,6 @@ fn preset_kind(action: Action) -> Option<usize> {
         })
 }
 
-/// Determines whether the `same_preset_shape` condition holds.
 /// Checks whether same preset shape.
 fn same_preset_shape(action: Action, preset: Action) -> bool {
     match (action, preset) {
@@ -349,19 +347,12 @@ fn same_preset_shape(action: Action, preset: Action) -> bool {
 /// Runtime Smash data carried by `Recipe`.
 #[derive(Clone)]
 struct Recipe {
-    /// Runtime button recipe value used by Recipe..
     button_recipe: bool,
-    /// Runtime sequence value used by Recipe..
     sequence: Sequence,
-    /// Runtime before value used by Recipe..
     before: [u8; MAX_ACTIONS],
-    /// Runtime kinds value used by Recipe..
     kinds: [usize; MAX_ACTIONS],
-    /// Runtime imported value used by Recipe..
     imported: Vec<Action>,
-    /// Runtime edited value used by Recipe..
     edited: u32,
-    /// Runtime modified value used by Recipe..
     modified: bool,
 }
 impl Recipe {
@@ -456,7 +447,6 @@ impl Recipe {
             PRESETS.len() + index
         })
     }
-    /// Returns the `action_for` result.
     fn action_for(&self, kind: usize) -> Action {
         match PRESETS.get(kind) {
             Some((_, preset)) => *preset,
@@ -507,7 +497,6 @@ impl Recipe {
         self.set_step(len - 1, (Action::Empty, 0, 0));
         self.sequence.len = len.saturating_sub(1).max(1) as u8;
     }
-    /// Returns an optional `compile` value.
     fn compile(&self) -> Option<Sequence> {
         let mut result = Sequence {
             len: 0,
@@ -528,7 +517,6 @@ impl Recipe {
         Some(result)
     }
 }
-/// Returns the `action_name` result.
 /// Gets the action name result.
 fn action_name(r: &Recipe, i: usize) -> String {
     let action = r.sequence.actions[i];
@@ -578,7 +566,6 @@ fn buttons_mut(a: &mut Action) -> Option<&mut u32> {
         _ => None,
     }
 }
-/// Returns an optional `input_buttons` value.
 /// Gets input buttons if it is available.
 fn input_buttons(mut a: Action) -> Option<u32> {
     buttons_mut(&mut a).map(|buttons| *buttons)
@@ -608,7 +595,6 @@ fn buttons_text(mask: u32, none: &str) -> String {
         text
     }
 }
-/// Returns the `input_reference` result.
 /// Gets the input reference result.
 fn input_reference(a: Action, right: bool) -> IR {
     match a {
@@ -671,7 +657,6 @@ fn set_input_reference(a: &mut Action, r: IR, right: bool) {
         _ => {}
     }
 }
-/// Returns the `describe_input` result.
 /// Gets the describe input result.
 fn describe_input(buttons: u32, stick: [f32; 2], reference: &str, frames: u8) -> String {
     let mut text = format!(
@@ -687,7 +672,6 @@ fn describe_input(buttons: u32, stick: [f32; 2], reference: &str, frames: u8) ->
     }
     text
 }
-/// Returns the `describe_action` result.
 /// Gets the describe action result.
 fn describe_action(action: Action) -> String {
     match action {
@@ -751,7 +735,6 @@ fn focus(fields: &[Field], cursor: usize) -> Field {
 fn step(v: f32, delta: f32, min: f32, max: f32) -> f32 {
     ((v + delta).clamp(min, max) * 100.).round() / 100.
 }
-/// Updates the `byte` state using the supplied inputs.
 /// Updates byte.
 fn byte(v: &mut u8, up: bool, min: u8) {
     *v = if up {
@@ -768,7 +751,6 @@ fn wide(v: &mut u16, up: bool, min: u16) {
         v.saturating_sub(1).max(min)
     };
 }
-/// Updates the `direction` state using the supplied inputs.
 /// Updates direction.
 fn direction(v: &mut D, up: bool, onstage: bool) {
     let mut i = DIRECTIONS.iter().position(|d| d == v).unwrap_or(0);
@@ -826,13 +808,9 @@ fn direction_mut(a: &mut Action) -> Option<&mut D> {
 }
 /// A bounded number edited in steps of `scale` per button press.
 struct Scalar<'a> {
-    /// Runtime value value used by Scalar..
     value: &'a mut f32,
-    /// Runtime min value used by Scalar..
     min: f32,
-    /// Runtime max value used by Scalar..
     max: f32,
-    /// Runtime scale value used by Scalar..
     scale: f32,
 }
 /// Returns mutable access to the scalar value.
@@ -876,12 +854,10 @@ fn scalar_mut(a: &mut Action, field: Field) -> Option<Scalar<'_>> {
         scale,
     })
 }
-/// Returns an optional `scalar` value.
 /// Gets scalar if it is available.
 fn scalar(mut a: Action, field: Field) -> Option<f32> {
     scalar_mut(&mut a, field).map(|s| *s.value)
 }
-/// Updates the `cycle_tap_input` state using the supplied inputs.
 /// Updates cycle tap input.
 fn cycle_tap_input(action: &mut Action, up: bool) {
     let Action::Tap {
@@ -904,7 +880,6 @@ fn cycle_tap_input(action: &mut Action, up: bool) {
     (*buttons, *stick, _) = TAP_BUTTONS[index];
     *hold = 1;
 }
-/// Updates the `adjust_action` state using the supplied inputs.
 /// Updates adjust action.
 fn adjust_action(action: &mut Action, field: Field, up: bool, onstage: bool) {
     let delta = if up { 1. } else { -1. };
@@ -954,15 +929,12 @@ fn adjust_action(action: &mut Action, field: Field, up: bool, onstage: bool) {
 }
 /// Runtime Smash data carried by `CopySource`.
 pub(super) struct CopySource {
-    /// Runtime slot value used by CopySource..
     pub slot: super::PresetSlot,
-    /// Runtime index value used by CopySource..
     pub index: usize,
     /// player-facing move/fighter name.
     pub name: String,
 }
 
-/// Updates the `adjust_reference` state using the supplied inputs.
 /// Updates adjust reference.
 fn adjust_reference(recipe: &mut Recipe, index: usize, right: bool, up: bool) {
     let old = input_reference(recipe.sequence.actions[index], right);
@@ -971,7 +943,6 @@ fn adjust_reference(recipe: &mut Recipe, index: usize, right: bool, up: bool) {
     set_input_reference(&mut recipe.sequence.actions[index], IR::ALL[next], right);
 }
 
-/// Updates the `adjust_action_kind` state using the supplied inputs.
 /// Updates adjust action kind.
 fn adjust_action_kind(recipe: &mut Recipe, index: usize, up: bool) {
     let count = PRESETS.len() + recipe.imported.len();
@@ -1000,7 +971,6 @@ fn toggle_shield_hold(recipe: &mut Recipe, index: usize) {
     }
 }
 
-/// Updates the `adjust_slots` state using the supplied inputs.
 /// Updates adjust slots.
 fn adjust_slots(recipe: &mut Recipe, up: bool) {
     let len = usize::from(recipe.sequence.len);
@@ -1011,7 +981,6 @@ fn adjust_slots(recipe: &mut Recipe, up: bool) {
     }
 }
 
-/// Determines whether the `adjust_field` condition holds.
 /// Checks whether adjust field.
 fn adjust_field(recipe: &mut Recipe, field: Field, up: bool, onstage: bool) -> bool {
     match field {
@@ -1047,39 +1016,24 @@ fn adjust_field(recipe: &mut Recipe, field: Field, up: bool, onstage: bool) -> b
 /// Runtime Smash data carried by `RecipeEditor`.
 #[derive(Default)]
 pub(super) struct RecipeEditor {
-    /// Runtime modal value used by RecipeEditor..
     modal: Option<commands::Modal>,
-    /// Runtime return modal value used by RecipeEditor..
     return_modal: Option<commands::Modal>,
-    /// Runtime step clipboard value used by RecipeEditor..
     step_clipboard: Option<(Action, u8)>,
-    /// Runtime manage requested value used by RecipeEditor..
     manage_requested: bool,
-    /// Runtime copy sources value used by RecipeEditor..
     copy_sources: Vec<CopySource>,
-    /// Runtime copy templates value used by RecipeEditor..
     copy_templates: Vec<String>,
-    /// Runtime template apply value used by RecipeEditor..
     template_apply: Option<usize>,
-    /// Runtime copy requested value used by RecipeEditor..
     copy_requested: bool,
-    /// Runtime copy apply value used by RecipeEditor..
     copy_apply: Option<(super::PresetSlot, usize)>,
     /// D-pad auto-repeat state for the open command tool.
     command_hold: super::HoldRepeat,
-    /// Runtime undo value used by RecipeEditor..
     undo: Option<Box<((usize, usize), Recipe)>>,
-    /// Runtime recipes value used by RecipeEditor..
     recipes: BTreeMap<(usize, usize), Recipe>,
-    /// Runtime cursor value used by RecipeEditor..
     pub cursor: usize,
-    /// Runtime limited value used by RecipeEditor..
     pub limited: bool,
-    /// Runtime last edit value used by RecipeEditor..
     last_edit: Option<String>,
 }
 impl RecipeEditor {
-    /// Returns the `preview_panel` result.
     pub fn preview_panel(sequence: Sequence) -> super::RecipePanel {
         let recipe = Recipe::new(sequence);
         recipe_panel(&recipe, &fields(&recipe), None, false, None)
@@ -1095,18 +1049,15 @@ impl RecipeEditor {
         }));
         segments
     }
-    /// Determines whether the `has` condition holds.
     pub fn has(&self, key: (usize, usize)) -> bool {
         self.recipes.contains_key(&key)
     }
-    /// Returns the `custom` result.
     pub fn custom() -> Sequence {
         Sequence {
             len: 6,
             ..Sequence::default()
         }
     }
-    /// Updates the `ensure` state using the supplied inputs.
     pub fn ensure(&mut self, key: (usize, usize), source: Sequence) {
         self.close_commands();
         self.recipes.entry(key).or_insert_with(|| {
@@ -1118,7 +1069,6 @@ impl RecipeEditor {
         self.limited = false;
         self.last_edit = None;
     }
-    /// Determines whether the `edited` condition holds.
     pub fn edited(&self, key: (usize, usize)) -> bool {
         self.recipes.get(&key).is_some_and(|r| r.modified)
     }
@@ -1129,7 +1079,6 @@ impl RecipeEditor {
             r.edited = 0;
         }
     }
-    /// Updates the `release_tools` state using the supplied inputs.
     pub fn release_tools(&mut self) {
         self.close_commands();
         self.undo = None;
@@ -1148,7 +1097,6 @@ impl RecipeEditor {
     pub fn is_empty(&self) -> bool {
         self.recipes.is_empty()
     }
-    /// Updates the `discard` state using the supplied inputs.
     pub fn discard(&mut self, key: (usize, usize)) {
         self.clear_copy();
         if self.undo.as_ref().is_some_and(|u| u.0 == key) {
@@ -1158,15 +1106,12 @@ impl RecipeEditor {
         self.return_modal = None;
         self.recipes.remove(&key);
     }
-    /// Returns an optional `while_held` value.
     pub fn while_held(&self, key: (usize, usize)) -> Option<bool> {
         self.recipes.get(&key).map(|r| r.sequence.while_held)
     }
-    /// Returns an optional `compiled` value.
     pub fn compiled(&self, key: (usize, usize)) -> Option<Sequence> {
         self.recipes.get(&key).and_then(Recipe::compile)
     }
-    /// Updates the `navigate` state using the supplied inputs.
     pub fn navigate(&mut self, key: (usize, usize), down: bool) {
         if let Some(r) = self.recipes.get(&key) {
             self.cursor = cycle(self.cursor, fields(r).len(), down);
@@ -1178,7 +1123,6 @@ impl RecipeEditor {
         })
     }
 
-    /// Determines whether the `repeatable` condition holds.
     pub fn repeatable(&self, key: (usize, usize)) -> bool {
         self.recipes.get(&key).is_some_and(|r| {
             !matches!(
@@ -1196,7 +1140,6 @@ impl RecipeEditor {
             )
         })
     }
-    /// Determines whether the `adjust` condition holds.
     pub fn adjust(&mut self, key: (usize, usize), up: bool) -> bool {
         let Some(r) = self.recipes.get_mut(&key) else {
             return false;
@@ -1235,7 +1178,6 @@ impl RecipeEditor {
         }
         changed
     }
-    /// Returns the `panel` result.
     pub fn panel(&self, key: (usize, usize), editing: bool) -> super::RecipePanel {
         if editing {
             if let Some(panel) = self.command_panel(key) {
@@ -1266,7 +1208,6 @@ impl RecipeEditor {
         }
         panel
     }
-    /// Returns the `lines` result.
     #[cfg(test)]
     pub fn lines(&self, key: (usize, usize)) -> Vec<String> {
         self.panel(key, true).into_lines()

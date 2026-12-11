@@ -190,9 +190,7 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
             reads, object, object_id, context.position, context.velocity, envelope,
         );
         if context.shield_threat {
-            let intercept = target.is_some_and(|enemy|
-                kirby_assist_core::policies::auto_spacing::can_intercept(config, *context, enemy));
-            spacing_requires_guard = !intercept && target
+            spacing_requires_guard = target
                 .filter(|enemy| (enemy.position[0] - context.position[0]).abs()
                     <= config.minimum_distance + config.engagement_range)
                 .and_then(|enemy| kirby_assist_core::policies::auto_spacing::escape_velocity(config, *context, enemy))
@@ -244,12 +242,23 @@ pub(super) unsafe fn collect_spacing(
     }
     let target = observations::spacing_opponent(p.reads, p.object, p.object_id);
     let position = [p.reads.pos_x(p.object), p.reads.pos_y(p.object)];
+    let recovery_remaining = (p.own.native.situation
+        == kirby_assist_core::fighters::native_states::situation::AIR
+        && (kirby_assist_core::fighters::native_states::status::DAMAGE_AIR
+            ..=kirby_assist_core::fighters::native_states::status::DAMAGE_FALL)
+            .contains(&p.own.native.status))
+        .then(|| game::work_float(
+            p.object,
+            kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME,
+        ));
+    let recovering = kirby_assist_core::fighters::native_states::airborne_damage_input(
+        p.own.native.status, p.own.native.situation, recovery_remaining,
+    );
     let available = !p.own.native.stopped
         && !p.tech_obs.derived.clatter
         && !p.reads.capture_link(p.object)
-        && !kirby_assist_core::fighters::native_states::fighter_sequence_interrupted(
-            p.fighter_kind,
-            p.own.native.status,
+        && kirby_assist_core::policies::auto_spacing::input_available(
+            p.fighter_kind, p.own.native.status, p.own.native.situation, recovery_remaining,
         );
     let vertical = target.is_some_and(|enemy| {
         (enemy.position[1] - position[1]).abs() > (enemy.position[0] - position[0]).abs()
@@ -272,7 +281,8 @@ pub(super) unsafe fn collect_spacing(
         );
     let air_ready = available
         && p.own.native.situation == kirby_assist_core::fighters::native_states::situation::AIR
-        && (kirby_assist_core::fighters::native_states::jump_or_fall(p.own.native.status)
+        && (recovering
+            || kirby_assist_core::fighters::native_states::jump_or_fall(p.own.native.status)
             || game::cancel_enabled(p.object));
     let context = GameplayContext {
         held: true,
@@ -285,7 +295,10 @@ pub(super) unsafe fn collect_spacing(
                 ..=kirby_assist_core::fighters::native_states::status::TURN_RUN_BRAKE
                 | kirby_assist_core::fighters::native_states::status::SQUAT
                     ..=kirby_assist_core::fighters::native_states::status::SQUAT_RV)
-                || kirby_assist_core::fighters::native_states::jump_or_fall(p.own.native.status)),
+                || recovering
+                || kirby_assist_core::fighters::native_states::jump_or_fall(p.own.native.status)
+                || p.own.native.situation == kirby_assist_core::fighters::native_states::situation::AIR
+                    && p.own.native.status == kirby_assist_core::fighters::native_states::status::ATTACK_AIR),
         safe_ground: if available
             && p.own.native.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         {

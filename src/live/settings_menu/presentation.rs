@@ -206,18 +206,29 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     let compact_controls = c"Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close";
     let footer = view.direct_controls.as_deref().unwrap_or(compact_controls);
     let content_width = (width - 8.0 * scale).max(1.0);
-    let height = if !view.battle_logs && view.mode == 0 && view.focus.is_none() && view.body.is_empty()
-        && !view.training_tab_focus && view.contextual_help.is_none() && view.status.is_none()
-    {
-        let rows: f32 = view.values.iter()
-            .map(|value| value_row_height(value, content_width, scale) + 2.0 * scale)
-            .sum();
-        let sections = if view.training_category == 2 { 2.0 } else { 0.0 };
-        (rows + igGetTextLineHeightWithSpacing() * (2.0 + sections)
-            + igCalcTextSize(footer.as_ptr(), std::ptr::null(), false, content_width).y
-            + 24.0 * scale).min(max_height)
-    } else {
+    let height = if view.battle_logs || view.mode == 1 {
         max_height
+    } else {
+        let rows: f32 = if view.focus.is_some() || !view.body.is_empty() {
+            view.body.iter().enumerate().map(|(index, _)| {
+                let action = matches!(view.body_widgets.get(index), Some(view::PanelWidget::Action { .. }));
+                let inset = if action { igGetTextLineHeightWithSpacing() * 0.9 } else { 0.0 };
+                body_row_height(view, index, (content_width - inset).max(1.0), scale)
+                    + igGetTextLineHeightWithSpacing() - igGetTextLineHeight()
+                    + 4.0 * scale
+            }).sum()
+        } else {
+            view.values.iter()
+                .map(|value| value_row_height(value, content_width, scale) + 2.0 * scale)
+                .sum()
+        };
+        let status = view.status.as_ref().map_or(0.0, |text| {
+            igCalcTextSize(text.as_ptr(), std::ptr::null(), false, content_width).y + 4.0 * scale
+        });
+        let sections = if view.training_category == 2 && view.mode == 0 { 2.0 } else { 0.0 };
+        (rows + status + igGetTextLineHeightWithSpacing() * (2.0 + sections)
+            + igCalcTextSize(footer.as_ptr(), std::ptr::null(), false, content_width).y
+            + 40.0 * scale).min(max_height)
     };
     for (slot, value) in [
         (ImGuiCol_WindowBg, {
@@ -649,6 +660,56 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
     }
 }
 
+unsafe fn body_row_height(view: &Snapshot, index: usize, width: f32, scale: f32) -> f32 {
+    let line = &view.body[index];
+    let inline =
+        igCalcTextSize(line.as_ptr(), std::ptr::null(), false, f32::MAX).x <= width;
+    let mut row_height = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, width).y;
+    if !inline {
+        if let Some(details) = view.body_details.get(index) {
+            row_height = details
+        .iter()
+        .map(|detail| {
+            let value = igCalcTextSize(
+                detail.value.as_ptr(),
+                std::ptr::null(),
+                false,
+                width,
+            );
+            detail.label.as_ref().map_or(value.y, |label| {
+                let label =
+            igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width);
+                if label.x + value.x + 6.0 <= width {
+            label.y.max(value.y)
+                } else {
+            label.y + value.y + 2.0 * scale
+                }
+            }) + 2.0 * scale
+        })
+        .sum();
+        }
+    }
+    match view.body_widgets.get(index) {
+        Some(view::PanelWidget::Choice { label, value }) => {
+            row_height = style::design::choice_height(label, value, width, scale);
+        }
+        Some(view::PanelWidget::Field { label, value }) => {
+            row_height = style::design::field_height(label, value, width, scale);
+        }
+        Some(view::PanelWidget::Action { label }) => {
+            row_height = style::design::button_height(label, width, scale);
+        }
+        Some(view::PanelWidget::Toggle { label, .. }) => {
+            row_height = toggle_height(label, width);
+        }
+        Some(view::PanelWidget::Meter { label, value, .. }) => {
+            row_height = style::design::meter_height(label, value, width);
+        }
+        _ => {}
+    }
+    row_height
+}
+
 /// Scroll follows controller focus, including the full height of wrapped widgets.
 unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let size = view.appearance.font_size(display.y);
@@ -715,51 +776,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 0.0
             };
             let width = (igGetContentRegionAvail().x - inset).max(1.0);
-            let inline =
-                igCalcTextSize(line.as_ptr(), std::ptr::null(), false, f32::MAX).x <= width;
-            let mut row_height = igCalcTextSize(line.as_ptr(), std::ptr::null(), false, width).y;
-            if !inline {
-                if let Some(details) = view.body_details.get(index) {
-                    row_height = details
-                        .iter()
-                        .map(|detail| {
-                            let value = igCalcTextSize(
-                                detail.value.as_ptr(),
-                                std::ptr::null(),
-                                false,
-                                width,
-                            );
-                            detail.label.as_ref().map_or(value.y, |label| {
-                                let label =
-                                    igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width);
-                                if label.x + value.x + 6.0 <= width {
-                                    label.y.max(value.y)
-                                } else {
-                                    label.y + value.y + 2.0 * scale
-                                }
-                            }) + 2.0 * scale
-                        })
-                        .sum();
-                }
-            }
-            match view.body_widgets.get(index) {
-                Some(view::PanelWidget::Choice { label, value }) => {
-                    row_height = style::design::choice_height(label, value, width, scale);
-                }
-                Some(view::PanelWidget::Field { label, value }) => {
-                    row_height = style::design::field_height(label, value, width, scale);
-                }
-                Some(view::PanelWidget::Action { label }) => {
-                    row_height = style::design::button_height(label, width, scale);
-                }
-                Some(view::PanelWidget::Toggle { label, .. }) => {
-                    row_height = toggle_height(label, width);
-                }
-                Some(view::PanelWidget::Meter { label, value, .. }) => {
-                    row_height = style::design::meter_height(label, value, width);
-                }
-                _ => {}
-            }
+            let row_height = body_row_height(view, index, width, scale);
             if !matches!(
                 view.body_widgets.get(index),
                 Some(view::PanelWidget::Choice { .. } | view::PanelWidget::Field { .. })

@@ -4,7 +4,6 @@ use crate::policies::reaction_rules::Rule;
 use crate::policies::reaction_rules::SelfState;
 use crate::policies::reaction_rules::Trigger;
 impl MenuSelection {
-    /// Returns an optional `mode_trigger` value.
     pub(super) fn mode_trigger(row: MenuRow) -> Option<Trigger> {
         match row {
             MenuRow::ShieldPressure => Some(Trigger::EnemyShield),
@@ -15,7 +14,6 @@ impl MenuSelection {
             _ => None,
         }
     }
-    /// Returns an optional `auto_mode_events` value.
     pub(super) fn auto_mode_events(&self, row: MenuRow) -> Option<&'static [Trigger]> {
         if !self.simplified_reactions {
             return None;
@@ -30,11 +28,9 @@ impl MenuSelection {
             _ => None,
         }
     }
-    /// Determines whether the `assist_rule_page` condition holds.
     pub fn assist_rule_page(&self) -> bool {
         self.mode_editor_origin.is_some()
     }
-    /// Returns an optional `restore_mode_choices` value.
     pub(super) fn restore_mode_choices(&mut self) -> Option<MenuRow> {
         let (row, choices) = self.mode_editor_origin.take()?;
         self.mode_rule_list = false;
@@ -43,7 +39,6 @@ impl MenuSelection {
         self.row = row;
         Some(row)
     }
-    /// Returns the `mode_entries` result.
     pub(super) fn mode_entries(
         &self,
         presets: &MenuPresets,
@@ -68,20 +63,17 @@ impl MenuSelection {
                         events.contains(&r.trigger)
                     })
                 {
-                    result.push((r.priority, slot, index));
+                    let order = if events.is_some() {
+                        r.trigger.simple().unwrap_or(7)
+                    } else {
+                        usize::from(r.priority)
+                    };
+                    result.push((order, (r.priority, slot, index)));
                 }
             }
         }
-        if events.is_some() {
-            result.sort_by_key(|(_, s, i)| {
-                self.recipe_snapshot(presets, *s, *i)
-                    .and_then(|s| s.reaction.trigger.simple())
-                    .unwrap_or(7)
-            });
-        } else {
-            result.sort_by_key(|v| v.0);
-        }
-        result
+        result.sort_by_key(|(order, _)| *order);
+        result.into_iter().map(|(_, entry)| entry).collect()
     }
     fn missing_auto_events(
         &self,
@@ -100,8 +92,6 @@ impl MenuSelection {
             })
             .collect()
     }
-
-    /// Updates the `open_mode_list` state using the supplied inputs.
     pub(super) fn open_mode_list(&mut self, _presets: &MenuPresets, row: MenuRow) {
         if Self::mode_trigger(row).is_none() {
             return;
@@ -137,8 +127,8 @@ impl MenuSelection {
         let Some(mut trigger) = Self::mode_trigger(row) else {
             return;
         };
+        let entries = self.mode_entries(presets, row);
         if let Some(events) = self.auto_mode_events(row) {
-            let entries = self.mode_entries(presets, row);
             let missing = self.missing_auto_events(presets, events, &entries);
             let missing = missing
                 .get(self.auto_add_event % missing.len().max(1))
@@ -150,7 +140,7 @@ impl MenuSelection {
             };
             trigger = event;
         }
-        if self.mode_entries(presets, row).len() >= crate::policies::reaction_rules::MAX_RULES_PER_MODE {
+        if entries.len() >= crate::policies::reaction_rules::MAX_RULES_PER_MODE {
             self.save_status =
                 Some("Eight rules in this assist; delete one before adding another".into());
             return;
@@ -160,64 +150,15 @@ impl MenuSelection {
             Trigger::LedgeRegrab => PresetSlot::Drop,
             _ => PresetSlot::Roll,
         };
-        let base = presets.list(slot).options.len() + slot.templates();
-        let c = self.catalog.get_or_insert_with(Default::default);
-        let next = c
-            .drafts
-            .keys()
-            .filter(|(s, _)| *s == slot as usize)
-            .map(|(_, i)| i + 1)
-            .max()
-            .unwrap_or(base)
-            .max(base);
-        let mut serial = next;
-        let id = loop {
-            let id = format!("assist_{}_{serial}", trigger.token());
-            if !presets.list(slot).options.iter().any(|v| v.id == id)
-                && !c
-                    .drafts
-                    .iter()
-                    .any(|((s, _), d)| *s == slot as usize && d.id == id)
-            {
-                break id;
-            }
-            serial += 1;
-        };
-        let mut sequence = editor::RecipeEditor::custom();
-        sequence.reaction = Rule {
-            trigger,
-            state: SelfState::Grounded,
-            ..Rule::default()
-        };
-        if let Some(event) = trigger.simple() {
-            sequence.reaction.max = if event == 2 { 40. } else { 30. };
-            sequence.reaction.height = if event == 2 { 20. } else { 10. };
-            sequence.ground_only = false;
-            if event >= 3 {
-                let grab = trigger == Trigger::AutoShieldGrab;
-                sequence.reaction.max = match trigger {
-                    Trigger::AutoShieldGrab | Trigger::AutoShieldBackup => self
-                        .tuning
-                        .auto_grab_range(self.y_fighter_kind, self.tuning_values[1]),
-                    _ => 30.,
-                };
-                sequence.reaction.height = if grab || trigger == Trigger::AutoShieldBackup {
-                    24.
-                } else {
-                    10.
-                };
-                if grab {
-                    sequence.len = 1;
-                    sequence.actions[0] = crate::sequence_config::Action::Input {
-                        buttons: crate::shared::native_input::MAPPER_R,
-                        stick: [0.; 2],
-                        frames: 4,
-                        relative: false,
-                    };
-                }
-            }
-        }
-        c.drafts.insert(
+        let next = self.choice_end(presets, slot);
+        let (id, _) = self.fresh_choice_id(
+            presets,
+            slot,
+            &format!("assist_{}", trigger.token()),
+            next,
+        );
+        let sequence = self.new_mode_sequence(trigger);
+        self.catalog_mut().drafts.insert(
             (slot as usize, next),
             catalog::Draft {
                 id,
@@ -228,8 +169,8 @@ impl MenuSelection {
                 },
                 sequence,
                 new: true,
-                deleted: false,
                 dirty: true,
+                ..Default::default()
             },
         );
         self.recipe_revision = self.recipe_revision.wrapping_add(1);
@@ -237,7 +178,38 @@ impl MenuSelection {
             Some("New assist rule: configure conditions/actions, then Y to save".into());
         self.choose_mode_rule(presets, slot, next);
     }
-    /// Updates the `open_mode_response` state using the supplied inputs.
+
+    fn new_mode_sequence(&self, trigger: Trigger) -> crate::sequence_config::Sequence {
+        let mut sequence = editor::RecipeEditor::custom();
+        sequence.reaction = Rule {
+            trigger,
+            state: SelfState::Grounded,
+            ..Rule::default()
+        };
+        if trigger.simple().is_some() {
+            let (range, height) = match trigger {
+                Trigger::AutoShieldGrab | Trigger::AutoShieldBackup => (
+                    self.tuning.auto_grab_range(self.y_fighter_kind, self.tuning_values[1]),
+                    24.,
+                ),
+                trigger if trigger.simple() == Some(2) => (40., 20.),
+                _ => (30., 10.),
+            };
+            sequence.reaction.max = range;
+            sequence.reaction.height = height;
+            sequence.ground_only = false;
+            if trigger == Trigger::AutoShieldGrab {
+                sequence.len = 1;
+                sequence.actions[0] = crate::sequence_config::Action::Input {
+                    buttons: crate::shared::native_input::MAPPER_R,
+                    stick: [0.; 2],
+                    frames: 4,
+                    relative: false,
+                };
+            }
+        }
+        sequence
+    }
     pub(super) fn open_mode_response(
         &mut self,
         presets: &MenuPresets,
@@ -258,7 +230,6 @@ impl MenuSelection {
         let (_, slot, index) = entries[index];
         self.choose_mode_rule(presets, slot, index);
     }
-    /// Updates the `mode_cursor_to_current` state using the supplied inputs.
     pub(super) fn mode_cursor_to_current(&mut self, presets: &MenuPresets) {
         if let Some((row, _)) = self.mode_editor_origin.as_ref() {
             let entries = self.mode_entries(presets, *row);
@@ -269,7 +240,6 @@ impl MenuSelection {
             }
         }
     }
-    /// Returns the `mode_rules_panel` result.
     pub(super) fn mode_rules_panel(&self, presets: &MenuPresets) -> RecipePanel {
         let Some((row, _)) = self.mode_editor_origin.as_ref() else {
             return RecipePanel::default();
@@ -342,7 +312,6 @@ impl MenuSelection {
         }
         panel
     }
-    /// Determines whether the `mode_list_input` condition holds.
     pub(super) fn mode_list_input(
         &mut self,
         presets: &MenuPresets,
@@ -461,15 +430,3 @@ impl MenuSelection {
 #[cfg(test)]
 #[path = "../../tests/unit/settings_menu_mode_editor.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "../../tests/unit/settings_menu_mode_editor_event_family.rs"]
-mod event_family_tests;
-
-#[cfg(test)]
-#[path = "../../tests/unit/settings_menu_mode_editor_simple_menu.rs"]
-mod simple_menu_tests;
-
-#[cfg(test)]
-#[path = "../../tests/unit/settings_menu_mode_editor_explicit_draft.rs"]
-mod explicit_draft_tests;

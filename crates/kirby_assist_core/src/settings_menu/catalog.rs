@@ -15,13 +15,9 @@ pub(super) struct Draft {
     pub id: String,
     /// player-facing move/fighter name.
     pub name: String,
-    /// Runtime sequence value used by Draft..
     pub sequence: Sequence,
-    /// Runtime new value used by Draft..
     pub new: bool,
-    /// Runtime deleted value used by Draft..
     pub deleted: bool,
-    /// Runtime dirty value used by Draft..
     pub dirty: bool,
 }
 impl Draft {
@@ -43,9 +39,7 @@ pub(super) enum Mode {
     ),
     /// `Name` option in the `Mode` Smash policy state.
     Name {
-        /// Runtime text value used by Mode..
         text: Vec<u8>,
-        /// Runtime cursor value used by Mode..
         cursor: usize,
         /// Active rename picker.
         picker: NamePicker,
@@ -65,13 +59,9 @@ pub(super) enum NamePicker {
 /// Runtime Smash data carried by `Catalog`.
 #[derive(Default)]
 pub(super) struct Catalog {
-    /// Runtime drafts value used by Catalog..
     pub drafts: BTreeMap<(usize, usize), Draft>,
-    /// Runtime mode value used by Catalog..
     pub mode: Mode,
-    /// Runtime revision value used by Catalog..
     pub revision: u64,
-    /// Runtime assist value used by Catalog..
     pub assist: bool,
     /// Direction currently held while renaming, or zero when released.
     held: u32,
@@ -106,7 +96,6 @@ fn next_character(text: &[u8], cursor: usize) -> usize {
     }
     end
 }
-/// Returns the `previous_character` result.
 /// Gets the previous character result.
 fn previous_character(text: &[u8], cursor: usize) -> usize {
     let mut start = if cursor == 0 { text.len() } else { cursor } - 1;
@@ -291,7 +280,6 @@ impl Catalog {
         }
         Event::None
     }
-    /// Returns the `lines` result.
     pub fn lines(&self) -> Vec<String> {
         match &self.mode {
             Mode::Closed => vec![],

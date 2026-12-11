@@ -24,7 +24,6 @@ pub fn observation_inputs_current(
 /// no policy needs a roster. Discovery capability is distinct from roster data.
 #[derive(Clone, Copy, Default)]
 pub struct ObservationSetup {
-    /// Runtime discovered value used by ObservationSetup..
     discovered: Option<i64>,
 }
 impl ObservationSetup {
@@ -32,11 +31,9 @@ impl ObservationSetup {
     pub const fn new() -> Self {
         Self { discovered: None }
     }
-    /// Determines whether the `needed` condition holds.
     pub fn needed(&self, tick: i64, evaluated: bool, discover: bool) -> bool {
         !evaluated || (discover && self.discovered != Some(tick))
     }
-    /// Updates the `complete` state using the supplied inputs.
     pub fn complete(&mut self, tick: i64, discover: bool) {
         if discover {
             self.discovered = Some(tick);
@@ -58,11 +55,9 @@ type GroundSupportCache = Option<(u32, [f32; 2], f32, [bool; 2])>;
 pub struct GroundSupportSnapshot {
     // `Cell` lets this synchronous snapshot cache copied results through a
     // shared reference; it is interior mutability, not cross-thread locking.
-    /// Runtime last value used by GroundSupportSnapshot..
     last: Cell<GroundSupportCache>,
 }
 impl GroundSupportSnapshot {
-    /// Returns the `read` result.
     pub fn read(
         &self,
         object: u32,
@@ -146,7 +141,6 @@ pub enum Fact {
     ),
 }
 impl Fact {
-    /// Returns an optional `int` value.
     fn int(self) -> Option<i32> {
         match self {
             Self::Int(value) => Some(value),
@@ -174,7 +168,6 @@ struct Fighter {
     // policies to perform every possible native observation.
     /// battle-object ID.
     id: Cell<Option<u32>>,
-    /// Runtime facts value used by Fighter..
     facts: [Cell<Option<Fact>>; FIELDS],
 }
 /// At most eight fighter identities; an unexpected extra identity reads through.
@@ -182,9 +175,7 @@ struct Fighter {
 pub type ObservationSnapshot = ObservationSnapshotSized<8>;
 /// Observation snapshot for a fixed number of fighters. Stores copied facts and identities for passive analysis.
 pub struct ObservationSnapshotSized<const N: usize> {
-    /// Runtime fighters value used by ObservationSnapshotSized..
     fighters: [Fighter; N],
-    /// Runtime last value used by ObservationSnapshotSized..
     last: Cell<Option<usize>>,
 }
 impl<const N: usize> Default for ObservationSnapshotSized<N> {
@@ -262,7 +253,6 @@ impl<const N: usize> ObservationSnapshotSized<N> {
 /// One synchronous observation's roster IDs. Empty/unavailable is cached too.
 /// No native pointers, allocation, frame throttling, or cross-frame lifetime.
 pub struct RosterSnapshot<const N: usize = 8> {
-    /// Runtime value value used by RosterSnapshot..
     value: Cell<Option<Option<[Option<u32>; N]>>>,
 }
 impl<const N: usize> Default for RosterSnapshot<N> {
@@ -274,7 +264,6 @@ impl<const N: usize> Default for RosterSnapshot<N> {
     }
 }
 impl<const N: usize> RosterSnapshot<N> {
-    /// Returns an optional `read` value.
     pub fn read(
         &self,
         query: impl FnOnce() -> Option<[Option<u32>; N]>,

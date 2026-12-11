@@ -320,6 +320,7 @@ fn editor_field(text: &str) -> Option<(&str, &str)> {
     .then_some((label, value))
 }
 
+#[cfg(test)]
 pub(super) fn contextual_help(
     selection: &super::MenuSelection,
     panel: &super::RecipePanel,

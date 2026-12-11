@@ -12,15 +12,10 @@ mod attempt {
     /// Runtime Smash data carried by `NativeAttempt`.
     #[derive(Default)]
     pub(crate) struct NativeAttempt {
-        /// Runtime previous value used by NativeAttempt..
         previous: Option<Stamp>,
-        /// Runtime previous enemy value used by NativeAttempt..
         previous_enemy: Option<(u32, Stamp)>,
-        /// Runtime enemy was fresh value used by NativeAttempt..
         enemy_was_fresh: bool,
-        /// Runtime age value used by NativeAttempt..
         age: f32,
-        /// Runtime expired value used by NativeAttempt..
         pub expired: bool,
     }
     impl NativeAttempt {
@@ -39,7 +34,6 @@ mod attempt {
         pub fn consume(&mut self, frames: f32) {
             self.age -= frames;
         }
-        /// Returns the `elapsed` result.
         pub fn elapsed(&self) -> f32 {
             self.age
         }
@@ -123,7 +117,6 @@ mod attempt {
             self.expired |= self.age > f32::from(timeout);
         }
     }
-    /// Returns the `progress` result.
     fn progress(previous: Option<Stamp>, current: Stamp) -> f32 {
         let Some(p) = previous else {
             return 0.0;
@@ -358,7 +351,6 @@ mod identity {
         Sora,
     }
     impl ResponseImplementation {
-        /// Returns an optional `for_kind` value.
         pub fn for_kind(kind: i32) -> Option<Self> {
             match kind {
                 0 => Some(Self::Mario),
@@ -521,7 +513,6 @@ fn is_ledge_option(status: i32) -> bool {
 pub(crate) fn finite2(p: [f32; 2]) -> bool {
     p[0].is_finite() && p[1].is_finite()
 }
-/// Determines whether the `finite_opponent` condition holds.
 /// Checks whether finite opponent.
 fn finite_opponent(e: &Opponent) -> bool {
     finite2(e.position) && finite2(e.velocity)
@@ -641,27 +632,16 @@ impl Runtime {
 pub struct LedgeTrap {
     /// selected opponent/projectile target.
     target: Option<u32>,
-    /// Runtime preview value used by LedgeTrap..
     preview: Option<PresetSlot>,
-    /// Runtime slot value used by LedgeTrap..
     slot: Option<PresetSlot>,
-    /// Runtime anchor value used by LedgeTrap..
     anchor: Option<[f32; 2]>,
-    /// Runtime inward value used by LedgeTrap..
     inward: f32,
-    /// Runtime last status value used by LedgeTrap..
     last_status: i32,
-    /// Runtime observed velocity value used by LedgeTrap..
     observed_velocity: [f32; 2],
-    /// Runtime file timeline value used by LedgeTrap..
     file_timeline: Option<file_timeline::Timeline>,
-    /// Runtime complete value used by LedgeTrap..
     complete: bool,
-    /// Runtime visit consumed value used by LedgeTrap..
     visit_consumed: bool,
-    /// Runtime last output value used by LedgeTrap..
     last_output: ControllerOutput,
-    /// Runtime last tick value used by LedgeTrap..
     last_tick: Option<i64>,
 }
 impl LedgeTrap {
@@ -672,25 +652,20 @@ impl LedgeTrap {
             ..Self::default()
         };
     }
-    /// Determines whether the `preview_active` condition holds.
     pub fn preview_active(&self) -> bool {
         self.preview.is_some() && !self.complete
     }
-    /// Determines whether the `manual_after_response` condition holds.
     pub fn manual_after_response(&self) -> bool {
         self.complete
     }
-    /// Determines whether the `file_timeline_active` condition holds.
     pub fn file_timeline_active(&self) -> bool {
         self.file_timeline.is_some()
     }
-    /// Determines whether the `file_needs_ground` condition holds.
     pub fn file_needs_ground(&self) -> bool {
         self.file_timeline
             .as_ref()
             .is_some_and(|t| t.needs_ground())
     }
-    /// Determines whether the `file_inputs_only` condition holds.
     pub fn file_inputs_only(&self) -> bool {
         self.file_timeline.as_ref().is_some_and(|t| t.inputs_only())
     }
@@ -698,7 +673,6 @@ impl LedgeTrap {
     pub fn target(&self) -> Option<u32> {
         self.target
     }
-    /// Determines whether the `engaged` condition holds.
     fn engaged(&self) -> bool {
         self.preview.is_some() || self.target.is_some() || self.file_timeline.is_some()
     }
@@ -706,11 +680,9 @@ impl LedgeTrap {
     pub fn needs_response_observation(&self) -> bool {
         !self.complete && self.engaged()
     }
-    /// Returns an optional `observation_target` value.
     pub fn observation_target(&self) -> Option<u32> {
         self.target.filter(|_| self.needs_response_observation())
     }
-    /// Determines whether the `reserves_response` condition holds.
     pub fn reserves_response(&self, enemy: Option<Opponent>) -> bool {
         !self.visit_consumed
             && !self.complete
@@ -718,7 +690,6 @@ impl LedgeTrap {
                 || enemy
                     .is_some_and(|e| is_ledge_status(e.status) || is_hanging(e.previous_status)))
     }
-    /// Determines whether the `committed_input_pending` condition holds.
     pub fn committed_input_pending(&self) -> bool {
         self.file_timeline_active()
     }
@@ -729,34 +700,27 @@ impl LedgeTrap {
             .filter(|t| t.walking())
             .and(self.last_output.stick)
     }
-    /// Determines whether the `requests_attack_hold` condition holds.
     pub fn requests_attack_hold(&self) -> bool {
         self.file_timeline.as_ref().is_some_and(|t| t.attack_hold())
     }
-    /// Returns an optional `requested_right_stick` value.
     pub fn requested_right_stick(&self) -> Option<[f32; 2]> {
         self.file_timeline.as_ref().map(|t| t.right_stick())
     }
-    /// Determines whether the `owns_jump_state` condition holds.
     pub fn owns_jump_state(&self, status: i32) -> bool {
         self.file_timeline_active() && !sequence_interrupted(status)
     }
-    /// Updates the `prepare_stance` state using the supplied inputs.
     pub fn prepare_stance(&mut self, anchor: [f32; 2], inward: f32) {
         if finite2(anchor) && inward.is_finite() {
             self.anchor = Some(anchor);
             self.inward = inward.signum();
         }
     }
-    /// Determines whether the `owns_roll_navigation` condition holds.
     pub fn owns_roll_navigation(&self) -> bool {
         self.file_timeline_active() && self.slot == Some(PresetSlot::Roll)
     }
-    /// Returns the `observed_target_velocity` result.
     pub fn observed_target_velocity(&self) -> [f32; 2] {
         self.observed_velocity
     }
-    /// Returns the `action_name` result.
     pub fn action_name(&self) -> &'static str {
         if self.visit_consumed {
             "await_new_ledge_visit"
@@ -875,7 +839,6 @@ impl LedgeTrap {
         self.last_output = ControllerOutput::default();
         self.last_output
     }
-    /// Returns the `continue_timeline` result.
     fn continue_timeline(
         &mut self,
         settings: AssistSettings,

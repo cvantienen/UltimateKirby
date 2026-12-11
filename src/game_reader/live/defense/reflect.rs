@@ -92,9 +92,7 @@ pub(super) unsafe fn observe(
     if sources.iter().all(Option::is_none) {
         return Some((config, context, None));
     }
-    if !(0.99..=1.01).contains(&game::scale(own)) {
-        return None;
-    }
+    let geometry_config = config.scaled_body(game::scale(own))?;
     let origin = [reads.pos_x(own), reads.pos_y(own), game::pos_z(own)];
     let velocity = [reads.speed_x(own), reads.speed_y(own)];
     if !origin
@@ -190,7 +188,7 @@ pub(super) unsafe fn observe(
                 continue;
             };
             let candidate = policy::predict(
-                config,
+                geometry_config,
                 origin,
                 velocity,
                 facing,

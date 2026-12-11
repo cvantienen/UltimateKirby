@@ -13,27 +13,16 @@ use crate::shared::native_input::MAPPER_ZR;
 /// Runtime Smash data carried by `GrabHandoff`.
 #[derive(Default)]
 pub struct GrabHandoff {
-    /// Runtime pending value used by GrabHandoff..
     pending: bool,
-    /// Runtime owner value used by GrabHandoff..
     owner: Option<Owner>,
-    /// Runtime delivery value used by GrabHandoff..
     delivery: crate::policies::move_input::DeliveryBudget,
-    /// Runtime previous request value used by GrabHandoff..
     previous_request: bool,
-    /// Runtime previous catch value used by GrabHandoff..
     previous_catch: bool,
-    /// Runtime native clock value used by GrabHandoff..
     native_clock: NativeAttempt,
-    /// Runtime native context value used by GrabHandoff..
     native_context: Option<GameplayContext>,
-    /// Runtime enemy clock value used by GrabHandoff..
     enemy_clock: NativeAttempt,
-    /// Runtime enemy id value used by GrabHandoff..
     enemy_id: Option<u32>,
-    /// Runtime packets value used by GrabHandoff..
     packets: u8,
-    /// Runtime last packet value used by GrabHandoff..
     last_packet: Option<i64>,
 }
 /// Airborne, caught or otherwise interrupted fighters cannot be waiting on a Grab.
@@ -68,7 +57,6 @@ impl GrabHandoff {
     pub fn reserve_ledge_inputs(&self) -> bool {
         !self.pending || self.owner == Some(Owner::Ledge)
     }
-    /// Returns the `grab_packet` result.
     pub fn grab_packet(mut out: ControllerOutput) -> ControllerOutput {
         if out.requested & MAPPER_R != 0 {
             out.requested &= MAPPER_R | MAPPER_ZR;
@@ -156,13 +144,11 @@ impl GrabHandoff {
             self.enemy_id = id;
         }
     }
-    /// Determines whether the `shield_packet` condition holds.
     pub fn shield_packet(out: ControllerOutput, right: Option<[f32; 2]>) -> bool {
         out.requested == MAPPER_ZR
             && out.stick.is_none_or(|s| s == [0.; 2])
             && right.is_none_or(|s| s == [0.; 2])
     }
-    /// Updates the `restrict` state using the supplied inputs.
     pub fn restrict(&self, intents: &mut [Intent]) {
         if self.pending {
             for i in intents {

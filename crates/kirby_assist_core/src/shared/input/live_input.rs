@@ -66,7 +66,6 @@ const MASH_DIRECTIONS: [[f32; 2]; 4] = [
 /// Runtime Smash data carried by `ScenarioCounter`.
 #[derive(Default)]
 struct ScenarioCounter {
-    /// Runtime previous active value used by ScenarioCounter..
     previous_active: bool,
     /// current native animation frame.
     frame: u32,
@@ -97,23 +96,15 @@ impl ScenarioCounter {
 pub struct RawAutoControls {
     // `Option<T>` explicitly represents absence (None) or a value (Some(T)).
     // A changed identity or backwards clock invalidates this entire session.
-    /// Runtime identity value used by RawAutoControls..
     identity: Option<u32>,
-    /// Runtime last tick value used by RawAutoControls..
     last_tick: Option<i64>,
-    /// Runtime clatter value used by RawAutoControls..
     clatter: ScenarioCounter,
-    /// Runtime tech value used by RawAutoControls..
     tech: ScenarioCounter,
     // cooldown counts eligible scheduler updates, not wall-clock milliseconds
     // or the game's internal tech lockout. It prevents our repeated ZR attempts.
-    /// Runtime cooldown value used by RawAutoControls..
     cooldown: u16,
-    /// Runtime proposed value used by RawAutoControls..
     proposed: u64,
-    /// Runtime mash stick value used by RawAutoControls..
     mash_stick: Option<[f32; 2]>,
-    /// Runtime tech needs release value used by RawAutoControls..
     tech_needs_release: bool,
 }
 
@@ -494,27 +485,19 @@ pub struct LiveConfig {
     pub autopilot_shield: bool,
     /// Explicit sequence queue compensation; zero offline, opt in for online play.
     pub sequence_input_delay_frames: u8,
-    /// Runtime down tilt trip smash value used by LiveConfig..
     pub down_tilt_trip_smash: bool,
     /// Enable immediate physical tilt facing correction without a recipe.
     pub auto_turn_tilts_active: bool,
     /// Physical tilt directions eligible for facing correction.
     pub auto_turn_tilts: crate::policies::posture::TiltSettings,
-    /// Runtime kirby fair1 smash value used by LiveConfig..
     pub kirby_fair1_smash: bool,
-    /// Runtime auto sdi value used by LiveConfig..
     pub auto_sdi: bool,
-    /// Runtime auto di value used by LiveConfig..
     pub auto_di: crate::shared::survival::auto_di::Settings,
-    /// Runtime auto spot dodge value used by LiveConfig..
     pub auto_spot_dodge: bool,
-    /// Runtime controls value used by LiveConfig..
     pub controls: LiveSettings,
-    /// Runtime control layout value used by LiveConfig..
     pub control_layout: crate::shared::native_input::ControlLayout,
     /// Facing-direction creep strength for the selected Turbo t-bag binding.
     pub turbo: TurboSettings,
-    /// Runtime assist value used by LiveConfig..
     pub assist: AssistSettings,
     /// Local physical controller number: 0 = Player 1. Its game mapper slot
     /// is discovered dynamically; battle participant position is irrelevant.
@@ -551,7 +534,6 @@ impl Default for LiveConfig {
     }
 }
 
-/// Returns the `invalid_line` result.
 /// Gets the invalid line result.
 fn invalid_line(line_number: usize, line: &str) -> String {
     format!("invalid config line {line_number}: {line}")
@@ -560,16 +542,12 @@ fn invalid_line(line_number: usize, line: &str) -> String {
 /// One `key = value` line. Every malformed value reports the same line-numbered
 /// message, so each key only names its destination field.
 struct Setting<'a> {
-    /// Runtime line number value used by Setting..
     line_number: usize,
-    /// Runtime line value used by Setting..
     line: &'a str,
-    /// Runtime value value used by Setting..
     value: &'a str,
 }
 
 impl Setting<'_> {
-    /// Returns the `invalid` result.
     fn invalid(&self) -> String {
         invalid_line(self.line_number, self.line)
     }
@@ -585,7 +563,6 @@ impl Setting<'_> {
         Ok(())
     }
 
-    /// Returns the `choice` result.
     fn choice<T: Copy>(&self, options: &[(&str, T)], ignore_case: bool) -> Result<T, String> {
         options
             .iter()
@@ -604,7 +581,6 @@ impl Setting<'_> {
 // Validate after parsing so all paths share the same bounds. Floating point
 // parsing accepts NaN/infinity, hence is_finite in addition to range checks.
 // To expose a wider range, verify the consuming policy first.
-/// Determines whether the `finite_in` condition holds.
 /// Checks whether finite in.
 fn finite_in(value: f32, min: f32, max: f32) -> bool {
     value.is_finite() && (min..=max).contains(&value)
@@ -733,7 +709,6 @@ impl LiveConfig {
         Ok(())
     }
 
-    /// Returns the `validate` result.
     fn validate(&self) -> Result<(), String> {
         if !(1..=8).contains(&self.battle_log_max_mib) {
             return Err("battle_log_max_mib must be 1..8".into());

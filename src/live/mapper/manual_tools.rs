@@ -87,6 +87,12 @@ pub(super) fn sample_mapper_posture(
                     })
             })
     };
+    let tilt_settings = kirby_assist_core::policies::posture::TiltSettings {
+        down: tilt_settings.down && matches!(state.session_route.fighter_kind,
+            Some(kirby_assist_core::fighters::fighter_kinds::KIRBY
+                | kirby_assist_core::fighters::fighter_kinds::LUCINA)),
+        ..Default::default()
+    };
     let posture_target = state.combat.posture_target;
     let posture_floor_safe = state.combat.posture_floor_safe;
     let configured_c_stick = manual_context.and_then(|context| {

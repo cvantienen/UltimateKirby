@@ -1588,3 +1588,47 @@ fn runtime_counter_acknowledges_only_delivered_down_special_and_preserves_receip
     runtime.reset();
     assert!(!runtime.policy().awaiting_receipt());
 }
+
+#[test]
+fn airborne_recovery_rearms_a_threat_consumed_by_a_confirmed_counter() {
+    use crate::fighters::native_states::{situation, status};
+    let mut counter = Counter::new();
+    let mut c = context();
+    let t = threat(7);
+    assert_eq!(counter.sample(true, Some(config()), c, Some(t)).requested, MAPPER_B);
+    counter.mapped();
+    c.animation.status = status::SPECIAL_LW;
+    c.animation.frame += 1.;
+    counter.sample(true, Some(config()), c, None);
+    c = context();
+    assert_eq!(counter.sample(true, Some(config()), c, Some(t)), ControllerOutput::NONE);
+    c.situation = situation::AIR;
+    c.animation.status = status::DAMAGE_AIR;
+    c.animation.frame += 2.;
+    let recovery = counter.sample(true, Some(config()), c, Some(t));
+    assert_eq!(recovery.requested, MAPPER_B);
+    assert_eq!(recovery.stick, Some([0., -1.]));
+    counter.mapped();
+    assert_eq!(counter.sample(true, Some(config()), c, Some(t)), ControllerOutput::NONE);
+    assert!(counter.awaiting_receipt(), "same recovery sample must not clear delivery history");
+}
+
+#[test]
+fn recovery_rearms_prior_attacker_history_without_bypassing_native_readiness() {
+    use crate::fighters::native_states::{situation, status};
+    let mut counter = Counter::new();
+    let mut c = context();
+    let t = threat(7);
+    counter.last_object = 99;
+    counter.history[0] = Some(AttackHistory {
+        id: t.id, motion: t.motion, status: t.status, frame: t.frame, attempts: u8::MAX,
+    });
+    c.situation = situation::AIR;
+    c.animation.status = status::DAMAGE_FLY;
+    c.can_special = false;
+    assert_eq!(counter.sample(true, Some(config()), c, Some(t)), ControllerOutput::NONE);
+    c.can_special = true;
+    assert_eq!(counter.sample(true, Some(config()), c, Some(t)).requested, MAPPER_B);
+    c.stopped = true;
+    assert_eq!(counter.sample(true, Some(config()), c, Some(t)), ControllerOutput::NONE);
+}

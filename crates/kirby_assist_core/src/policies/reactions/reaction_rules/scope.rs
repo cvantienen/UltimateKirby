@@ -13,7 +13,6 @@ pub fn automatic_start_status(status: i32) -> bool {
             | crate::fighters::native_states::status::OTTOTTO_WAIT
     )
 }
-/// Determines whether the `automatic_start_allowed` condition holds.
 /// Checks whether automatic start allowed.
 pub fn automatic_start_allowed(status: i32, situation: i32, stopped: bool, linked: bool) -> bool {
     situation == crate::fighters::native_states::situation::GROUND
@@ -36,7 +35,6 @@ pub fn automatic_follow_target_available(status: i32) -> bool {
             ..=crate::fighters::native_states::status::CLIFF_JUMP3)
             .contains(&status)
 }
-/// Determines whether the `automatic_up_b_status` condition holds.
 /// Checks whether automatic up b status.
 pub fn automatic_up_b_status(kind: i32, status: i32, _previous: i32) -> bool {
     crate::fighters::native_states::up_special_status(kind, status)
@@ -60,9 +58,7 @@ pub fn automatic_up_b_receipt_status(status: i32, situation: i32, assisted_dodge
 /// Runtime Smash data carried by `AutomaticObservationScope`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AutomaticObservationScope {
-    /// Runtime acquire value used by AutomaticObservationScope..
     pub acquire: bool,
-    /// Runtime follow value used by AutomaticObservationScope..
     pub follow: bool,
 }
 impl AutomaticObservationScope {
@@ -96,7 +92,6 @@ impl AutomaticObservationScope {
                     ),
         }
     }
-    /// Returns the `with_up_b_receipt` result.
     pub fn with_up_b_receipt(
         mut self,
         suspended: bool,
@@ -118,7 +113,6 @@ impl AutomaticObservationScope {
     }
 }
 
-/// Determines whether the `automatic_fighter_target_available` condition holds.
 /// Checks whether automatic fighter target available.
 pub fn automatic_fighter_target_available(kind: i32, status: i32) -> bool {
     automatic_target_available(status) && !crate::fighters::native_states::fighter_noncombat(kind, status)

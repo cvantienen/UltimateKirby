@@ -11,15 +11,12 @@ use crate::policies::spot_dodge::roll_read::Target;
 /// Runtime Smash data carried by `Timing`.
 #[derive(Clone, Copy)]
 pub(super) struct Timing {
-    /// Runtime delivery value used by Timing..
     pub delivery: u8,
-    /// Runtime timeout value used by Timing..
     pub timeout: u16,
     /// Catalog contact startup, independent of authored input delivery length.
     pub startup: Option<f32>,
 }
 impl Timing {
-    /// Returns the `legacy` result.
     pub fn legacy() -> Self {
         Self {
             delivery: 4,
@@ -33,15 +30,10 @@ impl Timing {
 pub(super) struct ShieldUpB {
     /// selected opponent/projectile target.
     target: Option<u32>,
-    /// Runtime clock value used by ShieldUpB..
     clock: NativeAttempt,
-    /// Runtime mapped value used by ShieldUpB..
     mapped: u8,
-    /// Runtime last mapped value used by ShieldUpB..
     last_mapped: Option<i64>,
-    /// Runtime receipt value used by ShieldUpB..
     receipt: crate::policies::move_input::UpBReceipt,
-    /// Runtime waiting value used by ShieldUpB..
     waiting: bool,
 }
 impl ShieldUpB {
@@ -68,7 +60,6 @@ impl ShieldUpB {
     pub fn cancel(&mut self) {
         *self = Self::new();
     }
-    /// Updates the `attempted` state using the supplied inputs.
     pub fn attempted(&mut self, tick: i64, target: u32) {
         if self.target == Some(target) && self.last_mapped != Some(tick) {
             self.mapped = self.mapped.saturating_add(1);
@@ -82,19 +73,15 @@ impl ShieldUpB {
             self.receipt.mapped(tick);
         }
     }
-    /// Determines whether the `delivery_started` condition holds.
     pub fn delivery_started(&self) -> bool {
         self.active() && self.receipt.sent()
     }
-    /// Determines whether the `receipt_pending` condition holds.
     pub fn receipt_pending(&self) -> bool {
         self.active() && self.receipt.sent()
     }
-    /// Determines whether the `awaiting` condition holds.
     pub fn awaiting(&self) -> bool {
         self.receipt_pending() && self.waiting
     }
-    /// Updates the `delivery_tick` state using the supplied inputs.
     pub fn delivery_tick(&mut self, tick: i64) {
         if self.receipt_pending() {
             self.receipt.tick(tick);

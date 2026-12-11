@@ -81,9 +81,7 @@ fn input(buttons: u32, stick: [f32; 2], frames: u8, relative: bool) -> Action {
 /// One colon-separated action token after alias normalization. Every accessor
 /// reports failures against the author's original text.
 struct Args<'a> {
-    /// Runtime token value used by Args..
     token: &'a str,
-    /// Runtime parts value used by Args..
     parts: Vec<&'a str>,
 }
 
@@ -93,12 +91,10 @@ impl Args<'_> {
         self.parts.len()
     }
 
-    /// Returns the `invalid` result.
     fn invalid(&self) -> String {
         format!("invalid action {}", self.token)
     }
 
-    /// Returns the `exact` result.
     fn exact(&self, count: usize) -> Result<(), String> {
         if self.len() == count {
             Ok(())
@@ -107,7 +103,6 @@ impl Args<'_> {
         }
     }
 
-    /// Returns the `at_most` result.
     fn at_most(&self, count: usize) -> Result<(), String> {
         if self.len() <= count {
             Ok(())
@@ -121,7 +116,6 @@ impl Args<'_> {
         parse_float(self.parts[index], min, max, self.token)
     }
 
-    /// Returns the `float_or` result.
     fn float_or(&self, index: usize, default: f32, min: f32, max: f32) -> Result<f32, String> {
         if index < self.len() {
             self.float(index, min, max)
@@ -138,7 +132,6 @@ impl Args<'_> {
         ])
     }
 
-    /// Returns the `frames_or` result.
     fn frames_or(&self, index: usize, default: u8) -> Result<u8, String> {
         self.parts
             .get(index)
@@ -153,18 +146,15 @@ impl Args<'_> {
         }
     }
 
-    /// Returns the `buttons` result.
     fn buttons(&self, index: usize) -> Result<u32, String> {
         buttons(self.parts[index])
     }
 
-    /// Returns the `direction` result.
     fn direction(&self, index: usize) -> Result<Direction, String> {
         Direction::from_token(self.parts[index])
             .ok_or_else(|| format!("invalid direction in {}", self.token))
     }
 
-    /// Returns the `reference` result.
     fn reference(&self, index: usize) -> Result<InputReference, String> {
         InputReference::parse(self.parts.get(index).copied().unwrap_or("screen"))
     }
@@ -324,14 +314,12 @@ fn marker(args: &Args, action: Action) -> Result<Action, String> {
     Ok(action)
 }
 
-/// Returns the `wait` result.
 /// Gets the wait result.
 fn wait(args: &Args) -> Result<Action, String> {
     args.at_most(2)?;
     Ok(Action::Wait(args.frames_or(1, 1)?))
 }
 
-/// Returns the `check` result.
 /// Gets the check result.
 fn check(args: &Args) -> Result<Action, String> {
     let condition = args
@@ -355,7 +343,6 @@ fn check(args: &Args) -> Result<Action, String> {
     })
 }
 
-/// Returns the `tap` result.
 /// Gets the tap result.
 fn tap(args: &Args) -> Result<Action, String> {
     args.exact(7)?;
@@ -374,7 +361,6 @@ fn tap(args: &Args) -> Result<Action, String> {
     })
 }
 
-/// Returns the `press` result.
 /// Gets the press result.
 fn press(args: &Args) -> Result<Action, String> {
     if args.len() != 2 && args.len() != 3 {
@@ -388,7 +374,6 @@ fn press(args: &Args) -> Result<Action, String> {
     ))
 }
 
-/// Returns the `controller_input` result.
 /// Gets the controller input result.
 fn controller_input(args: &Args) -> Result<Action, String> {
     if !(7..=9).contains(&args.len()) {
@@ -406,7 +391,6 @@ fn controller_input(args: &Args) -> Result<Action, String> {
     })
 }
 
-/// Returns the `opponent_input` result.
 /// Gets the opponent input result.
 fn opponent_input(args: &Args) -> Result<Action, String> {
     args.exact(5)?;
@@ -417,7 +401,6 @@ fn opponent_input(args: &Args) -> Result<Action, String> {
     })
 }
 
-/// Returns the `hold_until_manual` result.
 /// Gets the hold until manual result.
 fn hold_until_manual(args: &Args) -> Result<Action, String> {
     args.exact(4)?;
@@ -433,7 +416,6 @@ fn hold_until_manual(args: &Args) -> Result<Action, String> {
     ))
 }
 
-/// Returns the `walk` result.
 /// Gets the walk result.
 fn walk(args: &Args) -> Result<Action, String> {
     if args.len() != 4 && args.len() != 5 {
@@ -476,7 +458,6 @@ fn run_to_ledge(args: &Args) -> Result<Action, String> {
     })
 }
 
-/// Returns the `approach` result.
 /// Gets the approach result.
 fn approach(args: &Args) -> Result<Action, String> {
     args.exact(4)?;
@@ -489,7 +470,6 @@ fn approach(args: &Args) -> Result<Action, String> {
     })
 }
 
-/// Returns the `range_check` result.
 /// Gets the range check result.
 fn range_check(value: &str, token: &str) -> Result<RangeCheck, String> {
     Ok(match value {

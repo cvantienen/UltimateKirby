@@ -199,19 +199,13 @@ fn new_entry(fighter_kind: i32, fighter: String, slot: PresetSlot, choice: Strin
 /// Line-by-line catalog reader. `current` is the recipe being filled in; it is
 /// validated and moved into `entries` when the next header (or EOF) arrives.
 struct Parser {
-    /// Runtime entries value used by Parser..
     entries: Vec<Entry>,
-    /// Runtime current value used by Parser..
     current: Option<(Entry, usize)>,
     /// `RecipeKey` bits already used by `current`.
     seen: u16,
-    /// Runtime body value used by Parser..
     body: Body,
-    /// Runtime universal value used by Parser..
     universal: Option<String>,
-    /// Runtime universal keys value used by Parser..
     universal_keys: std::collections::BTreeSet<String>,
-    /// Runtime tuning value used by Parser..
     tuning: BTreeMap<i32, Tuning>,
     /// Built on first use: most fighters resolve through `fighter_data`.
     identities: Option<FighterProfiles>,
@@ -246,7 +240,6 @@ impl Parser {
         self.current = Some((entry, line_number));
     }
 
-    /// Returns the `open_section` result.
     fn open_section(
         &mut self,
         header: SectionHeader<'_>,
@@ -273,7 +266,6 @@ impl Parser {
         Ok(())
     }
 
-    /// Returns the `open_template` result.
     fn open_template(&mut self, id: &str, line_number: usize) -> Result<(), String> {
         if !valid_id(id)
             || self
@@ -333,7 +325,6 @@ impl Parser {
         Ok(Body::Recipe)
     }
 
-    /// Returns an optional `fighter_kind` value.
     fn fighter_kind(&mut self, fighter: &str) -> Option<i32> {
         crate::fighters::fighter_data::all()
             .iter()
@@ -349,7 +340,6 @@ impl Parser {
             })
     }
 
-    /// Returns the `property` result.
     fn property(&mut self, line: &str, line_number: usize) -> Result<(), String> {
         let Some((key, value)) = line.split_once('=') else {
             return Err(format!("line {line_number}: expected key = value"));
@@ -366,7 +356,6 @@ impl Parser {
         }
     }
 
-    /// Returns the `universal_property` result.
     fn universal_property(
         &mut self,
         key: &str,
@@ -384,7 +373,6 @@ impl Parser {
         Ok(())
     }
 
-    /// Returns the `recipe_property` result.
     fn recipe_property(
         &mut self,
         key: &str,
@@ -660,7 +648,6 @@ impl Catalog {
         Ok(())
     }
 
-    /// Returns an optional `find` value.
     pub fn find(&self, fighter_kind: i32, slot: PresetSlot, choice: &str) -> Option<Sequence> {
         self.entries
             .iter()
@@ -680,7 +667,6 @@ impl Catalog {
         self.entries.is_empty()
     }
 
-    /// Returns the `entries` result.
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
@@ -698,7 +684,6 @@ fn validate_universal_settings(settings: &str) -> Result<(), String> {
 }
 
 // Policy sections contain no 32-action Entry; do not reserve recipe storage for them.
-/// Determines whether the `settings_header` condition holds.
 /// Checks whether settings header.
 fn settings_header(line: &str) -> bool {
     let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) else {
@@ -783,7 +768,6 @@ fn finish_entry(
     Ok(())
 }
 
-/// Returns the `words_id` result.
 /// Gets the words id result.
 pub(super) fn words_id(value: &str) -> String {
     let mut result = String::new();
@@ -822,7 +806,6 @@ pub(super) fn parse_slot(value: &str) -> Option<PresetSlot> {
     })
 }
 
-/// Returns the `slot_name` result.
 /// Gets the slot name result.
 pub(super) fn slot_name(slot: PresetSlot) -> &'static str {
     match slot {
@@ -842,7 +825,6 @@ pub(super) fn slot_name(slot: PresetSlot) -> &'static str {
     }
 }
 
-/// Determines whether the `valid_id` condition holds.
 /// Checks whether valid id.
 pub(super) fn valid_id(value: &str) -> bool {
     !value.is_empty()

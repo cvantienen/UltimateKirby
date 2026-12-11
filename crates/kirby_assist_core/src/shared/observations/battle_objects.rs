@@ -58,7 +58,6 @@ pub fn insert_nearest<T: Copy, const N: usize>(
     }
 }
 
-/// Returns the `distance_squared` result.
 pub fn distance_squared(from: [f32; 2], to: [f32; 2]) -> f32 {
     (to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)
 }
@@ -84,9 +83,7 @@ pub fn is_projectile(id: u32, kind: i32, status: i32) -> bool {
 /// opposite sides. Preserve agreement; return no invented side on conflict.
 #[derive(Default)]
 pub struct EntryDirection {
-    /// Runtime side value used by EntryDirection..
     side: Option<f32>,
-    /// Runtime conflict value used by EntryDirection..
     conflict: bool,
 }
 impl EntryDirection {
@@ -97,7 +94,6 @@ impl EntryDirection {
         }
         self.side = Some(direction);
     }
-    /// Returns an optional `direction` value.
     pub fn direction(&self) -> Option<f32> {
         if self.conflict {
             None

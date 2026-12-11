@@ -34,70 +34,44 @@ use crate::sequence_config::{
 /// Ground-action guards and late Up-B receipts are opt-in automatic-response
 /// behavior; they are not hidden timing added to every saved ledge sequence.
 pub struct Timeline {
-    /// Runtime sequence value used by Timeline..
     sequence: Sequence,
-    /// Runtime cursor value used by Timeline..
     cursor: u8,
-    /// Runtime clock value used by Timeline..
     clock: NativeAttempt,
-    /// Runtime step start value used by Timeline..
     step_start: f32,
     timing_initialized: bool,
-    /// Runtime entered value used by Timeline..
     entered: bool,
-    /// Runtime direction value used by Timeline..
     direction: f32,
-    /// Runtime cstick direction value used by Timeline..
     cstick_direction: f32,
-    /// Runtime origin value used by Timeline..
     origin: f32,
-    /// Runtime enemy value used by Timeline..
     enemy: Opponent,
-    /// Runtime done value used by Timeline..
     done: bool,
     /// controller input output.
     output: ControllerOutput,
-    /// Runtime spatial steps value used by Timeline..
     spatial_steps: u32,
-    /// Runtime ground steps value used by Timeline..
     ground_steps: u32,
-    /// Runtime right stick value used by Timeline..
     right_stick: [f32; 2],
-    /// Runtime blocked value used by Timeline..
     blocked: bool,
-    /// Runtime ledge facing value used by Timeline..
     ledge_facing: Option<bool>,
-    /// Runtime facing captured value used by Timeline..
     facing_captured: bool,
-    /// Runtime manual epoch value used by Timeline..
     manual_epoch: u64,
-    /// Runtime shield handoff value used by Timeline..
     shield_handoff: bool,
-    /// Runtime continuous progress value used by Timeline..
     continuous_progress: bool,
     airborne_recovery: bool,
-    /// Runtime grounded automatic actions value used by Timeline..
     grounded_automatic_actions: bool,
-    /// Runtime automatic ground steps value used by Timeline..
     automatic_ground_steps: u32,
-    /// Runtime facing jumps value used by Timeline..
     facing_jumps: [u8; MAX_ACTIONS],
 }
 
 /// One observation shared by every step handler of a sample.
 #[derive(Clone, Copy)]
 struct Frame {
-    /// Runtime ctx value used by Frame..
     ctx: GameplayContext,
     /// Last known state of the tracked opponent.
     enemy: Opponent,
     /// The tracked opponent as observed on this very poll, if usable.
     fresh: Option<Opponent>,
-    /// Runtime anchor value used by Frame..
     anchor: Option<[f32; 2]>,
-    /// Runtime inward value used by Frame..
     inward: f32,
-    /// Runtime grab reach value used by Frame..
     grab_reach: f32,
     /// Native frames since the tape started (rebased by each `while_held` loop).
     now: f32,
@@ -105,19 +79,15 @@ struct Frame {
     elapsed: f32,
 }
 impl Frame {
-    /// Determines whether the `grounded` condition holds.
     fn grounded(&self) -> bool {
         self.ctx.situation == situation::GROUND
     }
-    /// Returns the `enemy_dx` result.
     fn enemy_dx(&self) -> f32 {
         self.enemy.position[0] - self.ctx.position[0]
     }
-    /// Determines whether the `safe_ground` condition holds.
     fn safe_ground(&self, toward_positive: bool) -> bool {
         self.ctx.safe_ground[usize::from(toward_positive)]
     }
-    /// Returns the `direction` result.
     fn direction(&self, d: Direction) -> f32 {
         direction(d, self.ctx, self.enemy, self.anchor, self.inward)
     }
@@ -221,11 +191,9 @@ impl Timeline {
     pub fn needs_ground(&self) -> bool {
         steps_remain(self.ground_steps, self.cursor)
     }
-    /// Determines whether the `finished` condition holds.
     pub fn finished(&self) -> bool {
         self.done
     }
-    /// Determines whether the `walking` condition holds.
     pub fn walking(&self) -> bool {
         !self.done
             && matches!(
@@ -256,15 +224,12 @@ impl Timeline {
                 l.buttons == MAPPER_A && l.stick == [0.; 2] && l.cstick == [0.; 2] && l.hold > 1
             })
     }
-    /// Returns the `right_stick` result.
     pub fn right_stick(&self) -> [f32; 2] {
         self.right_stick
     }
-    /// Determines whether the `inputs_only` condition holds.
     pub fn inputs_only(&self) -> bool {
         !steps_remain(self.spatial_steps, self.cursor)
     }
-    /// Returns an optional `current` value.
     fn current(&self) -> Option<Action> {
         self.sequence
             .actions()
@@ -285,14 +250,12 @@ impl Timeline {
         self.output = ControllerOutput::default();
         self.output
     }
-    /// Updates the `goto` state using the supplied inputs.
     fn goto(&mut self, cursor: u8, start: f32) {
         self.cursor = cursor;
         self.step_start = start;
         self.entered = false;
         self.blocked = false;
     }
-    /// Updates the `next` state using the supplied inputs.
     fn next(&mut self, start: f32) {
         self.goto(self.cursor + 1, start);
     }
@@ -526,7 +489,6 @@ impl Timeline {
         let waiting_predicate = self.entered && current.is_some_and(is_waiting_predicate);
         inside_hold || inside_continuous || resume_boundary || waiting_handoff || waiting_predicate
     }
-    /// Returns the `stopped_output` result.
     fn stopped_output(&mut self, ctx: GameplayContext, now: f32) -> ControllerOutput {
         if self.shield_handoff && matches!(ctx.status, GUARD_ON | GUARD | GUARD_DAMAGE) {
             self.entered = false;
@@ -541,7 +503,6 @@ impl Timeline {
         }
         self.output
     }
-    /// Returns the `hold_neutral` result.
     fn hold_neutral(&mut self) -> ControllerOutput {
         self.output = neutral();
         self.output
@@ -855,7 +816,6 @@ impl Timeline {
             Action::Range(range) => self.step_range(range, f),
         }
     }
-    /// Returns the `step_tap` result.
     fn step_tap(
         &self,
         buttons: u32,
@@ -880,7 +840,6 @@ impl Timeline {
             neutral()
         })
     }
-    /// Returns the `step_controller` result.
     fn step_controller(
         &mut self,
         buttons: u32,
@@ -904,7 +863,6 @@ impl Timeline {
             buttons & SEQUENCE_JUMP_BUTTONS != 0 && (frames == 1 || buttons & MAPPER_A != 0);
         Step::Output(output)
     }
-    /// Returns the `step_run` result.
     fn step_run(&self, units: f32, f: &Frame) -> Step {
         if self.direction == 0.0 || (f.ctx.position[0] - self.origin) * self.direction >= units {
             Step::Advance(f.now)
@@ -914,7 +872,6 @@ impl Timeline {
             Step::Output(controls([self.direction, 0.0], 0))
         }
     }
-    /// Returns the `step_chase` result.
     fn step_chase(&self, strength: f32, frames: u8, f: &Frame) -> Step {
         if self.origin == 0. {
             return Step::Advance(f.now);
@@ -928,7 +885,6 @@ impl Timeline {
         }
         Step::Output(controls([dx.signum() * strength, 0.], 0))
     }
-    /// Returns the `step_approach` result.
     fn step_approach(airborne: bool, strength: f32, frames: u8, gap: f32, f: &Frame) -> Step {
         let dx = f.enemy_dx();
         if dx.abs() <= gap || f.elapsed >= f32::from(frames) {
@@ -950,11 +906,9 @@ impl Timeline {
         let frames = frames.into();
         (f.elapsed >= frames).then_some(Step::Advance(self.step_start + frames))
     }
-    /// Returns an optional `facing_jump` value.
     fn facing_jump(&self) -> Option<u8> {
         Some(self.facing_jumps[usize::from(self.cursor)]).filter(|jump| *jump != u8::MAX)
     }
-    /// Returns the `branch` result.
     fn branch(&self, away: bool, toward: Option<bool>, missing: &'static str, now: f32) -> Step {
         let Some(jump) = self.facing_jump() else {
             return Step::End("invalid_facing_block");
@@ -965,7 +919,6 @@ impl Timeline {
             Some(_) => Step::Goto(jump),
         }
     }
-    /// Returns the `step_input` result.
     fn step_input(
         &self,
         buttons: u32,
@@ -992,7 +945,6 @@ impl Timeline {
             buttons & SEQUENCE_JUMP_BUTTONS != 0 && (frames == 1 || buttons & MAPPER_A != 0);
         Step::Output(output)
     }
-    /// Returns the `step_face` result.
     fn step_face(&mut self, d: Direction, f: &Frame) -> Step {
         // Opponent/ledge references remain absolute targets. A
         // crossing while native recovery prevents turning must not
@@ -1021,7 +973,6 @@ impl Timeline {
             || !f.grounded()
             || !f.safe_ground(self.direction > 0.0)
     }
-    /// Returns the `step_walk` result.
     fn step_walk(&self, units: f32, strength: f32, min_gap: Option<f32>, f: &Frame) -> Step {
         let dir = self.direction;
         let distance = (f.ctx.position[0] - self.origin) * dir;
@@ -1043,7 +994,6 @@ impl Timeline {
             Step::Output(controls([dir * strength, 0.0], 0))
         }
     }
-    /// Returns the `step_ledge_position` result.
     fn step_ledge_position(
         &self,
         strength: f32,
@@ -1077,7 +1027,6 @@ impl Timeline {
         };
         Step::Output(controls([dir * input, 0.], 0))
     }
-    /// Returns the `step_range` result.
     fn step_range(&self, range: RangeCheck, f: &Frame) -> Step {
         if range == RangeCheck::Ignore {
             return Step::Advance(f.now);
@@ -1177,7 +1126,6 @@ fn is_spatial(action: &Action) -> bool {
             }
     ) || matches!(action, Action::Check { condition, .. } if condition.needs_enemy())
 }
-/// Determines whether the `moves_on_ground` condition holds.
 /// Checks whether moves on ground.
 fn moves_on_ground(action: &Action) -> bool {
     matches!(
@@ -1243,7 +1191,6 @@ fn satisfied_on_entry(action: Action, f: &Frame) -> bool {
         _ => false,
     }
 }
-/// Determines whether the `facing_satisfied` condition holds.
 /// Checks whether facing satisfied.
 fn facing_satisfied(ctx: GameplayContext, desired: f32) -> bool {
     desired == 0. || ctx.facing * desired > 0.5
@@ -1252,16 +1199,12 @@ fn facing_satisfied(ctx: GameplayContext, desired: f32) -> bool {
 /// Literal controller content of an input action.
 #[derive(Clone, Copy)]
 struct Literal {
-    /// Runtime buttons value used by Literal..
     buttons: u32,
-    /// Runtime stick value used by Literal..
     stick: [f32; 2],
-    /// Runtime cstick value used by Literal..
     cstick: [f32; 2],
     /// Frames (or tap pulse width) the content is held.
     hold: u16,
 }
-/// Returns an optional `literal` value.
 /// Gets literal if it is available.
 fn literal(action: Action) -> Option<Literal> {
     let (buttons, stick, cstick, hold) = match action {
@@ -1302,7 +1245,6 @@ fn literal(action: Action) -> Option<Literal> {
 
 // Compile flat branch destinations once. Executing a condition is one bounded
 // lookup; no per-frame scan, allocation or synthetic input frame is needed.
-/// Returns the `facing_jumps` result.
 /// Gets the facing jumps result.
 fn facing_jumps(actions: &[Action]) -> [u8; MAX_ACTIONS] {
     let mut jumps = [u8::MAX; MAX_ACTIONS];
@@ -1340,7 +1282,6 @@ fn stopping_distance(ctx: GameplayContext, speed: f32) -> f32 {
         .filter(|b| b.is_finite() && *b > 0.)
         .map_or(0., |b| speed * speed / (2. * b))
 }
-/// Determines whether the `ledge_arrived` condition holds.
 /// Checks whether ledge arrived.
 fn ledge_arrived(ctx: GameplayContext, goal: f32, tolerance: f32, brake: f32) -> bool {
     if (ctx.position[0] - goal).abs() > tolerance || !ctx.velocity[0].is_finite() {
@@ -1356,7 +1297,6 @@ fn ledge_arrived(ctx: GameplayContext, goal: f32, tolerance: f32, brake: f32) ->
                     <= tolerance
             })
 }
-/// Returns an optional `ledge_goal` value.
 /// Gets ledge goal if it is available.
 fn ledge_goal(
     ctx: GameplayContext,
@@ -1383,7 +1323,6 @@ fn ledge_goal(
     let goal = anchor[0] + side * offset;
     goal.is_finite().then_some(goal)
 }
-/// Returns the `shield_grab_input` result.
 /// Gets the shield grab input result.
 fn shield_grab_input(status: i32, out: ControllerOutput, right: [f32; 2]) -> ControllerOutput {
     if out.requested & MAPPER_R != 0 {
@@ -1392,12 +1331,10 @@ fn shield_grab_input(status: i32, out: ControllerOutput, right: [f32; 2]) -> Con
         out
     }
 }
-/// Determines whether the `shielding` condition holds.
 /// Checks whether shielding.
 fn shielding(status: i32) -> bool {
     matches!(status, GUARD_ON | GUARD | GUARD_DAMAGE)
 }
-/// Determines whether the `condition_met` condition holds.
 /// Checks whether condition met.
 fn condition_met(
     condition: Condition,
@@ -1446,7 +1383,6 @@ fn shield_input_status(ctx: GameplayContext) -> i32 {
 }
 
 // Native statuses: guard-on, guard, guard-off, guard-damage.
-/// Determines whether the `shield_handoff_needed` condition holds.
 /// Checks whether shield handoff needed.
 fn shield_handoff_needed(action: Action, status: i32, ground: i32) -> bool {
     if ground != situation::GROUND || !(GUARD_ON..=GUARD_DAMAGE).contains(&status) {
@@ -1482,7 +1418,6 @@ fn shield_handoff_needed(action: Action, status: i32, ground: i32) -> bool {
     }
     !crate::policies::out_of_shield::is_direct_shield_cancel(buttons, stick, cstick)
 }
-/// Returns the `cstick_buttons` result.
 /// Gets the cstick buttons result.
 fn cstick_buttons(stick: [f32; 2]) -> u32 {
     (if stick[0] > 0. {
@@ -1499,7 +1434,6 @@ fn cstick_buttons(stick: [f32; 2]) -> u32 {
         0
     })
 }
-/// Returns the `controls` result.
 /// Gets the controls result.
 fn controls(stick: [f32; 2], requested: u32) -> ControllerOutput {
     ControllerOutput {
@@ -1510,12 +1444,10 @@ fn controls(stick: [f32; 2], requested: u32) -> ControllerOutput {
         ..ControllerOutput::default()
     }
 }
-/// Returns the `neutral` result.
 /// Gets the neutral result.
 fn neutral() -> ControllerOutput {
     controls([0.0; 2], 0)
 }
-/// Returns the `guard_hold` result.
 /// Gets the guard hold result.
 fn guard_hold() -> ControllerOutput {
     controls([0.0; 2], MAPPER_ZR)
@@ -1526,14 +1458,12 @@ fn facing_toward(ctx: GameplayContext, target_x: f32) -> Option<bool> {
     let dot = (target_x - ctx.position[0]) * ctx.facing;
     (dot.is_finite() && ctx.facing.abs() >= 0.5 && dot.abs() > 0.001).then_some(dot > 0.0)
 }
-/// Returns an optional `facing_saved_ledge` value.
 /// Gets facing saved ledge if it is available.
 fn facing_saved_ledge(ctx: GameplayContext, anchor: Option<[f32; 2]>) -> Option<bool> {
     let anchor = anchor.filter(|p| finite2(*p))?;
     facing_toward(ctx, anchor[0])
 }
 
-/// Returns the `direction` result.
 /// Gets the direction result.
 fn direction(
     d: Direction,

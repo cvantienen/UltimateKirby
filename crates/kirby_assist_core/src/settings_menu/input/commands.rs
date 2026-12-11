@@ -90,11 +90,16 @@ impl MenuSelection {
         let action = if command & MAPPER_B != 0 {
             Some("Back")
         } else if self.training_tab_focus {
-            if select {
-                self.training_tab_focus = false;
+            let vertical = s.pad == DPAD_UP || s.pad == DPAD_DOWN;
+            let repeat = self.hold.step(if vertical { s.pad } else { 0 });
+            if vertical && (s.pad_pressed() || repeat) {
+                self.training_category = cycle(self.training_category as usize,
+                    Self::TRAINING_CATEGORIES.len(), s.pad == DPAD_DOWN) as u8;
                 self.content_changed();
+            } else if select {
+                self.set_training_category(self.training_category);
             }
-            None
+            return Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS));
         } else if self.appearance_page() {
             if command & MAPPER_Y != 0 {
                 Some("Save appearance")

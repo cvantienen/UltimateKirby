@@ -1077,9 +1077,9 @@ fn short_sequence_choice_list_does_not_reserve_a_third_of_the_workspace() {
     unsafe { full::render(&snapshot, 1280.0, 720.0); }
     TRACE.with(|t| {
         let t = t.borrow();
-        let preview = t.finished.iter().find(|r| r.name == "##preview_choices").unwrap();
-        let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
-        assert!(preview.height < workspace.height * 0.25);
+        assert!(!t.finished.iter().any(|r| r.name == "##preview_choices"));
+        let maximum = menu.appearance.panel_size(1280., 720.);
+        assert!(t.window_size[1] < maximum[1]);
         assert_eq!((t.colors, t.vars, t.fonts, t.wraps), (0, 0, 0, 0));
     });
 }
@@ -1155,21 +1155,20 @@ fn direct_controls_restore_and_save_appearance() {
 }
 
 #[test]
-fn sequence_preview_publishes_steps_without_enabling_editing() {
+fn sequence_browsing_hides_steps_until_editing() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.row = MenuRow::Neutral;
     let before = (menu.choices, menu.revision, menu.recipe_editing);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
-    assert!(!snapshot.body.is_empty());
+    assert!(snapshot.body.is_empty() && snapshot.timing.is_empty());
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
     unsafe { full::render(&snapshot, 1280.0, 720.0); }
     TRACE.with(|t| {
         let t = t.borrow();
-        assert!(t.text.iter().any(|s| s.starts_with("SEQUENCE PREVIEW")));
-        assert!(t.finished.iter().any(|r| r.name == "##recipe_actions"));
-        assert!(t.rectangles >= snapshot.body.len());
+        assert!(!t.text.iter().any(|s| s.starts_with("SEQUENCE PREVIEW")));
+        assert!(!t.finished.iter().any(|r| r.name == "##recipe_actions"));
     });
     assert_eq!(before, (menu.choices, menu.revision, menu.recipe_editing));
 }
@@ -1545,7 +1544,7 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
             MenuSelection::TRAINING_CATEGORIES.len()
         );
         let controls = snapshot.direct_controls.as_ref().unwrap().to_str().unwrap();
-        assert!(controls.contains("D-pad") && controls.contains("R3 select"));
+        assert!(controls.contains("Hold L") && controls.contains("R3"));
         assert!(!controls.contains("R3 edit") && !controls.contains("A manage"));
     }
     input(&mut m, p, 0, true);

@@ -44,6 +44,12 @@ impl State {
     }
 
     pub(super) fn observe(&mut self, sample: MatchSample, now: Instant) {
+        if self.generation != Some(sample.generation)
+            && self.skipped_generation != Some(sample.generation)
+        {
+            self.samples = 0;
+            self.capture_error = None;
+        }
         self.samples = self.samples.saturating_add(1);
         if let Some(previous) = self.last_sample {
             let gap = now.saturating_duration_since(previous);

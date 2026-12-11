@@ -14,11 +14,9 @@ pub const ESCAPE: i32 = crate::fighters::native_states::ESCAPE;
 /// Runtime Smash data carried by `Context`.
 #[derive(Clone, Copy)]
 pub struct Context {
-    /// Runtime object value used by Context..
     pub object: u32,
     /// native fighter status.
     pub status: i32,
-    /// Runtime situation value used by Context..
     pub situation: i32,
     /// native animation/motion ID.
     pub motion: u64,
@@ -26,16 +24,13 @@ pub struct Context {
     pub frame: f32,
     /// native animation playback rate.
     pub rate: f32,
-    /// Runtime stopped value used by Context..
     pub stopped: bool,
-    /// Runtime can spot dodge value used by Context..
     pub can_spot_dodge: bool,
     /// world-space position.
     pub position: [f32; 2],
     /// world-space velocity.
     pub velocity: [f32; 2],
 }
-/// Determines whether the `ground_status` condition holds.
 /// Checks whether ground status.
 pub fn ground_status(status: i32) -> bool {
     crate::policies::reaction_rules::automatic_start_status(status)
@@ -43,7 +38,6 @@ pub fn ground_status(status: i32) -> bool {
 }
 // Held shields may have a stationary animation. Only these guard states may
 // use a zero motion rate; native escape readiness still gates every new request.
-/// Determines whether the `stationary_guard` condition holds.
 /// Checks whether stationary guard.
 fn stationary_guard(c: Context) -> bool {
     matches!(
@@ -51,7 +45,6 @@ fn stationary_guard(c: Context) -> bool {
         crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD
     ) && c.rate == 0.0
 }
-/// Determines whether the `valid_clock_rate` condition holds.
 /// Checks whether valid clock rate.
 fn valid_clock_rate(c: Context) -> bool {
     c.rate.is_finite() && (c.rate > 0.0 || stationary_guard(c))
@@ -75,11 +68,8 @@ pub struct Target {
     pub velocity: [f32; 2],
     /// left/right facing sign.
     pub facing: f32,
-    /// Runtime first value used by Target..
     pub first: u8,
-    /// Runtime last value used by Target..
     pub last: u8,
-    /// Runtime reach value used by Target..
     pub reach: f32,
 }
 /// Runtime Smash data carried by `Track`.
@@ -95,7 +85,6 @@ struct Track {
     frame: f32,
     /// native animation playback rate.
     rate: f32,
-    /// Runtime used value used by Track..
     used: bool,
 }
 
@@ -105,11 +94,8 @@ type Tracks = [Option<Track>; crate::shared::observations::battle_objects::FIGHT
 /// Runtime Smash data carried by `ThreatWindow`.
 #[derive(Clone, Copy)]
 struct ThreatWindow {
-    /// Runtime lookahead value used by ThreatWindow..
     lookahead: f32,
-    /// Runtime padding value used by ThreatWindow..
     padding: f32,
-    /// Runtime height value used by ThreatWindow..
     height: f32,
 }
 
@@ -125,7 +111,6 @@ fn is_grab_target(target: Target) -> bool {
         && target.frame >= 0.0
 }
 
-/// Returns an optional `track_grabs` value.
 /// Gets track grabs if it is available.
 fn track_grabs(
     old: Tracks,
@@ -199,7 +184,6 @@ fn track_grabs(
 pub fn contact(c: Context, t: Target) -> Option<f32> {
     contact_with_lookahead(c, t, LOOKAHEAD)
 }
-/// Returns an optional `contact_with_lookahead` value.
 /// Gets contact with lookahead if it is available.
 pub fn contact_with_lookahead(c: Context, t: Target, lookahead: f32) -> Option<f32> {
     contact_with_shape(
@@ -210,7 +194,6 @@ pub fn contact_with_lookahead(c: Context, t: Target, lookahead: f32) -> Option<f
         fighter_tuning::DEFAULT_GRAB_DODGE_HEIGHT,
     )
 }
-/// Returns an optional `contact_with_shape` value.
 /// Gets contact with shape if it is available.
 pub fn contact_with_shape(
     c: Context,
@@ -476,33 +459,22 @@ impl Runtime {
 /// Runtime Smash data carried by `SpotDodge`.
 #[derive(Default)]
 pub struct SpotDodge {
-    /// Runtime object value used by SpotDodge..
     object: Option<u32>,
-    /// Runtime previous value used by SpotDodge..
     previous: Option<(i32, u64, f32, f32)>,
-    /// Runtime tracks value used by SpotDodge..
     tracks: [Option<Track>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY],
     /// selected opponent/projectile target.
     target: Option<u32>,
-    /// Runtime age value used by SpotDodge..
     age: f32,
     /// controller input output.
     output: ControllerOutput,
-    /// Runtime response value used by SpotDodge..
     response: crate::policies::defense_response::Response,
-    /// Runtime punish target value used by SpotDodge..
     punish_target: Option<u32>,
-    /// Runtime mapped value used by SpotDodge..
     mapped: u8,
-    /// Runtime last mapped value used by SpotDodge..
     last_mapped: Option<i64>,
-    /// Runtime dodge delivered value used by SpotDodge..
     dodge_delivered: bool,
-    /// Runtime punish clock value used by SpotDodge..
     punish_clock: crate::policies::ledge_trap::NativeAttempt,
 }
 impl SpotDodge {
-    /// Updates the `suspend_response` state using the supplied inputs.
     pub fn suspend_response(&mut self) {
         self.punish_target = None;
         self.punish_clock = Default::default();
@@ -528,38 +500,30 @@ impl SpotDodge {
         self.punish_target = None;
         self.punish_clock = Default::default();
     }
-    /// Returns an optional `follow_target` value.
     pub fn follow_target(&self) -> Option<u32> {
         self.response
             .target()
             .or(self.punish_target)
             .or(self.target)
     }
-    /// Determines whether the `direct_up_b` condition holds.
     pub fn direct_up_b(&self) -> bool {
         self.response.automatic_up_b()
     }
-    /// Determines whether the `up_b_delivery_started` condition holds.
     pub fn up_b_delivery_started(&self) -> bool {
         self.response.up_b_delivery_started()
     }
-    /// Determines whether the `up_b_receipt_pending` condition holds.
     pub fn up_b_receipt_pending(&self) -> bool {
         self.response.up_b_receipt_pending()
     }
-    /// Determines whether the `awaiting_up_b` condition holds.
     pub fn awaiting_up_b(&self) -> bool {
         self.response.awaiting_up_b()
     }
-    /// Updates the `attempted_up_special` state using the supplied inputs.
     pub fn attempted_up_special(&mut self, tick: i64, target: u32) {
         self.response.attempted_up_special(tick, target);
     }
-    /// Updates the `mapped_up_special` state using the supplied inputs.
     pub fn mapped_up_special(&mut self, tick: i64, target: u32) {
         self.response.mapped_up_special(tick, target);
     }
-    /// Determines whether the `punish_committed` condition holds.
     pub fn punish_committed(&self) -> bool {
         self.response.target().is_some()
     }
@@ -568,15 +532,12 @@ impl SpotDodge {
     pub fn punish_pending(&self) -> bool {
         self.punish_target.is_some() || self.punish_committed()
     }
-    /// Determines whether the `grab_delivery_pending` condition holds.
     pub fn grab_delivery_pending(&self) -> bool {
         self.response.grab_delivery_pending()
     }
-    /// Updates the `mapped_grab` state using the supplied inputs.
     pub fn mapped_grab(&mut self, tick: i64, target: u32) {
         self.response.mapped_grab(tick, target);
     }
-    /// Updates the `delivery_tick` state using the supplied inputs.
     pub fn delivery_tick(&mut self, tick: i64) {
         self.response.delivery_tick(tick);
         if self.dodge_delivered {
@@ -587,19 +548,15 @@ impl SpotDodge {
     pub fn needs_ground(&self) -> bool {
         self.response.needs_ground()
     }
-    /// Determines whether the `attack_hold` condition holds.
     pub fn attack_hold(&self) -> bool {
         self.response.attack_hold()
     }
-    /// Returns an optional `right_stick` value.
     pub fn right_stick(&self) -> Option<[f32; 2]> {
         self.response.right_stick()
     }
-    /// Determines whether the `walking` condition holds.
     pub fn walking(&self) -> bool {
         self.response.walking()
     }
-    /// Returns the `punish_configured` result.
     pub fn punish_configured(
         &mut self,
         enabled: bool,
@@ -664,7 +621,6 @@ impl SpotDodge {
             self.dodge_wait_tick(tick);
         }
     }
-    /// Updates the `dodge_wait_tick` state using the supplied inputs.
     fn dodge_wait_tick(&mut self, tick: i64) {
         if self.target.is_some() && self.last_mapped != Some(tick) {
             self.mapped = self.mapped.saturating_add(1);
@@ -965,15 +921,11 @@ pub mod roll_read {
         pub rate: f32,
         /// world-space position.
         pub position: [f32; 2],
-        /// Runtime velocity x value used by Target..
         pub velocity_x: f32,
-        /// Runtime vulnerable in value used by Target..
         pub vulnerable_in: Option<f32>,
-        /// Runtime actionable in value used by Target..
         pub actionable_in: Option<f32>,
     }
     impl Target {
-        /// Determines whether the `vulnerable_now` condition holds.
         pub fn vulnerable_now(&self) -> bool {
             self.vulnerable_in.is_some_and(|v| v.is_finite() && v <= 0.)
         }

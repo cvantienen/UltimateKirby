@@ -1,7 +1,6 @@
 //! Explicit-save serialization and surgical catalog edits; never called by execution.
 use super::*;
 
-/// Returns the `button_names` result.
 /// Gets the button names result.
 fn button_names(buttons: u32) -> Result<String, String> {
     let known = BUTTON_TOKENS
@@ -48,7 +47,6 @@ fn input_action(
     Ok(format!("{name}:{names}:{}:{}", stick[0], stick[1]))
 }
 
-/// Returns the `action` result.
 /// Gets the action result.
 fn action(a: Action) -> Result<String, String> {
     Ok(match a {
@@ -541,7 +539,6 @@ pub fn update_named(
     validate_output(&output)?;
     super::layout::for_save(source, output)
 }
-/// Returns the `delete` result.
 /// Gets the delete result.
 pub fn delete(
     source: &str,

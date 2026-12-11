@@ -20,7 +20,6 @@ pub struct AssistSettings {
     /// Numeric-only startup adjustments; these cannot register new actions.
     /// Resolved move timings and response switches for our selected fighter.
     pub fighter: FighterGrabData,
-    /// Runtime responses value used by AssistSettings..
     pub responses: LedgeResponses,
     /// Stores whether `AssistSettings` is enabled.
     pub enabled: bool,
@@ -32,13 +31,10 @@ pub struct AssistSettings {
     // away; it does not enlarge Kirby's real hitbox and can create more whiffs.
     /// Broad target acquisition limits in world units.
     pub horizontal_range: f32,
-    /// Runtime vertical range value used by AssistSettings..
     pub vertical_range: f32,
     // Follow limits keep the acquired opponent through its get-up travel;
     // acquisition limits above decide whether to acquire it in the first place.
-    /// Runtime follow range value used by AssistSettings..
     pub follow_range: f32,
-    /// Runtime follow vertical range value used by AssistSettings..
     pub follow_vertical_range: f32,
     /// Preserve player movement between response inputs.
     pub manual_spacing: bool,
@@ -47,12 +43,10 @@ pub struct AssistSettings {
     /// Baseline horizontal walk strength: normal cap is -0.02, near-full
     /// horizontal cap is +0.03, both bounded to 0.1..0.45.
     pub walk_strength: f32,
-    /// Runtime auto position value used by AssistSettings..
     pub auto_position: bool,
     /// Heuristic stage-side stance offset, not a universal optimal location.
     pub stand_distance: f32,
     // Unlike distances, move_strength is normalized stick magnitude (0..1).
-    /// Runtime move strength value used by AssistSettings..
     pub move_strength: f32,
     /// Legacy parsed setting. Captures always return control to the player.
     pub throw_outward: bool,

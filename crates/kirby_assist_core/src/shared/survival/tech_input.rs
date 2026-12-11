@@ -173,7 +173,6 @@ const MAX_GUARD_PREPARATION_ADVANCES: u8 = 3;
 /// Runtime Smash data carried by `TechContext`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TechContext {
-    /// Runtime object value used by TechContext..
     pub object: u32,
     /// native fighter status.
     pub status: i32,
@@ -183,15 +182,10 @@ pub struct TechContext {
     pub frame: f32,
     /// native animation playback rate.
     pub rate: f32,
-    /// Runtime stopped value used by TechContext..
     pub stopped: bool,
-    /// Runtime remaining stop value used by TechContext..
     pub remaining_stop: u64,
-    /// Runtime contact in value used by TechContext..
     pub contact_in: Option<f32>,
-    /// Runtime input delay value used by TechContext..
     pub input_delay: f32,
-    /// Runtime previous guard value used by TechContext..
     pub previous_guard: bool,
     /// Native adapter verified that guard cannot become an ordinary air dodge.
     /// Prepare release before imminent contact, without pressing shield early.
@@ -202,7 +196,6 @@ impl TechContext {
     fn forecast_contact(&self) -> Option<f32> {
         self.contact_in.filter(|c| c.is_finite() && *c >= 0.)
     }
-    /// Returns the `input_lead` result.
     fn input_lead(&self) -> f32 {
         self.input_delay.clamp(0., MAX_INPUT_DELAY_FRAMES)
     }
@@ -283,32 +276,22 @@ pub struct TechDiagnostic {
 
 #[derive(Default)]
 pub struct TechInput {
-    /// Runtime last value used by TechInput..
     last: Option<TechContext>,
     /// controller input output.
     output: TechOutput,
-    /// Runtime waiting for mapper value used by TechInput..
     waiting_for_mapper: bool,
-    /// Runtime cooldown value used by TechInput..
     cooldown: f32,
-    /// Runtime cooldown setting value used by TechInput..
     cooldown_setting: u16,
-    /// Runtime reaction remaining value used by TechInput..
     reaction_remaining: Option<f32>,
-    /// Runtime native guard value used by TechInput..
     native_guard: Option<bool>,
-    /// Runtime delivery value used by TechInput..
     delivery: Option<Delivery>,
     reason: TechReason,
 }
 /// Runtime Smash data carried by `Delivery`.
 #[derive(Clone, Copy)]
 struct Delivery {
-    /// Runtime stamp value used by Delivery..
     stamp: TechContext,
-    /// Runtime reaction value used by Delivery..
     reaction: Option<f32>,
-    /// Runtime advances value used by Delivery..
     advances: u8,
 }
 impl Delivery {
@@ -358,11 +341,9 @@ impl TechInput {
         self.delivery = None;
         self.output = TechOutput::default();
     }
-    /// Returns an optional `last_observation` value.
     pub fn last_observation(&self) -> Option<TechContext> {
         self.last
     }
-    /// Returns the `cooldown_remaining` result.
     pub fn cooldown_remaining(&self) -> f32 {
         self.cooldown
     }

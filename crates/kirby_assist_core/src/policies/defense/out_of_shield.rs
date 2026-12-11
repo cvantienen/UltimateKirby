@@ -73,7 +73,6 @@ impl Runtime {
     }
 }
 
-/// Returns the `copied_target` result.
 /// Gets the copied target result.
 fn copied_target(target: &ObservedTarget) -> Opponent {
     target.opponent(target.situation, None)
@@ -114,7 +113,6 @@ pub(super) fn nearest_enemy(
         })
 }
 
-/// Determines whether the `target_within_range` condition holds.
 /// Checks whether target within range.
 pub(super) fn target_within_range(
     origin: [f32; 2],
@@ -222,15 +220,12 @@ pub struct Target {
     pub velocity: [f32; 2],
     /// grounded-state observation.
     pub grounded: bool,
-    /// Runtime dangerous value used by Target..
     pub dangerous: bool,
-    /// Runtime recovery value used by Target..
     pub recovery: Option<f32>,
 }
 /// Runtime Smash data carried by `Context`.
 #[derive(Clone, Copy)]
 pub struct Context {
-    /// Runtime object value used by Context..
     pub object: u32,
     /// native fighter-kind ID.
     pub kind: i32,
@@ -242,7 +237,6 @@ pub struct Context {
     pub frame: f32,
     /// native animation playback rate.
     pub rate: f32,
-    /// Runtime stopped value used by Context..
     pub stopped: bool,
     /// grounded-state observation.
     pub grounded: bool,
@@ -250,43 +244,28 @@ pub struct Context {
     pub position: [f32; 2],
     /// left/right facing sign.
     pub facing: f32,
-    /// Runtime shield ready value used by Context..
     pub shield_ready: bool,
-    /// Runtime can grab value used by Context..
     pub can_grab: bool,
-    /// Runtime can jump value used by Context..
     pub can_jump: bool,
-    /// Runtime can up special value used by Context..
     pub can_up_special: bool,
-    /// Runtime threatened value used by Context..
     pub threatened: bool,
 }
 /// Runtime Smash data carried by `OutOfShield`.
 #[derive(Default)]
 pub struct OutOfShield {
-    /// Runtime object value used by OutOfShield..
     object: Option<u32>,
     /// native fighter-kind ID.
     kind: Option<i32>,
     /// selected opponent/projectile target.
     target: Option<u32>,
-    /// Runtime guarded value used by OutOfShield..
     guarded: bool,
-    /// Runtime response value used by OutOfShield..
     response: crate::policies::defense_response::Response,
-    /// Runtime simple value used by OutOfShield..
     simple: simple::Grab,
-    /// Runtime shield up b value used by OutOfShield..
     shield_up_b: shield_up_b::ShieldUpB,
-    /// Runtime configured response value used by OutOfShield..
     configured_response: bool,
-    /// Runtime configured backup value used by OutOfShield..
     configured_backup: bool,
-    /// Runtime configured shielded value used by OutOfShield..
     configured_shielded: bool,
-    /// Runtime configured grab wait value used by OutOfShield..
     configured_grab_wait: bool,
-    /// Runtime configured settling value used by OutOfShield..
     configured_settling: bool,
     guard_hold: crate::policies::autopilot_guard::GuardHold,
 }
@@ -311,7 +290,6 @@ impl OutOfShield {
         }
     }
 
-    /// Updates the `bind_actor` state using the supplied inputs.
     fn bind_actor(&mut self, c: Context) {
         if self.object != Some(c.object) || self.kind != Some(c.kind) {
             *self = Self::default();
@@ -361,7 +339,6 @@ impl OutOfShield {
             self.response.mapped_grab(tick, target);
         }
     }
-    /// Determines whether the `configured_committed` condition holds.
     pub fn configured_committed(&self) -> bool {
         self.configured_response
     }
@@ -369,11 +346,9 @@ impl OutOfShield {
     pub fn needs_ground(&self) -> bool {
         self.configured_response && self.response.needs_ground()
     }
-    /// Determines whether the `attack_hold` condition holds.
     pub fn attack_hold(&self) -> bool {
         self.response.attack_hold()
     }
-    /// Returns an optional `right_stick` value.
     pub fn right_stick(&self) -> Option<[f32; 2]> {
         if self.configured_response {
             self.response.right_stick()
@@ -383,7 +358,6 @@ impl OutOfShield {
             self.response.right_stick()
         }
     }
-    /// Determines whether the `walking` condition holds.
     pub fn walking(&self) -> bool {
         self.response.walking()
     }
@@ -461,25 +435,20 @@ impl OutOfShield {
             AutomaticConfig::default(),
         )
     }
-    /// Determines whether the `shield_up_b_pending` condition holds.
     pub fn shield_up_b_pending(&self) -> bool {
         self.shield_up_b.active() || self.configured_response && self.response.automatic_up_b()
     }
-    /// Determines whether the `up_b_delivery_started` condition holds.
     pub fn up_b_delivery_started(&self) -> bool {
         self.shield_up_b.delivery_started()
             || self.configured_response && self.response.up_b_delivery_started()
     }
-    /// Determines whether the `up_b_receipt_pending` condition holds.
     pub fn up_b_receipt_pending(&self) -> bool {
         self.shield_up_b.receipt_pending()
             || self.configured_response && self.response.up_b_receipt_pending()
     }
-    /// Determines whether the `awaiting_up_b` condition holds.
     pub fn awaiting_up_b(&self) -> bool {
         self.shield_up_b.awaiting() || self.configured_response && self.response.awaiting_up_b()
     }
-    /// Updates the `attempted_up_special` state using the supplied inputs.
     pub fn attempted_up_special(&mut self, tick: i64, target: u32) {
         if self.configured_response {
             self.response.attempted_up_special(tick, target);
@@ -487,7 +456,6 @@ impl OutOfShield {
             self.shield_up_b.attempted(tick, target);
         }
     }
-    /// Updates the `mapped_up_special` state using the supplied inputs.
     pub fn mapped_up_special(&mut self, tick: i64, target: u32) {
         if self.configured_response {
             self.response.mapped_up_special(tick, target);
@@ -495,17 +463,14 @@ impl OutOfShield {
             self.shield_up_b.mapped(tick, target);
         }
     }
-    /// Determines whether the `grab_delivery_pending` condition holds.
     pub fn grab_delivery_pending(&self) -> bool {
         self.simple.delivery_pending() || self.response.grab_delivery_pending()
     }
-    /// Updates the `delivery_tick` state using the supplied inputs.
     pub fn delivery_tick(&mut self, tick: i64) {
         self.shield_up_b.delivery_tick(tick);
         self.simple.delivery_tick(tick);
         self.response.delivery_tick(tick);
     }
-    /// Determines whether the `automatic_grab_pending` condition holds.
     pub fn automatic_grab_pending(&self) -> bool {
         self.simple.active() && !self.configured_response && !self.configured_settling
     }

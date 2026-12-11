@@ -1,12 +1,12 @@
 //! Held, input-only spacing. Distances are root-based estimates, not hitbox edits.
-use crate::shared::observations::gameplay::ControllerOutput;
-use crate::shared::observations::gameplay::GameplayContext;
-use crate::shared::observations::gameplay::Opponent;
+use crate::fighters::native_states::situation;
+use crate::fighters::native_states::status;
 use crate::shared::native_input::GAMEPLAY_BUTTONS;
 use crate::shared::native_input::MAPPER_A;
 use crate::shared::native_input::SEQUENCE_JUMP_BUTTONS;
-use crate::fighters::native_states::situation;
-use crate::fighters::native_states::status;
+use crate::shared::observations::gameplay::ControllerOutput;
+use crate::shared::observations::gameplay::GameplayContext;
+use crate::shared::observations::gameplay::Opponent;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Config {
@@ -52,11 +52,9 @@ pub struct Spacing {
     delivered_tick: Option<i64>,
     release_tick: Option<i64>,
     aim: Option<(u32, i32, [f32; 2])>,
-    prepared_tick: Option<i64>,
     retreating: bool,
     output_retreat: bool,
     stopped: bool,
-    recovery_seen: bool,
     air_retreating: bool,
 }
 
@@ -83,8 +81,16 @@ impl Runtime {
         self.output
     }
 
-    pub fn evaluate(&mut self, tick: i64, config: Config, context: GameplayContext, target: Option<Opponent>) {
-        self.output = self.policy.get_or_insert_with(Default::default)
+    pub fn evaluate(
+        &mut self,
+        tick: i64,
+        config: Config,
+        context: GameplayContext,
+        target: Option<Opponent>,
+    ) {
+        self.output = self
+            .policy
+            .get_or_insert_with(Default::default)
             .sample(tick, true, config, context, target);
     }
 
@@ -133,18 +139,8 @@ impl Spacing {
             if self.output.attack {
                 self.delivered_tick = Some(tick);
                 self.retreating = true;
-                self.recovery_seen = false;
             } else {
                 self.release_tick = Some(tick);
-                if !self.output_retreat
-                    && self
-                        .output
-                        .controller
-                        .stick
-                        .is_some_and(|stick| stick != [0.; 2])
-                {
-                    self.prepared_tick = Some(tick);
-                }
             }
         }
     }
@@ -169,12 +165,10 @@ impl Spacing {
             let attack_ready = self.aim.is_some_and(|(id, situation, direction)| {
                 situation == c.situation
                     && ready(c, direction)
-                    && (!self.output.attack
-                        || c.situation == crate::fighters::native_states::situation::AIR
-                        || direction[0] == 0.
-                        || c.facing.signum() == direction[0])
                     && target.filter(valid_target).is_some_and(|enemy| {
-                        enemy.id == id && attack_in_range(config, c, enemy, direction)
+                        enemy.id == id
+                            && attack_safe(config, c, enemy)
+                            && attack_in_range(config, c, enemy, direction)
                     })
             });
             let retreat_ready = target.filter(valid_target).is_some_and(|enemy| {
@@ -192,7 +186,6 @@ impl Spacing {
             });
             if attack_owned && !attack_ready || !attack_owned && (c.stopped || !retreat_ready) {
                 self.output = Output::default();
-                self.prepared_tick = None;
             } else if !attack_owned && self.output.controller.owned != 0 {
                 if let Some(enemy) = target.filter(valid_target) {
                     let side = if enemy.position[0] < c.position[0] {
@@ -217,7 +210,6 @@ impl Spacing {
         self.output_retreat = false;
         let Some(enemy) = target.filter(valid_target) else {
             self.aim = None;
-            self.prepared_tick = None;
             self.output = Output::default();
             return self.output;
         };
@@ -239,14 +231,17 @@ impl Spacing {
                 0.,
             ]
         };
+        let direction = attack_offset(config, c, enemy, direction).map_or(direction, |[x, y]| {
+            if y.abs() > x.abs() {
+                [0., if y < 0. { -1. } else { 1. }]
+            } else {
+                [if x < 0. { -1. } else { 1. }, 0.]
+            }
+        });
         let direction = select_direction(config, c, enemy, direction);
         let aim = (enemy.id, c.situation, direction);
-        if self.aim != Some(aim) {
-            self.aim = Some(aim);
-            self.prepared_tick = None;
-        }
+        self.aim = Some(aim);
         let attack_range = attack_in_range(config, c, enemy, direction);
-        self.recovery_seen |= self.retreating && !c.stopped && !ready(c, direction);
         let released = self.delivered_tick.map_or(true, |press| {
             self.release_tick
                 .is_some_and(|release| release > press && tick > release)
@@ -256,36 +251,32 @@ impl Spacing {
             && c.can_control
             && released
             && (dx.abs() >= retreat_distance(config, true)
-                || self.recovery_seen && ready(c, direction) && attack_range
-                    && (c.hit_confirmed || !retreat_needed(config, c, enemy, false)))
+                || attack_safe(config, c, enemy) && attack_range && ready(c, direction))
         {
             self.retreating = false;
         }
-        if !airborne || attack_range || !retreat_needed(config, c, enemy, true) {
+        if !airborne || !retreat_needed(config, c, enemy, true) {
             self.air_retreating = false;
         } else if retreat_needed(config, c, enemy, false) {
             self.air_retreating = true;
         }
         let mut out = Output::default();
-        if !self.retreating && attack_range && ready(c, direction) {
+        if !self.retreating && attack_safe(config, c, enemy) && attack_range && ready(c, direction)
+        {
             out.controller.owned = GAMEPLAY_BUTTONS & !SEQUENCE_JUMP_BUTTONS
                 | crate::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS
                 | crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
-            let prepared = airborne || self.prepared_tick.is_some_and(|prepared| tick > prepared);
-            let facing_ready = airborne || direction[0] == 0. || c.facing.signum() == direction[0];
-            // Stage grounded direction before A to avoid a smash flick. Air
-            // attacks use the main stick, independent of C-stick configuration.
-            let strength = if airborne { 1. } else { 0.5 };
-            out.controller.stick = Some([direction[0] * strength, direction[1] * strength]);
-            if released && prepared && facing_ready {
+            out.controller.stick = Some([0.; 2]);
+            if released {
                 out.attack = true;
                 out.controller.requested = MAPPER_A;
+                out.right_stick = direction;
             }
         } else {
-            self.prepared_tick = None;
             if !c.stopped
-                && (self.retreating || c.can_control
-                    && (self.air_retreating || retreat_needed(config, c, enemy, false)))
+                && (self.retreating
+                    || c.can_control
+                        && (self.air_retreating || retreat_needed(config, c, enemy, false)))
             {
                 self.output_retreat = true;
                 let strength = if airborne {
@@ -297,14 +288,25 @@ impl Spacing {
                     | MAPPER_A
                     | crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
                 let safe = airborne || c.safe_ground[usize::from(side < 0.)];
-                let retreat =
-                    c.can_control && retreat_needed(config, c, enemy, self.retreating || self.air_retreating) && safe;
+                let retreat = c.can_control
+                    && retreat_needed(config, c, enemy, self.retreating || self.air_retreating)
+                    && safe;
                 out.controller.stick = Some([if retreat { -side * strength } else { 0. }, 0.]);
             }
         }
         self.output = out;
         out
     }
+}
+
+fn attack_safe(config: Config, c: GameplayContext, enemy: Opponent) -> bool {
+    let dx = enemy.position[0] - c.position[0];
+    let side = if dx < 0. { -1. } else { 1. };
+    let closing = (side * (c.velocity[0] - enemy.velocity[0])).max(0.);
+    !c.shield_threat
+        && (closing == 0.
+            || dx.abs() - closing * (config.escape_frames + c.input_delay)
+                >= config.minimum_distance)
 }
 
 fn retreat_needed(config: Config, c: GameplayContext, enemy: Opponent, after_attack: bool) -> bool {
@@ -314,15 +316,19 @@ fn retreat_needed(config: Config, c: GameplayContext, enemy: Opponent, after_att
     let horizon = config.escape_frames + c.input_delay;
     let projected_gap = dx.abs() - closing * horizon;
     let vertical_gap = (enemy.position[1] - c.position[1]).abs();
-    let near_height = vertical_gap <= config.engagement_height
-        + (enemy.velocity[1] - c.velocity[1]).abs() * horizon;
+    let near_height = vertical_gap
+        <= config.engagement_height + (enemy.velocity[1] - c.velocity[1]).abs() * horizon;
     dx.abs() < retreat_distance(config, after_attack)
-        || c.situation == situation::AIR && near_height && closing > 0.0
-            && projected_gap < retreat_distance(config, after_attack)
+        || near_height && closing > 0.0 && projected_gap < retreat_distance(config, after_attack)
         || c.shield_threat && dx.abs() <= config.minimum_distance + config.engagement_range
 }
 
-fn select_direction(config: Config, c: GameplayContext, enemy: Opponent, preferred: [f32; 2]) -> [f32; 2] {
+fn select_direction(
+    config: Config,
+    c: GameplayContext,
+    enemy: Opponent,
+    preferred: [f32; 2],
+) -> [f32; 2] {
     if ready(c, preferred) && attack_in_range(config, c, enemy, preferred) {
         return preferred;
     }
@@ -344,9 +350,14 @@ pub fn can_intercept(config: Config, c: GameplayContext, enemy: Opponent) -> boo
     let dy = enemy.position[1] - c.position[1];
     let preferred = if dy.abs() > dx.abs() {
         [0.0, if dy < 0.0 { -1.0 } else { 1.0 }]
-    } else { [if dx < 0.0 { -1.0 } else { 1.0 }, 0.0] };
+    } else {
+        [if dx < 0.0 { -1.0 } else { 1.0 }, 0.0]
+    };
     let direction = select_direction(config, c, enemy, preferred);
-    valid_context(config, c) && valid_target(&enemy) && ready(c, direction)
+    valid_context(config, c)
+        && valid_target(&enemy)
+        && attack_safe(config, c, enemy)
+        && ready(c, direction)
         && attack_in_range(config, c, enemy, direction)
 }
 
@@ -369,8 +380,13 @@ fn attack_in_range(
     config.engagement_range > 0.
         && attack_contact(config, c, enemy, direction).is_some()
         && attack_offset(config, c, enemy, direction).is_some_and(|[x, y]| {
-            let vertical_move = (direction[1] > 0.0 || c.situation == situation::AIR && direction[1] < 0.0)
-                && crate::fighters::fighter_data::named_move(config.fighter_kind, move_name(c, direction)).is_some();
+            let vertical_move = (direction[1] > 0.0
+                || c.situation == situation::AIR && direction[1] < 0.0)
+                && crate::fighters::fighter_data::named_move(
+                    config.fighter_kind,
+                    move_name(c, direction),
+                )
+                .is_some();
             let (horizontal, vertical) = if vertical_move {
                 (config.engagement_height, config.engagement_range)
             } else {
@@ -410,20 +426,26 @@ fn attack_contact(
     direction: [f32; 2],
 ) -> Option<crate::shared::observations::gameplay::ContactEstimate> {
     use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
-    let data = crate::fighters::fighter_data::named_move(config.fighter_kind, move_name(c, direction));
-    let startup = data.and_then(|m| m.active.iter().map(|w| w.first).min()).map_or(0.0, f32::from);
-    let preparation = if c.situation == situation::GROUND { 1.0 } else { 0.0 };
-    let contact = ContactEstimate::new(startup + c.input_delay + preparation, ContactConfidence::Estimated)?;
+    let data =
+        crate::fighters::fighter_data::named_move(config.fighter_kind, move_name(c, direction));
+    let startup = data
+        .and_then(|m| m.active.iter().map(|w| w.first).min())
+        .map_or(0.0, f32::from);
+    let contact = ContactEstimate::new(startup + c.input_delay, ContactConfidence::Estimated)?;
     // Live targets carry vulnerability evidence; legacy callers without motion
     // retain their position-only fallback rather than inventing a hit status.
     if (enemy.motion.is_some() || enemy.attack_active.is_some())
-        && !enemy.vulnerable && enemy.vulnerable_in.is_none() {
+        && !enemy.vulnerable
+        && enemy.vulnerable_in.is_none()
+    {
         return None;
     }
     if !contact.within_vulnerability_window(enemy.vulnerable_in, None) {
         return None;
     }
-    if enemy.attack_active == Some(true) && !contact.within_vulnerability_window(None, enemy.actionable_in) {
+    if enemy.attack_active == Some(true)
+        && !contact.within_vulnerability_window(None, enemy.actionable_in)
+    {
         return None;
     }
     Some(contact)
@@ -435,9 +457,13 @@ fn attack_offset(
     enemy: Opponent,
     direction: [f32; 2],
 ) -> Option<[f32; 2]> {
-    let current = [enemy.position[0] - c.position[0], enemy.position[1] - c.position[1]];
-    let Some(startup) = crate::fighters::fighter_data::named_move(config.fighter_kind, move_name(c, direction))
-        .and_then(|data| data.active.iter().map(|span| span.first).min())
+    let current = [
+        enemy.position[0] - c.position[0],
+        enemy.position[1] - c.position[1],
+    ];
+    let Some(startup) =
+        crate::fighters::fighter_data::named_move(config.fighter_kind, move_name(c, direction))
+            .and_then(|data| data.active.iter().map(|span| span.first).min())
     else {
         return Some(current);
     };
@@ -451,21 +477,51 @@ fn attack_offset(
     {
         return None;
     }
-    let horizon = f32::from(startup) + c.input_delay
-        + if c.situation == situation::GROUND { 1.0 } else { 0.0 };
-    let displacement = |velocity: [f32; 2], air: Option<crate::shared::observations::gameplay::AirPhysics>| {
-        let y = if let Some(air) = air.and_then(|a| crate::shared::observations::gameplay::AirPhysics::new(a.gravity, a.terminal_speed)) {
-            let terminal = air.terminal_speed.max(-velocity[1]);
-            let accelerating = horizon.min(((velocity[1] + terminal) / air.gravity).max(0.0));
-            velocity[1] * accelerating - 0.5 * air.gravity * accelerating * accelerating
-                - terminal * (horizon - accelerating)
-        } else { velocity[1] * horizon };
-        [velocity[0] * horizon, y]
-    };
-    let own = displacement(c.velocity, (c.situation == situation::AIR).then_some(c.air_physics).flatten());
-    let target = displacement(enemy.velocity, (enemy.situation == situation::AIR).then_some(enemy.air_physics).flatten());
-    let projected = [current[0] + target[0] - own[0], current[1] + target[1] - own[1]];
+    let horizon = f32::from(startup) + c.input_delay;
+    let displacement =
+        |velocity: [f32; 2], air: Option<crate::shared::observations::gameplay::AirPhysics>| {
+            let y = if let Some(air) = air.and_then(|a| {
+                crate::shared::observations::gameplay::AirPhysics::new(a.gravity, a.terminal_speed)
+            }) {
+                let terminal = air.terminal_speed.max(-velocity[1]);
+                let accelerating = horizon.min(((velocity[1] + terminal) / air.gravity).max(0.0));
+                velocity[1] * accelerating
+                    - 0.5 * air.gravity * accelerating * accelerating
+                    - terminal * (horizon - accelerating)
+            } else {
+                velocity[1] * horizon
+            };
+            [velocity[0] * horizon, y]
+        };
+    let own = displacement(
+        c.velocity,
+        (c.situation == situation::AIR)
+            .then_some(c.air_physics)
+            .flatten(),
+    );
+    let target = displacement(
+        enemy.velocity,
+        (enemy.situation == situation::AIR)
+            .then_some(enemy.air_physics)
+            .flatten(),
+    );
+    let projected = [
+        current[0] + target[0] - own[0],
+        current[1] + target[1] - own[1],
+    ];
     projected.iter().all(|v| v.is_finite()).then_some(projected)
+}
+
+/// Late ordinary airborne damage may accept fresh inputs, not resume an old tape.
+/// Capture and fighter-specific forced states remain unavailable.
+pub fn input_available(kind: i32, status: i32, situation: i32, remaining: Option<f32>) -> bool {
+    let recovery = crate::fighters::native_states::airborne_damage_input(status, situation, remaining);
+    if recovery {
+        !crate::fighters::native_states::fighter_noncombat(kind, status)
+            && !crate::fighters::native_states::captured_or_scripted(status)
+    } else {
+        !crate::fighters::native_states::fighter_sequence_interrupted(kind, status)
+    }
 }
 
 fn ready(c: GameplayContext, direction: [f32; 2]) -> bool {

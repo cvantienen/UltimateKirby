@@ -164,9 +164,10 @@ fn final_hitstun_recovery_requests_only_fresh_facing_oil_panic() {
         reflector
             .sample(true, Some(config()), recovery, Some(shot))
             .requested,
-        0
+        MAPPER_B
     );
-    assert!(!reflector.active(), "pre-hit attempt must not resume");
+    assert!(!reflector.awaiting_receipt(), "recovery must discard the pre-hit receipt");
+    reflector.cancel();
     let fresh = Threat {
         generation: 2,
         ..shot
@@ -282,4 +283,52 @@ fn full_bucket_blocks_input_but_late_projectile_requests_immediately() {
             .requested,
         0
     );
+}
+
+#[test]
+fn native_size_changes_projectile_contact_without_changing_startup() {
+    let cfg = config();
+    let giant = cfg.scaled_body(2.).unwrap();
+    assert_eq!(giant.startup, cfg.startup);
+    assert_eq!(giant.horizon(), cfg.horizon());
+    let hit = Hitbox { start: [10., 8., 0.], end: [10., 8., 0.], radius: 1., velocity: [0.; 2] };
+    assert!(predict(cfg, [0.; 3], [0.; 2], 1., 7, hit, true, false).is_none());
+    assert!(predict(giant, [0.; 3], [0.; 2], 1., 7, hit, true, false).is_some());
+    for invalid in [0., -1., f32::NAN, f32::INFINITY] {
+        assert!(cfg.scaled_body(invalid).is_none());
+    }
+}
+
+#[test]
+fn late_damage_recovery_can_retry_a_previously_attempted_projectile_once() {
+    use crate::fighters::native_states::{situation, status};
+    let mut reflector = Reflector::new();
+    let t = Threat { id: 7, generation: 1, in_frames: 8., direction: 1. };
+    assert_eq!(reflector.sample(true, Some(config()), context(status::WAIT, 1.), Some(t)).requested, MAPPER_B);
+    reflector.mapped(1);
+    let mut c = context(status::SPECIAL_LW, 1.);
+    reflector.sample(true, Some(config()), c, None);
+    assert_eq!(reflector.sample(true, Some(config()), context(status::WAIT, 2.), Some(t)), ControllerOutput::NONE);
+    c = context(status::DAMAGE_AIR, 3.);
+    c.situation = situation::AIR;
+    c.can_special = true;
+    assert_eq!(reflector.sample(true, Some(config()), c, Some(t)).requested, MAPPER_B);
+    reflector.mapped(3);
+    assert_eq!(reflector.sample(true, Some(config()), c, Some(t)), ControllerOutput::NONE);
+    assert!(reflector.awaiting_receipt());
+}
+
+#[test]
+fn invalid_reflector_settings_never_reserve_inputs() {
+    use crate::fighters::native_states::status;
+    let t = Threat { id: 7, generation: 1, in_frames: 4., direction: 1. };
+    for cfg in [Config { startup: f32::NAN, ..config() },
+        Config { margin: f32::INFINITY, ..config() },
+        Config { max_hold: -1., ..config() },
+        Config { half_width: 0., ..config() },
+        Config { height: f32::NAN, ..config() }] {
+        let mut reflector = Reflector::new();
+        assert_eq!(reflector.sample(true, Some(cfg), context(status::WAIT, 1.), Some(t)), ControllerOutput::NONE);
+        assert!(!reflector.active());
+    }
 }

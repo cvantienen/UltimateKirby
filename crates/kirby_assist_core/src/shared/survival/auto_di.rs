@@ -10,17 +10,12 @@ mod trajectory {
     /// Runtime Smash data carried by `BlastZone`.
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct BlastZone {
-        /// Runtime left value used by BlastZone..
         pub left: f32,
-        /// Runtime right value used by BlastZone..
         pub right: f32,
-        /// Runtime bottom value used by BlastZone..
         pub bottom: f32,
-        /// Runtime top value used by BlastZone..
         pub top: f32,
     }
     impl BlastZone {
-        /// Determines whether the `contains` condition holds.
         pub fn contains(self, p: [f32; 2]) -> bool {
             [self.left, self.right, self.bottom, self.top, p[0], p[1]]
                 .iter()
@@ -78,7 +73,6 @@ mod trajectory {
             };
             bounds.contains(p).then_some(bounds)
         }
-        /// Returns the `margin` result.
         pub fn margin(self, p: [f32; 2]) -> f32 {
             (p[0] - self.left)
                 .min(self.right - p[0])
@@ -92,17 +86,12 @@ mod trajectory {
     pub struct Trajectory {
         /// world-space position.
         pub position: [f32; 2],
-        /// Runtime blast value used by Trajectory..
         pub blast: BlastZone,
-        /// Runtime hitstun value used by Trajectory..
         pub hitstun: f32,
-        /// Runtime gravity value used by Trajectory..
         pub gravity: f32,
-        /// Runtime fall speed value used by Trajectory..
         pub fall_speed: f32,
     }
     impl Trajectory {
-        /// Determines whether the `valid` condition holds.
         pub fn valid(self) -> bool {
             self.blast.contains(self.position)
                 && self.hitstun.is_finite()
@@ -237,7 +226,6 @@ pub enum Mode {
 pub struct Settings {
     /// Stores whether `Settings` is enabled.
     pub enabled: bool,
-    /// Runtime mode value used by Settings..
     pub mode: Mode,
     /// Legacy adaptive threshold, retained for existing config compatibility.
     pub survival_speed: f32,
@@ -255,11 +243,8 @@ impl Default for Settings {
 /// Runtime Smash data carried by `Context`.
 #[derive(Clone, Copy, Debug)]
 pub struct Context {
-    /// Runtime object value used by Context..
     pub object: u32,
-    /// Runtime damage stop value used by Context..
     pub damage_stop: bool,
-    /// Runtime remaining value used by Context..
     pub remaining: u64,
     /// Native reserved damage velocity, before applying launch DI.
     pub launch: [f32; 2],
@@ -292,15 +277,12 @@ impl Reason {
 /// Runtime Smash data carried by `Decision`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Decision {
-    /// Runtime stick value used by Decision..
     pub stick: [f32; 2],
-    /// Runtime reason value used by Decision..
     pub reason: Reason,
 }
 
 // A small analytic approximation, not a trajectory/collision simulator. Do not
 // infer blast-zone safety, recovery ability, throws or guaranteed true combos.
-/// Returns the `predicted_launch` result.
 /// Gets the predicted launch result.
 pub fn predicted_launch(v: [f32; 2], s: [f32; 2]) -> [f32; 2] {
     let speed = v[0].hypot(v[1]);
@@ -340,7 +322,6 @@ fn usable(settings: Settings, launch: [f32; 2]) -> bool {
         && settings.survival_speed.is_finite()
         && (0.1..=30.0).contains(&settings.survival_speed)
 }
-/// Returns an optional `choose` value.
 /// Gets choose if it is available.
 pub fn choose(settings: Settings, c: Context) -> Option<Decision> {
     if !usable(settings, c.launch) || !c.outward.is_finite() {
@@ -420,25 +401,17 @@ pub fn choose(settings: Settings, c: Context) -> Option<Decision> {
 /// Runtime Smash data carried by `AutoDi`.
 #[derive(Default)]
 pub struct AutoDi {
-    /// Runtime last value used by AutoDi..
     last: Option<(u32, u64)>,
-    /// Runtime key value used by AutoDi..
     key: Option<([f32; 2], f32, Settings)>,
-    /// Runtime decision value used by AutoDi..
     decision: Option<Decision>,
-    /// Runtime manual value used by AutoDi..
     manual: bool,
-    /// Runtime stage key value used by AutoDi..
     stage_key: Option<([f32; 2], f32, Settings, Trajectory)>,
-    /// Runtime stage decision value used by AutoDi..
     stage_decision: Option<Decision>,
 }
 impl AutoDi {
-    /// Determines whether the `manual_override` condition holds.
     pub fn manual_override(&self) -> bool {
         self.manual
     }
-    /// Returns an optional `decision` value.
     pub fn decision(&self) -> Option<Decision> {
         self.decision
     }

@@ -68,19 +68,13 @@ mod defense_helper_tests;
 /// Runtime Smash data carried by `Response`.
 #[derive(Default)]
 pub struct Response {
-    /// Runtime plan value used by Response..
     plan: Option<InputTimeline>,
     /// selected opponent/projectile target.
     target: Option<u32>,
-    /// Runtime up b value used by Response..
     up_b: UpBFlow,
-    /// Runtime configured value used by Response..
     configured: bool,
-    /// Runtime grab sent value used by Response..
     grab_sent: bool,
-    /// Runtime grab settling value used by Response..
     grab_settling: bool,
-    /// Runtime grab delivery value used by Response..
     grab_delivery: crate::policies::move_input::DeliveryBudget,
 }
 impl Response {
@@ -104,62 +98,49 @@ impl Response {
     pub fn needs_ground(&self) -> bool {
         self.plan.as_ref().is_some_and(InputTimeline::needs_ground)
     }
-    /// Determines whether the `attack_hold` condition holds.
     pub fn attack_hold(&self) -> bool {
         self.plan.as_ref().is_some_and(InputTimeline::attack_hold)
     }
-    /// Returns an optional `right_stick` value.
     pub fn right_stick(&self) -> Option<[f32; 2]> {
         self.plan.as_ref().map(InputTimeline::right_stick)
     }
-    /// Determines whether the `walking` condition holds.
     pub fn walking(&self) -> bool {
         self.plan.as_ref().is_some_and(InputTimeline::walking)
     }
-    /// Determines whether the `automatic_up_b` condition holds.
     pub fn automatic_up_b(&self) -> bool {
         self.up_b.armed() && self.plan.is_some()
     }
-    /// Determines whether the `up_b_delivery_started` condition holds.
     pub fn up_b_delivery_started(&self) -> bool {
         self.automatic_up_b() && self.up_b.started()
     }
-    /// Updates the `attempted_up_special` state using the supplied inputs.
     pub fn attempted_up_special(&mut self, tick: i64, target: u32) {
         if self.automatic_up_b() && self.target == Some(target) {
             self.up_b.attempted(tick);
         }
     }
-    /// Updates the `mapped_up_special` state using the supplied inputs.
     pub fn mapped_up_special(&mut self, tick: i64, target: u32) {
         if self.automatic_up_b() && self.target == Some(target) {
             self.up_b.mapped(tick);
         }
     }
-    /// Determines whether the `configured_committed` condition holds.
     pub fn configured_committed(&self) -> bool {
         self.configured && self.target.is_some()
     }
-    /// Determines whether the `grab_delivery_pending` condition holds.
     pub fn grab_delivery_pending(&self) -> bool {
         self.grab_sent && self.target.is_some()
     }
-    /// Updates the `mapped_grab` state using the supplied inputs.
     pub fn mapped_grab(&mut self, tick: i64, target: u32) {
         if self.configured && self.target == Some(target) {
             self.grab_sent = true;
             self.grab_delivery.mapped(tick);
         }
     }
-    /// Determines whether the `up_b_receipt_pending` condition holds.
     pub fn up_b_receipt_pending(&self) -> bool {
         self.automatic_up_b() && self.up_b.receipt_pending()
     }
-    /// Determines whether the `awaiting_up_b` condition holds.
     pub fn awaiting_up_b(&self) -> bool {
         self.automatic_up_b() && self.up_b.awaiting()
     }
-    /// Updates the `delivery_tick` state using the supplied inputs.
     pub fn delivery_tick(&mut self, tick: i64) {
         if self.grab_sent {
             self.grab_delivery.mapped(tick);
@@ -237,7 +218,6 @@ impl Response {
         self.configured = true;
         true
     }
-    /// Determines whether the `start` condition holds.
     pub fn start(
         &mut self,
         rules: &Resolved,

@@ -147,7 +147,6 @@ pub mod layout {
         }
         Ok(output)
     }
-    /// Returns an optional `assist_group` value.
     fn assist_group(body: &str) -> Option<(usize, &'static str)> {
         let token = body.lines().find_map(|line| {
             let (key, value) = line.split('#').next()?.split_once('=')?;
@@ -216,23 +215,14 @@ mod library {
     /// Runtime Smash data carried by `PackedSequence`.
     #[derive(Debug)]
     struct PackedSequence {
-        /// Runtime actions value used by PackedSequence..
         actions: Box<[Action]>,
-        /// Runtime start delay value used by PackedSequence..
         start_delay: u16,
-        /// Runtime timeout value used by PackedSequence..
         timeout: u16,
-        /// Runtime spatial timeout value used by PackedSequence..
         spatial_timeout: u16,
-        /// Runtime mode value used by PackedSequence..
         mode: Option<ModeBinding>,
-        /// Runtime builtin value used by PackedSequence..
         builtin: Option<Builtin>,
-        /// Runtime while held value used by PackedSequence..
         while_held: bool,
-        /// Runtime ground only value used by PackedSequence..
         ground_only: bool,
-        /// Runtime reaction value used by PackedSequence..
         auto_tilt: Option<crate::policies::posture::TiltSettings>,
         reaction: Rule,
     }
@@ -274,17 +264,12 @@ mod library {
     /// Runtime Smash data carried by `PackedEntry`.
     #[derive(Debug)]
     struct PackedEntry {
-        /// Runtime slot value used by PackedEntry..
         slot: PresetSlot,
-        /// Runtime choice value used by PackedEntry..
         choice: String,
         /// player-facing move/fighter name.
         name: Option<String>,
-        /// Runtime default value used by PackedEntry..
         default: bool,
-        /// Runtime explicit start value used by PackedEntry..
         explicit_start: bool,
-        /// Runtime sequence value used by PackedEntry..
         sequence: PackedSequence,
     }
     /// Runtime Smash data carried by `Fighter`.
@@ -292,7 +277,6 @@ mod library {
     struct Fighter {
         /// player-facing move/fighter name.
         name: String,
-        /// Runtime entries value used by Fighter..
         entries: Vec<PackedEntry>,
     }
     /// Parsed once at startup/on the explicit save worker. Dormant fighters retain
@@ -300,13 +284,9 @@ mod library {
     /// Lookup is indexed by native fighter identity; it never falls back to Kirby.
     #[derive(Debug, Default)]
     pub struct SequenceLibrary {
-        /// Runtime fighters value used by SequenceLibrary..
         fighters: BTreeMap<i32, Fighter>,
-        /// Runtime entries value used by SequenceLibrary..
         entries: usize,
-        /// Runtime tuning value used by SequenceLibrary..
         pub tuning: BTreeMap<i32, Tuning>,
-        /// Runtime templates value used by SequenceLibrary..
         pub templates: Vec<Template>,
     }
     impl SequenceLibrary {
@@ -360,7 +340,6 @@ mod library {
         pub fn is_empty(&self) -> bool {
             self.entries == 0
         }
-        /// Returns the `fighter_entries` result.
         pub fn fighter_entries(&self, kind: i32) -> usize {
             self.fighters.get(&kind).map_or(0, |f| f.entries.len())
         }
@@ -646,67 +625,44 @@ pub enum Action {
     Empty,
     /// Literal canonical controller input, with no action-readiness gate.
     Input {
-        /// Runtime buttons value used by Action..
         buttons: u32,
-        /// Runtime stick value used by Action..
         stick: [f32; 2],
-        /// Runtime frames value used by Action..
         frames: u8,
-        /// Runtime relative value used by Action..
         relative: bool,
     },
     /// Literal input with horizontal axis toward (+) / away from (-) the target.
     /// Direction is captured at step entry; requires a fresh observed target.
     OpponentInput {
-        /// Runtime buttons value used by Action..
         buttons: u32,
-        /// Runtime stick value used by Action..
         stick: [f32; 2],
-        /// Runtime frames value used by Action..
         frames: u8,
     },
     /// Simultaneous gameplay buttons and both sticks; no readiness/move writes.
     Controller {
-        /// Runtime buttons value used by Action..
         buttons: u32,
-        /// Runtime stick value used by Action..
         stick: [f32; 2],
-        /// Runtime cstick value used by Action..
         cstick: [f32; 2],
-        /// Runtime frames value used by Action..
         frames: u8,
-        /// Runtime reference value used by Action..
         reference: InputReference,
-        /// Runtime cstick reference value used by Action..
         cstick_reference: InputReference,
     },
     /// Repeated literal pulses; release stick/buttons between presses.
     Tap {
-        /// Runtime buttons value used by Action..
         buttons: u32,
-        /// Runtime stick value used by Action..
         stick: [f32; 2],
-        /// Runtime hold value used by Action..
         hold: u8,
-        /// Runtime gap value used by Action..
         gap: u8,
-        /// Runtime frames value used by Action..
         frames: u16,
     },
     /// `CStick` option in the `Action` Smash policy state.
     CStick {
-        /// Runtime stick value used by Action..
         stick: [f32; 2],
-        /// Runtime frames value used by Action..
         frames: u8,
     },
     /// Skip when already near; otherwise chase for exactly frames before continuing.
     Chase {
-        /// Runtime gap value used by Action..
         gap: f32,
-        /// Runtime strength value used by Action..
         strength: f32,
-        /// Runtime frames value used by Action..
         frames: u8,
     },
     /// `Wait` option in the `Action` Smash policy state.
@@ -721,12 +677,10 @@ pub enum Action {
     ),
     /// `IfFacingLedge` option in the `Action` Smash policy state.
     IfFacingLedge {
-        /// Runtime away value used by Action..
         away: bool,
     },
     /// Instant current opponent-side branch; no turn or input is performed.
     IfFacingOpponent {
-        /// Runtime away value used by Action..
         away: bool,
     },
     /// `ElseFacing` option in the `Action` Smash policy state.
@@ -735,53 +689,35 @@ pub enum Action {
     EndFacing,
     /// Input-only positioning at a locked ledge's inward offset.
     LedgePosition {
-        /// Runtime offset value used by Action..
         offset: f32,
-        /// Runtime strength value used by Action..
         strength: f32,
-        /// Runtime tolerance value used by Action..
         tolerance: f32,
-        /// Runtime brake value used by Action..
         brake: f32,
-        /// Runtime frames value used by Action..
         frames: u16,
     },
     /// `Approach` option in the `Action` Smash policy state.
     Approach {
-        /// Runtime airborne value used by Action..
         airborne: bool,
-        /// Runtime strength value used by Action..
         strength: f32,
-        /// Runtime frames value used by Action..
         frames: u8,
-        /// Runtime gap value used by Action..
         gap: f32,
     },
     /// `Walk` option in the `Action` Smash policy state.
     Walk {
-        /// Runtime direction value used by Action..
         direction: Direction,
-        /// Runtime units value used by Action..
         units: f32,
-        /// Runtime strength value used by Action..
         strength: f32,
-        /// Runtime min gap value used by Action..
         min_gap: Option<f32>,
     },
     /// `Run` option in the `Action` Smash policy state.
     Run {
-        /// Runtime direction value used by Action..
         direction: Direction,
-        /// Runtime units value used by Action..
         units: f32,
     },
     /// Timed horizontal stick; resolves its spatial direction each update.
     Drift {
-        /// Runtime direction value used by Action..
         direction: Direction,
-        /// Runtime strength value used by Action..
         strength: f32,
-        /// Runtime frames value used by Action..
         frames: u8,
     },
     /// `Range` option in the `Action` Smash policy state.
@@ -798,11 +734,8 @@ pub enum Action {
     ShieldUntilManual,
     /// Continue if true, else wait up to `wait` native frames, then end. Zero is immediate.
     Check {
-        /// Runtime condition value used by Action..
         condition: Condition,
-        /// Runtime value value used by Action..
         value: f32,
-        /// Runtime wait value used by Action..
         wait: u8,
     },
 }
@@ -838,17 +771,13 @@ pub struct Sequence {
     pub timeout: u16,
     /// Budget for supported observation-dependent steps; default 60 frames.
     pub spatial_timeout: u16,
-    /// Runtime mode value used by Sequence..
     pub mode: Option<crate::config::button_bindings::ModeBinding>,
-    /// Runtime builtin value used by Sequence..
     pub builtin: Option<crate::config::button_bindings::Builtin>,
-    /// Runtime while held value used by Sequence..
     pub while_held: bool,
     /// Opt-in: stop this tape if the fighter becomes airborne.
     pub ground_only: bool,
     /// Retired recipe field accepted for compatibility; fighter tilt directions use `[fighter.settings]`.
     pub auto_tilt: Option<crate::policies::posture::TiltSettings>,
-    /// Runtime reaction value used by Sequence..
     pub reaction: crate::policies::reaction_rules::Rule,
 }
 impl Default for Sequence {
@@ -878,21 +807,14 @@ impl Sequence {
 /// Represents a single entry in the catalog, corresponding to a specific fighter and preset slot.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
-    /// Runtime fighter kind value used by Entry..
     pub fighter_kind: i32,
-    /// Runtime fighter value used by Entry..
     pub fighter: String,
-    /// Runtime slot value used by Entry..
     pub slot: PresetSlot,
-    /// Runtime choice value used by Entry..
     pub choice: String,
     /// player-facing move/fighter name.
     pub name: Option<String>,
-    /// Runtime default value used by Entry..
     pub default: bool,
-    /// Runtime explicit start value used by Entry..
     explicit_start: bool,
-    /// Runtime sequence value used by Entry..
     pub sequence: Sequence,
 }
 
@@ -903,7 +825,6 @@ pub struct Template {
     pub id: String,
     /// Human-readable starter label shown in the generic template picker.
     pub name: String,
-    /// Runtime sequence value used by Template..
     pub sequence: Sequence,
 }
 /// Sets the upper bound for templates.
@@ -913,13 +834,9 @@ pub const MAX_TEMPLATES: usize = 64;
 /// Runtime Smash data carried by `Catalog`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Catalog {
-    /// Runtime entries value used by Catalog..
     entries: Vec<Entry>,
-    /// Runtime templates value used by Catalog..
     pub templates: Vec<Template>,
-    /// Runtime universal value used by Catalog..
     pub universal: Option<String>,
-    /// Runtime tuning value used by Catalog..
     pub tuning: std::collections::BTreeMap<i32, crate::fighters::fighter_tuning::Tuning>,
 }
 #[cfg(test)]
@@ -944,19 +861,15 @@ pub mod sequence {
     /// Hold a recipe for this many simulation frames. An empty recipe is a wait.
     #[derive(Clone, Copy, Debug)]
     pub struct InputStep {
-        /// Runtime frames value used by InputStep..
         pub frames: u16,
-        /// Runtime recipe value used by InputStep..
         pub recipe: InputRecipe,
     }
 
     impl InputStep {
-        /// Returns the `hold` result.
         pub const fn hold(frames: u16, recipe: InputRecipe) -> Self {
             Self { frames, recipe }
         }
 
-        /// Returns the `wait` result.
         pub const fn wait(frames: u16) -> Self {
             Self::hold(frames, InputRecipe::NONE)
         }
@@ -966,7 +879,6 @@ pub mod sequence {
     /// Start at zero when the trigger fires. Cancel by stopping evaluation.
     /// Advance only once per simulation frame, never once per hook invocation.
     pub struct InputSequence<'a> {
-        /// Runtime steps value used by InputSequence..
         pub steps: &'a [InputStep],
     }
 

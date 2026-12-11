@@ -16,25 +16,18 @@ use crate::config::settings::AssistSettings;
 /// borrows another fighter's attack. The live automatic path is shield-only.
 #[derive(Clone, Copy, Default)]
 pub struct AutomaticConfig<'a> {
-    /// Runtime shield grab value used by AutomaticConfig..
     pub shield_grab: Option<&'a Sequence>,
-    /// Runtime backup value used by AutomaticConfig..
     pub backup: Option<&'a Sequence>,
 }
 /// Runtime Smash data carried by `AutomaticLimits`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AutomaticLimits {
-    /// Runtime close value used by AutomaticLimits..
     pub close: f32,
-    /// Runtime shield height value used by AutomaticLimits..
     pub shield_height: f32,
-    /// Runtime backup value used by AutomaticLimits..
     pub backup: f32,
-    /// Runtime backup height value used by AutomaticLimits..
     pub backup_height: f32,
 }
 impl AutomaticLimits {
-    /// Returns the `reach` result.
     pub(super) fn reach(self, shielded: bool, startup: Option<f32>) -> simple::Reach {
         simple::Reach {
             range: self.close,
@@ -45,7 +38,6 @@ impl AutomaticLimits {
     }
 }
 impl AutomaticConfig<'_> {
-    /// Returns the `limits` result.
     pub fn limits(self, close: f32) -> AutomaticLimits {
         let close = self.shield_grab.map_or(close, |s| s.reaction.max);
         AutomaticLimits {
@@ -56,7 +48,6 @@ impl AutomaticConfig<'_> {
         }
     }
 }
-/// Determines whether the `literal_input` condition holds.
 /// Checks whether literal input.
 fn literal_input(action: &Action, buttons: u32, stick: [f32; 2], frames: u8) -> bool {
     match action {
@@ -81,7 +72,6 @@ fn literal_input(action: &Action, buttons: u32, stick: [f32; 2], frames: u8) -> 
         _ => false,
     }
 }
-/// Returns an optional `backup_timing` value.
 /// Gets backup timing if it is available.
 fn backup_timing(s: &Sequence) -> Option<super::shield_up_b::Timing> {
     if s.start_delay != 0 || s.timeout < 24 {
@@ -109,29 +99,18 @@ fn backup_timing(s: &Sequence) -> Option<super::shield_up_b::Timing> {
 /// One automatic sample's facts, shared by the steps below.
 #[derive(Clone, Copy)]
 struct Sample<'a> {
-    /// Runtime allowed value used by Sample..
     allowed: bool,
-    /// Runtime c value used by Sample..
     c: Context,
-    /// Runtime context value used by Sample..
     context: GameplayContext,
-    /// Runtime targets value used by Sample..
     targets: [Option<crate::policies::spot_dodge::roll_read::Target>; 8],
-    /// Runtime follow value used by Sample..
     follow: Option<Opponent>,
-    /// Runtime shielded value used by Sample..
     shielded: bool,
-    /// Runtime limits value used by Sample..
     limits: AutomaticLimits,
-    /// Runtime startup value used by Sample..
     startup: Option<f32>,
-    /// Runtime settings value used by Sample..
     settings: AssistSettings,
-    /// Runtime config value used by Sample..
     config: AutomaticConfig<'a>,
 }
 impl Sample<'_> {
-    /// Returns an optional `backup_timing` value.
     fn backup_timing(&self) -> Option<super::shield_up_b::Timing> {
         self.config.backup.and_then(backup_timing)
     }
@@ -351,7 +330,6 @@ impl OutOfShield {
         self.configured_settling = self.simple.delivery_pending();
     }
 
-    /// Returns the `settle_grab` result.
     fn settle_grab(&mut self, f: &Sample) -> ControllerOutput {
         let _ = self.response.sample(false, f.settings, f.context, f.follow);
         self.configured_response = self.response.grab_delivery_pending();
@@ -363,7 +341,6 @@ impl OutOfShield {
         ControllerOutput::default()
     }
 
-    /// Returns the `continue_response` result.
     fn continue_response(&mut self, f: &Sample) -> ControllerOutput {
         let delivered = self.simple.delivery_pending();
         if delivered {
@@ -441,7 +418,6 @@ impl OutOfShield {
         output
     }
 
-    /// Returns the `commit_configured` result.
     fn commit_configured(
         &mut self,
         sequence: Sequence,

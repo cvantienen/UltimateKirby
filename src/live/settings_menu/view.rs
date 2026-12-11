@@ -129,6 +129,7 @@ pub(super) struct Snapshot {
     #[cfg(test)]
     pub(super) controls: Vec<Detail>,
     pub(super) body_details: Vec<Vec<Detail>>,
+    #[cfg(test)]
     pub(super) contextual_help: Option<CString>,
     pub(super) status: Option<CString>,
     pub(super) timing: Vec<(u32, bool)>,
@@ -715,7 +716,8 @@ pub(super) fn build(
         .map(text_cache::copy_text)
         .transpose()?
         .flatten();
-    let timing = if !selection.training_tab_focus
+    let timing = if selection.recipe_editing
+        && !selection.training_tab_focus
         && !selection.managing()
         && !selection.tuning_page
     {
@@ -747,6 +749,7 @@ pub(super) fn build(
             }
         ))?
     };
+    #[cfg(test)]
     let contextual_help = None;
     // Some help panels repeat the same paragraph in the heading and body.
     // Keep its body copy without hiding status or editor instructions.
@@ -765,7 +768,6 @@ pub(super) fn build(
     let header = text_cache::copy_lines(&header_lines)?;
     let show_details = selection.menu_action_cursor.is_some()
         || selection.training_tab_focus
-        || selection.row.slot().is_some()
         || selection.appearance.show_help
         || selection.recipe_editing
         || selection.managing()
@@ -865,7 +867,18 @@ pub(super) fn build(
     #[cfg(test)]
     let row_context = Vec::new();
     let direct_controls = Some({
-        let controls = "Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close";
+        let controls = if selection.tuning_page {
+            "Hold L: Up/Down setting | Left/Right value | R3 toggle | ZL page | ZR actions | Minus close"
+        } else if selection.recipe_editing {
+            "Hold L: Up/Down field | Left/Right value | R3 select | ZR actions | Minus close"
+        } else {
+            "Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close"
+        };
+        let controls = if let Some(focus) = panel.focus.filter(|_| !body.is_empty()) {
+            format!("{controls} | {} / {}", focus.min(body.len() - 1) + 1, body.len())
+        } else {
+            controls.to_owned()
+        };
         CString::new(controls).unwrap()
     });
     Ok(Snapshot {
@@ -876,6 +889,7 @@ pub(super) fn build(
         #[cfg(test)]
         controls,
         body_details,
+        #[cfg(test)]
         contextual_help,
         status,
         timing,

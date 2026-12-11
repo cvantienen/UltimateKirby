@@ -6,11 +6,8 @@ use crate::policies::move_input::UpBVerdict;
 /// Runtime Smash data carried by `SimpleStart`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SimpleStart {
-    /// Runtime distance value used by SimpleStart..
     pub distance: f32,
-    /// Runtime height value used by SimpleStart..
     pub height: f32,
-    /// Runtime up special value used by SimpleStart..
     pub up_special: bool,
 }
 
@@ -32,11 +29,9 @@ pub(super) fn needs_ground(sequence: &Sequence) -> bool {
 }
 
 impl Resolved {
-    /// Determines whether the `automatic_needs_up_special` condition holds.
     pub fn automatic_needs_up_special(&self, enabled_events: u8) -> bool {
         self.automatic_up_special & enabled_events != 0
     }
-    /// Returns an optional `simple_starts` value.
     pub fn simple_starts(&self) -> [Option<SimpleStart>; 3] {
         self.simple_starts
     }

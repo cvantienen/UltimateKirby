@@ -41,7 +41,6 @@ fn arc_height(vy: f32, acceleration: f32, t: f32) -> f32 {
 /// One recent, copied observation; no game pointer or poll-based clock.
 #[derive(Clone, Copy, Debug)]
 pub struct FloorMotionSample {
-    /// Runtime object value used by FloorMotionSample..
     pub object: u32,
     /// native fighter status.
     pub status: i32,
@@ -51,15 +50,12 @@ pub struct FloorMotionSample {
     pub frame: f32,
     /// native animation playback rate.
     pub rate: f32,
-    /// Runtime vy value used by FloorMotionSample..
     pub vy: f32,
 }
 /// Runtime Smash data carried by `FloorMotionHistory`.
 #[derive(Clone, Copy, Default)]
 pub struct FloorMotionHistory {
-    /// Runtime last value used by FloorMotionHistory..
     last: Option<FloorMotionSample>,
-    /// Runtime acceleration value used by FloorMotionHistory..
     acceleration: f32,
 }
 impl FloorMotionHistory {
@@ -198,9 +194,7 @@ pub fn tech_gate_with_floor(
 // two-element float array: index 0 is x (right), index 1 is y (up).
 /// Runtime Smash data carried by `CollisionRay`.
 pub struct CollisionRay {
-    /// Runtime origin value used by CollisionRay..
     pub origin: [f32; 2],
-    /// Runtime delta value used by CollisionRay..
     pub delta: [f32; 2],
     /// Only descending floor probes can collide with a one-way platform.
     pub passable: bool,
@@ -209,17 +203,11 @@ pub struct CollisionRay {
 /// Collision-probe dimensions in local fighter units.
 #[derive(Clone, Copy, Debug)]
 pub struct Body {
-    /// Runtime half width value used by Body..
     pub half_width: f32,
-    /// Runtime floor origin value used by Body..
     pub floor_origin: f32,
-    /// Runtime wall value used by Body..
     pub wall: [f32; 3],
-    /// Runtime ceiling origin value used by Body..
     pub ceiling_origin: f32,
-    /// Runtime floor padding value used by Body..
     pub floor_padding: f32,
-    /// Runtime ceiling padding value used by Body..
     pub ceiling_padding: f32,
 }
 impl Default for Body {
@@ -273,7 +261,6 @@ impl Body {
 pub fn tech_probes(x: f32, y: f32, vx: f32, vy: f32, horizon: f32) -> [Option<CollisionRay>; 9] {
     tech_probes_with_body(x, y, vx, vy, horizon, Body::default())
 }
-/// Returns an optional `tech_probes_with_body` value.
 /// Gets tech probes with body if it is available.
 pub fn tech_probes_with_body(
     x: f32,
@@ -348,7 +335,6 @@ fn probe_delta(surface: usize, vx: f32, vy: f32, horizon: f32, body: Body) -> [f
 
 // The full ray already passed all eligibility/finite checks. Refinement only
 // changes its horizon; rebuilding all nine body probes for one slot is wasteful.
-/// Returns the `refined_probe` result.
 /// Gets the refined probe result.
 fn refined_probe(
     ray: CollisionRay,
@@ -401,7 +387,6 @@ pub fn first_contact_with_floor_acceleration(
         collides,
     )
 }
-/// Determines whether the `first_contact_with_body` condition holds.
 /// Checks whether first contact with body.
 pub fn first_contact_with_body(
     x: f32,

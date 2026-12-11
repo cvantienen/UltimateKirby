@@ -20,11 +20,8 @@ pub const AUTO_CROUCH_HEIGHT: f32 = 20.0;
 /// Runtime Smash data carried by `TiltSettings`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TiltSettings {
-    /// Runtime down value used by TiltSettings..
     pub down: bool,
-    /// Runtime forward value used by TiltSettings..
     pub forward: bool,
-    /// Runtime up value used by TiltSettings..
     pub up: bool,
 }
 impl TiltSettings {
@@ -48,7 +45,6 @@ impl TiltSettings {
             Err("auto_tilt requires at least one direction".into())
         }
     }
-    /// Determines whether the `any` condition holds.
     pub fn any(self) -> bool {
         self.down || self.forward || self.up
     }
@@ -57,7 +53,6 @@ impl TiltSettings {
 /// Keep the digital side aliases consistent with an angled physical C-stick.
 /// Preserve physical attack edges; a target change does not invent a press.
 pub struct TiltSideAliases {
-    /// Runtime previous value used by TiltSideAliases..
     previous: Option<u32>,
 }
 impl Default for TiltSideAliases {
@@ -112,11 +107,9 @@ impl TiltSideAliases {
 #[derive(Default)]
 pub struct Posture;
 impl Posture {
-    /// Determines whether the `opponent_near` condition holds.
     pub fn opponent_near(offset: Option<[f32; 2]>) -> bool {
         Self::opponent_near_with(offset, AUTO_CROUCH_RANGE, AUTO_CROUCH_HEIGHT)
     }
-    /// Determines whether the `opponent_near_with` condition holds.
     pub fn opponent_near_with(offset: Option<[f32; 2]>, range: f32, height: f32) -> bool {
         offset.is_some_and(|[x, y]| {
             x.is_finite() && y.is_finite() && x.abs() <= range && y.abs() <= height
@@ -145,7 +138,6 @@ impl Posture {
                         | crate::fighters::native_states::status::ATTACK_HI3
                 )
     }
-    /// Determines whether the `any_tilt_intent` condition holds.
     pub fn any_tilt_intent(buttons: u32, left: [f32; 2], right: [f32; 2]) -> bool {
         Self::down_tilt_intent(buttons, left, right)
             || buttons & MAPPER_A != 0
@@ -177,7 +169,7 @@ impl Posture {
         if settings.up && right[1] > 0.5 && right[1].abs() > right[0].abs() {
             Some((left, [x, 0.8]))
         } else if settings.down && right[1] < -0.5 && right[1].abs() > right[0].abs() {
-            Some((left, [x, -0.8]))
+            Some((left, [toward * 0.5, -0.8]))
         } else if settings.forward && right[0].abs() > 0.5 && right[0].abs() > right[1].abs() {
             Some((left, [toward * right[0].abs(), right[1]]))
         } else {
@@ -227,7 +219,6 @@ impl Posture {
             buttons & MAPPER_RIGHT_STICK_DOWN != 0
         }
     }
-    /// Determines whether the `down_tilt_intent` condition holds.
     pub fn down_tilt_intent(buttons: u32, left: [f32; 2], right: [f32; 2]) -> bool {
         left[1] < -0.5 || Self::down_c_stick(buttons, right)
     }

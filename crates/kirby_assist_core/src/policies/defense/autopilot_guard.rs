@@ -35,6 +35,22 @@ pub struct Envelope {
     pub half_depth: f32,
     pub forecast: f32,
 }
+impl Envelope {
+    /// Scale only the estimated body; scan distances and forecast stay in world units.
+    pub fn scaled_body(mut self, scale: f32) -> Option<Self> {
+        if !scale.is_finite() || !(0.01..=10.).contains(&scale) {
+            return None;
+        }
+        self.half_width *= scale;
+        self.height *= scale;
+        self.half_depth *= scale;
+        [self.half_width, self.height, self.half_depth]
+            .into_iter()
+            .all(|value| value.is_finite() && value > 0.)
+            .then_some(self)
+    }
+}
+
 impl Default for Envelope {
     fn default() -> Self {
         Self {
@@ -67,7 +83,6 @@ pub fn approaching_active_attack(
         Envelope::default(),
     )
 }
-/// Determines whether the `approaching_active_attack_with` condition holds.
 /// Checks whether approaching active attack with the given envelope.
 pub fn approaching_active_attack_with(
     own: [f32; 2],
@@ -101,7 +116,6 @@ pub fn approaching_active_attack_with(
         })
 }
 
-/// Determines whether the `finite` condition holds.
 /// Checks whether finite.
 fn finite(groups: &[&[f32]]) -> bool {
     groups.iter().all(|g| g.iter().all(|v| v.is_finite()))

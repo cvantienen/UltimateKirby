@@ -87,15 +87,10 @@ enum Phase {
 /// Runtime Smash data carried by `Attempt`.
 #[derive(Clone, Copy)]
 struct Attempt {
-    /// Runtime anchor value used by Attempt..
     anchor: [f32; 2],
-    /// Runtime outward value used by Attempt..
     outward: f32,
-    /// Runtime approach limit value used by Attempt..
     approach_limit: f32,
-    /// Runtime phase value used by Attempt..
     phase: Phase,
-    /// Runtime updates value used by Attempt..
     updates: u16,
 }
 impl Attempt {
@@ -184,13 +179,9 @@ impl Attempt {
 /// candidate, not proof that Smash permits ledge catch or opponent displacement.
 #[derive(Default)]
 pub struct LedgeTrump {
-    /// Runtime held value used by LedgeTrump..
     held: bool,
-    /// Runtime attempt value used by LedgeTrump..
     attempt: Option<Attempt>,
-    /// Runtime last tick value used by LedgeTrump..
     last_tick: Option<i64>,
-    /// Runtime last context value used by LedgeTrump..
     last_context: Option<GameplayContext>,
     /// controller input output.
     output: ControllerOutput,
@@ -212,7 +203,6 @@ impl LedgeTrump {
         down && !self.held && self.attempt.is_none()
     }
 
-    /// Returns the `action_name` result.
     pub fn action_name(&self) -> &'static str {
         match self.attempt.map(|attempt| attempt.phase) {
             None => "idle_or_finished",

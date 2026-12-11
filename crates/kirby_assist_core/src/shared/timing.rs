@@ -26,7 +26,6 @@ pub const fn motion_hash(name: &str) -> u64 {
     ((bytes.len() as u64) << 32) | (!crc) as u64
 }
 
-/// Determines whether the `same_motion_event` condition holds.
 /// Checks whether same motion event.
 #[inline]
 pub(crate) fn same_motion_event(
@@ -76,7 +75,6 @@ impl MotionStamp {
     }
 }
 
-/// Determines whether the `playback_valid` condition holds.
 /// Checks whether playback valid.
 fn playback_valid(frame: f32, rate: f32) -> bool {
     frame.is_finite() && frame >= 0.0 && rate.is_finite() && rate > 0.0
@@ -182,9 +180,7 @@ pub fn simulation_elapsed(previous: Option<u64>, current: u64) -> Option<u64> {
 /// Inclusive range of attack frames, counted from 1, whose hitbox is active.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActiveWindow {
-    /// Runtime first value used by ActiveWindow..
     pub first: u16,
-    /// Runtime last value used by ActiveWindow..
     pub last: u16,
 }
 
@@ -199,7 +195,6 @@ pub struct RecoveryWindow {
 /// Represents a predicted contact with the target.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PredictedContact {
-    /// Runtime in frames value used by PredictedContact..
     pub in_frames: f32,
     /// None means that an inescapable recovery window was not established.
     pub recovery_margin: Option<f32>,
@@ -244,7 +239,6 @@ impl ActiveWindow {
 /// global simulation clock: missing/frozen animation data cannot prove a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AnimationSample {
-    /// Runtime object value used by AnimationSample..
     pub object: u32,
     /// native fighter status.
     pub status: i32,
@@ -262,9 +256,7 @@ pub struct AnimationSample {
 /// * `tick` - The current tick count representing the number of unique states observed.
 #[derive(Default)]
 pub struct AnimationClock {
-    /// Runtime previous value used by AnimationClock..
     previous: Option<AnimationSample>,
-    /// Runtime tick value used by AnimationClock..
     tick: i64,
 }
 

@@ -21,10 +21,8 @@ pub const AUTO_DAMAGE_STICK_ENABLED: bool = true;
 pub struct AssistConfig {
     /// Stores whether `AssistConfig` is enabled.
     pub enabled: bool,
-    /// Runtime scope value used by AssistConfig..
     pub scope: AssistScope,
     // Fixed-size storage avoids allocating a vector whenever policy is evaluated.
-    /// Runtime rules value used by AssistConfig..
     pub rules: [ScenarioRule; MAX_SCENARIO_RULES],
 }
 
@@ -171,7 +169,6 @@ impl RuleTiming {
         repeat_every_frames: 0,
     };
 
-    /// Returns the `after` result.
     pub const fn after(start_after_frames: u16) -> Self {
         Self {
             start_after_frames,
@@ -179,7 +176,6 @@ impl RuleTiming {
         }
     }
 
-    /// Returns the `pulse_every` result.
     pub const fn pulse_every(repeat_every_frames: u16) -> Self {
         Self {
             repeat_every_frames,
@@ -214,11 +210,8 @@ impl RuleTiming {
 pub struct ScenarioRule {
     /// Stores whether `ScenarioRule` is enabled.
     pub enabled: bool,
-    /// Runtime scenario value used by ScenarioRule..
     pub scenario: Scenario,
-    /// Runtime timing value used by ScenarioRule..
     pub timing: RuleTiming,
-    /// Runtime action value used by ScenarioRule..
     pub action: ScenarioAction,
 }
 
@@ -231,7 +224,6 @@ impl ScenarioRule {
         action: ScenarioAction::ControllerRecipe(InputRecipe::NONE),
     };
 
-    /// Returns the `controller` result.
     pub const fn controller(scenario: Scenario, timing: RuleTiming, recipe: InputRecipe) -> Self {
         Self {
             enabled: true,
@@ -241,7 +233,6 @@ impl ScenarioRule {
         }
     }
 
-    /// Returns the `playback` result.
     pub const fn playback(scenario: Scenario, timing: RuleTiming, slot: RecordingSlot) -> Self {
         Self {
             enabled: true,

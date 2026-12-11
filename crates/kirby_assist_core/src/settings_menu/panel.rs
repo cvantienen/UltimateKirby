@@ -4,7 +4,6 @@ use crate::fighters::fighter_tuning;
 use crate::fighters::fighter_tuning::Tuning;
 
 impl MenuSelection {
-    /// Returns the `recipe_panel` result.
     pub fn recipe_panel(&self, presets: &MenuPresets) -> RecipePanel {
         let mut panel = if let Some(cursor) = self.menu_action_cursor {
             RecipePanel {
@@ -14,8 +13,8 @@ impl MenuSelection {
                     .iter()
                     .map(|label| (*label).into())
                     .collect(),
-                footer: vec![],
                 focus: Some(cursor),
+                ..Default::default()
             }
         } else {
             self.recipe_panel_contents(presets)
@@ -26,9 +25,16 @@ impl MenuSelection {
 
     fn recipe_panel_contents(&self, presets: &MenuPresets) -> RecipePanel {
         if self.battle_logs_page() {
-            return RecipePanel { header: vec![], body: vec![], footer: vec![], focus: None };
+            return RecipePanel::default();
         }
-        if self.appearance_page() && !self.training_tab_focus {
+        if self.training_tab_focus {
+            return RecipePanel {
+                body: Self::TRAINING_CATEGORIES.iter().map(|label| (*label).into()).collect(),
+                focus: Some(self.training_category as usize),
+                ..Default::default()
+            };
+        }
+        if self.appearance_page() {
             return self.appearance_panel();
         }
         if self.mode_rule_list && !self.managing() {
@@ -40,7 +46,7 @@ impl MenuSelection {
         let Some(slot) = self.row.slot() else {
             return RecipePanel {
                 header: vec![self.row.label().into()],
-                body: vec![], footer: vec![], focus: None,
+                ..Default::default()
             };
         };
         let index = self.choices[slot as usize];
@@ -53,12 +59,14 @@ impl MenuSelection {
         if let Some(builtin) = builtin {
             return RecipePanel {
                 header: vec![builtin.label().into()],
-                body: vec![], footer: vec![], focus: None,
+                ..Default::default()
             };
+        }
+        if !self.recipe_editing {
+            return RecipePanel::default();
         }
         self.recipe_editor_panel(presets, slot, index)
     }
-    /// Returns the `tuning_panel` result.
     fn tuning_panel(&self) -> RecipePanel {
         let row = self.tuning_visible_index(self.tuning_row);
         RecipePanel {
@@ -72,8 +80,8 @@ impl MenuSelection {
                 .filter(|i| self.tuning_group_visible(*i))
                 .map(|i| self.tuning_line(i, i == row))
                 .collect(),
-            footer: vec![],
             focus: Some((0..row).filter(|i| self.tuning_group_visible(*i)).count()),
+            ..Default::default()
         }
     }
     /// One fighter-setting row: value plus where that value comes from.
@@ -127,7 +135,6 @@ impl MenuSelection {
             fighter_tuning::LABELS[i]
         )
     }
-    /// Returns the `catalog_panel` result.
     fn catalog_panel(&self, catalog: &catalog::Catalog) -> RecipePanel {
         let mut header = catalog.lines();
         let body = if header.is_empty() {
@@ -135,13 +142,12 @@ impl MenuSelection {
         } else {
             header.split_off(1)
         };
-        let panel = RecipePanel {
+        RecipePanel {
             focus: body.iter().position(|l| l.starts_with('>')),
             header,
             body,
-            footer: vec![],
-        };
-        panel
+            ..Default::default()
+        }
     }
     /// The recipe editor (or its read-only preview) with the page hints around it.
     fn recipe_editor_panel(

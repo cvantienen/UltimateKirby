@@ -10,17 +10,12 @@ use crate::policies::spot_dodge::roll_read::Target;
 /// Reach and mode of one automatic grab admission.
 #[derive(Clone, Copy)]
 pub(super) struct Reach {
-    /// Runtime range value used by Reach..
     pub range: f32,
-    /// Runtime height value used by Reach..
     pub height: f32,
-    /// Runtime startup value used by Reach..
     pub startup: Option<f32>,
-    /// Runtime shielded value used by Reach..
     pub shielded: bool,
 }
 
-/// Determines whether the `target_valid` condition holds.
 /// Checks whether target valid.
 pub(super) fn target_valid(
     c: super::Context,
@@ -96,15 +91,10 @@ pub(super) fn projected_within_range(
 pub(super) struct Grab {
     /// selected opponent/projectile target.
     target: Option<u32>,
-    /// Runtime clock value used by Grab..
     clock: NativeAttempt,
-    /// Runtime mapped value used by Grab..
     mapped: u8,
-    /// Runtime last mapped value used by Grab..
     last_mapped: Option<i64>,
-    /// Runtime delivery polls value used by Grab..
     delivery_polls: u8,
-    /// Runtime last delivery poll value used by Grab..
     last_delivery_poll: Option<i64>,
 }
 impl Grab {
@@ -131,17 +121,14 @@ impl Grab {
     pub fn cancel(&mut self) {
         *self = Self::new();
     }
-    /// Updates the `rebase_custom_delivery` state using the supplied inputs.
     pub fn rebase_custom_delivery(&mut self) {
         if !self.delivery_pending() {
             self.clock = NativeAttempt::default();
         }
     }
-    /// Determines whether the `delivery_pending` condition holds.
     pub fn delivery_pending(&self) -> bool {
         self.active() && self.mapped > 0
     }
-    /// Updates the `delivery_tick` state using the supplied inputs.
     pub fn delivery_tick(&mut self, tick: i64) {
         if self.active() && self.last_delivery_poll != Some(tick) {
             self.delivery_polls = self.delivery_polls.saturating_add(1);
@@ -152,20 +139,17 @@ impl Grab {
     fn give_up(&mut self) {
         self.cancel();
     }
-    /// Updates the `release_unless_delivered` state using the supplied inputs.
     fn release_unless_delivered(&mut self) {
         if !self.delivery_pending() {
             self.cancel();
         }
     }
-    /// Updates the `mapped_grab` state using the supplied inputs.
     pub fn mapped_grab(&mut self, tick: i64, target: u32) {
         if self.target == Some(target) && self.last_mapped != Some(tick) {
             self.mapped = self.mapped.saturating_add(1);
             self.last_mapped = Some(tick);
         }
     }
-    /// Returns the `output` result.
     fn output(buttons: u32) -> ControllerOutput {
         ControllerOutput {
             owned: SEQUENCE_BUTTONS,
@@ -294,7 +278,6 @@ impl Grab {
         }
         false
     }
-    /// Updates the `acquire` state using the supplied inputs.
     fn acquire(&mut self, e: Opponent) {
         self.target = Some(e.id);
         self.clock = NativeAttempt::default();

@@ -217,7 +217,6 @@ pub(super) fn fields(r: &Recipe) -> Vec<Field> {
     out.push(Field::Slots);
     out
 }
-/// Returns an optional `field_slot` value.
 /// Gets field slot if it is available.
 pub(super) fn field_slot(f: Field) -> Option<usize> {
     match f {
@@ -437,7 +436,6 @@ fn field_text(r: &Recipe, f: Field, short: bool) -> String {
 }
 // Nominal input time only. Conditional actions can finish early or wait on
 // observations; never present those as exact attack startup/recovery timings.
-/// Returns an optional `scheduled_frames` value.
 /// Gets scheduled frames if it is available.
 pub(super) fn scheduled_frames(action: Action) -> Option<u32> {
     match action {
@@ -459,7 +457,6 @@ pub(super) fn scheduled_frames(action: Action) -> Option<u32> {
         _ => None,
     }
 }
-/// Returns the `schedule_summary` result.
 /// Gets the schedule summary result.
 pub(super) fn schedule_summary(r: &Recipe) -> (u32, bool) {
     r.sequence.actions().iter().enumerate().fold(
@@ -490,11 +487,8 @@ fn frame_label(start: u32, duration: Option<u32>, after_check: bool) -> String {
 /// How a panel row looks when plain and when focused.
 #[derive(Clone, Copy)]
 struct Row {
-    /// Runtime plain value used by Row..
     plain: &'static str,
-    /// Runtime focused value used by Row..
     focused: &'static str,
-    /// Runtime bracket value used by Row..
     bracket: bool,
 }
 /// `FIELD_ROW` is a configuration value used by the Smash runtime.
@@ -528,7 +522,6 @@ fn push_row(panel: &mut RecipePanel, focused: bool, row: Row, text: impl std::fm
     panel.body.push(text);
 }
 
-/// Returns the `timing_summary` result.
 /// Gets the timing summary result.
 fn timing_summary(r: &Recipe, branched: bool) -> String {
     let (scheduled, variable) = schedule_summary(r);

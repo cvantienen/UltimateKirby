@@ -15,7 +15,6 @@ use crate::config::settings::AssistSettings;
 /// Holds the MAX GROUNDED LEDGE SCAN DISTANCE value.
 const MAX_GROUNDED_LEDGE_SCAN_DISTANCE: u16 = 400;
 
-/// Determines whether the `eligible_for_positioning` condition holds.
 /// Checks whether eligible for positioning.
 fn eligible_for_positioning(settings: AssistSettings, ctx: GameplayContext) -> bool {
     settings.enabled
@@ -34,9 +33,7 @@ fn eligible_for_positioning(settings: AssistSettings, ctx: GameplayContext) -> b
 /// Runtime Smash data carried by `LedgeSpot`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LedgeSpot {
-    /// Runtime edge value used by LedgeSpot..
     pub edge: [f32; 2],
-    /// Runtime inward value used by LedgeSpot..
     pub inward: f32,
 }
 
@@ -66,27 +63,21 @@ pub fn nearest_ground_ledge(
 /// Runtime Smash data carried by `LedgePosition`.
 #[derive(Default)]
 pub struct LedgePosition {
-    /// Runtime spot value used by LedgePosition..
     spot: Option<LedgeSpot>,
-    /// Runtime settled value used by LedgePosition..
     settled: bool,
-    /// Runtime last tick value used by LedgePosition..
     last_tick: Option<i64>,
     /// controller input output.
     output: ControllerOutput,
 }
 impl LedgePosition {
-    /// Returns an optional `spot` value.
     pub fn spot(&self) -> Option<LedgeSpot> {
         self.spot
     }
-    /// Updates the `lock` state using the supplied inputs.
     pub fn lock(&mut self, spot: Option<LedgeSpot>) {
         if self.spot.is_none() {
             self.spot = spot.filter(|spot| finite2(spot.edge) && spot.inward.abs() == 1.0);
         }
     }
-    /// Returns the `action_name` result.
     pub fn action_name(&self) -> &'static str {
         if self.spot.is_none() {
             "seek_ground_ledge"

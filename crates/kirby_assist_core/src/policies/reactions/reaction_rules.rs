@@ -9,7 +9,6 @@ use crate::policies::spot_dodge::roll_read::ESCAPE_F;
 use crate::sequence_config::Action;
 use crate::sequence_config::Sequence;
 use crate::config::settings::AssistSettings;
-/// Determines whether the `starts_direct_up_b` condition holds.
 /// Checks whether starts direct up b.
 pub fn starts_direct_up_b(sequence: &Sequence) -> bool {
     automatic_watch::starts_up_b(sequence)
@@ -36,7 +35,6 @@ pub(crate) fn automatic_plan(sequence: Sequence, enemy: Opponent) -> InputTimeli
 pub(crate) trait Tracked: Copy {
     /// Returns the native identifier of the observed object.
     fn id(&self) -> u32;
-    /// Returns an optional `status` value.
     fn status(&self) -> i32;
 }
 /// Positive status evidence that an actor left its remembered event.
@@ -230,7 +228,6 @@ impl Trigger {
         AutomaticEvent::GrabDodged.trigger(),
         AutomaticEvent::ShieldBackup.trigger(),
     ];
-    /// Returns the `auto_name` result.
     pub fn auto_name(self) -> &'static str {
         match self {
             Self::AutoRoll => "Roll",
@@ -272,7 +269,6 @@ impl Trigger {
         Self::AutoGrabDodged,
         Self::AutoShieldBackup,
     ];
-    /// Returns the `family` result.
     pub fn family(self) -> usize {
         match self {
             t if t.simple().is_some() => 6,
@@ -284,11 +280,9 @@ impl Trigger {
             _ => 0,
         }
     }
-    /// Returns an optional `simple` value.
     pub fn simple(self) -> Option<usize> {
         AutomaticEvent::from_trigger(self).map(AutomaticEvent::index)
     }
-    /// Determines whether the `shield_pressure` condition holds.
     pub fn shield_pressure(self) -> bool {
         matches!(
             self,
@@ -313,7 +307,6 @@ impl Trigger {
         Self::ShieldAwayVulnerable,
         Self::ShieldPressureVulnerable,
     ];
-    /// Determines whether the `defensive` condition holds.
     pub fn defensive(self) -> bool {
         self.shield_pressure()
             || matches!(
@@ -327,7 +320,6 @@ impl Trigger {
                     | Self::SpotDodgeAny
             )
     }
-    /// Determines whether the `event_matches` condition holds.
     pub fn event_matches(self, event: Self) -> bool {
         self == event
             || matches!(
@@ -347,7 +339,6 @@ impl Trigger {
                 | Self::ShieldPressureVulnerable
         )
     }
-    /// Returns the `events` result.
     pub fn events(self) -> &'static [Self] {
         match self.family() {
             6 => &Self::AUTO_EVENTS,
@@ -438,7 +429,6 @@ impl SelfState {
             Self::Shielding => "shielding",
         }
     }
-    /// Determines whether the `matches` condition holds.
     pub(crate) fn matches(self, c: GameplayContext) -> bool {
         match self {
             Self::Any => true,
@@ -571,21 +561,13 @@ impl Control {
 /// Runtime Smash data carried by `Rule`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rule {
-    /// Runtime trigger value used by Rule..
     pub trigger: Trigger,
-    /// Runtime state value used by Rule..
     pub state: SelfState,
-    /// Runtime min value used by Rule..
     pub min: f32,
-    /// Runtime max value used by Rule..
     pub max: f32,
-    /// Runtime height value used by Rule..
     pub height: f32,
-    /// Runtime side value used by Rule..
     pub side: Side,
-    /// Runtime priority value used by Rule..
     pub priority: u8,
-    /// Runtime control value used by Rule..
     pub control: Control,
 }
 impl Default for Rule {
@@ -630,7 +612,6 @@ impl Rule {
         }
         None
     }
-    /// Returns the `field` result.
     pub fn field(self, n: u8) -> String {
         match n {
             0 => format!(
@@ -689,7 +670,6 @@ impl Rule {
             ),
         }
     }
-    /// Updates the `adjust` state using the supplied inputs.
     pub fn adjust(&mut self, n: u8, up: bool) {
         /// Advances the selected choice to the next value.
         fn cycle<T: Copy + PartialEq>(v: &mut T, all: &[T], up: bool) {
@@ -723,7 +703,6 @@ impl Rule {
             }
         }
     }
-    /// Returns the `validate` result.
     pub fn validate(self) -> Result<(), String> {
         if (self.trigger.defensive() || self.trigger.simple().is_some())
             && self.control != Control::Menu
@@ -847,32 +826,20 @@ pub fn validate_response(s: Sequence) -> Result<(), String> {
 /// Runtime Smash data carried by `Candidate`.
 #[derive(Clone, Copy)]
 pub struct Candidate {
-    /// Runtime slot value used by Candidate..
     pub slot: usize,
-    /// Runtime index value used by Candidate..
     pub index: usize,
-    /// Runtime sequence value used by Candidate..
     pub sequence: Sequence,
 }
 /// Runtime Smash data carried by `Resolved`.
 pub struct Resolved {
-    /// Runtime rules value used by Resolved..
     pub rules: Vec<Option<Candidate>>,
-    /// Runtime len value used by Resolved..
     pub len: usize,
-    /// Runtime controls value used by Resolved..
     pub controls: u8,
-    /// Runtime enabled controls value used by Resolved..
     pub enabled_controls: u8,
-    /// Runtime defense mask value used by Resolved..
     defense_mask: u32,
-    /// Runtime simple value used by Resolved..
     simple: Option<Box<[Option<Sequence>; 7]>>,
-    /// Runtime simple starts value used by Resolved..
     simple_starts: [Option<SimpleStart>; 3],
-    /// Runtime automatic ground value used by Resolved..
     automatic_ground: [Option<(f32, f32)>; 7],
-    /// Runtime automatic up special value used by Resolved..
     automatic_up_special: u8,
 }
 impl Default for Resolved {
@@ -897,7 +864,6 @@ impl Resolved {
     pub fn automatic_sequence(&self, event: AutomaticEvent) -> Option<&Sequence> {
         self.simple_sequence(event.index())
     }
-    /// Returns an optional `simple_sequence` value.
     pub fn simple_sequence(&self, index: usize) -> Option<&Sequence> {
         self.simple
             .as_ref()
@@ -922,7 +888,6 @@ impl Resolved {
     pub fn set_enabled_controls(&mut self, controls: u8) {
         self.enabled_controls = controls;
     }
-    /// Returns the `add` result.
     pub fn add(&mut self, c: Candidate) -> Result<(), String> {
         if !c.sequence.reaction.active() {
             return Ok(());
@@ -1040,15 +1005,11 @@ struct Track {
     motion: u64,
     /// current native animation frame.
     frame: f32,
-    /// Runtime dx value used by Track..
     dx: f32,
-    /// Runtime crossed value used by Track..
     crossed: bool,
-    /// Runtime used value used by Track..
     used: bool,
 }
 impl Track {
-    /// Determines whether the `continues` condition holds.
     fn continues(&self, target: &Target) -> bool {
         crate::shared::timing::same_motion_event(
             (self.id, self.status, self.motion, self.frame),
@@ -1061,7 +1022,6 @@ impl Tracked for Track {
     fn id(&self) -> u32 {
         self.id
     }
-    /// Returns the `status` result.
     fn status(&self) -> i32 {
         self.status
     }
@@ -1132,19 +1092,13 @@ impl Runtime {
 /// Runtime Smash data carried by `Engine`.
 #[derive(Default)]
 pub struct Engine {
-    /// Runtime tracks value used by Engine..
     tracks: [Option<Track>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY],
-    /// Runtime plan value used by Engine..
     plan: Option<InputTimeline>,
     /// selected opponent/projectile target.
     target: Option<u32>,
-    /// Runtime feedback value used by Engine..
     pub feedback: Feedback,
-    /// Runtime last priority value used by Engine..
     pub last_priority: Option<u8>,
-    /// Runtime active control value used by Engine..
     active_control: Option<Control>,
-    /// Runtime up b value used by Engine..
     up_b: crate::policies::move_input::UpBFlow,
 }
 impl Engine {
@@ -1160,35 +1114,28 @@ impl Engine {
     pub fn committed(&self) -> bool {
         self.plan.is_some()
     }
-    /// Determines whether the `direct_up_b` condition holds.
     pub fn direct_up_b(&self) -> bool {
         self.up_b.armed() && self.plan.is_some()
     }
-    /// Determines whether the `up_b_delivery_started` condition holds.
     pub fn up_b_delivery_started(&self) -> bool {
         self.direct_up_b() && self.up_b.started()
     }
-    /// Updates the `attempted_up_special` state using the supplied inputs.
     pub fn attempted_up_special(&mut self, tick: i64, target: u32) {
         if self.direct_up_b() && self.target == Some(target) {
             self.up_b.attempted(tick);
         }
     }
-    /// Updates the `mapped_up_special` state using the supplied inputs.
     pub fn mapped_up_special(&mut self, tick: i64, target: u32) {
         if self.direct_up_b() && self.target == Some(target) {
             self.up_b.mapped(tick);
         }
     }
-    /// Determines whether the `up_b_receipt_pending` condition holds.
     pub fn up_b_receipt_pending(&self) -> bool {
         self.direct_up_b() && self.up_b.receipt_pending()
     }
-    /// Determines whether the `awaiting_up_b` condition holds.
     pub fn awaiting_up_b(&self) -> bool {
         self.direct_up_b() && self.up_b.awaiting()
     }
-    /// Updates the `delivery_tick` state using the supplied inputs.
     pub fn delivery_tick(&mut self, tick: i64) {
         if self.direct_up_b() {
             self.up_b.tick(tick);
@@ -1198,15 +1145,12 @@ impl Engine {
     pub fn needs_ground(&self) -> bool {
         self.plan.as_ref().is_some_and(InputTimeline::needs_ground)
     }
-    /// Returns an optional `right_stick` value.
     pub fn right_stick(&self) -> Option<[f32; 2]> {
         self.plan.as_ref().map(InputTimeline::right_stick)
     }
-    /// Determines whether the `walking` condition holds.
     pub fn walking(&self) -> bool {
         self.plan.as_ref().is_some_and(InputTimeline::walking)
     }
-    /// Determines whether the `attack_hold` condition holds.
     pub fn attack_hold(&self) -> bool {
         self.plan.as_ref().is_some_and(InputTimeline::attack_hold)
     }
