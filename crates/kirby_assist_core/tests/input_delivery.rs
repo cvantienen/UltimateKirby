@@ -10,6 +10,33 @@ use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 #[test]
+fn battle_fallback_reserves_l_in_both_layouts_without_eating_normal_actions() {
+    for layout in [ControlLayout::Default, ControlLayout::Brother] {
+        let builtin = layout.binding_ownership(MAPPER_L);
+        let reserved = fallback_menu_buttons(layout, true, MAPPER_MINUS, builtin);
+        let mut overlay = ManualOverlay::default();
+        let raw = ButtonTrace { held: MAPPER_L | MAPPER_A, previous: MAPPER_L,
+            pressed: MAPPER_A, released: 0 };
+        let result = overlay.apply_controls(raw, [0.; 2], TurboOutput::default(), reserved, 0, 0);
+        assert_eq!(result.buttons.held, MAPPER_A);
+        assert_eq!(result.buttons.previous & MAPPER_L, 0);
+        assert_eq!(fallback_menu_buttons(layout, false, builtin | MAPPER_MINUS, builtin), MAPPER_MINUS);
+    }
+}
+
+#[test]
+fn spacing_attack_and_release_remove_stale_special_without_removing_jump() {
+    for attack in [false, true] {
+        let adjustment = MapperOutputAdjustments {
+            spacing_attack: Some((attack, [0.; 2], [0.; 2])),
+            ..Default::default()
+        };
+        assert_eq!(adjustment.apply(MAPPED_SPECIAL | MAPPED_JUMP, [0; 2], [0; 2]).0, MAPPED_JUMP);
+    }
+    assert_eq!(MapperOutputAdjustments::default().apply(MAPPED_SPECIAL, [0; 2], [0; 2]).0, MAPPED_SPECIAL);
+}
+
+#[test]
 fn composed_mapper_corrections_preserve_sequence_jump_grab_and_release_order() {
     let stale = MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL | MAPPED_GUARD_HOLD | MAPPED_CATCH;
     let grab = MapperOutputAdjustments {

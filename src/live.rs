@@ -316,6 +316,14 @@ unsafe fn map_controls(
 
         return;
     };
+    if preparation.restore.is_none() {
+        let restore = mapper::prepare_standalone_menu(wrapper, index);
+        original!()(mappings, index, output, wrapper, arg);
+        if let Some(saved) = restore {
+            saved.restore();
+        }
+        return;
+    }
     // original!() is Skyline's trampoline to the function we replaced. Calling
     // map_controls itself here would recurse into our hook instead.
     if !feature_activity_allowed() {

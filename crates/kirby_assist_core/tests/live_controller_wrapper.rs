@@ -16,6 +16,25 @@ struct Wrapper {
 }
 
 #[test]
+fn held_mode_pipeline_preserves_safety_and_reserves_failed_overlay_inputs() {
+    let modes = include_str!("../../../src/live/mapper/physical_menu.rs");
+    let apply = modes.split("pub(super) fn apply_menu_modes(").nth(1).unwrap();
+    for reset in ["state.survival.tech_input = None", "state.survival.tech_output =",
+        "state.delivery.policy = None", "state.delivery.mash_stick = None",
+        "state.survival.di = None", "state.survival.sdi = None"] {
+        assert!(!apply.contains(reset), "held mode erased safety: {reset}");
+    }
+    let lifecycle = include_str!("../../../src/live/session/state.rs");
+    assert!(lifecycle.contains("if !modes.retain_suspended_out_of_shield()"));
+    let admission = include_str!("../../../src/live/mapper/admission.rs");
+    assert!(admission.contains("fallback_menu_buttons("));
+    assert!(admission.contains("let Ok(mut state) = STATE.try_lock() else"));
+    let live = include_str!("../../../src/live.rs");
+    let fallback = live.split("if preparation.restore.is_none() {").nth(1).unwrap();
+    assert!(fallback.find("mapper::prepare_standalone_menu").unwrap() < fallback.find("original!()").unwrap());
+}
+
+#[test]
 fn native_entrypoints_preserve_callback_exclusion() {
     let live = include_str!("../../../src/live.rs");
     let map = live.split("unsafe fn map_controls(").nth(1).unwrap()

@@ -215,7 +215,9 @@ impl State {
             self.combat.counter.cancel();
         }
         self.combat.reactions.cancel();
-        self.survival.oos.suspend_automatic();
+        if !modes.retain_suspended_out_of_shield() {
+            self.survival.oos.suspend_automatic();
+        }
         self.survival.spot_dodge.suspend_automatic(modes.retain_suspended_dodge());
         if let Some(tool) = self.combat.trip_followup.as_mut() {
             tool.cancel_pending();

@@ -383,6 +383,11 @@ impl ControlLayout {
     }
 }
 
+/// Battle fallback still reserves built-in assist keys without a fighter proposal.
+pub fn fallback_menu_buttons(layout: ControlLayout, battle: bool, consumed: u32, builtin: u32) -> u32 {
+    layout.physical_buttons(if battle { consumed | builtin } else { consumed & !builtin })
+}
+
 /// Mapped action bits, distinct from the physical MAPPER_* button positions.
 /// Pinned HDR dynamic/src/ext.rs Buttons: Jump=0x4, JumpMini=0x40.
 /// Annotate an existing mapped jump only when its owner requested a short hop;
@@ -626,6 +631,9 @@ impl MapperOutputAdjustments {
             buttons = packet.0;
             left = packet.1.map(mapped_stick_axis);
             right = packet.2.map(mapped_stick_axis);
+        }
+        if self.spacing_attack.is_some() {
+            buttons &= !MAPPED_SPECIAL;
         }
         if self.release_guard {
             buttons = mapped_guard_release(buttons);

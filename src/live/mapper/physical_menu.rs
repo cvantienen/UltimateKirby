@@ -271,12 +271,6 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Op
         .set_counter_hold(defensive_owner == Some(Owner::Counter));
     if defensive_owner.is_some() {
         state.cancel_non_owner(defensive_owner);
-        state.survival.tech_input = None;
-        state.survival.tech_output = Default::default();
-        state.delivery.policy = None;
-        state.delivery.mash_stick = None;
-        state.survival.di = None;
-        state.survival.sdi = None;
     }
     if defensive_owner != Some(Owner::Counter) {
         state.combat.counter.cancel();

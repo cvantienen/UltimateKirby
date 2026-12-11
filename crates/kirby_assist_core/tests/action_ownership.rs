@@ -17,6 +17,17 @@ fn intent(owner: Owner, committed: bool) -> Intent {
 }
 
 #[test]
+fn suspended_spacing_retains_oos_but_counter_and_ledge_do_not() {
+    use kirby_assist_core::shared::controller::mode_rules::LifecycleModes;
+    for spacing_held in [false, true] {
+        for counter_held in [false, true] {
+            let modes = LifecycleModes { spacing_held, counter_held, grab_dodge_enabled: true };
+            assert_eq!(modes.retain_suspended_out_of_shield(), spacing_held && !counter_held);
+        }
+    }
+}
+
+#[test]
 fn l_modes_preempt_scripts_switch_cleanly_and_preserve_safety() {
     for mode in [Owner::Ledge, Owner::Spacing] {
         for previous in [Owner::RollRead, Owner::OutOfShield, Owner::GrabDodge,

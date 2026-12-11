@@ -69,7 +69,16 @@ pub(super) unsafe fn prepare_standalone_menu(
     let training = game::is_training_mode();
     settings_menu::observe_scene(menu_ready_go, training);
     let consumed = {
-        let mut state = STATE.try_lock().ok()?;
+        let Ok(mut state) = STATE.try_lock() else {
+            return super::controller::consume_menu_input(
+                controller,
+                if menu_ready_go == Some(true) {
+                    config.control_layout.physical_buttons(MAPPER_L)
+                } else {
+                    0
+                },
+            );
+        };
         if !RUNTIME_ENABLED.load(Ordering::Acquire) {
             return None;
         }
@@ -116,9 +125,12 @@ pub(super) unsafe fn prepare_standalone_menu(
             menu.consumed
         };
         menu.display_battle(battle_active);
-        config
-            .control_layout
-            .physical_buttons(menu_consumed & !menu.builtin_consumed)
+        kirby_assist_core::shared::native_input::fallback_menu_buttons(
+            config.control_layout,
+            battle_active,
+            menu_consumed,
+            menu.builtin_consumed,
+        )
     };
     super::controller::consume_menu_input(controller, consumed)
 }

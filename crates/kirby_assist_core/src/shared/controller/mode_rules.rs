@@ -150,6 +150,10 @@ impl LifecycleModes {
         self.counter_held || awaiting_receipt
     }
 
+    pub fn retain_suspended_out_of_shield(self) -> bool {
+        self.spacing_held && !self.counter_held
+    }
+
     pub fn retain_suspended_dodge(self) -> bool {
         (self.spacing_held || self.counter_held) && self.grab_dodge_enabled
     }
