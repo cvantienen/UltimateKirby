@@ -243,6 +243,13 @@ extern "C" {
     // Pinned skyline-smash cpp.rs:6468; lua_const.rs:22167-22177 masks.
     #[link_name = "\u{1}_ZN3app8lua_bind27GroundModule__is_touch_implEPNS_26BattleObjectModuleAccessorEj"]
     pub fn ground_touch(module_accessor: *mut Object, touch_mask: u32) -> bool;
+    // Pinned skyline-smash cpp.rs:6378..6465; current world-space contact facts.
+    #[link_name = "\u{1}_ZN3app8lua_bind32GroundModule__get_touch_pos_implEPNS_26BattleObjectModuleAccessorEj"]
+    pub fn ground_touch_position(object: *mut Object, mask: u32) -> Vector2;
+    #[link_name = "\u{1}_ZN3app8lua_bind35GroundModule__get_touch_normal_implEPNS_26BattleObjectModuleAccessorEj"]
+    pub fn ground_touch_normal(object: *mut Object, mask: u32) -> Vector2;
+    #[link_name = "\u{1}_ZN3app8lua_bind42GroundModule__get_touch_material_type_implEPNS_26BattleObjectModuleAccessorEj"]
+    pub fn ground_touch_material(object: *mut Object, mask: u32) -> u64;
     // Pinned skyline-smash cpp.rs:18397; returns a signed HIT_STATUS value.
     #[link_name = "\u{1}_ZN3app8lua_bind25HitModule__get_whole_implEPNS_26BattleObjectModuleAccessorEi"]
     pub fn whole_hit_status(module_accessor: *mut Object, index: i32) -> i32;
@@ -251,6 +258,11 @@ extern "C" {
     pub fn stage_id() -> i32;
     #[link_name = "\u{1}_ZN3app8lua_bind36FighterInformation__stock_count_implEPNS_18FighterInformationE"]
     pub fn stock_count(information: *mut Object) -> u64;
+    // Pinned skyline-smash cpp.rs:15574..15588; top-ranked fighter entry IDs.
+    #[link_name = "\u{1}_ZN3app8lua_bind44FighterManager__get_top_rank_player_num_implEPNS_14FighterManagerE"]
+    pub fn top_rank_count(manager: *mut Object) -> i32;
+    #[link_name = "\u{1}_ZN3app8lua_bind40FighterManager__get_top_rank_player_implEPNS_14FighterManagerEi"]
+    pub fn top_rank_player(manager: *mut Object, ordinal: i32) -> u64;
     // Pinned skyline-smash cpp.rs, app::smashball::is_training_mode.
     #[link_name = "\u{1}_ZN3app9smashball16is_training_modeEv"]
     /// Queries whether the current scene is Training Mode.

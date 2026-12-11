@@ -1,10 +1,11 @@
-//! Portable, bounded callback recordings. Version 1 uses little-endian primitives,
+//! Portable, bounded callback recordings. Version 3 uses little-endian primitives,
 //! IEEE-754 f32 bits, microseconds since begin (never inferred frames), and slot masks.
 //! Header offsets: magic 0, version 8, header size 10, time unit 12, flags 13,
 //! finish reason 14, payload limit 16, record limit 24, generation 32, count 40,
 //! byte length 48, omitted callbacks 56, gap count 64, gap microseconds 72,
 //! first/last update 80/88, last elapsed microseconds 96, full-buffer drops 104,
-//! missing roster fighters 112; remaining bytes are reserved zeroes.
+//! missing roster fighters 112; version 2 winner entry mask at 120 (header flag
+//! bit 4 means authoritative result present); remaining bytes are reserved zeroes.
 //! DEAD/REBIRTH fighter packets retain identity/status; combat scalars are zero,
 //! situation is UNAVAILABLE, and optional combat facts are absent.
 //! Records: u32 total length, generation/update/elapsed u64, local u32, option
@@ -12,14 +13,23 @@
 //! roster IDs u32 in slot order, fighters in slot order, optional input metadata.
 //! Fighter wire order follows `write_fighter`; optional values follow their u16
 //! presence mask in bit order. Boolean groups use bit masks in array order.
-use super::sampling::{FighterSample, MatchSample, FRESHNESS};
+//! Version 2 adds fighter option bit 7: entry i32, depth/scale/motion-end f32,
+//! cancel/passable-ground/hit-infliction u8 mask, active attack slots u16,
+//! capture-target presence u8 mask and present IDs u32, dead-area classification i32.
+//! Version 3 adds fighter option bit 8: contact slot mask u8 (down/left/right/up),
+//! present contacts with position/normal f32 pairs and material u64. Record option
+//! bit 2 adds an attack-observed object count u32 after input, then 42-byte objects:
+//! id u32, kind i32, owner u64, status i32, position[3]/velocity[2] f32, attacks u16.
+//! Objects are bounded attack-observed weapon/items, not exhaustive enumeration.
+//! Records remain callback observations, not guaranteed simulation-frame snapshots.
+use super::sampling::{FighterSample, MatchSample, ObjectSample, FRESHNESS};
 use std::collections::TryReserveError;
 use std::time::{Duration, Instant};
 
-pub const DEFAULT_PAYLOAD_LIMIT: usize = 12 * 1024 * 1024;
+pub const DEFAULT_PAYLOAD_LIMIT: usize = 18 * 1024 * 1024;
 pub const DEFAULT_MAX_RECORDS: u64 = 100_000;
 pub const MAGIC: [u8; 8] = *b"KBRYREC\0";
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 3;
 pub const HEADER_LEN: usize = 128;
 const RECORD_BASE_LEN: usize = 37;
 const FIGHTER_BASE_LEN: usize = 74;
@@ -35,6 +45,12 @@ pub enum FinishReason {
 }
 
 pub type EndReason = FinishReason;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MatchResult {
+    /// Native top-ranked fighter entry IDs, including ties; not object IDs.
+    pub winners: u8,
+}
 
 /// Worker-facing owner; moving it to a pending writer transfers the single buffer.
 pub struct Recording(RecordingBuffer);
@@ -146,6 +162,7 @@ pub struct RecordingBuffer {
     reason: Option<FinishReason>,
     active: bool,
     metrics: RecordingMetrics,
+    result: Option<MatchResult>,
 }
 
 impl RecordingBuffer {
@@ -172,6 +189,7 @@ impl RecordingBuffer {
             reason: None,
             active: false,
             metrics: RecordingMetrics::default(),
+            result: None,
         })
     }
 
@@ -201,6 +219,7 @@ impl RecordingBuffer {
         self.reason = None;
         self.flags = 0;
         self.metrics = RecordingMetrics::default();
+        self.result = None;
         self.last_elapsed = 0;
         self.first_update = 0;
         self.last_update = 0;
@@ -230,7 +249,11 @@ impl RecordingBuffer {
     }
 
     pub fn append(&mut self, sample: &MatchSample) -> Result<AppendOutcome, RecordingError> {
-        self.append_with_input(sample, None)
+        self.append_with_objects(sample, &[])
+    }
+
+    pub fn append_with_objects(&mut self, sample: &MatchSample, objects: &[ObjectSample]) -> Result<AppendOutcome, RecordingError> {
+        self.append_packet(sample, None, objects)
     }
 
     pub fn append_with_input(
@@ -238,6 +261,10 @@ impl RecordingBuffer {
         sample: &MatchSample,
         input: Option<&InputMetadata>,
     ) -> Result<AppendOutcome, RecordingError> {
+        self.append_packet(sample, input, &[])
+    }
+
+    fn append_packet(&mut self, sample: &MatchSample, input: Option<&InputMetadata>, objects: &[ObjectSample]) -> Result<AppendOutcome, RecordingError> {
         if !self.active {
             return Err(RecordingError::Inactive);
         }
@@ -270,7 +297,8 @@ impl RecordingBuffer {
                 .flatten()
                 .map(fighter_len)
                 .sum::<usize>()
-            + input.map_or(0, input_len);
+            + input.map_or(0, input_len)
+            + if objects.is_empty() { 0 } else { 4 + objects.len() * 42 };
         if self.metrics.records >= self.max_records
             || length > self.payload_limit - self.bytes.len()
         {
@@ -288,7 +316,8 @@ impl RecordingBuffer {
         out.extend_from_slice(&sample.update.to_le_bytes());
         out.extend_from_slice(&elapsed.to_le_bytes());
         out.extend_from_slice(&sample.local.to_le_bytes());
-        out.push(u8::from(sample.stage_id.is_some()) | (u8::from(input.is_some()) << 1));
+        out.push(u8::from(sample.stage_id.is_some()) | (u8::from(input.is_some()) << 1)
+            | (u8::from(!objects.is_empty()) << 2));
         out.extend_from_slice(&roster_mask.to_le_bytes());
         out.extend_from_slice(&fighter_mask.to_le_bytes());
         if let Some(stage) = sample.stage_id {
@@ -303,6 +332,19 @@ impl RecordingBuffer {
         if let Some(input) = input {
             write_input(out, input);
             self.flags |= 1;
+        }
+        if !objects.is_empty() {
+            out.extend_from_slice(&(objects.len() as u32).to_le_bytes());
+            for object in objects {
+                out.extend_from_slice(&object.id.to_le_bytes());
+                out.extend_from_slice(&object.kind.to_le_bytes());
+                out.extend_from_slice(&object.owner.to_le_bytes());
+                out.extend_from_slice(&object.status.to_le_bytes());
+                for value in object.position.into_iter().chain(object.velocity) {
+                    out.extend_from_slice(&value.to_le_bytes());
+                }
+                out.extend_from_slice(&object.active_attacks.to_le_bytes());
+            }
         }
         debug_assert_eq!(self.bytes.len() - before, length);
         let missing = (roster_mask & !fighter_mask).count_ones() as u64;
@@ -347,6 +389,13 @@ impl RecordingBuffer {
         Ok(())
     }
 
+    pub fn set_result(&mut self, result: MatchResult) {
+        if self.origin.is_none() || self.bytes.len() < HEADER_LEN { return; }
+        self.result = Some(result);
+        self.flags |= 16;
+        self.finalize_header();
+    }
+
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
@@ -381,6 +430,7 @@ impl RecordingBuffer {
         header[12] = 1; // Time unit: microseconds.
         header[13] = self.flags;
         header[14] = self.reason.map_or(0, |reason| reason as u8);
+        header[120] = self.result.map_or(0, |result| result.winners);
         for (offset, value) in [
             (16, self.payload_limit as u64),
             (24, self.max_records),
@@ -424,6 +474,8 @@ fn fighter_options(f: &FighterSample) -> u16 {
         | (u16::from(f.additional.jumps.is_some()) << 4)
         | (u16::from(f.additional.hit_status.is_some()) << 5)
         | (u16::from(f.stocks.is_some()) << 6)
+        | (u16::from(f.additional.battle.is_some()) << 7)
+        | (u16::from(f.additional.surfaces.iter().any(Option::is_some)) << 8)
 }
 fn fighter_len(f: &FighterSample) -> usize {
     FIGHTER_BASE_LEN
@@ -434,6 +486,12 @@ fn fighter_len(f: &FighterSample) -> usize {
         + usize::from(f.additional.jumps.is_some()) * 8
         + usize::from(f.additional.hit_status.is_some()) * 4
         + usize::from(f.stocks.is_some()) * 8
+        + f.additional.battle.map_or(0, |battle| {
+            24 + battle.capture_targets.iter().flatten().count() * 4
+        })
+        + if f.additional.surfaces.iter().any(Option::is_some) {
+            1 + f.additional.surfaces.iter().flatten().count() * 24
+        } else { 0 }
 }
 fn write_fighter(out: &mut Vec<u8>, f: &FighterSample) {
     out.extend_from_slice(&f.id.to_le_bytes());
@@ -487,6 +545,28 @@ fn write_fighter(out: &mut Vec<u8>, f: &FighterSample) {
     }
     if let Some(value) = f.stocks {
         out.extend_from_slice(&value.to_le_bytes());
+    }
+    if let Some(battle) = f.additional.battle {
+        out.extend_from_slice(&battle.entry_id.to_le_bytes());
+        for value in [battle.position_z, battle.scale, battle.motion_end] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.push(bool_mask(&[battle.cancel_enabled, battle.passable_ground, battle.infliction_hit]) as u8);
+        out.extend_from_slice(&battle.active_attacks.to_le_bytes());
+        out.push(u8::from(battle.capture_targets[0].is_some()) | (u8::from(battle.capture_targets[1].is_some()) << 1));
+        for target in battle.capture_targets.into_iter().flatten() {
+            out.extend_from_slice(&target.to_le_bytes());
+        }
+        out.extend_from_slice(&battle.dead_area.to_le_bytes());
+    }
+    if f.additional.surfaces.iter().any(Option::is_some) {
+        out.push(f.additional.surfaces.iter().enumerate().fold(0u8, |mask, (i, value)| mask | (u8::from(value.is_some()) << i)));
+        for surface in f.additional.surfaces.iter().flatten() {
+            for value in surface.position.into_iter().chain(surface.normal) {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            out.extend_from_slice(&surface.material.to_le_bytes());
+        }
     }
 }
 fn input_len(input: &InputMetadata) -> usize {

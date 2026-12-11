@@ -49,6 +49,22 @@ pub(crate) unsafe fn recording_result() -> Option<bool> {
     Some(game::is_result(manager))
 }
 
+pub(crate) unsafe fn recording_match_result() -> Option<game::recording::MatchResult> {
+    let manager = fighter_manager_instance()?;
+    if !game::is_result(manager) { return None; }
+    let count = game::top_rank_count(manager);
+    if !(1..=8).contains(&count) { return None; }
+    let mut winners = 0u8;
+    for ordinal in 0..count {
+        let entry = game::top_rank_player(manager, ordinal);
+        if entry >= 8 || winners & (1 << entry) != 0 { return None; }
+        winners |= 1 << entry;
+    }
+    if fighter_manager_instance() != Some(manager) || !game::is_result(manager)
+        || game::top_rank_count(manager) != count { return None; }
+    Some(game::recording::MatchResult { winners })
+}
+
 pub(crate) unsafe fn recording_active() -> Option<bool> {
     let manager = fighter_manager_instance()?;
     if game::is_result(manager) {

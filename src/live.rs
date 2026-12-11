@@ -387,6 +387,9 @@ unsafe fn observe_master_presence(object: *mut game::Object) {
         return;
     }
     if observations::recording_result() == Some(true) {
+        if let Some(result) = observations::recording_match_result() {
+            game::recording_result(result);
+        }
         game::recording_ended();
     }
     if let Some(active) = observations::recording_active() {

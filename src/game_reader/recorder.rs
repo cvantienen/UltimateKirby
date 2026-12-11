@@ -18,8 +18,6 @@ static CONTENDED_SAMPLES: AtomicU64 = AtomicU64::new(0);
 
 pub(super) struct State {
     buffer: Option<Recording>,
-    spare: Option<Recording>,
-    queued: Option<Recording>,
     last_observed_update: Option<u64>,
     pending: bool,
     generation: Option<u64>,
@@ -40,7 +38,7 @@ pub(super) struct State {
 impl State {
     pub(super) fn new(buffer: Recording, now: Instant) -> Self {
         Self {
-            buffer: Some(buffer), spare: None, queued: None, last_observed_update: None,
+            buffer: Some(buffer), last_observed_update: None,
             pending: false, generation: None, skipped_generation: None, writing: false,
             last_sample: None, inactive_since: now, phase_active: true,
             saved: 0, failed: 0, skipped: 0, retry_after: None,
@@ -48,11 +46,11 @@ impl State {
         }
     }
 
-    pub(super) fn set_spare(&mut self, spare: Recording) {
-        self.spare = Some(spare);
+    pub(super) fn observe(&mut self, sample: MatchSample, now: Instant) {
+        self.observe_objects(sample, now, &[]);
     }
 
-    pub(super) fn observe(&mut self, sample: MatchSample, now: Instant) {
+    pub(super) fn observe_objects(&mut self, sample: MatchSample, now: Instant, objects: &[super::sampling::ObjectSample]) {
         if self.generation.is_some_and(|generation| generation != sample.generation) {
             self.end(now, EndReason::Interrupted);
         }
@@ -72,14 +70,6 @@ impl State {
             }
         }
         self.last_sample = Some(now);
-        if self.pending && self.queued.is_none() && self.spare.is_some() {
-            self.queued = self.buffer.take();
-            self.buffer = self.spare.take();
-            self.pending = false;
-        }
-        if self.buffer.is_none() && self.spare.is_some() {
-            self.buffer = self.spare.take();
-        }
         if self.pending || self.buffer.is_none() || self.skipped_generation == Some(sample.generation) {
             self.skipped_generation = Some(sample.generation);
             self.skipped = self.skipped.saturating_add(1);
@@ -105,7 +95,7 @@ impl State {
         }
         // A finalized full buffer retains its session until an actual end; it
         // must not be recycled by subsequent callbacks from that same match.
-        match buffer.append(&sample) {
+        match buffer.append_with_objects(&sample, objects) {
             Ok(_) => self.capture_error = None,
             Err(error) => {
                 self.capture_error = Some(match error {
@@ -132,12 +122,17 @@ impl State {
         }
     }
 
+    pub(super) fn result(&mut self, result: super::recording::MatchResult) {
+        // Never attach a later match's result to an older pending recording.
+        if self.skipped_generation.is_none() && !self.writing {
+            if let Some(buffer) = self.buffer.as_mut() { buffer.set_result(result); }
+        }
+    }
+
     pub(super) fn ended(&mut self, now: Instant) {
         self.end(now, EndReason::Ended);
         if self.pending {
             if let Some(buffer) = self.buffer.as_mut() { let _ = buffer.finish(EndReason::Ended); }
-        } else if let Some(buffer) = self.queued.as_mut() {
-            let _ = buffer.finish(EndReason::Ended);
         }
         self.phase(false, now);
     }
@@ -154,17 +149,13 @@ impl State {
     }
 
     pub(super) fn take_job(&mut self, now: Instant, active: bool) -> Option<Recording> {
-        if active || self.phase_active || (!self.pending && self.queued.is_none()) || self.writing
+        if active || self.phase_active || !self.pending || self.writing
             || now.saturating_duration_since(self.inactive_since) < SAVE_GRACE
             || self.retry_after.is_some_and(|deadline| now < deadline) {
             return None;
         }
-        let buffer = if let Some(buffer) = self.queued.take() {
-            buffer
-        } else {
-            self.pending = false;
-            self.buffer.take()?
-        };
+        let buffer = self.buffer.take()?;
+        self.pending = false;
         self.writing = true;
         Some(buffer)
     }
@@ -188,26 +179,16 @@ impl State {
                 self.retry_after = Some(Instant::now() + Duration::from_secs(5));
             }
         }
-        if retry {
-            if self.buffer.is_some() {
-                self.queued = Some(buffer);
-            } else {
-                self.buffer = Some(buffer);
-                self.pending = true;
-            }
-        } else if self.buffer.is_none() {
-            self.buffer = Some(buffer);
-        } else {
-            self.spare = Some(buffer);
-        }
+        self.pending = retry;
+        self.buffer = Some(buffer);
     }
 
     pub(super) fn status(&self) -> Status {
         Status { enabled: self.buffer.is_some() || self.writing,
             recording: self.buffer.as_ref().is_some_and(|buffer| buffer.is_active()),
-            pending: self.pending || self.queued.is_some() || self.writing, saved: self.saved,
+            pending: self.pending || self.writing, saved: self.saved,
             failed: self.failed, skipped: self.skipped,
-            waiting_for_idle: (self.pending || self.queued.is_some()) && self.phase_active,
+            waiting_for_idle: self.pending && self.phase_active,
             last_error: self.last_error, last_os_error: self.last_os_error,
             samples: self.samples,
             records: self.buffer.as_ref().map_or(0, |buffer| buffer.metrics().records),
@@ -249,19 +230,13 @@ pub struct Status {
     pub capture_error: Option<&'static str>,
 }
 
-pub fn install(enabled: bool, max_mib: u32) {
+pub fn install(enabled: bool, _max_mib: u32) {
     if !enabled || SERVICE.get().is_some() { return; }
-    let per_buffer = max_mib.clamp(1, 12) as usize * 1024 * 1024;
-    let Ok(buffer) = Recording::new(per_buffer) else {
+    let Ok(buffer) = Recording::new(super::recording::DEFAULT_PAYLOAD_LIMIT) else {
         STARTUP_FAILURE.store(1, Ordering::Release);
         return;
     };
-    let Ok(spare) = Recording::new(per_buffer) else {
-        STARTUP_FAILURE.store(1, Ordering::Release);
-        return;
-    };
-    let mut state = State::new(buffer, Instant::now());
-    state.set_spare(spare);
+    let state = State::new(buffer, Instant::now());
     let service = Service { state: Mutex::new(state) };
     if SERVICE.set(service).is_err() { return; }
     if std::thread::Builder::new().name("kirby-battle-save".into())
@@ -274,18 +249,24 @@ pub fn install(enabled: bool, max_mib: u32) {
     }
 }
 
-pub fn observe(sample: MatchSample) {
+pub fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample]) {
     ACTIVE.store(true, Ordering::Release);
     let Some(service) = SERVICE.get() else { return; };
     let Ok(mut state) = service.state.try_lock() else {
         CONTENDED_SAMPLES.fetch_add(1, Ordering::Relaxed);
         return;
     };
-    state.observe(sample, Instant::now());
+    state.observe_objects(sample, Instant::now(), objects);
 }
 
 pub fn end() {
     finish(EndReason::Interrupted);
+}
+
+pub fn result(result: super::recording::MatchResult) {
+    let Some(service) = SERVICE.get() else { return; };
+    let Ok(mut state) = service.state.try_lock() else { return; };
+    state.result(result);
 }
 
 pub fn ended() {

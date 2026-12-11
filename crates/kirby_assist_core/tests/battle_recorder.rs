@@ -22,16 +22,14 @@ fn state(now: Instant, bytes: usize) -> State {
 }
 
 #[test]
-fn twelve_mib_buffers_keep_independent_full_match_capacity() {
+fn single_eighteen_mib_buffer_is_recycled_after_saving() {
     let now = Instant::now();
-    let capacity = 12 * 1024 * 1024;
+    let capacity = recording::DEFAULT_PAYLOAD_LIMIT;
     let mut state = state(now, capacity);
-    state.set_spare(Recording::new(capacity).unwrap());
-    state.observe(sample(now, 1, 1), now);
-    state.ended(now);
-    state.observe(sample(now, 2, 2), now);
-    state.ended(now);
     for generation in [1, 2] {
+        state.phase(true, now);
+        state.observe(sample(now, generation, generation), now);
+        state.ended(now);
         let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
         assert_eq!(buffer.generation(), Some(generation));
         assert_eq!(buffer.payload_limit(), capacity);
@@ -41,34 +39,37 @@ fn twelve_mib_buffers_keep_independent_full_match_capacity() {
 }
 
 #[test]
-fn two_buffers_record_next_match_while_previous_waits_and_retry_preserves_both() {
+fn pending_recording_is_preserved_instead_of_overwritten_by_next_match() {
     let now = Instant::now();
     let mut state = state(now, 2048);
-    state.set_spare(Recording::new(2048).unwrap());
     state.observe(sample(now, 1, 1), now);
-    state.end(now, EndReason::Interrupted);
-    state.observe(sample(now, 2, 2), now);
-    assert!(state.status().recording);
-    assert!(state.status().pending);
     state.ended(now);
+    state.phase(true, now);
+    state.observe(sample(now, 2, 2), now);
+    assert!(!state.status().recording);
+    assert!(state.status().pending);
+    assert_eq!(state.status().skipped, 1);
+    assert!(state.take_job(now + Duration::from_secs(1), true).is_none());
+    state.phase(false, now);
     let first = state.take_job(now + Duration::from_secs(1), false).unwrap();
     assert_eq!(first.generation(), Some(1));
+    assert_eq!(first.metrics().records, 1);
+    let bytes = first.bytes().to_vec();
     state.complete(first, Err(SaveError::Active));
     let first = state.take_job(now + Duration::from_secs(1), false).unwrap();
-    assert_eq!(first.generation(), Some(1));
+    assert_eq!(first.bytes(), bytes);
     state.complete(first, Ok(()));
-    let second = state.take_job(now + Duration::from_secs(1), false).unwrap();
-    assert_eq!(second.generation(), Some(2));
-    assert_eq!(second.metrics().records, 1);
-    state.complete(second, Ok(()));
-    assert_eq!(state.status().saved, 2);
+    assert_eq!(state.status().saved, 1);
+    state.observe(sample(now, 2, 3), now);
+    assert!(!state.status().recording);
+    state.observe(sample(now, 3, 4), now);
+    assert!(state.status().recording);
 }
 
 #[test]
-fn new_match_during_writer_retry_keeps_active_buffer_and_old_bytes() {
+fn new_match_during_writer_retry_preserves_only_existing_recording() {
     let now = Instant::now();
     let mut state = state(now, 2048);
-    state.set_spare(Recording::new(2048).unwrap());
     state.observe(sample(now, 1, 1), now);
     state.ended(now);
     let first = state.take_job(now + Duration::from_secs(1), false).unwrap();
@@ -76,38 +77,33 @@ fn new_match_during_writer_retry_keeps_active_buffer_and_old_bytes() {
     state.phase(true, now);
     state.observe(sample(now, 2, 2), now);
     state.complete(first, Err(SaveError::Active));
-    assert!(state.status().recording);
+    assert!(!state.status().recording);
     assert!(state.status().pending);
     state.observe(sample(now, 2, 3), now);
     state.ended(now);
     let first = state.take_job(now + Duration::from_secs(1), false).unwrap();
     assert_eq!(first.bytes(), bytes);
     state.complete(first, Ok(()));
-    let second = state.take_job(now + Duration::from_secs(1), false).unwrap();
-    assert_eq!(second.generation(), Some(2));
-    assert_eq!(second.metrics().records, 2);
+    assert!(state.take_job(now + Duration::from_secs(1), false).is_none());
 }
 
 #[test]
-fn generation_rollover_uses_spare_and_full_queue_reports_skipped_match() {
+fn generation_rollover_seals_existing_recording_and_reports_skipped_match() {
     let now = Instant::now();
     let mut state = state(now, 2048);
-    state.set_spare(Recording::new(2048).unwrap());
     state.observe(sample(now, 1, 1), now);
     state.observe(sample(now, 2, 2), now);
     assert_eq!(state.status().samples, 1);
-    assert!(state.status().recording);
-    state.observe(sample(now, 3, 3), now);
+    assert!(!state.status().recording);
     assert_eq!(state.status().skipped, 1);
     state.phase(false, now);
     let first = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(first.generation(), Some(1));
+    assert_eq!(first.finish_reason(), Some(EndReason::Interrupted));
     state.complete(first, Ok(()));
-    let second = state.take_job(now + Duration::from_secs(1), false).unwrap();
-    assert_eq!(second.generation(), Some(2));
-    state.complete(second, Ok(()));
-    state.observe(sample(now, 3, 4), now);
+    state.observe(sample(now, 2, 3), now);
     assert!(!state.status().recording);
-    state.observe(sample(now, 4, 5), now);
+    state.observe(sample(now, 3, 4), now);
     assert!(state.status().recording);
 }
 
@@ -124,6 +120,41 @@ fn update_holes_and_post_truncation_callbacks_are_counted_once() {
     assert_eq!(buffer.metrics().omitted_callbacks, 4);
     assert_eq!(buffer.finish_reason(), Some(EndReason::Truncated));
     assert_eq!(u64::from_le_bytes(buffer.bytes()[56..64].try_into().unwrap()), 4);
+}
+
+#[test]
+fn authoritative_result_is_saved_with_ties_even_after_truncation() {
+    let now = Instant::now();
+    let mut state = state(now, HEADER_LEN + 37);
+    state.observe(sample(now, 1, 1), now);
+    state.observe(sample(now, 1, 2), now);
+    state.result(recording::MatchResult { winners: 0b10000100 });
+    state.ended(now);
+    let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(buffer.finish_reason(), Some(EndReason::Truncated));
+    assert_eq!(buffer.bytes()[13] & 16, 16);
+    assert_eq!(buffer.bytes()[120], 0b10000100);
+    state.complete(buffer, Ok(()));
+    state.observe(sample(now, 2, 3), now);
+    state.ended(now);
+    let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(buffer.bytes()[13] & 16, 0);
+    assert_eq!(buffer.bytes()[120], 0);
+}
+
+#[test]
+fn skipped_match_result_cannot_contaminate_pending_recording() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    state.observe(sample(now, 1, 1), now);
+    state.result(recording::MatchResult { winners: 1 });
+    state.ended(now);
+    state.observe(sample(now, 2, 2), now);
+    state.result(recording::MatchResult { winners: 2 });
+    state.ended(now);
+    let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(buffer.generation(), Some(1));
+    assert_eq!(buffer.bytes()[120], 1);
 }
 
 #[test]

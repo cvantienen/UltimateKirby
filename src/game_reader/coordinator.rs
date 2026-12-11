@@ -12,6 +12,9 @@ static REVISION: AtomicU64 = AtomicU64::new(0);
 pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Option<MatchSample> {
     let config = CONFIG.get()?;
     if observations::recording_result() == Some(true) {
+        if let Some(result) = observations::recording_match_result() {
+            super::recorder::result(result);
+        }
         super::recorder::ended();
     }
     if let Some(active) = observations::recording_active() {
@@ -98,7 +101,20 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         return None;
     }
     if let Some(sample) = sample {
-        super::recorder::observe(sample);
+        let mut objects = [super::sampling::ObjectSample::default(); 32];
+        let mut count = 0;
+        if config.battle_log_enabled {
+            for object in super::objects::collect().into_iter().flatten() {
+                objects[count] = object;
+                count += 1;
+            }
+        }
+        if controller::connected(controller) == 0
+            || observations::battle_menu_ready_go() != Some(true) {
+            invalidate();
+            return None;
+        }
+        super::recorder::observe(sample, &objects[..count]);
     }
     sample.filter(|sample| sample.fighter(local, Instant::now()).is_some_and(|fighter| {
         !matches!(fighter.status, kirby_assist_core::fighters::native_states::status::DEAD
@@ -114,6 +130,7 @@ fn suspend() {
 }
 
 pub fn invalidate() {
+    super::objects::clear();
     super::recorder::end();
     REVISION.fetch_add(1, Ordering::AcqRel);
     if let Ok(mut sampler) = SAMPLER.try_lock() {

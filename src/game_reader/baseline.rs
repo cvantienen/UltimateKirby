@@ -1,7 +1,7 @@
 //! Always-collected fighter facts; expensive geometry and readiness stay separate.
 use super::{
     native as game,
-    sampling::{AdditionalFighterFacts, FighterSample, JumpCounts, ShieldHealth, Source, OBSERVED_TRANSITIONS},
+    sampling::{AdditionalFighterFacts, BattleContext, FighterSample, JumpCounts, ShieldHealth, Source, OBSERVED_TRANSITIONS},
 };
 use kirby_assist_core::fighters::native_states::{self, status, work_ids};
 
@@ -65,7 +65,7 @@ unsafe fn collect(id: u32) -> Option<FighterSample> {
     let jumps_used = read!(work_int, object, JUMPS_USED);
     let jumps_maximum = read!(work_int, object, JUMPS_MAXIMUM);
     let hit_status = read!(whole_hit_status, object, 0);
-    let additional = AdditionalFighterFacts {
+    let mut additional = AdditionalFighterFacts {
         shield: (shield_current.is_finite() && shield_maximum.is_finite()
             && shield_current >= 0. && shield_maximum > 0.)
             .then_some(ShieldHealth { current: shield_current, maximum: shield_maximum }),
@@ -74,7 +74,44 @@ unsafe fn collect(id: u32) -> Option<FighterSample> {
         ground_contact: CONTACT_MASKS.map(|mask| read!(ground_touch, object, mask)),
         hit_status: (0..=3).contains(&hit_status).then_some(hit_status),
         transitions: OBSERVED_TRANSITIONS.map(|term| read!(transition_enabled, object, term)),
+        battle: None,
+        surfaces: CONTACT_MASKS.map(|mask| {
+            if !read!(ground_touch, object, mask) { return None; }
+            let position = read!(ground_touch_position, object, mask);
+            let normal = read!(ground_touch_normal, object, mask);
+            let values = [position.x, position.y, normal.x, normal.y];
+            values.iter().all(|value| value.is_finite()).then(|| super::sampling::SurfaceContact {
+                position: [position.x, position.y], normal: [normal.x, normal.y],
+                material: read!(ground_touch_material, object, mask),
+            })
+        }),
     };
+    let position_z = read!(pos_z, object);
+    let scale = read!(scale, object);
+    let motion_end = read!(motion_end_frame, object);
+    let entry_id = read!(game_entry_id, id);
+    if position_z.is_finite() && scale.is_finite() && scale > 0.
+        && motion_end.is_finite() && motion_end >= 0. && (0..8).contains(&entry_id)
+    {
+        let capture_targets = [0, 2].map(|link| {
+            if !read!(is_link, object, link) { return None; }
+            let target = read!(link_node_object_id, object, link);
+            u32::try_from(target).ok().filter(|target| *target >> 28 == 0 && game::is_active(*target))
+        });
+        let active_attacks = (0..16).fold(0u16, |mask, slot| {
+            mask | (u16::from(read!(attack_active, object, slot, false)) << slot)
+        });
+        additional.battle = Some(BattleContext {
+            entry_id, position_z, scale, motion_end,
+            cancel_enabled: read!(cancel_enabled, object),
+            passable_ground: read!(passable_ground, object),
+            infliction_hit: read!(attack_infliction_now, object, game::COLLISION_KIND_MASK_HIT),
+            active_attacks, capture_targets,
+            dead_area: read!(check_dead_area, &game::Vector3 {
+                x: read!(pos_x, object), y: read!(pos_y, object), z: position_z,
+            }),
+        });
+    }
     let f = FighterSample {
         id,
         kind: read!(fighter_kind, id),

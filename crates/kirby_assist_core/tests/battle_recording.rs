@@ -71,7 +71,7 @@ fn records_actual_callback_timing_and_finalizes_versioned_metadata() {
     recording.finish(EndReason::Interrupted).unwrap();
     let bytes = recording.bytes();
     assert_eq!(&bytes[..8], b"KBRYREC\0");
-    assert_eq!(u16_at(bytes, 8), 1);
+    assert_eq!(u16_at(bytes, 8), 3);
     assert_eq!(u16_at(bytes, 10), 128);
     assert_eq!(bytes[12], 1);
     assert_eq!(bytes[14], EndReason::Interrupted as u8);
@@ -228,6 +228,81 @@ fn all_raw_fighter_fields_and_optional_controller_values_are_encoded() {
         assert_eq!(u32_at(controller, 13 + i * 4), expected.to_bits());
     }
     assert_eq!(u32_at(record, 0) as usize, record.len());
+}
+
+#[test]
+fn battle_context_preserves_attack_slots_links_and_stage_contact() {
+    for targets in [[None, None], [Some(88), None], [None, Some(99)], [Some(88), Some(99)]] {
+        let mut first = sample(Instant::now());
+        first.fighters[2].as_mut().unwrap().additional.battle = Some(sampling::BattleContext {
+            entry_id: 3, position_z: -2.5, scale: 1.25, motion_end: 45.5,
+            cancel_enabled: true, passable_ground: false, infliction_hit: true,
+            active_attacks: 0x8001, capture_targets: targets, dead_area: 4,
+        });
+        let mut recording = Recording::new(4096).unwrap();
+        recording.begin(&first).unwrap();
+        recording.append(&first).unwrap();
+        recording.finish(EndReason::Ended).unwrap();
+        let record = &recording.bytes()[HEADER_LEN..];
+        let fighter = &record[41..];
+        assert_eq!(u16_at(fighter, 72), 0x80);
+        let context = &fighter[74..];
+        assert_eq!(u32_at(context, 0), 3);
+        for (offset, value) in [(4, -2.5_f32), (8, 1.25), (12, 45.5)] {
+            assert_eq!(u32_at(context, offset), value.to_bits());
+        }
+        assert_eq!(context[16], 5);
+        assert_eq!(u16_at(context, 17), 0x8001);
+        assert_eq!(context[19], u8::from(targets[0].is_some()) | (u8::from(targets[1].is_some()) << 1));
+        let mut offset = 20;
+        for target in targets.into_iter().flatten() {
+            assert_eq!(u32_at(context, offset), target);
+            offset += 4;
+        }
+        assert_eq!(u32_at(context, offset), 4);
+        assert_eq!(context.len(), offset + 4);
+        assert_eq!(u32_at(record, 0) as usize, record.len());
+    }
+}
+
+#[test]
+fn surface_contacts_and_projectile_states_are_saved_in_slot_order() {
+    let mut first = sample(Instant::now());
+    first.fighters[2].as_mut().unwrap().additional.surfaces[2] = Some(sampling::SurfaceContact {
+        position: [12.0, 30.0], normal: [-1.0, 0.0], material: 77,
+    });
+    let object = sampling::ObjectSample {
+        id: 0x10000001, kind: 19, owner: 71, status: 4,
+        position: [1.0, 2.0, 3.0], velocity: [-4.0, 5.0], active_attacks: 3,
+    };
+    let mut recording = Recording::new(4096).unwrap();
+    recording.begin(&first).unwrap();
+    recording.append_with_objects(&first, &[object]).unwrap();
+    recording.finish(EndReason::Ended).unwrap();
+    let record = &recording.bytes()[HEADER_LEN..];
+    assert_eq!(record[32], 4);
+    let fighter = &record[41..];
+    assert_eq!(u16_at(fighter, 72), 0x100);
+    assert_eq!(fighter[74], 4);
+    for (i, value) in [12.0_f32, 30.0, -1.0, 0.0].into_iter().enumerate() {
+        assert_eq!(u32_at(fighter, 75 + i * 4), value.to_bits());
+    }
+    assert_eq!(u64_at(fighter, 91), 77);
+    let objects = &fighter[99..];
+    assert_eq!(u32_at(objects, 0), 1);
+    assert_eq!(u32_at(objects, 4), object.id);
+    assert_eq!(u32_at(objects, 8), 19);
+    assert_eq!(u64_at(objects, 12), 71);
+    assert_eq!(u32_at(objects, 20), 4);
+    for (i, value) in [1.0_f32, 2.0, 3.0, -4.0, 5.0].into_iter().enumerate() {
+        assert_eq!(u32_at(objects, 24 + i * 4), value.to_bits());
+    }
+    assert_eq!(u16_at(objects, 44), 3);
+    assert_eq!(u32_at(record, 0) as usize, record.len());
+    let mut bounded = Recording::new(recording.bytes().len() - 1).unwrap();
+    bounded.begin(&first).unwrap();
+    assert_eq!(bounded.append_with_objects(&first, &[object]).unwrap(), AppendOutcome::Truncated);
+    assert_eq!(bounded.bytes().len(), HEADER_LEN);
 }
 
 #[test]

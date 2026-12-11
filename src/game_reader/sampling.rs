@@ -32,6 +32,39 @@ impl JumpCounts {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
+pub struct SurfaceContact {
+    pub position: [f32; 2],
+    pub normal: [f32; 2],
+    pub material: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ObjectSample {
+    pub id: u32,
+    pub kind: i32,
+    pub owner: u64,
+    pub status: i32,
+    pub position: [f32; 3],
+    pub velocity: [f32; 2],
+    pub active_attacks: u16,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BattleContext {
+    pub entry_id: i32,
+    pub position_z: f32,
+    pub scale: f32,
+    pub motion_end: f32,
+    pub cancel_enabled: bool,
+    pub passable_ground: bool,
+    pub infliction_hit: bool,
+    /// Native attack slots 0..16; not an exhaustive hitbox geometry snapshot.
+    pub active_attacks: u16,
+    pub capture_targets: [Option<u32>; 2],
+    pub dead_area: i32,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
 pub struct AdditionalFighterFacts {
     pub shield: Option<ShieldHealth>,
     pub jumps: Option<JumpCounts>,
@@ -40,6 +73,8 @@ pub struct AdditionalFighterFacts {
     /// Native whole-body hit status; not individual hurtbox coverage.
     pub hit_status: Option<i32>,
     pub transitions: [bool; 16],
+    pub battle: Option<BattleContext>,
+    pub surfaces: [Option<SurfaceContact>; 4],
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -38,6 +38,8 @@ pub(crate) unsafe fn executable_bytes<'a>(start: usize, end: usize) -> &'a [u8] 
 }
 
 mod baseline;
+mod objects;
+pub(crate) use objects::remember as remember_battle_object;
 pub mod recording;
 mod recorder;
 mod cached;
@@ -53,7 +55,7 @@ pub(crate) use cached::{
     team, work_float, work_int,
 };
 pub(crate) use coordinator::sample_mapper;
-pub(crate) use recorder::{install as install_recorder, phase as recording_phase, ended as recording_ended};
+pub(crate) use recorder::{install as install_recorder, phase as recording_phase, ended as recording_ended, result as recording_result};
 
 pub(crate) use cached::{fighter_kind, is_link};
 
