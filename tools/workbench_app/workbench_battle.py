@@ -11,7 +11,7 @@ import struct
 import threading
 from types import SimpleNamespace
 
-MAX_BYTES = 8 * 1024 * 1024
+MAX_BYTES = 18 * 1024 * 1024
 REMOTE_DIRECTORY = '/ultimate/kirby_assist/battle_logs'
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.bin\Z')
 REASONS = {0: 'Unfinished', 1: 'Ended', 2: 'Interrupted', 3: 'Shutdown', 4: 'Gap', 5: 'Truncated'}
@@ -32,14 +32,15 @@ class Reader:
         return values[0] if len(values) == 1 else list(values)
 
 
-def fighter(reader, slot, vocabulary):
+def fighter(reader, slot, vocabulary, version):
     result = {'slot': slot, 'id': reader.take('I'), 'kind': reader.take('i'),
               'team': str(reader.take('Q')), 'status': reader.take('i'),
               'previous_status': reader.take('i'), 'situation': reader.take('i'),
               'motion': hex(reader.take('Q'))}
     result.update(zip(('frame', 'rate', 'x', 'y', 'facing', 'vx', 'vy', 'damage'), reader.take('8f')))
     flags, ground, transitions, options = reader.take('BBHH')
-    if flags & ~31 or ground & ~15 or options & ~127:
+    allowed_options = {1: 127, 2: 255, 3: 511}[version]
+    if flags & ~31 or ground & ~15 or options & ~allowed_options:
         raise ValueError('Unknown fighter flags')
     result.update(stopped=bool(flags & 1), damage_stop=bool(flags & 2), captured=bool(flags & 4),
                   capture_links=[bool(flags & 8), bool(flags & 16)], ground_contact=ground,
@@ -49,6 +50,24 @@ def fighter(reader, slot, vocabulary):
         if options & (1 << bit):
             value = reader.take(fmt)
             result[name] = str(value) if fmt == 'Q' else value
+    if options & 128:
+        entry, z, scale, motion_end, battle_flags, attacks, targets = reader.take('i3fBHB')
+        if not 0 <= entry < 8 or battle_flags & ~7 or targets & ~3:
+            raise ValueError('Invalid battle context flags or entry')
+        result['battle'] = {'entry': entry, 'z': z, 'scale': scale, 'motion_end': motion_end,
+                            'cancel_enabled': bool(battle_flags & 1), 'passable_ground': bool(battle_flags & 2),
+                            'infliction_hit': bool(battle_flags & 4), 'active_attacks': attacks,
+                            'capture_targets': [reader.take('I') if targets & (1 << bit) else None for bit in range(2)],
+                            'dead_area': reader.take('i')}
+    result['surfaces'] = []
+    if options & 256:
+        mask = reader.take('B')
+        if not mask or mask & ~15:
+            raise ValueError('Invalid surface contact mask')
+        for bit, side in enumerate(('down', 'left', 'right', 'up')):
+            if mask & (1 << bit):
+                result['surfaces'].append({'side': side, 'position': reader.take('2f'),
+                                           'normal': reader.take('2f'), 'material': str(reader.take('Q'))})
     result['name'] = vocabulary.get('fighters', {}).get(result['kind'], f"Fighter kind {result['kind']}")
     result['status_name'] = vocabulary.get('statuses', {}).get(result['status'], f"Status {result['status']}")
     return result
@@ -56,12 +75,15 @@ def fighter(reader, slot, vocabulary):
 
 def decode(data, vocabulary=None):
     if not 128 <= len(data) <= MAX_BYTES or data[:8] != b'KBRYREC\0':
-        raise ValueError('Expected a KBRYREC battle log (128 bytes to 8 MiB)')
+        raise ValueError('Expected a KBRYREC battle log (128 bytes to 18 MiB)')
     version, header_size = struct.unpack_from('<HH', data, 8)
-    if version != 1 or header_size != 128 or data[12] != 1:
+    if version not in (1, 2, 3) or header_size != 128 or data[12] != 1:
         raise ValueError('Unsupported battle log version, header, or time unit')
     flags, reason = data[13:15]
-    if flags & ~15 or reason not in REASONS or data[15] or any(data[120:128]):
+    result_present = version >= 2 and bool(flags & 16)
+    if (flags & ~(15 if version == 1 else 31) or reason not in REASONS or data[15]
+            or any(data[121:128]) or (data[120] and not result_present)
+            or (result_present and not data[120])):
         raise ValueError('Unknown battle header flags or reserved bytes')
     fields = struct.unpack_from('<13Q', data, 16)
     names = ('payload_limit', 'record_limit', 'generation', 'count', 'byte_length', 'omitted_callbacks',
@@ -82,16 +104,23 @@ def decode(data, vocabulary=None):
         reader = Reader(memoryview(data)[offset:offset + length])
         reader.take('I')
         generation, update, elapsed, local, options, roster_mask, fighter_mask = reader.take('QQQIBHH')
-        if generation != header['generation'] or update <= last_update or elapsed < last_time or elapsed > header['duration_us'] or options & ~3:
+        if generation != header['generation'] or update <= last_update or elapsed < last_time or elapsed > header['duration_us'] or options & ~(7 if version >= 3 else 3):
             raise ValueError('Invalid battle record ordering, generation, or options')
+        if fighter_mask & ~roster_mask:
+            raise ValueError('Observed fighter is outside the roster')
         row = {'index': index, 'update': str(update), 'time_us': elapsed, 'local': local,
-               'stage': reader.take('i') if options & 1 else None, 'roster': [], 'fighters': []}
+               'interval_us': elapsed - last_time if index else None,
+               'update_gap': str(update - last_update - 1) if index else '0',
+               'stage': reader.take('i') if options & 1 else None, 'roster': [], 'fighters': [], 'objects': []}
         for slot in range(16):
             if roster_mask & (1 << slot):
                 row['roster'].append({'slot': slot, 'id': reader.take('I')})
         for slot in range(16):
             if fighter_mask & (1 << slot):
-                row['fighters'].append(fighter(reader, slot, vocabulary or {}))
+                observed = fighter(reader, slot, vocabulary or {}, version)
+                if observed['id'] != next(item['id'] for item in row['roster'] if item['slot'] == slot):
+                    raise ValueError('Fighter identity does not match roster slot')
+                row['fighters'].append(observed)
         if options & 2:
             controller, input_flags = reader.take('IB')
             if input_flags & ~3:
@@ -100,11 +129,24 @@ def decode(data, vocabulary=None):
             for bit, name in ((1, 'physical'), (2, 'mapped')):
                 if input_flags & bit:
                     row['input'][name] = {'buttons': hex(reader.take('Q')), 'sticks': reader.take('4f'), 'triggers': reader.take('2f')}
+        if options & 4:
+            count = reader.take('I')
+            if not 1 <= count <= 32:
+                raise ValueError('Invalid tracked object count')
+            seen = set()
+            for _ in range(count):
+                object_id, kind, owner, status = reader.take('IiQi')
+                if object_id >> 28 not in (1, 4) or object_id in seen:
+                    raise ValueError('Invalid or duplicate tracked object identity')
+                seen.add(object_id)
+                row['objects'].append({'id': object_id, 'kind': kind, 'owner': str(owner), 'status': status,
+                                       'position': reader.take('3f'), 'velocity': reader.take('2f'),
+                                       'active_attacks': reader.take('H')})
         if reader.offset != length:
             raise ValueError('Unexpected bytes in battle record')
         current = {f['id']: f for f in row['fighters']}
-        if index and elapsed - last_time >= 250_000:
-            events.append({'index': index, 'time_us': elapsed, 'type': 'gap', 'text': 'Observation gap; no movement or hit attribution inferred'})
+        if index and (elapsed - last_time >= 250_000 or update > last_update + 1):
+            events.append({'index': index, 'time_us': elapsed, 'type': 'gap', 'text': 'Observation gap or omitted callbacks; no movement or hit attribution inferred'})
         elif index:
             for identity, f in current.items():
                 old = previous.get(identity)
@@ -114,7 +156,7 @@ def decode(data, vocabulary=None):
                     events.append({'index': index, 'time_us': elapsed, 'type': kind, 'fighter': identity, 'text': f"{f['name']} · {text}"})
                 if f['status'] != old['status']:
                     event('status', f"{old['status_name']} → {f['status_name']}")
-                if f['damage'] > old['damage'] + 0.01:
+                if f['situation'] != -1 and old['situation'] != -1 and f['damage'] > old['damage'] + 0.01:
                     event('damage', f"Damage +{f['damage'] - old['damage']:.1f}% → {f['damage']:.1f}% (attacker unknown)")
                 if 'stocks' in f and 'stocks' in old and int(f['stocks']) < int(old['stocks']):
                     event('stock', f"Stock count {old['stocks']} → {f['stocks']}")
@@ -123,7 +165,24 @@ def decode(data, vocabulary=None):
         offset += length
     if offset != len(data) or (records and (int(records[0]['update']) != header['first_update'] or last_update != header['last_update'] or last_time != header['duration_us'])):
         raise ValueError('Battle log header does not match records')
-    warnings = []
+    intervals = sorted(row['interval_us'] for row in records[1:])
+    coverage = {
+        'timing': 'Callback observations; simulation-frame coverage is not verified',
+        'mean_interval_us': sum(intervals) / len(intervals) if intervals else None,
+        'max_interval_us': max(intervals) if intervals else None,
+        'p95_interval_us': intervals[math.ceil(len(intervals) * .95) - 1] if intervals else None,
+        'zero_intervals': intervals.count(0),
+        'update_holes': str(sum(int(row['update_gap']) for row in records)),
+        'missing_fighter_observations': sum(len(row['roster']) - len(row['fighters']) for row in records),
+        'stage_samples': sum(row['stage'] is not None for row in records),
+        'object_samples': sum(bool(row['objects']) for row in records),
+        'unique_objects': len({obj['id'] for row in records for obj in row['objects']}),
+        'surface_samples': sum(any(f['surfaces'] for f in row['fighters']) for row in records),
+    }
+    warnings = [coverage['timing'],
+                'Objects are attack-observed only; absence does not prove no projectiles/items existed',
+                'Surface contacts are not a complete stage mesh',
+                'Timeline events are derived from sampled changes, not confirmed hit or KO attribution']
     for condition, text in ((reason == 0, 'Recording was not finalized'), (reason != 1, 'Match end is not confirmed'),
                             (flags & 8 or header['full_drops'], 'Recording reached its buffer limit'),
                             (header['gaps'] or header['omitted_callbacks'], 'Callbacks were omitted or observation gaps occurred'),
@@ -132,7 +191,8 @@ def decode(data, vocabulary=None):
             warnings.append(text)
     return {'summary': {**{key: str(value) if key not in ('count', 'duration_us', 'byte_length') else value for key, value in header.items()},
                         'version': version, 'finish': REASONS[reason], 'warnings': warnings,
-                        'event_count': len(events), 'input_recorded': bool(flags & 1)},
+                        'event_count': len(events), 'input_recorded': bool(flags & 1), 'coverage': coverage,
+                        'winner_entries': [entry for entry in range(8) if data[120] & (1 << entry)] if result_present else None},
             'records': records, 'events': events}
 
 
@@ -223,7 +283,7 @@ class BattleLogs:
             if operation == 'import':
                 content = data.get('content')
                 if not isinstance(content, str) or len(content) > (MAX_BYTES + 2) // 3 * 4:
-                    raise ValueError('Battle log import exceeds 8 MiB')
+                    raise ValueError('Battle log import exceeds 18 MiB')
                 try:
                     raw = base64.b64decode(content, validate=True)
                 except ValueError as error:
@@ -268,7 +328,7 @@ class BattleLogs:
                 raw = bytearray()
                 def receive(block):
                     if len(raw) + len(block) > MAX_BYTES:
-                        raise ValueError('Remote battle log exceeds 8 MiB')
+                        raise ValueError('Remote battle log exceeds 18 MiB')
                     raw.extend(block)
                 ftp.retrbinary('RETR ' + name, receive)
                 result = self.archive(bytes(raw))

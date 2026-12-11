@@ -13,6 +13,11 @@ thread_local! {
 mod native {
     use super::*;
     pub const ALL_KINETIC_ENERGY_RESERVES: i32 = -1;
+    pub const COLLISION_KIND_MASK_HIT: i32 = 2;
+    pub unsafe fn game_entry_id(id: u32) -> i32 { id as i32 - 1 }
+    pub unsafe fn ground_touch_position(_: *mut Object, _: u32) -> Vector2 { Vector2 { x: 1., y: 2. } }
+    pub unsafe fn ground_touch_normal(_: *mut Object, _: u32) -> Vector2 { Vector2 { x: 0., y: 1. } }
+    pub unsafe fn ground_touch_material(_: *mut Object, _: u32) -> u64 { 7 }
     #[repr(C)]
     pub struct Vector2 {
         pub x: f32,
@@ -174,11 +179,16 @@ mod native {
 mod game_reader {
     pub(crate) use super::native;
     pub mod recorder {
-        pub fn observe(_: super::sampling::MatchSample) {}
+        pub fn observe(_: super::sampling::MatchSample, _: &[super::sampling::ObjectSample]) {}
+        pub fn result(_: super::recording::MatchResult) {}
         pub fn end() {}
         pub fn phase(_: bool) {}
         pub fn ended() {}
     }
+    #[path = "../../../src/game_reader/objects.rs"]
+    pub mod objects;
+    #[path = "../../../src/game_reader/recording.rs"]
+    pub mod recording;
     #[path = "../../../src/game_reader/baseline.rs"]
     pub mod baseline;
     #[path = "../../../src/game_reader/cached.rs"]
@@ -193,6 +203,7 @@ mod game_reader {
 mod live {
     pub struct Config {
         pub player_index: u32,
+        pub battle_log_enabled: bool,
     }
     pub static CONFIG: std::sync::OnceLock<Config> = std::sync::OnceLock::new();
     pub mod controller {
@@ -212,6 +223,7 @@ mod live {
     }
     pub mod observations {
         pub unsafe fn recording_result() -> Option<bool> { Some(false) }
+        pub unsafe fn recording_match_result() -> Option<crate::game_reader::recording::MatchResult> { None }
         pub unsafe fn recording_active() -> Option<bool> {
             Some(super::super::READY.with(|r| r.get()))
         }
@@ -237,7 +249,7 @@ mod live {
     }
 }
 fn reset() {
-    let _ = live::CONFIG.set(live::Config { player_index: 0 });
+    let _ = live::CONFIG.set(live::Config { player_index: 0, battle_log_enabled: true });
     WORLD.with(|w| {
         *w.borrow_mut() = vec![
             Box::new(native::Object {
@@ -261,6 +273,26 @@ fn reset() {
     INVALID_RESOURCES.with(|invalid| invalid.set(false));
     game_reader::coordinator::invalidate();
 }
+#[test]
+fn independent_object_tracker_validates_categories_and_removes_inactive_objects() {
+    let _lock = TEST_LOCK.lock().unwrap();
+    reset();
+    for id in [0x10000001, 0x40000001] {
+        WORLD.with(|w| w.borrow_mut().push(Box::new(native::Object {
+            id, damage: 0., stopped: false, active: true, status: 4,
+        })));
+        unsafe { game_reader::objects::remember(native::module_accessor(id)); }
+    }
+    unsafe { game_reader::objects::remember(native::module_accessor(1)); }
+    let collected = unsafe { game_reader::objects::collect() };
+    assert_eq!(collected.iter().flatten().count(), 2);
+    assert!(collected.iter().flatten().all(|object| object.active_attacks == 1));
+    WORLD.with(|w| w.borrow_mut().iter_mut().find(|o| o.id == 0x10000001).unwrap().active = false);
+    assert_eq!(unsafe { game_reader::objects::collect() }.iter().flatten().count(), 1);
+    game_reader::coordinator::invalidate();
+    assert_eq!(unsafe { game_reader::objects::collect() }.iter().flatten().count(), 0);
+}
+
 #[test]
 fn coordinator_samples_all_fighters_and_reuses_only_within_the_mapper_lease() {
     let _guard = TEST_LOCK.lock().unwrap();

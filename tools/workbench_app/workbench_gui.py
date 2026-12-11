@@ -35,35 +35,35 @@ GUI_IDLE_CHECK_SECONDS = 5
 
 
 def smash_asset_catalog(asset_root, project_root):
-    fighters_root = asset_root / 'Characters' / 'Base (png)'
     fighter_dirs = {}
-    for fighter_dir in sorted((path for path in fighters_root.iterdir() if path.is_dir()),
-                              key=lambda path: path.name.casefold()):
-        icons = sorted((fighter_dir / 'Icons').glob('*.png'))
-        if icons:
-            key = re.sub(r'[^a-z0-9]', '', fighter_dir.name.casefold())
-            fighter_dirs[key] = (fighter_dir.name, icons[0])
+    for size in ('full', 'small'):
+        for portrait in sorted((asset_root / 'portraits' / size).glob('*.png')):
+            key = re.sub(r'[^a-z0-9]', '', portrait.stem.casefold())
+            fighter_dirs.setdefault(key, (portrait.stem.replace('_', ' ').title(), portrait))
     roster_path = project_root / 'crates' / 'kirby_assist_core' / 'src' / 'fighters' / 'fighter_kinds.rs'
     roster_lines = []
     with roster_path.open(encoding='utf-8') as roster_file:
-        for _, line in zip(range(200), roster_file):
+        for _, line in zip(range(400), roster_file):
             roster_lines.append(line)
     pattern = re.compile(
         r'/// Native fighter-kind ID for (.+?)\.\n(?:///[^\n]*\n)*'
         r'pub const ([A-Z0-9_]+): i32 = (0x[0-9a-fA-F]+);'
     )
     fighters = []
-    aliases = {'ICE_CLIMBERS_POPO': 'Ice Climbers', 'ICE_CLIMBERS_NANA': 'Ice Climbers'}
+    aliases = {'ICE_CLIMBERS_POPO': 'Ice Climbers', 'ICE_CLIMBERS_NANA': 'Ice Climbers',
+               'SQUIRTLE_FIGHTER': 'Squirtle', 'IVYSAUR_FIGHTER': 'Ivysaur',
+               'CHARIZARD_FIGHTER': 'Charizard', 'PYRA_FIGHTER': 'Pyra', 'MYTHRA_FIGHTER': 'Mythra'}
     for name, constant, kind in pattern.findall(''.join(roster_lines)):
         asset_name = aliases.get(constant, name.rstrip('.'))
-        normalized = re.sub(r'[^a-z0-9]', '', asset_name.casefold().replace('&', 'and'))
+        normalized = re.sub(r'[^a-z0-9]', '', asset_name.casefold().replace('&', 'and').replace('é', 'e'))
         asset = fighter_dirs.get(normalized)
         if asset:
             fighters.append({'kind': int(kind, 16), 'name': asset[0],
                              'path': asset[1].relative_to(asset_root).as_posix()})
-    backgrounds = sorted((asset_root / 'Backgrounds').glob('*.png'),
+    backgrounds = sorted((asset_root / 'stages').glob('*.png'),
                          key=lambda path: path.name.casefold())
-    stages = [{'name': path.stem, 'path': path.relative_to(asset_root).as_posix()}
+    stages = [{'name': re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', path.stem.removesuffix('IconSSBU')),
+               'path': path.relative_to(asset_root).as_posix()}
               for path in backgrounds]
     return {'fighters': fighters, 'stages': stages}
 

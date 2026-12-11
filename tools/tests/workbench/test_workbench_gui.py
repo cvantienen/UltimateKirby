@@ -816,3 +816,21 @@ class FighterEditorTests(unittest.TestCase):
 if __name__ == '__main__':
     with contextlib.redirect_stdout(io.StringIO()):
         unittest.main()
+
+
+def test_smash_catalog_matches_current_portrait_and_stage_layout(tmp_path):
+    assets = tmp_path / 'assets'
+    for relative in ('portraits/full/kirby.png', 'portraits/small/squirtle.png',
+                     'stages/BattlefieldIconSSBU.png'):
+        path = assets / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'local-placeholder')
+    roster = tmp_path / 'crates/kirby_assist_core/src/fighters/fighter_kinds.rs'
+    roster.parent.mkdir(parents=True)
+    roster.write_text('/// Native fighter-kind ID for Kirby.\npub const KIRBY: i32 = 0x06;\n'
+                      + '\n' * 210
+                      + "/// Native fighter-kind ID for Squirtle's playable fighter object.\npub const SQUIRTLE_FIGHTER: i32 = 0x6f;\n")
+    catalog = gui.smash_asset_catalog(assets, tmp_path)
+    assert {fighter['kind']: fighter['path'] for fighter in catalog['fighters']} == {
+        6: 'portraits/full/kirby.png', 111: 'portraits/small/squirtle.png'}
+    assert catalog['stages'] == [{'name': 'Battlefield', 'path': 'stages/BattlefieldIconSSBU.png'}]

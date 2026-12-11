@@ -336,6 +336,27 @@ fn active_gate_blocks_ready_job_and_new_idle_phase_restarts_grace() {
 }
 
 #[test]
+fn readable_save_names_handle_calendar_dates_without_sequence_suffixes() {
+    assert_eq!(recorder::filename(Duration::ZERO, false), "battle_1970-01-01_00-00-00_UTC.bin");
+    assert_eq!(recorder::filename(Duration::from_secs(951_782_400), false), "battle_2000-02-29_00-00-00_UTC.bin");
+    assert_eq!(recorder::filename(Duration::from_millis(1_704_067_200_123), true), "battle_2024-01-01_00-00-00.123_UTC.bin");
+}
+
+#[test]
+fn filename_collision_preserves_saved_recording_and_uses_timestamp_precision() {
+    let directory = std::env::temp_dir().join(format!("kirby-battle-collision-test-{}", std::process::id()));
+    assert!(!directory.exists());
+    let stamp = Duration::from_millis(1_704_067_200_123);
+    let path = directory.to_str().unwrap();
+    recorder::save_to_at(path, b"first", || false, stamp).map_err(|_| "first save").unwrap();
+    recorder::save_to_at(path, b"second", || false, stamp).map_err(|_| "second save").unwrap();
+    assert!(matches!(recorder::save_to_at(path, b"third", || false, stamp), Err(SaveError::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists));
+    assert_eq!(std::fs::read(directory.join(recorder::filename(stamp, false))).unwrap(), b"first");
+    assert_eq!(std::fs::read(directory.join(recorder::filename(stamp, true))).unwrap(), b"second");
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn sd_worker_writes_exact_bytes_and_active_gate_creates_no_files() {
     let directory = std::env::temp_dir().join(format!("kirby-battle-save-test-{}", std::process::id()));
     assert!(!directory.exists());

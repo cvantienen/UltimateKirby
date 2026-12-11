@@ -12,7 +12,6 @@ const SAVE_GRACE: Duration = Duration::from_millis(500);
 static SERVICE: OnceLock<Service> = OnceLock::new();
 // Unknown/silent observations never clear activity; only phase() authorizes saving.
 static ACTIVE: AtomicBool = AtomicBool::new(true);
-static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 static STARTUP_FAILURE: AtomicU64 = AtomicU64::new(0);
 static CONTENDED_SAMPLES: AtomicU64 = AtomicU64::new(0);
 
@@ -320,13 +319,41 @@ fn save(bytes: &[u8]) -> Result<(), SaveError> {
     save_to(LOG_DIRECTORY, bytes, || ACTIVE.load(Ordering::Acquire))
 }
 
+pub(super) fn filename(stamp: Duration, precise: bool) -> String {
+    let seconds = stamp.as_secs();
+    let days = (seconds / 86_400) as i64 + 719_468;
+    let era = days / 146_097;
+    let day_of_era = days - era * 146_097;
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = month_index + if month_index < 10 { 3 } else { -9 };
+    let year = year + i64::from(month <= 2);
+    let hour = seconds / 3600 % 24;
+    let minute = seconds / 60 % 60;
+    let second = seconds % 60;
+    let fraction = if precise { format!(".{:03}", stamp.subsec_millis()) } else { String::new() };
+    format!("battle_{year:04}-{month:02}-{day:02}_{hour:02}-{minute:02}-{second:02}{fraction}_UTC.bin")
+}
+
 pub(super) fn save_to(directory: &str, bytes: &[u8], active: impl Fn() -> bool) -> Result<(), SaveError> {
+    save_to_at(directory, bytes, active, SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default())
+}
+
+pub(super) fn save_to_at(directory: &str, bytes: &[u8], active: impl Fn() -> bool, stamp: Duration) -> Result<(), SaveError> {
     let idle = || if active() { Err(SaveError::Active) } else { Ok(()) };
     idle()?;
     fs::create_dir_all(directory).map_err(SaveError::Io)?;
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
-    let sequence = FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let path = format!("{directory}/match_{stamp}_{sequence}.bin");
+    let mut path = format!("{directory}/{}", filename(stamp, false));
+    if std::path::Path::new(&path).try_exists().map_err(SaveError::Io)?
+        || std::path::Path::new(&format!("{path}.tmp")).try_exists().map_err(SaveError::Io)? {
+        path = format!("{directory}/{}", filename(stamp, true));
+    }
+    if std::path::Path::new(&path).try_exists().map_err(SaveError::Io)? {
+        return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "Battle recording filename already exists")));
+    }
     let temporary = format!("{path}.tmp");
     idle()?;
     // Skyline does not let create_new imply create, unlike the host std library.
