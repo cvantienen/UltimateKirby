@@ -176,10 +176,10 @@ function overview() {
   summary.warnings.forEach((text) => node("li", text, $("warnings")));
   if (summary.coverage?.omission_counts_saturated)
     node("li", "Available-read omission counters saturated; reported counts are lower bounds, not complete totals.", $("warnings"));
-  if (!summary.input_recorded)
+  if (!summary.input_recorded && !(summary.coverage?.controller_observations > 0))
     node(
       "li",
-      "Controller inputs were not recorded; button presses cannot be reconstructed.",
+      "Controller inputs were not recorded; available metadata may be partial and does not establish input timing.",
       $("warnings"),
     );
   $("seek").max = summary.duration_us;
@@ -273,6 +273,14 @@ function renderQueries(row) {
   if (!(row.queries || []).length)
     node("p", "No available queries recorded in this sample; absence is not a zero or false result.", parent);
 }
+function captureScope(scope) {
+  if (scope == null) return "unavailable";
+  const labels = [[1, "scalar leases"], [2, "controller callbacks"], [4, "bounded objects"]]
+    .filter(([bit]) => (scope & bit) !== 0)
+    .map(([, label]) => label);
+  if ((scope & ~7) !== 0) labels.push("unknown bits present; scope cannot be fully interpreted");
+  return labels.length ? labels.join(", ") : "no declared scopes";
+}
 function renderCaptureCoverage(row) {
   const parent = $("capture-coverage");
   parent.replaceChildren();
@@ -283,6 +291,7 @@ function renderCaptureCoverage(row) {
     return;
   }
   node("p", `Capture scope mask: ${displayValue(coverage.scope)} · query drops: ${displayValue(coverage.query_dropped)} · controller drops: ${displayValue(coverage.controller_dropped)} · unavailable queries: ${displayValue(coverage.unavailable_queries)}`, parent);
+  node("p", `Declared scopes: ${captureScope(coverage.scope)}. Scope flags describe bounded capture, not complete fight coverage.`, parent);
 }
 function renderSample(row) {
   currentRow = row || null;

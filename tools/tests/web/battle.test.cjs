@@ -167,6 +167,18 @@ test('v4 available reads show typed values, raw precision, provenance and scoped
   assert.equal(h.$('queries').textContent,'No sample');assert.equal(h.$('capture-coverage').textContent,'No sample');
 });
 
+test('v4 observed controllers override missing header flag and scope labels retain unknown bits',async t=>{
+  const {logSummary,logRows}=availableReadFixture();logSummary.input_recorded=false;
+  logRows[0].capture_coverage.scope=15;logRows[1].controllers=[];
+  const h=await setup(false,logSummary,logRows);t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.doesNotMatch(h.$('warnings').textContent,/Controller inputs were not recorded/);
+  assert.match(h.$('capture-coverage').textContent,/Declared scopes: scalar leases, controller callbacks, bounded objects, unknown bits present/);
+  h.$('next').click();await h.flush();
+  assert.match(h.$('controller').textContent,/not recorded in this sample/);
+  assert.match(h.$('capture-coverage').textContent,/Declared scopes: no declared scopes/);
+});
+
 test('v4 missing values and coverage remain unavailable, not fabricated zeros',async t=>{
   const {logSummary,logRows}=availableReadFixture();
   logRows[0].queries[0].value=null;logRows[0].queries[0].raw_value='18446744073709551615';
