@@ -23,6 +23,42 @@ or device mutation. Keep the launcher running; Close ends its owned services.
 | View/capture telemetry | Requires a compatible external sender and explicit connection |
 | Offline UI check | `python3 tools/workbench.py --web --offline-smoke` |
 
+## Battle Logs
+
+Open **Battle Logs** in Workbench navigation. The page keeps read-only FTP
+retrieval separate from local analysis:
+
+1. Set the saved Switch host and FTP port in **Connections**.
+2. Choose the Switch on Battle Logs and click **List game logs**. Only
+   `/ultimate/kirby_assist/battle_logs/*.bin` recordings are offered; unfinished
+   temporary files are ignored.
+3. Choose a recording and click **Download & analyze**, or import a `.bin`
+   already downloaded to your computer. Neither action modifies Switch files.
+4. Scrub measured time, step samples, or play at 0.25×–4× speed. Select an event
+   to jump to its observation. Filter status transitions, damage increases,
+   stock losses, and observation gaps.
+5. Export the original binary or decoded JSON for further investigation.
+
+Validated recordings persist in `battle-logs/` inside the selected workbench
+state directory. SHA-256 identities deduplicate imports and downloads. The local
+library displays up to 500 newest recordings; the API pages observations and
+events rather than returning an entire match on each playback request.
+
+The decoder follows the game's `KBRYREC` version 1 binary format (maximum 8 MiB),
+including optional shield, jumps, stocks, controller values and stage ID. Unknown
+native statuses and fighter kinds retain numeric IDs. Unsupported, malformed,
+out-of-order, or incomplete files are rejected without archiving them. Gap,
+truncation, missing-fighter and unconfirmed-end warnings remain visible.
+
+Playback is a **recorded position map**, not a native Smash replay: no inferred
+frames, interpolation, stage platforms, hitboxes, move execution, or physics.
+Damage increases do not identify the attacker or prove a combo; stock decreases
+are observed counts, not attributed kills. Events are not inferred across long
+observation gaps or absent fighter samples. Controller presses cannot be
+reconstructed when the game did not record input metadata. Offline smoke mode
+permits local import/playback but blocks FTP. Opening Workbench never initiates
+FTP retrieval automatically.
+
 ## Networking limitation
 
 The current Rust plugin has no native UDP telemetry/editor implementation.

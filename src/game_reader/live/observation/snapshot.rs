@@ -356,9 +356,7 @@ pub(super) fn snapshot_observation_policy(
                 manual_input_epoch: state.delivery.action_owner.physical_inputs().epoch(),
                 analysis_settings: menu
                     .map_or(Default::default(), |menu| menu.fighter_tuning(fighter_kind)),
-                automatic_limits: if spacing_defense { [None; 3] } else {
-                    menu.map_or([None; 3], |menu| menu.automatic_limits())
-                },
+                automatic_limits: menu.map_or([None; 3], |menu| menu.automatic_limits()),
                 dodge_direct_up_b: menu
                     .and_then(|menu| menu.grab_dodge_sequence())
                     .is_none_or(kirby_assist_core::policies::reaction_rules::starts_direct_up_b),

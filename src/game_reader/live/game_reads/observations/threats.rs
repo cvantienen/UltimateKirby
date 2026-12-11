@@ -247,7 +247,6 @@ pub(in super::super) unsafe fn incoming_fighter_attack(
         if !near
             || !fighter
             || stopped
-            || (0..8).any(|slot| game::attack_active(enemy, slot, false))
         {
             continue;
         }
@@ -266,7 +265,9 @@ pub(in super::super) unsafe fn incoming_fighter_attack(
             rate,
             envelope.forecast,
         );
-        if imminent {
+        if imminent || near && reads.status_kind(enemy)
+            == kirby_assist_core::fighters::native_states::status::SPECIAL_S
+        {
             return true;
         }
     }

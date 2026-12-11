@@ -77,6 +77,25 @@ class GuiTests(unittest.TestCase):
                 _, html = request('GET', '/')
                 token = json.loads(re.search(r'const TOKEN=("[0-9a-f]+")', html)[1])
                 self.assertIn('"offline_smoke": true', html)
+                self.assertEqual(request('GET', '/battle/')[0], 200)
+                self.assertEqual(request('GET', '/ui/battle.js')[0], 200)
+                self.assertEqual(request('GET', '/api/battle/library')[0], 403)
+                from .test_workbench_battle import recording
+                import base64
+                raw = recording()
+                code, body = request('POST', '/api/battle', {'operation': 'import',
+                                                            'content': base64.b64encode(raw).decode()}, token)
+                self.assertEqual(code, 200)
+                battle_id = json.loads(body)['id']
+                code, body = request('GET', '/api/battle/log?id=' + battle_id, token=token)
+                self.assertEqual(code, 200)
+                self.assertEqual(json.loads(body)['summary']['count'], 3)
+                with contextlib.closing(http.client.HTTPConnection(address.hostname, address.port, timeout=3)) as connection:
+                    connection.request('GET', '/api/battle/raw?id=' + battle_id, headers={'X-Workbench-Token': token})
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.read(), raw)
+                self.assertEqual(request('POST', '/api/battle', {'operation': 'list', 'target': 'switch1'}, token)[0], 400)
                 for action in ('ship', 'build', 'upload', 'verify', 'helper', 'validate',
                                'preview', 'commit', 'editor-load', 'editor-commit', 'breakdown-preview'):
                     code, body = request('POST', '/api/run', {'action': action, 'ready': True,
@@ -370,21 +389,22 @@ let busy=false;
 const offlineSmoke=false;
 const offlineControls=()=>{};
 const updateHomeLogReception=()=>{};
+const renderGameLogs=()=>{};
 let pending;
-const api = (path,data) => data.operation==='disconnect' ? Promise.resolve({connected:false}) : new Promise(resolve=>{pending=resolve});
+const api = (path,data) => data?.operation==='disconnect' ? Promise.resolve({connected:false}) : new Promise(resolve=>{pending=resolve});
 const error = () => {};
 const refresh = async () => {};
 '''
         cases = '''
 (async()=>{
 lanConnected=true;
-const load=lanLoad();
+await lanLoad();
+if(pending || lanLoaded)throw Error('Unavailable combined editor sent a load request');
 await lanDisconnect();
-pending({text:'old session',revision:'abc'});
-await load;
-if(lanLoaded || $('lanText').value==='old session')throw Error('Late load restored disconnected session');
-lanConnected=true;
+if(lanLoaded || $('lanText').value==='old session')throw Error('Disconnect restored unavailable editor');
+lanConnected=false;
 const connect=lanConnect();
+if(typeof pending!=='function')throw Error('Connect did not dispatch');
 await lanDisconnect();
 pending({connected:true,editing:true});
 await connect;
@@ -398,7 +418,12 @@ const pause=lanReceiveLogs(false);pending({receiving:false});await pause;
 if(lanReceiving || !lanConnected || !lanLoaded || lanValidated!==$('lanText').value)throw Error('Pause changed connection or validated draft');
 let asked=false;globalThis.confirm=()=>{asked=true;return false};
 const lastPending=pending;await lanSave();
-if(!asked || pending!==lastPending || !lanLoaded)throw Error('Cancelled confirmation sent edits or cleared draft');
+if(asked || pending!==lastPending || !lanLoaded)throw Error('Unavailable editor sent edits or cleared draft');
+lanConnected=true;lanReceiving=false;lanEntries=[{id:1,text:'current'}];
+const poll=lanPoll(),resolvePoll=pending;
+await lanDisconnect();
+resolvePoll({epoch:'old',receiving:true,dropped:0,entries:[{id:2,text:'stale'}]});await poll;
+if(lanConnected || lanReceiving || lanEntries.some(e=>e.text==='stale'))throw Error('Stale poll restored session');
 busy=true;lanConnected=true;lanControls();
 if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls ignore main job');
 })().catch(error=>{console.error(error);process.exitCode=1});

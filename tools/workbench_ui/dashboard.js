@@ -19,6 +19,12 @@ function setConsoleOutput(value) {
   consoleText = value;
   renderConsole();
 }
+function resetConsoleOutput(value) {
+  consoleFrozen = false; consolePending = null;
+  $('outputFreeze').textContent = 'Freeze';
+  $('outputFreeze').setAttribute('aria-pressed', 'false');
+  setConsoleOutput(value);
+}
 function freezeConsole() {
   consoleFrozen = !consoleFrozen;
   $('outputFreeze').textContent = consoleFrozen ? 'Resume' : 'Freeze';
@@ -118,6 +124,11 @@ function navigateWorkspace(name) {
   if (page !== 'raw') { document.body.classList.remove('raw-focus'); document.querySelectorAll('.raw-pane').forEach(p => p.classList.remove('focused')); }
   try { localStorage.setItem('wb-tab', page); } catch (_) {}
 }
+function openFtpSettings() {
+  tab('ship');
+  $('ftp-settings').open = true;
+  $('ftp-operations').scrollIntoView?.({ block: 'nearest' });
+}
 function initWorkspace() {
   const home = document.createElement('section'); home.id = 'home'; home.className = 'tab';
   home.innerHTML = `<div class="home-hero"><div class="eyebrow">KIRBY ASSIST / CONTROL ROOM</div><h2>Your workspace at a glance</h2><p>Check live status, inspect the match, edit configuration, or prepare a release. Device actions always require your confirmation.</p></div>
@@ -166,12 +177,8 @@ function initWorkspace() {
   }
   const ftp = connectionPanel.querySelector('.connection-group'); ftp.id = 'ftp-settings';
   ftp.querySelector('summary').textContent = 'FTP destinations · release & explicit TOML configuration transfers';
-  $('ship').querySelector('.card').append(ftp);
-  for (const button of document.querySelectorAll('[onclick]')) {
-    if (button.textContent.includes('FTP destinations')) {
-      button.textContent = 'Configure FTP destinations'; button.onclick = () => { tab('ship'); ftp.open = true; ftp.scrollIntoView?.({ block: 'nearest' }); };
-    }
-  }
+  $('ftp-operations').append(ftp);
+  for (const button of document.querySelectorAll('[onclick="openFtpSettings()"]')) button.onclick = openFtpSettings;
   const telemetryIntro = $('telemetry').querySelector('.card > p.muted');
   telemetryIntro.textContent = 'Read-only match observations. Fresh values require a selected Switch target and incoming packets.';
   $('telemetry').querySelector('button').textContent = 'Open Connection hub';
@@ -215,7 +222,7 @@ function showOfflineSmoke() {
   let banner = $('offline-smoke');
   if (!banner) {
     banner = document.createElement('p'); banner.id = 'offline-smoke'; banner.className = 'notice'; banner.setAttribute('role', 'status');
-    banner.textContent = 'OFFLINE SMOKE MODE · Server blocks operations, helpers and all device connections. Telemetry view/capture Start, Stop, Disconnect and Close remain available; no hardware traffic is permitted.';
+    banner.textContent = 'OFFLINE SMOKE MODE · Server blocks operations, helpers, FTP retrieval and all device connections. Local Battle Logs import/playback, telemetry view/capture Start, Stop, Disconnect and Close remain available; no hardware traffic is permitted.';
     $('error').before(banner);
   }
   banner.hidden = !offlineSmoke;
@@ -378,7 +385,7 @@ function renderGameLogs(entries) {
     const open = new Set([...$('event-feed').querySelectorAll('details[open]')].map(detail => detail.dataset.id));
     const focused = document.activeElement?.closest('#event-feed details')?.dataset.id;
     const latest = entries.at(-1)?.id || 0;
-    if (latest < gameLogSeen) gameLogSeen = 0;
+    if (latest < gameLogSeen) { gameLogSeen = 0; gameLogPending = 0; }
     if (!$('lanFollow').checked) gameLogPending += rows.filter(entry => entry.id > gameLogSeen).length;
     gameLogSeen = latest; gameLogSignature = signature;
     $('lanLogs').textContent = gameLogText; $('event-feed').replaceChildren();
@@ -612,7 +619,7 @@ function focusRaw(kind) {
   for (const pane of document.querySelectorAll('.raw-pane')) pane.classList.toggle('focused', pane.id === 'raw-' + kind + '-pane');
 }
 async function pollRaw() {
-  if (rawPolling || !['raw', 'connections'].some(id => $(id)?.classList.contains('active'))) return;
+  if (rawPolling || !['home', 'raw', 'connections'].some(id => $(id)?.classList.contains('active'))) return;
   rawPolling = true;
   try {
     const data = await api('/api/raw');
@@ -630,7 +637,7 @@ async function pollRaw() {
     rawCaptureEnabled = null; rawCaptureReady = false; updateCaptureControl();
     $('rawStatus').textContent = e.message;
     for (const kind of Object.keys(rawStreams)) {
-      const badge = $('stream-' + kind + '-state'); badge.textContent = 'Workbench unavailable · state unknown'; badge.classList.remove('ok');
+      const badge = $('stream-' + kind + '-state'); badge.textContent = 'Workbench unavailable · state unknown'; badge.classList.remove('ok', 'warn');
     }
   }
   finally { rawPolling = false; }

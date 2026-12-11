@@ -382,11 +382,8 @@ pub(super) fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admiss
             .map(|(c, t, _)| (c, t))
             .unwrap_or((GameplayContext::default(), [None; 8]));
         let settings_menu = &state.presentation.settings_menu;
-        let sequences = if p.policy.spacing_held {
-            Default::default()
-        } else {
-            settings_menu.as_ref().map_or(Default::default(), |m| m.automatic_sequences())
-        };
+        let sequences = settings_menu.as_ref()
+            .map_or(Default::default(), |m| m.automatic_sequences());
         state.survival.oos.evaluate(|oos| oos.sample_automatic_configured(
             oos_allowed,
             context,

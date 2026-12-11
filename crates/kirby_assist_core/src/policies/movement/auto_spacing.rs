@@ -176,13 +176,18 @@ impl Spacing {
                 let side = if dx < 0. { -1. } else { 1. };
                 (self.retreating && !c.can_control
                     || c.can_control
-                        && retreat_needed(config, c, enemy, self.retreating || self.air_retreating)
-                        && (c.situation == situation::AIR || c.safe_ground[usize::from(side < 0.)]))
+                        && (retreat_needed(config, c, enemy, self.retreating || self.air_retreating)
+                            || !self.retreating && config.engagement_range > 0.
+                                && self.output.controller.stick.is_some_and(|stick| stick[0] * side > 0.))
+                        && (c.situation == situation::AIR || c.safe_ground[usize::from(
+                            self.output.controller.stick.is_some_and(|stick| stick[0] > 0.))]))
                     && self
                         .output
                         .controller
                         .stick
-                        .is_none_or(|stick| stick[0] == 0. || stick[0].signum() == -side)
+                        .is_none_or(|stick| stick[0] == 0.
+                            || stick[0].signum() == if self.retreating
+                                || retreat_needed(config, c, enemy, self.air_retreating) { -side } else { side })
             });
             if attack_owned && !attack_ready || !attack_owned && (c.stopped || !retreat_ready) {
                 self.output = Output::default();
@@ -198,8 +203,11 @@ impl Spacing {
                     } else {
                         config.ground_retreat_stick
                     };
-                    self.output.controller.stick =
-                        Some([if c.can_control { -side * strength } else { 0. }, 0.]);
+                    let toward = !self.retreating
+                        && !retreat_needed(config, c, enemy, self.air_retreating);
+                    self.output.controller.stick = Some([
+                        if c.can_control { side * strength * if toward { 1. } else { -1. } } else { 0. }, 0.
+                    ]);
                 }
             }
             self.stopped = c.stopped;
@@ -266,7 +274,10 @@ impl Spacing {
             out.controller.owned = GAMEPLAY_BUTTONS & !SEQUENCE_JUMP_BUTTONS
                 | crate::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS
                 | crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
-            out.controller.stick = Some([0.; 2]);
+            let safe = airborne || c.safe_ground[usize::from(side < 0.)];
+            out.controller.stick = Some([if !released && c.can_control && safe {
+                -side * if airborne { config.air_retreat_stick } else { config.ground_retreat_stick }
+            } else { 0. }, 0.]);
             if released {
                 out.attack = true;
                 out.controller.requested = MAPPER_A;
@@ -276,7 +287,8 @@ impl Spacing {
             if !c.stopped
                 && (self.retreating
                     || c.can_control
-                        && (self.air_retreating || retreat_needed(config, c, enemy, false)))
+                        && (self.air_retreating || retreat_needed(config, c, enemy, false)
+                            || config.engagement_range > 0. && !attack_range))
             {
                 self.output_retreat = true;
                 let strength = if airborne {
@@ -288,10 +300,17 @@ impl Spacing {
                     | MAPPER_A
                     | crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
                 let safe = airborne || c.safe_ground[usize::from(side < 0.)];
-                let retreat = c.can_control
-                    && retreat_needed(config, c, enemy, self.retreating || self.air_retreating)
-                    && safe;
-                out.controller.stick = Some([if retreat { -side * strength } else { 0. }, 0.]);
+                let movement = if !c.can_control {
+                    0.
+                } else if retreat_needed(config, c, enemy, self.retreating || self.air_retreating) {
+                    if safe { -side * strength } else { 0. }
+                } else if !self.retreating && config.engagement_range > 0. && !attack_range
+                    && (airborne || c.safe_ground[usize::from(side > 0.)]) {
+                    side * strength
+                } else {
+                    0.
+                };
+                out.controller.stick = Some([movement, 0.]);
             }
         }
         self.output = out;
@@ -299,14 +318,9 @@ impl Spacing {
     }
 }
 
-fn attack_safe(config: Config, c: GameplayContext, enemy: Opponent) -> bool {
-    let dx = enemy.position[0] - c.position[0];
-    let side = if dx < 0. { -1. } else { 1. };
-    let closing = (side * (c.velocity[0] - enemy.velocity[0])).max(0.);
-    !c.shield_threat
-        && (closing == 0.
-            || dx.abs() - closing * (config.escape_frames + c.input_delay)
-                >= config.minimum_distance)
+fn attack_safe(_config: Config, _c: GameplayContext, enemy: Opponent) -> bool {
+    !matches!(enemy.status, status::GUARD_ON..=status::GUARD_DAMAGE
+        | status::ESCAPE..=status::ESCAPE_AIR_SLIDE)
 }
 
 fn retreat_needed(config: Config, c: GameplayContext, enemy: Opponent, after_attack: bool) -> bool {
@@ -320,7 +334,7 @@ fn retreat_needed(config: Config, c: GameplayContext, enemy: Opponent, after_att
         <= config.engagement_height + (enemy.velocity[1] - c.velocity[1]).abs() * horizon;
     dx.abs() < retreat_distance(config, after_attack)
         || near_height && closing > 0.0 && projected_gap < retreat_distance(config, after_attack)
-        || c.shield_threat && dx.abs() <= config.minimum_distance + config.engagement_range
+
 }
 
 fn select_direction(

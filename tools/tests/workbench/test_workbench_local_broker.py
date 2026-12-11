@@ -365,7 +365,7 @@ class BrokerTests(unittest.TestCase):
         self.attach_without_worker()
         self.assertTrue(self.broker.accept(observation(1, 1), PEER))
 
-    def test_standalone_shared_workflow_editor_logs_capture_and_roundtrip(self):
+    def test_standalone_shared_workflow_disabled_editor_logs_capture_and_roundtrip(self):
         import json
         import tempfile
         from pathlib import Path
@@ -425,12 +425,13 @@ class BrokerTests(unittest.TestCase):
                 self.assertFalse(self.broker.state()['connected'])
                 client = workbench.LanClient()
                 client.perform('connect', host=HOST, port=4244)
-                self.assertEqual(client.perform('load')['revision'], 'abc123')
-                draft = original.decode().replace('true', 'false')
-                with patch('workbench.transfer.validate_sequences'):
-                    client.perform('preview', text=draft)
-                self.assertTrue(client.perform('save', text=draft, confirmed=True)['saved'])
-                self.assertEqual(uploaded, [draft.encode()])
+                with patch.object(client, '_request') as editor_request:
+                    for operation in ('load', 'preview', 'save'):
+                        with self.subTest(operation=operation), self.assertRaisesRegex(RuntimeError, 'independent TOML'):
+                            client.perform(operation, text='legacy draft', confirmed=True)
+                    editor_request.assert_not_called()
+                self.assertTrue(client.connected)
+                self.assertEqual(uploaded, [])
                 logs = workbench.LanClient(logs_only=True)
                 logs.perform('connect', host=HOST, port=4244)
                 self.assertTrue(logs.perform('logs')['entries'])
@@ -446,8 +447,10 @@ class BrokerTests(unittest.TestCase):
                 self.assertFalse(self.broker.capture.thread.is_alive())
                 self.assertGreater(self.broker.capture.snapshot()['written'], 0)
                 self.assertTrue((Path(directory) / 'telemetry.txt').is_file())
-                with self.assertRaisesRegex(RuntimeError, 'reconnect explicitly'):
+                with self.assertRaisesRegex(RuntimeError, 'independent TOML'):
                     client.perform('load')
+                with self.assertRaisesRegex(RuntimeError, 'connect explicitly'):
+                    client.perform('logs')
                 factory.assert_called_once()
 
     def test_offline_smoke_broker_blocks_direct_connections_and_editor(self):

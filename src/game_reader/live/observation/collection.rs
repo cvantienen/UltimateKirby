@@ -179,29 +179,8 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
     let spot_observation = collect_spot_dodge(p);
     let damage = collect_damage(p, combat.outward);
     let oos_follow = rule_observation.and_then(|(_, _, follow)| follow);
-    let mut spacing_observation = collect_spacing(p);
-    let mut spacing_requires_guard = ledge.guard_threat;
-    if let Some((context, target)) = spacing_observation.as_mut() {
-        let config = p.policy.analysis_settings.auto_spacing(p.fighter_kind);
-        let mut envelope = p.policy.analysis_settings.shield();
-        envelope.warning_x = envelope.warning_x.max(config.minimum_distance + config.engagement_range);
-        envelope.forecast = envelope.forecast.clamp(0.0, 10.0);
-        context.shield_threat = ledge.guard_threat || observations::incoming_fighter_attack(
-            reads, object, object_id, context.position, context.velocity, envelope,
-        );
-        if context.shield_threat {
-            spacing_requires_guard = target
-                .filter(|enemy| (enemy.position[0] - context.position[0]).abs()
-                    <= config.minimum_distance + config.engagement_range)
-                .and_then(|enemy| kirby_assist_core::policies::auto_spacing::escape_velocity(config, *context, enemy))
-                .is_none_or(|velocity| {
-                    let escape_envelope = p.policy.analysis_settings.shield();
-                    observations::incoming_fighter_attack(
-                        reads, object, object_id, context.position, velocity, escape_envelope,
-                    )
-                });
-        }
-    }
+    let spacing_observation = collect_spacing(p);
+    let spacing_requires_guard = !p.policy.spacing_held && ledge.guard_threat;
     let oos_context = collect_oos_context(p, oos_readiness, ledge.guard_threat);
     let reflect_observation = collect_reflect(p);
     let counter_observation = collect_counter(p);

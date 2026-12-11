@@ -45,9 +45,9 @@ fn spacing_rejects_known_invulnerability_and_prioritizes_incoming_threats() {
     assert!(!Spacing::default().sample(1, true, cfg, c, Some(target)).attack);
     let vulnerable = Opponent { vulnerable: true, vulnerable_in: Some(0.), ..target };
     assert!(Spacing::default().sample(1, true, cfg, c, Some(vulnerable)).attack);
-    assert!(!Spacing::default().sample(1, true, cfg,
+    assert!(Spacing::default().sample(1, true, cfg,
         GameplayContext { shield_threat: true, ..c }, Some(vulnerable)).attack);
-    assert!(!can_intercept(cfg, GameplayContext { shield_threat: true, ..c }, vulnerable));
+    assert!(can_intercept(cfg, GameplayContext { shield_threat: true, ..c }, vulnerable));
 }
 
 #[test]
@@ -238,7 +238,7 @@ fn undelivered_presses_are_not_spent_and_hitstop_does_not_consume_release() {
     assert!(!spacing.sample(5, true, config(), c, enemy(18., 0.)).attack);
     spacing.mapped(5);
     assert!(spacing.sample(6, true, config(), c, enemy(18., 0.)).attack);
-    assert_eq!(spacing.sample(7, true, config(), c, enemy(22., 0.)), Output::default());
+    assert_eq!(spacing.sample(7, true, config(), c, enemy(22., 0.)).controller.stick, Some([1., 0.]));
     assert!(spacing.sample(8, true, config(), c, enemy(18., 0.)).attack);
 }
 
@@ -299,7 +299,7 @@ fn retreat_uses_direct_percentage_with_air_only_exit_deadband() {
                 assert_eq!(out.controller.stick, Some([-side * strength, 0.]));
                 assert_eq!(out.controller.requested, 0);
                 assert_eq!(spacing.sample(2, true, cfg, c, enemy(side * 30., 0.)).controller.stick,
-                    if airborne { Some([-side * strength, 0.]) } else { None });
+                    if airborne { Some([-side * strength, 0.]) } else { Some([side * strength, 0.]) });
                 assert_eq!(spacing.sample(3, true, cfg, c, enemy(-side * 25., 0.)).controller.stick,
                     Some([side * strength, 0.]));
                 assert_eq!(spacing.sample(4, true, cfg, c, None), Output::default());
@@ -357,7 +357,7 @@ fn grounded_cstick_attack_rearms_in_range_without_turning() {
     spacing.mapped(2);
     assert_eq!(spacing.sample(2, true, config(), c, enemy(-18., 0.)), release);
     assert!(spacing.sample(3, true, config(), c, enemy(-18., 0.)).attack);
-    assert_eq!(spacing.sample(4, true, config(), c, enemy(-22., 0.)), Output::default());
+    assert_eq!(spacing.sample(4, true, config(), c, enemy(-22., 0.)).controller.stick, Some([-1., 0.]));
     assert!(spacing.sample(5, true, config(), c, enemy(-18., 0.)).attack);
 }
 
@@ -386,7 +386,7 @@ fn repeat_attacks_wait_for_native_recovery_and_retreat_when_unsafe() {
         assert!(!retreat.attack);
         assert_eq!(retreat.controller.stick, Some([1., 0.]));
         spacing.mapped(5);
-        assert!(!spacing.sample(6, true, config(), danger, enemy(-18., 0.)).attack);
+        assert!(spacing.sample(6, true, config(), danger, enemy(-18., 0.)).attack);
         assert!(spacing.sample(7, true, config(), c, enemy(-18., 0.)).attack);
     }
 }
@@ -621,13 +621,13 @@ fn runtime_does_not_spend_an_attack_until_it_is_mapped() {
 }
 
 #[test]
-fn warning_retreat_remains_available_outside_attack_range() {
-    let c = GameplayContext { shield_threat: true, ..context(false) };
-    let out = Spacing::default().sample(1, true, config(), c, enemy(30., 0.));
-    assert!(!out.attack);
-    assert_eq!(out.controller.stick, Some([-1., 0.]));
-    assert_eq!(Spacing::default().sample(1, true, config(), context(false), enemy(30., 0.)),
-        Output::default());
+fn spacing_approaches_out_of_range_targets_without_a_defensive_shield_veto() {
+    for airborne in [false, true] {
+        let c = GameplayContext { shield_threat: true, ..context(airborne) };
+        let out = Spacing::default().sample(1, true, config(), c, enemy(30., 0.));
+        assert!(!out.attack);
+        assert_eq!(out.controller.stick, Some([1., 0.]));
+    }
 }
 
 #[test]
@@ -643,28 +643,28 @@ fn grounded_closing_momentum_retreats_before_the_safety_boundary() {
 }
 
 #[test]
-fn closing_into_danger_blocks_an_in_range_attack_on_ground_and_in_air() {
+fn aggressive_spacing_attacks_in_range_despite_closing_momentum() {
     for airborne in [false, true] {
         let c = context(airborne);
         let target = Opponent { position: [18., 0.], velocity: [-2., 0.], ..Default::default() };
         let output = Spacing::default().sample(1, true, config(), c, Some(target));
-        assert!(!output.attack);
-        assert_eq!(output.right_stick, [0.; 2]);
-        assert_eq!(output.controller.stick, Some([-1., 0.]));
+        assert!(output.attack);
+        assert_eq!(output.right_stick, [1., 0.]);
     }
 }
 
 #[test]
-fn same_tick_incoming_threat_cancels_an_undelivered_attack() {
+fn incoming_threat_does_not_disable_aggressive_spacing_attacks() {
     let mut spacing = Spacing::default();
     let c = context(false);
     let target = enemy(18., 0.);
-    assert!(spacing.sample(1, true, config(), c, target).attack);
-    assert_eq!(spacing.sample(1, true, config(), GameplayContext { shield_threat: true, ..c }, target), Output::default());
+    let first = spacing.sample(1, true, config(), c, target);
+    assert!(first.attack);
+    assert_eq!(spacing.sample(1, true, config(), GameplayContext { shield_threat: true, ..c }, target), first);
     spacing.mapped(1);
-    let retreat = spacing.sample(2, true, config(), GameplayContext { shield_threat: true, ..c }, target);
-    assert!(!retreat.attack);
-    assert_eq!(retreat.controller.stick, Some([-1., 0.]));
+    let release = spacing.sample(2, true, config(), c, target);
+    assert!(!release.attack);
+    assert_eq!(release.controller.stick, Some([-1., 0.]));
 }
 
 #[test]
@@ -716,14 +716,11 @@ fn spacing_recovery_keeps_grounded_damage_capture_and_hitstop_locked_out() {
 }
 
 #[test]
-fn aerial_defensive_retreat_keeps_deadband_inside_attack_range() {
-    let cfg = Config { minimum_distance: 30., engagement_range: 20., ..config() };
-    let c = GameplayContext { shield_threat: true, ..context(true) };
-    let mut spacing = Spacing::default();
-    assert_eq!(spacing.sample(1, true, cfg, c, enemy(18., 0.)).controller.stick, Some([-1., 0.]));
-    assert_eq!(spacing.sample(2, true, cfg, c, enemy(31., 0.)).controller.stick, Some([-1., 0.]));
-    let safe = GameplayContext { shield_threat: false, ..c };
-    assert_eq!(spacing.sample(3, true, cfg, safe, enemy(32., 0.)), Output::default());
+fn spacing_approach_respects_ground_edges_and_disabled_attack_range() {
+    let edge = GameplayContext { safe_ground: [true, false], ..context(false) };
+    assert_eq!(Spacing::default().sample(1, true, config(), edge, enemy(40., 0.)).controller.stick, Some([0.; 2]));
+    let disabled = Config { engagement_range: 0., ..config() };
+    assert_eq!(Spacing::default().sample(1, true, disabled, context(false), enemy(40., 0.)), Output::default());
 }
 
 #[test]
@@ -735,5 +732,18 @@ fn directional_spacing_packets_never_fall_back_to_neutral_attack_axes() {
         let (_, release_left, release_right) = crate::shared::native_input::mapped_spacing_input(0, false, [-1., 0.], [0.; 2]);
         assert_eq!(release_left, [-1., 0.]);
         assert_eq!(release_right, [0.; 2]);
+    }
+}
+
+#[test]
+fn shielded_and_rolling_enemies_trigger_retreat_not_spacing_attacks() {
+    for state in [status::GUARD_ON, status::GUARD, status::GUARD_DAMAGE,
+        status::ESCAPE, status::ESCAPE_F, status::ESCAPE_B, status::ESCAPE_AIR] {
+        let c = context(false);
+        let target = Opponent { status: state, position: [18., 0.], velocity: [-2., 0.], ..Default::default() };
+        let out = Spacing::default().sample(1, true, config(), c, Some(target));
+        assert!(!out.attack, "state {state}");
+        assert_eq!(out.right_stick, [0.; 2]);
+        assert_eq!(out.controller.stick, Some([-1., 0.]));
     }
 }

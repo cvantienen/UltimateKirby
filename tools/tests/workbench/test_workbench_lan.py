@@ -145,6 +145,22 @@ class LanTests(unittest.TestCase):
         self.assertTrue(result['restarted'])
         self.assertEqual(result['entries'], [{'id': 7, 'text': 'new'}])
 
+    def test_invalid_broker_log_cursor_and_entries_cannot_be_normalized(self):
+        batches = [
+            {'entries': [{'id': 2, 'text': 'past cursor'}], 'next': 1, 'dropped': 0},
+            {'entries': [{'id': True, 'text': 'boolean id'}], 'next': 1, 'dropped': 0},
+            {'entries': [{'id': 1, 'text': 'boolean cursor'}], 'next': True, 'dropped': 0},
+            {'entries': [], 'next': 0, 'dropped': False},
+        ]
+        for batch in batches:
+            with self.subTest(batch=batch):
+                self.connect()
+                with patch('workbench_broker.BrokerClient.request', return_value=batch):
+                    with self.assertRaisesRegex(RuntimeError, 'protocol validation'):
+                        self.client.perform('logs')
+                self.assertFalse(self.client.connected)
+                self.assertEqual(self.client.next, 0)
+
     def test_disconnected_broker_response_cannot_publish_log_session(self):
         self.connect()
         def request(*args):

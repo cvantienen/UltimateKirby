@@ -434,6 +434,8 @@ def track_gui_activity(last_activity):
 def launch(app):
     controller = Controller(app)
     telemetry = TelemetryViewer(workbench.PROJECT_ROOT)
+    from workbench_battle import BattleLogs, MAX_BYTES
+    battle = BattleLogs(app)
     from workbench_roundtrip import RoundTripBenchmark
     benchmark = RoundTripBenchmark()
     from workbench_capture import LiveLogs, LOG_DIRECTORY, tail
@@ -520,9 +522,32 @@ def launch(app):
                 except (ValueError, RuntimeError, OSError) as error:
                     self.respond(503, {'error': str(error)})
                 return
-            if not self.allowed(api=route.path != '/' and not route.path.startswith('/ui/')):
+            if not self.allowed(api=route.path not in ('/', '/battle/') and not route.path.startswith('/ui/')):
                 return
-            if route.path.startswith('/api/telemetry/view/'):
+            if route.path == '/battle/':
+                page = (ui_root / 'workbench_ui' / 'battle.html').read_text().replace('__TOKEN__', json.dumps(token)).replace('__OFFLINE__', str(app.offline_smoke).lower())
+                self.respond(200, page, 'text/html')
+            elif route.path.startswith('/api/battle/'):
+                try:
+                    query = parse_qs(route.query)
+                    identity = query.get('id', [''])[0]
+                    if route.path == '/api/battle/library':
+                        self.respond(200, battle.library())
+                    elif route.path == '/api/battle/log':
+                        time_us = int(query['time_us'][0]) if 'time_us' in query else None
+                        self.respond(200, battle.get(identity, int(query.get('start', ['0'])[0]), time_us,
+                                                    int(query.get('event_start', ['0'])[0]), query.get('event_type', ['all'])[0]))
+                    elif route.path == '/api/battle/raw':
+                        with battle.path(identity).open('rb') as stream:
+                            raw = stream.read(MAX_BYTES + 1)
+                        if len(raw) > MAX_BYTES:
+                            raise ValueError('Battle log exceeds 8 MiB')
+                        self.respond(200, raw, 'application/octet-stream')
+                    else:
+                        self.respond(404, {'error': 'Unknown battle log route'})
+                except (ValueError, OSError) as error:
+                    self.respond(400, {'error': str(error)})
+            elif route.path.startswith('/api/telemetry/view/'):
                 try:
                     code, content_type, body = telemetry.request(route.path.removeprefix('/api/telemetry/view'))
                     self.respond(code, body.decode('utf-8'), content_type.split(';')[0])
@@ -550,6 +575,8 @@ def launch(app):
                 assets = {
                     '/ui/dashboard.css': ('dashboard.css', 'text/css'),
                     '/ui/dashboard.js': ('dashboard.js', 'text/javascript'),
+                    '/ui/battle.js': ('battle.js', 'text/javascript'),
+                    '/ui/battle.css': ('battle.css', 'text/css'),
                     '/ui/vendor/lucide.js': ('vendor/lucide.js', 'text/javascript'),
                     '/ui/vendor/chart.js': ('vendor/chart.js', 'text/javascript'),
                 }
@@ -610,7 +637,7 @@ def launch(app):
             data = None
             try:
                 route = urlsplit(self.path)
-                if app.offline_smoke and route.path not in {'/api/telemetry', '/api/close'}:
+                if app.offline_smoke and route.path not in {'/api/telemetry', '/api/close', '/api/battle'}:
                     raise RuntimeError('Offline smoke mode blocks this action endpoint')
                 if self.headers.get('Transfer-Encoding') is not None or len(self.headers.get_all('Content-Length', [])) > 1:
                     raise ValueError('Unsupported request framing')
@@ -628,7 +655,7 @@ def launch(app):
                     self.respond(code, body.decode('utf-8'), content_type.split(';')[0])
                     return
                 size = int(self.headers.get('Content-Length', '0'))
-                limit = 4 * 1024 * 1024 if self.path == '/api/lan' else 65536
+                limit = ((MAX_BYTES + 2) // 3 * 4 + 1024) if route.path == '/api/battle' else 4 * 1024 * 1024 if self.path == '/api/lan' else 65536
                 if not 0 < size <= limit:
                     raise ValueError('Invalid request size')
                 body = self.rfile.read(size)
@@ -638,7 +665,9 @@ def launch(app):
                 if app.offline_smoke and route.path == '/api/telemetry':
                     if not isinstance(data, dict) or data.get('operation') not in ('start', 'stop', 'disconnect'):
                         raise RuntimeError('Offline smoke mode permits only local telemetry view lifecycle')
-                if self.path == '/api/lan':
+                if route.path == '/api/battle':
+                    self.respond(200, battle.perform(data))
+                elif self.path == '/api/lan':
                     if not isinstance(data, dict):
                         raise ValueError('Invalid LAN request')
                     operation = data.get('operation')

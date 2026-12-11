@@ -25,7 +25,7 @@ fn l_modes_preempt_scripts_switch_cleanly_and_preserve_safety() {
             let mut control = ActionOwnership::new();
             control.select(true, &[intent(previous, true)]);
             let retained_dodge = mode == Owner::Spacing
-                && matches!(previous, Owner::GrabDodge | Owner::OutOfShield | Owner::Defense);
+                && matches!(previous, Owner::GrabDodge | Owner::OutOfShield | Owner::Defense | Owner::RollRead | Owner::OptionRead);
             assert_eq!(control.set_l_mode_hold(Some(mode)),
                 (previous != mode && !retained_dodge).then_some(previous));
             control.set_automatic_suspended(true);
@@ -636,5 +636,18 @@ fn held_mode_resolution_preserves_counter_spacing_and_custom_preview_precedence(
                 }
             }
         }
+    }
+}
+
+#[test]
+fn configured_reactions_can_preempt_spacing_and_finish_while_l_stays_held() {
+    for owner in [Owner::RollRead, Owner::OptionRead, Owner::OutOfShield, Owner::GrabDodge] {
+        let mut control = ActionOwnership::new();
+        control.set_l_mode_hold(Some(Owner::Spacing));
+        assert_eq!(control.select(true, &[intent(Owner::Spacing, true)]), Some(Owner::Spacing));
+        assert!(control.allows(owner));
+        assert_eq!(control.select(true, &[intent(Owner::Spacing, true), intent(owner, true)]), Some(owner));
+        assert_eq!(control.set_l_mode_hold(Some(Owner::Spacing)), None);
+        assert!(control.allows(owner));
     }
 }

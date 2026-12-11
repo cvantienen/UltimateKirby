@@ -1001,12 +1001,11 @@ impl MenuSelection {
     /// pauses its movement. Safety tech/mash and ledge shield are separate.
     pub fn reserves_automatic_modes(&self) -> bool {
         self.defensive_owner().is_some()
-            || self.auto_spacing_held()
             || self.ledge_mode()
             || self.preview_slot.is_some()
-            || self.native_buttons(self.binding_layout.policy_buttons(self.binding_physical))
-                & MAPPER_L
-                != 0
+            || !self.auto_spacing_held()
+                && self.native_buttons(self.binding_layout.policy_buttons(self.binding_physical))
+                    & MAPPER_L != 0
     }
     /// Checks whether autopilot assistance is currently held.
     pub fn autopilot_held(&self, buttons: u32) -> bool {

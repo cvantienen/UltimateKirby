@@ -234,16 +234,26 @@ class LanClient:
             if operation == 'logs':
                 from workbench_broker import BrokerClient
                 batch = BrokerClient().request('/api/workbench/logs')
-                cursor = int(batch['next'])
-                session_changed = self.log_session is not None and batch.get('session') != self.log_session
-                after = 0 if session_changed or cursor < self.next else self.next
-                entries = [{**entry, 'id': int(entry['id'])} for entry in batch['entries'] if int(entry['id']) > after][:64]
-                payload = json.dumps({'entries': entries, 'next': entries[-1]['id'] if entries else cursor,
-                                      'dropped': int(batch['dropped'])}).encode()
-                result = json.loads(payload)
-                result['text_delivery'] = batch.get('text_delivery', {})
                 def u64(value):
                     return type(value) is int and 0 <= value <= 2**64 - 1
+                if not isinstance(batch, dict) or not u64(batch.get('next')) or not u64(batch.get('dropped')):
+                    raise ValueError('Invalid log cursor')
+                raw_entries = batch.get('entries')
+                if not isinstance(raw_entries, list):
+                    raise ValueError('Invalid log batch')
+                previous = 0
+                for entry in raw_entries:
+                    if not isinstance(entry, dict) or not u64(entry.get('id')) or not isinstance(entry.get('text'), str) or not previous < entry['id'] <= batch['next']:
+                        raise ValueError('Invalid log entry')
+                    previous = entry['id']
+                cursor = batch['next']
+                session_changed = self.log_session is not None and batch.get('session') != self.log_session
+                after = 0 if session_changed or cursor < self.next else self.next
+                entries = [dict(entry) for entry in raw_entries if entry['id'] > after][:64]
+                payload = json.dumps({'entries': entries, 'next': entries[-1]['id'] if entries else cursor,
+                                      'dropped': batch['dropped']}).encode()
+                result = json.loads(payload)
+                result['text_delivery'] = batch.get('text_delivery', {})
                 if not isinstance(result, dict) or not u64(result.get('next')) or not u64(result.get('dropped')):
                     raise ValueError('Invalid log cursor')
                 entries = result.get('entries')

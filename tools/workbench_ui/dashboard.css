@@ -88,6 +88,12 @@ body[data-workspace=live] .stream-center>p{display:block;margin:3px 0 6px;font-s
 body[data-workspace=home]>.operation-console,body[data-workspace=live]>.operation-console{display:none}
 #telemetry:has(.telemetry-guide details[open]) .telemetry-guide{display:grid!important}
 @media(max-width:1000px){.home-status-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+#ftp-operations{margin:12px 0;border:1px solid var(--line2);border-radius:7px;padding:10px}
+#ftp-operations legend{color:var(--text);font-weight:650}
+#ftp-operations .connection-group{margin:8px 0 0;padding:8px 0 0}
+#workbenchNav a{display:flex;align-items:center;gap:6px;padding:12px 10px;border:1px solid transparent;border-radius:5px;color:var(--dim);text-decoration:none;font-weight:600}
+#workbenchNav a:hover{background:var(--panel2);color:var(--text)}
+@media(max-width:650px){#workbenchNav a{white-space:nowrap;flex:none;padding:9px 8px;font-size:12px}}
 .brand-title,.brand-title>div{min-width:0}
 #projectRoot{display:block;overflow-wrap:anywhere}
 @media(max-width:650px){header{flex-wrap:wrap}.brand-title{flex:1 1 220px}header>div:last-child{margin-left:auto}.home-workflows button{min-width:0}}

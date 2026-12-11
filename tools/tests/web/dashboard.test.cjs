@@ -120,12 +120,13 @@ test('a pre-operation state response cannot unlock a newly accepted run', async 
   await w.run('build'); assert.equal(writes, 1);
   w.close();
 });
-test('LAN preview/save require a received file and cleared live logs never reappear', async () => {
+test('legacy combined editing stays unavailable and cleared live logs never reappear', async () => {
   const w = dashboard(), d = w.document; let requests=0;
   w.showLanSetup({connected:true,host:'192.168.1.10',port:4244});
   w.api=async(path,data)=>{requests++; if(data)return {text:'[kirby.settings]',revision:'r',diff:'ok'};return {epoch:'e',receiving:true,dropped:2,entries:[{id:1,text:'first'},{id:2,text:'second'}]};};
-  await w.lanPreview(); assert.equal(requests,0); assert.equal(d.getElementById('lanSave').disabled,true);
-  await w.lanLoad(); await w.lanPreview(); assert.equal(d.getElementById('lanSave').disabled,false);
+  await w.lanLoad(); await w.lanPreview(); await w.lanSave();
+  assert.equal(requests,0); assert.match(d.getElementById('error').textContent,/unavailable for split TOML/);
+  assert.equal(d.getElementById('lanText').disabled,true); assert.equal(d.getElementById('lanSave').disabled,true);
   d.getElementById('lanText').dispatchEvent(new w.Event('input')); assert.equal(d.getElementById('lanSave').disabled,true);
   await w.lanPoll(); w.lanClearLogs(); w.lanClearLogs(); await w.lanPoll(); assert.equal(d.getElementById('lanLogs').textContent,'');
   d.getElementById('lanPause').checked=true; await w.lanPoll(); assert.match(d.getElementById('lanDropped').textContent,/sender unrecoverable: 2/);
@@ -346,7 +347,7 @@ test('a reported editor disconnect discards received file and preview before rec
   w.showLanSetup({ connected: true });
   w.api = async () => ({ text: '[kirby.settings]', revision: 'r', diff: 'ok' });
   await w.lanLoad(); await w.lanPreview();
-  assert.equal(d.getElementById('lanSave').disabled, false);
+  assert.equal(d.getElementById('lanSave').disabled, true);
   w.showLanSetup({ connected: false }); w.showLanSetup({ connected: true });
   assert.equal(d.getElementById('lanText').disabled, true);
   assert.equal(d.getElementById('lanSave').disabled, true);
@@ -446,4 +447,44 @@ test('raw panes filter independently, freeze display, clear by byte cursor and r
   assert.equal(d.getElementById('sidebarToggle').getAttribute('aria-expanded'), 'false');
   w.toggleSidebar(); assert.equal(d.getElementById('sidebarToggle').getAttribute('aria-expanded'), 'true');
   w.close();
+});
+
+test('shared FTP group is reachable from editing and transfers without sending requests', () => {
+  const w = dashboard(), d = w.document;
+  let requests = 0; w.api = async () => { requests++; return {}; };
+  for (const page of ['editor', 'sequences']) {
+    w.tab(page);
+    d.getElementById(page).querySelector('[onclick="openFtpSettings()"]').click();
+    assert.equal(d.querySelector('.tab.active').id, 'ship');
+    assert.equal(d.getElementById('ftp-settings').open, true);
+  }
+  assert.equal(d.getElementById('ready').closest('fieldset').id, 'ftp-operations');
+  assert.equal(d.getElementById('switch1Host').closest('fieldset').id, 'ftp-operations');
+  assert.equal(d.querySelector('#workbenchNav a').getAttribute('href'), '/battle/');
+  assert.equal(requests, 0); w.close();
+});
+test('starting a run clears frozen output and opens its console immediately', async () => {
+  const w = dashboard(), d = w.document;
+  w.refresh = async () => {}; w.api = async () => ({});
+  w.setConsoleOutput('old'); w.freezeConsole(); w.setConsoleOutput('old pending');
+  await w.run('build');
+  assert.equal(d.getElementById('output').textContent, '');
+  assert.equal(d.getElementById('outputFreeze').getAttribute('aria-pressed'), 'false');
+  assert.equal(d.getElementById('operationConsole').open, true);
+  w.setConsoleOutput('new'); assert.equal(d.getElementById('output').textContent, 'new');
+  w.close();
+});
+test('Home polls current stream status without requiring a visit to Connection hub', async () => {
+  const w = dashboard(), d = w.document;
+  w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
+  let requests = 0;
+  w.api = async path => { requests++; assert.equal(path, '/api/raw'); return {
+    telemetry: { text: '', bytes: 0 }, diagnostic: { text: '', bytes: 0 },
+    receiver: { running: true, ready: true }, logs: {},
+    connection: { connected: true, target: '192.168.1.10:4244' },
+    raw_delivery: { stale: false, age_ms: 10 }, capture: { enabled: false }
+  }; };
+  await w.pollRaw();
+  assert.equal(requests, 1); assert.match(d.getElementById('home-telemetry').textContent, /arriving/);
+  w.tab('editor'); await w.pollRaw(); assert.equal(requests, 1); w.close();
 });

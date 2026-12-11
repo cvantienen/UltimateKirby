@@ -227,7 +227,7 @@ class CaptureTests(unittest.TestCase):
         self.assertTrue(client.connected)
         self.assertEqual(monitor.snapshot()['error'], '')
 
-    def test_editor_load_waits_for_log_request_and_keeps_connection(self):
+    def test_disabled_editor_load_does_not_interrupt_log_request(self):
         client = LanClient()
         client.connected = True
         entered = threading.Event()
@@ -247,7 +247,7 @@ class CaptureTests(unittest.TestCase):
                 loaded.append(client.perform('load'))
             except Exception as error:
                 errors.append(error)
-        with patch.object(client, '_request', side_effect=request), \
+        with patch.object(client, '_request', side_effect=request) as editor_request, \
              patch('workbench_broker.BrokerClient.request', side_effect=broker_request):
             logs = threading.Thread(target=lambda: client.perform('logs', background=True))
             logs.start()
@@ -259,8 +259,11 @@ class CaptureTests(unittest.TestCase):
             editor.join(timeout=3)
         self.assertFalse(logs.is_alive())
         self.assertFalse(editor.is_alive())
-        self.assertEqual(errors, [])
-        self.assertEqual(loaded[0]['revision'], 'abc')
+        self.assertEqual(loaded, [])
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], RuntimeError)
+        self.assertIn('independent TOML', str(errors[0]))
+        editor_request.assert_not_called()
         self.assertTrue(client.connected)
 
     def test_overlapping_polls_do_not_duplicate_a_batch(self):
