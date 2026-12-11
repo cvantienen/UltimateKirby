@@ -347,7 +347,9 @@ fn duplicate_roster_ids_invalid_fighters_and_missing_local_are_not_published() {
         &mut game_reader::baseline::NativeSource,
         Instant::now(),
     );
-    assert!(sampler.latest.is_none());
+    let partial = sampler.latest.unwrap();
+    assert!(partial.fighters.iter().flatten().all(|fighter| fighter.id != 1));
+    assert_eq!(partial.roster_ids[0], Some(1));
     assert!(sampler.metrics.rejected > 0);
 }
 
@@ -694,6 +696,28 @@ fn invalid_resource_values_remain_unknown_and_cannot_trigger_native_fallback() {
     assert!(unsafe { game_reader::cached::work_float(object, 0x6) }.is_nan());
     assert!(!game_reader::cached::complete());
     assert_eq!(READS.with(|r| r.borrow().len()), before);
+}
+
+#[test]
+fn lifecycle_snapshots_keep_status_without_combat_reads_or_losing_opponents() {
+    use game_reader::sampling::{Sampler, Source};
+    use kirby_assist_core::fighters::native_states::{status, situation};
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut sampler = Sampler::new();
+    for status in [status::DEAD, status::REBIRTH] {
+        WORLD.with(|world| world.borrow_mut()[0].status = status);
+        READS.with(|reads| reads.borrow_mut().clear());
+        let fighter = game_reader::baseline::NativeSource.fighter(1).unwrap();
+        assert_eq!(fighter.status, status);
+        assert_eq!(fighter.situation, situation::UNAVAILABLE);
+        assert!(fighter.additional.shield.is_none());
+        assert!(!READS.with(|reads| reads.borrow().contains(&"motion_frame")));
+        let mut ids = [None; 16];
+        ids[..2].copy_from_slice(&[Some(1), Some(2)]);
+        sampler.collect(1, ids, &mut game_reader::baseline::NativeSource, Instant::now());
+        assert_eq!(sampler.latest.unwrap().fighters.iter().flatten().count(), 2);
+    }
 }
 
 #[test]

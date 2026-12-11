@@ -35,9 +35,25 @@ unsafe fn collect(id: u32) -> Option<FighterSample> {
         return None;
     }
     let status = read!(status_kind, object);
-    if matches!(status, status::DEAD | status::REBIRTH | status::STANDBY)
-        || (status::ENTRY..=status::LOSE).contains(&status)
-    {
+    // Lifecycle packets carry identity/status only. Unavailable combat scalars
+    // are zero, situation is UNAVAILABLE, and optional resource facts are absent.
+    if matches!(status, status::DEAD | status::REBIRTH) {
+        let kind = read!(fighter_kind, id);
+        if !game::is_active(id) || game::module_accessor(id) != object
+            || game::battle_object_id(object) != id {
+            return None;
+        }
+        return Some(FighterSample {
+            id, kind, status, previous_status: status,
+            situation: native_states::situation::UNAVAILABLE,
+            team: 0, motion: 0, frame: 0., rate: 0., position: [0.; 2],
+            facing: 0., velocity: [0.; 2], damage: 0., stopped: false,
+            damage_stop: false, capture: false, capture_links: [false; 2],
+            hitstop: None, reaction: None, shield_stun: None,
+            additional: AdditionalFighterFacts::default(), stocks: None,
+        });
+    }
+    if status == status::STANDBY || (status::ENTRY..=status::LOSE).contains(&status) {
         return None;
     }
     let stopped = read!(is_stop, object);

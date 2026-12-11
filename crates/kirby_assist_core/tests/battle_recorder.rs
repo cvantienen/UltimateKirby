@@ -22,6 +22,122 @@ fn state(now: Instant, bytes: usize) -> State {
 }
 
 #[test]
+fn twelve_mib_buffers_keep_independent_full_match_capacity() {
+    let now = Instant::now();
+    let capacity = 12 * 1024 * 1024;
+    let mut state = state(now, capacity);
+    state.set_spare(Recording::new(capacity).unwrap());
+    state.observe(sample(now, 1, 1), now);
+    state.ended(now);
+    state.observe(sample(now, 2, 2), now);
+    state.ended(now);
+    for generation in [1, 2] {
+        let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
+        assert_eq!(buffer.generation(), Some(generation));
+        assert_eq!(buffer.payload_limit(), capacity);
+        assert_eq!(u64::from_le_bytes(buffer.bytes()[16..24].try_into().unwrap()), capacity as u64);
+        state.complete(buffer, Ok(()));
+    }
+}
+
+#[test]
+fn two_buffers_record_next_match_while_previous_waits_and_retry_preserves_both() {
+    let now = Instant::now();
+    let mut state = state(now, 2048);
+    state.set_spare(Recording::new(2048).unwrap());
+    state.observe(sample(now, 1, 1), now);
+    state.end(now, EndReason::Interrupted);
+    state.observe(sample(now, 2, 2), now);
+    assert!(state.status().recording);
+    assert!(state.status().pending);
+    state.ended(now);
+    let first = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(first.generation(), Some(1));
+    state.complete(first, Err(SaveError::Active));
+    let first = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(first.generation(), Some(1));
+    state.complete(first, Ok(()));
+    let second = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(second.generation(), Some(2));
+    assert_eq!(second.metrics().records, 1);
+    state.complete(second, Ok(()));
+    assert_eq!(state.status().saved, 2);
+}
+
+#[test]
+fn new_match_during_writer_retry_keeps_active_buffer_and_old_bytes() {
+    let now = Instant::now();
+    let mut state = state(now, 2048);
+    state.set_spare(Recording::new(2048).unwrap());
+    state.observe(sample(now, 1, 1), now);
+    state.ended(now);
+    let first = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    let bytes = first.bytes().to_vec();
+    state.phase(true, now);
+    state.observe(sample(now, 2, 2), now);
+    state.complete(first, Err(SaveError::Active));
+    assert!(state.status().recording);
+    assert!(state.status().pending);
+    state.observe(sample(now, 2, 3), now);
+    state.ended(now);
+    let first = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(first.bytes(), bytes);
+    state.complete(first, Ok(()));
+    let second = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(second.generation(), Some(2));
+    assert_eq!(second.metrics().records, 2);
+}
+
+#[test]
+fn generation_rollover_uses_spare_and_full_queue_reports_skipped_match() {
+    let now = Instant::now();
+    let mut state = state(now, 2048);
+    state.set_spare(Recording::new(2048).unwrap());
+    state.observe(sample(now, 1, 1), now);
+    state.observe(sample(now, 2, 2), now);
+    assert_eq!(state.status().samples, 1);
+    assert!(state.status().recording);
+    state.observe(sample(now, 3, 3), now);
+    assert_eq!(state.status().skipped, 1);
+    state.phase(false, now);
+    let first = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    state.complete(first, Ok(()));
+    let second = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(second.generation(), Some(2));
+    state.complete(second, Ok(()));
+    state.observe(sample(now, 3, 4), now);
+    assert!(!state.status().recording);
+    state.observe(sample(now, 4, 5), now);
+    assert!(state.status().recording);
+}
+
+#[test]
+fn update_holes_and_post_truncation_callbacks_are_counted_once() {
+    let now = Instant::now();
+    let mut state = state(now, HEADER_LEN + 74);
+    state.observe(sample(now, 1, 1), now);
+    state.observe(sample(now, 1, 4), now);
+    state.observe(sample(now, 1, 5), now);
+    state.observe(sample(now, 1, 6), now);
+    state.ended(now);
+    let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(buffer.metrics().omitted_callbacks, 4);
+    assert_eq!(buffer.finish_reason(), Some(EndReason::Truncated));
+    assert_eq!(u64::from_le_bytes(buffer.bytes()[56..64].try_into().unwrap()), 4);
+}
+
+#[test]
+fn late_verified_result_refines_interrupted_recording() {
+    let now = Instant::now();
+    let mut state = state(now, 1024);
+    state.observe(sample(now, 1, 1), now);
+    state.end(now, EndReason::Interrupted);
+    state.ended(now);
+    let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    assert_eq!(buffer.finish_reason(), Some(EndReason::Ended));
+}
+
+#[test]
 fn full_buffer_does_not_restart_before_verified_end() {
     let now = Instant::now();
     let mut state = state(now, HEADER_LEN + 37);

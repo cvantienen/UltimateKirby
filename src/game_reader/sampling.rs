@@ -175,8 +175,7 @@ impl Sampler {
             }
         }
         if !fighters.iter().flatten().any(|f| f.id == local) {
-            self.suspend();
-            return;
+            self.metrics.rejected = self.metrics.rejected.saturating_add(1);
         }
         self.latest = Some(MatchSample {
             generation: self.generation,

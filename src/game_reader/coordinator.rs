@@ -40,6 +40,7 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         suspend();
         return None;
     };
+    let captured = Instant::now();
     let revision = REVISION.load(Ordering::Acquire);
     let generation = SAMPLER.try_lock().ok()?.generation();
     let mut collected = [None; CAPACITY];
@@ -76,7 +77,7 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
     if sampler.generation() != generation || REVISION.load(Ordering::Acquire) != revision {
         return None;
     }
-    sampler.collect(local, ids, &mut CopiedSource(collected), Instant::now());
+    sampler.collect(local, ids, &mut CopiedSource(collected), captured);
     if let Some(sample) = sampler.latest.as_mut() {
         sample.stage_id = (stage_id >= 0).then_some(stage_id);
     }
@@ -99,7 +100,10 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
     if let Some(sample) = sample {
         super::recorder::observe(sample);
     }
-    sample
+    sample.filter(|sample| sample.fighter(local, Instant::now()).is_some_and(|fighter| {
+        !matches!(fighter.status, kirby_assist_core::fighters::native_states::status::DEAD
+            | kirby_assist_core::fighters::native_states::status::REBIRTH)
+    }))
 }
 
 fn suspend() {
@@ -119,7 +123,11 @@ pub fn invalidate() {
 
 pub fn latest() -> Option<MatchSample> {
     let sample = SAMPLER.try_lock().ok()?.latest?;
-    sample.fighter(sample.local, Instant::now())?;
+    let fighter = sample.fighter(sample.local, Instant::now())?;
+    if matches!(fighter.status, kirby_assist_core::fighters::native_states::status::DEAD
+        | kirby_assist_core::fighters::native_states::status::REBIRTH) {
+        return None;
+    }
     Some(sample)
 }
 

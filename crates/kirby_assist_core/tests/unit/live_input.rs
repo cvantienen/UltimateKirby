@@ -33,9 +33,9 @@ fn automatic_damage_sticks_default_off_and_saved_preferences_remain_readable() {
 fn battle_logger_defaults_and_explicit_settings_are_parsed() {
     for config in [LiveConfig::default(), LiveConfig::parse("").unwrap()] {
         assert!(config.battle_log_enabled);
-        assert_eq!(config.battle_log_max_mib, 8);
+        assert_eq!(config.battle_log_max_mib, 12);
     }
-    for limit in [1, 4, 8] {
+    for limit in [1, 4, 8, 12] {
         let config = LiveConfig::parse(&format!(
             "battle_log_enabled = false\nbattle_log_max_mib = {limit} # MiB"
         ))
@@ -47,7 +47,7 @@ fn battle_logger_defaults_and_explicit_settings_are_parsed() {
 
 #[test]
 fn battle_logger_rejects_invalid_settings_even_when_disabled() {
-    for value in ["0", "9", "-1", "1.5", "NaN", "4294967296"] {
+    for value in ["0", "13", "-1", "1.5", "NaN", "4294967296"] {
         assert!(LiveConfig::parse(&format!(
             "battle_log_enabled = false\nbattle_log_max_mib = {value}"
         ))
@@ -77,7 +77,7 @@ fn battle_logger_settings_survive_catalog_menu_save() {
     .unwrap();
     let config = LiveConfig::parse(bundled.universal.as_deref().unwrap()).unwrap();
     assert!(config.battle_log_enabled);
-    assert_eq!(config.battle_log_max_mib, 8);
+    assert_eq!(config.battle_log_max_mib, 12);
 }
 
 #[test]

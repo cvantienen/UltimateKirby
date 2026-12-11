@@ -5,6 +5,8 @@
 //! byte length 48, omitted callbacks 56, gap count 64, gap microseconds 72,
 //! first/last update 80/88, last elapsed microseconds 96, full-buffer drops 104,
 //! missing roster fighters 112; remaining bytes are reserved zeroes.
+//! DEAD/REBIRTH fighter packets retain identity/status; combat scalars are zero,
+//! situation is UNAVAILABLE, and optional combat facts are absent.
 //! Records: u32 total length, generation/update/elapsed u64, local u32, option
 //! flags u8 (stage/input), roster/fighter slot masks u16, optional stage i32,
 //! roster IDs u32 in slot order, fighters in slot order, optional input metadata.
@@ -14,7 +16,7 @@ use super::sampling::{FighterSample, MatchSample, FRESHNESS};
 use std::collections::TryReserveError;
 use std::time::{Duration, Instant};
 
-pub const DEFAULT_PAYLOAD_LIMIT: usize = 8 * 1024 * 1024;
+pub const DEFAULT_PAYLOAD_LIMIT: usize = 12 * 1024 * 1024;
 pub const DEFAULT_MAX_RECORDS: u64 = 100_000;
 pub const MAGIC: [u8; 8] = *b"KBRYREC\0";
 pub const VERSION: u16 = 1;
@@ -317,9 +319,20 @@ impl RecordingBuffer {
         Ok(AppendOutcome::Recorded)
     }
 
-    /// Idempotent once finished: a later finish never replaces Truncated.
+    /// Account for callback loss without inventing a timed sampling gap.
+    pub fn note_omissions(&mut self, omitted: u64) {
+        self.metrics.omitted_callbacks = self.metrics.omitted_callbacks.saturating_add(omitted);
+        if omitted != 0 { self.flags |= 2; }
+        if self.reason.is_some() { self.finalize_header(); }
+    }
+
+    /// A later verified result may refine an interruption, but never truncation.
     pub fn finish(&mut self, reason: FinishReason) -> Result<(), RecordingError> {
         if self.reason.is_some() {
+            if self.reason == Some(FinishReason::Interrupted) && reason == FinishReason::Ended {
+                self.reason = Some(reason);
+                self.finalize_header();
+            }
             return Ok(());
         }
         if !self.active {

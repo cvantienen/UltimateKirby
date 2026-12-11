@@ -479,7 +479,8 @@ impl Default for LiveSettings {
 pub struct LiveConfig {
     /// Startup switch for bounded battle capture; disk writes wait until gameplay ends.
     pub battle_log_enabled: bool,
-    /// Capture payload limit in MiB (1..=8); stop and mark truncated when full, never wrap.
+    /// Per-buffer capture limit in MiB (1..=12); two buffers reserve twice this amount.
+    /// Stop and mark truncated when full, never wrap.
     pub battle_log_max_mib: u32,
     /// L-held approximate defense against nearby active fighter attacks.
     pub autopilot_shield: bool,
@@ -511,7 +512,7 @@ impl Default for LiveConfig {
     fn default() -> Self {
         Self {
             battle_log_enabled: true,
-            battle_log_max_mib: 8,
+            battle_log_max_mib: 12,
             autopilot_shield: true,
             sequence_input_delay_frames: 0,
             down_tilt_trip_smash: true,
@@ -710,8 +711,8 @@ impl LiveConfig {
     }
 
     fn validate(&self) -> Result<(), String> {
-        if !(1..=8).contains(&self.battle_log_max_mib) {
-            return Err("battle_log_max_mib must be 1..8".into());
+        if !(1..=12).contains(&self.battle_log_max_mib) {
+            return Err("battle_log_max_mib must be 1..12 per buffer".into());
         }
         if self.sequence_input_delay_frames > 120 {
             return Err("sequence_input_delay_frames must be 0..120".into());
