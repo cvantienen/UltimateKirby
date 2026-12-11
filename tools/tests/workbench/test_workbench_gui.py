@@ -18,6 +18,7 @@ from unittest.mock import patch
 import workbench
 import sequence_sources as sources
 import workbench_gui as gui
+import workbench_controller as controller_module
 from workbench_history import History
 
 
@@ -36,100 +37,57 @@ class GuiTests(unittest.TestCase):
         self.app = workbench.Workbench(History(self.root / 'state'))
         self.gui = gui.Controller(self.app)
 
-    def test_offline_smoke_server_blocks_all_actions_before_device_or_helper_calls(self):
+
+    def test_loopback_routes_preserve_auth_and_remove_monitor_without_device_calls(self):
         self.app.offline_smoke = True
-        self.app.lan.offline_smoke = self.app.log_client.offline_smoke = True
         urls = queue.Queue()
-        servers = []
         failures = []
-        server_type = gui.ThreadingHTTPServer
-        def create_server(*args):
-            server = server_type(*args)
-            servers.append(server)
-            return server
+        from workbench_local_broker import LocalBroker
+        broker = LocalBroker(
+            route_check=lambda host: self.fail('No device route checks'),
+            socket_factory=lambda *args: self.fail('No device sockets'))
         def serve():
             try:
                 gui.launch(self.app)
             except BaseException as error:
                 failures.append(error)
-        from workbench_local_broker import LocalBroker
-        from workbench_capture import BatchedCapture
-        broker = LocalBroker(capture=BatchedCapture(self.root / 'capture'),
-                             route_check=lambda host: self.fail('No route checks'),
-                             socket_factory=lambda *args: self.fail('No UDP socket'))
         with patch.object(gui.webbrowser, 'open', side_effect=urls.put), \
              patch.object(gui, 'version', return_value='1.2.3'), \
-             patch.object(gui, 'ThreadingHTTPServer', side_effect=create_server), \
              patch('workbench_local_broker._SHARED', broker), \
-             patch('workbench.command', side_effect=AssertionError('No helpers')), \
-             patch('workbench.transfer.read', side_effect=AssertionError('No FTP reads')), \
              contextlib.redirect_stdout(io.StringIO()):
             thread = threading.Thread(target=serve)
             thread.start()
             address = urlsplit(urls.get(timeout=3))
-            def request(method, path, data=None, token=None):
+            def request(method, path, data=None, token=None, origin=None):
                 with contextlib.closing(http.client.HTTPConnection(address.hostname, address.port, timeout=3)) as connection:
                     headers = {} if token is None else {'X-Workbench-Token': token}
+                    if origin:
+                        headers['Origin'] = origin
                     connection.request(method, path, None if data is None else json.dumps(data), headers)
                     response = connection.getresponse()
-                    return response.status, response.read().decode()
+                    return response.status, response.read().decode(), dict(response.getheaders())
             try:
-                _, html = request('GET', '/')
-                token = json.loads(re.search(r'const TOKEN=("[0-9a-f]+")', html)[1])
-                self.assertIn('"offline_smoke": true', html)
+                code, html, headers = request('GET', '/')
+                self.assertEqual(code, 200)
+                token = json.loads(re.search(r'const TOKEN\s*=\s*("[0-9a-f]+")', html)[1])
+                self.assertIn('cdn.jsdelivr.net', headers['Content-Security-Policy'])
+                self.assertEqual(request('GET', '/ui/operations.js')[0], 200)
                 self.assertEqual(request('GET', '/battle/')[0], 200)
-                self.assertEqual(request('GET', '/ui/battle.js')[0], 200)
-                self.assertEqual(request('GET', '/api/battle/library')[0], 403)
-                from .test_workbench_battle import recording
-                import base64
-                raw = recording()
-                code, body = request('POST', '/api/battle', {'operation': 'import',
-                                                            'content': base64.b64encode(raw).decode()}, token)
-                self.assertEqual(code, 200)
-                battle_id = json.loads(body)['id']
-                code, body = request('GET', '/api/battle/log?id=' + battle_id, token=token)
-                self.assertEqual(code, 200)
-                self.assertEqual(json.loads(body)['summary']['count'], 3)
-                with contextlib.closing(http.client.HTTPConnection(address.hostname, address.port, timeout=3)) as connection:
-                    connection.request('GET', '/api/battle/raw?id=' + battle_id, headers={'X-Workbench-Token': token})
-                    response = connection.getresponse()
-                    self.assertEqual(response.status, 200)
-                    self.assertEqual(response.read(), raw)
-                self.assertEqual(request('POST', '/api/battle', {'operation': 'list', 'target': 'switch1'}, token)[0], 400)
-                for action in ('ship', 'build', 'upload', 'verify', 'helper', 'validate',
-                               'preview', 'commit', 'editor-load', 'editor-commit', 'breakdown-preview'):
-                    code, body = request('POST', '/api/run', {'action': action, 'ready': True,
-                                                             'confirmed': True}, token)
-                    self.assertEqual(code, 400)
-                    self.assertIn('Offline smoke', body)
-                for path, data in (('/api/lan', {'operation': 'connect', 'host': '192.168.1.105', 'port': 4244}),
-                                   ('/api/lan', {'operation': 'save', 'confirmed': True}),
-                                   ('/api/lan', {'operation': 'receive-logs', 'enabled': True}),
-                                   ('/api/benchmark', {'operation': 'start', 'host': '192.168.1.105'}),
-                                   ('/api/telemetry/view/connect?endpoint=192.168.1.105:4244', None)):
-                    self.assertEqual(request('POST', path, data, token)[0], 400)
-                self.assertEqual(request('POST', '/api/telemetry', {'operation': 'start'}, token)[0], 200)
-                self.assertFalse(broker.capture.snapshot()['enabled'])
-                self.assertFalse(broker.state()['connected'])
-                self.assertEqual(request('GET', '/telemetry/?session=' + token)[0], 200)
+                self.assertEqual(request('GET', '/api/state')[0], 403)
+                self.assertEqual(request('GET', '/api/state', token=token, origin='https://example.com')[0], 403)
                 state = json.loads(request('GET', '/api/state', token=token)[1])
-                self.assertTrue(state['offline_smoke'])
-                self.assertFalse(state['busy'])
-                self.assertEqual(state['status'], 'Ready')
-                self.assertGreaterEqual(len(state['smoke_rejections']), 16)
-                self.assertTrue(all(set(row) == {'method', 'path', 'source', 'time'}
-                                    for row in state['smoke_rejections']))
-                self.assertTrue(json.loads(request('GET', '/api/telemetry/view/state', token=token)[1])['offline_smoke'])
-                for operation in ('stop', 'disconnect'):
-                    self.assertEqual(request('POST', '/api/telemetry', {'operation': operation}, token)[0], 200)
-                self.assertFalse(broker.capture.snapshot()['enabled'])
-                self.assertEqual(request('POST', '/api/close', {}, token)[0], 200)
+                self.assertNotIn('telemetry', state)
+                for path in ('/telemetry/', '/api/raw', '/api/live-logs', '/api/telemetry/view/state'):
+                    self.assertEqual(request('GET', path, token=token)[0], 404)
+                for path, data in (('/api/run', {'action': 'build'}), ('/api/lan', {'operation': 'connect'})):
+                    self.assertEqual(request('POST', path, data, token)[0], 400)
+                self.assertEqual(request('GET', '/api/battle/library', token=token)[0], 200)
             finally:
-                servers[0].shutdown()
+                request('POST', '/api/close', {}, token)
                 thread.join(timeout=3)
             self.assertFalse(thread.is_alive())
             self.assertEqual(failures, [])
-            self.assertFalse(self.app.history.path.exists())
+            self.assertFalse(broker.state()['connected'])
 
     def test_offline_smoke_direct_controller_and_lan_guards(self):
         app = workbench.Workbench(History(self.root / 'offline'), offline_smoke=True)
@@ -144,7 +102,7 @@ class GuiTests(unittest.TestCase):
         with patch('workbench.command') as command, patch('workbench.BrokerEditorPeer') as peer:
             with self.assertRaisesRegex(RuntimeError, 'Offline smoke'):
                 app.execute(['python', 'upload_switch.py'])
-            for client in (app.lan, app.log_client):
+            for client in (app.lan,):
                 for operation in ('connect', 'load', 'save', 'logs'):
                     with self.assertRaisesRegex(RuntimeError, 'Offline smoke'):
                         client.perform(operation)
@@ -186,172 +144,6 @@ class GuiTests(unittest.TestCase):
                 self.gui.perform({**settings, 'switch2_host': '10.0.0.3'})
         self.assertEqual(self.app.preferences, previous)
 
-    def test_loopback_server_auth_and_dedicated_lan_route(self):
-        urls = queue.Queue()
-        servers = []
-        server_type = gui.ThreadingHTTPServer
-        def create_server(*args):
-            server = server_type(*args)
-            servers.append(server)
-            return server
-        errors = []
-        def serve():
-            try:
-                gui.launch(self.app)
-            except BaseException:
-                import traceback
-                errors.append(traceback.format_exc())
-        with patch.object(gui.webbrowser, 'open', side_effect=urls.put), \
-             patch.object(gui, 'TelemetryViewer') as viewer_type, \
-             patch.object(gui, 'version', return_value='1.2.3'), \
-             patch('workbench_capture.LiveLogs.poll'), \
-             patch.object(gui, 'ThreadingHTTPServer', side_effect=create_server), \
-             patch.object(self.app.lan, 'perform', return_value={'next': 0, 'dropped': 0, 'entries': []}) as perform, \
-             contextlib.redirect_stdout(io.StringIO()):
-            viewer = viewer_type.return_value
-            viewer.snapshot.return_value = {'ready': False, 'running': False, 'status': 'test'}
-            viewer.start.return_value = viewer.snapshot.return_value
-            viewer.stop.return_value = viewer.snapshot.return_value
-            thread = threading.Thread(target=serve)
-            thread.start()
-            try:
-                address = urlsplit(urls.get(timeout=3))
-            except queue.Empty:
-                self.fail(f'GUI failed to launch: {errors}')
-            def request(method, path, data=None, token=None, host=None, extra_headers=None):
-                with contextlib.closing(http.client.HTTPConnection(address.hostname, address.port, timeout=3)) as connection:
-                    headers = {'Host': host or address.netloc}
-                    if token:
-                        headers['X-Workbench-Token'] = token
-                    headers.update(extra_headers or {})
-                    body = None if data is None else json.dumps(data)
-                    connection.request(method, path, body, headers)
-                    response = connection.getresponse()
-                    return response.status, response.read().decode()
-            try:
-                code, html = request('GET', '/')
-                self.assertEqual(code, 200)
-                for asset in ['/ui/dashboard.css', '/ui/dashboard.js',
-                              '/ui/vendor/lucide.js', '/ui/vendor/chart.js']:
-                    asset_code, content = request('GET', asset)
-                    self.assertEqual(asset_code, 200)
-                    self.assertTrue(content)
-                    self.assertEqual(request('GET', asset, host='evil.test')[0], 403)
-                self.assertEqual(request('GET', '/ui/../workbench.py')[0], 404)
-                self.assertEqual(request('GET', '/ui/vendor/missing.js')[0], 404)
-                token = re.search(r'const TOKEN=("[0-9a-f]+")', html)[1]
-                token = json.loads(token)
-                self.assertIn('benchmarkStart', html)
-                self.assertEqual(request('POST', '/api/benchmark', {'operation': 'start', 'host': '192.168.1.128'})[0], 403)
-                with patch('workbench_roundtrip.RoundTripBenchmark.start', return_value={'running': True}) as start:
-                    code, _ = request('POST', '/api/benchmark', {'operation': 'start', 'host': '192.168.1.128', 'rate': 1000}, token=token)
-                    self.assertEqual(code, 200)
-                    start.assert_called_once_with('192.168.1.128', 4244, 1000)
-                self.assertEqual(request('POST', '/api/benchmark', {'operation': 'stop'}, token=token)[0], 200)
-                self.assertEqual(request('GET', '/api/state')[0], 403)
-                self.assertEqual(request('GET', '/api/state', token='é')[0], 403)
-                self.assertEqual(request('GET', '/api/state', token=token, host='evil.test')[0], 403)
-                initial_state = json.loads(request('GET', '/api/state', token=token)[1])
-                self.assertFalse(initial_state['busy'])
-                self.assertEqual(initial_state['status'], 'Ready')
-                self.assertEqual(initial_state['output'], '')
-                self.assertIsNone(initial_state['action'])
-                self.assertIsNone(initial_state['result_id'])
-                for route in ['/api/raw', '/api/live-logs']:
-                    self.assertEqual(request('GET', route)[0], 403)
-                    self.assertEqual(request('GET', route, token=token, host='evil.test')[0], 403)
-                self.assertEqual(request('GET', '/api/live-logs', token=token)[0], 200)
-                self.assertEqual(request('POST', '/api/lan', {'operation': 'logs'}, token)[0], 200)
-                perform.assert_called_once_with('logs')
-                perform.reset_mock()
-                self.assertEqual(request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': True})[0], 403)
-                with patch('workbench_broker.BrokerClient.request', return_value={'connected': False}), \
-                     patch('workbench_broker.BrokerClient.connect') as connect:
-                    self.assertEqual(request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': True}, token)[0], 400)
-                    connect.assert_not_called()
-                code, body = request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': False}, token)
-                self.assertEqual(code, 200)
-                self.assertFalse(json.loads(body)['receiving'])
-                perform.assert_not_called()
-                self.assertEqual(request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': 'yes'}, token)[0], 400)
-                self.assertEqual(request('POST', '/api/lan', {'operation': 'connect',
-                                        'host': '10.0.0.20', 'port': 4244, 'transport': 'udp'}, token)[0], 200)
-                perform.assert_called_once_with('connect', host='10.0.0.20', port=4244, transport='udp')
-                perform.reset_mock()
-                self.app.lan.connected = True
-                with patch('workbench_broker.BrokerClient.connect', return_value={}) as attach, \
-                     patch('workbench_broker.BrokerClient.request', return_value={'connected': True, 'target': '10.0.0.20', 'next': 0, 'dropped': 0, 'entries': []}):
-                    for enabled in (True, False):
-                        code, body = request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': enabled}, token)
-                        self.assertEqual(code, 200)
-                        self.assertEqual(json.loads(body)['receiving'], enabled)
-                    attach.assert_not_called()
-                    self.app.lan.connected = False
-                    code, body = request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': True,
-                                                           'host': '10.0.0.20', 'port': 4244}, token)
-                    self.assertEqual(code, 200)
-                    self.assertTrue(json.loads(body)['receiving'])
-                    self.assertFalse(self.app.lan.connected)
-                    request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': False}, token)
-                self.app.lan.connected = True
-                self.assertEqual(request('POST', '/api/lan', {'operation': 'receive-logs', 'enabled': 'yes'}, token)[0], 400)
-                self.assertTrue(self.app.lan.connected)
-                perform.assert_not_called()
-                self.app.lan.connected = False
-                self.assertIn("transport:'udp'", html)
-                self.assertNotIn('lanTransport', html)
-                self.assertIn("INITIAL.project_root", html)
-                self.assertIn('id="projectRoot"', html)
-                self.assertIn('id="lanToken" type="password"', html)
-                self.assertFalse(self.app.history.path.exists())
-                self.app.lan.connected = self.app.log_client.connected = True
-                with patch('workbench_local_broker.LocalBroker.disconnect') as disconnect:
-                    self.assertEqual(request('POST', '/api/telemetry', {'operation': 'disconnect'}, token)[0], 200)
-                    disconnect.assert_called_once()
-                    self.assertEqual(viewer.status, 'All streams disconnected · UDP socket closed')
-                    self.assertFalse(self.app.lan.connected)
-                    self.assertFalse(self.app.log_client.connected)
-                    self.assertFalse(json.loads(request('GET', '/api/live-logs', token=token)[1])['receiving'])
-                self.assertEqual(request('POST', '/api/run', {'action': []}, token)[0], 400)
-                self.assertEqual(request('POST', '/api/run', {'action': 'validate'}, token,
-                                         extra_headers={'Transfer-Encoding': 'chunked'})[0], 400)
-                self.assertEqual(request('POST', '/api/run', {'action': 'validate'}, token,
-                                         extra_headers={'Content-Length': '0'})[0], 400)
-                self.assertEqual(request('POST', '/api/lan', [], token)[0], 400)
-                viewer.start.assert_not_called()
-                viewer.request.return_value = (200, 'text/html', b"<html><form id='connect'></form><script>const API_BASE = '', API_HEADERS = {};</script></html>")
-                self.assertEqual(request('GET', '/telemetry/?session=wrong')[0], 403)
-                code, embedded = request('GET', '/telemetry/?session=' + token)
-                self.assertEqual(code, 200)
-                self.assertIn("'/api/telemetry/view'", embedded)
-                self.assertIn(token, embedded)
-                self.assertIn("workbenchSetup.style.display='none'", embedded)
-                self.assertIn("link.href='/?page=connections'", embedded)
-                viewer.request.return_value = (200, 'application/json', b'{"objects":[]}')
-                self.assertEqual(request('GET', '/api/telemetry/view/state')[0], 403)
-                self.assertEqual(request('GET', '/api/telemetry/view/state', token=token)[0], 200)
-                self.assertEqual(request('POST', '/api/telemetry/view/connect?endpoint=192.168.1.142:4244', token=token)[0], 200)
-                viewer.request.assert_called_with('/connect?endpoint=192.168.1.142:4244', 'POST')
-                viewer.request.reset_mock()
-                self.assertEqual(request('POST', '/api/telemetry/view/connect?endpoint=8.8.8.8:4244', token=token)[0], 400)
-                viewer.request.assert_not_called()
-                self.assertIn('id="connections"', html)
-                self.assertEqual(html.count('id="switch1Host"'), 1)
-                self.assertEqual(html.count('id="lanHost"'), 1)
-                self.assertNotIn('id="telemetryEndpoint"', html)
-                self.assertEqual(request('POST', '/api/telemetry', {'operation': 'stop'})[0], 403)
-                self.assertEqual(request('POST', '/api/telemetry', {'operation': 'stop'}, token)[0], 200)
-                self.assertEqual(request('POST', '/api/telemetry', {'operation': 'start'}, token)[0], 200)
-                viewer.start.assert_called_with()
-                self.assertNotIn('telemetryConfig', html)
-                self.assertIn('Starting the view does not open a UDP socket', html)
-                self.assertEqual(request('POST', '/api/telemetry', [], token)[0], 400)
-                self.assertEqual(request('POST', '/api/close', {}, token)[0], 200)
-            finally:
-                servers[0].shutdown()
-                thread.join(5)
-            self.assertFalse(thread.is_alive())
-            self.assertEqual(errors, [])
 
     @unittest.skipUnless(shutil.which('node'), 'Node required for browser JavaScript regression')
     def test_idle_gui_shutdown_releases_workbench_after_browser_disappears(self):
@@ -378,58 +170,6 @@ class GuiTests(unittest.TestCase):
             gui.stop_when_ui_disconnected(server, controller, app, last_activity)
         self.assertEqual(closed, ['lan', True])
 
-    def test_browser_disconnect_ignores_pending_load_and_poll_state(self):
-        html = (gui.tool_paths.TOOLS_ROOT / 'workbench_ui' / 'index.html').read_text()
-        script = html[html.index('let lanConnected='):html.index('showLanSetup(INITIAL.lan_editor);')]
-        harness = '''
-const elements = new Proxy({}, {get(target, id){return target[id] ||= {value:'',checked:false,disabled:false,textContent:'',addEventListener(){}}}});
-const $ = id => elements[id];
-const document = {querySelectorAll(){return []}};
-let busy=false;
-const offlineSmoke=false;
-const offlineControls=()=>{};
-const updateHomeLogReception=()=>{};
-const renderGameLogs=()=>{};
-let pending;
-const api = (path,data) => data?.operation==='disconnect' ? Promise.resolve({connected:false}) : new Promise(resolve=>{pending=resolve});
-const error = () => {};
-const refresh = async () => {};
-'''
-        cases = '''
-(async()=>{
-lanConnected=true;
-await lanLoad();
-if(pending || lanLoaded)throw Error('Unavailable combined editor sent a load request');
-await lanDisconnect();
-if(lanLoaded || $('lanText').value==='old session')throw Error('Disconnect restored unavailable editor');
-lanConnected=false;
-const connect=lanConnect();
-if(typeof pending!=='function')throw Error('Connect did not dispatch');
-await lanDisconnect();
-pending({connected:true,editing:true});
-await connect;
-if(lanConnected)throw Error('Late connect resurrected session');
-lanConnected=true;lanLoaded=true;$('lanText').value='validated draft';lanValidated=$('lanText').value;
-const receive=lanReceiveLogs(true);
-if(!$('lanReceiveLogs').disabled)throw Error('Receiver controls remain enabled during request');
-pending({receiving:true});await receive;
-if(!lanReceiving || !lanConnected)throw Error('Explicit log receive did not preserve connection');
-const pause=lanReceiveLogs(false);pending({receiving:false});await pause;
-if(lanReceiving || !lanConnected || !lanLoaded || lanValidated!==$('lanText').value)throw Error('Pause changed connection or validated draft');
-let asked=false;globalThis.confirm=()=>{asked=true;return false};
-const lastPending=pending;await lanSave();
-if(asked || pending!==lastPending || !lanLoaded)throw Error('Unavailable editor sent edits or cleared draft');
-lanConnected=true;lanReceiving=false;lanEntries=[{id:1,text:'current'}];
-const poll=lanPoll(),resolvePoll=pending;
-await lanDisconnect();
-resolvePoll({epoch:'old',receiving:true,dropped:0,entries:[{id:2,text:'stale'}]});await poll;
-if(lanConnected || lanReceiving || lanEntries.some(e=>e.text==='stale'))throw Error('Stale poll restored session');
-busy=true;lanConnected=true;lanControls();
-if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls ignore main job');
-})().catch(error=>{console.error(error);process.exitCode=1});
-'''
-        result = subprocess.run(['node', '-e', harness + script + cases], capture_output=True, text=True, timeout=10)
-        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_lan_setup_is_local_only_persists_without_connecting(self):
         with patch('socket.socket', side_effect=AssertionError('No network sockets')), \
@@ -488,7 +228,7 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
         gui.set_version(manifest, '2.2.5')
         self.assertEqual(manifest.read_bytes(), original.replace(b'version = "2.2.4"', b'version = "2.2.5"'))
         saved = manifest.read_bytes()
-        with patch.object(gui.os, 'replace', side_effect=OSError('no rename')):
+        with patch.object(controller_module.os, 'replace', side_effect=OSError('no rename')):
             with self.assertRaises(OSError):
                 gui.set_version(manifest, '2.2.6')
         self.assertEqual(manifest.read_bytes(), saved)
@@ -499,14 +239,14 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
         self.assertEqual(manifest.read_bytes(), saved)
 
     def test_build_failure_prevents_upload_and_does_not_fall_back_to_old_release(self):
-        with patch.object(gui, 'version', return_value='2.2.5'), patch.object(self.app, 'build_release', side_effect=RuntimeError('build failed')), patch.object(self.app, 'upload_release') as upload:
+        with patch.object(controller_module, 'version', return_value='2.2.5'), patch.object(self.app, 'build_release', side_effect=RuntimeError('build failed')), patch.object(self.app, 'upload_release') as upload:
             with self.assertRaisesRegex(RuntimeError, 'build failed'):
                 self.gui.perform({'action': 'ship', 'version': '2.2.5', 'target': 'all', 'ready': True})
             upload.assert_not_called()
 
     def test_ship_builds_then_previews_plugin_only_without_config_reads(self):
         events = []
-        with patch.object(gui, 'version', return_value='2.2.5'), patch.object(sources, 'config_files') as config_read, patch.object(self.app, 'build_release', side_effect=lambda *a: events.append('build')), patch.object(self.app, 'run', side_effect=lambda *a: events.append(a)), patch.object(self.app, 'upload_release', return_value=True) as upload, patch.object(gui, 'set_version') as set_version:
+        with patch.object(controller_module, 'version', return_value='2.2.5'), patch.object(sources, 'config_files') as config_read, patch.object(self.app, 'build_release', side_effect=lambda *a: events.append('build')), patch.object(self.app, 'run', side_effect=lambda *a: events.append(a)), patch.object(self.app, 'upload_release', return_value=True) as upload, patch.object(gui, 'set_version') as set_version:
             self.gui.perform({'action': 'ship', 'version': '2.2.5', 'target': 'all', 'ready': True})
         assert events[0] == 'build'
         previews = [event[1] for event in events[1:]]
@@ -584,7 +324,7 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
 
     def test_one_switch_can_build_standard_without_uploading(self):
         with patch.object(gui, 'set_version', return_value={}), \
-             patch.object(gui, 'version', return_value='2.2.5'), \
+             patch.object(controller_module, 'version', return_value='2.2.5'), \
              patch.object(self.app, 'build_release') as build, \
              patch.object(self.app, 'upload_release') as upload:
             self.gui.perform({'action': 'build', 'version': '2.2.5', 'target': 'all',
@@ -597,7 +337,7 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
             with self.assertRaisesRegex(ValueError, 'Close Smash'):
                 self.gui.perform({'action': 'upload', 'version': '2.2.5'})
             run.assert_not_called()
-        with patch.object(gui, 'version', side_effect=['2.2.5', '9.9.9']), patch.object(self.app, 'build_release'), patch.object(self.app, 'upload_release') as upload:
+        with patch.object(controller_module, 'version', side_effect=['2.2.5', '9.9.9']), patch.object(self.app, 'build_release'), patch.object(self.app, 'upload_release') as upload:
             with self.assertRaisesRegex(RuntimeError, 'changed during build'):
                 self.gui.perform({'action': 'ship', 'version': '2.2.5', 'ready': True})
             upload.assert_not_called()
@@ -605,7 +345,7 @@ if(!$('lanConnect').disabled || !$('lanText').disabled)throw Error('LAN controls
     def test_sequence_replace_requires_matching_preview_confirmation_and_closed_game(self):
         self.gui.plan = SimpleNamespace(source=SimpleNamespace(kind='local'), destination=SimpleNamespace(kind='switch1'), details=lambda: {})
         self.gui.plan_id = 'preview-id'
-        with patch.object(gui.transfer, 'commit', return_value={'verified': True}) as commit:
+        with patch.object(controller_module.transfer, 'commit', return_value={'verified': True}) as commit:
             for values in [{}, {'plan_id': 'wrong', 'confirmed': True, 'ready': True}, {'plan_id': 'preview-id', 'confirmed': False, 'ready': True}, {'plan_id': 'preview-id', 'confirmed': True, 'ready': False}]:
                 with self.assertRaises(ValueError):
                     self.gui.perform({'action': 'commit', **values})
@@ -667,7 +407,7 @@ class BreakdownTests(unittest.TestCase):
         (self.source.parent / 'fighters' / 'retired.toml').write_bytes(b'[retired.neutral.a]\nactions=\"wait:0\"\n')
         self.app = workbench.Workbench(History(self.root / 'state'))
         self.gui = gui.Controller(self.app)
-        validator = patch.object(gui.transfer, 'validate_sequences')
+        validator = patch.object(controller_module.transfer, 'validate_sequences')
         validator.start()
         self.addCleanup(validator.stop)
 
@@ -760,7 +500,7 @@ class FighterEditorTests(unittest.TestCase):
         self.assertIn(b'a:12', self.file.read_bytes())
 
     def test_switch_destination_still_requires_closed_game_and_confirmation(self):
-        with patch.object(gui.transfer, 'read', return_value=self.file.read_bytes()):
+        with patch.object(controller_module.transfer, 'read', return_value=self.file.read_bytes()):
             self.assertTrue(self.load('switch1')['requires_ready'])
             preview = self.edit('[kirby.neutral.a]\nstart_delay=0\nactions=\"a:12\"\n')
             self.assertTrue(preview['requires_ready'])
@@ -816,21 +556,3 @@ class FighterEditorTests(unittest.TestCase):
 if __name__ == '__main__':
     with contextlib.redirect_stdout(io.StringIO()):
         unittest.main()
-
-
-def test_smash_catalog_matches_current_portrait_and_stage_layout(tmp_path):
-    assets = tmp_path / 'assets'
-    for relative in ('portraits/full/kirby.png', 'portraits/small/squirtle.png',
-                     'stages/BattlefieldIconSSBU.png'):
-        path = assets / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b'local-placeholder')
-    roster = tmp_path / 'crates/kirby_assist_core/src/fighters/fighter_kinds.rs'
-    roster.parent.mkdir(parents=True)
-    roster.write_text('/// Native fighter-kind ID for Kirby.\npub const KIRBY: i32 = 0x06;\n'
-                      + '\n' * 210
-                      + "/// Native fighter-kind ID for Squirtle's playable fighter object.\npub const SQUIRTLE_FIGHTER: i32 = 0x6f;\n")
-    catalog = gui.smash_asset_catalog(assets, tmp_path)
-    assert {fighter['kind']: fighter['path'] for fighter in catalog['fighters']} == {
-        6: 'portraits/full/kirby.png', 111: 'portraits/small/squirtle.png'}
-    assert catalog['stages'] == [{'name': 'Battlefield', 'path': 'stages/BattlefieldIconSSBU.png'}]

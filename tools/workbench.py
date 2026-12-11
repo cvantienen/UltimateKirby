@@ -13,15 +13,11 @@ import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import fcntl
-import ftplib
 import json
 import os
 import ipaddress
-import secrets
-import subprocess
 import threading
 import time
-import difflib
 import re
 from pathlib import Path
 import shlex
@@ -29,13 +25,11 @@ import sys
 import tempfile
 
 import tool_paths
-import fighter_editor
 import sequence_sources as sources
 import sequence_transfer as transfer
 from tool_paths import tomllib
 import upload_switch
 import workbench_history
-from workbench_capture import LOG_DIRECTORY
 from upload_all_switches import TARGETS
 from workbench_history import History, ROOT, STATE, command
 import sequence_sources
@@ -48,12 +42,6 @@ HELPERS = ("build.py", "upload_all_switches.py", "upload_switch.py",
            "upload_sequences.py", "sync_sequences.py", "sequence_validation.py",
            "sequence_sources.py")
 # Configuration files are independent of the build and plugin upload.
-
-
-
-
-
-
 
 
 def version():
@@ -74,12 +62,8 @@ from workbench_broker import BrokerEditorPeer
 
 class LanClient:
     """Explicit diagnostic session; fragment retries never repeat a request."""
-    def __init__(self, *, logs_only=False, offline_smoke=False):
-        self.logs_only = logs_only
+    def __init__(self, *, offline_smoke=False):
         self.offline_smoke = offline_smoke
-        self.capture_path = None
-        self.capture_dropped = None
-        self.log_session = None
         self.lock = threading.Lock()
         self.state_lock = threading.RLock()
         self.connected = False
@@ -99,8 +83,6 @@ class LanClient:
             self.token = ''
             self.revision = self.original = self.preview_text = None
             self.next = 0
-            self.log_session = None
-            self.capture_dropped = None
         return {'connected': False}
 
     @contextmanager
@@ -183,8 +165,6 @@ class LanClient:
     def perform(self, operation, *, background=False, **data):
         if self.offline_smoke and operation != 'disconnect':
             raise RuntimeError('Offline smoke mode blocks device operations')
-        if self.logs_only and operation not in {'connect', 'disconnect', 'logs'}:
-            raise RuntimeError('Log attachment cannot read or write config; connect the Training editor separately')
         if operation in {'load', 'preview', 'save'}:
             raise RuntimeError('Combined live editor is disabled; use independent TOML configuration transfers')
         if operation == 'disconnect':
@@ -211,17 +191,6 @@ class LanClient:
                     if transport != 'udp':
                         raise ValueError('Only UDP transport is supported')
                     self.token, self.transport = token, transport
-                if self.logs_only:
-                    from workbench_broker import BrokerClient
-                    if data.get('attach_only'):
-                        state = BrokerClient().request('/api/workbench/state')
-                        if not state.get('connected') or state.get('target') != self.host:
-                            raise RuntimeError('Connect the Switch explicitly before receiving game logs')
-                    else:
-                        BrokerClient().connect(self.host)
-                    with self.publish(generation):
-                        self.connected = True
-                    return {'connected': True, 'editing': False, 'logs_only': True}
                 payload, _ = self._request('GET', '/status', 8191)
                 status = json.loads(payload)
                 if not isinstance(status, dict) or type(status.get('protocol')) is not int or status['protocol'] != 2 or status.get('training') is not True or type(status.get('editing')) is not bool:
@@ -231,55 +200,6 @@ class LanClient:
                 return {'connected': True, 'editing': self.editing}
             if not self.connected:
                 raise RuntimeError('Connect explicitly first')
-            if operation == 'logs':
-                from workbench_broker import BrokerClient
-                batch = BrokerClient().request('/api/workbench/logs')
-                def u64(value):
-                    return type(value) is int and 0 <= value <= 2**64 - 1
-                if not isinstance(batch, dict) or not u64(batch.get('next')) or not u64(batch.get('dropped')):
-                    raise ValueError('Invalid log cursor')
-                raw_entries = batch.get('entries')
-                if not isinstance(raw_entries, list):
-                    raise ValueError('Invalid log batch')
-                previous = 0
-                for entry in raw_entries:
-                    if not isinstance(entry, dict) or not u64(entry.get('id')) or not isinstance(entry.get('text'), str) or not previous < entry['id'] <= batch['next']:
-                        raise ValueError('Invalid log entry')
-                    previous = entry['id']
-                cursor = batch['next']
-                session_changed = self.log_session is not None and batch.get('session') != self.log_session
-                after = 0 if session_changed or cursor < self.next else self.next
-                entries = [dict(entry) for entry in raw_entries if entry['id'] > after][:64]
-                payload = json.dumps({'entries': entries, 'next': entries[-1]['id'] if entries else cursor,
-                                      'dropped': batch['dropped']}).encode()
-                result = json.loads(payload)
-                result['text_delivery'] = batch.get('text_delivery', {})
-                if not isinstance(result, dict) or not u64(result.get('next')) or not u64(result.get('dropped')):
-                    raise ValueError('Invalid log cursor')
-                entries = result.get('entries')
-                if not isinstance(entries, list) or len(entries) > 64:
-                    raise ValueError('Invalid log batch')
-                restarted = session_changed or result['next'] < self.next
-                previous = 0 if restarted else self.next
-                for entry in entries:
-                    if not isinstance(entry, dict) or not u64(entry.get('id')) or not isinstance(entry.get('text'), str) or not previous < entry['id'] <= result['next']:
-                        raise ValueError('Invalid log entry')
-                    previous = entry['id']
-                with self.publish(generation):
-                    if self.capture_path is not None and (entries or restarted or result['dropped'] != self.capture_dropped):
-                        from workbench_capture import append_record
-                        try:
-                            append_record(self.capture_path, {
-                                'received_at': datetime.now(timezone.utc).isoformat(),
-                                'source': f'{self.host}:{self.port}', 'generation': generation,
-                                'session': batch.get('session'),
-                                **result, 'restarted': restarted})
-                        except OSError as error:
-                            raise RuntimeError('Diagnostic capture could not be synced to disk; disconnected without advancing the cursor') from error
-                    self.capture_dropped = result['dropped']
-                    self.log_session = batch.get('session')
-                    self.next = result['next']
-                return {**result, 'restarted': restarted}
             raise ValueError('Unknown LAN operation')
         except Exception as error:
             self.disconnect()
@@ -323,9 +243,6 @@ class Workbench:
         self.preferences = {}
         self.noninteractive = False
         self.lan = LanClient(offline_smoke=offline_smoke)
-        self.log_client = LanClient(logs_only=True, offline_smoke=offline_smoke)
-        from workbench_capture import LOG_DIRECTORY
-        self.log_client.capture_path = LOG_DIRECTORY / 'diagnostic.txt'
         if self.preferences_path.exists():
             try:
                 self.preferences = json.loads(self.preferences_path.read_text())
@@ -461,7 +378,6 @@ class Workbench:
                 "sections": plan["sections"], "bytes": plan["bytes"]}
 
 
-
     def show_history(self):
         rows = self.history.rows()
         if not rows:
@@ -485,8 +401,6 @@ class Workbench:
         print("Artifact snapshots:", self.history.directory / "artifacts")
 
 
-
-
     def lan_editor_state(self):
         return {"available": True, "connected": self.lan.connected, "listening": False,
                 "editing": self.lan.editing,
@@ -505,11 +419,6 @@ class Workbench:
             self.preferences = previous
             raise
         return self.lan_editor_state()
-
-
-
-
-
 
 
 @contextmanager
@@ -531,7 +440,7 @@ def main():
     parser.add_argument("--gui", "--web", dest="gui", action="store_true", help="launch the browser GUI (default)")
     parser.add_argument("--project", type=Path, help="UltimateKirby project checkout to operate on")
     parser.add_argument('--offline-smoke', action='store_true',
-                        help='enforce local UI/view/capture only; block all operations and device connections')
+                        help='allow local UI and Battle Logs playback only; block operations and device connections')
     args = parser.parse_args()
     try:
         interface = 'history' if args.history else 'web'

@@ -48,19 +48,12 @@ receivers and archived protocol data do not enable a Switch publisher.
 A desktop network measurement is not game-frame timing, one-way latency or
 native input acceptance. Current plugin source exposes no diagnostic echo listener.
 
-## Read-only telemetry dashboard
+## Desktop monitoring
 
-Workbench may display archived/external data and desktop receiver status. Opening
-it does not make this plugin emit telemetry. Interpret wire fields only against
-the verified producer/schema; unavailable values are not zero. See
-[Workbench](WORKBENCH.md), not historical plugin activation instructions.
-
-## Centralized stream views
-
-Receiver-ready, capture, frozen display, archive source and receipt age describe
-desktop state, not a live Switch publisher or assistance enablement. Freeze/filter/
-clear/export controls must not be confused with stopping the game or authorizing
-remote edits. Historical freshness, chart and queue limits are not current plugin guarantees.
+The Workbench live monitor, telemetry dashboard, game-event feed, and raw capture
+views have been removed. Recorded Battle Logs import/playback remain available;
+see [Workbench](WORKBENCH.md). This removal does not change native Training menu
+behavior or restore any native network implementation.
 
 ## What measurements mean
 

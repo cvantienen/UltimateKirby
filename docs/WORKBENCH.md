@@ -10,8 +10,21 @@ Workbench uses a black/charcoal theme with neutral navigation and chart accents.
 The header wraps long project paths on narrow screens.
 
 Workbench provides local sequence editing, build/release operations, transfer tools,
-and monitoring/capture views. Opening it does not itself authorize a build, upload,
+and recorded Battle Logs analysis. Live monitoring and telemetry/capture have been removed. Opening it does not itself authorize a build, upload,
 or device mutation. Keep the launcher running; Close ends its owned services.
+
+## Code organization
+
+- `tools/workbench.py`: launcher, preferences, release/transfer workflows, and Training session.
+- `tools/workbench_app/workbench_controller.py`: background jobs and immutable edit/transfer previews.
+- `tools/workbench_app/workbench_gui.py`: authenticated loopback HTTP routes and service lifetime.
+- `tools/workbench_app/workbench_battle.py`: recorded Battle Logs decoding and local library.
+- `tools/workbench_app/workbench_broker.py`, `workbench_local_broker.py`, and `workbench_wire.py`: optional Training transport; no telemetry collection or archive capture.
+- `tools/workbench_ui/index.html`: static workspace markup; `dashboard.js` handles presentation and `operations.js` handles interactive operations.
+- `tools/tests/workbench/` and `tools/tests/web/`: Python workflow and browser regression tests, separate from production code.
+
+Bootstrap CSS is loaded with one pinned CDN link. Local styling and bundled Lucide/Chart.js remain available without that CDN; Bootstrap JavaScript is not needed.
+Native HTML disclosures replace generated layout. JavaScript remains necessary for asynchronous operations, preview invalidation, clipboard access, and recorded playback. Navigation alone never initiates device operations.
 
 ## Workflows
 
@@ -20,7 +33,6 @@ or device mutation. Keep the launcher running; Close ends its owned services.
 | Edit sequences | Review the diff and explicitly save; device/catalog replacement is separate |
 | Build/package | Uses local release tools; see [Build](BUILD.md) |
 | Transfer files | Explicit FTP operation; close Smash before active replacement |
-| View/capture telemetry | Requires a compatible external sender and explicit connection |
 | Offline UI check | `python3 tools/workbench.py --web --offline-smoke` |
 
 ## Battle Logs
@@ -28,7 +40,7 @@ or device mutation. Keep the launcher running; Close ends its owned services.
 Open **Battle Logs** in Workbench navigation. The page keeps read-only FTP
 retrieval separate from local analysis:
 
-1. Set the saved Switch host and FTP port in **Connections**.
+1. Set the saved Switch host and FTP port under **Build & releases → FTP destinations**.
 2. Choose the Switch on Battle Logs and click **List game logs**. Only
    `/ultimate/kirby_assist/battle_logs/*.bin` recordings are offered; unfinished
    temporary files are ignored.
@@ -62,13 +74,12 @@ FTP retrieval automatically.
 ## Networking limitation
 
 The current Rust plugin has no native UDP telemetry/editor implementation.
-Workbench's broker and historical monitoring controls do not supply a sender.
+The retained Training connection transport does not supply a sender.
 Do not assume the plugin streams because a desktop page or packaging description
 mentions it. See [networking status](UNIFIED_NETWORKING.md).
 
-Local browser HTTP, device FTP, and telemetry UDP are different channels.
-A read-only view is not permission to modify device files. Capture on the computer
-is not durable logging on the Switch.
+Local browser HTTP, device FTP, and optional Training UDP transport are different channels.
+A read-only view is not permission to modify device files.
 
 ## Sequence safety
 
@@ -82,7 +93,6 @@ See [sequence configuration](SEQUENCE_FILES.md) and verify the chosen operation.
 
 - Missing Cargo/Skyline: configure the existing toolchain before building.
 - FTP failure: check the chosen device, server, port and target path; do not bypass backups.
-- No telemetry: confirm a compatible sender rather than changing the game plugin implicitly.
 - Failed operation: inspect the bounded local output and preserve partial-update evidence.
 
 ## Split TOML desktop workflow

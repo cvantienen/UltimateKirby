@@ -5,8 +5,8 @@ The inspected native and core source contains no UDP socket, ASOB/ASRQ/ASLG send
 or telemetry/logging pump. Earlier guides describing always-running Switch streams,
 fixed UDP ports, remote editors, and delivery protocols are obsolete for this plugin.
 
-Desktop Workbench still contains broker, viewer, capture, and connection tooling.
-Those tools require a compatible sender; their presence does not mean Kirby Assist
+Desktop Workbench retains only the optional Training editor transport; the live monitor,
+telemetry viewer, and capture tooling have been removed. The transport requires a compatible peer; their presence does not mean Kirby Assist
 publishes that data. FTP installation is separate and remains available through
 explicit release tools.
 

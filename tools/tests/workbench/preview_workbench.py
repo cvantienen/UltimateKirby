@@ -1,7 +1,6 @@
 """Isolated loopback browser fixture; no user state, Switch access, builds or uploads."""
 import contextlib
 import os
-import shutil
 from pathlib import Path
 import sys
 import tempfile
@@ -20,10 +19,6 @@ def main():
             root = Path(directory)
             project = root / 'project'
             project.mkdir()
-            viewer = Path('crates/kirby_assist_core/examples/telemetry_viewer.html')
-            (project / viewer).parent.mkdir(parents=True)
-            shutil.copyfile(TOOLS.parent / viewer, project / viewer)
-            os.environ['KIRBY_ASSIST_LOG_DIR'] = str(root / 'logs')
             import workbench
             import workbench_gui as gui
             import workbench_local_broker as broker_module

@@ -134,43 +134,8 @@ class LanTests(unittest.TestCase):
             self.assertNotIn('secret draft', str(caught.exception))
             self.assertFalse(self.client.connected)
 
-    def test_broker_session_change_resets_logs_even_when_cursor_increases(self):
-        self.connect()
-        batches = [
-            {'session': 'old', 'entries': [{'id': 3, 'text': 'old'}], 'next': 3, 'dropped': 0},
-            {'session': 'new', 'entries': [{'id': 7, 'text': 'new'}], 'next': 7, 'dropped': 0}]
-        with patch('workbench_broker.BrokerClient.request', side_effect=batches):
-            self.assertFalse(self.client.perform('logs')['restarted'])
-            result = self.client.perform('logs')
-        self.assertTrue(result['restarted'])
-        self.assertEqual(result['entries'], [{'id': 7, 'text': 'new'}])
 
-    def test_invalid_broker_log_cursor_and_entries_cannot_be_normalized(self):
-        batches = [
-            {'entries': [{'id': 2, 'text': 'past cursor'}], 'next': 1, 'dropped': 0},
-            {'entries': [{'id': True, 'text': 'boolean id'}], 'next': 1, 'dropped': 0},
-            {'entries': [{'id': 1, 'text': 'boolean cursor'}], 'next': True, 'dropped': 0},
-            {'entries': [], 'next': 0, 'dropped': False},
-        ]
-        for batch in batches:
-            with self.subTest(batch=batch):
-                self.connect()
-                with patch('workbench_broker.BrokerClient.request', return_value=batch):
-                    with self.assertRaisesRegex(RuntimeError, 'protocol validation'):
-                        self.client.perform('logs')
-                self.assertFalse(self.client.connected)
-                self.assertEqual(self.client.next, 0)
 
-    def test_disconnected_broker_response_cannot_publish_log_session(self):
-        self.connect()
-        def request(*args):
-            self.client.disconnect()
-            return {'session': 'cancelled', 'entries': [], 'next': 9, 'dropped': 0}
-        with patch('workbench_broker.BrokerClient.request', side_effect=request):
-            with self.assertRaisesRegex(RuntimeError, 'Session disconnected'):
-                self.client.perform('logs')
-        self.assertIsNone(self.client.log_session)
-        self.assertEqual(self.client.next, 0)
 
     def test_combined_live_editor_is_disabled_before_any_network_request(self):
         self.connect()

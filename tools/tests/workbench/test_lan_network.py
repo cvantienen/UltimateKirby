@@ -82,20 +82,6 @@ def test_udp_checks_route_before_creating_shared_socket():
     factory.assert_not_called()
 
 
-def test_telemetry_checks_route_before_shared_attachment():
-    from workbench_telemetry import TelemetryViewer
-    from workbench_local_broker import LocalBroker
-    viewer = TelemetryViewer(None)
-    viewer.ready = True
-    check = Mock(side_effect=ValueError('VPN blocked'))
-    factory = Mock()
-    broker = LocalBroker(route_check=check, socket_factory=factory)
-    with patch('workbench_local_broker._SHARED', broker):
-        with pytest.raises(ValueError, match='VPN blocked'):
-            viewer.request('/connect?endpoint=192.168.1.128:4244', 'POST')
-    check.assert_called_once_with('192.168.1.128')
-    factory.assert_not_called()
-
 
 @pytest.mark.parametrize('platform,output', [
     ('linux', 'null'), ('linux', '{}'), ('linux', '[null]'),
