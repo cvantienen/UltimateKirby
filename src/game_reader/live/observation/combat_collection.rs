@@ -63,7 +63,7 @@ pub(super) unsafe fn collect_combat(p: &Pass) -> CombatFacts {
         kirby_followups::trip_context(&followup_observation, trip_kirby, trip_targets);
     let fair_pending = !automatic_suspended
         && STATE
-            .lock()
+            .try_lock()
             .ok()
             .is_some_and(|s| kirby_followups::fair_active(&s.combat.fair_followup));
     // Only the still-supported Kirby automatic fair-one follow-up needs hit

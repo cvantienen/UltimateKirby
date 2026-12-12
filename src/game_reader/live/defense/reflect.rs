@@ -155,7 +155,7 @@ pub(super) unsafe fn observe(
             }
         }
         let mut scale = None;
-        for slot in 0..16 {
+        for slot in 0..8 {
             if !game::attack_active(object, slot, false) {
                 continue;
             }
@@ -174,14 +174,11 @@ pub(super) unsafe fn observe(
             let Some(mask) = super::hitboxes::situation_mask(situation) else {
                 continue;
             };
-            if data.direct > 1 || data.reflectable > 1 || data.absorbable > 1 {
+            let Some((reflectable, absorbable)) = game::attack_capabilities(&data) else {
                 scan_incomplete = true;
                 continue;
-            }
-            if data.direct != 0
-                || data.reflectable != 1 && data.absorbable != 1
-                || data.situation & mask == 0
-            {
+            };
+            if !reflectable && !absorbable || data.situation & mask == 0 {
                 continue;
             }
             let scale = *scale.get_or_insert_with(|| game::scale(object));
@@ -196,8 +193,8 @@ pub(super) unsafe fn observe(
                 facing,
                 id,
                 hitbox,
-                data.reflectable == 1,
-                data.absorbable == 1,
+                reflectable,
+                absorbable,
             );
             if let Some(mut threat) = candidate {
                 threat.generation = source.generation;

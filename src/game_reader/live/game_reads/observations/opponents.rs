@@ -473,7 +473,7 @@ unsafe fn rule_follow(
 /// Reads animation timing for an already selected ledge target without rescanning the roster.
 pub(in super::super) unsafe fn tracked_ledge_clock(reads: &super::super::frame::FrameReads) -> Option<Opponent> {
     let id = STATE
-        .lock()
+        .try_lock()
         .ok()?
         .combat
         .ledge
@@ -528,7 +528,7 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
     settings: AssistSettings,
 ) -> Option<Opponent> {
     let (tracked, locked_spot, roster, preview) = {
-        let state = STATE.lock().ok()?;
+        let state = STATE.try_lock().ok()?;
         (
             state
                 .combat

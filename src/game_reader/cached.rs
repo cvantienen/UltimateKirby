@@ -221,6 +221,32 @@ keyed!(work_int(key: i32), i32,
         _ => f.shield_stun,
     }, i32::MAX);
 
+macro_rules! battle_float {
+    ($name:ident, $field:ident) => {
+        pub unsafe fn $name(object: *mut native::Object) -> f32 {
+            let Some(id) = super::queries::admitted_object(object) else {
+                unavailable();
+                return f32::NAN;
+            };
+            if id >> 28 == 0 {
+                let value = current().and_then(|sample| sample.fighter(id, Instant::now()))
+                    .and_then(|fighter| fighter.additional.battle)
+                    .map(|battle| battle.$field);
+                if let Some(value) = value {
+                    count(stringify!($name), true);
+                    return value;
+                }
+                unavailable();
+                return f32::NAN;
+            }
+            super::queries::$name(object)
+        }
+    };
+}
+battle_float!(pos_z, position_z);
+battle_float!(scale, scale);
+battle_float!(motion_end_frame, motion_end);
+
 pub unsafe fn hitstop_remaining(object: *mut native::Object) -> u64 {
     let found = super::queries::admitted_object(object)
         .and_then(|id| current()?.fighter(id, Instant::now()))

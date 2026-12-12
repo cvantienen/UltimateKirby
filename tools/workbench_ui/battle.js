@@ -26,6 +26,28 @@ let playing = false,
 let currentRow = null;
 const portraitAssets = new Map();
 const brokenAssets = new Set();
+const stageAssets = new Map();
+const imageAssets = new Map();
+const stageKey = (value) => String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+function cachedImage(url) {
+  if (!url || brokenAssets.has(url)) return null;
+  if (!imageAssets.has(url)) {
+    const image = new Image();
+    image.onload = () => { if (currentRow) renderArena(currentRow); };
+    image.onerror = () => { brokenAssets.add(url); if (currentRow) renderArena(currentRow); };
+    image.src = url;
+    imageAssets.set(url, image);
+  }
+  const image = imageAssets.get(url);
+  return image.complete && image.naturalWidth > 0 ? image : null;
+}
+function recordedStageArt(row) {
+  if ($("stage-art").value) return $("stage-art").value;
+  let mapped = null;
+  try { mapped = localStorage.getItem(`battle-stage:${row.stage}`); } catch (_) {}
+  return stageAssets.get(stageKey(row.stage_name ?? row.stage)) ||
+    ([...stageAssets.values()].includes(mapped) ? mapped : null);
+}
 function assetURL(path) {
   if (
     typeof path !== "string" ||
@@ -47,16 +69,31 @@ async function loadAssets() {
     }
     for (const stage of catalog.stages || []) {
       const url = assetURL(stage.path);
-      if (url) $("stage-art").add(new Option(stage.name, url));
+      if (url) {
+        $("stage-art").add(new Option(stage.name, url));
+        stageAssets.set(stageKey(stage.name), url);
+        if (stage.id != null) stageAssets.set(stageKey(stage.id), url);
+      }
     }
     $("asset-status").textContent =
-      `${portraitAssets.size} fighter portraits available. Select stage art manually; backdrop is illustrative, not calibrated geometry or verified stage-ID mapping.`;
+      `${BattleCanvas.profiles.length} procedural fighter profiles. Stage names/mapped IDs select cached art automatically; choose art and associate an unmapped numeric ID below. Poses are stylized; stage art is not calibrated collision geometry.`;
     if (currentRow) renderSample(currentRow);
   } catch (_) {
     $("asset-status").textContent =
       "Local art unavailable; recorded position markers remain usable.";
   }
 }
+$("associate-stage").addEventListener("click", () => {
+  if (!currentRow || currentRow.stage == null || !$("stage-art").value) {
+    status("Select stage art and a sample with a recorded stage ID first.", true); return;
+  }
+  try {
+    localStorage.setItem(`battle-stage:${currentRow.stage}`, $("stage-art").value);
+    $("stage-art").value = "";
+    renderArena(currentRow);
+    status(`Saved stage association for ID ${currentRow.stage} in this browser.`);
+  } catch (_) { status("Browser storage unavailable; manual stage selection still works.", true); }
+});
 const hiddenFighters = new Set();
 const fighterChoices = new Map();
 const seconds = (value) => (value / 1e6).toFixed(3) + "s";
@@ -243,13 +280,50 @@ function renderEvents(result) {
     ? `${eventStart + 1}–${eventStart + result.events.length} of ${eventTotal}`
     : "0 events";
 }
-function svg(tag, attributes, text) {
-  const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [key, value] of Object.entries(attributes))
-    element.setAttribute(key, String(value));
-  if (text) element.textContent = text;
-  $("arena").append(element);
-  return element;
+function clearArena() {
+  const canvas = $("arena");
+  const ratio = Math.min(3, window.devicePixelRatio || 1);
+  const width = Math.round(800 * ratio), height = Math.round(360 * ratio);
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width; canvas.height = height;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, 800, 360);
+  ctx.fillStyle = "#101319"; ctx.fillRect(0, 0, 800, 360);
+  return ctx;
+}
+function paint(tag, a, text) {
+  const ctx = $("arena").getContext("2d");
+  ctx.save();
+  ctx.globalAlpha = a.opacity ?? 1;
+  ctx.lineWidth = a["stroke-width"] ?? 1;
+  ctx.lineCap = a["stroke-linecap"] ?? "round";
+  ctx.setLineDash(a["stroke-dasharray"] && a["stroke-dasharray"] !== "none"
+    ? a["stroke-dasharray"].split(/[ ,]+/).map(Number) : []);
+  ctx.beginPath();
+  let path = null;
+  if (tag === "line") { ctx.moveTo(a.x1, a.y1); ctx.lineTo(a.x2, a.y2); }
+  else if (tag === "circle") ctx.arc(a.cx, a.cy, a.r, 0, Math.PI * 2);
+  else if (tag === "ellipse") ctx.ellipse(a.cx, a.cy, a.rx, a.ry, 0, 0, Math.PI * 2);
+  else if (tag === "rect") ctx.rect(a.x, a.y, a.width, a.height);
+  else if (tag === "path") path = new Path2D(a.d);
+  else if (tag === "polyline") a.points.split(" ").forEach((point, index) => {
+    const [x, y] = point.split(",").map(Number);
+    if (index) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  });
+  else if (tag === "text") {
+    ctx.fillStyle = a.fill;
+    ctx.font = `${a["font-weight"] || 400} ${a["font-size"] || 12}px sans-serif`;
+    ctx.fillText(text, a.x, a.y); ctx.restore(); return;
+  }
+  if (a.fill && a.fill !== "none") {
+    ctx.fillStyle = a.fill; ctx.globalAlpha *= a["fill-opacity"] ?? 1;
+    if (path) ctx.fill(path); else ctx.fill();
+    ctx.globalAlpha = a.opacity ?? 1;
+  }
+  if (a.stroke) { ctx.strokeStyle = a.stroke; if (path) ctx.stroke(path); else ctx.stroke(); }
+  ctx.restore();
 }
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
 const layerEnabled = (id) => !$(id) || $(id).checked;
@@ -291,7 +365,7 @@ function fighterTrail(row, fighter) {
   return points;
 }
 function renderArena(row, time = row.time_us, next = null) {
-  $("arena").replaceChildren();
+  const ctx = clearArena();
   const visible = row.fighters.filter((f) => !hiddenFighters.has(f.id));
   const fighters = $("show-fighters").checked ? visible.filter(observedPosition) : [];
   const objects = $("show-objects").checked ? (row.objects || []).filter((o) =>
@@ -320,49 +394,43 @@ function renderArena(row, time = row.time_us, next = null) {
   const bottom = Math.min(-60, ...ys) - 20, top = Math.max(120, ...ys) + 20;
   const x = (value) => 30 + ((value - left) / (right - left)) * 740;
   const y = (value) => 330 - ((value - bottom) / (top - bottom)) * 300;
-  const backdrop = $("stage-art").value;
-  if (backdrop && !brokenAssets.has(backdrop)) {
-    const image = svg("image", {href: backdrop, x: 0, y: 0, width: 800, height: 360,
-      preserveAspectRatio: "xMidYMid slice", opacity: 0.48});
-    image.addEventListener("error", () => {
-      brokenAssets.add(backdrop);
-      if (currentRow) renderSample(currentRow);
-    });
-  }
-  svg("line", {x1: 30, y1: y(0), x2: 770, y2: y(0), stroke: "#67758c", "stroke-dasharray": "5 5"});
-  svg("text", {x: 36, y: 24, fill: "#d5deec", "font-size": 12},
+  const backdrop = cachedImage(recordedStageArt(row));
+  if (backdrop) BattleCanvas.drawImageCover(ctx, backdrop, 800, 360);
+  paint("line", {x1: 30, y1: y(0), x2: 770, y2: y(0), stroke: "#67758c", "stroke-dasharray": "5 5"});
+  paint("text", {x: 36, y: 24, fill: "#d5deec", "font-size": 12},
     "Telemetry map · auto-fit world XY · y=0 is not a platform");
-  svg("text", {x: 36, y: 344, fill: "#c1ccdc", "font-size": 11},
+  paint("text", {x: 36, y: 344, fill: "#c1ccdc", "font-size": 11},
     "Art / combat cues are illustrative · not confirmed animation, geometry or collision");
   for (const s of surfaces) {
-    svg("circle", {cx: x(s.position[0]), cy: y(s.position[1]), r: 4, fill: "#9be0b2"});
+    paint("circle", {cx: x(s.position[0]), cy: y(s.position[1]), r: 4, fill: "#9be0b2"});
     if (Array.isArray(s.normal) && finite(s.normal[0]) && finite(s.normal[1]))
-      svg("line", {x1: x(s.position[0]), y1: y(s.position[1]),
+      paint("line", {x1: x(s.position[0]), y1: y(s.position[1]),
         x2: x(s.position[0] + s.normal[0] * 10), y2: y(s.position[1] + s.normal[1] * 10), stroke: "#9be0b2"});
   }
   for (const o of objects) {
-    svg("rect", {x: x(o.position[0]) - 4, y: y(o.position[1]) - 4, width: 8, height: 8, fill: "#ffd18a"});
+    paint("rect", {x: x(o.position[0]) - 4, y: y(o.position[1]) - 4, width: 8, height: 8, fill: "#ffd18a"});
     if ($("show-labels").checked)
-      svg("text", {x: x(o.position[0]) + 8, y: y(o.position[1]), fill: "#ffd18a", "font-size": 11},
+      paint("text", {x: x(o.position[0]) + 8, y: y(o.position[1]), fill: "#ffd18a", "font-size": 11},
         `Object ${o.id} · kind ${o.kind}`);
   }
+  if (layerEnabled("show-effects")) renderRecordedGeometry(row, x, y);
   for (const f of fighters) {
     const color = colors[Number.isInteger(f.slot) && f.slot >= 0 ? f.slot % colors.length : 0];
     const position = positions.get(f.id), px = x(position.x), py = y(position.y);
     const trace = traces.get(f.id);
     if (trace.length > 1)
-      svg("polyline", {points: trace.map((point) => `${x(point.x)},${y(point.y)}`).join(" "),
+      paint("polyline", {points: trace.map((point) => `${x(point.x)},${y(point.y)}`).join(" "),
         fill: "none", stroke: color, "stroke-width": 3, opacity: 0.4, "stroke-linecap": "round",
         "data-cue": "observed-trail"});
     if (layerEnabled("show-effects")) {
       const shield = Array.isArray(f.shield) && finite(f.shield[0]) && finite(f.shield[1]) && f.shield[1] > 0
         ? Math.max(0, Math.min(1, f.shield[0] / f.shield[1])) : null;
       if (/guard|shield/i.test(f.status_name || ""))
-        svg("ellipse", {cx: px, cy: py - 16, rx: 30, ry: 34, fill: color, "fill-opacity": 0.13,
+        paint("ellipse", {cx: px, cy: py - 24, rx: 30 * (shield == null ? 1 : 0.3 + 0.7 * shield), ry: 34 * (shield == null ? 1 : 0.3 + 0.7 * shield), fill: color, "fill-opacity": 0.22,
           stroke: color, "stroke-width": 2, "stroke-dasharray": shield == null ? "4 4" : "none", "data-cue": "inferred-shield"});
       if (shield != null) {
-        svg("path", {d: `M ${px - 22} ${py + 13} h 44`, stroke: "#273448", "stroke-width": 4});
-        svg("path", {d: `M ${px - 22} ${py + 13} h ${44 * shield}`, stroke: color, "stroke-width": 4,
+        paint("path", {d: `M ${px - 22} ${py + 13} h 44`, stroke: "#273448", "stroke-width": 4});
+        paint("path", {d: `M ${px - 22} ${py + 13} h ${44 * shield}`, stroke: color, "stroke-width": 4,
           "data-cue": "shield-health"});
       }
       const previousRow = records.find((sample) => sample.index === row.index - 1);
@@ -374,7 +442,7 @@ function renderArena(row, time = row.time_us, next = null) {
         const progress = age / 180000;
         for (let i = 0; i < 8; i++) {
           const angle = i * Math.PI / 4, inner = 20 + progress * 12, outer = inner + 10;
-          svg("line", {x1: px + Math.cos(angle) * inner, y1: py - 16 + Math.sin(angle) * inner,
+          paint("line", {x1: px + Math.cos(angle) * inner, y1: py - 16 + Math.sin(angle) * inner,
             x2: px + Math.cos(angle) * outer, y2: py - 16 + Math.sin(angle) * outer,
             stroke: "#ffe0a1", "stroke-width": 3, opacity: 1 - progress, "data-cue": "inferred-damage-spark"});
         }
@@ -383,36 +451,61 @@ function renderArena(row, time = row.time_us, next = null) {
           finite(f.vx) && finite(f.vy) && Math.hypot(f.vx, f.vy) > 0) {
         const length = Math.hypot(f.vx, f.vy), scale = Math.min(55 / length, 8);
         const dx = f.vx * scale, dy = -f.vy * scale;
-        svg("path", {d: `M ${px} ${py} l ${dx} ${dy} m ${-dx * 0.22 - dy * 0.15} ${-dy * 0.22 + dx * 0.15} l ${dx * 0.22 + dy * 0.15} ${dy * 0.22 - dx * 0.15} l ${-dx * 0.22 + dy * 0.15} ${-dy * 0.22 - dx * 0.15}`,
+        paint("path", {d: `M ${px} ${py} l ${dx} ${dy} m ${-dx * 0.22 - dy * 0.15} ${-dy * 0.22 + dx * 0.15} l ${dx * 0.22 + dy * 0.15} ${dy * 0.22 - dx * 0.15} l ${-dx * 0.22 + dy * 0.15} ${-dy * 0.22 - dx * 0.15}`,
           fill: "none", stroke: "#ffd18a", "stroke-width": 2, "data-cue": "inferred-knockback"});
       }
       if (finite(f.battle?.active_attacks) && f.battle.active_attacks > 0)
-        svg("ellipse", {cx: px, cy: py - 16, rx: 28, ry: 25, fill: "none", stroke: "#ffb36b",
+        paint("ellipse", {cx: px, cy: py - 16, rx: 28, ry: 25, fill: "none", stroke: "#ffb36b",
           "stroke-width": 2, "stroke-dasharray": "3 6", "data-cue": "inferred-attack-activity"});
       if (f.stopped === true || f.damage_stop === true)
-        svg("path", {d: `M ${px - 8} ${py - 48} v 9 m 6 -9 v 9`, stroke: "#ffe0a1", "stroke-width": 3,
+        paint("path", {d: `M ${px - 8} ${py - 48} v 9 m 6 -9 v 9`, stroke: "#ffe0a1", "stroke-width": 3,
           "data-cue": "observed-stop"});
     }
-    const portrait = $("show-portraits").checked && portraitAssets.get(f.kind);
-    if (portrait && !brokenAssets.has(portrait)) {
-      svg("circle", {cx: px, cy: py, r: 22, fill: color, opacity: 0.22});
-      const image = svg("image", {href: portrait, x: px - 28, y: py - 48, width: 56, height: 56,
-        preserveAspectRatio: "xMidYMid meet", "data-fighter": f.id,
-        "data-world-x": position.x, "data-world-y": position.y});
-      image.addEventListener("error", () => {
-        brokenAssets.add(portrait);
-        if (currentRow) renderSample(currentRow);
-      });
-    } else svg("circle", {cx: px, cy: py, r: 12, fill: color,
-      "data-fighter": f.id, "data-world-x": position.x, "data-world-y": position.y});
+    if ($("show-portraits").checked)
+      BattleCanvas.drawFighter(ctx, f, px, py, row.index);
+    else paint("circle", {cx: px, cy: py, r: 12, fill: color});
     if ($("show-labels").checked) {
-      svg("text", {x: px + 18, y: py - 30, fill: color, "font-size": 13, "font-weight": 700},
+      paint("text", {x: px + 18, y: py - 30, fill: color, "font-size": 13, "font-weight": 700},
         `${f.name} · ${finite(f.damage) ? scalarText(f.damage, 1) + "%" : "damage unknown"}`);
-      svg("text", {x: px + 18, y: py - 15, fill: "#d5deec", "font-size": 10},
+      paint("text", {x: px + 18, y: py - 15, fill: "#d5deec", "font-size": 10},
         `${f.status_name ?? "Status unknown"} · stocks ${f.stocks ?? "unknown"}`);
     }
     if (finite(f.facing) && f.facing !== 0)
-      svg("line", {x1: px, y1: py, x2: px + Math.sign(f.facing) * 20, y2: py, stroke: color, "stroke-width": 3});
+      paint("line", {x1: px, y1: py, x2: px + Math.sign(f.facing) * 20, y2: py, stroke: color, "stroke-width": 3});
+  }
+}
+function renderRecordedGeometry(row, x, y) {
+  const details = (row.geometry || []).filter((d) => d.availability === "available" && d.values &&
+    !hiddenFighters.has(d.object));
+  let localIndex = 0;
+  for (const detail of details) {
+    const v = detail.values;
+    if (detail.kind === "joint" && detail.coordinate_space === "world" &&
+        Array.isArray(v.position) && v.position.every(finite)) {
+      paint("circle", {cx: x(v.position[0]), cy: y(v.position[1]), r: 3, fill: "#b8e9ff"});
+    }
+    if (!["attack", "hurtbox"].includes(detail.kind) || !Array.isArray(v.start) ||
+        !Array.isArray(v.end) || v.start.length < 3 || v.end.length < 3 ||
+        !v.start.every(finite) || !v.end.every(finite) || !finite(v.radius) || v.radius < 0) continue;
+    let sx, sy, ex, ey, width;
+    if (detail.coordinate_space === "world") {
+      sx = x(v.start[0]); sy = y(v.start[1]); ex = x(v.end[0]); ey = y(v.end[1]);
+      width = 2 * v.radius * Math.abs(x(1) - x(0));
+    } else if (detail.coordinate_space === "local") {
+      // Local endpoints need a full bone transform; independent joint positions are insufficient.
+      const column = localIndex % 4, line = Math.floor(localIndex / 4);
+      const originX = 90 + column * 190, originY = 65 + line * 65;
+      const extent = Math.max(1, ...v.start.map(Math.abs), ...v.end.map(Math.abs)) + v.radius;
+      const scale = 20 / extent;
+      sx = originX + v.start[2] * scale; sy = originY - v.start[1] * scale;
+      ex = originX + v.end[2] * scale; ey = originY - v.end[1] * scale;
+      width = 2 * v.radius * scale;
+      paint("text", {x: originX-70, y: originY+30, fill: "#ffd18a", "font-size": 9},
+        `Local ${detail.kind} · ${detail.object} · not world aligned`);
+      localIndex++;
+    } else continue;
+    paint("line", {x1:sx, y1:sy, x2:ex, y2:ey, stroke:detail.kind === "attack" ? "#ff694e" : "#77dbaf",
+      "stroke-width": Math.max(1, width), opacity:0.35});
   }
 }
 function displayValue(value) {
@@ -509,7 +602,7 @@ function renderLosses(row) {
 function renderSample(row) {
   currentRow = row || null;
   if (!row) {
-    $("arena").replaceChildren();
+    clearArena();
     $("fighters").replaceChildren();
     $("raw").textContent = "No observations in this recording";
     $("controller").textContent = "No observations in this recording";

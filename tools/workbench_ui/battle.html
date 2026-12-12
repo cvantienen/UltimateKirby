@@ -91,12 +91,12 @@
               >Illustrative stage backdrop
               <select id="stage-art">
                 <option value="">
-                  No backdrop (recorded coordinates only)
+                  Automatic from recorded stage
                 </option>
               </select></label
-            ><label
-              ><input id="show-portraits" type="checkbox" checked /> Fighter
-              portraits</label
+            ><button id="associate-stage" type="button">Associate art with recorded stage ID</button><label
+              ><input id="show-portraits" type="checkbox" checked /> Procedural
+              fighters</label
             >
           </div>
           <p id="asset-status">Loading local portraits and stage art…</p>
@@ -158,12 +158,12 @@
               step="1"
               disabled /></label
           ><output id="clock">0.000s</output
-          ><svg
+          ><canvas
             id="arena"
-            viewBox="0 0 800 360"
+            width="800" height="360"
             role="img"
-            aria-label="Recorded fighter position map"
-          ></svg>
+            aria-label="Stylized recorded fighter replay; details available in sample tables"
+          >Recorded fighter details are available below.</canvas>
           <p id="sample-quality" role="status"></p>
           <div id="fighters"></div>
           <section aria-label="Available-read coverage">
@@ -227,6 +227,7 @@
       const BATTLE_TOKEN = __TOKEN__,
         BATTLE_OFFLINE = __OFFLINE__;
     </script>
+    <script src="/ui/battle_canvas.js"></script>
     <script src="/ui/battle.js"></script>
   </body>
 </html>

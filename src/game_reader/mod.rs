@@ -11,8 +11,8 @@ pub(crate) use native::*;
 pub(crate) use queries::{
     attack_active, attack_geometry, attack_infliction_now, cancel_enabled, cancel_frame, check_button_on,
     check_dead_area, clatter_time, cliff_position, hit_status, is_flag, joint_position,
-    link_node_object_id, motion_end_frame,
-    normal_hit_frame, param_float, passable_ground, pos_z, ray_check, scale, team_owner_id,
+    link_node_object_id,
+    normal_hit_frame, param_float, passable_ground, ray_check, team_owner_id,
     transition_enabled,
 };
 
@@ -52,10 +52,10 @@ pub use recorder::{status as recording_status, Status as RecordingStatus};
 pub(crate) use cached::{complete, current, SampleLease};
 pub(crate) use cached::{
     damage_percent, facing, hitstop_remaining, is_damage_stop, is_stop, motion_frame, motion_kind,
-    motion_rate, pos_x, pos_y, previous_status, situation_kind, speed_x, speed_y, status_kind,
+    motion_rate, motion_end_frame, pos_x, pos_y, pos_z, scale, previous_status, situation_kind, speed_x, speed_y, status_kind,
     team, work_float, work_int,
 };
-pub(crate) use coordinator::{sample_mapper, packet_fence};
+pub(crate) use coordinator::{sample_mapper, packet_fence, capture_current as coordinator_capture_current};
 pub(crate) use recorder::{local_packet, local_packet_dropped};
 pub(crate) use local_packets::Packet as LocalPacket;
 pub(crate) use recorder::{install as install_recorder, phase as recording_phase, ended as recording_ended, result as recording_result};

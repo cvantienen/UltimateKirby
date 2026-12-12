@@ -71,7 +71,7 @@ mod damage_collection {
             launch: reads.damage_launch(object),
             outward,
         });
-        let cached_geometry = STATE.lock().ok().and_then(|s| s.survival.damage_geometry);
+        let cached_geometry = STATE.try_lock().ok().and_then(|s| s.survival.damage_geometry);
         let (damage_geometry, damage_trajectory) = damage::observe(
             reads,
             object,
@@ -176,7 +176,7 @@ mod defense_collection {
             tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
             ..
         } = *p;
-        let (configured, target, allowed) = STATE.lock().ok().map_or((None, None, false), |s| {
+        let (configured, target, allowed) = STATE.try_lock().ok().map_or((None, None, false), |s| {
             (
                 s.presentation
                     .settings_menu
@@ -205,7 +205,7 @@ mod defense_collection {
             return None;
         }
         let mut id = {
-            let state = STATE.lock().ok()?;
+            let state = STATE.try_lock().ok()?;
             let menu = state.presentation.settings_menu.as_ref()?;
             if !menu.counter_held()
                 || menu
@@ -243,7 +243,7 @@ mod defense_collection {
     }
 
     pub(super) unsafe fn collect_counter(p: &Pass) -> Option<CounterObservation> {
-        let (configured, allowed) = STATE.lock().ok().map_or((None, false), |s| {
+        let (configured, allowed) = STATE.try_lock().ok().map_or((None, false), |s| {
             (
                 p.policy.counter_config,
                 s.presentation
@@ -380,7 +380,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         return;
     };
     if !config.controls.enabled || !game::is_active(object_id) || out_of_play(own.native.status) {
-        if let Ok(mut state) = STATE.lock() {
+        if let Ok(mut state) = STATE.try_lock() {
             if publication.accepts_at(&state, observation_sequence) {
                 state.cancel();
             }
@@ -408,10 +408,10 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     };
     let collected = collect_observations(&pass);
     if !game::complete() {
-        if let Ok(mut state) = STATE.lock() { state.cancel(); }
+        if let Ok(mut state) = STATE.try_lock() { state.cancel(); }
         return;
     }
-    if let Ok(mut state) = STATE.lock() {
+    if let Ok(mut state) = STATE.try_lock() {
         publish_observation(
             &mut state,
             &pass,

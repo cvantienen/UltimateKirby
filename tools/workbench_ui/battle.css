@@ -165,6 +165,7 @@ input[type="range"] {
 }
 #arena {
   width: 100%;
+  aspect-ratio: 20 / 9;
   background: #101319;
   border: 1px solid #39414d;
   border-radius: 8px;

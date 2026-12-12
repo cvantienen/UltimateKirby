@@ -26,7 +26,7 @@ unsafe fn active_threat(
 ) -> Option<f32> {
     let mut scale = None;
     let mut earliest: Option<f32> = None;
-    for slot in 0..16 {
+    for slot in 0..8 {
         if !game::attack_active(enemy, slot, false) {
             continue;
         }
@@ -242,7 +242,7 @@ pub(super) unsafe fn observe(
         }).or_else(|| {
             // Frozen animation cannot advance toward a catalog startup. Active
             // geometry remains observable, including our motion into a frozen hit.
-            if stopped || (0..16).any(|slot| game::attack_active(enemy, slot, false)) {
+            if stopped || (0..8).any(|slot| game::attack_active(enemy, slot, false)) {
                 return None;
             }
             policy::predicted_attack(geometry_config, origin, own_velocity,

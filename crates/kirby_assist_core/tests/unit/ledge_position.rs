@@ -85,6 +85,25 @@ fn reliability_same_tick_positioning_refreshes_support_and_destination() {
 }
 
 #[test]
+fn leaving_gameplay_forgets_the_previous_matches_floor() {
+    let mut nav = LedgePosition::default();
+    nav.lock(Some(LedgeSpot { edge: [60.0, 0.0], inward: -1.0 }));
+    nav.sample(1, context(), settings());
+    assert_eq!(nav.action_name(), "ready_at_ledge");
+
+    assert_eq!(
+        nav.sample(2, GameplayContext { gameplay: false, ..context() }, settings()),
+        ControllerOutput::default()
+    );
+    assert_eq!(nav.spot(), None);
+    assert_eq!(nav.action_name(), "seek_ground_ledge");
+
+    nav.lock(Some(LedgeSpot { edge: [-60.0, 0.0], inward: 1.0 }));
+    let next_match = GameplayContext { position: [-20.0, 0.0], ..context() };
+    assert!(nav.sample(3, next_match, settings()).stick.unwrap()[0] < 0.0);
+}
+
+#[test]
 fn selects_current_floor_edge_on_both_sides_and_checks_stance_support() {
     for (x, edge) in [(20.0, 60.0), (-20.0, -60.0)] {
         let spot = nearest_ground_ledge(

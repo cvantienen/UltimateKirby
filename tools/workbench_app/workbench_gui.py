@@ -178,6 +178,7 @@ def launch(app):
                     '/ui/dashboard.js': ('dashboard.js', 'text/javascript'),
                     '/ui/operations.js': ('operations.js', 'text/javascript'),
                     '/ui/battle.js': ('battle.js', 'text/javascript'),
+                    '/ui/battle_canvas.js': ('battle_canvas.js', 'text/javascript'),
                     '/ui/battle.css': ('battle.css', 'text/css'),
                     '/ui/vendor/lucide.js': ('vendor/lucide.js', 'text/javascript'),
                     '/ui/vendor/chart.js': ('vendor/chart.js', 'text/javascript'),

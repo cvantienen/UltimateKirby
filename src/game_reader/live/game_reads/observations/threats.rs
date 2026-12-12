@@ -85,7 +85,7 @@ unsafe fn object_has_active_hitbox_threat(
     scan: &mut HitboxScan<'_>,
 ) -> bool {
     let mut scale = None;
-    for slot in 0..16 {
+    for slot in 0..8 {
         // Skip inactive attack slots early to save computation.
         if !game::attack_active(enemy, slot, false) {
             continue;

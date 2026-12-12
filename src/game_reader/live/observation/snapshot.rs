@@ -163,7 +163,7 @@ pub(super) fn resolve_observation_setup(
     config: Config,
 ) -> Option<(Config, u64, ObservationNeeds)> {
     let (config, setup_sequence, needs) = {
-        let state = STATE.lock().ok()?;
+        let state = STATE.try_lock().ok()?;
         if !state.session_route.session.accepts(session_ticket)
             || state.session_route.mapping_index != Some(index)
         {
@@ -194,7 +194,7 @@ pub(super) fn snapshot_observation_policy(
     config: &Config,
 ) -> ObservationPolicySnapshot {
     STATE
-        .lock()
+        .try_lock()
         .ok()
         .map_or_else(ObservationPolicySnapshot::default, |state| {
             let menu = state

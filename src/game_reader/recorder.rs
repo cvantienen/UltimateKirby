@@ -185,7 +185,12 @@ impl State {
     }
 
     pub(super) fn phase(&mut self, active: bool, now: Instant) {
-        if self.phase_active && !active { self.inactive_since = now; }
+        if !active {
+            if self.phase_active { self.inactive_since = now; }
+            // Stop appends immediately when GO ends, even without a result
+            // callback. The save worker still waits for the idle grace period.
+            self.end(now, EndReason::Interrupted);
+        }
         self.phase_active = active;
     }
 
@@ -247,6 +252,7 @@ pub fn phase(active: bool) {
     // Publish activity before taking the lock to block a worker immediately.
     // Publish idle only after updating the grace deadline under the lock.
     if active { ACTIVE.store(true, Ordering::Release); }
+    else { super::objects::clear(); }
     let Some(service) = SERVICE.get() else { return; };
     let Ok(mut state) = service.state.try_lock() else { return; };
     if !active && ACTIVE.load(Ordering::Acquire) {
@@ -402,7 +408,8 @@ pub(crate) fn enrich(sample: MatchSample, queries: &[super::recording::QueryObse
     service.drain(&mut state);
     let Some(buffer) = state.buffer.as_mut() else { return; };
     // Never charge a newer match's observations to a previous pending recording.
-    if buffer.generation() != Some(sample.generation) { return; }
+    if buffer.generation() != Some(sample.generation)
+        || buffer.details_attached(sample.generation, sample.update) { return; }
     let mut combined = [None; 8];
     let mut len = 0;
     let fence = super::coordinator::packet_fence().filter(|(generation, _, _)| *generation == sample.generation)
@@ -458,6 +465,7 @@ pub fn result(result: super::recording::MatchResult) {
 }
 
 pub fn ended() {
+    super::objects::clear();
     let Some(service) = SERVICE.get() else { return; };
     let Ok(mut state) = service.state.try_lock() else { return; };
     service.drain(&mut state);

@@ -100,7 +100,7 @@ unsafe fn collect(id: u32) -> Option<FighterSample> {
             let target = read!(link_node_object_id, object, link);
             u32::try_from(target).ok().filter(|target| *target >> 28 == 0 && game::is_active(*target))
         });
-        let active_attacks = (0..16).fold(0u16, |mask, slot| {
+        let active_attacks = (0..8).fold(0u16, |mask, slot| {
             mask | (u16::from(read!(attack_active, object, slot, false)) << slot)
         });
         additional.battle = Some(BattleContext {

@@ -303,10 +303,13 @@ unsafe fn map_controls(
         return;
     }
 
-    // Copy the actual native local packet before sampling, menu handoff, or any
-    // assistance overlay. NPad identity is not fighter or network provenance.
-    let physical = if game::queries::recording_enabled() {
-        controller::local_controller(wrapper, index).filter(|controller| controller::connected(*controller) != 0)
+    let sample = game::sample_mapper(wrapper, index);
+    // Copy physical input only after establishing a current battle/fighter route,
+    // but before the mapper or assistance can overlay the controller packet.
+    let physical = if game::queries::recording_enabled()
+        && sample.as_ref().is_some_and(|sample| game::coordinator_capture_current(sample, index)) {
+        CONFIG.get().and_then(|config| controller::selected_controller(wrapper, index, config.player_index))
+            .filter(|controller| controller::connected(*controller) != 0)
             .map(|controller| (Instant::now(), game::recording::ControllerState {
                 buttons: trace(controller).held as u64,
                 sticks: [(*controller).left_stick_x, (*controller).left_stick_y,
@@ -314,7 +317,6 @@ unsafe fn map_controls(
                 triggers: [(*controller).left_trigger, (*controller).right_trigger],
             }))
     } else { None };
-    let sample = game::sample_mapper(wrapper, index);
     let fence = game::packet_fence().filter(|(_, _, captured)| captured.elapsed() < CONTROLLER_SAMPLE_LIFETIME)
         .filter(|_| observations::battle_menu_ready_go() == Some(true))
         .map(|(generation, revision, _)| (generation, revision));
@@ -354,7 +356,8 @@ unsafe fn map_controls(
                         triggers: [0.0; 2],
                     });
                 }
-                unsafe { game::queries::capture_battle_facts(); }
+                // Enrich only with reads already requested by assistance. Extra
+                // native capture on the mapper's return path is suspended.
                 game::queries::finish(sample);
             }
         }
@@ -477,14 +480,14 @@ unsafe fn observe_master_presence(object: *mut game::Object) {
     if !MASTER_PULSE_REQUESTED.swap(false, Ordering::Relaxed) {
         return;
     }
-    if observations::recording_result() == Some(true) {
-        if let Some(result) = observations::recording_match_result() {
-            game::recording_result(result);
+    if game::queries::recording_enabled() {
+        if observations::recording_result() == Some(true) {
+            if let Some(result) = observations::recording_match_result() {
+                game::recording_result(result);
+            }
+            game::recording_ended();
         }
-        game::recording_ended();
-    }
-    if let Some(active) = observations::recording_active() {
-        game::recording_phase(active);
+        game::recording_phase(observations::recording_active() == Some(true));
     }
     let ready = observations::battle_menu_ready_go();
     settings_menu::observe_scene(ready, game::is_training_mode());

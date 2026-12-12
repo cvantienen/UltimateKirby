@@ -102,7 +102,7 @@ pub(super) unsafe fn observe_tech_state(
     // keep remembered cooldowns/plans while withholding new mash/tech requests.
     let clatter_remaining = game::clatter_time(object, 0);
     let clatter = !stopped && clatter_remaining.is_finite() && clatter_remaining > 0.0;
-    let auto_tech_enabled = STATE.lock().ok().is_some_and(|state| {
+    let auto_tech_enabled = STATE.try_lock().ok().is_some_and(|state| {
         state
             .presentation
             .settings_menu

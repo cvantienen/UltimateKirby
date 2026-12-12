@@ -11,14 +11,14 @@ static REVISION: AtomicU64 = AtomicU64::new(0);
 
 pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Option<MatchSample> {
     let config = CONFIG.get()?;
-    if observations::recording_result() == Some(true) {
-        if let Some(result) = observations::recording_match_result() {
-            super::recorder::result(result);
+    if super::recorder::enabled() {
+        if observations::recording_result() == Some(true) {
+            if let Some(result) = observations::recording_match_result() {
+                super::recorder::result(result);
+            }
+            super::recorder::ended();
         }
-        super::recorder::ended();
-    }
-    if let Some(active) = observations::recording_active() {
-        super::recorder::phase(active);
+        super::recorder::phase(observations::recording_active() == Some(true));
     }
     let Some(controller) = controller::selected_controller(wrapper, index, config.player_index)
     else {
@@ -28,6 +28,20 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
     if controller::connected(controller) == 0 || ready_go != Some(true)
     {
         invalidate();
+        return None;
+    }
+    let recent = SAMPLER.try_lock().ok()?.recent(Instant::now());
+    if let Some(sample) = recent {
+        if observations::valid_local_route(sample.local, index)
+            && sample.fighter(sample.local, Instant::now()).is_some_and(|fighter| {
+                !matches!(fighter.status,
+                    kirby_assist_core::fighters::native_states::status::DEAD
+                        | kirby_assist_core::fighters::native_states::status::REBIRTH)
+            })
+        {
+            return Some(sample);
+        }
+        suspend();
         return None;
     }
     let Some(ids) = observations::fighter_ids() else {
@@ -58,7 +72,9 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         }
         if !ids[..slot].contains(&Some(id)) {
             collected[slot] = source.fighter(id).map(|mut fighter| {
-                fighter.stocks = observations::fighter_stock_count(id);
+                if config.battle_log_enabled {
+                    record_stocks(&mut fighter, || observations::fighter_stock_count(id));
+                }
                 fighter
             });
         }
@@ -120,6 +136,31 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         !matches!(fighter.status, kirby_assist_core::fighters::native_states::status::DEAD
             | kirby_assist_core::fighters::native_states::status::REBIRTH)
     }))
+}
+
+fn record_stocks(fighter: &mut FighterSample, read: impl FnOnce() -> Option<u64>) {
+    if matches!(fighter.status, kirby_assist_core::fighters::native_states::status::DEAD
+        | kirby_assist_core::fighters::native_states::status::REBIRTH) {
+        return;
+    }
+    fighter.stocks = read();
+}
+
+/// Re-establishes recording admission after the native mapper has returned.
+/// # Safety
+/// Call only from the synchronous mapper hook; never from the save worker.
+pub(crate) unsafe fn capture_current(sample: &MatchSample, index: i32) -> bool {
+    let revision = REVISION.load(Ordering::Acquire);
+    if sample.fighter(sample.local, Instant::now()).is_none()
+        || packet_fence() != Some((sample.generation, revision, sample.captured))
+        || observations::battle_menu_ready_go() != Some(true)
+        || !observations::valid_local_route(sample.local, index)
+    {
+        return false;
+    }
+    sample.stage_id.is_some_and(|stage| super::native::stage_id() == stage)
+        && observations::battle_menu_ready_go() == Some(true)
+        && packet_fence() == Some((sample.generation, revision, sample.captured))
 }
 
 /// Copied lifecycle fence only: this never samples additional fighters.

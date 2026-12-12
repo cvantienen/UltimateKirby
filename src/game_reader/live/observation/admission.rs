@@ -100,7 +100,7 @@ pub(super) unsafe fn refresh_observation_roster(
     if !requested || !active_consumer {
         return;
     }
-    let needs_roster = STATE.lock().ok().is_some_and(|state| {
+    let needs_roster = STATE.try_lock().ok().is_some_and(|state| {
         state
             .session_route
             .ledge_roster
@@ -109,8 +109,8 @@ pub(super) unsafe fn refresh_observation_roster(
     if !needs_roster {
         return;
     }
-    let roster = fighter_ids();
-    if let Ok(mut state) = STATE.lock() {
+    let roster = game::current().and_then(|sample| sample.roster(Instant::now()));
+    if let Ok(mut state) = STATE.try_lock() {
         if publication.is_current(&state) {
             state.session_route.ledge_roster = roster.map(|ids| (ids, publication.tick));
         }
@@ -124,7 +124,7 @@ pub(super) fn begin_full_observation(
     native_status: i32,
     discover_roster: bool,
 ) -> Option<u64> {
-    let mut state = STATE.lock().ok()?;
+    let mut state = STATE.try_lock().ok()?;
     if !publication.is_current(&state) {
         return None;
     }
@@ -189,7 +189,7 @@ pub(super) unsafe fn admit_fighter_observation(
     // Nonselected/remote callbacks may share human metadata. They cannot
     // initialize policies, cache opponents or renew the local menu presence.
     if STATE
-        .lock()
+        .try_lock()
         .ok()
         .is_none_or(|state| state.session_route.mapping_index != Some(index))
     {
@@ -203,7 +203,7 @@ pub(super) unsafe fn admit_fighter_observation(
     let session_ticket = live_match_ticket()?;
     let fighter_kind = game::fighter_kind(object_id);
     let (tick, target) = {
-        let mut state = STATE.lock().ok()?;
+        let mut state = STATE.try_lock().ok()?;
         if !state.session_route.session.accepts(session_ticket) {
             return None;
         }

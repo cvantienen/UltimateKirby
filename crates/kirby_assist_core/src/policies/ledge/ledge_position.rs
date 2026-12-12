@@ -94,9 +94,9 @@ impl LedgePosition {
         ctx: GameplayContext,
         settings: AssistSettings,
     ) -> ControllerOutput {
-        // Air always yields, even on a repeated mapper tick. Landing starts a
-        // fresh floor selection rather than retaining a destination from flight.
-        if ctx.situation != crate::fighters::native_states::situation::GROUND {
+        // Match exit and air yield even on a repeated mapper tick. The next
+        // grounded gameplay sample must select its own floor destination.
+        if !ctx.gameplay || ctx.situation != crate::fighters::native_states::situation::GROUND {
             *self = Self::default();
             return ControllerOutput::default();
         }

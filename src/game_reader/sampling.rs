@@ -58,7 +58,7 @@ pub struct BattleContext {
     pub cancel_enabled: bool,
     pub passable_ground: bool,
     pub infliction_hit: bool,
-    /// Native attack slots 0..16; not an exhaustive hitbox geometry snapshot.
+    /// Native attack slots 0..8; not an exhaustive hitbox geometry snapshot.
     pub active_attacks: u16,
     pub capture_targets: [Option<u32>; 2],
     pub dead_area: i32,
@@ -173,6 +173,13 @@ impl Sampler {
 
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// Reuse a fresh baseline between full scans; mapper polls are not game frames.
+    pub fn recent(&self, now: Instant) -> Option<MatchSample> {
+        let sample = self.latest?;
+        let age = now.checked_duration_since(sample.captured)?;
+        (age < Duration::from_nanos(16_666_667)).then_some(sample)
     }
 
     pub fn suspend(&mut self) {

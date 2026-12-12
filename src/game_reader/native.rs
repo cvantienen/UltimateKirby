@@ -161,6 +161,12 @@ pub struct AttackGeometry {
     /// Native direct-attack capability byte.
     pub direct: u8,
 }
+/// The verified prefix does not contain reflection/absorption capabilities.
+/// Its zero-filled tail must never be treated as observed capability flags.
+pub fn attack_capabilities(_data: &AttackGeometry) -> Option<(bool, bool)> {
+    None
+}
+
 /// Copy only the pinned geometry prefix; capability-tail offsets are unverified.
 /// # Safety
 /// `data` must point to at least 0x54 readable bytes of an aligned, live native
@@ -267,25 +273,22 @@ extern "C" {
     // Pinned skyline-smash cpp.rs:18397; returns a signed HIT_STATUS value.
     #[link_name = "\u{1}_ZN3app8lua_bind25HitModule__get_whole_implEPNS_26BattleObjectModuleAccessorEi"]
     pub fn whole_hit_status(module_accessor: *mut Object, index: i32) -> i32;
-    // Pinned skyline-smash cpp.rs:18443,12867,12900. Preserve raw selectors;
-    // size/center getters have unverified u64 ABIs and are deliberately absent.
-    #[link_name = "\u{1}_ZN3app8lua_bind26HitModule__get_status_implEPNS_26BattleObjectModuleAccessorEii"]
-    pub fn indexed_hit_status(object: *mut Object, selector: i32, secondary_selector: i32) -> i32;
-    #[link_name = "\u{1}_ZN3app8lua_bind24GrabModule__is_grab_implEPNS_26BattleObjectModuleAccessorEi"]
-    pub fn grab_active(object: *mut Object, slot: i32) -> bool;
-    #[link_name = "\u{1}_ZN3app8lua_bind21GrabModule__node_implEPNS_26BattleObjectModuleAccessorEi"]
-    pub fn grab_node(object: *mut Object, slot: i32) -> u64;
     // Pinned skyline-smash cpp.rs:17037,20835,20743; scalar read-only ABIs.
     #[link_name = "\u{1}_ZN3app8lua_bind36KineticModule__get_kinetic_type_implEPNS_26BattleObjectModuleAccessorE"]
+    #[cfg(test)]
     pub fn kinetic_type(object: *mut Object) -> i32;
     // Current contact mask versus contact latch for the current native status.
     #[link_name = "\u{1}_ZN3app8lua_bind30AttackModule__get_inflict_implEPNS_26BattleObjectModuleAccessorE"]
+    #[cfg(test)]
     pub fn attack_contact_mask(object: *mut Object) -> i32;
     #[link_name = "\u{1}_ZN3app8lua_bind37AttackModule__get_inflict_status_implEPNS_26BattleObjectModuleAccessorE"]
+    #[cfg(test)]
     pub fn attack_status_contact_mask(object: *mut Object) -> i32;
     #[link_name = "\u{1}_ZN3app14sv_information9slow_rateEv"]
+    #[cfg(test)]
     pub fn slow_rate() -> f32;
     #[link_name = "\u{1}_ZN3app15sv_fighter_util19get_world_move_seedEv"]
+    #[cfg(test)]
     pub fn world_move_seed() -> u64;
     // Pinned skyline-smash cpp.rs:1272,16058; no native pointers retained.
     #[link_name = "\u{1}_ZN3app5stage12get_stage_idEv"]
@@ -318,9 +321,11 @@ extern "C" {
     pub fn check_button_on(module_accessor: *mut Object, button: i32) -> bool;
     #[link_name = "\u{1}_ZN3app8lua_bind31ControlModule__get_stick_x_implEPNS_26BattleObjectModuleAccessorE"]
     /// Reads the game-consumed main stick, not a physical controller packet.
+    #[cfg(test)]
     pub fn get_stick_x(module_accessor: *mut Object) -> f32;
     #[link_name = "\u{1}_ZN3app8lua_bind31ControlModule__get_stick_y_implEPNS_26BattleObjectModuleAccessorE"]
     /// Reads the game-consumed main stick, not a physical controller packet.
+    #[cfg(test)]
     pub fn get_stick_y(module_accessor: *mut Object) -> f32;
     #[link_name = "\u{1}_ZN3app8lua_bind30StatusModule__status_kind_implEPNS_26BattleObjectModuleAccessorE"]
     /// Reads the object's current native status ID.
@@ -510,6 +515,15 @@ extern "C" {
 #[cfg(test)]
 mod geometry_copy_tests {
     use super::*;
+
+    #[test]
+    fn unverified_capabilities_are_unknown_even_when_tail_bytes_are_set() {
+        let mut data: AttackGeometry = unsafe { std::mem::zeroed() };
+        assert_eq!(attack_capabilities(&data), None);
+        data.reflectable = 1;
+        data.absorbable = 1;
+        assert_eq!(attack_capabilities(&data), None);
+    }
 
     #[test]
     fn copies_only_readable_pinned_prefix_and_clears_unverified_capabilities() {

@@ -30,7 +30,7 @@ pub unsafe fn collect() -> [Option<ObjectSample>; 32] {
             position: [game::pos_x(object), game::pos_y(object), game::pos_z(object)],
             velocity: [game::speed_x(object, game::ALL_KINETIC_ENERGY_RESERVES),
                 game::speed_y(object, game::ALL_KINETIC_ENERGY_RESERVES)],
-            active_attacks: (0..16).fold(0u16, |mask, slot| {
+            active_attacks: (0..8).fold(0u16, |mask, slot| {
                 mask | (u16::from(game::attack_active(object, slot, false)) << slot)
             }),
         };

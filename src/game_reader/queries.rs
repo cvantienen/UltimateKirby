@@ -48,14 +48,23 @@ enum Query {
     ReservedLaunchY = 39,
     TotalHitStatus = 40,
     AttackerEntry = 41,
+    #[cfg(test)]
     EffectiveButtonOn = 42,
+    #[cfg(test)]
     EffectiveStickX = 43,
+    #[cfg(test)]
     EffectiveStickY = 44,
+    #[cfg(test)]
     EffectiveCommandFlags = 45,
+    #[cfg(test)]
     KineticType = 46,
+    #[cfg(test)]
     SlowRate = 47,
+    #[cfg(test)]
     WorldMoveSeed = 48,
+    #[cfg(test)]
     AttackContactMask = 49,
+    #[cfg(test)]
     AttackStatusContactMask = 50,
 }
 
@@ -113,57 +122,93 @@ pub(crate) fn recording_enabled() -> bool { super::recorder::enabled() }
 
 /// Capture bounded combat scalars even when no assistance policy requests them.
 /// Runs after delivery and reuses identical reads already made by assistance.
-pub(crate) unsafe fn capture_battle_facts() {
+#[cfg(test)]
+pub(crate) unsafe fn capture_battle_facts(index: i32) {
     if !recording_enabled() { return; }
     let Some(sample) = cached::current().filter(|_| cached::complete()) else { return; };
-    slow_rate();
-    world_move_seed();
+    macro_rules! capture {
+        ($fighter:expr, $read:expr) => { capture!($fighter, $read, None) };
+        ($fighter:expr, $read:expr, $object:expr) => {{
+            if !capture_admitted(&sample, index, $fighter, $object) {
+                unavailable_observation();
+                cached::unavailable();
+                return;
+            }
+            $read;
+            if !capture_admitted(&sample, index, $fighter, $object) {
+                unavailable_observation();
+                cached::unavailable();
+                return;
+            }
+        }};
+    }
+    capture!(None, slow_rate());
+    capture!(None, world_move_seed());
     use kirby_assist_core::fighters::native_states::{status, work_ids};
     for fighter in sample.fighters.into_iter().flatten() {
         if matches!(fighter.status, status::DEAD | status::REBIRTH) { continue; }
+        capture!(Some(&fighter), ());
         let object = native::module_accessor(fighter.id);
-        if admitted_object(object) != Some(fighter.id) { continue; }
         // Pinned lua_const.rs CONTROL_PAD_BUTTON IDs: attack, special, jump,
         // guard, four appeals, catch. These are game-consumed held states,
         // not physical/remote packets or proof of human/CPU/network origin.
         for button in [0, 1, 2, 3, 5, 6, 7, 8, 9] {
-            effective_button_on(object, button);
+            capture!(Some(&fighter), effective_button_on(object, button), Some(object));
         }
-        effective_stick_x(object);
-        effective_stick_y(object);
+        capture!(Some(&fighter), effective_stick_x(object), Some(object));
+        capture!(Some(&fighter), effective_stick_y(object), Some(object));
         // Pinned cpp.rs indexes command categories 1–4 with selectors 0–3.
-        for category in 0..4 { effective_command_flags(object, category); }
-        clatter_time(object, 0);
-        kinetic_type(object);
-        attack_contact_mask(object);
-        attack_status_contact_mask(object);
-        // Sampled contacts are not an event stream. Only selector zero is read:
-        // no verified hurtbox enumeration or grab-volume ABI is available.
-        attack_infliction_now(object, 0x4); // pinned COLLISION_KIND_MASK_SHIELD
-        capture_indexed_collision_details(object);
+        for category in 0..4 { capture!(Some(&fighter), effective_command_flags(object, category), Some(object)); }
+        capture!(Some(&fighter), clatter_time(object, 0), Some(object));
+        capture!(Some(&fighter), kinetic_type(object), Some(object));
+        capture!(Some(&fighter), attack_contact_mask(object), Some(object));
+        capture!(Some(&fighter), attack_status_contact_mask(object), Some(object));
+        // Contact masks are scalar observations, not indexed shape geometry.
+        capture!(Some(&fighter), attack_infliction_now(object, 0x4), Some(object)); // pinned COLLISION_KIND_MASK_SHIELD
+        record_unavailable_indexed_collision_details(fighter.id, sample.update);
         // The legacy packet bundles these facts behind one validity gate. Retain
         // independent scalar observations when that bundle is unavailable.
         if fighter.additional.battle.is_none() {
-            pos_z(object);
-            scale(object);
-            motion_end_frame(object);
-            cancel_enabled(object);
-            passable_ground(object);
-            attack_infliction_now(object, native::COLLISION_KIND_MASK_HIT);
-            for slot in 0..16 { attack_active(object, slot, false); }
+            capture!(Some(&fighter), pos_z(object), Some(object));
+            capture!(Some(&fighter), scale(object), Some(object));
+            capture!(Some(&fighter), motion_end_frame(object), Some(object));
+            capture!(Some(&fighter), cancel_enabled(object), Some(object));
+            capture!(Some(&fighter), passable_ground(object), Some(object));
+            capture!(Some(&fighter), attack_infliction_now(object, native::COLLISION_KIND_MASK_HIT), Some(object));
+            for slot in 0..8 { capture!(Some(&fighter), attack_active(object, slot, false), Some(object)); }
         }
         if fighter.motion != 0 {
-            cancel_frame(object, fighter.motion, false);
+            capture!(Some(&fighter), cancel_frame(object, fighter.motion, false), Some(object));
         }
         if (status::DAMAGE..=status::DAMAGE_FALL).contains(&fighter.status) {
-            work_float(object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X);
-            work_float(object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y);
-            work_int(object, work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID);
+            capture!(Some(&fighter), work_float(object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X), Some(object));
+            capture!(Some(&fighter), work_float(object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y), Some(object));
+            capture!(Some(&fighter), work_int(object, work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID), Some(object));
             if fighter.status == status::DAMAGE_FLY {
-                is_flag(object, work_ids::FIGHTER_STATUS_DAMAGE_FLAG_FLY_DISABLE_PASSIVE);
+                capture!(Some(&fighter), is_flag(object, work_ids::FIGHTER_STATUS_DAMAGE_FLAG_FLY_DISABLE_PASSIVE), Some(object));
             }
         }
     }
+}
+
+#[cfg(test)]
+unsafe fn capture_admitted(sample: &super::sampling::MatchSample, index: i32,
+    fighter: Option<&super::sampling::FighterSample>, expected_object: Option<*mut native::Object>) -> bool {
+    if !cached::complete() || !super::coordinator::capture_current(sample, index) {
+        return false;
+    }
+    let Some(fighter) = fighter.or_else(|| sample.fighters.iter().flatten()
+        .find(|fighter| fighter.id == sample.local)) else { return false; };
+    if !native::is_active(fighter.id) { return false; }
+    let object = native::module_accessor(fighter.id);
+    if expected_object.is_some_and(|expected| expected != object) { return false; }
+    if admitted_object(object) != Some(fighter.id) { return false; }
+    // Object identity alone survives a status transition into result/teardown.
+    if native::status_kind(object) != fighter.status { return false; }
+    if admitted_object(object) != Some(fighter.id) { return false; }
+    if native::motion_kind(object) != fighter.motion { return false; }
+    admitted_object(object) == Some(fighter.id)
+        && super::coordinator::capture_current(sample, index)
 }
 
 /// Final output is observable even when policy admission or receipt publication fails.
@@ -444,30 +489,35 @@ macro_rules! signed_query {
 signed_query!(status_kind, StatusKind);
 signed_query!(situation_kind, SituationKind);
 /// Native kinetic mode, not the constituent energy velocities.
+#[cfg(test)]
 pub unsafe fn kinetic_type(object: *mut native::Object) -> i32 {
     scalar(object, Query::KineticType, [0; 5], (-1_i32) as u64,
         || native::kinetic_type(object) as u64) as i32
 }
 
 /// Current native collision-kind mask; not an ordered event or target identity.
+#[cfg(test)]
 pub unsafe fn attack_contact_mask(object: *mut native::Object) -> i32 {
     scalar(object, Query::AttackContactMask, [0; 5], 0,
         || native::attack_contact_mask(object) as u64) as i32
 }
 
 /// Contact latch for the current native status; never a new-hit confirmation.
+#[cfg(test)]
 pub unsafe fn attack_status_contact_mask(object: *mut native::Object) -> i32 {
     scalar(object, Query::AttackStatusContactMask, [0; 5], 0,
         || native::attack_status_contact_mask(object) as u64) as i32
 }
 
 /// Native global slow multiplier; not a simulation update counter.
+#[cfg(test)]
 pub unsafe fn slow_rate() -> f32 {
     f32::from_bits(spatial_or_scalar(None, Query::SlowRate, [0; 5],
         f32::NAN.to_bits() as u64, || native::slow_rate().to_bits() as u64) as u32)
 }
 
 /// Native world-move seed, not a complete RNG state snapshot.
+#[cfg(test)]
 pub unsafe fn world_move_seed() -> u64 {
     spatial_or_scalar(None, Query::WorldMoveSeed, [0; 5], 0, || native::world_move_seed())
 }
@@ -530,21 +580,25 @@ pub unsafe fn transition_enabled(object: *mut native::Object, transition_term: i
     scalar(object, Query::TransitionEnabled, arguments!(transition_term), 0,
         || native::transition_enabled(object, transition_term) as u64) != 0
 }
+#[cfg(test)]
 unsafe fn effective_button_on(object: *mut native::Object, button: i32) {
     scalar(object, Query::EffectiveButtonOn, arguments!(button), 0,
         || native::check_button_on(object, button) as u64);
 }
 
+#[cfg(test)]
 unsafe fn effective_stick_x(object: *mut native::Object) {
     scalar(object, Query::EffectiveStickX, [0; 5], f32::NAN.to_bits() as u64,
         || native::get_stick_x(object).to_bits() as u64);
 }
 
+#[cfg(test)]
 unsafe fn effective_stick_y(object: *mut native::Object) {
     scalar(object, Query::EffectiveStickY, [0; 5], f32::NAN.to_bits() as u64,
         || native::get_stick_y(object).to_bits() as u64);
 }
 
+#[cfg(test)]
 unsafe fn effective_command_flags(object: *mut native::Object, category: i32) {
     scalar(object, Query::EffectiveCommandFlags, arguments!(category), (-1_i32) as u64,
         || native::game_command_flags(object, category) as u64);
@@ -622,34 +676,15 @@ fn geometry_detail(id: u32, update: u64, kind: u8, args: [u64; 2]) -> super::rec
         availability: 1, args, node: 0, floats: [0.; 11], ints: [0; 4] }
 }
 
-/// # Safety
-/// `object` must have readable native-object provenance. No indices are guessed
-/// beyond the zero selector; these copied statuses are not shape geometry.
-unsafe fn capture_indexed_collision_details(object: *mut native::Object) {
-    let before = permit();
-    let epoch = CACHE.with(|cache| cache.borrow().epoch);
-    let Some(id) = admitted_object(object) else { return; };
-    let Some((_, update, _, _)) = before else { return; };
-    if permit() != before || CACHE.with(|cache| cache.borrow().epoch) != epoch { return; }
-    if OBSERVATIONS.with(|o| {
-        let o = o.borrow();
-        [4, 5].iter().all(|kind| o.geometry[..o.geometry_len].iter().flatten()
-            .any(|g| g.object == id && g.kind == *kind && g.args == [0; 2]))
-    }) { return; }
-    let active = native::grab_active(object, 0);
-    let node = if active { native::grab_node(object, 0) } else { 0 };
-    let status = native::indexed_hit_status(object, 0, 0);
-    let valid = admitted_object(object) == Some(id) && permit() == before
-        && CACHE.with(|cache| cache.borrow().epoch) == epoch;
-    let mut grab = geometry_detail(id, update, 4, [0; 2]);
-    grab.availability = if valid { 1 } else { 4 };
-    grab.node = node;
-    grab.ints[0] = i32::from(active);
-    observe_geometry(grab);
-    let mut hurt = geometry_detail(id, update, 5, [0; 2]);
-    hurt.availability = if !valid { 4 } else if !(0..=3).contains(&status) { 2 } else { 1 };
-    hurt.ints[0] = status;
-    observe_geometry(hurt);
+#[cfg(test)]
+fn record_unavailable_indexed_collision_details(id: u32, update: u64) {
+    // Zero selectors do not establish an allocated grab/hurt slot. Preserve
+    // format coverage without calling getters whose prerequisites are unknown.
+    for kind in [4, 5] {
+        let mut detail = geometry_detail(id, update, kind, [0; 2]);
+        detail.availability = 4;
+        observe_geometry(detail);
+    }
 }
 
 fn invalid_vector() -> native::Vector3 {

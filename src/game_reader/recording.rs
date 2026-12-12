@@ -549,6 +549,10 @@ impl RecordingBuffer {
         Ok(AppendOutcome::Recorded)
     }
 
+    pub(crate) fn details_attached(&self, generation: u64, update: u64) -> bool {
+        self.generation == generation && self.last_update == update && self.observations_attached
+    }
+
     pub(crate) fn accepts_local_packet(&self, packet: &ControllerObservation, now: Instant) -> bool {
         let Some(origin) = self.origin else { return false; };
         [Some(packet.captured), packet.mapped_captured].into_iter().flatten().all(|time| {
