@@ -107,14 +107,16 @@ pub(super) unsafe fn observe(
     let mut best: Option<Threat> = None;
     let mut geometry_reads = 0;
     let mut scan_incomplete = false;
-    'sources: for source in sources.into_iter().flatten() {
+    let ordered = sources.into_iter().flatten().filter(|source| tracked == Some(*source))
+        .chain(sources.into_iter().flatten().filter(|source| tracked != Some(*source)));
+    'sources: for source in ordered {
         let id = source.id;
         // `attack_sources` admits only weapon and item IDs, so each snapshot
         // already satisfies the tracker category invariant.
         if id == own_id {
             continue;
         }
-        if tracked.is_some_and(|key| key.id == id && key != source) {
+        if tracked.is_some_and(|key| key != source) {
             continue;
         }
         if !game::is_active(id) {
@@ -122,7 +124,7 @@ pub(super) unsafe fn observe(
             continue;
         }
         let object = game::module_accessor(id);
-        if object.is_null() || game::battle_object_id(object) != id {
+        if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id {
             scan_incomplete = true;
             continue;
         }
@@ -153,7 +155,7 @@ pub(super) unsafe fn observe(
             }
         }
         let mut scale = None;
-        for slot in 0..8 {
+        for slot in 0..16 {
             if !game::attack_active(object, slot, false) {
                 continue;
             }

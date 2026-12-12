@@ -11,7 +11,7 @@ use kirby_assist_core::fighters::auto_counter::Threat;
 use kirby_assist_core::shared::timing::AnimationSample;
 
 /// # Safety
-/// `enemy` must be a live fighter with valid native attack geometry.
+/// `enemy` must be a live fighter, weapon or item with valid native attack geometry.
 unsafe fn active_threat(
     enemy: *mut game::Object,
     situation: i32,
@@ -22,12 +22,11 @@ unsafe fn active_threat(
     remaining: f32,
     budget: &mut usize,
     exhausted: &mut bool,
-    require_direct: bool,
     air: Option<kirby_assist_core::shared::observations::gameplay::AirPhysics>,
 ) -> Option<f32> {
     let mut scale = None;
     let mut earliest: Option<f32> = None;
-    for slot in 0..8 {
+    for slot in 0..16 {
         if !game::attack_active(enemy, slot, false) {
             continue;
         }
@@ -50,9 +49,8 @@ unsafe fn active_threat(
         if data.situation & mask == 0 || data.power <= 0.0 {
             continue;
         }
-        if require_direct && data.direct != 1 {
-            continue;
-        }
+        // Hostile source identity and damaging geometry establish an incoming
+        // attack. Do not gate specials on the unverified native `direct` byte.
         let scale = *scale.get_or_insert_with(|| game::scale(enemy));
         let Some(hitbox) = super::hitboxes::world_geometry(enemy, data, scale, enemy_velocity)
         else {
@@ -89,7 +87,7 @@ pub(super) unsafe fn attacker_poses(
             continue;
         }
         let enemy = game::module_accessor(id);
-        if enemy.is_null() || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
+        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
             continue;
         }
         let pose = (id, reads.status_kind(enemy), reads.motion_kind(enemy), reads.motion_frame(enemy));
@@ -172,16 +170,28 @@ pub(super) unsafe fn observe(
         .flatten();
     let team = reads.team(own);
     let mut best: Option<Threat> = None;
-    // Cover every slot in the bounded fighter and projectile snapshots. A
-    // third multi-hitbox fighter must not veto an already observed close hit.
-    let mut geometry_budget =
-        (kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY
-            + kirby_assist_core::fighters::game_and_watch::SOURCE_CAPACITY) * 8;
+    // Bound expensive transforms/contact solves even in crowded multihit scenes.
+    let mut geometry_budget = 64;
     let mut exhausted = false;
     let roster = reads
         .roster()
         .unwrap_or([None; kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY]);
-    for id in roster.into_iter().flatten() {
+    let distance = |id: Option<u32>| -> f32 {
+        let Some(id) = id.filter(|id| *id != own_id && game::is_active(*id)) else {
+            return f32::INFINITY;
+        };
+        let object = game::module_accessor(id);
+        if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id {
+            return f32::INFINITY;
+        }
+        let dx = reads.pos_x(object) - origin[0];
+        let dy = reads.pos_y(object) - origin[1];
+        let distance = dx * dx + dy * dy;
+        if distance.is_finite() { distance } else { f32::INFINITY }
+    };
+    let mut ranked = roster.map(|id| (distance(id), id));
+    ranked.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    for id in ranked.into_iter().filter_map(|(_, id)| id) {
         if id == own_id
             || id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
             || !game::is_active(id)
@@ -189,7 +199,7 @@ pub(super) unsafe fn observe(
             continue;
         }
         let enemy = game::module_accessor(id);
-        if enemy.is_null() || game::battle_object_id(enemy) != id {
+        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id {
             exhausted = true;
             continue;
         }
@@ -221,7 +231,6 @@ pub(super) unsafe fn observe(
             if stopped { config.horizon() } else { policy::forecast_horizon(config, remaining) },
             &mut geometry_budget,
             &mut exhausted,
-            !policy::melee_status(enemy_status),
             air,
         );
         let attack = attack.map(|in_frames| Threat {
@@ -233,7 +242,7 @@ pub(super) unsafe fn observe(
         }).or_else(|| {
             // Frozen animation cannot advance toward a catalog startup. Active
             // geometry remains observable, including our motion into a frozen hit.
-            if stopped || (0..8).any(|slot| game::attack_active(enemy, slot, false)) {
+            if stopped || (0..16).any(|slot| game::attack_active(enemy, slot, false)) {
                 return None;
             }
             policy::predicted_attack(geometry_config, origin, own_velocity,
@@ -259,7 +268,7 @@ pub(super) unsafe fn observe(
             continue;
         }
         let projectile = game::module_accessor(source.id);
-        if projectile.is_null() || game::battle_object_id(projectile) != source.id {
+        if !game::object_pointer_aligned(projectile) || game::battle_object_id(projectile) != source.id {
             exhausted = true;
             continue;
         }
@@ -289,7 +298,6 @@ pub(super) unsafe fn observe(
             config.horizon(),
             &mut geometry_budget,
             &mut exhausted,
-            false,
             air,
         ) {
             best = policy::prefer_incoming(config, best, policy::projectile_threat(source, contact));

@@ -30,7 +30,9 @@
 //! u32 payload length. Query kind 1 (72 bytes): object u32, update/elapsed u64,
 //! query u16, value type/source u8, args[5]/value u64. Source 1 is native.
 //! Controller kind 2: index i32, object u32, update/elapsed u64, flags u8
-//! (physical/mapped/current bits 0/1/2; bit 3 means mapped triggers unavailable),
+//! (physical/mapped/current bits 0/1/2; bit 3 means mapped triggers unavailable;
+//! v8 bit4 means detached local mapper packet with unknown update/fighter;
+//! v8 bit5 inserts mapped capture elapsed u64 immediately after flags),
 //! present 32-byte controller states. Physical buttons are held bits only;
 //! mapped axes are unnormalized native i8 values copied as f32, and its absent
 //! triggers are zero placeholders explicitly marked by bit 3.
@@ -45,10 +47,10 @@ use super::sampling::{FighterSample, MatchSample, ObjectSample, FRESHNESS};
 use std::collections::TryReserveError;
 use std::time::{Duration, Instant};
 
-pub const DEFAULT_PAYLOAD_LIMIT: usize = 18 * 1024 * 1024;
+pub const DEFAULT_PAYLOAD_LIMIT: usize = 24 * 1024 * 1024;
 pub const DEFAULT_MAX_RECORDS: u64 = 100_000;
 pub const MAGIC: [u8; 8] = *b"KBRYREC\0";
-pub const VERSION: u16 = 5;
+pub const VERSION: u16 = 8;
 pub const HEADER_LEN: usize = 128;
 const RECORD_BASE_LEN: usize = 37;
 const FIGHTER_BASE_LEN: usize = 74;
@@ -177,23 +179,53 @@ pub struct QueryObservation {
 }
 
 pub(crate) fn observation_range(queries: &[QueryObservation], controllers: &[ControllerObservation]) -> Option<(Instant, Instant)> {
-    let mut captured = queries.iter().map(|q| q.captured).chain(controllers.iter().map(|c| c.captured));
+    let mut captured = queries.iter().map(|q| q.captured).chain(controllers.iter().flat_map(|c| [Some(c.captured), c.mapped_captured].into_iter().flatten()));
     let first = captured.next()?;
     Some(captured.fold((first, first), |(min, max), value| (min.min(value), max.max(value))))
 }
 
 pub(crate) fn query_value_type(query: u16) -> Option<u8> {
     Some(match query {
-        5..=9 | 13 | 17 | 26 | 34 | 35 => 1,
-        19 | 21 | 22 | 27 | 28 | 41 => 2,
-        10 | 15 | 16 | 18 | 29 | 33 | 40 => 3,
-        1..=39 => 4,
+        5..=9 | 13 | 17 | 26 | 34 | 35 | 42 => 1,
+        19 | 21 | 22 | 27 | 28 | 41 | 45 | 46 | 49 | 50 => 2,
+        10 | 15 | 16 | 18 | 29 | 33 | 40 | 48 => 3,
+        1..=39 | 43 | 44 | 47 => 4,
         _ => return None,
     })
 }
 
+/// Version 6 TLV 5: 112-byte copied detail, never a native pointer.
+/// Kinds: local attack prefix=1, joint transform=2, world cliff anchor=3,
+/// grab slot presence/node=4, indexed hurt status=5 (kinds 4/5 since version 8).
+/// Indexed observations do not enumerate hurtboxes or describe grab volumes.
+/// Availability: available=1, absent=2, nonfinite=3, invalid lease=4.
+#[derive(Clone, Copy, Debug)]
+pub struct GeometryObservation {
+    pub object: u32,
+    pub update: u64,
+    pub captured: Instant,
+    pub kind: u8,
+    pub availability: u8,
+    pub args: [u64; 2],
+    pub node: u64,
+    pub floats: [f32; 11],
+    pub ints: [i32; 4],
+}
+pub const GEOMETRY_LIMIT: usize = 16;
+/// Version 6 TLV 6: dropped, deduplicated, unavailable detail counts (u32).
+#[derive(Clone, Copy, Default, Debug)]
+pub struct GeometryCoverage {
+    pub dropped: u32,
+    pub deduplicated: u32,
+    pub unavailable: u32,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ControllerObservation {
+    /// Detached mapper observations have no verified fighter-sample update.
+    pub detached: bool,
+    /// Separate post-trampoline timestamp; `captured` is the physical read time.
+    pub mapped_captured: Option<Instant>,
     pub index: i32,
     pub object: u32,
     pub update: u64,
@@ -268,6 +300,7 @@ pub struct RecordingBuffer {
     generation: u64,
     origin: Option<Instant>,
     last_elapsed: u64,
+    packet_floor: u64,
     first_update: u64,
     last_update: u64,
     flags: u8,
@@ -301,6 +334,7 @@ impl RecordingBuffer {
             generation: 0,
             origin: None,
             last_elapsed: 0,
+            packet_floor: 0,
             first_update: 0,
             last_update: 0,
             flags: 0,
@@ -345,6 +379,7 @@ impl RecordingBuffer {
         self.metrics = RecordingMetrics::default();
         self.result = None;
         self.last_elapsed = 0;
+        self.packet_floor = 0;
         self.first_update = 0;
         self.last_update = 0;
         self.extension_start = None;
@@ -408,6 +443,16 @@ impl RecordingBuffer {
         }
         if sample.generation != self.generation {
             return Err(RecordingError::GenerationChanged);
+        }
+        if objects.len() > 32 {
+            return Err(RecordingError::InvalidLimit);
+        }
+        if objects.iter().enumerate().any(|(index, object)| {
+            !matches!(object.id >> 28, 1 | 4)
+                || objects[..index].iter().any(|previous| previous.id == object.id)
+                || object.position.iter().chain(object.velocity.iter()).any(|v| !v.is_finite())
+        }) || input.is_some_and(|input| input.controller_id >= 8) {
+            return Err(RecordingError::InvalidObservation);
         }
         let age = Instant::now()
             .checked_duration_since(sample.captured)
@@ -499,8 +544,17 @@ impl RecordingBuffer {
         }
         self.metrics.records += 1;
         self.last_update = sample.update;
+        self.packet_floor = self.last_elapsed;
         self.last_elapsed = elapsed;
         Ok(AppendOutcome::Recorded)
+    }
+
+    pub(crate) fn accepts_local_packet(&self, packet: &ControllerObservation, now: Instant) -> bool {
+        let Some(origin) = self.origin else { return false; };
+        [Some(packet.captured), packet.mapped_captured].into_iter().flatten().all(|time| {
+            time.checked_duration_since(origin).is_some_and(|elapsed| micros(elapsed) >= self.packet_floor)
+                && now.checked_duration_since(time).is_some_and(|age| age <= FRESHNESS)
+        })
     }
 
     /// Atomically enrich only the latest matching callback packet. Never allocates.
@@ -508,12 +562,20 @@ impl RecordingBuffer {
         &mut self, generation: u64, update: u64, queries: &[QueryObservation],
         controllers: &[ControllerObservation], coverage: Coverage,
     ) -> Result<AppendOutcome, RecordingError> {
+        self.attach_details(generation, update, queries, controllers, coverage, &[], GeometryCoverage::default())
+    }
+
+    pub fn attach_details(
+        &mut self, generation: u64, update: u64, queries: &[QueryObservation],
+        controllers: &[ControllerObservation], coverage: Coverage,
+        geometry: &[GeometryObservation], geometry_coverage: GeometryCoverage,
+    ) -> Result<AppendOutcome, RecordingError> {
         if !self.active { return Err(RecordingError::Inactive); }
         if generation != self.generation { return Err(RecordingError::GenerationChanged); }
         if self.metrics.records == 0 || update != self.last_update {
             return Err(RecordingError::UpdateOutOfOrder);
         }
-        if self.observations_attached || queries.len() > 256 || controllers.len() > 8 {
+        if self.observations_attached || queries.len() > 256 || controllers.len() > 8 || geometry.len() > GEOMETRY_LIMIT {
             return Err(RecordingError::InvalidLimit);
         }
         for q in queries {
@@ -526,40 +588,64 @@ impl RecordingBuffer {
         }
         if coverage.scope & !7 != 0 { return Err(RecordingError::InvalidObservation); }
         for c in controllers {
-            if !(0..8).contains(&c.index) || [c.physical, c.mapped].into_iter().flatten()
+            if !(0..8).contains(&c.index)
+                || (c.detached && (c.update != 0 || c.object != 0 || c.current || c.physical.is_none()))
+                || c.mapped_captured.is_some_and(|time| c.mapped.is_none() || time < c.captured)
+                || [c.physical, c.mapped].into_iter().flatten()
                 .any(|state| state.sticks.into_iter().chain(state.triggers).any(|v| !v.is_finite())) {
+                return Err(RecordingError::InvalidObservation);
+            }
+        }
+        for g in geometry {
+            if !(1..=5).contains(&g.kind) || !(1..=4).contains(&g.availability)
+                || g.floats.iter().any(|v| !v.is_finite())
+                || (g.kind >= 4 && (g.args != [0; 2] || g.floats.iter().any(|v| *v != 0.)
+                    || g.ints[1..].iter().any(|v| *v != 0)
+                    || (g.kind == 4 && !(0..=1).contains(&g.ints[0]))
+                    || (g.kind == 4 && g.ints[0] == 0 && g.node != 0)
+                    || (g.kind == 5 && (g.node != 0 || !(0..=3).contains(&g.ints[0])))))
+                || (g.availability != 1 && (g.floats.iter().any(|v| *v != 0.)
+                    || g.ints.iter().any(|v| *v != 0) || g.node != 0)) {
                 return Err(RecordingError::InvalidObservation);
             }
         }
         let origin = self.origin.unwrap();
         let now = Instant::now();
         for (observed_update, captured) in queries.iter().map(|q| (q.update, q.captured))
-            .chain(controllers.iter().map(|c| (c.update, c.captured))) {
+            .chain(controllers.iter().filter(|c| !c.detached).flat_map(|c| [Some((c.update, c.captured)), c.mapped_captured.map(|time| (c.update, time))].into_iter().flatten()))
+            .chain(geometry.iter().map(|g| (g.update, g.captured))) {
             if observed_update != update { return Err(RecordingError::UpdateOutOfOrder); }
-            if now.checked_duration_since(captured).is_some_and(|age| age > FRESHNESS) {
+            let age = now.checked_duration_since(captured)
+                .ok_or(RecordingError::TimestampOutOfOrder)?;
+            if age > FRESHNESS {
                 return Err(RecordingError::StaleSample);
             }
             if captured < origin || micros(captured.duration_since(origin)) < self.last_elapsed {
                 return Err(RecordingError::TimestampOutOfOrder);
             }
         }
+        for c in controllers.iter().filter(|c| c.detached) {
+            if !self.accepts_local_packet(c, now) { return Err(RecordingError::TimestampOutOfOrder); }
+        }
         let extension = queries.len() * 78 + controllers.iter().map(|c|
-            31 + usize::from(c.physical.is_some()) * 32 + usize::from(c.mapped.is_some()) * 32
-        ).sum::<usize>() + 22;
+            31 + usize::from(c.mapped_captured.is_some()) * 8 + usize::from(c.physical.is_some()) * 32 + usize::from(c.mapped.is_some()) * 32
+        ).sum::<usize>() + 22 + geometry.len() * 118 + 18;
         let prefix = usize::from(self.extension_start.is_none()) * 4;
         if extension + prefix > self.payload_limit - self.bytes.len() {
             self.metrics.dropped_on_full = self.metrics.dropped_on_full.saturating_add(1);
             self.note_omissions(1);
             self.note_observation_omissions(queries.len() as u64, controllers.len() as u64, coverage);
-            self.note_loss(LossObservation { reason: LossReason::BufferExhaustion, domain: 2 | 4,
-                count: (queries.len() + controllers.len()) as u64, generation: Some(generation),
+            self.note_loss(LossObservation { reason: LossReason::BufferExhaustion,
+                domain: 2 | 4 | if geometry.is_empty() { 0 } else { 8 },
+                count: (queries.len() + controllers.len() + geometry.len()) as u64, generation: Some(generation),
                 updates: Some((update, update)), captured: observation_range(queries, controllers), queries: queries.len() as u32,
                 controllers: controllers.len() as u32, lower_bound: false });
             self.note_coverage_loss(generation, coverage);
             self.finish(FinishReason::Truncated)?;
             return Ok(AppendOutcome::Truncated);
         }
-        let observed_elapsed = queries.iter().map(|q| q.captured).chain(controllers.iter().map(|c| c.captured))
+        let observed_elapsed = queries.iter().map(|q| q.captured).chain(controllers.iter().flat_map(|c| [Some(c.captured), c.mapped_captured].into_iter().flatten()))
+            .chain(geometry.iter().map(|g| g.captured))
             .map(|captured| micros(captured.duration_since(origin))).max().unwrap_or(self.last_elapsed);
         self.observations_attached = true;
         let start = self.extension_start.unwrap_or(self.bytes.len());
@@ -579,15 +665,31 @@ impl RecordingBuffer {
             out.extend_from_slice(&q.value.to_le_bytes());
         }
         for c in controllers {
-            let len = 25 + usize::from(c.physical.is_some()) * 32 + usize::from(c.mapped.is_some()) * 32;
+            let len = 25 + usize::from(c.mapped_captured.is_some()) * 8 + usize::from(c.physical.is_some()) * 32 + usize::from(c.mapped.is_some()) * 32;
             write_tlv(out, 2, len as u32);
             write_le!(out, c.index, c.object, c.update, micros(c.captured.duration_since(origin)));
             out.push(u8::from(c.physical.is_some()) | (u8::from(c.mapped.is_some()) << 1)
-                | (u8::from(c.current) << 2) | (u8::from(c.mapped.is_some()) << 3));
+                | (u8::from(c.current) << 2) | (u8::from(c.mapped.is_some()) << 3)
+                | (u8::from(c.detached) << 4) | (u8::from(c.mapped_captured.is_some()) << 5));
+            if let Some(time) = c.mapped_captured { out.extend_from_slice(&micros(time.duration_since(origin)).to_le_bytes()); }
             for state in [c.physical, c.mapped].into_iter().flatten() { write_controller(out, state); }
         }
         write_tlv(out, 3, 16);
         for value in [coverage.scope, coverage.query_dropped, coverage.controller_dropped, coverage.unavailable_queries] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        for g in geometry {
+            write_tlv(out, 5, 112);
+            write_le!(out, g.object, g.update, micros(g.captured.duration_since(origin)));
+            out.extend_from_slice(&[g.kind, g.availability, 1, 0]);
+            for arg in g.args { out.extend_from_slice(&arg.to_le_bytes()); }
+            out.extend_from_slice(&g.node.to_le_bytes());
+            for value in g.floats { out.extend_from_slice(&value.to_le_bytes()); }
+            for value in g.ints { out.extend_from_slice(&value.to_le_bytes()); }
+            out.extend_from_slice(&0u32.to_le_bytes());
+        }
+        write_tlv(out, 6, 12);
+        for value in [geometry_coverage.dropped, geometry_coverage.deduplicated, geometry_coverage.unavailable] {
             out.extend_from_slice(&value.to_le_bytes());
         }
         if !controllers.is_empty() { self.flags |= 1; }

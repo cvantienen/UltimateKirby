@@ -132,7 +132,7 @@ pub(super) unsafe fn assess_tech(
                 })
                 .and_then(|id| {
                     let captor = game::module_accessor(id);
-                    if captor.is_null()
+                    if !game::object_pointer_aligned(captor)
                         || game::battle_object_id(captor) != id
                         || reads.situation_kind(captor)
                             != kirby_assist_core::fighters::native_states::situation::GROUND

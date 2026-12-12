@@ -936,13 +936,11 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
         };
         let before = JOBS.lock().unwrap().len();
         save_action(&mut menu);
+        let status = menu.selections[&15].save_status.as_deref().unwrap();
+        // The fast host worker may finish during the release-input sample.
         assert!(
-            menu.selections[&15]
-                .save_status
-                .as_deref()
-                .unwrap()
-                .contains("Saving now"),
-            "{row:?} / {choice}"
+            status.starts_with("Saving now") || status.starts_with("Saved to fighter TOML"),
+            "{row:?} / {choice}: {status}"
         );
         for _ in 0..2000 {
             menu.poll_save_result();
@@ -970,11 +968,11 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
         ..Default::default()
     };
     save_action(&mut menu);
-    assert!(menu.selections[&15]
-        .save_status
-        .as_deref()
-        .unwrap()
-        .contains("Saving now"));
+    let status = menu.selections[&15].save_status.as_deref().unwrap();
+    assert!(
+        status.starts_with("Saving now") || status.starts_with("Saved to fighter TOML"),
+        "fighter settings: {status}"
+    );
     for _ in 0..2000 {
         menu.poll_save_result();
         if !save::busy() {

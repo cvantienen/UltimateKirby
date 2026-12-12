@@ -52,7 +52,10 @@ unsafe fn remember_attack(lua_state: u64) {
     if !game::object_pointer_aligned(object) {
         return;
     }
-    SOURCES.remember(game::battle_object_id(object));
+    let id = game::battle_object_id(object);
+    if game::is_active(id) && game::module_accessor(id) == object {
+        SOURCES.remember(id);
+    }
 }
 
 /// Installs the hook that observes native attack-command callbacks.

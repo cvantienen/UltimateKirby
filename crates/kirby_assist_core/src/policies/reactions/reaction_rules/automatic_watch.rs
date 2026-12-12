@@ -315,7 +315,8 @@ impl Engine {
         readiness: [bool; 3],
     ) -> ControllerOutput {
         if follow.is_some_and(|enemy| {
-            !automatic_target_available(enemy.status)
+            Some(enemy.id) == self.target
+                && !automatic_target_available(enemy.status)
                 && !(self.plan.is_some() && automatic_follow_target_available(enemy.status))
         }) {
             return self.consume_and_cancel();

@@ -329,9 +329,14 @@ fn retreat_needed(config: Config, c: GameplayContext, enemy: Opponent, after_att
     let closing = (side * (c.velocity[0] - enemy.velocity[0])).max(0.0);
     let horizon = config.escape_frames + c.input_delay;
     let projected_gap = dx.abs() - closing * horizon;
-    let vertical_gap = (enemy.position[1] - c.position[1]).abs();
-    let near_height = vertical_gap
-        <= config.engagement_height + (enemy.velocity[1] - c.velocity[1]).abs() * horizon;
+    let vertical_gap = enemy.position[1] - c.position[1];
+    let vertical_end = vertical_gap + (enemy.velocity[1] - c.velocity[1]) * horizon;
+    let closest_height = if vertical_gap * vertical_end <= 0.0 {
+        0.0
+    } else {
+        vertical_gap.abs().min(vertical_end.abs())
+    };
+    let near_height = closest_height <= config.engagement_height;
     dx.abs() < retreat_distance(config, after_attack)
         || near_height && closing > 0.0 && projected_gap < retreat_distance(config, after_attack)
 
@@ -458,7 +463,9 @@ fn attack_contact(
         return None;
     }
     if enemy.attack_active == Some(true)
-        && !contact.within_vulnerability_window(None, enemy.actionable_in)
+        && (data.is_none()
+            || enemy.actionable_in.is_none()
+            || !contact.within_vulnerability_window(None, enemy.actionable_in))
     {
         return None;
     }
@@ -576,7 +583,15 @@ pub fn escape_velocity(config: Config, c: GameplayContext, enemy: Opponent) -> O
     } * strength;
     let horizon = config.escape_frames + c.input_delay;
     // Include turnaround/input latency before assuming full retreat speed.
-    let initial_gap = dx.abs() + (side * (enemy.velocity[0] - c.velocity[0])).min(0.) * horizon;
+    let mut initial_gap = dx.abs() + (side * (enemy.velocity[0] - c.velocity[0])).min(0.) * horizon;
+    let toward_speed = (side * c.velocity[0]).max(0.0);
+    if !airborne && toward_speed > 0.0 {
+        let brake = c.ground_brake.filter(|brake| brake.is_finite() && *brake > 0.0)?;
+        let turnaround = toward_speed / brake;
+        // Ground momentum must stop before a retreat-speed forecast is credible.
+        initial_gap -= 0.5 * toward_speed * turnaround
+            + (-side * enemy.velocity[0]).max(0.0) * turnaround;
+    }
     let escape = -side * speed;
     let separating = side * (enemy.velocity[0] - escape);
     (speed > 0. && initial_gap > config.minimum_distance && separating > 0.)

@@ -227,7 +227,7 @@ impl Runtime {
         down: bool,
         owns_poll: bool,
     ) -> bool {
-        if requested && special && down {
+        if owns_poll && requested && special && down {
             self.policy.mapped();
             self.clear_output();
         }
@@ -492,8 +492,18 @@ impl Counter {
             self.history.fill(None);
         }
         self.recovery_input = recovery_input;
+        let threat = threat.filter(|t| {
+            t.in_frames.is_finite()
+                && (0.0..=config.horizon()).contains(&t.in_frames)
+                && t.frame.is_finite()
+                && t.frame >= 0.0
+                && t.motion != 0
+        });
         let mut animation = c.animation;
-        if let Some(threat) = threat.filter(|t| t.frame.is_finite() && t.in_frames.is_finite()) {
+        // Another source's progress is not elapsed time for a delivered pulse.
+        if let Some(threat) =
+            threat.filter(|t| !self.receipt || self.target == Some((t.id, t.motion)))
+        {
             self.threat_progress = if threat.frame > 0.0 {
                 threat.frame
             } else {
@@ -528,14 +538,7 @@ impl Counter {
                 return ControllerOutput::default();
             }
         }
-        let Some(threat) = threat.filter(|t| {
-            t.in_frames.is_finite()
-                && t.in_frames >= 0.0
-                && t.in_frames <= config.horizon()
-                && t.frame.is_finite()
-                && t.frame >= 0.0
-                && t.motion != 0
-        }) else {
+        let Some(threat) = threat else {
             self.cancel();
             return ControllerOutput::default();
         };

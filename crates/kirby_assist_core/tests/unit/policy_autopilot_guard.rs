@@ -17,6 +17,20 @@ fn threat_seen_during_guard_lockout_is_retained_until_ready() {
         GuardClock { frame: 5., ..clock }, 4., None));
 }
 
+#[test]
+fn startup_warning_requires_proximity_during_the_active_window() {
+    let motion = crate::shared::timing::motion_hash("attack_lw3");
+    let envelope = Envelope { warning_x: 12., ..Envelope::default() };
+    assert!(referenced_attack_approaches([0.; 2], [0.; 2], [8., 0.], [0.; 2],
+        6, motion, 1., 1., envelope));
+    assert!(!referenced_attack_approaches([0.; 2], [0.; 2], [8., 0.], [8., 0.],
+        6, motion, 1., 1., envelope));
+    assert!(referenced_attack_approaches([0.; 2], [0.; 2], [40., 0.], [-8., 0.],
+        6, motion, 1., 1., envelope));
+    assert!(!referenced_attack_approaches([0.; 2], [0.; 2], [8., 0.], [0.; 2],
+        6, u64::MAX, 1., 1., envelope));
+}
+
 /// Approaching and crossing attacks warn; distant retreats do not.
 #[test]
 fn checks_incoming_and_crossing_attacks_without_reacting_to_distant_retreats() {

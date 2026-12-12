@@ -39,6 +39,21 @@ fn moving_enemy(frame: f32) -> Opponent {
     }
 }
 #[test]
+fn reliability_ledge_position_step_refreshes_support_before_cached_output() {
+    let mut sequence = sequence("a:1");
+    sequence.actions[0] = Action::LedgePosition {
+        offset: 10.0, strength: 0.5, tolerance: 0.5, brake: 0.0, frames: 30,
+    };
+    let mut t = Timeline::new(sequence, moving_enemy(0.0));
+    let c = GameplayContext { position: [20.0, 0.0], safe_ground: [true; 2], ..ctx(0.0) };
+    let out = t.sample(AssistSettings::default(), c, None, Some([60.0, 0.0]), -1.0);
+    assert!(out.stick.unwrap()[0] > 0.0);
+    let out = t.sample(AssistSettings::default(), GameplayContext { safe_ground: [false; 2], ..c }, None, Some([60.0, 0.0]), -1.0);
+    assert_eq!(out.stick, Some([0.0; 2]));
+    assert!(t.finished());
+}
+
+#[test]
 fn scoped_regression_opponent_steps_cancel_before_cached_or_stopped_output() {
     for actions in [
         "opponent_input:a:1:0:4",
@@ -121,6 +136,22 @@ fn scoped_regression_missing_opponent_preserves_self_and_saved_ledge_steps() {
             assert!(out.stick.is_some(), "{actions}");
             assert!(!t.finished(), "{actions}");
         }
+    }
+}
+
+#[test]
+fn scope_cancellation_releases_literal_tape_without_masking_manual_controls() {
+    for gameplay_ended in [false, true] {
+        let mut t = timeline("a:4");
+        assert_eq!(sample(&mut t, ctx(0.)).requested, MAPPER_A);
+        let c = GameplayContext {
+            held: gameplay_ended,
+            gameplay: !gameplay_ended,
+            ..ctx(0.)
+        };
+        assert_eq!(sample(&mut t, c), ControllerOutput::default());
+        assert!(t.finished());
+        assert_eq!(t.right_stick(), [0.; 2]);
     }
 }
 

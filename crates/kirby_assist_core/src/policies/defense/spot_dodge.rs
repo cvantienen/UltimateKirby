@@ -792,7 +792,7 @@ impl SpotDodge {
         self.tracks = tracks;
         if c.status == ESCAPE {
             if let Some(id) = self.target {
-                if enabled {
+                if enabled && self.dodge_delivered {
                     self.punish_target = Some(id);
                     self.punish_clock = Default::default();
                 }

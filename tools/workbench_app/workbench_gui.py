@@ -12,6 +12,7 @@ _tool_sys.path.insert(0, str(_ToolPath(__file__).resolve().parents[1]))
 import tool_paths
 
 import json
+import re
 from pathlib import Path
 import secrets
 import threading
@@ -42,6 +43,36 @@ def stop_when_ui_disconnected(server, controller, app, last_activity):
 
 def track_gui_activity(last_activity):
     last_activity[0] = time.monotonic()
+
+
+def battle_asset_catalog(ui_root, project_root):
+    assets = ui_root / 'workbench_ui' / 'smash-ultimate-assets'
+    constants = project_root / 'crates/kirby_assist_core/src/fighters/fighter_kinds.rs'
+    fighters = []
+    if constants.is_file():
+        for name, value in re.findall(r'pub const (\w+): i32 = (0x[0-9a-fA-F]+|\d+);', constants.read_text()):
+            stem = {'ICE_CLIMBERS_POPO': 'ice_climbers', 'ICE_CLIMBERS_NANA': 'ice_climbers'}.get(name, name.lower())
+            path = assets / 'portraits' / 'full' / (stem + '.png')
+            if path.is_file() and path.resolve().is_relative_to(assets.resolve()):
+                fighters.append({'kind': int(value, 0), 'name': name.replace('_', ' ').title(),
+                                 'path': path.relative_to(assets).as_posix()})
+    stages = [{'name': re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', path.stem.removesuffix('IconSSBU')),
+               'path': path.relative_to(assets).as_posix()}
+              for path in sorted((assets / 'stages').glob('*.png'))
+              if path.resolve().is_relative_to(assets.resolve())]
+    return {'fighters': fighters, 'stages': stages}
+
+
+def battle_asset_file(ui_root, route):
+    prefix = '/ui/smash-ultimate-assets/'
+    relative = route.removeprefix(prefix)
+    if not route.startswith(prefix) or not re.fullmatch(r'(?:portraits/full|stages)/[A-Za-z0-9_-]+\.png', relative):
+        raise ValueError('Unknown battle asset')
+    root = (ui_root / 'workbench_ui' / 'smash-ultimate-assets').resolve()
+    path = (root / relative).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise ValueError('Battle asset unavailable')
+    return path
 
 
 def launch(app):
@@ -134,6 +165,13 @@ def launch(app):
                         self.respond(404, {'error': 'Unknown battle log route'})
                 except (ValueError, OSError) as error:
                     self.respond(400, {'error': str(error)})
+            elif route.path == '/ui/smash-ultimate-assets/catalog.json':
+                self.respond(200, battle_asset_catalog(ui_root, workbench.PROJECT_ROOT))
+            elif route.path.startswith('/ui/smash-ultimate-assets/'):
+                try:
+                    self.respond(200, battle_asset_file(ui_root, route.path).read_bytes(), 'image/png')
+                except (ValueError, OSError):
+                    self.respond(404, {'error': 'Battle asset unavailable'})
             elif route.path.startswith('/ui/'):
                 assets = {
                     '/ui/dashboard.css': ('dashboard.css', 'text/css'),

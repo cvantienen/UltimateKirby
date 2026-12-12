@@ -21,7 +21,7 @@ async function setup(offline=false, logSummary=summary, logRows=rows) {
     else {const query=new URL(url,dom.window.location).searchParams;const start=query.has('time_us')?Math.min(2,Math.floor(Number(query.get('time_us'))/250000)):Number(query.get('start')||0);result={summary:logSummary,start,records:logRows.slice(start),event_start:0,event_total:1,events:[{index:1,time_us:250000,type:'damage',text:'Observed damage increase'}]};}
     return {ok:true,json:async()=>result,blob:async()=>new dom.window.Blob(['raw binary'])};
   };
-  dom.window.eval(fs.readFileSync(path.join(root,'battle.js'),'utf8'));
+  dom.window.eval(fs.readFileSync(path.join(root,'battle.js'),'utf8') + '\nwindow.__battleTestEval = expression => eval(expression);');
   const flush=()=>new Promise(resolve=>setImmediate(resolve)); await flush();
   return {dom,calls,downloads,flush,tick:()=>frame(dom.window.performance.now()+300),$:id=>dom.window.document.getElementById(id)};
 }
@@ -38,6 +38,29 @@ test('library selection decodes safely, seeks events, steps and plays',async t=>
   h.$('export-raw').click();await h.flush();assert.ok(h.downloads.includes('battle-abc.bin'));
   h.$('export-json').click();await h.flush();assert.ok(h.downloads.includes('battle-abc.json'));
   assert.ok(h.calls.every(call=>call.options.headers['X-Workbench-Token']==='test-token'));
+});
+
+test('captured-state and recording checksums are visible without claiming engine replay',async t=>{
+  const digest='a'.repeat(64);
+  const h=await setup(false,{...summary,recording_sha256:digest,checksum_scope:'captured-state-v1; excludes unobserved state'},rows.map(row=>({...row,captured_state_sha256:digest})));
+  t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.match(h.$('summary').textContent,/Recording SHA-256: a{64}/);
+  assert.match(h.$('summary').textContent,/excludes unobserved state/);
+  assert.match(h.$('clock').textContent,/Captured-state SHA-256 a{64}/);
+});
+
+test('match outcome distinguishes authoritative ties from interrupted unknown results',async t=>{
+  const tied=await setup(false,{...summary,version:8,winner_entries:[0,2]});t.after(()=>tied.dom.window.close());
+  tied.$('library').value='abc';tied.$('library').dispatchEvent(new tied.dom.window.Event('change'));await tied.flush();
+  assert.match(tied.$('match-result').textContent,/Recorded tie/);
+  assert.match(tied.$('match-result').textContent,/0, 2/);
+  assert.match(tied.$('match-result').textContent,/not fighter object IDs/);
+  const unknown=await setup(false,{...summary,finish:'Interrupted',winner_entries:null});t.after(()=>unknown.dom.window.close());
+  unknown.$('library').value='abc';unknown.$('library').dispatchEvent(new unknown.dom.window.Event('change'));await unknown.flush();
+  assert.match(unknown.$('match-result').textContent,/Match outcome unavailable/);
+  assert.match(unknown.$('match-result').textContent,/Interrupted/);
+  assert.ok(!unknown.$('match-result').classList.contains('confirmed'));
 });
 
 test('FTP grouped flow is explicit and invalidates files when target changes',async t=>{
@@ -265,4 +288,129 @@ test('v5 losses retain unknown ranges, evidence values and export data', async t
   assert.ok(Array.from(h.$('event-type').options).some(option => option.value === 'loss'));
   h.$('library').value = '';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
   assert.equal(h.$('losses').textContent, 'No sample');
+});
+
+
+test('v8 local mapper packets expose unknown association and original read times', async t => {
+  const captured = rows.map(row => ({...row, controllers: [{index: 7, object: 0, update: null,
+    time_us: '5', mapped_time_us: '6', verified_current: false,
+    provenance: 'local_mapper_packet', sample_association: 'unverified',
+    physical: {buttons: '0x0', sticks: [0, 0, 0, 0], triggers: [0, 0]}, mapped: null}]}));
+  const h = await setup(false, {...summary, version: 8}, captured);t.after(() => h.dom.window.close());
+  h.$('library').value = 'abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.match(h.$('controller').textContent, /fighter\/sample association unknown/);
+  assert.match(h.$('controller').textContent, /physical timestamp 5 µs.*post-map timestamp 6 µs/);
+  assert.match(h.$('controller').textContent, /not remote\/CPU physical input/);
+  assert.doesNotMatch(h.$('controller').textContent, /update 0/);
+});
+
+test('v6 copied geometry retains availability provenance and bounded scope safely',async t=>{
+  const logRows = rows.map(row=>({...row,geometry:[{kind:'attack',availability:'available',coordinate_space:'local',source:'already_read_native',object:42,update:row.update,time_us:String(row.time_us),args:['0','0'],values:{node:'<unsafe>',radius:0}},
+    {kind:'cliff',availability:'absent',coordinate_space:'world',values:null}],geometry_coverage:{scope:'Already-read details only',dropped:2,deduplicated:3,unavailable:1}}));
+  const h=await setup(false,{...summary,version:6},logRows);t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.match(h.$('queries').textContent,/attack geometry.*local coordinates/);
+  assert.match(h.$('queries').textContent,/cliff geometry.*absent/);
+  assert.match(h.$('queries').textContent,/deduplicated 3/);
+  assert.match(h.$('queries').textContent,/Native detail unavailable/);
+  assert.equal(h.$('queries').querySelector('unsafe'),null);
+});
+
+function choreographyRows() {
+  return rows.map((row,index)=>({...row,time_us:index*100000,update_gap:'0',fighters:row.fighters.map(f=>({...f,kind:6,situation:0,stocks:'3',x:index*20,y:index*10,shield:[25,50],status_name:index===1?'Damage':'Guard',vx:3,vy:4,battle:{entry:0,z:0,scale:1,motion_end:45,cancel_enabled:false,infliction_hit:false,active_attacks:index===1?1:0,capture_targets:[null,null],dead_area:0}}))}));
+}
+
+async function openFixture(h) {
+  h.$('library').value='abc';
+  h.$('library').dispatchEvent(new h.dom.window.Event('change'));
+  await h.flush();
+}
+
+test('arena smoothing moves only visual positions and pause restores the recorded sample',async t=>{
+  const logRows=choreographyRows();
+  const h=await setup(false,{...summary,duration_us:200000},logRows);t.after(()=>h.dom.window.close());
+  await openFixture(h);
+  const raw=h.$('raw').textContent;
+  h.dom.window.__battleTestEval('playing = true; playOrigin = performance.now(); playTime = 0; tick(playOrigin + 50);');
+  const marker=h.$('arena').querySelector('[data-fighter="42"]');
+  assert.equal(marker.getAttribute('data-world-x'),'10');
+  assert.equal(marker.getAttribute('data-world-y'),'5');
+  assert.equal(h.$('raw').textContent,raw);
+  assert.match(h.$('clock').textContent,/Sample 1\/3/);
+  assert.match(h.$('fighters').textContent,/Position 0.00, 0.00/);
+  assert.equal(marker.getAttribute('href'),'/ui/smash-ultimate-assets/portraits/full/kirby.png');
+  h.dom.window.__battleTestEval('pause();');
+  assert.equal(h.$('arena').querySelector('[data-fighter="42"]').getAttribute('data-world-x'),'0');
+  const smoothing=h.$('smooth-playback');
+  if(smoothing) {
+    smoothing.checked=false;
+    h.dom.window.__battleTestEval('playing = true; renderArena(records[0], 50000, records[1]);');
+    assert.equal(h.$('arena').querySelector('[data-fighter="42"]').getAttribute('data-world-x'),'0');
+  }
+});
+
+test('telemetry continuity prevents smoothing, trails and damage inference across discontinuities',async t=>{
+  const h=await setup(false,{...summary,duration_us:200000},choreographyRows());t.after(()=>h.dom.window.close());
+  await openFixture(h);
+  for(const mutation of [
+    'b.time_us=250000', 'b.update_gap="1"', 'b.update="3"', 'b.index=2', 'b.stage=99',
+    'b.fighters=[]', 'b.fighters[0].situation=-1', 'b.fighters[0].id=99',
+    'b.fighters[0].kind=7', 'b.fighters[0].slot=1', 'b.fighters[0].battle.entry=2',
+    'b.fighters[0].stocks="2"', 'b.fighters[0].status_name="Rebirth"',
+    'b.fighters[0].x=null',
+  ]) {
+    h.dom.window.__battleTestEval(`{
+      const original = records;
+      const a = JSON.parse(JSON.stringify(original[0]));
+      const b = JSON.parse(JSON.stringify(original[1]));
+      ${mutation}; records=[a,b]; playing=true; renderArena(a,50000,b);
+      records=original;
+    }`);
+    const marker=h.$('arena').querySelector('[data-fighter="42"]');
+    assert.equal(marker.getAttribute('data-world-x'),'0',mutation);
+    h.dom.window.__battleTestEval(`{
+      const original=records;
+      const a=JSON.parse(JSON.stringify(original[0]));
+      const b=JSON.parse(JSON.stringify(original[1]));
+      ${mutation}; records=[a,b]; renderArena(b); records=original;
+    }`);
+    assert.equal(h.$('arena').querySelector('[data-cue="observed-trail"]'),null,mutation);
+    assert.equal(h.$('arena').querySelector('[data-cue="inferred-damage-spark"]'),null,mutation);
+  }
+});
+
+test('procedural combat cues use known telemetry and remain explicitly illustrative',async t=>{
+  const h=await setup(false,{...summary,duration_us:200000},choreographyRows());t.after(()=>h.dom.window.close());
+  await openFixture(h);
+  assert.ok(h.$('arena').querySelector('[data-cue="inferred-shield"]'));
+  assert.match(h.$('arena').querySelector('[data-cue="shield-health"]').getAttribute('d'),/h 22$/);
+  h.dom.window.__battleTestEval('renderSample(records[1]);');
+  assert.ok(h.$('arena').querySelector('[data-cue="observed-trail"]'));
+  assert.equal(h.$('arena').querySelectorAll('[data-cue="inferred-damage-spark"]').length,8);
+  assert.ok(h.$('arena').querySelector('[data-cue="inferred-knockback"]'));
+  assert.ok(h.$('arena').querySelector('[data-cue="inferred-attack-activity"]'));
+  assert.match(h.$('arena').textContent,/not confirmed animation, geometry or collision/);
+  const effects=h.$('show-effects'), trails=h.$('show-trails');
+  assert.ok(effects);assert.ok(trails);
+  const raw=h.$('raw').textContent;
+  effects.checked=false;effects.dispatchEvent(new h.dom.window.Event('change'));
+  assert.equal(h.$('arena').querySelector('[data-cue="inferred-damage-spark"]'),null);
+  assert.equal(h.$('arena').querySelector('[data-cue="inferred-knockback"]'),null);
+  assert.ok(h.$('arena').querySelector('[data-cue="observed-trail"]'));
+  trails.checked=false;trails.dispatchEvent(new h.dom.window.Event('change'));
+  assert.equal(h.$('arena').querySelector('[data-cue="observed-trail"]'),null);
+  assert.ok(h.$('arena').querySelector('[data-fighter="42"]'));
+  assert.equal(h.$('raw').textContent,raw);
+  effects.checked=true;trails.checked=true;
+  h.dom.window.__battleTestEval('renderArena(records[1], records[1].time_us + 180000);');
+  assert.equal(h.$('arena').querySelector('[data-cue="inferred-damage-spark"]'),null);
+  h.dom.window.__battleTestEval(`{
+    const row=JSON.parse(JSON.stringify(records[0]));
+    Object.assign(row.fighters[0],{x:null,y:null,damage:null,vx:null,vy:null,frame:null,shield:[null,null],facing:null});
+    renderSample(row);
+  }`);
+  assert.equal(h.$('arena').querySelector('[data-fighter]'),null);
+  assert.equal(h.$('arena').querySelector('[data-cue]'),null);
+  assert.match(h.$('fighters').textContent,/Position unknown, unknown/);
+  assert.doesNotMatch(h.$('arena').innerHTML,/NaN|Infinity/);
 });

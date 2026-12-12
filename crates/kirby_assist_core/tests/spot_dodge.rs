@@ -67,7 +67,7 @@ fn spacing_attack_yields_to_delivered_grab_dodge_then_resumes_retreat_without_do
     let attack = spacing.sample(1, true, Config::default(), own, enemy);
     assert!(attack.attack);
     assert_eq!(attack.controller.requested, MAPPER_A);
-    assert_eq!(attack.controller.stick, Some([1., 0.]));
+    assert_eq!(attack.controller.stick, Some([0., 0.]));
     spacing.mapped(1);
     let mut dodge = SpotDodge::default();
     let out = dodge.sample(ownership.allows(Owner::GrabDodge), context(2.), roster(target()));
@@ -118,6 +118,20 @@ fn held_counter_grab_defense_requires_native_readiness_and_returns_to_counter() 
     assert!(!dodge.punish_pending());
     ownership.release(Owner::GrabDodge);
     assert_eq!(ownership.select(true, &[intent(Owner::Counter)]), Some(Owner::Counter));
+}
+
+#[test]
+fn unrelated_native_dodge_does_not_authorize_a_grab_punish() {
+    let mut tool = SpotDodge::default();
+    assert_eq!(tool.sample(true, context(1.), roster(target())).requested, MAPPER_ZR);
+    tool.sample(true, Context { status: ESCAPE, ..context(2.) }, roster(target()));
+    assert!(!tool.punish_pending());
+
+    let mut delivered = SpotDodge::default();
+    delivered.sample(true, context(1.), roster(target()));
+    delivered.mapped_dodge(1, target().id);
+    delivered.sample(true, Context { status: ESCAPE, ..context(2.) }, roster(target()));
+    assert!(delivered.punish_pending());
 }
 
 #[test]

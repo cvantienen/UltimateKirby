@@ -61,6 +61,47 @@ fn aerial_closing_momentum_retreats_before_current_gap_is_small() {
 }
 
 #[test]
+fn vertical_separation_does_not_create_a_closing_retreat_warning() {
+    let cfg = Config { engagement_range: 0., minimum_distance: 20., ..config() };
+    let c = GameplayContext { velocity: [3., 0.], ..context(true) };
+    let target = Opponent { position: [30., 20.], velocity: [-1., 3.], ..Default::default() };
+    assert_eq!(Spacing::default().sample(1, true, cfg, c, Some(target)), Output::default());
+    let crossing = Opponent { velocity: [-1., -10.], ..target };
+    assert_eq!(Spacing::default().sample(1, true, cfg, c, Some(crossing)).controller.stick, Some([-1., 0.]));
+}
+
+#[test]
+fn active_attack_interception_requires_known_startup_and_recovery_deadline() {
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA,
+        engagement_height: 0., ..config() };
+    let c = context(true);
+    let startup = crate::fighters::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap()
+        .active.iter().map(|span| span.first).min().unwrap() as f32;
+    let target = Opponent { position: [10., 0.], vulnerable: true,
+        attack_active: Some(true), ..Default::default() };
+    assert!(!can_intercept(cfg, c, target));
+    assert!(!can_intercept(cfg, c, Opponent { actionable_in: Some(startup), ..target }));
+    assert!(can_intercept(cfg, c, Opponent { actionable_in: Some(startup + 1.), ..target }));
+    assert!(!can_intercept(config(), c, Opponent { actionable_in: Some(30.), ..target }));
+}
+
+#[test]
+fn ground_escape_accounts_for_braking_distance_and_opponent_advance() {
+    let cfg = Config { ground_speed: 2., escape_frames: 0., ..config() };
+    for side in [-1., 1.] {
+        let c = GameplayContext { velocity: [side * 2., 0.], ground_brake: Some(1.), ..context(false) };
+        let target = Opponent { position: [side * 25., 0.], ..Default::default() };
+        assert_eq!(escape_velocity(cfg, c, target), Some([-side * 2., 0.]));
+        assert_eq!(escape_velocity(cfg, GameplayContext { ground_brake: Some(0.1), ..c }, target), None);
+        assert_eq!(escape_velocity(cfg, c, Opponent { position: [side * 18., 0.],
+            velocity: [-side, 0.], ..target }), None);
+        for ground_brake in [None, Some(0.), Some(-1.), Some(f32::NAN)] {
+            assert_eq!(escape_velocity(cfg, GameplayContext { ground_brake, ..c }, target), None);
+        }
+    }
+}
+
+#[test]
 fn aerial_retreat_has_a_small_exit_deadband_without_delaying_interception() {
     let cfg = Config { engagement_range: 0., minimum_distance: 20., ..config() };
     let c = context(true);

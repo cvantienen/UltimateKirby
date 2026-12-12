@@ -73,6 +73,8 @@ struct HitboxScan<'a> {
     geometry_budget: &'a mut usize,
     own_z: &'a mut Option<f32>,
     own_scale: &'a mut Option<f32>,
+    nearby_warning: bool,
+    observed_active: &'a mut bool,
 }
 
 /// # Safety
@@ -83,25 +85,27 @@ unsafe fn object_has_active_hitbox_threat(
     scan: &mut HitboxScan<'_>,
 ) -> bool {
     let mut scale = None;
-    for slot in 0..8 {
+    for slot in 0..16 {
         // Skip inactive attack slots early to save computation.
         if !game::attack_active(enemy, slot, false) {
             continue;
         }
-        // Early exit if the geometry budget is exhausted, as we cannot safely evaluate further.
+        *scan.observed_active = true;
+        // Unknown geometry warrants a nearby warning, not a stage-wide shield.
         if *scan.geometry_budget == 0 {
-            return true;
+            return scan.nearby_warning;
         }
         // Consume one unit of the geometry budget for this attack slot.
         *scan.geometry_budget -= 1;
         let data = game::attack_geometry(enemy, slot, false);
         // Missing active geometry is uncertainty, not proof of a safe gap.
         if data.is_null() || !data.is_aligned() {
-            return true;
+            if scan.nearby_warning { return true; }
+            continue;
         }
         let data = game::copy_attack_geometry(data);
         let Some(mask) = super::super::hitboxes::situation_mask(scan.situation) else {
-            return true;
+            return scan.nearby_warning;
         };
         if data.situation & mask == 0 {
             continue;
@@ -113,7 +117,8 @@ unsafe fn object_has_active_hitbox_threat(
         let scale = *scale.get_or_insert_with(|| game::scale(enemy));
         let Some(hitbox) = super::super::hitboxes::world_geometry(enemy, data, scale, target_velocity)
         else {
-            return true;
+            if scan.nearby_warning { return true; }
+            continue;
         };
         let z = *scan.own_z.get_or_insert_with(|| game::pos_z(scan.own));
         if !z.is_finite()
@@ -140,6 +145,19 @@ unsafe fn object_has_active_hitbox_threat(
 
 /// L shield defense uses the cached roster and bounded remembered weapon/item sources.
 pub(in super::super) unsafe fn incoming_fighter_attack(
+    reads: &super::super::frame::FrameReads,
+    own: *mut game::Object,
+    own_id: u32,
+    position: [f32; 2],
+    velocity: [f32; 2],
+    envelope: kirby_assist_core::policies::autopilot_guard::Envelope,
+) -> bool {
+    reads.guard_threat(own_id, position, velocity, envelope, || unsafe {
+        scan_incoming_fighter_attack(reads, own, own_id, position, velocity, envelope)
+    })
+}
+
+unsafe fn scan_incoming_fighter_attack(
     reads: &super::super::frame::FrameReads,
     own: *mut game::Object,
     own_id: u32,
@@ -189,6 +207,7 @@ pub(in super::super) unsafe fn incoming_fighter_attack(
             }
         }
         // Active geometry may be far from its owner's root (disjoints/articles).
+        let mut observed_active = false;
         if object_has_active_hitbox_threat(
             enemy,
             target_velocity,
@@ -201,9 +220,17 @@ pub(in super::super) unsafe fn incoming_fighter_attack(
                 geometry_budget: &mut geometry_budget,
                 own_z: &mut own_z,
                 own_scale: &mut own_scale,
+                observed_active: &mut observed_active,
+                nearby_warning: kirby_assist_core::policies::autopilot_guard::approaching_active_attack_with(
+                    position, velocity, target, target_velocity, active_envelope,
+                ),
             },
         ) {
             return true;
+        }
+        // Do not replace a measured active miss with a root-only startup guess.
+        if observed_active {
+            continue;
         }
         // Root cutoffs apply only to estimated startup/recovery warnings.
         if !is_within_attack_scan_range(position, velocity, target, target_velocity, envelope) {
@@ -258,12 +285,9 @@ pub(in super::super) unsafe fn incoming_fighter_attack(
         let frame = reads.motion_frame(enemy);
         let rate = reads.motion_rate(enemy);
         // Catalog startup warning only; no future hitbox shape is observed.
-        let imminent = kirby_assist_core::policies::autopilot_guard::referenced_imminent_attack_with(
-            kind,
-            motion,
-            frame,
-            rate,
-            envelope.forecast,
+        let imminent = kirby_assist_core::policies::autopilot_guard::referenced_attack_approaches(
+            position, velocity, target, target_velocity,
+            kind, motion, frame, rate, envelope,
         );
         if imminent || near && reads.status_kind(enemy)
             == kirby_assist_core::fighters::native_states::status::SPECIAL_S

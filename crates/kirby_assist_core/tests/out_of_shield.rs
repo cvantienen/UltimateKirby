@@ -105,6 +105,25 @@ fn sample(
     )
 }
 #[test]
+fn automatic_grab_receipt_requires_final_native_catch_not_raw_or_stale_buttons() {
+    let mut runtime = kirby_assist_core::policies::out_of_shield::Runtime::new();
+    let c = context(kirby_assist_core::fighters::native_states::GUARD, 0.);
+    let mut native = native(c, true);
+    native.can_grab = true;
+    let opponent = Opponent { vulnerable: true, ..enemy(6., 0.) };
+    runtime.evaluate(|policy| policy.sample_simple_timed(
+        true, native, c, [None; 8], Some(opponent), 12., None,
+    ));
+    assert_ne!(runtime.output().requested & MAPPER_R, 0);
+    for buttons in [0, MAPPED_ATTACK, MAPPED_GUARD | MAPPED_GUARD_HOLD] {
+        runtime.acknowledge_mapped_grab(1, opponent.id, buttons);
+        assert!(!runtime.policy().grab_delivery_pending());
+    }
+    runtime.acknowledge_mapped_grab(1, opponent.id, MAPPED_CATCH | MAPPED_GUARD);
+    assert!(runtime.policy().grab_delivery_pending());
+}
+
+#[test]
 fn universal_response_requires_confirmed_hit_then_runs_configured_up_b_once() {
     let r = rules("shield_hit", 12., "any", "up_b:4");
     let mut o = OutOfShield::new();
@@ -421,6 +440,7 @@ fn punish_requires_an_accepted_dodge_and_waits_until_actionable_then_runs_once()
         .owned,
         0
     );
+    s.mapped_dodge(1, grab().id);
     s.sample(true, dodge_context(spot_dodge::ESCAPE, 1.), targets);
     assert_eq!(
         s.punish_configured(
@@ -550,6 +570,7 @@ fn native_actionable_dodge_cancel_can_start_without_waiting_for_idle() {
     let mut targets = [None; 8];
     targets[0] = Some(grab());
     s.sample(true, dodge_context(0, 1.), targets);
+    s.mapped_dodge(1, grab().id);
     s.sample(true, dodge_context(spot_dodge::ESCAPE, 1.), targets);
     let c = context(spot_dodge::ESCAPE, 18.);
     assert_ne!(
@@ -574,6 +595,7 @@ fn new_grab_dodge_cancels_old_followup_instead_of_advancing_it_hidden() {
     let mut targets = [None; 8];
     targets[0] = Some(grab());
     s.sample(true, dodge_context(0, 1.), targets);
+    s.mapped_dodge(1, grab().id);
     s.sample(true, dodge_context(spot_dodge::ESCAPE, 1.), targets);
     assert_ne!(
         s.punish_configured(

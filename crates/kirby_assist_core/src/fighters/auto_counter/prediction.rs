@@ -190,7 +190,8 @@ pub fn attacker_relevant(
     enemy_velocity: [f32; 2],
     has_active_hitbox: bool,
 ) -> bool {
-    origin
+    config.valid()
+        && origin
         .iter()
         .chain(own_velocity.iter())
         .chain(enemy_position.iter())

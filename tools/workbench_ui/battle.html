@@ -63,6 +63,7 @@
         </p>
         <section>
           <h2>Recording quality &amp; match overview</h2>
+          <div id="match-result" class="match-result" aria-live="polite">Load a recording to view the match outcome.</div>
           <div id="summary">No recording loaded</div>
           <ul id="warnings"></ul>
         </section>
@@ -113,6 +114,9 @@
             ><label
               ><input id="show-labels" type="checkbox" checked /> Map
               labels</label
+            ><label><input id="show-effects" type="checkbox" checked /> Inferred combat cues</label
+            ><label><input id="show-trails" type="checkbox" checked /> Observed movement trails</label
+            ><label><input id="smooth-playback" type="checkbox" checked /> Smooth telemetry positions</label
             >
           </fieldset>
           <div
@@ -121,11 +125,12 @@
             aria-label="Fighter visibility"
           ></div>
           <p>
-            Position markers show the latest recorded sample, without
-            interpolation. Time is measured in microseconds—not assumed game
-            frames. Version 3 displays attack-observed objects and fighter
-            surface-contact points/normals—not a complete stage mesh or hitbox
-            geometry.
+            Character art and procedural effects illustrate recorded telemetry,
+            not original game animations. Optional smoothing stays between valid
+            observations and never bridges missing fighters or recording gaps.
+            Time is measured in microseconds—not assumed simulation frames.
+            Stage art is illustrative, not a calibrated collision mesh; hit effects
+            do not establish attacker attribution.
           </p>
           <div class="controls">
             <button id="play" disabled>Play</button

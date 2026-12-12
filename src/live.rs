@@ -303,11 +303,46 @@ unsafe fn map_controls(
         return;
     }
 
+    // Copy the actual native local packet before sampling, menu handoff, or any
+    // assistance overlay. NPad identity is not fighter or network provenance.
+    let physical = if game::queries::recording_enabled() {
+        controller::local_controller(wrapper, index).filter(|controller| controller::connected(*controller) != 0)
+            .map(|controller| (Instant::now(), game::recording::ControllerState {
+                buttons: trace(controller).held as u64,
+                sticks: [(*controller).left_stick_x, (*controller).left_stick_y,
+                    (*controller).right_stick_x, (*controller).right_stick_y],
+                triggers: [(*controller).left_trigger, (*controller).right_trigger],
+            }))
+    } else { None };
     let sample = game::sample_mapper(wrapper, index);
+    let fence = game::packet_fence().filter(|(_, _, captured)| captured.elapsed() < CONTROLLER_SAMPLE_LIFETIME)
+        .filter(|_| observations::battle_menu_ready_go() == Some(true))
+        .map(|(generation, revision, _)| (generation, revision));
     let _sample_lease = game::SampleLease::install(sample);
-    struct RecordingLease(Option<game::sampling::MatchSample>, i32, *mut c_void);
+    struct RecordingLease(Option<game::sampling::MatchSample>, i32, *mut c_void,
+        Option<(Instant, game::recording::ControllerState)>, Option<(u64, u64)>);
     impl Drop for RecordingLease {
         fn drop(&mut self) {
+            if game::queries::recording_enabled() {
+                if let (Some((captured, physical)), Some(fence)) = (self.3, self.4) {
+                    if game::packet_fence().map(|(generation, revision, _)| (generation, revision)) == Some(fence) {
+                        let mapped = (!self.2.is_null() && self.2.cast::<MappedInputs>().is_aligned())
+                            .then(|| unsafe { controller::mapped_inputs(self.2) });
+                        let mapped_captured = mapped.map(|_| Instant::now());
+                        if physical.sticks.into_iter().chain(physical.triggers).all(f32::is_finite) {
+                            game::local_packet(game::LocalPacket { fence, observation: game::recording::ControllerObservation {
+                                detached: true, mapped_captured, index: self.1, object: 0, update: 0,
+                                captured, current: false, physical: Some(physical),
+                                mapped: mapped.map(|mapped| game::recording::ControllerState {
+                                    buttons: mapped.buttons as u64,
+                                    sticks: [mapped.left_x as f32, mapped.left_y as f32, mapped.right_x as f32, mapped.right_y as f32],
+                                    triggers: [0.; 2],
+                                }),
+                            }});
+                        } else { game::local_packet_dropped(); }
+                    } else { game::local_packet_dropped(); }
+                }
+            }
             if let Some(sample) = self.0 {
                 if game::queries::recording_enabled() && !self.2.is_null() && self.2.cast::<MappedInputs>().is_aligned() {
                     // The trampoline has returned on every leased exit. Copy only
@@ -319,11 +354,12 @@ unsafe fn map_controls(
                         triggers: [0.0; 2],
                     });
                 }
+                unsafe { game::queries::capture_battle_facts(); }
                 game::queries::finish(sample);
             }
         }
     }
-    let _recording_lease = RecordingLease(sample, index, output);
+    let _recording_lease = RecordingLease(sample, index, output, physical, fence);
     if sample.is_none() {
         let restore = mapper::prepare_standalone_menu(wrapper, index);
         original!()(mappings, index, output, wrapper, arg);

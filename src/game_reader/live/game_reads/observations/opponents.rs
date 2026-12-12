@@ -141,6 +141,16 @@ pub(in super::super) unsafe fn spacing_opponent(
             continue;
         }
         let vulnerable = game::hit_status(enemy, 0) == 0;
+        let stopped = reads.is_stop(enemy);
+        let mut predictions = opponent_predictions(reads, enemy, status, situation, vulnerable);
+        if stopped {
+            // A frozen animation cannot supply a game-time deadline without stop duration.
+            predictions.vulnerable_in = vulnerable.then_some(0.0);
+            predictions.actionable_in = None;
+            if let Some(motion) = predictions.motion.as_mut() {
+                motion.remaining = None;
+            }
+        }
         let target = Opponent {
             id,
             status,
@@ -149,13 +159,13 @@ pub(in super::super) unsafe fn spacing_opponent(
             previous_status: reads.previous_status(enemy, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX),
             attack_active: Some((0..8).any(|slot| game::attack_active(enemy, slot, false))),
             position: [reads.pos_x(enemy), reads.pos_y(enemy)],
-            velocity: if reads.is_stop(enemy) {
+            velocity: if stopped {
                 [0.; 2]
             } else {
                 [reads.speed_x(enemy), reads.speed_y(enemy)]
             },
             ..Default::default()
-        }.with_predictions(opponent_predictions(reads, enemy, status, situation, vulnerable));
+        }.with_predictions(predictions);
         let distance = kirby_assist_core::shared::observations::battle_objects::distance_squared(position, target.position);
         if distance.is_finite()
             && target
@@ -755,6 +765,11 @@ pub(in super::super) unsafe fn grab_targets(
         let Some(reach) = grab.reach else {
             continue;
         };
+        let scale = game::scale(enemy);
+        if !scale.is_finite() || !(0.01..=10.0).contains(&scale) {
+            continue;
+        }
+        let reach = reach * scale;
         kirby_assist_core::shared::observations::battle_objects::insert_nearest(
             &mut targets,
             kirby_assist_core::policies::spot_dodge::Target {

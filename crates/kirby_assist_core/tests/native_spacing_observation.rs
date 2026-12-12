@@ -41,6 +41,8 @@ struct Actor {
     velocity: [f32; 2],
     stopped: bool,
     remaining_stop: u64,
+    hit_status: u64,
+    normal_hit_frame: f32,
     reaction: f32,
     guard: u32,
     passive_disabled: bool,
@@ -75,6 +77,8 @@ impl Actor {
             velocity: [0.; 2],
             stopped: false,
             remaining_stop: 0,
+            hit_status: 0,
+            normal_hit_frame: 0.,
             reaction: 60.,
             guard: 0,
             passive_disabled: false,
@@ -182,14 +186,14 @@ mod game_reader {
     pub unsafe fn cancel_frame(_: *mut Object, _: u64, _: bool) -> f32 {
         30.
     }
-    pub unsafe fn normal_hit_frame(_: *mut Object, _: u64, _: bool) -> f32 {
-        0.
+    pub unsafe fn normal_hit_frame(o: *mut Object, _: u64, _: bool) -> f32 {
+        actor(o).normal_hit_frame
     }
     pub unsafe fn cancel_enabled(_: *mut Object) -> bool {
         false
     }
-    pub unsafe fn hit_status(_: *mut Object, _: i32) -> u64 {
-        0
+    pub unsafe fn hit_status(o: *mut Object, _: i32) -> u64 {
+        actor(o).hit_status
     }
     pub unsafe fn cliff_position(o: *mut Object) -> Vector3 {
         let position = actor(o).position;
@@ -247,6 +251,9 @@ mod game_reader {
             z: a.position[2] + (*p).z,
         };
     }
+    pub unsafe fn get_stick_x(_: *mut Object) -> f32 { 0. }
+    pub unsafe fn get_stick_y(_: *mut Object) -> f32 { 0. }
+    pub unsafe fn game_command_flags(_: *mut Object, _: i32) -> i32 { 0 }
     pub unsafe fn check_button_on(o: *mut Object, button: i32) -> bool {
         assert!(matches!(button, 0x3 | 0x10));
         actor(o).guard & (1 << button) != 0
@@ -445,6 +452,37 @@ fn spacing_observer_supplies_timing_and_ranks_full_spatial_distance() {
     assert_eq!(target.actionable_in, Some(0.));
     assert_eq!(target.motion.unwrap().remaining, Some(29.));
     assert_eq!(target.attack_active, Some(true));
+    SOURCES.with(|sources| sources.borrow_mut().clear());
+}
+
+#[test]
+fn spacing_observer_does_not_forecast_deadlines_through_unknown_stop_duration() {
+    use kirby_assist_core::policies::auto_spacing::{can_intercept, Config};
+    use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    let mut own = Actor::new(1);
+    let context = GameplayContext { gameplay: true, situation: situation::AIR,
+        status: status::FALL, facing: 1., can_air_attack: true, can_control: true,
+        ..Default::default() };
+    let config = Config { fighter_kind: kirby_assist_core::fighters::fighter_kinds::LUCINA,
+        engagement_height: 0., ..Default::default() };
+    for (stopped, vulnerable) in [(false, false), (true, false), (true, true)] {
+        let mut enemy = Box::new(Actor::new(2));
+        enemy.position = [10., 0., 0.];
+        enemy.status = status::ATTACK;
+        enemy.stopped = stopped;
+        enemy.active = false;
+        enemy.hit_status = u64::from(!vulnerable);
+        enemy.normal_hit_frame = 2.;
+        SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+        let target = unsafe { observations::spacing_opponent(&source_reads(), own.object(), 1) }.unwrap();
+        assert_eq!(target.vulnerable, vulnerable);
+        assert_eq!(target.vulnerable_in, if vulnerable { Some(0.) }
+            else if stopped { None } else { Some(1.) });
+        assert_eq!(target.actionable_in, if stopped { None } else { Some(29.) });
+        assert_eq!(target.motion.unwrap().remaining, if stopped { None } else { Some(29.) });
+        assert_eq!(can_intercept(config, context, target), !stopped || vulnerable);
+    }
     SOURCES.with(|sources| sources.borrow_mut().clear());
 }
 

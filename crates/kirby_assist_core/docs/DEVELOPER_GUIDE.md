@@ -80,6 +80,32 @@ behavior. `simulation_elapsed` requires a supplied real simulation counter.
 Use the existing `shared::survival::tech_input::TechInput` scheduler, not an
 educational Guard-deadline helper as live tech.
 
+Combat forecasts must use verified live reads, not assume recording-only fields
+or unverified ABI candidates are available to policies. Shield startup warnings
+intersect relative movement with the catalog's active windows at the observed
+motion rate. Active world-space geometry takes precedence over root estimates;
+missing geometry and scan-budget exhaustion warn only for nearby sources, not
+all active objects on the stage. Bounded primary attack scans cover slots 0–15.
+Grab warnings scale the attacker's catalog reach using its observed native size.
+A configured grab-dodge punish requires both mapper delivery of Down+Guard and
+subsequent native ESCAPE; an unrelated physical dodge is not a receipt.
+Spacing includes native braking distance and opponent advance before treating
+retreat as safe; unknown braking cannot establish escape. Intercepting an active
+attack requires known startup and recovery timing. Stopped opponents do not
+expose advancing vulnerability/recovery deadlines without a verified stop clock.
+Counter receipts advance only for the selected target and valid copied progress.
+Reflector scans prioritize the locked projectile and do not spend its geometry
+budget on competing sources.
+
+Same-update caches must refresh changed support, momentum, settings and target
+facts without advancing input pulses. Ledge positioning rechecks floor support;
+out-of-shield acquisition prefers current same-ID target facts; unrelated actors
+cannot cancel a locked reaction; Kirby Fair includes vertical velocity in its
+cached decision.
+
+These remain predictions against estimated bodies, not exact hurtbox collision
+or guaranteed online reactions. No forecast changes native physics or status.
+
 Profiles supply identity/reference facts, not compiled recipes. Parse/validate
 catalogs at startup/save time. `[universal.settings]`, fighter overrides and Rust
 setting defaults differ. Native startup reads `config.toml` plus independent

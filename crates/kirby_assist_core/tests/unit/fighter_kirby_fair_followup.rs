@@ -1,5 +1,17 @@
 mod tests {
     use super::*;
+
+    #[test]
+    fn reliability_same_pose_velocity_update_starts_fast_fall_without_new_input_frame() {
+        let mut tool = FairFollowup::default();
+        let ctx = fair(10.0);
+        assert_eq!(tool.sample_with_velocity(true, ctx, 0.0).stick, Some([0.0; 2]));
+        assert_eq!(tool.sample_with_velocity(true, ctx, -1.0).stick, Some([0.0, -1.0]));
+        assert_eq!(tool.age, 0.0);
+        assert_eq!(tool.sample_with_velocity(true, ctx, -1.0).requested, 0);
+        assert!(tool.queued);
+    }
+
     /// Regression test for `later_contact_cancels_first_hit_followup_even_during_hitstop`.
     #[test]
     fn later_contact_cancels_first_hit_followup_even_during_hitstop() {

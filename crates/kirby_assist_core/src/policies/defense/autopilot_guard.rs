@@ -116,6 +116,49 @@ pub fn approaching_active_attack_with(
         })
 }
 
+/// Root-space startup evidence must overlap proximity and an active window at
+/// the same time; proximity during startup alone is not incoming contact.
+pub fn referenced_attack_approaches(
+    own: [f32; 2],
+    own_velocity: [f32; 2],
+    enemy: [f32; 2],
+    enemy_velocity: [f32; 2],
+    kind: i32,
+    motion: u64,
+    frame: f32,
+    rate: f32,
+    e: Envelope,
+) -> bool {
+    if !finite(&[&own, &own_velocity, &enemy, &enemy_velocity])
+        || !frame.is_finite() || frame < 0.0
+        || !rate.is_finite() || rate <= 0.0
+        || ![e.forecast, e.warning_x, e.warning_y].iter()
+            .all(|v| v.is_finite() && *v >= 0.0)
+    {
+        return false;
+    }
+    let Some(attack) = crate::fighters::fighter_data::fighter(kind)
+        .and_then(|p| p.move_for_motion(motion))
+        .filter(|m| m.has_damage_data())
+    else {
+        return false;
+    };
+    attack.active.iter().any(|active| {
+        let start = ((f32::from(active.first) - frame) / rate).max(0.0);
+        let end = (f32::from(active.last) + 1.0 - frame) / rate;
+        let mut window = [start, end.min(e.forecast)];
+        if end <= 0.0 || window[0] > window[1] {
+            return false;
+        }
+        [(0, e.warning_x), (1, e.warning_y)].into_iter().all(|(axis, radius)| {
+            let p = enemy[axis] - own[axis];
+            let speed = enemy_velocity[axis] - own_velocity[axis];
+            p.is_finite() && speed.is_finite()
+                && sweep_axis(&mut window, p, p, -radius, radius, speed)
+        }) && window[0] < end
+    })
+}
+
 /// Checks whether finite.
 fn finite(groups: &[&[f32]]) -> bool {
     groups.iter().all(|g| g.iter().all(|v| v.is_finite()))

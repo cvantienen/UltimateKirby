@@ -420,6 +420,21 @@ fn airborne_reactions_buffer_only_compatible_fresh_tapes_and_cancel_on_new_hit()
 }
 
 #[test]
+fn reliability_unrelated_noncombat_follow_does_not_consume_available_reaction() {
+    let rules = resolved(sequence("auto_roll:20:12", "jab:4"));
+    let mut engine = Engine::default();
+    let t = target(0.0, 5.0);
+    let targets = [Some(t), None, None, None, None, None, None, None];
+    let unrelated = Opponent { id: 8, status: crate::fighters::native_states::status::DEAD, ..Default::default() };
+    let output = engine.sample_simple_ready(true, &rules, AssistSettings::default(), context(0.0), targets, Some(unrelated), [true; 3]);
+    assert_ne!(output.requested & MAPPER_A, 0);
+    assert_eq!(engine.target, Some(t.id));
+    let locked_dead = Opponent { id: t.id, ..unrelated };
+    assert_eq!(engine.sample_simple_ready(true, &rules, AssistSettings::default(), context(1.0), targets, Some(locked_dead), [true; 3]).owned, 0);
+    assert!(engine.plan.is_none());
+}
+
+#[test]
 fn automatic_recovery_rolls_rearm_without_confusing_getup_attacks() {
     use crate::fighters::native_states::status;
     let rules = resolved(sequence("auto_roll:20:12", "jab:1"));

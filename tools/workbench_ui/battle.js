@@ -79,6 +79,7 @@ async function api(path, data) {
 function pause() {
   playing = false;
   $("play").textContent = "Play";
+  if (currentRow) renderArena(currentRow);
 }
 function node(tag, text, parent) {
   const element = document.createElement(tag);
@@ -97,6 +98,9 @@ function query(start = 0, time = null) {
   return "/api/battle/log?" + params;
 }
 function renderAvailableReadSummary(metrics) {
+  for (const participant of summary.participants || []) {
+    node("div", `Participant object ${displayValue(participant.object)}: ${displayValue(participant.observed_samples)}/${displayValue(participant.roster_samples)} fighter samples · ${displayValue(participant.missing_samples)} missing · ${displayValue(participant.effective_input_samples)} effective-input samples · ${displayValue(participant.effective_input_complete_samples)} samples with all selected input fields`, metrics).className = "metric";
+  }
   const coverage = summary.coverage;
   if (!coverage || !(summary.version >= 4)) return;
   for (const [key, label] of [
@@ -114,6 +118,18 @@ function renderAvailableReadSummary(metrics) {
   node("div", `Omission counts saturated: ${displayValue(coverage.omission_counts_saturated)}`, metrics).className = "metric";
 }
 function overview() {
+  const result = $("match-result");
+  if (result) {
+    result.replaceChildren();
+    const winners = summary.winner_entries;
+    const confirmed = Array.isArray(winners) && winners.length > 0;
+    result.classList.toggle("confirmed", confirmed);
+    node("strong", confirmed ? (winners.length > 1 ? "Recorded tie / shared top rank" : "Recorded winner") : "Match outcome unavailable", result);
+    node("p", confirmed
+      ? `Native top-ranked player ${winners.length > 1 ? "entries" : "entry"}: ${winners.join(", ")} (0-based). These are player entries, not fighter object IDs.`
+      : `Recording finish: ${summary.finish ?? "unknown"}. No authoritative winner was captured; stock changes and the last visible fighter do not establish the result.`, result);
+    node("span", `${seconds(summary.duration_us)} captured · ${summary.count ?? 0} observations · format ${summary.version ?? "unknown"}`, result);
+  }
   $("summary").replaceChildren();
   const metrics = node("div", "", $("summary"));
   metrics.className = "metrics";
@@ -122,6 +138,8 @@ function overview() {
     ["Samples", summary.count],
     ["Finish", summary.finish],
     ["Events", summary.event_count],
+    ["Recording SHA-256", summary.recording_sha256 ?? "not available"],
+    ["Checksum scope", summary.checksum_scope ?? "not available"],
     ["Gaps", summary.gaps],
     ["Omitted callbacks", summary.omitted_callbacks],
     ["Gap duration", seconds(Number(summary.gap_us || 0))],
@@ -233,6 +251,170 @@ function svg(tag, attributes, text) {
   $("arena").append(element);
   return element;
 }
+const finite = (value) => typeof value === "number" && Number.isFinite(value);
+const layerEnabled = (id) => !$(id) || $(id).checked;
+const scalarText = (value, digits) => finite(value) ? value.toFixed(digits) : "unknown";
+function observedPosition(fighter) {
+  return fighter && fighter.situation !== -1 && finite(fighter.x) && finite(fighter.y);
+}
+function continuousSamples(before, after) {
+  if (!before || !after || after.index !== before.index + 1 ||
+      !finite(before.time_us) || !finite(after.time_us) ||
+      after.time_us <= before.time_us || after.time_us - before.time_us >= 250000 ||
+      Number(after.update_gap) > 0 || before.stage !== after.stage) return false;
+  try {
+    if (before.update != null && after.update != null &&
+        BigInt(after.update) !== BigInt(before.update) + 1n) return false;
+  } catch (_) { return false; }
+  return true;
+}
+function continuousFighter(before, after) {
+  return observedPosition(before) && observedPosition(after) &&
+    before.id === after.id && before.kind === after.kind && before.slot === after.slot &&
+    before.battle?.entry === after.battle?.entry && before.stocks === after.stocks &&
+    !/dead|rebirth|entry/i.test(before.status_name || "") &&
+    !/dead|rebirth|entry/i.test(after.status_name || "");
+}
+function fighterTrail(row, fighter) {
+  const points = [fighter];
+  let newer = row;
+  let current = fighter;
+  let offset = records.findIndex((sample) => sample.index === row.index);
+  while (offset > 0 && points.length < 8) {
+    const older = records[--offset];
+    const previous = older.fighters.find((item) => item.id === fighter.id);
+    if (!continuousSamples(older, newer) || !continuousFighter(previous, current)) break;
+    points.unshift(previous);
+    newer = older;
+    current = previous;
+  }
+  return points;
+}
+function renderArena(row, time = row.time_us, next = null) {
+  $("arena").replaceChildren();
+  const visible = row.fighters.filter((f) => !hiddenFighters.has(f.id));
+  const fighters = $("show-fighters").checked ? visible.filter(observedPosition) : [];
+  const objects = $("show-objects").checked ? (row.objects || []).filter((o) =>
+    Array.isArray(o.position) && finite(o.position[0]) && finite(o.position[1])) : [];
+  const surfaces = $("show-surfaces").checked ? visible.flatMap((f) => f.surfaces || [])
+    .filter((s) => Array.isArray(s.position) && finite(s.position[0]) && finite(s.position[1])) : [];
+  const smooth = playing && layerEnabled("smooth-playback") && continuousSamples(row, next);
+  const amount = smooth ? Math.max(0, Math.min(1, (time - row.time_us) / (next.time_us - row.time_us))) : 0;
+  const positions = new Map();
+  const traces = new Map();
+  for (const f of fighters) {
+    const following = smooth && next.fighters.find((item) => item.id === f.id);
+    positions.set(f.id, continuousFighter(f, following)
+      ? {x: f.x + (following.x - f.x) * amount, y: f.y + (following.y - f.y) * amount}
+      : {x: f.x, y: f.y});
+    traces.set(f.id, layerEnabled("show-trails") ? fighterTrail(row, f) : [f]);
+  }
+  // Include both endpoints in the viewport so camera fitting cannot counteract smoothing.
+  const bounds = fighters.flatMap((f) => {
+    const following = smooth && next.fighters.find((item) => item.id === f.id);
+    return [...traces.get(f.id), ...(continuousFighter(f, following) ? [following] : [])];
+  });
+  const xs = [...bounds.map((f) => f.x), ...objects.map((o) => o.position[0]), ...surfaces.map((s) => s.position[0])];
+  const ys = [...bounds.map((f) => f.y), ...objects.map((o) => o.position[1]), ...surfaces.map((s) => s.position[1])];
+  const left = Math.min(-120, ...xs) - 20, right = Math.max(120, ...xs) + 20;
+  const bottom = Math.min(-60, ...ys) - 20, top = Math.max(120, ...ys) + 20;
+  const x = (value) => 30 + ((value - left) / (right - left)) * 740;
+  const y = (value) => 330 - ((value - bottom) / (top - bottom)) * 300;
+  const backdrop = $("stage-art").value;
+  if (backdrop && !brokenAssets.has(backdrop)) {
+    const image = svg("image", {href: backdrop, x: 0, y: 0, width: 800, height: 360,
+      preserveAspectRatio: "xMidYMid slice", opacity: 0.48});
+    image.addEventListener("error", () => {
+      brokenAssets.add(backdrop);
+      if (currentRow) renderSample(currentRow);
+    });
+  }
+  svg("line", {x1: 30, y1: y(0), x2: 770, y2: y(0), stroke: "#67758c", "stroke-dasharray": "5 5"});
+  svg("text", {x: 36, y: 24, fill: "#d5deec", "font-size": 12},
+    "Telemetry map · auto-fit world XY · y=0 is not a platform");
+  svg("text", {x: 36, y: 344, fill: "#c1ccdc", "font-size": 11},
+    "Art / combat cues are illustrative · not confirmed animation, geometry or collision");
+  for (const s of surfaces) {
+    svg("circle", {cx: x(s.position[0]), cy: y(s.position[1]), r: 4, fill: "#9be0b2"});
+    if (Array.isArray(s.normal) && finite(s.normal[0]) && finite(s.normal[1]))
+      svg("line", {x1: x(s.position[0]), y1: y(s.position[1]),
+        x2: x(s.position[0] + s.normal[0] * 10), y2: y(s.position[1] + s.normal[1] * 10), stroke: "#9be0b2"});
+  }
+  for (const o of objects) {
+    svg("rect", {x: x(o.position[0]) - 4, y: y(o.position[1]) - 4, width: 8, height: 8, fill: "#ffd18a"});
+    if ($("show-labels").checked)
+      svg("text", {x: x(o.position[0]) + 8, y: y(o.position[1]), fill: "#ffd18a", "font-size": 11},
+        `Object ${o.id} · kind ${o.kind}`);
+  }
+  for (const f of fighters) {
+    const color = colors[Number.isInteger(f.slot) && f.slot >= 0 ? f.slot % colors.length : 0];
+    const position = positions.get(f.id), px = x(position.x), py = y(position.y);
+    const trace = traces.get(f.id);
+    if (trace.length > 1)
+      svg("polyline", {points: trace.map((point) => `${x(point.x)},${y(point.y)}`).join(" "),
+        fill: "none", stroke: color, "stroke-width": 3, opacity: 0.4, "stroke-linecap": "round",
+        "data-cue": "observed-trail"});
+    if (layerEnabled("show-effects")) {
+      const shield = Array.isArray(f.shield) && finite(f.shield[0]) && finite(f.shield[1]) && f.shield[1] > 0
+        ? Math.max(0, Math.min(1, f.shield[0] / f.shield[1])) : null;
+      if (/guard|shield/i.test(f.status_name || ""))
+        svg("ellipse", {cx: px, cy: py - 16, rx: 30, ry: 34, fill: color, "fill-opacity": 0.13,
+          stroke: color, "stroke-width": 2, "stroke-dasharray": shield == null ? "4 4" : "none", "data-cue": "inferred-shield"});
+      if (shield != null) {
+        svg("path", {d: `M ${px - 22} ${py + 13} h 44`, stroke: "#273448", "stroke-width": 4});
+        svg("path", {d: `M ${px - 22} ${py + 13} h ${44 * shield}`, stroke: color, "stroke-width": 4,
+          "data-cue": "shield-health"});
+      }
+      const previousRow = records.find((sample) => sample.index === row.index - 1);
+      const previous = previousRow?.fighters.find((item) => item.id === f.id);
+      const damageRise = continuousSamples(previousRow, row) && continuousFighter(previous, f) &&
+        finite(f.damage) && finite(previous.damage) && f.damage > previous.damage;
+      const age = Math.max(0, time - row.time_us);
+      if (damageRise && age < 180000) {
+        const progress = age / 180000;
+        for (let i = 0; i < 8; i++) {
+          const angle = i * Math.PI / 4, inner = 20 + progress * 12, outer = inner + 10;
+          svg("line", {x1: px + Math.cos(angle) * inner, y1: py - 16 + Math.sin(angle) * inner,
+            x2: px + Math.cos(angle) * outer, y2: py - 16 + Math.sin(angle) * outer,
+            stroke: "#ffe0a1", "stroke-width": 3, opacity: 1 - progress, "data-cue": "inferred-damage-spark"});
+        }
+      }
+      if ((f.damage_stop === true || (finite(f.reaction) && f.reaction > 0) || /damage/i.test(f.status_name || "")) &&
+          finite(f.vx) && finite(f.vy) && Math.hypot(f.vx, f.vy) > 0) {
+        const length = Math.hypot(f.vx, f.vy), scale = Math.min(55 / length, 8);
+        const dx = f.vx * scale, dy = -f.vy * scale;
+        svg("path", {d: `M ${px} ${py} l ${dx} ${dy} m ${-dx * 0.22 - dy * 0.15} ${-dy * 0.22 + dx * 0.15} l ${dx * 0.22 + dy * 0.15} ${dy * 0.22 - dx * 0.15} l ${-dx * 0.22 + dy * 0.15} ${-dy * 0.22 - dx * 0.15}`,
+          fill: "none", stroke: "#ffd18a", "stroke-width": 2, "data-cue": "inferred-knockback"});
+      }
+      if (finite(f.battle?.active_attacks) && f.battle.active_attacks > 0)
+        svg("ellipse", {cx: px, cy: py - 16, rx: 28, ry: 25, fill: "none", stroke: "#ffb36b",
+          "stroke-width": 2, "stroke-dasharray": "3 6", "data-cue": "inferred-attack-activity"});
+      if (f.stopped === true || f.damage_stop === true)
+        svg("path", {d: `M ${px - 8} ${py - 48} v 9 m 6 -9 v 9`, stroke: "#ffe0a1", "stroke-width": 3,
+          "data-cue": "observed-stop"});
+    }
+    const portrait = $("show-portraits").checked && portraitAssets.get(f.kind);
+    if (portrait && !brokenAssets.has(portrait)) {
+      svg("circle", {cx: px, cy: py, r: 22, fill: color, opacity: 0.22});
+      const image = svg("image", {href: portrait, x: px - 28, y: py - 48, width: 56, height: 56,
+        preserveAspectRatio: "xMidYMid meet", "data-fighter": f.id,
+        "data-world-x": position.x, "data-world-y": position.y});
+      image.addEventListener("error", () => {
+        brokenAssets.add(portrait);
+        if (currentRow) renderSample(currentRow);
+      });
+    } else svg("circle", {cx: px, cy: py, r: 12, fill: color,
+      "data-fighter": f.id, "data-world-x": position.x, "data-world-y": position.y});
+    if ($("show-labels").checked) {
+      svg("text", {x: px + 18, y: py - 30, fill: color, "font-size": 13, "font-weight": 700},
+        `${f.name} · ${finite(f.damage) ? scalarText(f.damage, 1) + "%" : "damage unknown"}`);
+      svg("text", {x: px + 18, y: py - 15, fill: "#d5deec", "font-size": 10},
+        `${f.status_name ?? "Status unknown"} · stocks ${f.stocks ?? "unknown"}`);
+    }
+    if (finite(f.facing) && f.facing !== 0)
+      svg("line", {x1: px, y1: py, x2: px + Math.sign(f.facing) * 20, y2: py, stroke: color, "stroke-width": 3});
+  }
+}
 function displayValue(value) {
   if (value == null) return "unavailable";
   if (Array.isArray(value)) return value.map(displayValue).join(", ");
@@ -255,7 +437,9 @@ function renderControllers(row) {
     node("strong", `Controller ${displayValue(controller.index)} · ${readProvenance(controller)} · verified-current ${displayValue(controller.verified_current)}`, card);
     renderControllerChannel(card, "Physical", controller.physical);
     renderControllerChannel(card, "Mapped", controller.mapped);
-    node("p", "Verified-current refers to capture provenance, not inferred input timing. Mapped triggers are unavailable, not zero.", card);
+    node("p", controller.provenance === "local_mapper_packet"
+      ? `Local mapper packet · fighter/sample association unknown · physical timestamp ${displayValue(controller.time_us)} µs · post-map timestamp ${displayValue(controller.mapped_time_us)} µs. Latest-slot capture may omit polls; not remote/CPU physical input.`
+      : "Verified-current refers to capture provenance, not inferred input timing. Mapped triggers are unavailable, not zero.", card);
   }
   if (row.input) {
     node("p", `Controller ${row.input.controller} · local fighter ID ${row.local ?? "unknown"}`, parent);
@@ -276,6 +460,18 @@ function renderQueries(row) {
   }
   if (!(row.queries || []).length)
     node("p", "No available queries recorded in this sample; absence is not a zero or false result.", parent);
+  for (const detail of row.geometry || []) {
+    const card = node("div", "", parent);
+    node("strong", `${displayValue(detail.kind)} ${detail.coordinate_space === 'not_geometry' ? 'indexed observation' : 'geometry'} · ${displayValue(detail.availability)} · ${detail.coordinate_space === 'not_geometry' ? 'not geometry' : `${displayValue(detail.coordinate_space)} coordinates`}`, card);
+    node("p", readProvenance(detail), card);
+    node("p", `Source ${displayValue(detail.source)} · argument bits ${displayValue(detail.args)}`, card);
+    node("p", detail.values == null ? "Native detail unavailable; not a zero result." : JSON.stringify(detail.values), card);
+  }
+  if (row.geometry_coverage) {
+    const coverage = row.geometry_coverage;
+    node("p", `Geometry: ${displayValue(coverage.scope)} · dropped ${displayValue(coverage.dropped)} · deduplicated ${displayValue(coverage.deduplicated)} · unavailable ${displayValue(coverage.unavailable)}`, parent);
+    node("p", "Attack endpoints are local; joint transforms are independent observations, not inferred hitbox world positions or collision outcomes.", parent);
+  }
 }
 function captureScope(scope) {
   if (scope == null) return "unavailable";
@@ -327,7 +523,7 @@ function renderSample(row) {
   selected = row.index;
   $("seek").value = row.time_us;
   $("clock").textContent =
-    `${seconds(row.time_us)} · Sample ${row.index + 1}/${summary.count} · Update ${row.update} · Stage ${row.stage ?? "not recorded"} · Interval ${row.interval_us == null ? "n/a" : (row.interval_us / 1000).toFixed(2) + " ms"} · Missing updates ${row.update_gap ?? "0"}`;
+    `${seconds(row.time_us)} · Sample ${row.index + 1}/${summary.count} · Update ${row.update} · Stage ${row.stage ?? "not recorded"} · Interval ${row.interval_us == null ? "n/a" : (row.interval_us / 1000).toFixed(2) + " ms"} · Missing updates ${row.update_gap ?? "0"}${row.captured_state_sha256 ? " · Captured-state SHA-256 " + row.captured_state_sha256 : ""}`;
   $("raw").textContent = JSON.stringify(row, null, 2);
   renderControllers(row);
   renderQueries(row);
@@ -352,10 +548,6 @@ function renderSample(row) {
   const visibleFighters = row.fighters.filter((f) => !hiddenFighters.has(f.id));
   const fighters = $("show-fighters").checked ? visibleFighters : [];
   const objects = $("show-objects").checked ? row.objects || [] : [];
-  const surfaces = $("show-surfaces").checked
-    ? visibleFighters.flatMap((f) => f.surfaces || [])
-    : [];
-  const positioned = fighters.filter((f) => f.situation !== -1);
   const missing = (row.roster || []).filter(
     (item) => !row.fighters.some((f) => f.id === item.id),
   );
@@ -369,85 +561,8 @@ function renderSample(row) {
       "selected-event",
       Number(button.dataset.index) === selected,
     );
-  const xs = [
-      ...positioned.map((f) => f.x),
-      ...objects.map((o) => o.position[0]),
-      ...surfaces.map((s) => s.position[0]),
-    ],
-    ys = [
-      ...positioned.map((f) => f.y),
-      ...objects.map((o) => o.position[1]),
-      ...surfaces.map((s) => s.position[1]),
-    ];
-  const left = Math.min(-120, ...xs) - 20,
-    right = Math.max(120, ...xs) + 20,
-    bottom = Math.min(-60, ...ys) - 20,
-    top = Math.max(120, ...ys) + 20;
-  const x = (value) => 30 + ((value - left) / (right - left)) * 740,
-    y = (value) => 330 - ((value - bottom) / (top - bottom)) * 300;
-  const backdrop = $("stage-art").value;
-  if (backdrop && !brokenAssets.has(backdrop)) {
-    const image = svg("image", {
-      href: backdrop,
-      x: 0,
-      y: 0,
-      width: 800,
-      height: 360,
-      preserveAspectRatio: "xMidYMid slice",
-      opacity: 0.3,
-    });
-    image.addEventListener("error", () => {
-      brokenAssets.add(backdrop);
-      if (currentRow) renderSample(currentRow);
-    });
-  }
-  svg("line", {
-    x1: 30,
-    y1: y(0),
-    x2: 770,
-    y2: y(0),
-    stroke: "#465064",
-    "stroke-dasharray": "5 5",
-  });
-  svg(
-    "text",
-    { x: 36, y: 24, fill: "#aeb8c8", "font-size": 13 },
-    "Position map · auto-fit axes · dashed line is y=0, not a platform",
-  );
-  surfaces.forEach((s) => {
-    svg("circle", {
-      cx: x(s.position[0]),
-      cy: y(s.position[1]),
-      r: 4,
-      fill: "#9be0b2",
-    });
-    svg("line", {
-      x1: x(s.position[0]),
-      y1: y(s.position[1]),
-      x2: x(s.position[0] + s.normal[0] * 10),
-      y2: y(s.position[1] + s.normal[1] * 10),
-      stroke: "#9be0b2",
-    });
-  });
+  renderArena(row);
   objects.forEach((o) => {
-    svg("rect", {
-      x: x(o.position[0]) - 4,
-      y: y(o.position[1]) - 4,
-      width: 8,
-      height: 8,
-      fill: "#ffd18a",
-    });
-    if ($("show-labels").checked)
-      svg(
-        "text",
-        {
-          x: x(o.position[0]) + 8,
-          y: y(o.position[1]),
-          fill: "#ffd18a",
-          "font-size": 11,
-        },
-        `Object ${o.id} · kind ${o.kind}`,
-      );
     const card = node("div", "", $("fighters"));
     card.className = "fighter";
     node("strong", `Attack-observed object ${o.id} · kind ${o.kind}`, card);
@@ -459,45 +574,6 @@ function renderSample(row) {
   });
   fighters.forEach((f) => {
     const color = colors[f.slot % colors.length];
-    if (f.situation !== -1) {
-      const portrait =
-        $("show-portraits").checked && portraitAssets.get(f.kind);
-      if (portrait && !brokenAssets.has(portrait)) {
-        svg("circle", {
-          cx: x(f.x),
-          cy: y(f.y),
-          r: 22,
-          fill: color,
-          opacity: 0.25,
-        });
-        const image = svg("image", {
-          href: portrait,
-          x: x(f.x) - 24,
-          y: y(f.y) - 40,
-          width: 48,
-          height: 48,
-          preserveAspectRatio: "xMidYMid meet",
-        });
-        image.addEventListener("error", () => {
-          brokenAssets.add(portrait);
-          if (currentRow) renderSample(currentRow);
-        });
-      } else svg("circle", { cx: x(f.x), cy: y(f.y), r: 12, fill: color });
-      if ($("show-labels").checked)
-        svg(
-          "text",
-          { x: x(f.x) + 16, y: y(f.y) - 12, fill: color, "font-size": 13 },
-          `${f.name} · ${f.damage.toFixed(1)}%`,
-        );
-      svg("line", {
-        x1: x(f.x),
-        y1: y(f.y),
-        x2: x(f.x) + Math.sign(f.facing) * 20,
-        y2: y(f.y),
-        stroke: color,
-        "stroke-width": 3,
-      });
-    }
     const card = node("div", "", $("fighters"));
     card.className = "fighter";
     card.style.borderColor = color;
@@ -527,15 +603,15 @@ function renderSample(row) {
       card,
     );
     if (f.situation === -1) return;
-    node("p", `Damage ${f.damage.toFixed(1)}% · facing ${f.facing} · animation rate ${f.rate ?? "unknown"}`, card);
+    node("p", `Damage ${scalarText(f.damage, 1)}% · facing ${f.facing} · animation rate ${f.rate ?? "unknown"}`, card);
     node(
       "p",
-      `Position ${f.x.toFixed(2)}, ${f.y.toFixed(2)} · velocity ${f.vx.toFixed(2)}, ${f.vy.toFixed(2)} · motion ${f.motion} · animation frame ${f.frame.toFixed(2)}`,
+      `Position ${scalarText(f.x, 2)}, ${scalarText(f.y, 2)} · velocity ${scalarText(f.vx, 2)}, ${scalarText(f.vy, 2)} · motion ${f.motion} · animation frame ${scalarText(f.frame, 2)}`,
       card,
     );
     node(
       "p",
-      `Shield ${f.shield ? f.shield.map((v) => v.toFixed(1)).join("/") : "unknown"} · jumps ${f.jumps ? f.jumps.join("/") + " used/max" : "unknown"} · stopped ${f.stopped ?? "unknown"} · damage stop ${f.damage_stop ?? "unknown"}`,
+      `Shield ${f.shield ? f.shield.map((v) => scalarText(v, 1)).join("/") : "unknown"} · jumps ${f.jumps ? f.jumps.join("/") + " used/max" : "unknown"} · stopped ${f.stopped ?? "unknown"} · damage stop ${f.damage_stop ?? "unknown"}`,
       card,
     );
     node("p", `Captured ${f.captured ?? "unknown"} · capture links ${f.capture_links ? f.capture_links.join(", ") : "unknown"} · ground contact mask ${f.ground_contact ?? "unknown"} · transition mask ${f.transitions ?? "unknown"}`, card);
@@ -793,8 +869,11 @@ for (const id of [
   "show-labels",
   "show-portraits",
   "stage-art",
+  "show-effects",
+  "show-trails",
+  "smooth-playback",
 ])
-  $(id).onchange = () => {
+  if ($(id)) $(id).onchange = () => {
     if (currentRow) renderSample(currentRow);
   };
 document.addEventListener("keydown", (event) => {
@@ -842,6 +921,7 @@ function tick(now) {
       }
       const row = records[Math.max(0, low - 1)];
       if (row.index !== selected) renderSample(row);
+      renderArena(row, time, records[low]);
       if (time >= summary.duration_us) pause();
     }
   }

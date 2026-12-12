@@ -15,6 +15,9 @@ fn read() {
     READS.with(|v| v.set(v.get() + 1));
 }
 mod game_reader {
+    pub fn object_pointer_aligned(object: *const Object) -> bool {
+        !object.is_null() && object.is_aligned()
+    }
     pub unsafe fn copy_attack_geometry(data: *const AttackGeometry) -> AttackGeometry {
         data.read()
     }
@@ -367,7 +370,7 @@ fn counter_scales_finite_defender_sizes_and_rejects_invalid_scale() {
         assert_eq!(threat.is_some(), expected, "scale {scale}");
         assert_eq!(
             GEOMETRY.with(Cell::get),
-            if scale == 0.5 || scale == 2. { 8 } else { 0 }
+            if scale == 0.5 || scale == 2. { 16 } else { 0 }
         );
     }
 }
@@ -410,7 +413,7 @@ fn counter_movement_and_air_accept_input_fallback_but_landing_requires_native_pe
         let expected = state != status::LANDING;
         assert_eq!(context.can_special, expected);
         assert_eq!(threat.is_some(), expected);
-        assert_eq!(GEOMETRY.with(Cell::get), if expected { 8 } else { 0 });
+        assert_eq!(GEOMETRY.with(Cell::get), if expected { 16 } else { 0 });
     }
 }
 #[test]
@@ -510,7 +513,7 @@ fn full_roster_counter_scan_keeps_close_contact_and_stays_bounded() {
             )
         }
         .unwrap();
-        assert_eq!(GEOMETRY.with(Cell::get), 16 * 8);
+        assert_eq!(GEOMETRY.with(Cell::get), 64);
         {
             assert_eq!(threat.unwrap().id, 22);
             assert_eq!(threat.unwrap().in_frames, 0.);

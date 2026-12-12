@@ -33,6 +33,36 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
     }
 }
 #[test]
+fn mode_rule_addition_bounds_retained_deleted_drafts() {
+    let presets = MenuPresets::EMPTY;
+    let mut menu = MenuSelection::new(&presets);
+    menu.open_mode_list(&presets, MenuRow::RollRules);
+    let slot = PresetSlot::Roll;
+    let limit = slot.max_choices() * 2;
+    menu.catalog_mut().drafts.insert(
+        (slot as usize, limit - 2),
+        catalog::Draft {
+            deleted: true,
+            ..Default::default()
+        },
+    );
+    menu.add_mode_rule(&presets, MenuRow::RollRules);
+    assert!(menu.recipe_editing);
+    assert_eq!(menu.choices[slot as usize], limit - 1);
+    menu.catalog_mut().drafts.get_mut(&(slot as usize, limit - 1)).unwrap().deleted = true;
+    menu.editor = None;
+    menu.recipe_editing = false;
+    menu.mode_rule_list = true;
+    let revision = menu.recipe_revision;
+    let drafts = menu.catalog.as_ref().unwrap().drafts.len();
+    menu.add_mode_rule(&presets, MenuRow::RollRules);
+    assert_eq!(menu.catalog.as_ref().unwrap().drafts.len(), drafts);
+    assert_eq!(menu.recipe_revision, revision);
+    assert!(!menu.recipe_editing);
+    assert!(menu.save_status.as_ref().unwrap().contains("restart"));
+}
+
+#[test]
 fn leaving_rule_editor_for_categories_restores_bindings_and_releases_rule_context() {
     let presets = MenuPresets::default();
     let mut menu = MenuSelection::new(&presets);

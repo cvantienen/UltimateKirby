@@ -22,6 +22,29 @@ import workbench_controller as controller_module
 from workbench_history import History
 
 
+class BattleAssetTests(unittest.TestCase):
+    def test_catalog_maps_existing_portraits_and_serves_only_confined_pngs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            assets = root / 'workbench_ui/smash-ultimate-assets'
+            (assets / 'portraits/full').mkdir(parents=True)
+            (assets / 'stages').mkdir()
+            portrait = assets / 'portraits/full/kirby.png'
+            portrait.write_bytes(b'png')
+            (assets / 'stages/BattlefieldIconSSBU.png').write_bytes(b'png')
+            constants = root / 'crates/kirby_assist_core/src/fighters/fighter_kinds.rs'
+            constants.parent.mkdir(parents=True)
+            constants.write_text('pub const KIRBY: i32 = 0x06;\npub const MARIO: i32 = 0x00;\n')
+            catalog = gui.battle_asset_catalog(root, root)
+            self.assertEqual(catalog['fighters'][0]['kind'], 6)
+            self.assertEqual(len(catalog['fighters']), 1)
+            self.assertEqual(catalog['stages'][0]['name'], 'Battlefield')
+            self.assertEqual(gui.battle_asset_file(root, '/ui/smash-ultimate-assets/portraits/full/kirby.png'), portrait.resolve())
+            for route in ['/ui/smash-ultimate-assets/../secret.png', '/ui/smash-ultimate-assets/stages/missing.png', '/ui/other.png']:
+                with self.assertRaises(ValueError):
+                    gui.battle_asset_file(root, route)
+
+
 class GuiTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir=Path.cwd())

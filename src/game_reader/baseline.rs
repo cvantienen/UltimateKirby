@@ -65,18 +65,20 @@ unsafe fn collect(id: u32) -> Option<FighterSample> {
     let jumps_used = read!(work_int, object, JUMPS_USED);
     let jumps_maximum = read!(work_int, object, JUMPS_MAXIMUM);
     let hit_status = read!(whole_hit_status, object, 0);
+    let ground_contact = CONTACT_MASKS.map(|mask| read!(ground_touch, object, mask));
     let mut additional = AdditionalFighterFacts {
         shield: (shield_current.is_finite() && shield_maximum.is_finite()
             && shield_current >= 0. && shield_maximum > 0.)
             .then_some(ShieldHealth { current: shield_current, maximum: shield_maximum }),
         jumps: (jumps_used >= 0 && jumps_maximum > 0 && jumps_used <= jumps_maximum)
             .then_some(JumpCounts { used: jumps_used, maximum: jumps_maximum }),
-        ground_contact: CONTACT_MASKS.map(|mask| read!(ground_touch, object, mask)),
+        ground_contact,
         hit_status: (0..=3).contains(&hit_status).then_some(hit_status),
         transitions: OBSERVED_TRANSITIONS.map(|term| read!(transition_enabled, object, term)),
         battle: None,
-        surfaces: CONTACT_MASKS.map(|mask| {
-            if !read!(ground_touch, object, mask) { return None; }
+        surfaces: std::array::from_fn(|index| {
+            if !super::recorder::enabled() || !ground_contact[index] { return None; }
+            let mask = CONTACT_MASKS[index];
             let position = read!(ground_touch_position, object, mask);
             let normal = read!(ground_touch_normal, object, mask);
             let values = [position.x, position.y, normal.x, normal.y];

@@ -27,7 +27,7 @@ pub(crate) unsafe fn manager_pointer(slot: *const *mut Object) -> *mut Object {
 /// # Safety
 /// `data` must point to a live, aligned native attack record.
 pub(crate) unsafe fn copy_attack_geometry(data: *const AttackGeometry) -> AttackGeometry {
-    data.read()
+    native::copy_attack_geometry_prefix(data)
 }
 
 /// Borrows executable bytes for the existing startup signature check.
@@ -44,6 +44,7 @@ pub mod recording;
 mod recorder;
 mod cached;
 mod coordinator;
+mod local_packets;
 pub mod sampling;
 pub use cached::counts;
 pub use coordinator::{latest, metrics};
@@ -54,7 +55,9 @@ pub(crate) use cached::{
     motion_rate, pos_x, pos_y, previous_status, situation_kind, speed_x, speed_y, status_kind,
     team, work_float, work_int,
 };
-pub(crate) use coordinator::sample_mapper;
+pub(crate) use coordinator::{sample_mapper, packet_fence};
+pub(crate) use recorder::{local_packet, local_packet_dropped};
+pub(crate) use local_packets::Packet as LocalPacket;
 pub(crate) use recorder::{install as install_recorder, phase as recording_phase, ended as recording_ended, result as recording_result};
 
 pub(crate) use cached::{fighter_kind, is_link};

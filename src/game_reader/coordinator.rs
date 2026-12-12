@@ -122,6 +122,15 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
     }))
 }
 
+/// Copied lifecycle fence only: this never samples additional fighters.
+pub(crate) fn packet_fence() -> Option<(u64, u64, Instant)> {
+    let revision = REVISION.load(Ordering::Acquire);
+    let sampler = SAMPLER.try_lock().ok()?;
+    let latest = sampler.latest?;
+    (REVISION.load(Ordering::Acquire) == revision)
+        .then_some((sampler.generation(), revision, latest.captured))
+}
+
 fn suspend() {
     REVISION.fetch_add(1, Ordering::AcqRel);
     if let Ok(mut sampler) = SAMPLER.try_lock() {

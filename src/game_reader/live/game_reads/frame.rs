@@ -49,8 +49,30 @@ pub(super) struct FrameReads {
     damage_launch: std::cell::Cell<Option<(u32, [f32; 2])>>,
     /// Lazily cached validated ground-brake parameter for one object.
     ground_brake: std::cell::Cell<Option<(u32, Option<f32>)>>,
+    guard_threat: std::cell::Cell<Option<([u32; 13], bool)>>,
 }
 impl FrameReads {
+    /// Reuse the entire bounded attack scan only inside this observation.
+    pub fn guard_threat(
+        &self,
+        own: u32,
+        position: [f32; 2],
+        velocity: [f32; 2],
+        e: kirby_assist_core::policies::autopilot_guard::Envelope,
+        scan: impl FnOnce() -> bool,
+    ) -> bool {
+        let key = [own, position[0].to_bits(), position[1].to_bits(),
+            velocity[0].to_bits(), velocity[1].to_bits(), e.scan_x.to_bits(),
+            e.scan_y.to_bits(), e.warning_x.to_bits(), e.warning_y.to_bits(),
+            e.half_width.to_bits(), e.height.to_bits(), e.half_depth.to_bits(), e.forecast.to_bits()];
+        if let Some((previous, result)) = self.guard_threat.get() {
+            if previous == key { return result; }
+        }
+        let result = scan();
+        self.guard_threat.set(Some((key, result)));
+        result
+    }
+
     cached_reads! {
         /// Caches whether either capture-related link slot is active.
         ///

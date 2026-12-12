@@ -151,6 +151,10 @@ impl MenuSelection {
             _ => PresetSlot::Roll,
         };
         let next = self.choice_end(presets, slot);
+        if next >= slot.max_choices() * 2 {
+            self.save_status = Some("Save and restart before adding more options".into());
+            return;
+        }
         let (id, _) = self.fresh_choice_id(
             presets,
             slot,

@@ -1574,6 +1574,47 @@ fn attacker_progress_releases_failed_counter_with_frozen_defender_animation() {
 }
 
 #[test]
+fn unrelated_or_invalid_threats_do_not_advance_a_frozen_delivery_deadline() {
+    for candidate in [
+        Threat { id: 8, ..threat(7) },
+        Threat { motion: 10, ..threat(7) },
+        Threat { motion: 0, ..threat(7) },
+        Threat { in_frames: -1.0, ..threat(7) },
+        Threat { in_frames: 8.0, ..threat(7) },
+    ] {
+        let mut counter = Counter::new();
+        let c = context();
+        counter.sample(true, Some(config()), c, Some(threat(7)));
+        counter.mapped();
+        for tick in 1..=2 {
+            counter.poll_receipt(tick);
+            let next = Threat { frame: candidate.frame + tick as f32, ..candidate };
+            assert_eq!(counter.sample(true, Some(config()), c, Some(next)), ControllerOutput::NONE);
+        }
+        assert!(counter.awaiting_receipt());
+        assert!(!counter.release_pending);
+    }
+}
+
+#[test]
+fn a_non_owner_poll_cannot_acknowledge_counter_delivery() {
+    let mut runtime = Runtime::new();
+    runtime.evaluate(|policy| policy.sample(true, Some(config()), context(), Some(threat(7))));
+    assert!(!runtime.acknowledge(1, true, true, true, false));
+    assert!(!runtime.policy().awaiting_receipt());
+    assert_eq!(runtime.output().requested, MAPPER_B);
+    assert!(!runtime.acknowledge(2, true, true, true, true));
+    assert!(runtime.policy().awaiting_receipt());
+}
+
+#[test]
+fn active_attacker_relevance_still_requires_valid_counter_geometry() {
+    let invalid = Config { half_width: f32::NAN, ..config() };
+    assert!(!attacker_relevant(invalid, [0.; 3], [0.; 2], [0.; 3], [0.; 2], true));
+    assert!(attacker_relevant(config(), [0.; 3], [0.; 2], [100.; 3], [0.; 2], true));
+}
+
+#[test]
 fn runtime_counter_acknowledges_only_delivered_down_special_and_preserves_receipt() {
     let mut runtime = Runtime::new();
     runtime.evaluate(|policy| policy.sample(true, Some(config()), context(), Some(threat(7))));

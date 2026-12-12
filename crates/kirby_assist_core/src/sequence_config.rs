@@ -132,16 +132,17 @@ mod library {
             library
         }
         /// Replace only the saved fighter, retaining every other packed fighter and shared template.
-        pub fn replace_fighter(&mut self, kind: i32, catalog: Catalog) {
-            let replacement = Self::from_catalog(catalog);
+        pub fn replace_fighter(&mut self, kind: i32, mut catalog: Catalog) {
+            catalog.entries.retain(|entry| entry.fighter_kind == kind);
+            catalog.tuning.retain(|fighter_kind, _| *fighter_kind == kind);
+            let mut replacement = Self::from_catalog(catalog);
             if let Some(old) = self.fighters.remove(&kind) {
                 self.entries -= old.entries.len();
             }
             self.tuning.remove(&kind);
-            for (fighter_kind, fighter) in replacement.fighters {
-                debug_assert_eq!(fighter_kind, kind);
+            if let Some(fighter) = replacement.fighters.remove(&kind) {
                 self.entries += fighter.entries.len();
-                self.fighters.insert(fighter_kind, fighter);
+                self.fighters.insert(kind, fighter);
             }
             self.tuning.extend(replacement.tuning);
         }

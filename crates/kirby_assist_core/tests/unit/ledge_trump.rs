@@ -134,6 +134,24 @@ fn tap_runs_both_ledges_and_releases_at_catch_without_a_followup() {
 }
 
 #[test]
+fn priority_takeover_consumes_held_trigger_until_a_new_press() {
+    for started in [false, true] {
+        let mut state = LedgeTrump::default();
+        if started {
+            assert!(state.sample(true, 0, true, context(), Some(edge())).owned != 0);
+        }
+        assert_eq!(state.sample(false, 1, true, context(), None), ControllerOutput::default());
+        assert!(!state.active());
+        assert!(!state.needs_edge(true));
+        assert_eq!(state.sample(true, 1, true, context(), Some(edge())), ControllerOutput::default());
+        assert_eq!(state.sample(true, 2, true, context(), Some(edge())), ControllerOutput::default());
+        state.sample(true, 3, false, context(), None);
+        assert!(state.needs_edge(true));
+        assert!(state.sample(true, 4, true, context(), Some(edge())).owned != 0);
+    }
+}
+
+#[test]
 fn holding_down_cannot_relaunch_after_catch() {
     let mut state = LedgeTrump::default();
     state.sample(true, 0, true, context(), Some(edge()));

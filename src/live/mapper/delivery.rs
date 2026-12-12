@@ -97,7 +97,7 @@ pub(super) fn record_mapped_grabs(
     grab_handoff: Option<(i64, Option<Owner>, bool, bool)>,
 ) {
     if let Some((tick, target)) = auto_grab {
-        state.survival.oos.acknowledge_grab(tick, target);
+        state.survival.oos.acknowledge_mapped_grab(tick, target, mapped.buttons);
     }
     if let Some((tick, owner, grab, eligible)) = grab_handoff {
         state.combat.grab_handoff.mapped(
@@ -178,10 +178,10 @@ pub(super) unsafe fn record_mapped_delivery(
     if let Some(tick) = feedback.spacing_tick {
         state.combat.spacing.acknowledge(tick, mapped.buttons);
     }
-    record_mapped_manual_jump(&mut state, mapped, feedback.manual_jump);
+    record_mapped_manual_jump(&mut state, &mapped, feedback.manual_jump);
     record_mapped_reflector(
         &mut state,
-        mapped,
+        &mapped,
         feedback.reflect,
         feedback.reflector_tick,
     );
@@ -193,7 +193,7 @@ pub(super) unsafe fn record_mapped_delivery(
     }
     record_mapped_grabs(
         &mut state,
-        mapped,
+        &mapped,
         feedback.auto_grab,
         feedback.grab_handoff,
     );
@@ -202,12 +202,12 @@ pub(super) unsafe fn record_mapped_delivery(
     state.combat.reactions.delivery_tick(delivery_tick);
     record_mapped_dodges(
         &mut state,
-        mapped,
+        &mapped,
         guard,
         feedback.dodge_punish_grab,
         feedback.auto_dodge,
     );
-    record_mapped_up_special(&mut state, mapped, feedback.auto_up_special);
+    record_mapped_up_special(&mut state, &mapped, feedback.auto_up_special);
     if guard && !state.delivery.last_mapped_guard {
         if let Some(tech) = state.survival.tech_input.as_mut() {
             if feedback.tech_applied {
@@ -282,6 +282,12 @@ pub(super) unsafe fn finish_mapper_overlay(
     session_ticket: SessionTicket,
     preparation: MapperPreparation,
 ) {
+    if output.is_null() || !output.cast::<MappedInputs>().is_aligned() {
+        if let Some(saved) = preparation.restore {
+            saved.restore();
+        }
+        return;
+    }
     let state_guard = STATE.try_lock().ok();
     let current = state_guard.as_ref().is_some_and(|state| {
         runtime::mapper_output_current(state, index, session_ticket, preparation.publication)

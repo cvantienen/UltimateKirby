@@ -134,7 +134,7 @@ pub(super) fn poll_maintenance() {
     #[cfg(not(test))]
     menu::finish_deferred_clear();
     let cleanup = cleanup_pending() && !super::MASTER_IN_MATCH.load(Ordering::Acquire);
-    if !cleanup && !save::has_result() {
+    if !cleanup && !save::has_result() && !preferences::has_result() {
         return;
     }
     let Ok(mut state) = super::STATE.try_lock() else {
@@ -150,10 +150,12 @@ pub(super) fn poll_maintenance() {
         if save::has_result() {
             menu.poll_save_result();
         }
+        menu.poll_appearance_result();
     } else {
         // The owner may have been removed after Training ended. Join only an
         // already-finished worker and release its result instead of retaining it.
         drop(save::poll());
+        drop(preferences::poll(Default::default()));
         if cleanup {
             CLEANUP_PENDING.store(false, Ordering::Release);
         }
@@ -248,6 +250,15 @@ impl SettingsMenu {
     /// Polls the save worker and reconciles a completed result.
     pub(super) fn poll_save_result(&mut self) -> bool {
         save::poll().is_some_and(|result| self.apply_save_result(result, PROFILES.get()))
+    }
+    fn poll_appearance_result(&mut self) {
+        if let Some(message) = preferences::poll(self.appearance) {
+            self.appearance_status = Some(message.clone());
+            if let Some(selection) = self.current_mut() {
+                selection.appearance_status = Some(message);
+                bump_content(selection);
+            }
+        }
     }
     /// Combines the base enablement with current ledge/sequence holds.
     pub fn sequence_enabled(&self, base: bool) -> bool {

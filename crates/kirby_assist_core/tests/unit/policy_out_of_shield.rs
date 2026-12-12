@@ -7,6 +7,23 @@ use crate::policies::spot_dodge::roll_read::Target as ObservedTarget;
 use crate::config::settings::AssistSettings;
 
 #[test]
+fn reliability_acquisition_uses_live_follow_instead_of_same_actor_snapshot() {
+    let stale = ObservedTarget { id: 2, position: [5.0, 0.0],
+        status: crate::fighters::native_states::status::ATTACK,
+        situation: crate::fighters::native_states::situation::GROUND,
+        motion: 1, frame: 1.0, rate: 1.0, velocity_x: 0.0,
+        vulnerable_in: Some(0.0), actionable_in: Some(10.0) };
+    let mut targets = [None; 8];
+    targets[0] = Some(stale);
+    let live = Opponent { id: 2, position: [30.0, 0.0], vulnerable: false, ..Default::default() };
+    let accept = |enemy: Opponent| enemy.vulnerable && target_within_range([0.0; 2], enemy.position, 10.0, 10.0);
+    assert!(super::nearest_enemy(0.0, &targets, Some(live), accept).is_none());
+    let live = Opponent { position: [6.0, 0.0], vulnerable: true, ..live };
+    assert_eq!(super::nearest_enemy(0.0, &targets, Some(live), accept), Some(live));
+    assert_eq!(super::nearest_enemy(0.0, &targets, None, accept), Some(copied_target(&stale)));
+}
+
+#[test]
 fn punish_feasibility_uses_contact_deadline_and_vertical_projection() {
     let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
         grounded: true, status: crate::fighters::native_states::GUARD,

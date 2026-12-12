@@ -104,6 +104,7 @@ pub(super) fn is_predicate(action: Action) -> bool {
                 | Action::Chase { .. }
                 | Action::Approach { .. }
                 | Action::Drift { .. }
+                | Action::LedgePosition { .. }
         )
 }
 /// Predicates with no scheduled input boundary a observation gap could miss.

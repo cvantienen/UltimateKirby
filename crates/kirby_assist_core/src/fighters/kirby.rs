@@ -67,6 +67,7 @@ mod fair_followup {
     pub struct FairFollowup {
         /// Previous Kirby observation used to detect native progress.
         last: Option<FairContext>,
+        last_velocity_y: Option<f32>,
         /// Controller request retained across duplicate mapper polls.
         output: ControllerOutput,
         /// Whether first-hit fair has armed the landing follow-up.
@@ -108,9 +109,10 @@ mod fair_followup {
             if self.last.is_some_and(|last| last.object != ctx.object) {
                 *self = Self::default();
             }
-            if self.last == Some(ctx) {
+            if self.last == Some(ctx) && self.last_velocity_y == Some(velocity_y) {
                 return self.output;
             }
+            self.last_velocity_y = Some(velocity_y);
             let native_progress = !ctx.stopped
                 && self.last.is_none_or(|last| {
                     ctx.status != last.status

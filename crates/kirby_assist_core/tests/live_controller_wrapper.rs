@@ -41,7 +41,8 @@ fn leased_mapper_exits_capture_final_output_without_resampling_physical_packets(
         .split("// Exported ControlModule symbol").next().unwrap();
     let lease = map.split("impl Drop for RecordingLease").nth(1).unwrap()
         .split("let _recording_lease").next().unwrap();
-    assert!(lease.find("if let Some(sample)").unwrap() < lease.find("controller::mapped_inputs").unwrap());
+    assert!(map.find("controller::local_controller").unwrap() < map.find("game::sample_mapper").unwrap());
+    assert!(lease.find("game::local_packet").unwrap() < lease.find("if let Some(sample)").unwrap());
     assert!(lease.find("is_aligned()").unwrap() < lease.find("controller::mapped_inputs").unwrap());
     assert!(lease.find("queries::recording_enabled()").unwrap() < lease.find("controller::mapped_inputs").unwrap());
     assert!(lease.find("queries::final_mapped").unwrap() < lease.find("queries::finish").unwrap());
@@ -178,6 +179,24 @@ fn preserves_a_null_controller_pointer() {
 }
 
 #[test]
+fn local_mapper_capture_accepts_other_valid_npads_without_selecting_a_fighter() {
+    let mut native: controller::Controller = unsafe { std::mem::zeroed() };
+    native.npad = 6;
+    let mut wrapper = Wrapper { prefix: [0; 0x10], controller: &mut native };
+    let pointer = (&mut wrapper as *mut Wrapper).cast();
+    unsafe {
+        assert_eq!(controller::local_controller(pointer, 2), Some(wrapper.controller));
+        assert!(controller::selected_controller(pointer, 2, 0).is_none());
+        (*wrapper.controller).npad = HANDHELD_NPAD_ID;
+        assert_eq!(controller::local_controller(pointer, 7), Some(wrapper.controller));
+        (*wrapper.controller).npad = 8;
+        assert!(controller::local_controller(pointer, 2).is_none());
+        assert!(controller::local_controller(pointer, -1).is_none());
+        assert!(controller::local_controller(pointer, 8).is_none());
+    }
+}
+
+#[test]
 fn selects_only_the_configured_controller_and_valid_mapper_slot() {
     let mut controller: controller::Controller = unsafe { std::mem::zeroed() };
     controller.npad = 3;
@@ -219,6 +238,19 @@ fn rejects_misaligned_wrapper_and_controller_before_reading_fields() {
     assert!(unsafe {
         controller::selected_controller((&mut wrapper as *mut Wrapper).cast(), 0, 0)
     }.is_none());
+}
+
+#[test]
+fn mapped_packet_copy_does_not_alias_later_native_output() {
+    let mut native = controller::MappedInputs {
+        buttons: 17, left_x: -23, left_y: 42, right_x: 6, right_y: -7,
+    };
+    let copied = unsafe { controller::mapped_inputs((&native as *const controller::MappedInputs).cast()) };
+    native.buttons = 99;
+    native.left_x = 127;
+    assert_eq!((copied.buttons, copied.left_x, copied.left_y, copied.right_x, copied.right_y),
+        (17, -23, 42, 6, -7));
+    assert_eq!((native.buttons, native.left_x), (99, 127));
 }
 
 #[test]

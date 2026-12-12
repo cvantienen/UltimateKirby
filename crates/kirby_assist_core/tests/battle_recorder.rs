@@ -6,6 +6,11 @@ mod sampling;
 mod recording;
 #[path = "../../../src/game_reader/recorder.rs"]
 mod recorder;
+#[path = "../../../src/game_reader/local_packets.rs"]
+mod local_packets;
+mod coordinator {
+    pub(crate) fn packet_fence() -> Option<(u64, u64, std::time::Instant)> { None }
+}
 
 use recorder::{SaveError, State};
 use recording::{EndReason, Recording, HEADER_LEN};
@@ -22,7 +27,7 @@ fn state(now: Instant, bytes: usize) -> State {
 }
 
 #[test]
-fn single_eighteen_mib_buffer_is_recycled_after_saving() {
+fn single_twenty_four_mib_buffer_is_recycled_after_saving() {
     let now = Instant::now();
     let capacity = recording::DEFAULT_PAYLOAD_LIMIT;
     let mut state = state(now, capacity);

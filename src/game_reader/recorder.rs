@@ -14,6 +14,15 @@ static SERVICE: OnceLock<Service> = OnceLock::new();
 static ACTIVE: AtomicBool = AtomicBool::new(true);
 static STARTUP_FAILURE: AtomicU64 = AtomicU64::new(0);
 static CONTENDED_SAMPLES: AtomicU64 = AtomicU64::new(0);
+static LOCAL_PACKETS: Mutex<super::local_packets::Packets> = Mutex::new(super::local_packets::Packets::new());
+static PACKET_CONTENTION: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn local_packet_dropped() { PACKET_CONTENTION.fetch_add(1, Ordering::Relaxed); }
+
+pub(crate) fn local_packet(packet: super::local_packets::Packet) {
+    if let Ok(mut packets) = LOCAL_PACKETS.try_lock() { packets.push(packet); }
+    else { PACKET_CONTENTION.fetch_add(1, Ordering::Relaxed); }
+}
 
 fn loss_reason(error: &RecordingError, truncated: bool) -> LossReason {
     match error {
@@ -55,6 +64,7 @@ impl State {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn observe(&mut self, sample: MatchSample, now: Instant) {
         self.observe_objects(sample, now, &[]);
     }
@@ -146,6 +156,13 @@ impl State {
         if self.last_sample.take().is_some() { self.inactive_since = now; }
         if self.generation.take().is_some() {
             if let Some(buffer) = self.buffer.as_mut() {
+                // Charge unflushed packets to their ending session, never the
+                // next match. No synthetic terminal sample is introduced.
+                if let Ok(mut packets) = LOCAL_PACKETS.try_lock() {
+                    let (_, dropped) = packets.drain(None, now);
+                    let dropped = u64::from(dropped).saturating_add(PACKET_CONTENTION.swap(0, Ordering::Relaxed));
+                    buffer.note_observation_omissions(0, dropped, Default::default());
+                }
                 let _ = buffer.finish(reason);
                 self.pending = true;
             }
@@ -375,7 +392,8 @@ pub fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample]) {
 }
 
 /// Attach only copied lease observations; contention is an explicit callback omission.
-pub(crate) fn enrich(sample: MatchSample, queries: &[super::recording::QueryObservation], controllers: &[super::recording::ControllerObservation], coverage: super::recording::Coverage) {
+pub(crate) fn enrich(sample: MatchSample, queries: &[super::recording::QueryObservation], controllers: &[super::recording::ControllerObservation], mut coverage: super::recording::Coverage,
+    geometry: &[super::recording::GeometryObservation], geometry_coverage: super::recording::GeometryCoverage) {
     let Some(service) = SERVICE.get() else { return; };
     let Ok(mut state) = service.state.try_lock() else {
         service.contend_coverage(&sample, queries.len(), controllers.len(), 2 | 4, coverage);
@@ -385,7 +403,35 @@ pub(crate) fn enrich(sample: MatchSample, queries: &[super::recording::QueryObse
     let Some(buffer) = state.buffer.as_mut() else { return; };
     // Never charge a newer match's observations to a previous pending recording.
     if buffer.generation() != Some(sample.generation) { return; }
-    if let Err(error) = buffer.attach_observations(sample.generation, sample.update, queries, controllers, coverage) {
+    let mut combined = [None; 8];
+    let mut len = 0;
+    let fence = super::coordinator::packet_fence().filter(|(generation, _, _)| *generation == sample.generation)
+        .map(|(generation, revision, _)| (generation, revision));
+    if let Ok(mut packets) = LOCAL_PACKETS.try_lock() {
+        let (packets, dropped) = packets.drain(fence, Instant::now());
+        coverage.controller_dropped = coverage.controller_dropped.saturating_add(dropped);
+        for packet in packets.into_iter().flatten() {
+            if buffer.accepts_local_packet(&packet, Instant::now()) {
+                combined[len] = Some(packet); len += 1;
+            } else { coverage.controller_dropped = coverage.controller_dropped.saturating_add(1); }
+        }
+    }
+    coverage.controller_dropped = coverage.controller_dropped.saturating_add(PACKET_CONTENTION.swap(0, Ordering::Relaxed).min(u32::MAX as u64) as u32);
+    // The detached packet owns exact pre/post timestamps. Do not overwrite it
+    // with assistance-path observations taken later in the same mapper poll.
+    for controller in controllers {
+        if !combined[..len].iter().flatten().any(|packet| packet.index == controller.index) {
+            if len < 8 { combined[len] = Some(*controller); len += 1; }
+            else { coverage.controller_dropped = coverage.controller_dropped.saturating_add(1); }
+        }
+    }
+    if len != 0 { coverage.scope |= 2; }
+    let combined = combined.map(|packet| packet.unwrap_or(super::recording::ControllerObservation {
+        detached: false, mapped_captured: None, index: 0, object: 0, update: sample.update,
+        captured: sample.captured, current: false, physical: None, mapped: None,
+    }));
+    let controllers = &combined[..len];
+    if let Err(error) = buffer.attach_details(sample.generation, sample.update, queries, controllers, coverage, geometry, geometry_coverage) {
         buffer.note_omissions(1);
         buffer.note_observation_omissions(queries.len() as u64, controllers.len() as u64, coverage);
         let reason = loss_reason(&error, buffer.truncated());

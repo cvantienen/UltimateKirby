@@ -42,8 +42,35 @@ article {
 :root {
   color-scheme: dark;
   font: 15px system-ui;
-  background: #101114;
+  background: #0b101b;
   color: #e7e9ed;
+}
+.match-result {
+  padding: 18px 22px;
+  margin-bottom: 18px;
+  border: 1px solid #58647a;
+  border-radius: 12px;
+  background: linear-gradient(125deg, #283349, #172134);
+}
+.match-result.confirmed {
+  border-color: #70c6ad;
+  background: linear-gradient(125deg, #194338, #172134);
+}
+.match-result strong {
+  font-size: 1.35rem;
+  display: block;
+}
+.match-result span {
+  color: #b8c7dc;
+  font-variant-numeric: tabular-nums;
+}
+.match-result p { margin: 8px 0; }
+.metric { overflow-wrap: anywhere; max-width: 100%; }
+#clock { overflow-wrap: anywhere; font-size: 0.85rem; }
+#arena { min-height: 260px; }
+.playback-panel > section { background: #131b29; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; }
 }
 * {
   box-sizing: border-box;

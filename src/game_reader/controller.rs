@@ -202,14 +202,22 @@ pub(crate) unsafe fn selected_controller(
     {
         return None;
     }
+    let controller = local_controller(wrapper, index)?;
+    (selected_controller_mapper(player_index, (*controller).npad, index) == Some(index))
+        .then_some(controller)
+}
+
+/// Validates a local NPad packet without assigning a fighter or configured player.
+/// # Safety
+/// The callback must supply a readable wrapper for the pinned mapper ABI.
+pub(crate) unsafe fn local_controller(wrapper: *mut c_void, index: i32) -> Option<*mut Controller> {
+    if wrapper.is_null() || !wrapper.cast::<*mut Controller>().is_aligned()
+        || !(0..MAPPER_SLOT_COUNT).contains(&index) { return None; }
     let controller = controller_from_wrapper(wrapper);
-    if controller.is_null()
-        || !controller.is_aligned()
-        || selected_controller_mapper(player_index, (*controller).npad, index) != Some(index)
-    {
-        return None;
-    }
-    Some(controller)
+    if controller.is_null() || !controller.is_aligned() { return None; }
+    let npad = (*controller).npad;
+    ((0..8).contains(&npad)
+        || npad == kirby_assist_core::shared::native_input::HANDHELD_NPAD_ID).then_some(controller)
 }
 
 /// Stores the state of a controller for later restoration, including button traces, stick positions, and trigger values.
@@ -280,6 +288,7 @@ pub(crate) unsafe fn consume_menu_input(
 /// reserved taunts which may otherwise survive native repeat/history handling.
 #[repr(C)]
 /// Native mapper result layout copied from the pinned input ABI.
+#[derive(Clone, Copy)]
 pub(crate) struct MappedInputs {
     /// Mapped canonical button bitfield returned by the native mapper.
     pub(crate) buttons: u32,
@@ -356,11 +365,11 @@ pub(crate) unsafe fn autorepeat(controller: *mut Controller) -> u32 {
     (*controller).autorepeat[0]
 }
 
-/// Borrows the current native mapper result without copying or resampling it.
+/// Copies the current native mapper result without retaining a native borrow.
 /// # Safety
-/// `output` must remain readable and unmodified for the returned borrow.
-pub(crate) unsafe fn mapped_inputs<'a>(output: *const c_void) -> &'a MappedInputs {
-    &*output.cast::<MappedInputs>()
+/// `output` must point to a readable, aligned native mapper result during the copy.
+pub(crate) unsafe fn mapped_inputs(output: *const c_void) -> MappedInputs {
+    *output.cast::<MappedInputs>()
 }
 
 /// Preserves the existing native auto-repeat read-modify-write operation.

@@ -240,6 +240,9 @@ mod game_reader {
             z: a.position[2] + (*p).z,
         };
     }
+    pub unsafe fn get_stick_x(_: *mut Object) -> f32 { 0. }
+    pub unsafe fn get_stick_y(_: *mut Object) -> f32 { 0. }
+    pub unsafe fn game_command_flags(_: *mut Object, _: i32) -> i32 { 0 }
     pub unsafe fn check_button_on(o: *mut Object, button: i32) -> bool {
         assert!(matches!(button, 0x3 | 0x10));
         actor(o).guard & (1 << button) != 0
@@ -803,6 +806,24 @@ fn distant_roots_do_not_hide_disjoint_fighter_weapon_or_item_hitboxes() {
 }
 
 #[test]
+fn repeated_guard_consumers_share_one_scan_but_changed_inputs_refresh_it() {
+    use kirby_assist_core::policies::autopilot_guard::Envelope;
+    let reads = frame::FrameReads::default();
+    let calls = std::cell::Cell::new(0);
+    let scan = || { calls.set(calls.get() + 1); true };
+    assert!(reads.guard_threat(1, [0.; 2], [0.; 2], Envelope::default(), scan));
+    assert!(reads.guard_threat(1, [0.; 2], [0.; 2], Envelope::default(), scan));
+    assert_eq!(calls.get(), 1);
+    assert!(reads.guard_threat(1, [1., 0.], [0.; 2], Envelope::default(), scan));
+    assert!(reads.guard_threat(1, [1., 0.], [0.; 2],
+        Envelope { forecast: 2., ..Envelope::default() }, scan));
+    assert_eq!(calls.get(), 3);
+    let next = frame::FrameReads::default();
+    assert!(next.guard_threat(1, [0.; 2], [0.; 2], Envelope::default(), scan));
+    assert_eq!(calls.get(), 4);
+}
+
+#[test]
 fn harmless_hitboxes_cannot_exhaust_guard_scan_and_latch_shield() {
     let mut own = Actor::new(1);
     SOURCES.with(|sources| {
@@ -826,6 +847,22 @@ fn harmless_hitboxes_cannot_exhaust_guard_scan_and_latch_shield() {
             kirby_assist_core::policies::autopilot_guard::Envelope::default(),
         )
     });
+}
+
+#[test]
+fn distant_unavailable_geometry_does_not_create_a_stage_wide_guard_warning() {
+    let mut own = Actor::new(1);
+    let mut enemy = Box::new(Actor::new(2));
+    enemy.position = [200., 100., 0.];
+    enemy.geometry.x = f32::NAN;
+    SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
+    assert!(!unsafe {
+        observations::incoming_fighter_attack(
+            &frame::FrameReads::default(), own.object(), 1, [0.; 2], [0.; 2],
+            kirby_assist_core::policies::autopilot_guard::Envelope::default(),
+        )
+    });
+    SOURCES.with(|s| s.borrow_mut().clear());
 }
 
 #[test]
@@ -998,7 +1035,7 @@ fn unknown_defender_bounds_or_unsupported_attack_size_cannot_prove_a_guard_gap()
             2 => own.scale = 11.,
             3 => own.position[2] = f32::NAN,
             4 => own.position[0] = f32::NAN,
-            5 => enemy.geometry.size = 101.,
+            5 => { enemy.geometry.size = 101.; enemy.position[0] = 10.; },
             6 => own.scale = 0.5,
             _ => own.scale = 2.,
         }

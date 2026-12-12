@@ -17,7 +17,6 @@ enum Query {
     CheckButtonOn = 7,
     AttackInflictionNow = 8,
     AttackActive = 9,
-    HitStatus = 10,
     Scale = 11,
     PosZ = 12,
     PassableGround = 13,
@@ -49,6 +48,15 @@ enum Query {
     ReservedLaunchY = 39,
     TotalHitStatus = 40,
     AttackerEntry = 41,
+    EffectiveButtonOn = 42,
+    EffectiveStickX = 43,
+    EffectiveStickY = 44,
+    EffectiveCommandFlags = 45,
+    KineticType = 46,
+    SlowRate = 47,
+    WorldMoveSeed = 48,
+    AttackContactMask = 49,
+    AttackStatusContactMask = 50,
 }
 
 impl Query {
@@ -63,15 +71,21 @@ struct Observations {
     controller_len: usize,
     len: usize,
     coverage: super::recording::Coverage,
+    geometry: [Option<super::recording::GeometryObservation>; super::recording::GEOMETRY_LIMIT],
+    geometry_len: usize,
+    geometry_coverage: super::recording::GeometryCoverage,
 }
 thread_local! {
     static OBSERVATIONS: RefCell<Observations> = RefCell::new(Observations {
         queries: [super::recording::QueryObservation { object: 0, update: 0, captured: Instant::now(), query: 1, value_type: 4, args: [0; 5], value: 0 }; CAPACITY],
-        controllers: [super::recording::ControllerObservation { index: 0, object: 0, update: 0, captured: Instant::now(), current: false, physical: None, mapped: None }; 8],
+        controllers: [super::recording::ControllerObservation { detached: false, mapped_captured: None, index: 0, object: 0, update: 0, captured: Instant::now(), current: false, physical: None, mapped: None }; 8],
         len: 0, controller_len: 0, coverage: super::recording::Coverage::default(),
+        geometry: [None; super::recording::GEOMETRY_LIMIT], geometry_len: 0,
+        geometry_coverage: super::recording::GeometryCoverage::default(),
     });
 }
 
+#[cfg(test)]
 pub(crate) fn observations(f: impl FnOnce(&[super::recording::QueryObservation], &[super::recording::ControllerObservation], super::recording::Coverage)) {
     if !super::recorder::enabled() { return; }
     OBSERVATIONS.with(|observations| {
@@ -83,10 +97,74 @@ pub(crate) fn observations(f: impl FnOnce(&[super::recording::QueryObservation],
 }
 
 pub(crate) fn finish(sample: super::sampling::MatchSample) {
-    observations(|queries, controllers, coverage| super::recorder::enrich(sample, queries, controllers, coverage));
+    if !recording_enabled() { return; }
+    OBSERVATIONS.with(|o| {
+        let o = o.borrow();
+        let details = o.geometry.map(|g| g.unwrap_or(super::recording::GeometryObservation {
+            object: 0, update: 0, captured: sample.captured, kind: 1, availability: 2,
+            args: [0; 2], node: 0, floats: [0.; 11], ints: [0; 4],
+        }));
+        super::recorder::enrich(sample, &o.queries[..o.len], &o.controllers[..o.controller_len],
+            o.coverage, &details[..o.geometry_len], o.geometry_coverage);
+    });
 }
 
 pub(crate) fn recording_enabled() -> bool { super::recorder::enabled() }
+
+/// Capture bounded combat scalars even when no assistance policy requests them.
+/// Runs after delivery and reuses identical reads already made by assistance.
+pub(crate) unsafe fn capture_battle_facts() {
+    if !recording_enabled() { return; }
+    let Some(sample) = cached::current().filter(|_| cached::complete()) else { return; };
+    slow_rate();
+    world_move_seed();
+    use kirby_assist_core::fighters::native_states::{status, work_ids};
+    for fighter in sample.fighters.into_iter().flatten() {
+        if matches!(fighter.status, status::DEAD | status::REBIRTH) { continue; }
+        let object = native::module_accessor(fighter.id);
+        if admitted_object(object) != Some(fighter.id) { continue; }
+        // Pinned lua_const.rs CONTROL_PAD_BUTTON IDs: attack, special, jump,
+        // guard, four appeals, catch. These are game-consumed held states,
+        // not physical/remote packets or proof of human/CPU/network origin.
+        for button in [0, 1, 2, 3, 5, 6, 7, 8, 9] {
+            effective_button_on(object, button);
+        }
+        effective_stick_x(object);
+        effective_stick_y(object);
+        // Pinned cpp.rs indexes command categories 1–4 with selectors 0–3.
+        for category in 0..4 { effective_command_flags(object, category); }
+        clatter_time(object, 0);
+        kinetic_type(object);
+        attack_contact_mask(object);
+        attack_status_contact_mask(object);
+        // Sampled contacts are not an event stream. Only selector zero is read:
+        // no verified hurtbox enumeration or grab-volume ABI is available.
+        attack_infliction_now(object, 0x4); // pinned COLLISION_KIND_MASK_SHIELD
+        capture_indexed_collision_details(object);
+        // The legacy packet bundles these facts behind one validity gate. Retain
+        // independent scalar observations when that bundle is unavailable.
+        if fighter.additional.battle.is_none() {
+            pos_z(object);
+            scale(object);
+            motion_end_frame(object);
+            cancel_enabled(object);
+            passable_ground(object);
+            attack_infliction_now(object, native::COLLISION_KIND_MASK_HIT);
+            for slot in 0..16 { attack_active(object, slot, false); }
+        }
+        if fighter.motion != 0 {
+            cancel_frame(object, fighter.motion, false);
+        }
+        if (status::DAMAGE..=status::DAMAGE_FALL).contains(&fighter.status) {
+            work_float(object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X);
+            work_float(object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y);
+            work_int(object, work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID);
+            if fighter.status == status::DAMAGE_FLY {
+                is_flag(object, work_ids::FIGHTER_STATUS_DAMAGE_FLAG_FLY_DISABLE_PASSIVE);
+            }
+        }
+    }
+}
 
 /// Final output is observable even when policy admission or receipt publication fails.
 /// Preserve independently established route provenance, never infer it from output.
@@ -106,7 +184,9 @@ pub(crate) fn controller(index: i32, physical: Option<super::recording::Controll
     if physical.is_some_and(|state| !valid(state)) || mapped.is_some_and(|state| !valid(state)) {
         dropped_controller(); return;
     }
-    let Some(sample) = cached::current().filter(|_| cached::complete()) else { dropped_controller(); return; };
+    // Auxiliary read failures revoke assistance, not an already-copied controller
+    // packet. current() still requires a fresh local fighter in this lease.
+    let Some(sample) = cached::current() else { dropped_controller(); return; };
     OBSERVATIONS.with(|observations| {
         let mut observations = observations.borrow_mut();
         observations.coverage.scope |= 2;
@@ -116,6 +196,7 @@ pub(crate) fn controller(index: i32, physical: Option<super::recording::Controll
             let previous = (slot < observations.controller_len).then_some(observations.controllers[slot]);
             if slot == observations.controller_len { observations.controller_len += 1; }
             observations.controllers[slot] = super::recording::ControllerObservation {
+                detached: false, mapped_captured: None,
                 index, object: if current { sample.local } else { 0 }, update: sample.update, captured: Instant::now(), current,
                 physical: physical.or(previous.and_then(|c| c.physical)), mapped,
             };
@@ -188,6 +269,8 @@ pub(super) fn clear() {
         OBSERVATIONS.with(|o| {
             let mut o = o.borrow_mut();
             o.len = 0; o.controller_len = 0;
+            o.geometry_len = 0;
+            o.geometry_coverage = super::recording::GeometryCoverage::default();
             o.coverage = super::recording::Coverage { scope: 1, ..Default::default() };
         });
     }
@@ -360,6 +443,35 @@ macro_rules! signed_query {
 
 signed_query!(status_kind, StatusKind);
 signed_query!(situation_kind, SituationKind);
+/// Native kinetic mode, not the constituent energy velocities.
+pub unsafe fn kinetic_type(object: *mut native::Object) -> i32 {
+    scalar(object, Query::KineticType, [0; 5], (-1_i32) as u64,
+        || native::kinetic_type(object) as u64) as i32
+}
+
+/// Current native collision-kind mask; not an ordered event or target identity.
+pub unsafe fn attack_contact_mask(object: *mut native::Object) -> i32 {
+    scalar(object, Query::AttackContactMask, [0; 5], 0,
+        || native::attack_contact_mask(object) as u64) as i32
+}
+
+/// Contact latch for the current native status; never a new-hit confirmation.
+pub unsafe fn attack_status_contact_mask(object: *mut native::Object) -> i32 {
+    scalar(object, Query::AttackStatusContactMask, [0; 5], 0,
+        || native::attack_status_contact_mask(object) as u64) as i32
+}
+
+/// Native global slow multiplier; not a simulation update counter.
+pub unsafe fn slow_rate() -> f32 {
+    f32::from_bits(spatial_or_scalar(None, Query::SlowRate, [0; 5],
+        f32::NAN.to_bits() as u64, || native::slow_rate().to_bits() as u64) as u32)
+}
+
+/// Native world-move seed, not a complete RNG state snapshot.
+pub unsafe fn world_move_seed() -> u64 {
+    spatial_or_scalar(None, Query::WorldMoveSeed, [0; 5], 0, || native::world_move_seed())
+}
+
 float_query!(motion_frame, MotionFrame);
 float_query!(motion_rate, MotionRate);
 float_query!(facing, Facing);
@@ -418,6 +530,26 @@ pub unsafe fn transition_enabled(object: *mut native::Object, transition_term: i
     scalar(object, Query::TransitionEnabled, arguments!(transition_term), 0,
         || native::transition_enabled(object, transition_term) as u64) != 0
 }
+unsafe fn effective_button_on(object: *mut native::Object, button: i32) {
+    scalar(object, Query::EffectiveButtonOn, arguments!(button), 0,
+        || native::check_button_on(object, button) as u64);
+}
+
+unsafe fn effective_stick_x(object: *mut native::Object) {
+    scalar(object, Query::EffectiveStickX, [0; 5], f32::NAN.to_bits() as u64,
+        || native::get_stick_x(object).to_bits() as u64);
+}
+
+unsafe fn effective_stick_y(object: *mut native::Object) {
+    scalar(object, Query::EffectiveStickY, [0; 5], f32::NAN.to_bits() as u64,
+        || native::get_stick_y(object).to_bits() as u64);
+}
+
+unsafe fn effective_command_flags(object: *mut native::Object, category: i32) {
+    scalar(object, Query::EffectiveCommandFlags, arguments!(category), (-1_i32) as u64,
+        || native::game_command_flags(object, category) as u64);
+}
+
 bool_query!(check_button_on, CheckButtonOn, false, button: i32);
 bool_query!(attack_infliction_now, AttackInflictionNow, false, collision_mask: i32);
 bool_query!(attack_active, AttackActive, true, attack_slot: i32, alternate: bool);
@@ -462,6 +594,64 @@ pub unsafe fn whole_hit_status(object: *mut native::Object, index: i32) -> i32 {
     -1
 }
 
+fn observe_geometry(mut detail: super::recording::GeometryObservation) {
+    if !recording_enabled() { return; }
+    if detail.floats.iter().any(|v| !v.is_finite()) { detail.availability = 3; }
+    if detail.availability != 1 { detail.floats = [0.; 11]; detail.ints = [0; 4]; detail.node = 0; }
+    OBSERVATIONS.with(|o| {
+        let mut o = o.borrow_mut();
+        if o.geometry[..o.geometry_len].iter().flatten().any(|g|
+            g.object == detail.object && g.kind == detail.kind && g.args == detail.args
+            && g.node == detail.node && g.availability == detail.availability
+            && g.floats.map(f32::to_bits) == detail.floats.map(f32::to_bits) && g.ints == detail.ints) {
+            o.geometry_coverage.deduplicated = o.geometry_coverage.deduplicated.saturating_add(1);
+            return;
+        }
+        if detail.availability != 1 { o.geometry_coverage.unavailable = o.geometry_coverage.unavailable.saturating_add(1); }
+        if o.geometry_len == super::recording::GEOMETRY_LIMIT {
+            o.geometry_coverage.dropped = o.geometry_coverage.dropped.saturating_add(1);
+            return;
+        }
+        let index = o.geometry_len;
+        o.geometry[index] = Some(detail); o.geometry_len += 1;
+    });
+}
+
+fn geometry_detail(id: u32, update: u64, kind: u8, args: [u64; 2]) -> super::recording::GeometryObservation {
+    super::recording::GeometryObservation { object: id, update, captured: Instant::now(), kind,
+        availability: 1, args, node: 0, floats: [0.; 11], ints: [0; 4] }
+}
+
+/// # Safety
+/// `object` must have readable native-object provenance. No indices are guessed
+/// beyond the zero selector; these copied statuses are not shape geometry.
+unsafe fn capture_indexed_collision_details(object: *mut native::Object) {
+    let before = permit();
+    let epoch = CACHE.with(|cache| cache.borrow().epoch);
+    let Some(id) = admitted_object(object) else { return; };
+    let Some((_, update, _, _)) = before else { return; };
+    if permit() != before || CACHE.with(|cache| cache.borrow().epoch) != epoch { return; }
+    if OBSERVATIONS.with(|o| {
+        let o = o.borrow();
+        [4, 5].iter().all(|kind| o.geometry[..o.geometry_len].iter().flatten()
+            .any(|g| g.object == id && g.kind == *kind && g.args == [0; 2]))
+    }) { return; }
+    let active = native::grab_active(object, 0);
+    let node = if active { native::grab_node(object, 0) } else { 0 };
+    let status = native::indexed_hit_status(object, 0, 0);
+    let valid = admitted_object(object) == Some(id) && permit() == before
+        && CACHE.with(|cache| cache.borrow().epoch) == epoch;
+    let mut grab = geometry_detail(id, update, 4, [0; 2]);
+    grab.availability = if valid { 1 } else { 4 };
+    grab.node = node;
+    grab.ints[0] = i32::from(active);
+    observe_geometry(grab);
+    let mut hurt = geometry_detail(id, update, 5, [0; 2]);
+    hurt.availability = if !valid { 4 } else if !(0..=3).contains(&status) { 2 } else { 1 };
+    hurt.ints[0] = status;
+    observe_geometry(hurt);
+}
+
 fn invalid_vector() -> native::Vector3 {
     native::Vector3 { x: f32::NAN, y: f32::NAN, z: f32::NAN }
 }
@@ -474,13 +664,29 @@ pub unsafe fn attack_geometry(
     attack_slot: i32,
     use_secondary_slot: bool,
 ) -> *const native::AttackGeometry {
-    if admitted_object(object).is_none() {
+    let Some(id) = admitted_object(object) else {
         cached::unavailable();
         return std::ptr::null();
-    }
+    };
     let before = permit();
     let epoch = CACHE.with(|cache| cache.borrow().epoch);
     let geometry = native::attack_geometry(object, attack_slot, use_secondary_slot);
+    // Copy the pinned prefix immediately; no identity getter or other native call first.
+    let copied = if recording_enabled() && !geometry.is_null() && geometry.is_aligned() {
+        let g = native::copy_attack_geometry_prefix(geometry);
+        Some((g.node, [g.x, g.y, g.z, g.x2, g.y2, g.z2, g.size, g.power, g.slip, g.hitlag, g.sdi],
+            [g.angle, g.kbg, g.fkb, g.bkb]))
+    } else { None };
+    let valid = before.is_some() && permit() == before
+        && CACHE.with(|cache| cache.borrow().epoch) == epoch;
+    if let Some((_, update, _, _)) = before {
+        let mut detail = geometry_detail(id, update, 1, [attack_slot as i64 as u64, u64::from(use_secondary_slot)]);
+        detail.availability = if !valid { 4 } else if copied.is_none() { 2 } else { 1 };
+        if let Some((node, floats, ints)) = copied {
+            detail.node = node; detail.floats = floats; detail.ints = ints;
+        }
+        observe_geometry(detail);
+    }
     // Only Rust lease checks here: another native call could invalidate geometry.
     if before.is_none() || permit() != before
         || CACHE.with(|cache| cache.borrow().epoch) != epoch
@@ -537,6 +743,12 @@ pub unsafe fn joint_position(
         cached::unavailable();
         result = invalid_vector();
     }
+    if let (Some(id), Some((_, update, _, _))) = (id, before) {
+        let mut detail = geometry_detail(id, update, 2, [joint_hash, u64::from(apply_transform)]);
+        detail.node = joint_hash;
+        detail.floats[..6].copy_from_slice(&[offset.x, offset.y, offset.z, result.x, result.y, result.z]);
+        observe_geometry(detail);
+    }
     world_position.write(result);
 }
 
@@ -553,9 +765,15 @@ pub unsafe fn cliff_position(object: *mut native::Object) -> native::Vector3 {
         return invalid_vector();
     }
     let result = native::cliff_position(object);
-    if admitted_object(object) != id || permit() != before
-        || CACHE.with(|cache| cache.borrow().epoch) != epoch
-        || ![result.x, result.y, result.z].iter().all(|v| v.is_finite())
+    let valid = admitted_object(object) == id && permit() == before
+        && CACHE.with(|cache| cache.borrow().epoch) == epoch;
+    if let (Some(id), Some((_, update, _, _))) = (id, before) {
+        let mut detail = geometry_detail(id, update, 3, [0; 2]);
+        detail.availability = if valid { 1 } else { 4 };
+        detail.floats[..3].copy_from_slice(&[result.x, result.y, result.z]);
+        observe_geometry(detail);
+    }
+    if !valid || ![result.x, result.y, result.z].iter().all(|v| v.is_finite())
     {
         cached::unavailable();
         return invalid_vector();

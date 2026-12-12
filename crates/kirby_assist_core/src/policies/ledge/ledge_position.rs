@@ -108,9 +108,8 @@ impl LedgePosition {
             self.output = ControllerOutput::default();
             return self.output;
         }
-        if self.last_tick == Some(tick) {
-            return self.output;
-        }
+        // Geometry, momentum and support can change within a mapper tick.
+        // Recompute this analog proposal; there is no input-edge clock to advance.
         self.last_tick = Some(tick);
         let mut out = ControllerOutput::default();
         let Some(spot) = self.spot else {

@@ -11,6 +11,25 @@ fn completion_does_not_claim_newer_appearance_edits_were_saved() {
 }
 
 #[test]
+fn maintenance_consumes_appearance_completion_without_an_active_selection_or_owner() {
+    let _guard = super::super::save_test_guard();
+    for owner_present in [true, false] {
+        super::super::save::claim_appearance().unwrap();
+        SAVE.lock().unwrap().result = Some(Ok(Appearance::default()));
+        super::super::super::STATE.lock().unwrap().presentation.settings_menu =
+            owner_present.then(super::super::SettingsMenu::default);
+        super::super::poll_maintenance();
+        assert!(!super::super::save::busy());
+        assert!(!has_result());
+        let mut state = super::super::super::STATE.lock().unwrap();
+        if let Some(menu) = state.presentation.settings_menu.as_ref() {
+            assert_eq!(menu.appearance_status.as_deref(), Some("Appearance saved"));
+        }
+        state.presentation.settings_menu = None;
+    }
+}
+
+#[test]
 fn appearance_worker_serializes_saves_and_releases_gate_after_join() {
     let _guard = super::super::save_test_guard();
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

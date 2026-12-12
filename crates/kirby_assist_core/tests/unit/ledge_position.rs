@@ -74,6 +74,17 @@ fn invalid_direct_settings_release_navigation_before_duplicate_tick_reuse() {
 }
 
 #[test]
+fn reliability_same_tick_positioning_refreshes_support_and_destination() {
+    let mut nav = LedgePosition::default();
+    nav.lock(Some(LedgeSpot { edge: [60.0, 0.0], inward: -1.0 }));
+    let ctx = GameplayContext { position: [20.0, 0.0], ..context() };
+    assert!(nav.sample(1, ctx, settings()).stick.unwrap()[0] > 0.0);
+    assert_eq!(nav.sample(1, GameplayContext { safe_ground: [false; 2], ..ctx }, settings()).stick, Some([0.0; 2]));
+    assert_eq!(nav.sample(1, context(), settings()).stick, Some([0.0; 2]));
+    assert!(nav.sample(1, context(), AssistSettings { stand_distance: 15.0, ..settings() }).stick.unwrap()[0] < 0.0);
+}
+
+#[test]
 fn selects_current_floor_edge_on_both_sides_and_checks_stance_support() {
     for (x, edge) in [(20.0, 60.0), (-20.0, -60.0)] {
         let spot = nearest_ground_ledge(

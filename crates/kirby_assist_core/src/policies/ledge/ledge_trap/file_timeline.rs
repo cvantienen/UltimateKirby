@@ -410,7 +410,10 @@ impl Timeline {
         ) {
             self.airborne_recovery = false;
         }
-        if self.done || !ctx.gameplay || !ctx.held {
+        if !ctx.gameplay || !ctx.held {
+            return Some(self.release("scope_end_or_damage"));
+        }
+        if self.done {
             return Some(self.finish("scope_end_or_damage"));
         }
         // Ordinary physical input is masked throughout the tape, not treated

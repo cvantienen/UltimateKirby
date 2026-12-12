@@ -1,3 +1,5 @@
+// This serializer harness does not exercise every loss reason used by the recorder.
+#[allow(dead_code)]
 #[path = "../../../src/game_reader/recording.rs"]
 pub mod recording;
 #[path = "../../../src/game_reader/sampling.rs"]
@@ -8,6 +10,102 @@ use sampling::{
     AdditionalFighterFacts, FighterSample, JumpCounts, MatchSample, ShieldHealth, CAPACITY,
 };
 use std::time::{Duration, Instant};
+
+#[path = "../../../src/game_reader/local_packets.rs"]
+mod local_packets;
+
+#[test]
+fn malformed_base_packet_details_are_rejected_without_mutating_recording() {
+    let now = Instant::now();
+    let first = sample(now);
+    let mut buffer = RecordingBuffer::new(4096, 10).unwrap();
+    buffer.begin(first.generation, now).unwrap();
+    let before = buffer.as_bytes().to_vec();
+    let object = sampling::ObjectSample { id: 0x10000001, ..Default::default() };
+    assert!(matches!(buffer.append_with_objects(&first, &[object; 33]), Err(RecordingError::InvalidLimit)));
+    assert!(matches!(buffer.append_with_objects(&first, &[object; 2]), Err(RecordingError::InvalidObservation)));
+    assert!(matches!(buffer.append_with_objects(&first, &[sampling::ObjectSample {
+        velocity: [f32::NAN, 0.], ..object
+    }]), Err(RecordingError::InvalidObservation)));
+    assert!(matches!(buffer.append_with_input(&first, Some(&recording::InputMetadata {
+        controller_id: 8, ..Default::default()
+    })), Err(RecordingError::InvalidObservation)));
+    assert_eq!(buffer.as_bytes(), before);
+    assert_eq!(buffer.append_with_objects(&first, &[object]).unwrap(), AppendOutcome::Recorded);
+}
+
+#[test]
+fn latest_local_packets_are_bounded_and_fenced() {
+    let now = Instant::now();
+    let observation = recording::ControllerObservation {
+        detached: true, mapped_captured: Some(now), index: 7, object: 0, update: 0,
+        captured: now, current: false, physical: Some(recording::ControllerState::default()),
+        mapped: Some(recording::ControllerState::default()),
+    };
+    let mut packets = local_packets::Packets::new();
+    let packet = local_packets::Packet { fence: (7, 1), observation };
+    packets.push(packet);
+    packets.push(packet);
+    let (copied, dropped) = packets.drain(Some((7, 1)), now);
+    assert_eq!(copied.iter().flatten().count(), 1);
+    assert_eq!(dropped, 1);
+    packets.push(packet);
+    let (copied, dropped) = packets.drain(Some((8, 1)), now);
+    assert!(copied.iter().all(Option::is_none));
+    assert_eq!(dropped, 1);
+    packets.push(packet);
+    assert_eq!(packets.drain(Some((7, 2)), now).1, 1);
+    packets.push(packet);
+    assert_eq!(packets.drain(Some((7, 1)), now + Duration::from_millis(251)).1, 1);
+}
+
+#[test]
+fn detached_controller_timestamps_do_not_claim_sample_identity() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let origin = Instant::now() - Duration::from_millis(20);
+    let first = sample(origin);
+    let mut buffer = RecordingBuffer::new(4096, 10).unwrap();
+    buffer.begin(first.generation, origin).unwrap();
+    buffer.append(&first).unwrap();
+    let mut next = first;
+    next.update += 1;
+    next.captured += Duration::from_millis(10);
+    buffer.append(&next).unwrap();
+    let packet = recording::ControllerObservation {
+        detached: true, mapped_captured: Some(origin + Duration::from_millis(6)),
+        index: 7, object: 0, update: 0, captured: origin + Duration::from_millis(5),
+        current: false, physical: Some(recording::ControllerState::default()),
+        mapped: Some(recording::ControllerState::default()),
+    };
+    assert!(buffer.accepts_local_packet(&packet, Instant::now()));
+    let mut invalid = packet;
+    invalid.captured = origin - Duration::from_millis(1);
+    assert!(!buffer.accepts_local_packet(&invalid, Instant::now()));
+    invalid = packet;
+    invalid.object = first.local;
+    assert!(matches!(buffer.attach_observations(next.generation, next.update, &[], &[invalid], Default::default()), Err(RecordingError::InvalidObservation)));
+    buffer.attach_observations(next.generation, next.update, &[], &[packet], recording::Coverage { scope: 2, ..Default::default() }).unwrap();
+    buffer.finish(EndReason::Ended).unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let script = r#"
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]) / 'tools/workbench_app'))
+from workbench_battle import decode
+parsed = decode(sys.stdin.buffer.read())
+c = parsed['records'][1]['controllers'][0]
+assert c['object'] == 0 and c['update'] is None and not c['verified_current']
+assert c['time_us'] == '5000' and c['mapped_time_us'] == '6000'
+assert c['provenance'] == 'local_mapper_packet' and c['sample_association'] == 'unverified'
+assert parsed['summary']['participants'][0]['effective_input_samples'] == 0
+"#;
+    let mut child = Command::new("python3").arg("-B").arg("-c").arg(script).arg(root)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(buffer.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
 
 fn sample(now: Instant) -> MatchSample {
     let mut roster_ids = [None; CAPACITY];
@@ -101,7 +199,7 @@ fn workbench_decodes_native_recording_fields_without_loss() {
     recording.begin(&first).unwrap();
     recording.append_with_objects(&first, &objects).unwrap();
     recording
-        .attach_observations(
+        .attach_details(
             first.generation,
             first.update,
             &[recording::QueryObservation {
@@ -114,6 +212,7 @@ fn workbench_decodes_native_recording_fields_without_loss() {
                 value: u64::from(3.5f32.to_bits()),
             }],
             &[recording::ControllerObservation {
+                detached: false, mapped_captured: None,
                 index: 0,
                 object: 71,
                 update: first.update,
@@ -136,6 +235,16 @@ fn workbench_decodes_native_recording_fields_without_loss() {
                 controller_dropped: 0,
                 unavailable_queries: 1,
             },
+            &[recording::GeometryObservation { object: 71, update: first.update, captured: now,
+                kind: 3, availability: 1, args: [0; 2], node: 0,
+                floats: [1., 2., 3., 0., 0., 0., 0., 0., 0., 0., 0.], ints: [0; 4] },
+              recording::GeometryObservation { object: 71, update: first.update, captured: now,
+                kind: 4, availability: 1, args: [0; 2], node: 0x1234,
+                floats: [0.; 11], ints: [1, 0, 0, 0] },
+              recording::GeometryObservation { object: 71, update: first.update, captured: now,
+                kind: 5, availability: 1, args: [0; 2], node: 0,
+                floats: [0.; 11], ints: [2, 0, 0, 0] }],
+            recording::GeometryCoverage { dropped: 2, deduplicated: 3, unavailable: 0 },
         )
         .unwrap();
     recording.note_loss(recording::LossObservation {
@@ -157,7 +266,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[1]) / 'tools/workbench_app'))
 from workbench_battle import decode
 parsed = decode(sys.stdin.buffer.read())
-assert parsed['summary']['version'] == 5
+assert parsed['summary']['version'] == 8
+assert parsed['records'][0]['geometry'][0]['values']['position'] == [1, 2, 3]
+grab, hurt = parsed['records'][0]['geometry'][1:]
+assert grab['kind'] == 'grab_slot' and grab['coordinate_space'] == 'not_geometry'
+assert grab['values']['active'] is True and grab['values']['node'] == '0x1234'
+assert hurt['kind'] == 'indexed_hurt_status' and hurt['values']['status'] == 2
+assert 'not individual' in hurt['values']['scope']
+assert parsed['records'][0]['geometry_coverage']['deduplicated'] == 3
 assert parsed['summary']['winner_entries'] == [2]
 row = parsed['records'][0]
 assert row['roster'] == [{'slot': 2, 'id': 71}]
@@ -234,7 +350,7 @@ fn records_actual_callback_timing_and_finalizes_versioned_metadata() {
     recording.finish(EndReason::Interrupted).unwrap();
     let bytes = recording.bytes();
     assert_eq!(&bytes[..8], b"KBRYREC\0");
-    assert_eq!(u16_at(bytes, 8), 5);
+    assert_eq!(u16_at(bytes, 8), 8);
     assert_eq!(u16_at(bytes, 10), 128);
     assert_eq!(bytes[12], 1);
     assert_eq!(bytes[14], EndReason::Interrupted as u8);
@@ -580,6 +696,7 @@ fn v4_extensions_preserve_typed_values_controller_provenance_and_atomic_limits()
         value: (-3.25f32).to_bits() as u64,
     };
     let controller = ControllerObservation {
+        detached: false, mapped_captured: None,
         index: 3,
         object: sample.local,
         update: sample.update,
@@ -618,7 +735,7 @@ fn v4_extensions_preserve_typed_values_controller_provenance_and_atomic_limits()
     let packet = &recording.as_bytes()[HEADER_LEN..];
     assert_eq!(packet[32], 8);
     assert_eq!(u32_at(packet, 0) as usize, packet.len());
-    assert_eq!(u32_at(packet, 37), 78 + 95 + 22 + 70 + 70);
+    assert_eq!(u32_at(packet, 37), 78 + 95 + 22 + 18 + 70 + 70);
     assert_eq!(u16_at(packet, 41), 1);
     assert_eq!(u32_at(packet, 43), 72);
     assert_eq!(u32_at(packet, 47), 99);
@@ -711,6 +828,17 @@ fn v4_rejects_bad_provenance_and_type_before_mutating_packet() {
         ),
         Err(RecordingError::TimestampOutOfOrder)
     ));
+    query.captured = Instant::now() + Duration::from_secs(1);
+    assert!(matches!(
+        recording.attach_observations(
+            sample.generation,
+            sample.update,
+            &[query],
+            &[],
+            Coverage::default()
+        ),
+        Err(RecordingError::TimestampOutOfOrder)
+    ));
     query.captured = now;
     query.value = 2;
     assert!(matches!(
@@ -756,6 +884,7 @@ fn v4_rejects_nonfinite_channels_and_preserves_omissions_after_truncation() {
         value: f32::NAN.to_bits() as u64,
     };
     let mut controller = ControllerObservation {
+        detached: false, mapped_captured: None,
         index: 8,
         object: 71,
         update: sample.update,
@@ -889,10 +1018,11 @@ fn v5_loss_ranges_are_optional_and_can_precede_observations() {
     assert_eq!(u64_at(packet, 71), 23);
     assert_eq!(u64_at(packet, 87), 0);
     assert_eq!(u16_at(packet, 111), 3);
-    assert_eq!(u16_at(packet, 133), 4);
-    assert_eq!(packet[139], 6);
-    assert_eq!(u16_at(packet, 141), 1);
-    assert_eq!(u64_at(packet, 147), 0);
+    assert_eq!(u16_at(packet, 133), 6);
+    assert_eq!(u16_at(packet, 151), 4);
+    assert_eq!(packet[157], 6);
+    assert_eq!(u16_at(packet, 159), 1);
+    assert_eq!(u64_at(packet, 165), 0);
     assert_eq!(buffer.allocated_capacity(), capacity);
 }
 
@@ -976,4 +1106,44 @@ fn v5_loss_detail_limit_keeps_counter_fallback_and_stale_auxiliary_is_rejected()
         Err(RecordingError::StaleSample)
     ));
     assert_eq!(buffer.as_bytes().len(), length);
+}
+
+#[test]
+fn geometry_details_are_bounded_provenanced_and_atomically_encoded() {
+    use recording::{GeometryCoverage, GeometryObservation, Coverage};
+    let now = Instant::now();
+    let sample = sample(now);
+    let mut buffer = RecordingBuffer::new(4096, 10).unwrap();
+    buffer.begin(sample.generation, now).unwrap();
+    buffer.append(&sample).unwrap();
+    let mut detail = GeometryObservation { object: 71, update: sample.update, captured: now,
+        kind: 3, availability: 1, args: [0; 2], node: 0,
+        floats: [0.; 11], ints: [0; 4] };
+    let before = buffer.as_bytes().to_vec();
+    assert!(matches!(buffer.attach_details(sample.generation, sample.update, &[], &[], Coverage::default(),
+        &[detail; 17], GeometryCoverage::default()), Err(RecordingError::InvalidLimit)));
+    detail.floats[0] = f32::NAN;
+    assert!(matches!(buffer.attach_details(sample.generation, sample.update, &[], &[], Coverage::default(),
+        &[detail], GeometryCoverage::default()), Err(RecordingError::InvalidObservation)));
+    detail.floats[0] = 0.; detail.kind = 4; detail.ints[0] = 2;
+    assert!(matches!(buffer.attach_details(sample.generation, sample.update, &[], &[], Coverage::default(),
+        &[detail], GeometryCoverage::default()), Err(RecordingError::InvalidObservation)));
+    detail.kind = 5; detail.ints[0] = 4;
+    assert!(matches!(buffer.attach_details(sample.generation, sample.update, &[], &[], Coverage::default(),
+        &[detail], GeometryCoverage::default()), Err(RecordingError::InvalidObservation)));
+    detail.kind = 3; detail.ints[0] = 0;
+    detail.floats[0] = 1.; detail.update += 1;
+    assert!(matches!(buffer.attach_details(sample.generation, sample.update, &[], &[], Coverage::default(),
+        &[detail], GeometryCoverage::default()), Err(RecordingError::UpdateOutOfOrder)));
+    assert_eq!(buffer.as_bytes(), before);
+    detail.update = sample.update;
+    buffer.attach_details(sample.generation, sample.update, &[], &[], Coverage::default(),
+        &[detail], GeometryCoverage { dropped: 2, deduplicated: 3, unavailable: 0 }).unwrap();
+    let packet = &buffer.as_bytes()[HEADER_LEN..];
+    let detail_offset = before.len() - HEADER_LEN + 4 + 22;
+    assert_eq!(u16_at(packet, detail_offset), 5);
+    assert_eq!(u32_at(packet, detail_offset + 2), 112);
+    assert_eq!(u32_at(packet, detail_offset + 6), 71);
+    assert_eq!(u16_at(packet, detail_offset + 118), 6);
+    assert_eq!(u32_at(packet, detail_offset + 124), 2);
 }

@@ -97,6 +97,29 @@ fn only_saved_ledge_geometry_directions_need_a_ledge() {
 }
 
 #[test]
+fn replacing_one_fighter_ignores_other_fighters_and_preserves_library_counts() {
+    let original = Catalog::parse(
+        "[kirby.drop.first]\nstart_delay=0\nactions=jab\n[bowser.roll.first]\nstart_delay=0\nactions=wait:7\n",
+    )
+    .unwrap();
+    let bowser = original.find(15, PresetSlot::Roll, "first");
+    let mut library = SequenceLibrary::from_catalog(original);
+    let replacement = Catalog::parse(
+        "[kirby.drop.new]\nstart_delay=0\nactions=wait:2,jab\n[bowser.roll.other]\nstart_delay=0\nactions=wait:9\n[bowser.settings]\n",
+    )
+    .unwrap();
+    library.replace_fighter(6, replacement);
+    assert_eq!(library.len(), 2);
+    assert_eq!(library.action_slots(), 3);
+    assert_eq!(library.for_fighter(15).find(15, PresetSlot::Roll, "first"), bowser);
+    assert!(!library.tuning.contains_key(&15));
+    assert!(library.for_fighter(6).find(6, PresetSlot::Drop, "new").is_some());
+    library.replace_fighter(6, Catalog::default());
+    assert_eq!(library.len(), 1);
+    assert_eq!(library.action_slots(), 1);
+}
+
+#[test]
 fn unsupported_universal_bindings_fail_and_fighter_bindings_stay_separate() {
     let error = Catalog::parse("# saved binding\n\n[universal.x.old]\nold invalid text ignored").unwrap_err();
     assert_eq!(error, "line 3: unknown fighter universal");

@@ -53,6 +53,30 @@ def test_decode_optional_facts_inputs_and_observed_events():
     assert 'attacker unknown' in result['events'][1]['text']
 
 
+def test_captured_state_checksums_ignore_labels_but_preserve_values_and_availability():
+    import copy
+    import hashlib
+    from workbench_battle import captured_state_checksum
+    data = recording(version=3)
+    result = decode(data)
+    renamed = decode(data, {'fighters': {6: 'Renamed'}, 'statuses': {0: 'Other'}})
+    assert result['summary']['recording_sha256'] == hashlib.sha256(data).hexdigest()
+    row = result['records'][0]
+    digest = row['captured_state_sha256']
+    assert digest == renamed['records'][0]['captured_state_sha256']
+    changed = copy.deepcopy(row)
+    changed['fighters'][0]['damage'] += 1
+    assert captured_state_checksum(changed) != digest
+    changed = copy.deepcopy(row)
+    del changed['fighters'][0]['stocks']
+    assert captured_state_checksum(changed) != digest
+    changed = copy.deepcopy(row)
+    changed['time_us'] += 1
+    changed['update'] = '999'
+    assert captured_state_checksum(changed) == digest
+    assert 'not' in result['summary']['warnings'][0]
+
+
 def test_gap_prevents_false_damage_and_stock_attribution():
     result = decode(recording(gap=True, inputs=False))
     assert [event['type'] for event in result['events']] == ['gap', 'gap']
@@ -60,7 +84,7 @@ def test_gap_prevents_false_damage_and_stock_attribution():
     assert not result['summary']['input_recorded']
 
 
-@pytest.mark.parametrize('offset,fmt,value', [(8, 'H', 6), (48, 'Q', 128), (40, 'Q', 4),
+@pytest.mark.parametrize('offset,fmt,value', [(8, 'H', 9), (48, 'Q', 128), (40, 'Q', 4),
                                              (128, 'I', 36), (132, 'Q', 8),
                                              (128 + 16, 'Q', 9), (128 + 37 + 8 + 36, 'f', float('nan'))])
 def test_corrupt_or_unsupported_recordings_rejected(offset, fmt, value):
@@ -126,11 +150,11 @@ def test_valid_recording_above_old_eight_mib_limit():
     assert result['summary']['count'] == 30_000
 
 
-def test_eighteen_mib_import_limit(tmp_path):
+def test_twenty_four_mib_import_limit(tmp_path):
     logs = BattleLogs(app(tmp_path))
     first = logs.perform({'operation': 'import', 'content': base64.b64encode(recording(version=3)).decode()})
     assert logs.get(first['id'])['summary']['version'] == 3
-    with pytest.raises(ValueError, match='18 MiB'):
+    with pytest.raises(ValueError, match='24 MiB'):
         decode(b'KBRYREC\\0' + bytes(MAX_BYTES))
 
 
@@ -215,6 +239,21 @@ def recording_v4(extension=None, extension_length=None, options=8, version=4):
         offset = start + length
     struct.pack_into('<3Q', header, 80, 10, 10, duration)
     return bytes(header) + row
+
+
+def test_native_kinetic_slow_and_seed_queries_preserve_types_and_precision():
+    raw_rate = struct.unpack('<I', struct.pack('<f', 0.5))[0]
+    extension = (query_tlv(46, 2, 3) + query_tlv(47, 4, raw_rate)
+                 + query_tlv(48, 3, 2**64 - 1) + query_tlv(49, 2, 0)
+                 + query_tlv(50, 2, 6) + coverage_tlv() + tlv(6, struct.pack('<3I', 0, 0, 0)))
+    queries = decode(recording_v4(extension, version=8))['records'][0]['queries']
+    assert [q['name'] for q in queries] == ['kinetic_type', 'slow_rate', 'world_move_seed',
+                                           'attack_contact_mask', 'attack_status_contact_mask']
+    assert [q['value'] for q in queries] == [3, 0.5, str(2**64 - 1), 0, 6]
+    with pytest.raises(ValueError, match='query ID'):
+        decode(recording_v4(extension, version=7))
+    with pytest.raises(ValueError, match='query ID, value type'):
+        decode(recording_v4(query_tlv(46, 4, 0), version=8))
 
 
 def test_v4_typed_queries_precision_arguments_and_provenance():
@@ -528,3 +567,103 @@ def test_ftp_reads_fixed_directory_and_archives_without_writes(tmp_path):
         for name in ('../escape.bin', 'name\r\nDELE file.bin', '/root.bin'):
             with pytest.raises(ValueError):
                 logs.perform({'operation': 'download', 'target': 'switch1', 'name': name})
+
+
+@pytest.mark.parametrize('query,kind,value,args,name', [
+    (42, 1, 1, (3, 0, 0, 0, 0), 'effective_button_on'),
+    (43, 4, 0xbf000000, (0, 0, 0, 0, 0), 'effective_stick_x'),
+    (44, 4, 0x3f400000, (0, 0, 0, 0, 0), 'effective_stick_y'),
+    (45, 2, (1 << 64) - (1 << 31), (3, 0, 0, 0, 0), 'effective_command_flags'),
+])
+def test_v7_effective_inputs_preserve_types_and_origin(query, kind, value, args, name):
+    extension = query_tlv(query, kind, value, args) + coverage_tlv() + tlv(6, struct.pack('<3I', 0, 0, 0))
+    observation = decode(recording_v4(extension, version=7))['records'][0]['queries'][0]
+    assert observation['name'] == name
+    assert observation['provenance'] == 'game_consumed_input'
+    assert observation['origin'] == 'unverified'
+    assert observation['raw_value'] == str(value)
+    assert observation['value'] == {42: True, 43: -.5, 44: .75, 45: -(1 << 31)}[query]
+    if query == 42:
+        assert observation['button_name'] == 'guard'
+    if query == 45:
+        assert observation['arguments'] == {'category': 3}
+    with pytest.raises(ValueError):
+        decode(recording_v4(extension, version=6))
+
+
+@pytest.mark.parametrize('query,kind,value,args', [
+    (42, 1, 2, (0, 0, 0, 0, 0)), (42, 1, 1, (4, 0, 0, 0, 0)),
+    (43, 4, 0x7fc00000, (0, 0, 0, 0, 0)), (44, 4, 0, (1, 0, 0, 0, 0)),
+    (45, 2, 0, (4, 0, 0, 0, 0)), (45, 4, 0, (0, 0, 0, 0, 0)),
+    (46, 4, 0, (0, 0, 0, 0, 0)),
+])
+def test_v7_effective_inputs_reject_invalid_values_and_selectors(query, kind, value, args):
+    extension = query_tlv(query, kind, value, args) + coverage_tlv() + tlv(6, struct.pack('<3I', 0, 0, 0))
+    with pytest.raises(ValueError):
+        decode(recording_v4(extension, version=7))
+
+
+def test_v7_participant_effective_input_coverage_distinguishes_partial_from_complete():
+    observations = [query_tlv(42, 1, 0, (button, 0, 0, 0, 0)) for button in (0, 1, 2, 3, 5, 6, 7, 8, 9)]
+    observations += [query_tlv(query, 4, 0) for query in (43, 44)]
+    observations += [query_tlv(45, 2, 0, (category, 0, 0, 0, 0)) for category in range(4)]
+    tail = coverage_tlv() + tlv(6, struct.pack('<3I', 0, 0, 0))
+    for complete, extension in [(0, observations[0] + tail), (1, b''.join(observations) + tail)]:
+        data = bytearray(recording_v4(extension, version=7))
+        struct.pack_into('<H', data, 128 + 4 + 29, 1)
+        struct.pack_into('<I', data, 128, struct.unpack_from('<I', data, 128)[0] + 4)
+        data[128 + 4 + 33:128 + 4 + 33] = struct.pack('<I', 42)
+        struct.pack_into('<Q', data, 48, len(data))
+        participant = decode(bytes(data))['summary']['participants'][0]
+        assert participant['object'] == 42
+        assert participant['effective_input_samples'] == 1
+        assert participant['effective_input_complete_samples'] == complete
+
+
+def geometry_tlv(kind=1, availability=1, source=1, values=None):
+    values = values if values is not None else (1., 2., 3., 4., 5., 6., 7., 8., 0., 1., 1.)
+    return tlv(5, struct.pack('<IQQ4B3Q11f4iI', 42, 10, 100, kind, availability, source, 0,
+                              2, 0, 123, *values, 45, 90, 0, 20, 0))
+
+
+def test_v6_geometry_details_decode_with_explicit_spaces_availability_and_coverage():
+    absent = tlv(5, struct.pack('<IQQ4B3Q11f4iI', 42, 10, 100, 3, 2, 1, 0,
+                                0, 0, 0, *([0.] * 11), 0, 0, 0, 0, 0))
+    extension = coverage_tlv() + geometry_tlv() + absent + tlv(6, struct.pack('<3I', 2, 4, 1))
+    result = decode(recording_v4(extension, version=6))
+    row = result['records'][0]
+    assert row['geometry'][0]['coordinate_space'] == 'local'
+    assert row['geometry'][0]['values']['radius'] == 7
+    assert row['geometry'][0]['values']['angle'] == 45
+    assert row['geometry'][1]['coordinate_space'] == 'world'
+    assert row['geometry'][1]['values'] is None
+    assert row['geometry'][1]['availability'] == 'absent'
+    assert row['geometry_coverage']['deduplicated'] == 4
+
+
+@pytest.mark.parametrize('detail', [geometry_tlv(kind=4), geometry_tlv(source=2),
+                                   geometry_tlv(availability=2), geometry_tlv(values=[float('nan')] * 11),
+                                   geometry_tlv() * 17])
+def test_v6_geometry_invalid_values_and_bounds_are_rejected(detail):
+    with pytest.raises(ValueError):
+        decode(recording_v4(coverage_tlv() + detail + tlv(6, bytes(12)), version=6))
+
+
+@pytest.mark.parametrize('kind,status,node', [(4, 1, 123), (4, 0, 0), (5, 2, 0)])
+def test_v8_indexed_combat_details_are_not_presented_as_volumes(kind, status, node):
+    detail = tlv(5, struct.pack('<IQQ4B3Q11f4iI', 42, 10, 100, kind, 1, 1, 0,
+                                0, 0, node, *([0.] * 11), status, 0, 0, 0, 0))
+    extension = coverage_tlv() + detail + tlv(6, bytes(12))
+    result = decode(recording_v4(extension, version=8))['records'][0]['geometry'][0]
+    assert result['coordinate_space'] == 'not_geometry'
+    assert result['source'] == 'bounded_indexed_native'
+    assert result['values']['active'] == bool(status) if kind == 4 else result['values']['status'] == status
+    with pytest.raises(ValueError):
+        decode(recording_v4(extension, version=7))
+
+
+def test_v6_geometry_coverage_required_and_old_versions_reject_new_details():
+    with pytest.raises(ValueError):
+        decode(recording_v4(coverage_tlv() + geometry_tlv(), version=6))
+    with pytest.raises(ValueError):
+        decode(recording_v4(coverage_tlv() + geometry_tlv(), version=5))

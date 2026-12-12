@@ -57,6 +57,12 @@ impl Runtime {
         self.policy.mapped_grab(tick, target);
     }
 
+    pub fn acknowledge_mapped_grab(&mut self, tick: i64, target: u32, buttons: u32) {
+        if buttons & crate::shared::native_input::MAPPED_CATCH != 0 {
+            self.acknowledge_grab(tick, target);
+        }
+    }
+
     pub fn delivery_tick(&mut self, tick: i64) {
         self.policy.delivery_tick(tick);
     }
@@ -93,7 +99,7 @@ pub(super) fn locked_enemy(
     })
 }
 
-/// The horizontally nearest acceptable fighter; snapshot targets precede `follow`.
+/// The horizontally nearest acceptable fighter; live follow facts replace its snapshot.
 pub(super) fn nearest_enemy(
     origin: f32,
     targets: &[Option<ObservedTarget>; 8],
@@ -103,6 +109,7 @@ pub(super) fn nearest_enemy(
     targets
         .iter()
         .flatten()
+        .filter(|target| follow.is_none_or(|enemy| enemy.id != target.id))
         .map(copied_target)
         .chain(follow)
         .filter(|e| accept(*e))

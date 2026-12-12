@@ -107,6 +107,10 @@ pub(super) fn process_pending() {
     state.running = false;
 }
 
+pub(super) fn has_result() -> bool {
+    SAVE.try_lock().is_ok_and(|state| state.result.is_some())
+}
+
 pub(super) fn poll(current: Appearance) -> Option<String> {
     let result = SAVE.try_lock().ok()?.result.take()?;
     super::save::finish_appearance();

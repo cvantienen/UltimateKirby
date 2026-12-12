@@ -10,9 +10,7 @@
 use super::{MANAGER_SLOT, STATE};
 use crate::game_reader::{self as game};
 /// Maximum number of attack-geometry entries scanned in one frame.
-const ATTACK_GEOMETRY_SCAN_BUDGET: usize = (kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY
-    + kirby_assist_core::fighters::game_and_watch::SOURCE_CAPACITY)
-    * 8;
+const ATTACK_GEOMETRY_SCAN_BUDGET: usize = 32;
 use kirby_assist_core::shared::observations::gameplay::frames_until;
 use kirby_assist_core::shared::observations::gameplay::MotionTiming;
 use kirby_assist_core::shared::observations::gameplay::Opponent;

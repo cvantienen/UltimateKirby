@@ -221,9 +221,16 @@ impl LedgeTrump {
         ctx: GameplayContext,
         edge: Option<[f32; 2]>,
     ) -> ControllerOutput {
-        if !enabled || !ctx.gameplay {
+        if !ctx.gameplay {
             *self = Self::default();
             return ControllerOutput::default();
+        }
+        if !enabled {
+            self.cancel_pending();
+            self.held = down;
+            self.last_tick = Some(tick);
+            self.last_context = Some(ctx);
+            return self.output;
         }
         if self.last_tick.is_some_and(|last| tick < last) {
             *self = Self::default();
