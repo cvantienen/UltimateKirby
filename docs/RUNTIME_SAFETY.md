@@ -56,8 +56,8 @@ the entire live callback lifecycle.
 
 ## Recording safety and coverage
 
-The v5 battle recorder owns one fixed 18 MiB preallocated buffer, independent of
-policy admission. Append/finish do not allocate or perform native reads/file I/O;
+The battle recorder owns one preallocated buffer sized by `battle_log_max_mib`
+(1–24 MiB, default 18), independent of policy admission. Append/finish do not allocate or perform native reads/file I/O;
 saving belongs to the worker after observed idle and grace. Saturation truncates,
 not full reconstruction. Auxiliary query/loss extensions introduce no new native
 scans, but existing sampling and controller callbacks still have workload.

@@ -936,6 +936,7 @@ pub mod roll_read {
                 }),
                 vulnerable: self.vulnerable_now(),
                 vulnerable_in: self.vulnerable_in,
+                actionable_in: self.actionable_in,
                 ..Default::default()
             }
         }

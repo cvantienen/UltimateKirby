@@ -463,9 +463,19 @@ impl Default for LiveSettings {
 /// keys and invalid values reject parsing rather than installing partial state.
 #[derive(Clone, Copy, Debug)]
 pub struct LiveConfig {
+    /// Diagnostic-only assistance switch; defaults off.
+    pub diagnostic_assistance_enabled: bool,
+    /// Diagnostic-only menu switch; defaults off.
+    pub diagnostic_menu_enabled: bool,
+    /// Diagnostic-only master switch switch; defaults off.
+    pub diagnostic_master_switch_enabled: bool,
+    /// Diagnostic-only recording switch; defaults off.
+    pub diagnostic_recording_enabled: bool,
+    /// Diagnostic-only attack tracking switch; defaults off.
+    pub diagnostic_attack_tracking_enabled: bool,
     /// Startup switch for bounded battle capture; disk writes wait until gameplay ends.
     pub battle_log_enabled: bool,
-    /// Legacy capture-size setting (1..=18); runtime uses one fixed 18 MiB buffer.
+    /// Preallocated capture-size limit in MiB (1..=24), including the header.
     /// Stop and mark truncated when full, never wrap.
     pub battle_log_max_mib: u32,
     /// L-held approximate defense against nearby active fighter attacks.
@@ -497,6 +507,11 @@ impl Default for LiveConfig {
     /// Returns the default value for this type.
     fn default() -> Self {
         Self {
+            diagnostic_assistance_enabled: false,
+            diagnostic_menu_enabled: false,
+            diagnostic_master_switch_enabled: false,
+            diagnostic_recording_enabled: false,
+            diagnostic_attack_tracking_enabled: false,
             battle_log_enabled: true,
             battle_log_max_mib: 18,
             autopilot_shield: true,
@@ -620,6 +635,13 @@ impl LiveConfig {
     /// Applies the supplied configuration or action.
     fn apply(&mut self, key: &str, setting: &Setting) -> Result<(), String> {
         match key {
+            "diagnostic_assistance_enabled" => setting.set(&mut self.diagnostic_assistance_enabled)?,
+            "diagnostic_menu_enabled" => setting.set(&mut self.diagnostic_menu_enabled)?,
+            "diagnostic_master_switch_enabled" => setting.set(&mut self.diagnostic_master_switch_enabled)?,
+            "diagnostic_recording_enabled" => setting.set(&mut self.diagnostic_recording_enabled)?,
+            "diagnostic_attack_tracking_enabled" => setting.set(&mut self.diagnostic_attack_tracking_enabled)?,
+            "diagnostic_live_execution" => return Err("diagnostic_live_execution was removed; use diagnostic_assistance_enabled".into()),
+            "diagnostic_additional_systems" => return Err("diagnostic_additional_systems was removed; use diagnostic_menu_enabled, diagnostic_master_switch_enabled and diagnostic_recording_enabled".into()),
             "battle_log_enabled" => setting.set(&mut self.battle_log_enabled)?,
             "battle_log_max_mib" => setting.set(&mut self.battle_log_max_mib)?,
             "autopilot_shield" => setting.set(&mut self.autopilot_shield)?,
@@ -697,10 +719,8 @@ impl LiveConfig {
     }
 
     fn validate(&self) -> Result<(), String> {
-        if !(1..=18).contains(&self.battle_log_max_mib) {
-            return Err(
-                "battle_log_max_mib must be 1..18 (runtime buffer is fixed at 18 MiB)".into(),
-            );
+        if !(1..=24).contains(&self.battle_log_max_mib) {
+            return Err("battle_log_max_mib must be 1..24".into());
         }
         if self.sequence_input_delay_frames > 120 {
             return Err("sequence_input_delay_frames must be 0..120".into());

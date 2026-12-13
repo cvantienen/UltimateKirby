@@ -27,13 +27,14 @@ TARGETS = (
 
 
 def deployment_plan(version: str) -> tuple[tuple[str, str], ...]:
-    """Return configured device routes; each receives the same Standard package."""
+    """Return configured device routes; each receives the same explicitly selected package."""
     upload_switch.release_version(version)
     return TARGETS
 
 
 def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
+    tool_paths.add_release_mode_options(parser)
     parser.add_argument("-v", "--version", required=True, type=upload_switch.release_version)
     parser.add_argument("--config-direction", choices=("repo-to-switch", "switch-to-repo"))
     parser.add_argument("--confirm-config", action="store_true")
@@ -60,8 +61,9 @@ def main() -> None:
     failures: list[str] = []
     uploader = tool_paths.helper_path(tool_paths.TOOLS_ROOT, "upload_switch.py")
     bundled = getattr(sys, "frozen", False) and not uploader.is_file()
+    label, feature = tool_paths.release_mode(diagnostic=options.diagnostic)
     for host, target in deployment_plan(options.version):
-        print(f"\n=== {host}: {target.upper()} {options.version} ===", flush=True)
+        print(f"\n=== {host}: {target.upper()} {options.version} {label} ===", flush=True)
         command = [
             sys.executable,
             *( ["--workbench-helper", "upload_switch"] if bundled else [str(uploader)] ),
@@ -69,6 +71,8 @@ def main() -> None:
             "-v",
             options.version,
         ]
+        if feature:
+            command.append("--" + feature)
         if options.config_direction:
             command += ['--config-direction', options.config_direction]
         if options.confirm_config:

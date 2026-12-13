@@ -50,29 +50,29 @@ fn flat_pages_include_fighter_groups_and_logs_without_hold_to_enter() {
     selection.input(MAPPER_ZL, presets);
     assert_eq!(selection.training_category, 0, "pages require held L");
     let mut pages = Vec::new();
-    for _ in 0..32 {
+    for _ in 0..MenuSelection::TRAINING_CATEGORIES.len() {
         selection.input(MAPPER_L, presets);
-        let mask = selection.input(MAPPER_L | MAPPER_ZL, presets);
-        assert_ne!(mask & MAPPER_ZL, 0);
+        let mask = selection.input(MAPPER_L | MAPPER_ZR, presets);
+        assert_ne!(mask & MAPPER_ZR, 0);
         assert!(!selection.training_tab_focus);
-        pages.push((selection.training_category, selection.tuning_group));
-        if selection.training_category == 0 { break; }
+        assert!(selection.menu_action_cursor.is_none());
+        pages.push(selection.training_category);
     }
-    assert!(pages.contains(&(1, 0)));
-    assert!(pages.iter().any(|(page, _)| *page == 2));
-    assert!(pages.iter().filter(|(page, _)| *page == 3).count() > 1);
-    assert!(pages.iter().any(|(page, _)| *page == MenuSelection::APPEARANCE_CATEGORY));
-    assert!(pages.iter().any(|(page, _)| *page == MenuSelection::BATTLE_LOG_CATEGORY));
+    assert_eq!(pages, vec![1, 2, 3, 4, 5, 0]);
+    selection.input(MAPPER_L, presets);
+    let mask = selection.input(MAPPER_L | MAPPER_ZL, presets);
+    assert_ne!(mask & MAPPER_ZL, 0);
+    assert_eq!(selection.training_category, MenuSelection::BATTLE_LOG_CATEGORY);
     selection.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
     let snapshot = menu_view::build(profile, &selection, false, 0).unwrap();
     assert!(snapshot.battle_logs);
     assert!(snapshot.values.is_empty());
     selection.input(MAPPER_L, presets);
-    selection.input(MAPPER_L | MAPPER_ZR, presets);
+    selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
     assert_eq!(selection.menu_action_cursor, Some(0));
     selection.input(MAPPER_L, presets);
     selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
-    assert!(selection.menu_action_cursor.is_none(), "R3 selects on press");
+    assert!(selection.menu_action_cursor.is_none(), "R3 toggles actions on press");
 }
 
 #[test]

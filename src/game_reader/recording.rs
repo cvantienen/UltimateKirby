@@ -47,7 +47,8 @@ use super::sampling::{FighterSample, MatchSample, ObjectSample, FRESHNESS};
 use std::collections::TryReserveError;
 use std::time::{Duration, Instant};
 
-pub const DEFAULT_PAYLOAD_LIMIT: usize = 24 * 1024 * 1024;
+pub const DEFAULT_PAYLOAD_LIMIT: usize = 18 * 1024 * 1024;
+pub const MAX_PAYLOAD_LIMIT: usize = 24 * 1024 * 1024;
 pub const DEFAULT_MAX_RECORDS: u64 = 100_000;
 pub const MAGIC: [u8; 8] = *b"KBRYREC\0";
 pub const VERSION: u16 = 8;
@@ -184,6 +185,14 @@ pub(crate) fn observation_range(queries: &[QueryObservation], controllers: &[Con
     Some(captured.fold((first, first), |(min, max), value| (min.min(value), max.max(value))))
 }
 
+pub(crate) fn detail_range(queries: &[QueryObservation], controllers: &[ControllerObservation], geometry: &[GeometryObservation]) -> Option<(Instant, Instant)> {
+    let range = observation_range(queries, controllers);
+    geometry.iter().fold(range, |range, g| Some(match range {
+        Some((first, last)) => (first.min(g.captured), last.max(g.captured)),
+        None => (g.captured, g.captured),
+    }))
+}
+
 pub(crate) fn query_value_type(query: u16) -> Option<u8> {
     Some(match query {
         5..=9 | 13 | 17 | 26 | 34 | 35 | 42 => 1,
@@ -318,7 +327,7 @@ pub struct RecordingBuffer {
 
 impl RecordingBuffer {
     pub fn new(payload_limit: usize, max_records: u64) -> Result<Self, RecordingError> {
-        if payload_limit < HEADER_LEN || payload_limit > DEFAULT_PAYLOAD_LIMIT || max_records == 0 {
+        if payload_limit < HEADER_LEN || payload_limit > MAX_PAYLOAD_LIMIT || max_records == 0 {
             return Err(RecordingError::InvalidLimit);
         }
         let mut bytes = Vec::new();
@@ -642,9 +651,10 @@ impl RecordingBuffer {
             self.note_loss(LossObservation { reason: LossReason::BufferExhaustion,
                 domain: 2 | 4 | if geometry.is_empty() { 0 } else { 8 },
                 count: (queries.len() + controllers.len() + geometry.len()) as u64, generation: Some(generation),
-                updates: Some((update, update)), captured: observation_range(queries, controllers), queries: queries.len() as u32,
+                updates: Some((update, update)), captured: detail_range(queries, controllers, geometry), queries: queries.len() as u32,
                 controllers: controllers.len() as u32, lower_bound: false });
             self.note_coverage_loss(generation, coverage);
+            self.note_geometry_loss(generation, geometry_coverage);
             self.finish(FinishReason::Truncated)?;
             return Ok(AppendOutcome::Truncated);
         }
@@ -714,6 +724,20 @@ impl RecordingBuffer {
         if self.loss_reasons & (1 << (LossReason::Uninstrumented as u8 - 1)) == 0 {
             self.note_loss(LossObservation { reason: LossReason::Uninstrumented, domain: 8,
                 count: 0, generation: Some(generation), updates: None, captured: None,
+                queries: 0, controllers: 0, lower_bound: false });
+        }
+    }
+
+    pub(crate) fn note_geometry_loss(&mut self, generation: u64, coverage: GeometryCoverage) {
+        if coverage.dropped != 0 {
+            self.note_loss(LossObservation { reason: LossReason::QueueOverflow, domain: 8,
+                count: u64::from(coverage.dropped), generation: Some(generation), updates: None,
+                captured: None, queries: 0, controllers: 0, lower_bound: false });
+        }
+        let unavailable = u64::from(coverage.unavailable);
+        if unavailable != 0 {
+            self.note_loss(LossObservation { reason: LossReason::Invalid, domain: 8,
+                count: unavailable, generation: Some(generation), updates: None, captured: None,
                 queries: 0, controllers: 0, lower_bound: false });
         }
     }

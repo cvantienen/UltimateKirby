@@ -130,25 +130,23 @@ impl MenuSelection {
         }
     }
 
-    pub(super) fn next_menu_page(&mut self) {
-        if self.tuning_page {
-            let next = ((self.tuning_group + 1)..Self::TUNING_GROUPS.len()).find(|group| {
-                (0..crate::fighters::fighter_tuning::COUNT)
-                    .any(|i| self.tuning_visible(i) && Self::tuning_row_group(i) == *group)
-            });
-            if let Some(group) = next {
-                self.tuning_group = group;
-                self.tuning_row = self.tuning_visible_index(0);
-                self.close_tools();
-                self.menu_action_cursor = None;
-                self.hold.reset();
-                self.content_changed();
-                return;
-            }
-        }
-        self.set_training_category(
-            (self.training_category + 1) % Self::TRAINING_CATEGORIES.len() as u8,
-        );
+    pub(super) fn cycle_menu_page(&mut self, forward: bool) {
+        let category = if self.training_category < Self::TRAINING_CATEGORIES.len() as u8 {
+            self.training_category
+        } else if self.tuning_page {
+            3
+        } else if self.modes_menu {
+            2
+        } else if self.button_menu {
+            1
+        } else {
+            0
+        };
+        self.set_training_category(cycle(
+            category as usize,
+            Self::TRAINING_CATEGORIES.len(),
+            forward,
+        ) as u8);
     }
     /// Numeric settings available on the final Training category.
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];

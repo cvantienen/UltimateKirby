@@ -38,6 +38,59 @@ Outputs include `releases/Standard/`, the versioned Standard ZIP, and a sibling
 claims. They do not prove current native telemetry support.** No native UDP
 transport is implemented in the current Rust source; see [networking status](UNIFIED_NETWORKING.md).
 
+## Diagnostic: same-binary passive/live test
+
+Only **Standard** and **Diagnostic** are current build choices. Diagnostic preserves
+the working retained-live startup path; earlier numbered stages are retired.
+Existing generated packages remain on disk, but must not be mistaken for current builds.
+
+```sh
+python3 tools/release/build.py --diagnostic
+python3 tools/release/upload_switch.py <SWITCH_IP> -v <VERSION> --diagnostic --dry-run
+```
+
+Rebuild and upload Diagnostic once. In the existing `[universal.settings]` table:
+
+```toml
+diagnostic_assistance_enabled = false
+diagnostic_menu_enabled = false
+diagnostic_master_switch_enabled = false
+diagnostic_recording_enabled = false
+diagnostic_attack_tracking_enabled = false
+```
+
+All switches default off and affect only Diagnostic. With everything off, the
+command and mapper hooks call the game unchanged. Enable assistance first to
+restore tested input assistance, then menu, master switch and recording one at
+a time. Fully restart Smash between changes without rebuilding/replacing the NRO.
+Recording also requires `battle_log_enabled = true` and uses `battle_log_max_mib`.
+ATTACK tracking is experimental: like Standard, it installs the projectile-source
+hook once after the first validated mapper installation, following `common` loading;
+test it last. Menu can run without assistance; recording and
+master-switch monitoring also have independent installation gates. Explicit
+Training saves can start temporary workers. A menu being visible does not enable
+assistance, and a master switch being installed does not enable disabled features.
+
+Remove the old `diagnostic_live_execution` and `diagnostic_additional_systems` keys;
+they now produce migration errors. Their replacements are assistance and the
+three independent menu/master/recording switches respectively. Do not duplicate
+the settings table. Startup prints all five flags. Standard ignores these new
+switches and follows its normal configuration. Tests are not device certification.
+
+Enable `diagnostic_menu_enabled` and press Minus on the configured controller to
+open the menu. Late registration retains the normal host setup callback and uses
+an optional dynamically resolved context getter if the host already initialized.
+Missing/null context skips drawing safely; the boot log reports whether the
+late-context fallback export was found.
+
+Diagnostic uses the Cargo feature `diagnostic`, isolated `target/diagnostic`,
+`releases/Diagnostic/` and matching versioned/sibling packages. Old no-startup
+Diagnostic packages are not compatible with the new diagnostic identity; rebuild
+before uploading. Uploaders reject mismatched stage metadata before connecting.
+Retired diagnostic flags are no longer supported. No version bump is required.
+Keep verified plugin/configuration backups, fully close Smash before replacement,
+and authorize upload separately. Builds and host checks are not device verification.
+
 ## Install separately
 
 Close Smash fully, start the device FTP server, and explicitly authorize transfer:

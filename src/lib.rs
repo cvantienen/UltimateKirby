@@ -18,6 +18,9 @@ macro_rules! owned_menu_tests {
     ($suite:ident; $($items:item)*) => {};
 }
 
+#[link(name = "imgui_smash", kind = "static")]
+extern "C" {}
+
 /// Declares the narrow native ABI boundary used by the live integration.
 pub mod game_reader;
 /// Declares the Switch runtime integration and hook orchestration.
@@ -29,5 +32,11 @@ mod live;
 #[skyline::main(name = "kirby_assist")]
 /// Initializes the live plugin integration when Skyline loads the module.
 pub fn main() {
+    #[cfg(feature = "diagnostic")]
+    {
+        let _ = std::hint::black_box(live::install as fn());
+        live::diagnose_passive_hook();
+    }
+    #[cfg(not(feature = "diagnostic"))]
     live::install();
 }

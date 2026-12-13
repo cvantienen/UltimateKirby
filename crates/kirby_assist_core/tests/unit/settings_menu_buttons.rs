@@ -22,22 +22,12 @@ fn category(m: &mut MenuSelection, p: &MenuPresets, forward: bool, training: boo
     if !m.training_categories_active {
         m.set_training_category(0);
     }
-    let target = (m.training_category + MenuSelection::TRAINING_CATEGORIES.len() as u8 - 1)
-        % MenuSelection::TRAINING_CATEGORIES.len() as u8;
-    let count = if forward { 1 } else { 32 };
-    let mut mask = 0;
-    for _ in 0..count {
-        m.input_with_editing(MAPPER_L, p, training);
-        mask = m.input_with_editing(MAPPER_L | MAPPER_ZL, p, training);
-        if !forward && m.training_category == target {
-            break;
-        }
-    }
-    mask
+    m.input_with_editing(MAPPER_L, p, training);
+    m.input_with_editing(MAPPER_L | if forward { MAPPER_ZR } else { MAPPER_ZL }, p, training)
 }
 
 #[test]
-fn navigation_requires_l_and_page_cycle_requires_l_and_zl() {
+fn navigation_requires_l_and_page_cycle_requires_l_and_trigger() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.set_training_category(0);
@@ -49,10 +39,10 @@ fn navigation_requires_l_and_page_cycle_requires_l_and_zl() {
     m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_ne!(m.row, row);
     m.input(MAPPER_L, &p);
-    m.input(MAPPER_L | MAPPER_ZL, &p);
+    m.input(MAPPER_L | MAPPER_ZR, &p);
     assert_eq!(m.training_category, 1);
     assert!(!m.training_tab_focus);
-    m.input(MAPPER_L | MAPPER_ZL, &p);
+    m.input(MAPPER_L | MAPPER_ZR, &p);
     assert_eq!(m.training_category, 1, "held page button must not repeat");
     m.input(0, &p);
     m.input(MAPPER_ZR, &p);
@@ -73,7 +63,7 @@ fn face_shortcuts_are_inert_and_actions_save_without_face_buttons() {
     assert_eq!(consumed & face, 0);
     assert!(!m.appearance_save_requested);
     m.input(MAPPER_L, &p);
-    m.input(MAPPER_L | MAPPER_ZR, &p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
     assert_eq!(m.menu_action_cursor, Some(0));
     for _ in 0..3 {
         m.input(MAPPER_L, &p);
@@ -81,7 +71,7 @@ fn face_shortcuts_are_inert_and_actions_save_without_face_buttons() {
     }
     assert_eq!(m.recipe_panel(&p).focus, Some(3));
     m.input(MAPPER_L, &p);
-    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    m.input(MAPPER_L | DPAD_RIGHT, &p);
     assert!(m.appearance_save_requested);
     assert!(m.menu_action_cursor.is_none());
 }
@@ -109,9 +99,9 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
     m.row = MenuRow::AutoTech;
     let enabled = m.auto_tech;
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
     assert_eq!(m.auto_tech, !enabled);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
     assert_eq!(m.auto_tech, !enabled);
     m.input_with_editing(0, &p, false);
     category(&mut m, &p, true, false);
@@ -183,8 +173,8 @@ fn category_shortcuts_work_away_from_top_and_quarantine_shoulders() {
     assert_eq!(m.choices, choices);
     assert_eq!(
         m.input(0, &p) & MAPPER_ZR,
-        0,
-        "action confirmation did not capture a gameplay shoulder"
+        MAPPER_ZR,
+        "page navigation captures its shoulder through the release edge"
     );
     category(&mut m, &p, false, true);
     assert_eq!(m.training_category, 0);
@@ -228,7 +218,7 @@ fn long_list_choice_repeat_and_page_jump_preserve_single_press_toggles() {
     m.row = MenuRow::AutoTech;
     m.input(0, &p);
     let initial = m.auto_tech;
-    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    m.input(MAPPER_L | DPAD_RIGHT, &p);
     m.input(MAPPER_L, &p);
     for _ in 0..120 {
         m.input(MAPPER_L, &p);
@@ -600,7 +590,7 @@ fn training_category_navigation_uses_visible_rows_and_horizontal_value_edits() {
     assert!(!m.row_visible(MenuRow::XSequence));
     let enabled = m.auto_ledge;
     m.input(0, &p);
-    m.input(MAPPER_L | MENU_STICK_CLICK, &p);
+    m.input(MAPPER_L | DPAD_RIGHT, &p);
     m.input(MAPPER_L, &p);
     assert_eq!(m.auto_ledge, !enabled);
     m.input(0, &p);
@@ -663,12 +653,12 @@ fn menu_has_five_ledge_rows_and_separate_buttons_assists_without_editor_or_previ
     action(&mut m, &p, "Assist settings", false);
     assert!(m.modes_menu && !m.button_menu);
     assert!(m.row_visible(MenuRow::AutoTech) && !m.row_visible(MenuRow::XSequence));
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
     assert!(m.modes_menu, "a held R3 press cannot cycle repeatedly");
     m.row = MenuRow::AutoTech;
     let enabled = m.auto_tech;
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
     assert_eq!(m.auto_tech, !enabled);
     m.input_with_editing(0, &p, false);
     action(&mut m, &p, "Ledge page", false);

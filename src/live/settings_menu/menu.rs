@@ -170,6 +170,30 @@ static REQUESTED_REVISION: AtomicU64 = AtomicU64::new(0);
 // optional getter would stop Skyline from loading the entire plugin.
 /// Host-owned ImGui context pointer initialized by the setup callback.
 static CONTEXT: AtomicPtr<u64> = AtomicPtr::new(std::ptr::null_mut());
+static CONTEXT_GETTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+unsafe fn resolve_context_getter() {
+    let mut address = 0usize;
+    skyline::nn::ro::LookupSymbol(&mut address, c"imgui_get_context_export".as_ptr().cast());
+    CONTEXT_GETTER.store(address, Ordering::Release);
+}
+
+unsafe fn refresh_context() -> *mut u64 {
+    let context = CONTEXT.load(Ordering::Acquire);
+    if !context.is_null() {
+        return context;
+    }
+    let address = CONTEXT_GETTER.load(Ordering::Acquire);
+    if address == 0 {
+        return std::ptr::null_mut();
+    }
+    let getter: unsafe extern "C" fn() -> *mut u64 = std::mem::transmute(address);
+    let context = getter();
+    if !context.is_null() {
+        CONTEXT.store(context, Ordering::Release);
+    }
+    context
+}
 pub(super) fn set_battle_active(active: bool) {
     BATTLE_ACTIVE.store(active, Ordering::Release);
     if !active {
@@ -255,7 +279,7 @@ fn current_master_status(now: Instant) -> Option<bool> {
 
 /// Display size once the host context is usable; `None` skips this frame.
 unsafe fn display_size() -> Option<ImVec2_c> {
-    let context = CONTEXT.load(Ordering::Acquire);
+    let context = refresh_context();
     if context.is_null() {
         return None;
     }
@@ -336,6 +360,8 @@ include!("presentation.rs");
 /// Registers the ImGui setup and draw callbacks when the feature is enabled.
 pub(super) fn install() {
     imgui_api::imgui_setup_context(setup);
+    unsafe { resolve_context_getter(); }
+    println!("[kirby_assist] menu: registered setup/draw; late-context fallback={}", CONTEXT_GETTER.load(Ordering::Acquire) != 0);
     imgui_api::imgui_smash_add_on_draw_frame(draw as *const std::ffi::c_void);
     let _ = std::thread::Builder::new()
         .name("kirby-menu-input".into())

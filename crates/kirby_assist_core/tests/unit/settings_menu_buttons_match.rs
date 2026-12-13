@@ -293,9 +293,9 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
     }
     m.row = MenuRow::AutoMash;
     m.input_with_editing(0, &p, false);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
     assert!(m.toggle_mash);
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
     assert!(!m.toggle_mash);
     assert!(m.editor.is_none() && m.catalog.is_none());
 }
@@ -389,7 +389,7 @@ fn match_optional_fighter_modes_update_without_exposing_diagnostic_controls() {
         assert!(m.row_visible(row));
         m.input_with_editing(0, &p, false);
         let before = (m.idle_crouch, m.tilt_turn);
-        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+        m.input_with_editing(MAPPER_L | DPAD_RIGHT, &p, false);
         let expected = match row {
             MenuRow::IdleCrouch => (!before.0, before.1),
             _ => (before.0, !before.1),

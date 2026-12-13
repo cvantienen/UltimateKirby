@@ -11,6 +11,21 @@ fn active_settings() -> LiveSettings {
 }
 
 #[test]
+fn diagnostic_switches_are_independent_default_off_and_validate_booleans() {
+    for key in ["diagnostic_assistance_enabled", "diagnostic_menu_enabled", "diagnostic_master_switch_enabled", "diagnostic_recording_enabled", "diagnostic_attack_tracking_enabled"] {
+        let cfg = LiveConfig::parse(&format!("{key} = true")).unwrap();
+        let enabled = [cfg.diagnostic_assistance_enabled, cfg.diagnostic_menu_enabled, cfg.diagnostic_master_switch_enabled, cfg.diagnostic_recording_enabled, cfg.diagnostic_attack_tracking_enabled];
+        assert_eq!(enabled.into_iter().filter(|v| *v).count(), 1);
+        let cfg = LiveConfig::parse(&format!("{key} = false")).unwrap();
+        assert!(!cfg.diagnostic_assistance_enabled && !cfg.diagnostic_menu_enabled && !cfg.diagnostic_master_switch_enabled && !cfg.diagnostic_recording_enabled && !cfg.diagnostic_attack_tracking_enabled);
+        assert!(LiveConfig::parse(&format!("{key} = enabled")).is_err());
+    }
+    for (old, replacement) in [("diagnostic_live_execution", "diagnostic_assistance_enabled"), ("diagnostic_additional_systems", "diagnostic_menu_enabled")] {
+        assert!(LiveConfig::parse(&format!("{old} = true")).unwrap_err().contains(replacement));
+    }
+}
+
+#[test]
 fn automatic_damage_sticks_default_off_and_saved_preferences_remain_readable() {
     let defaults = LiveConfig::default();
     assert!(!defaults.auto_sdi);
@@ -40,7 +55,7 @@ fn battle_logger_defaults_and_explicit_settings_are_parsed() {
         assert!(config.battle_log_enabled);
         assert_eq!(config.battle_log_max_mib, 18);
     }
-    for limit in [1, 4, 8, 12, 13, 18] {
+    for limit in [1, 4, 8, 12, 13, 18, 19, 24] {
         let config = LiveConfig::parse(&format!(
             "battle_log_enabled = false\nbattle_log_max_mib = {limit} # MiB"
         ))
@@ -52,7 +67,7 @@ fn battle_logger_defaults_and_explicit_settings_are_parsed() {
 
 #[test]
 fn battle_logger_rejects_invalid_settings_even_when_disabled() {
-    for value in ["0", "19", "-1", "1.5", "NaN", "4294967296"] {
+    for value in ["0", "25", "-1", "1.5", "NaN", "4294967296"] {
         assert!(LiveConfig::parse(&format!(
             "battle_log_enabled = false\nbattle_log_max_mib = {value}"
         ))

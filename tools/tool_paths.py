@@ -17,6 +17,18 @@ def release_version(value: str) -> str:
     return value
 
 
+def release_mode(*, diagnostic=False) -> tuple[str, str | None]:
+    """Resolve Standard or the same-binary passive/live Diagnostic package."""
+    if not isinstance(diagnostic, bool):
+        raise ValueError("Diagnostic selection must be a checkbox boolean")
+    return ("Diagnostic", "diagnostic") if diagnostic else ("Standard", None)
+
+
+def add_release_mode_options(parser) -> None:
+    parser.add_argument("--diagnostic", action="store_true",
+                        help="Select Diagnostic: same-binary passive/live execution via diagnostic_live_execution (default false)")
+
+
 try:
     import tomllib
 except ModuleNotFoundError:

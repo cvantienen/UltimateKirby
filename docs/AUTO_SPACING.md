@@ -47,7 +47,8 @@ direction; otherwise it owns neutral input. Air retreat has no floor gate.
 Native control and nonstopped play still apply.
 
 Held spacing preserves admitted **ledge shield defense, OOS and grab avoidance**
-rather than resetting them indiscriminately. Grab avoidance can suspend spacing
+rather than resetting them indiscriminately. A copied shield threat remains eligible
+while spacing is held; holding spacing does not erase the threat. Grab avoidance can suspend spacing
 output while preserving attack/release history. Physical mapped Jump is retained;
 if Jump and spacing Attack coincide, Attack is suppressed to avoid the native
 jump+attack short-hop macro. Manual walking outside ownership is unchanged.

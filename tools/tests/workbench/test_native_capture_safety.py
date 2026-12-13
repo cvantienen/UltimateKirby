@@ -13,6 +13,112 @@ def section(path, start, end):
 
 
 class NativeCaptureSafetyTests(unittest.TestCase):
+    def test_late_menu_registration_recovers_optional_host_context(self):
+        body = section('src/live/settings_menu/menu.rs', 'unsafe fn refresh_context()', 'pub(super) fn set_battle_active')
+        harness = r'''
+use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
+static CONTEXT: AtomicPtr<u64> = AtomicPtr::new(std::ptr::null_mut());
+static CONTEXT_GETTER: AtomicUsize = AtomicUsize::new(0);
+static CALLS: AtomicUsize = AtomicUsize::new(0);
+static mut HOST: u64 = 1;
+static READY: AtomicUsize = AtomicUsize::new(0);
+unsafe extern "C" fn getter() -> *mut u64 {
+ CALLS.fetch_add(1, Ordering::Relaxed);
+ if READY.load(Ordering::Relaxed) == 0 { std::ptr::null_mut() } else { &raw mut HOST }
+}
+BODY
+#[test] fn optional_context_fallback_is_guarded_and_retried() { unsafe {
+ assert!(refresh_context().is_null()); assert_eq!(CALLS.load(Ordering::Relaxed),0);
+ CONTEXT_GETTER.store(getter as *const () as usize,Ordering::Release);
+ assert!(refresh_context().is_null());
+ READY.store(1,Ordering::Relaxed); assert_eq!(refresh_context(),&raw mut HOST);
+ let calls=CALLS.load(Ordering::Relaxed);assert_eq!(refresh_context(),&raw mut HOST);
+ assert_eq!(CALLS.load(Ordering::Relaxed),calls);
+ CONTEXT_GETTER.store(0,Ordering::Release);assert_eq!(refresh_context(),&raw mut HOST);
+}}
+'''.replace('BODY', body)
+        with tempfile.TemporaryDirectory(prefix='kirby-menu-context-') as directory:
+            source = Path(directory) / 'context.rs'
+            binary = Path(directory) / 'context-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_diagnostic_flags_install_independently_after_common(self):
+        gate = section('src/live.rs', 'fn passive_execution()', '// Overlay physical')
+        callback = section('src/live.rs', 'fn diagnose_passive_hook_on_nro(', '// exactly one supported mapper')
+        callback = callback.replace('skyline::install_hook!(observe_commands);', 'assert!(passive_execution()); HOOKS.fetch_add(1, Ordering::Relaxed);')
+        installers = 'fn install_selected_systems(' + (ROOT / 'src/live.rs').read_text().split('fn install_selected_systems(', 1)[1]
+        attack = section('src/live.rs', 'unsafe fn install_attack_tracking_if_enabled()', 'use game::game_command_flags;')
+        harness = r"""
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+static DIAGNOSTIC_LIVE_EXECUTION: AtomicBool = AtomicBool::new(false);
+static HOOKS: AtomicUsize = AtomicUsize::new(0);
+static MENU: AtomicUsize = AtomicUsize::new(0);
+static MASTER: AtomicUsize = AtomicUsize::new(0);
+static RECORD: AtomicUsize = AtomicUsize::new(0);
+static ATTACK: AtomicUsize = AtomicUsize::new(0);
+struct Config { diagnostic_assistance_enabled:bool, diagnostic_menu_enabled:bool, diagnostic_master_switch_enabled:bool, diagnostic_recording_enabled:bool, diagnostic_attack_tracking_enabled:bool, battle_log_enabled:bool, battle_log_max_mib:u32 }
+static CONFIG:std::sync::OnceLock<Config>=std::sync::OnceLock::new();
+mod skyline {pub mod nro {pub struct NroInfo<'a>{pub name:&'a str}}}
+mod settings_menu {pub fn install(){super::MENU.fetch_add(1,super::Ordering::Relaxed);}}
+mod master_switch {pub fn install(){super::MASTER.fetch_add(1,super::Ordering::Relaxed);}}
+mod attack_sources {pub unsafe fn install(){super::ATTACK.fetch_add(1,super::Ordering::Relaxed);}}
+mod game {pub fn install_recorder(enabled:bool,max:u32){assert!(enabled);assert_eq!(max,7);super::RECORD.fetch_add(1,super::Ordering::Relaxed);}}
+GATE
+INSTALLERS
+ATTACK_INSTALLER
+CALLBACK
+fn main(){
+ let bits:usize=std::env::args().nth(1).unwrap().parse().unwrap();
+ let flag=|n:usize|bits&(1usize<<n)!=0;
+ CONFIG.set(Config{diagnostic_assistance_enabled:flag(0),diagnostic_menu_enabled:flag(1),diagnostic_master_switch_enabled:flag(2),diagnostic_recording_enabled:flag(3),diagnostic_attack_tracking_enabled:flag(4),battle_log_enabled:true,battle_log_max_mib:7}).ok();
+ assert!(passive_execution());
+ diagnose_passive_hook_on_nro(&skyline::nro::NroInfo{name:"item"});assert_eq!(HOOKS.load(Ordering::Relaxed),0);
+ diagnose_passive_hook_on_nro(&skyline::nro::NroInfo{name:"common"});assert_eq!(passive_execution(),!flag(0));
+ diagnose_passive_hook_on_nro(&skyline::nro::NroInfo{name:"common"});assert_eq!(HOOKS.load(Ordering::Relaxed),1);
+ assert_eq!(ATTACK.load(Ordering::Relaxed),0);
+ unsafe { install_attack_tracking_if_enabled(); install_attack_tracking_if_enabled(); }
+ for (i,counter) in [(1,&MENU),(2,&MASTER),(3,&RECORD),(4,&ATTACK)]{assert_eq!(counter.load(Ordering::Relaxed),usize::from(flag(i)));}
+}
+""".replace('GATE', gate).replace('INSTALLERS', installers).replace('ATTACK_INSTALLER', attack).replace('CALLBACK', callback)
+        with tempfile.TemporaryDirectory(prefix='kirby-diagnostic-flags-') as directory:
+            source = Path(directory) / 'flags.rs'
+            binary = Path(directory) / 'flags'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--cfg', 'feature="diagnostic"', str(source), '-o', str(binary)], check=True)
+            for bits in range(32):
+                subprocess.run([str(binary), str(bits)], check=True, capture_output=True)
+
+    def test_spacing_guard_retains_threat_while_spacing_is_held(self):
+        assignment = section('src/game_reader/live/observation/collection.rs',
+                             '    let spacing_requires_guard =', '    let oos_context =')
+        selection = section('src/live/decisions/ledge_sampling.rs',
+                            '    let guard_threat = if spacing_held', '    let guard_eligible =')
+        harness = '''
+struct Policy { spacing_held: bool } struct Publication { policy: Policy }
+struct Ledge { guard_threat: bool } struct Collected { spacing_requires_guard: bool }
+fn guard(spacing_held: bool, threat: bool) -> bool {
+ let p = Publication { policy: Policy { spacing_held } };
+ let ledge = Ledge { guard_threat: threat };
+ ASSIGNMENT
+ let c = Collected { spacing_requires_guard };
+ let guard_threat = threat;
+ SELECTION
+ guard_threat
+}
+#[test] fn held_spacing_does_not_erase_guard_threat() {
+ assert!(guard(true, true)); assert!(!guard(true, false));
+ assert!(guard(false, true)); assert!(!guard(false, false));
+}
+'''.replace('ASSIGNMENT', assignment).replace('SELECTION', selection)
+        with tempfile.TemporaryDirectory(prefix='kirby-spacing-guard-') as directory:
+            source = Path(directory) / 'guard.rs'
+            binary = Path(directory) / 'guard-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_attack_scans_and_physical_capture_admission(self):
         paths = ['baseline.rs', 'objects.rs', 'queries.rs', 'live/defense/reflect.rs',
                  'live/defense/counter.rs', 'live/game_reads/observations/threats.rs']
@@ -110,7 +216,11 @@ impl Sampler { RECENT }
         mapper = section('src/game_reader/coordinator.rs', '    let recent =', '    let captured =')
         self.assertLess(mapper.index('return Some(sample)'), mapper.index('observations::fighter_ids()'))
         enrich = section('src/game_reader/recorder.rs', 'pub(crate) fn enrich(', 'pub fn end()')
-        self.assertLess(enrich.index('buffer.details_attached'), enrich.index('packets.drain('))
+        self.assertGreater(enrich.index('buffer.details_attached'), enrich.index('packets.drain('))
+        self.assertIn('enrich_state(&mut state', enrich)
+        self.assertLess(enrich.index('buffer.generation() != Some(sample.generation)'),
+                        enrich.index('packets.drain('))
+        self.assertIn('buffer.note_geometry_loss(sample.generation, geometry_coverage)', enrich)
 
     def test_ko_samples_skip_native_stock_reads_and_mapper_skips_extra_capture(self):
         mapper = section('src/live.rs', '    struct RecordingLease(', '    let _recording_lease =')
@@ -148,7 +258,7 @@ STOCKS
         packets = (ROOT / 'src/game_reader/local_packets.rs').read_text()
         harness = r'''
 #![allow(dead_code)]
-use std::{time::{Instant,Duration},sync::{Mutex,atomic::{AtomicU64,Ordering}}};
+use std::{time::{Instant,Duration},sync::{Mutex,atomic::{AtomicBool,AtomicU64,Ordering}}};
 mod recording {
     use super::*;
     #[derive(Clone,Copy)]pub struct ControllerObservation{pub index:i32,pub captured:Instant}
@@ -156,11 +266,19 @@ mod recording {
 mod local_packets { PACKETS }
 static LOCAL_PACKETS:Mutex<local_packets::Packets>=Mutex::new(local_packets::Packets::new());
 static PACKET_CONTENTION:AtomicU64=AtomicU64::new(0);
+static PACKET_RESET:AtomicBool=AtomicBool::new(false);
+fn reset_packets(p:&mut local_packets::Packets){
+ if PACKET_RESET.swap(false,Ordering::AcqRel){p.discard();PACKET_CONTENTION.swap(0,Ordering::Relaxed);}
+}
+enum LossReason{Contention}
+struct LossObservation{reason:LossReason,domain:u8,count:u64,generation:Option<u64>,
+ updates:Option<(u64,u64)>,captured:Option<(Instant,Instant)>,queries:u32,controllers:u32,lower_bound:bool}
 const SAVE_GRACE:Duration=Duration::from_millis(100);
 #[derive(Clone,Copy,Debug,PartialEq)]enum EndReason{Interrupted,Ended}
 #[derive(Default)]struct Recording{active:bool,reason:Option<EndReason>,dropped:u64}
 impl Recording{
  fn note_observation_omissions(&mut self,_:u64,d:u64,_:()){self.dropped+=d;}
+ fn note_loss(&mut self,_:LossObservation){}
  fn finish(&mut self,r:EndReason)->Result<(),()>{self.active=false;self.reason=Some(r);Ok(())}
 }
 struct State{phase_active:bool,inactive_since:Instant,last_sample:Option<Instant>,

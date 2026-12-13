@@ -38,11 +38,11 @@ fn settings_navigation_adjustment_reset_and_save_never_start_actions() {
     super::super::select_menu_action(&mut m, &p, "Save appearance", true);
     assert!(m.appearance_save_requested);
     m.appearance_row = 13;
-    tap(&mut m, MENU_STICK_CLICK);
+    super::super::select_menu_action(&mut m, &p, "Save appearance", true);
     assert!(m.appearance_save_requested);
     assert!(!m.save_requested && m.preview_slot.is_none());
     m.appearance_row = 12;
-    tap(&mut m, MENU_STICK_CLICK);
+    super::super::select_menu_action(&mut m, &p, "Restore appearance defaults", true);
     assert_eq!(m.appearance, Appearance::default());
     m.appearance_row = 0;
     tap(&mut m, DPAD_UP);
@@ -65,12 +65,12 @@ fn appearance_actions_require_navigation_but_saving_does_not_require_training() 
     assert!(!m.appearance_save_requested);
     m.input_with_editing(0, &p, false);
     m.appearance_row = 13;
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    super::super::select_menu_action(&mut m, &p, "Save appearance", false);
     assert!(m.appearance_save_requested);
     assert!(!m.save_requested && m.preview_slot.is_none());
     m.input_with_editing(0, &p, false);
     m.appearance_row = 13;
-    m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
+    super::super::select_menu_action(&mut m, &p, "Save appearance", false);
     assert!(
         m.appearance_save_requested,
         "the selected Save row must work too"

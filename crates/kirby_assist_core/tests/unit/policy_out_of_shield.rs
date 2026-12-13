@@ -390,5 +390,30 @@ fn copied_target_preserves_common_observation_facts() {
             remaining: None,
         })
     );
-    assert_eq!(opponent.actionable_in, None);
+    assert_eq!(opponent.actionable_in, Some(4.));
+}
+
+#[test]
+fn copied_targets_reject_punishes_after_known_actionable_deadlines() {
+    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+        grounded: true, status: crate::fighters::native_states::GUARD,
+        shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
+        threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
+        position: [0.; 2], facing: 1. };
+    let lc = GameplayContext { gameplay: true,
+        situation: crate::fighters::native_states::situation::GROUND, ..Default::default() };
+    let target = ObservedTarget { id: 2, position: [5., 0.],
+        status: crate::fighters::native_states::status::ATTACK,
+        situation: crate::fighters::native_states::situation::GROUND,
+        motion: 1, frame: 1., rate: 1., velocity_x: 0.,
+        vulnerable_in: Some(0.), actionable_in: Some(6.) };
+    let reach = super::simple::Reach { range: 10., height: 10., startup: Some(7.), shielded: true };
+    for deadline in [Some(0.), Some(6.), Some(7.)] {
+        let copied = copied_target(&ObservedTarget { actionable_in: deadline, ..target });
+        assert!(!super::simple::target_valid(c, lc, copied, reach));
+    }
+    for deadline in [Some(8.), None] {
+        let copied = copied_target(&ObservedTarget { actionable_in: deadline, ..target });
+        assert!(super::simple::target_valid(c, lc, copied, reach));
+    }
 }

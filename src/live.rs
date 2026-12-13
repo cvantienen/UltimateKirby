@@ -279,6 +279,15 @@ unsafe fn live_match_ticket() -> Option<SessionTicket> {
     }
     state.update_match(true)
 }
+#[cfg(feature = "diagnostic")]
+static DIAGNOSTIC_LIVE_EXECUTION: AtomicBool = AtomicBool::new(false);
+
+#[cfg(feature = "diagnostic")]
+#[inline(never)]
+fn passive_execution() -> bool {
+    !std::hint::black_box(&DIAGNOSTIC_LIVE_EXECUTION).load(Ordering::Acquire)
+}
+
 // Overlay physical button words before the original mapping function. This
 // works whether the SDK uses single-state or bulk HID reads; no HID hook is
 // required. Restore the physical structure after mapping to avoid feedback.
@@ -294,142 +303,170 @@ unsafe fn map_controls(
     wrapper: *mut c_void,
     arg: bool,
 ) {
-    let Some(_callback_guard) = controller::CallbackGuard::acquire(&MAPPING_CALLBACK) else {
-        original!()(mappings, index, output, wrapper, arg);
-        return;
-    };
-    if COMMAND_CALLBACK.load(Ordering::Acquire) {
-        original!()(mappings, index, output, wrapper, arg);
-        return;
+    #[cfg(feature = "diagnostic")]
+    {
+        if passive_execution() && !game::queries::recording_enabled() {
+            static FIRST_CALL: AtomicBool = AtomicBool::new(false);
+            let first = !FIRST_CALL.swap(true, Ordering::Relaxed);
+            if first {
+                println!("[kirby_assist] DIAGNOSTIC mapper: first invocation; calling original");
+            }
+            let restore = CONFIG.get().filter(|config| config.diagnostic_menu_enabled)
+                .and_then(|_| mapper::prepare_standalone_menu(wrapper, index));
+            original!()(mappings, index, output, wrapper, arg);
+            if let Some(saved) = restore { mapper::restore_passthrough(saved, index); }
+            if first {
+                println!("[kirby_assist] DIAGNOSTIC mapper: first original call completed");
+            }
+            return;
+        }
     }
+    {
+        let Some(_callback_guard) = controller::CallbackGuard::acquire(&MAPPING_CALLBACK) else {
+            original!()(mappings, index, output, wrapper, arg);
+            return;
+        };
+        if COMMAND_CALLBACK.load(Ordering::Acquire) {
+            original!()(mappings, index, output, wrapper, arg);
+            return;
+        }
 
-    let sample = game::sample_mapper(wrapper, index);
-    // Copy physical input only after establishing a current battle/fighter route,
-    // but before the mapper or assistance can overlay the controller packet.
-    let physical = if game::queries::recording_enabled()
-        && sample.as_ref().is_some_and(|sample| game::coordinator_capture_current(sample, index)) {
-        CONFIG.get().and_then(|config| controller::selected_controller(wrapper, index, config.player_index))
-            .filter(|controller| controller::connected(*controller) != 0)
-            .map(|controller| (Instant::now(), game::recording::ControllerState {
-                buttons: trace(controller).held as u64,
-                sticks: [(*controller).left_stick_x, (*controller).left_stick_y,
-                    (*controller).right_stick_x, (*controller).right_stick_y],
-                triggers: [(*controller).left_trigger, (*controller).right_trigger],
-            }))
-    } else { None };
-    let fence = game::packet_fence().filter(|(_, _, captured)| captured.elapsed() < CONTROLLER_SAMPLE_LIFETIME)
-        .filter(|_| observations::battle_menu_ready_go() == Some(true))
-        .map(|(generation, revision, _)| (generation, revision));
-    let _sample_lease = game::SampleLease::install(sample);
-    struct RecordingLease(Option<game::sampling::MatchSample>, i32, *mut c_void,
-        Option<(Instant, game::recording::ControllerState)>, Option<(u64, u64)>);
-    impl Drop for RecordingLease {
-        fn drop(&mut self) {
-            if game::queries::recording_enabled() {
-                if let (Some((captured, physical)), Some(fence)) = (self.3, self.4) {
-                    if game::packet_fence().map(|(generation, revision, _)| (generation, revision)) == Some(fence) {
-                        let mapped = (!self.2.is_null() && self.2.cast::<MappedInputs>().is_aligned())
-                            .then(|| unsafe { controller::mapped_inputs(self.2) });
-                        let mapped_captured = mapped.map(|_| Instant::now());
-                        if physical.sticks.into_iter().chain(physical.triggers).all(f32::is_finite) {
-                            game::local_packet(game::LocalPacket { fence, observation: game::recording::ControllerObservation {
-                                detached: true, mapped_captured, index: self.1, object: 0, update: 0,
-                                captured, current: false, physical: Some(physical),
-                                mapped: mapped.map(|mapped| game::recording::ControllerState {
-                                    buttons: mapped.buttons as u64,
-                                    sticks: [mapped.left_x as f32, mapped.left_y as f32, mapped.right_x as f32, mapped.right_y as f32],
-                                    triggers: [0.; 2],
-                                }),
-                            }});
+        let sample = game::sample_mapper(wrapper, index);
+        // Copy physical input only after establishing a current battle/fighter route,
+        // but before the mapper or assistance can overlay the controller packet.
+        let physical = if game::queries::recording_enabled()
+            && sample.as_ref().is_some_and(|sample| game::coordinator_capture_current(sample, index)) {
+            CONFIG.get().and_then(|config| controller::selected_controller(wrapper, index, config.player_index))
+                .filter(|controller| controller::connected(*controller) != 0)
+                .map(|controller| (Instant::now(), game::recording::ControllerState {
+                    buttons: trace(controller).held as u64,
+                    sticks: [(*controller).left_stick_x, (*controller).left_stick_y,
+                        (*controller).right_stick_x, (*controller).right_stick_y],
+                    triggers: [(*controller).left_trigger, (*controller).right_trigger],
+                }))
+        } else { None };
+        let fence = game::packet_fence().filter(|(_, _, captured)| captured.elapsed() < CONTROLLER_SAMPLE_LIFETIME)
+            .filter(|_| observations::battle_menu_ready_go() == Some(true))
+            .map(|(generation, revision, _)| (generation, revision));
+        let _sample_lease = game::SampleLease::install(sample);
+        struct RecordingLease(Option<game::sampling::MatchSample>, i32, *mut c_void,
+            Option<(Instant, game::recording::ControllerState)>, Option<(u64, u64)>);
+        impl Drop for RecordingLease {
+            fn drop(&mut self) {
+                if game::queries::recording_enabled() {
+                    if let (Some((captured, physical)), Some(fence)) = (self.3, self.4) {
+                        if game::packet_fence().map(|(generation, revision, _)| (generation, revision)) == Some(fence) {
+                            let mapped = (!self.2.is_null() && self.2.cast::<MappedInputs>().is_aligned())
+                                .then(|| unsafe { controller::mapped_inputs(self.2) });
+                            let mapped_captured = mapped.map(|_| Instant::now());
+                            if physical.sticks.into_iter().chain(physical.triggers).all(f32::is_finite) {
+                                game::local_packet(game::LocalPacket { fence, observation: game::recording::ControllerObservation {
+                                    detached: true, mapped_captured, index: self.1, object: 0, update: 0,
+                                    captured, current: false, physical: Some(physical),
+                                    mapped: mapped.map(|mapped| game::recording::ControllerState {
+                                        buttons: mapped.buttons as u64,
+                                        sticks: [mapped.left_x as f32, mapped.left_y as f32, mapped.right_x as f32, mapped.right_y as f32],
+                                        triggers: [0.; 2],
+                                    }),
+                                }});
+                            } else { game::local_packet_dropped(); }
                         } else { game::local_packet_dropped(); }
-                    } else { game::local_packet_dropped(); }
+                    }
+                }
+                if let Some(sample) = self.0 {
+                    if game::queries::recording_enabled() && !self.2.is_null() && self.2.cast::<MappedInputs>().is_aligned() {
+                        // The trampoline has returned on every leased exit. Copy only
+                        // its result buffer, not the possibly overlaid physical packet.
+                        let mapped = unsafe { controller::mapped_inputs(self.2) };
+                        game::queries::final_mapped(self.1, game::recording::ControllerState {
+                            buttons: mapped.buttons as u64,
+                            sticks: [mapped.left_x as f32, mapped.left_y as f32, mapped.right_x as f32, mapped.right_y as f32],
+                            triggers: [0.0; 2],
+                        });
+                    }
+                    // Enrich only with reads already requested by assistance. Extra
+                    // native capture on the mapper's return path is suspended.
+                    game::queries::finish(sample);
                 }
             }
-            if let Some(sample) = self.0 {
-                if game::queries::recording_enabled() && !self.2.is_null() && self.2.cast::<MappedInputs>().is_aligned() {
-                    // The trampoline has returned on every leased exit. Copy only
-                    // its result buffer, not the possibly overlaid physical packet.
-                    let mapped = unsafe { controller::mapped_inputs(self.2) };
-                    game::queries::final_mapped(self.1, game::recording::ControllerState {
-                        buttons: mapped.buttons as u64,
-                        sticks: [mapped.left_x as f32, mapped.left_y as f32, mapped.right_x as f32, mapped.right_y as f32],
-                        triggers: [0.0; 2],
-                    });
-                }
-                // Enrich only with reads already requested by assistance. Extra
-                // native capture on the mapper's return path is suspended.
-                game::queries::finish(sample);
+        }
+        let _recording_lease = RecordingLease(sample, index, output, physical, fence);
+        #[cfg(feature = "diagnostic")]
+        if passive_execution() {
+            let restore = CONFIG.get().filter(|config| config.diagnostic_menu_enabled)
+                .and_then(|_| mapper::prepare_standalone_menu(wrapper, index));
+            original!()(mappings, index, output, wrapper, arg);
+            if let Some(saved) = restore { mapper::restore_passthrough(saved, index); }
+            return;
+        }
+        if sample.is_none() {
+            let restore = mapper::prepare_standalone_menu(wrapper, index);
+            original!()(mappings, index, output, wrapper, arg);
+            if let Some(saved) = restore { mapper::restore_passthrough(saved, index); }
+            return;
+        }
+        let Some(admission) = mapper::admit_mapper_callback(wrapper, index) else {
+            let restore = mapper::prepare_standalone_menu(wrapper, index);
+            original!()(mappings, index, output, wrapper, arg);
+            if let Some(saved) = restore {
+                mapper::restore_passthrough(saved, index);
             }
-        }
-    }
-    let _recording_lease = RecordingLease(sample, index, output, physical, fence);
-    if sample.is_none() {
-        let restore = mapper::prepare_standalone_menu(wrapper, index);
-        original!()(mappings, index, output, wrapper, arg);
-        if let Some(saved) = restore { mapper::restore_passthrough(saved, index); }
-        return;
-    }
-    let Some(admission) = mapper::admit_mapper_callback(wrapper, index) else {
-        let restore = mapper::prepare_standalone_menu(wrapper, index);
-        original!()(mappings, index, output, wrapper, arg);
-        if let Some(saved) = restore {
-            mapper::restore_passthrough(saved, index);
-        }
 
-        return;
-    };
-    let session_ticket = admission.session_ticket;
-    // Copy the native scene fact once; no plugin-file probes or frame disk reads.
-    let training_mode = Some(game::is_training_mode());
-    let training_test_mode = training_test::active(training_mode.unwrap_or(false));
-    if training_test_mode && mapper::enter_training_passthrough(&admission, index) {
-        original!()(mappings, index, output, wrapper, arg);
+            return;
+        };
+        let session_ticket = admission.session_ticket;
+        // Copy the native scene fact once; no plugin-file probes or frame disk reads.
+        let training_mode = Some(game::is_training_mode());
+        let training_test_mode = training_test::active(training_mode.unwrap_or(false));
+        if training_test_mode && mapper::enter_training_passthrough(&admission, index) {
+            original!()(mappings, index, output, wrapper, arg);
 
-        return;
-    }
-    training::finish_passthrough(training_test_mode);
-    if TRAINING_PASSTHROUGH.load(Ordering::Acquire) {
-        original!()(mappings, index, output, wrapper, arg);
-        return;
-    }
-    // Keep the untouched trace for restoration after original!(). The original
-    // mapper receives the overlay only during this call; output keeps the mapped
-    // result while the physical Controller memory is restored afterwards.
-    // Treat the overlay like a short transaction:
-    // save physical data -> temporarily replace -> map -> restore.
-    // Only the mapper's RESULT survives. Retaining our temporary raw data would
-    // make the next callback mistake automation for a real physical hold.
-    let Some(mut preparation) =
-        mapper::prepare_mapper_overlay(admission, index, output, training_mode, training_test_mode)
-    else {
-        let restore = mapper::prepare_standalone_menu(wrapper, index);
-        original!()(mappings, index, output, wrapper, arg);
-        if let Some(saved) = restore {
-            mapper::restore_passthrough(saved, index);
+            return;
         }
+        training::finish_passthrough(training_test_mode);
+        if TRAINING_PASSTHROUGH.load(Ordering::Acquire) {
+            original!()(mappings, index, output, wrapper, arg);
+            return;
+        }
+        // Keep the untouched trace for restoration after original!(). The original
+        // mapper receives the overlay only during this call; output keeps the mapped
+        // result while the physical Controller memory is restored afterwards.
+        // Treat the overlay like a short transaction:
+        // save physical data -> temporarily replace -> map -> restore.
+        // Only the mapper's RESULT survives. Retaining our temporary raw data would
+        // make the next callback mistake automation for a real physical hold.
+        let Some(mut preparation) =
+            mapper::prepare_mapper_overlay(admission, index, output, training_mode, training_test_mode)
+        else {
+            let restore = mapper::prepare_standalone_menu(wrapper, index);
+            original!()(mappings, index, output, wrapper, arg);
+            if let Some(saved) = restore {
+                mapper::restore_passthrough(saved, index);
+            }
 
-        return;
-    };
-    if preparation.restore.is_none() {
-        let restore = mapper::prepare_standalone_menu(wrapper, index);
-        original!()(mappings, index, output, wrapper, arg);
-        if let Some(saved) = restore {
-            mapper::restore_passthrough(saved, index);
+            return;
+        };
+        if preparation.restore.is_none() {
+            let restore = mapper::prepare_standalone_menu(wrapper, index);
+            original!()(mappings, index, output, wrapper, arg);
+            if let Some(saved) = restore {
+                mapper::restore_passthrough(saved, index);
+            }
+            return;
         }
-        return;
-    }
-    // original!() is Skyline's trampoline to the function we replaced. Calling
-    // map_controls itself here would recurse into our hook instead.
-    if !feature_activity_allowed() {
-        if let Some(saved) = preparation.restore.take() {
-            mapper::restore_passthrough(saved, index);
-        }
-        original!()(mappings, index, output, wrapper, arg);
+        // original!() is Skyline's trampoline to the function we replaced. Calling
+        // map_controls itself here would recurse into our hook instead.
+        if !feature_activity_allowed() {
+            if let Some(saved) = preparation.restore.take() {
+                mapper::restore_passthrough(saved, index);
+            }
+            original!()(mappings, index, output, wrapper, arg);
 
-        return;
+            return;
+        }
+        original!()(mappings, index, output, wrapper, arg);
+        mapper::finish_mapper_overlay(output, index, session_ticket, preparation);
     }
-    original!()(mappings, index, output, wrapper, arg);
-    mapper::finish_mapper_overlay(output, index, session_ticket, preparation);
 }
 
 // Exported ControlModule symbol, ABI checked against pinned skyline-smash.
@@ -440,39 +477,86 @@ unsafe fn map_controls(
 /// # Safety
 /// `object` must follow the native command callback ABI; the trampoline must be valid.
 unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
-    let callback_guard = controller::CallbackGuard::acquire(&COMMAND_CALLBACK);
-    let flags = original!()(object, category);
-    if callback_guard.is_none()
-        || MAPPING_CALLBACK.load(Ordering::Acquire)
-        || category != 0
-        || object.is_null()
-        || !object.is_aligned()
+    #[cfg(feature = "diagnostic")]
     {
-        return flags;
+        if passive_execution() {
+            let callback_guard = controller::CallbackGuard::acquire(&COMMAND_CALLBACK);
+            static FIRST_CALL: AtomicBool = AtomicBool::new(false);
+            let first = !FIRST_CALL.swap(true, Ordering::Relaxed);
+            if first {
+                println!("[kirby_assist] DIAGNOSTIC hook: first invocation; calling original");
+            }
+            let flags = original!()(object, category);
+            if first {
+                println!("[kirby_assist] DIAGNOSTIC hook: first original call completed");
+            }
+            if callback_guard.is_some() && category == 0 && game::object_pointer_aligned(object)
+                && CONFIG.get().is_some_and(|config| config.diagnostic_recording_enabled || config.diagnostic_menu_enabled || config.diagnostic_master_switch_enabled)
+            {
+                let id = game::battle_object_id(object);
+                if id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
+                    && game::is_active(id) && game::module_accessor(id) == object
+                {
+                    MASTER_PULSE_REQUESTED.store(true, Ordering::Relaxed);
+                    observe_master_presence(object);
+                }
+            }
+            if callback_guard.is_some()
+                && !MAPPING_CALLBACK.load(Ordering::Acquire)
+                && category == 0
+                && game::object_pointer_aligned(object)
+            {
+                let id = game::battle_object_id(object);
+                if id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
+                    && game::is_active(id)
+                    && game::module_accessor(id) == object
+                    && MAPPING_OFFSET.load(Ordering::Relaxed) != 0
+                    && !MAPPER_INSTALLED.swap(true, Ordering::AcqRel)
+                {
+                    println!("[kirby_assist] DIAGNOSTIC mapper: valid fighter callback; installation begin");
+                    skyline::install_hook!(map_controls);
+                    install_attack_tracking_if_enabled();
+                    println!("[kirby_assist] DIAGNOSTIC mapper: installation completed; passive original-call only");
+                }
+            }
+            return flags;
+        }
     }
-    let object_id = game::battle_object_id(object);
-    if object_id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
-        || !game::is_active(object_id)
-        || game::module_accessor(object_id) != object
     {
-        return flags;
-    }
-    observe_master_presence(object);
-    // Observation remains available when input assistance is disabled.
-    install_mapper_if_ready();
-    if !RUNTIME_ENABLED.load(Ordering::Acquire) {
-        return flags;
-    }
-
-    let training = game::is_training_mode();
-    let assistance_enabled = RUNTIME_ENABLED.load(Ordering::Acquire)
-        && CONFIG.get().is_some_and(|config| config.controls.enabled);
-    // Wait for fighter callbacks so Training Modpack can finish its startup
-    // signature scan before the mapper hook joins the existing Skyline chain.
-    if training || assistance_enabled {
+        let callback_guard = controller::CallbackGuard::acquire(&COMMAND_CALLBACK);
+        let flags = original!()(object, category);
+        if callback_guard.is_none()
+            || MAPPING_CALLBACK.load(Ordering::Acquire)
+            || category != 0
+            || object.is_null()
+            || !object.is_aligned()
+        {
+            return flags;
+        }
+        let object_id = game::battle_object_id(object);
+        if object_id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
+            || !game::is_active(object_id)
+            || game::module_accessor(object_id) != object
+        {
+            return flags;
+        }
+        observe_master_presence(object);
+        // Observation remains available when input assistance is disabled.
         install_mapper_if_ready();
+        if !RUNTIME_ENABLED.load(Ordering::Acquire) {
+            return flags;
+        }
+
+        let training = game::is_training_mode();
+        let assistance_enabled = RUNTIME_ENABLED.load(Ordering::Acquire)
+            && CONFIG.get().is_some_and(|config| config.controls.enabled);
+        // Wait for fighter callbacks so Training Modpack can finish its startup
+        // signature scan before the mapper hook joins the existing Skyline chain.
+        if training || assistance_enabled {
+            install_mapper_if_ready();
+        }
+        flags
     }
-    flags
 }
 
 /// Observes the presence of the master player, updating internal state and timestamps as necessary.
@@ -505,13 +589,23 @@ unsafe fn observe_master_presence(object: *mut game::Object) {
 unsafe fn install_mapper_if_ready() {
     if MAPPING_OFFSET.load(Ordering::Relaxed) != 0 && !MAPPER_INSTALLED.swap(true, Ordering::AcqRel)
     {
+        println!("[kirby_assist] startup: live mapper installation begin");
         skyline::install_hook!(map_controls);
-        // Read-only bounded projectile IDs for ledge shield; no Lua arguments
-        // or native attacks are edited. Tracking runs only for enabled ledge
-        // shield or a configured selected-fighter reflector/counter.
-        attack_sources::install();
+        install_attack_tracking_if_enabled();
     }
 }
+unsafe fn install_attack_tracking_if_enabled() {
+    #[cfg(feature = "diagnostic")]
+    if !CONFIG.get().is_some_and(|config| config.diagnostic_attack_tracking_enabled) {
+        return;
+    }
+    static INSTALLED: AtomicBool = AtomicBool::new(false);
+    if !INSTALLED.swap(true, Ordering::AcqRel) {
+        attack_sources::install();
+        println!("[kirby_assist] startup: ATTACK source tracking installed after mapper");
+    }
+}
+
 use game::game_command_flags;
 // Publish only the existing box pointer on the small native loader stack.
 // Expanded button slots must not create config-sized OnceLock move frames.
@@ -521,60 +615,145 @@ fn publish_startup_config(config: Box<Config>) {
     let _ = CONFIG.set(config);
 }
 
+fn initialize_configuration() -> Result<(), String> {
+    #[cfg(feature = "diagnostic")]
+    println!("[kirby_assist] DIAGNOSTIC config: catalog initialization begin");
+    kirby_assist_core::fighters::fighter_data::initialize()
+        .map_err(|error| format!("fighter catalog: {error}"))?;
+    #[cfg(feature = "diagnostic")]
+    println!("[kirby_assist] DIAGNOSTIC config: configuration worker begin");
+    let (config, profiles, sequences) = load_config()?;
+    #[cfg(feature = "diagnostic")]
+    println!("[kirby_assist] DIAGNOSTIC config: configuration worker completed");
+    publish_startup_config(config);
+    CONFIG.get().ok_or_else(|| "Configuration publication failed".to_owned())?;
+    let _ = PROFILES.set(profiles);
+    let _ = SEQUENCES.set(Mutex::new(sequences));
+    kirby_assist_core::fighters::fighter_data::prepare_grab_references()
+        .map_err(|error| format!("grab references: {error}"))?;
+    #[cfg(feature = "diagnostic")]
+    println!("[kirby_assist] DIAGNOSTIC config: initialization completed");
+    Ok(())
+}
+
+unsafe fn resolve_native_startup() -> Result<(), String> {
+    let start = getRegionAddress(Region::Text) as usize;
+    let end = getRegionAddress(Region::Rodata) as usize;
+    if start == 0 || end <= start {
+        return Err("Executable text region unavailable".to_owned());
+    }
+    // Build a borrowed view of executable bytes for the signature scan.
+    // No instructions are changed by this read; Skyline installs the hooks
+    // only after the unique match and manager lookup both succeed below.
+    let text = game::executable_bytes(start, end);
+    let Some(offset) = mapper_offset(text) else {
+        return Err("Mapper signature missing or ambiguous".to_owned());
+    };
+    let mut slot = 0usize;
+    skyline::nn::ro::LookupSymbol(
+        &mut slot,
+        c"_ZN3lib9SingletonIN3app14FighterManagerEE9instance_E"
+            .as_ptr()
+            .cast(),
+    );
+    if slot == 0 || !std::ptr::with_exposed_provenance::<usize>(slot).is_aligned() {
+        return Err("Fighter manager symbol missing or misaligned".to_owned());
+    }
+    MAPPING_OFFSET.store(offset, Ordering::Relaxed);
+    MANAGER_SLOT.store(slot, Ordering::Relaxed);
+    Ok(())
+}
+
+#[cfg(feature = "diagnostic")]
+pub fn diagnose_passive_hook() {
+    println!("[kirby_assist] DIAGNOSTIC: same-binary independent feature switches; all default off");
+    println!("[kirby_assist] DIAGNOSTIC hook: configuration begin");
+    if let Err(error) = initialize_configuration() {
+        println!("[kirby_assist] DIAGNOSTIC hook FAILED: {error}");
+        return;
+    }
+    unsafe {
+        println!("[kirby_assist] DIAGNOSTIC hook: native resolution begin");
+        if let Err(error) = resolve_native_startup() {
+            println!("[kirby_assist] DIAGNOSTIC hook FAILED: {error}");
+            return;
+        }
+    }
+    println!("[kirby_assist] DIAGNOSTIC hook: registering common-load callback");
+    match skyline::nro::add_hook(diagnose_passive_hook_on_nro) {
+        Ok(()) => println!("[kirby_assist] DIAGNOSTIC hook: waiting for common; no hooks installed yet"),
+        Err(error) => println!("[kirby_assist] DIAGNOSTIC hook FAILED: {error}"),
+    }
+}
+
+#[cfg(feature = "diagnostic")]
+fn diagnose_passive_hook_on_nro(info: &skyline::nro::NroInfo<'_>) {
+    static INSTALLED: AtomicBool = AtomicBool::new(false);
+    if info.name != "common" || INSTALLED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    println!("[kirby_assist] DIAGNOSTIC hook: common loaded; command hook installation begin");
+    skyline::install_hook!(observe_commands);
+    println!("[kirby_assist] DIAGNOSTIC hook: installation completed after common; passive original-call only");
+    {
+        let live = CONFIG.get().is_some_and(|config| config.diagnostic_assistance_enabled);
+        DIAGNOSTIC_LIVE_EXECUTION.store(live, Ordering::Release);
+        if let Some(config) = CONFIG.get() {
+            install_selected_systems(config.diagnostic_menu_enabled, config.diagnostic_master_switch_enabled, config.diagnostic_recording_enabled);
+            println!("[kirby_assist] DIAGNOSTIC flags: assistance={} menu={} master_switch={} recording={} attack_tracking={}", live, config.diagnostic_menu_enabled, config.diagnostic_master_switch_enabled, config.diagnostic_recording_enabled, config.diagnostic_attack_tracking_enabled);
+        }
+    }
+}
+
 // exactly one supported mapper, resolve the manager, THEN install hooks. A failed
 // prerequisite exits without installing a partially configured set of hooks.
 /// Loads catalogs, validates executable bindings, resolves managers,
 /// then installs required hooks in dependency order.
 pub fn install() {
-    if kirby_assist_core::fighters::fighter_data::initialize().is_err() {
+    if let Err(error) = initialize_configuration() {
+        println!("[kirby_assist] startup FAILED: {error}");
         return;
     }
-    let (config, profiles, sequences) = match load_config() {
-        Ok(settings) => settings,
-        Err(_) => {
-            return;
-        }
-    };
-    publish_startup_config(config);
-    let Some(_) = CONFIG.get() else {
-        return;
-    };
-    let _ = PROFILES.set(profiles);
-    let _ = SEQUENCES.set(Mutex::new(sequences));
-    // Parse static grab reference facts before any gameplay hooks can run.
-    if kirby_assist_core::fighters::fighter_data::prepare_grab_references().is_err() {
+    if let Err(error) = unsafe { resolve_native_startup() } {
+        println!("[kirby_assist] startup FAILED: {error}");
         return;
     }
-    unsafe {
-        let start = getRegionAddress(Region::Text) as usize;
-        let end = getRegionAddress(Region::Rodata) as usize;
-        if start == 0 || end <= start {
-            return;
-        }
-        // Build a borrowed view of executable bytes for the signature scan.
-        // No instructions are changed by this read; Skyline installs the hooks
-        // only after the unique match and manager lookup both succeed below.
-        let text = game::executable_bytes(start, end);
-        let Some(offset) = mapper_offset(text) else {
-            return;
-        };
-        let mut slot = 0usize;
-        skyline::nn::ro::LookupSymbol(
-            &mut slot,
-            c"_ZN3lib9SingletonIN3app14FighterManagerEE9instance_E"
-                .as_ptr()
-                .cast(),
-        );
-        if slot == 0 || !std::ptr::with_exposed_provenance::<usize>(slot).is_aligned() {
-            return;
-        }
-        MAPPING_OFFSET.store(offset, Ordering::Relaxed);
-        MANAGER_SLOT.store(slot, Ordering::Relaxed);
+    match skyline::nro::add_hook(install_live_on_nro) {
+        Ok(()) => println!("[kirby_assist] startup: waiting for common; live hooks and workers not installed yet"),
+        Err(error) => println!("[kirby_assist] startup FAILED: {error}"),
+    }
+}
+
+fn install_live_on_nro(info: &skyline::nro::NroInfo<'_>) {
+    static INSTALLED: AtomicBool = AtomicBool::new(false);
+    if info.name != "common" || INSTALLED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    println!("[kirby_assist] startup: common loaded; live command hook installation begin");
+    skyline::install_hook!(observe_commands);
+    println!("[kirby_assist] startup: live command hook installed after common");
+    #[cfg(not(feature = "diagnostic"))]
+    install_additional_systems();
+    println!("[kirby_assist] startup: deferred initialization completed");
+}
+
+fn install_additional_systems() {
+    install_selected_systems(true, true, true);
+}
+
+fn install_selected_systems(menu: bool, master_switch: bool, recording: bool) {
+    if recording {
         if let Some(config) = CONFIG.get() {
+            println!("[kirby_assist] startup: recorder installation enabled={} max_mib={}", config.battle_log_enabled, config.battle_log_max_mib);
             game::install_recorder(config.battle_log_enabled, config.battle_log_max_mib);
         }
-        skyline::install_hook!(observe_commands);
+    }
+    if menu {
+        println!("[kirby_assist] startup: menu installation begin");
         settings_menu::install();
+    }
+    if master_switch {
+        println!("[kirby_assist] startup: master switch installation begin");
         master_switch::install();
     }
 }

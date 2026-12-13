@@ -114,20 +114,19 @@ fn appearance_save_defers_when_queue_is_locked_and_never_blocks_input() {
 }
 
 #[test]
-fn oversized_existing_preferences_are_preserved_and_temporary_file_removed() {
+fn malformed_existing_preferences_can_be_replaced_by_valid_appearance() {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("kirby-appearance-bounds-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("menu.json");
-    let original = vec![b' '; MAX_BYTES + 1];
-    std::fs::write(&path, &original).unwrap();
-    assert!(write_atomic(
-        path.to_str().unwrap(),
-        &Appearance::default().to_json().unwrap()
-    )
-    .is_err());
-    assert_eq!(std::fs::read(&path).unwrap(), original);
-    assert!(!directory.join("menu.json.tmp").exists());
+    let replacement = Appearance::default().to_json().unwrap();
+    for original in [vec![b' '; MAX_BYTES + 1], vec![0xff, 0xfe]] {
+        std::fs::write(&path, &original).unwrap();
+        write_atomic(path.to_str().unwrap(), &replacement).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), replacement);
+        assert!(!directory.join("menu.json.tmp").exists());
+        assert!(!directory.join("menu.json.menu.rollback").exists());
+    }
     std::fs::remove_dir_all(directory).unwrap();
 }
 

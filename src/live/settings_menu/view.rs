@@ -664,7 +664,7 @@ fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePa
         }
         panel.header.extend(selection.save_status.clone());
         panel.footer =
-            vec!["Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close".into()];
+            vec!["Hold L: D-pad adjust | R3 actions | ZL previous page | ZR next page | Minus close".into()];
     }
     panel
 }
@@ -847,12 +847,14 @@ pub(super) fn build(
     #[cfg(test)]
     let row_context = Vec::new();
     let direct_controls = Some({
-        let controls = if selection.tuning_page {
-            "Hold L: Up/Down setting | Left/Right value | R3 toggle | ZL page | ZR actions | Minus close"
+        let controls = if selection.menu_action_cursor.is_some() {
+            "Hold L: Up/Down action | Right activate | R3 close actions | ZL previous page | ZR next page | Minus close"
+        } else if selection.tuning_page {
+            "Hold L: Up/Down setting | Left/Right value | R3 actions | ZL previous page | ZR next page | Minus close"
         } else if selection.recipe_editing {
-            "Hold L: Up/Down field | Left/Right value | R3 select | ZR actions | Minus close"
+            "Hold L: Up/Down field | Left/Right value | R3 actions | ZL previous page | ZR next page | Minus close"
         } else {
-            "Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close"
+            "Hold L: D-pad adjust | R3 actions | ZL previous page | ZR next page | Minus close"
         };
         let controls = if let Some(focus) = panel.focus.filter(|_| !body.is_empty()) {
             format!(

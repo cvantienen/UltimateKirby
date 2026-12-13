@@ -361,7 +361,7 @@ fn button_pages_expose_only_normal_and_input_sequence_editing() {
     assert!(MenuSelection::TRAINING_LEDGE_ROWS.iter().filter(|r| r.slot().is_some()).all(|r| m.row_visible(*r)));
     assert!(!m.row_visible(MenuRow::XSequence));
     m.row = MenuRow::ButtonsPage;
-    tap(&mut m, &p, MAPPER_L | MENU_STICK_CLICK);
+    super::select_menu_action(&mut m, &p, "Open selected page", true);
     m.input(MAPPER_L, &p);
     assert!(m.quick_menu && m.button_menu);
     assert!(MenuSelection::BUTTON_ROWS.iter().all(|r| m.row_visible(*r)));
@@ -380,7 +380,7 @@ fn button_pages_expose_only_normal_and_input_sequence_editing() {
     super::select_menu_action(&mut m, &p, "Back", true);
     assert!(m.button_menu && m.quick_menu);
     m.row = MenuRow::ModesPage;
-    tap(&mut m, &p, MAPPER_L | MENU_STICK_CLICK);
+    super::select_menu_action(&mut m, &p, "Open selected page", true);
     m.input(MAPPER_L, &p);
     assert!(m.modes_menu);
     tap(&mut m, &p, MAPPER_MINUS);

@@ -169,6 +169,9 @@ fn write_atomic(path: &str, text: &str) -> Result<(), String> {
         let original = match read_bounded(path) {
             Ok(source) => Some(source),
             Err(error) if super::save::is_not_found(&error) => None,
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                return replace_malformed(path, &temporary);
+            }
             Err(error) => return Err(error.to_string()),
         };
         let rollback = format!("{path}.menu.rollback");
@@ -190,6 +193,23 @@ fn write_atomic(path: &str, text: &str) -> Result<(), String> {
         let _ = std::fs::remove_file(&temporary);
     }
     result
+}
+
+fn replace_malformed(path: &str, temporary: &str) -> Result<(), String> {
+    let rollback = format!("{path}.menu.rollback");
+    if std::path::Path::new(&rollback).exists() {
+        return Err("Appearance recovery file exists; preserve it before retrying".into());
+    }
+    std::fs::rename(path, &rollback)
+        .map_err(|e| format!("Cannot preserve malformed appearance file: {e}"))?;
+    if let Err(publish) = std::fs::rename(temporary, path) {
+        return match std::fs::rename(&rollback, path) {
+            Ok(()) => Err(format!("Appearance save failed; original restored: {publish}")),
+            Err(restore) => Err(format!("Appearance save interrupted; original retained at {rollback}: {publish}; restore: {restore}")),
+        };
+    }
+    let _ = std::fs::remove_file(&rollback);
+    Ok(())
 }
 
 #[cfg(test)]

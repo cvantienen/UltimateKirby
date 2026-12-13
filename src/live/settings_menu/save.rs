@@ -658,11 +658,16 @@ fn recover_paths(path: &Path, temp: &Path) -> Result<(), String> {
     let rollback = recovery_path(path);
     if !exists(&rollback)? {
         if exists(temp)? {
-            // A crash before the rollback rename leaves only our temporary.
-            // Discard it only after proving the canonical file remains usable.
-            validate_file(path)?;
-            fs::remove_file(temp)
-                .map_err(|e| format!("Cannot remove interrupted save temporary file: {e}"))?;
+            if !exists(path)? {
+                validate_file(temp)?;
+                fs::rename(temp, path)
+                    .map_err(|e| format!("Cannot publish interrupted first save: {e}"))?;
+            } else {
+                // An existing valid canonical file wins over an unfinished draft.
+                validate_file(path)?;
+                fs::remove_file(temp)
+                    .map_err(|e| format!("Cannot remove interrupted save temporary file: {e}"))?;
+            }
         }
         return Ok(());
     }

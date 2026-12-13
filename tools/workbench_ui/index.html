@@ -125,9 +125,9 @@
   </p>
   <section id="ship" class="tab">
     <div class="card">
-      <h2>Ship Standard</h2>
+      <h2>Build &amp; upload</h2>
       <p class="muted">
-        Every Switch uses the same Standard build. Select saved device
+        Standard is the default. Diagnostic must be explicitly selected below. Select saved device
         destinations independently; building always creates one package. Both
         requires two distinct Switch addresses.
       </p>
@@ -151,7 +151,7 @@
         </button>
         <div class="field">
           <label for="target"
-            >Upload / verify destination · Standard build</label
+            >Upload / verify destination</label
           ><select id="target">
             <option value="all">Both Switches</option>
             <option value="switch1">Switch 1 only</option>
@@ -159,6 +159,18 @@
           </select>
         </div>
       </div>
+      <label for="diagnosticStage">Build stage (applies to build, upload and verify)</label>
+      <select id="diagnosticStage">
+        <option value="standard" selected>Standard · full build, deferred startup</option>
+        <option value="diagnostic">Diagnostic · independent feature switches</option>
+      </select>
+      <p class="muted">Diagnostic uses independent diagnostic_assistance_enabled,
+        diagnostic_menu_enabled, diagnostic_master_switch_enabled, diagnostic_recording_enabled,
+        and diagnostic_attack_tracking_enabled flags in [universal.settings]. All default off.
+        Enable one at a time and fully restart Smash without rebuilding. ATTACK tracking is
+        experimental; test it last. Recording also respects battle_log_enabled and battle_log_max_mib.
+        Old diagnostic_live_execution and diagnostic_additional_systems keys must be removed.
+        Requires NRO Hook and a matching ImGui host for the menu. Back up configuration first.</p>
       <fieldset id="ftp-operations">
         <legend>Shared FTP destinations &amp; readiness</legend>
         <details id="ftp-settings">

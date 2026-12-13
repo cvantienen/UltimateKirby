@@ -94,12 +94,6 @@ class HistoryAndLauncherTests(unittest.TestCase):
         self.assertEqual(dict(workbench.TARGETS)["192.168.1.106"], "switch1")
 
 
-
-
-
-
-
-
     def test_build_delegates_original_flags_and_archives_local_output(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:
             root = Path(folder)
@@ -117,6 +111,27 @@ class HistoryAndLauncherTests(unittest.TestCase):
             row = app.history.rows()[-1]
             self.assertEqual(len(row["result"]["artifacts"]), 1)
             self.assertEqual(row["status"], "success")
+
+    def test_diagnostic_build_and_upload_are_explicit_and_history_labeled(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:
+            root = Path(folder)
+            release = root / 'Diagnostic'
+            release.mkdir()
+            (release / 'libkirby_assist.nro').write_bytes(b'fixture')
+            app = workbench.Workbench(History(root / 'state'))
+            with patch.object(workbench, 'version', return_value='2.2.2'), \
+                 patch.object(workbench.upload_switch, 'selected_source', return_value=release) as source, \
+                 patch.object(workbench, 'command', return_value={'exit_code': 0}) as run, \
+                 contextlib.redirect_stdout(io.StringIO()):
+                self.assertTrue(app.build_release('', diagnostic=True))
+                self.assertIn('--diagnostic', run.call_args.args[0])
+                source.assert_called_once_with('2.2.2', diagnostic=True)
+                self.assertEqual(app.history.rows()[-1]['details']['build'], 'Diagnostic')
+                self.assertEqual(app.history.rows()[-1]['result']['artifacts'][0]['build'], 'Diagnostic')
+                self.assertTrue(app.upload_release('2.2.2', [app.targets()[0]], diagnostic=True))
+                self.assertIn('--diagnostic', run.call_args.args[0])
+                self.assertEqual(app.history.rows()[-1]['details']['build'], 'Diagnostic')
+
 
     def test_one_switch_upload_rejects_both_before_any_device_operation(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:

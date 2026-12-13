@@ -180,7 +180,7 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
     let damage = collect_damage(p, combat.outward);
     let oos_follow = rule_observation.and_then(|(_, _, follow)| follow);
     let spacing_observation = collect_spacing(p);
-    let spacing_requires_guard = !p.policy.spacing_held && ledge.guard_threat;
+    let spacing_requires_guard = p.policy.spacing_held && ledge.guard_threat;
     let oos_context = collect_oos_context(p, oos_readiness, ledge.guard_threat);
     let reflect_observation = collect_reflect(p);
     let counter_observation = collect_counter(p);

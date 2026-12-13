@@ -17,6 +17,7 @@ import argparse
 import ftplib
 import hashlib
 import io
+import json
 import os
 import re
 from pathlib import Path, PurePosixPath
@@ -25,15 +26,30 @@ PROJECT_ROOT = Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", Path(__file__).r
 DEFAULT_RELEASE_ROOT = PROJECT_ROOT.parent
 DEPLOYMENT_CONFIG = PROJECT_ROOT / "deployment/ultimate/kirby_assist/config.toml"
 PLUGIN = PurePosixPath("atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libkirby_assist.nro")
-def verify_standard_summary(summary: bytes) -> None:
-    """Require an unambiguous Standard package before any connection."""
+def verify_standard_summary(summary: bytes, *, diagnostic=False) -> None:
+    """Require an unambiguous selected build label before any connection."""
     try:
         text = summary.decode("utf-8")
     except UnicodeDecodeError as error:
         raise RuntimeError("Release summary must be UTF-8 text") from error
+    label, _ = tool_paths.release_mode(diagnostic=diagnostic)
     labels = re.findall(r"^Build:[ \t]*([^\r\n]+)", text, re.MULTILINE | re.IGNORECASE)
-    if len(labels) != 1 or labels[0].strip() != "Standard":
-        raise RuntimeError("Release summary must contain exactly one Build: Standard label")
+    if len(labels) != 1 or labels[0].strip() != label:
+        raise RuntimeError(f"Release summary must contain exactly one Build: {label} label")
+
+
+def verify_diagnostic_metadata(path: Path) -> None:
+    """Reject legacy no-startup packages even when their Build label matches."""
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError(f"Diagnostic validation metadata missing or a symlink: {path}")
+    try:
+        metadata = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, UnicodeError) as error:
+        raise RuntimeError("Diagnostic validation metadata must be valid JSON") from error
+    if (not isinstance(metadata, dict) or metadata.get("build") != "Diagnostic"
+            or metadata.get("diagnostic_mode") != "retained-live"
+            or metadata.get("same_binary_execution_toggle") is not True):
+        raise RuntimeError("Diagnostic requires retained-live same-binary execution metadata; rebuild this package")
 
 
 def ftp_root(value: str) -> str:
@@ -73,10 +89,18 @@ def release_version(value: str) -> str:
         raise argparse.ArgumentTypeError(str(error)) from error
 
 
-def selected_source(version: str) -> Path:
-    source = DEFAULT_RELEASE_ROOT / f"Latestbuild-{version}" / "Standard"
+def selected_source(version: str, *, diagnostic=False) -> Path:
+    release_version(version)
+    label, _ = tool_paths.release_mode(diagnostic=diagnostic)
+    source = DEFAULT_RELEASE_ROOT / f"Latestbuild-{version}" / label
     if not source.is_dir() or source.is_symlink() or source.parent.is_symlink():
-        raise RuntimeError(f"Selected build folder missing or a symlink: {source}. Build this Standard version first.")
+        raise RuntimeError(f"Selected build folder missing or a symlink: {source}. Build this {label} version first.")
+    summary = source / f"RELEASE_SUMMARY-{version}.txt"
+    if summary.is_symlink() or not summary.is_file():
+        raise RuntimeError(f"Release summary missing or a symlink: {summary}")
+    verify_standard_summary(summary.read_bytes(), diagnostic=diagnostic)
+    if diagnostic:
+        verify_diagnostic_metadata(source / "VALIDATION.json")
     return source
 
 
@@ -138,7 +162,23 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
                  password='', dry_run=False, verify_only=False, version=None,
                  replace_sequences=False, preserve_sequences=False, plugin_only=True,
                  config_direction=None, fighter=None, include_menu=False,
-                 repo_config=None, config_confirmed=False, smash_closed=False, config_parts=None):
+                 repo_config=None, config_confirmed=False, smash_closed=False, config_parts=None, diagnostic=False):
+    label, feature = tool_paths.release_mode(diagnostic=diagnostic)
+    if source.name.startswith("Diagnostic") and source.name != label:
+        raise RuntimeError(f"Retired or mismatched build folder: {source.name}; select Diagnostic with --diagnostic")
+    if diagnostic and source.name != "Diagnostic":
+        raise RuntimeError("Diagnostic uploads require the Diagnostic build folder")
+    if feature:
+        if version is None:
+            raise ValueError(f"{label} uploads require a release version")
+        summary = source / f"RELEASE_SUMMARY-{release_version(version)}.txt"
+        if summary.is_symlink() or not summary.is_file():
+            raise RuntimeError(f"Release summary missing or a symlink: {summary}")
+        verify_standard_summary(summary.read_bytes(), diagnostic=diagnostic)
+        verify_diagnostic_metadata(source / "VALIDATION.json")
+    description = ("Diagnostic (independent feature switches; all default off; ATTACK experimental)"
+                   if diagnostic else "Standard")
+    print("Build: " + description, flush=True)
     host = ftp_ip(host)
     root_path = PurePosixPath(ftp_root(root))
     payloads = upload_payloads(source, replace_sequences=replace_sequences)
@@ -154,6 +194,8 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
         print(f'  {remote} ({len(data)} bytes; SHA-256 {hashlib.sha256(data).hexdigest()})', flush=True)
     if config_direction not in (None, 'repo-to-switch', 'switch-to-repo'):
         raise ValueError('Choose an explicit configuration direction')
+    if config_direction and (root != '/' or user != 'anonymous' or password):
+        raise ValueError('Optional config sync currently requires default anonymous SD-root FTP')
     if config_direction and verify_only:
         raise ValueError('Verification-only cannot synchronize configuration')
     if config_direction and not dry_run and not config_confirmed:
@@ -183,8 +225,6 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
         from sequence_transfer import Endpoint, prepare, commit
         from sequence_sources import SOURCE
         from upload_all_switches import TARGETS
-        if root != '/' or user != 'anonymous' or password:
-            raise ValueError('Optional config sync currently requires default anonymous SD-root FTP; plugin is already verified')
         target = next((name for address, name in TARGETS if address == host), 'switch1')
         local = Endpoint('local', str(repo_config or SOURCE.parent))
         remote = Endpoint(target, '/ultimate/kirby_assist', port, host)
@@ -198,6 +238,7 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
 
 def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
+    tool_paths.add_release_mode_options(parser)
     parser.add_argument("ip", type=ftp_ip, help="Switch FTP IP address")
     parser.add_argument("-v", "--version", required=True, type=release_version,
                         help="Built version to select, e.g. 1.1.2")
@@ -227,7 +268,7 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
 def main() -> None:
     options = parse_options()
     try:
-        upload_files(selected_source(options.version), options.ip, port=options.port,
+        upload_files(selected_source(options.version, diagnostic=options.diagnostic), options.ip, port=options.port,
                      root=options.root, user=options.user,
                      password=os.environ[options.password_env] if options.password_env else "",
                      dry_run=options.dry_run, verify_only=options.verify_only,
@@ -235,7 +276,7 @@ def main() -> None:
                      config_direction=options.config_direction, fighter=options.fighter,
                      include_menu=options.include_menu, repo_config=options.repo_config,
                      config_confirmed=options.confirm_config, smash_closed=options.smash_closed,
-                     config_parts=options.config_parts)
+                     config_parts=options.config_parts, diagnostic=options.diagnostic)
     except (OSError, RuntimeError) as error:
         raise SystemExit(str(error)) from error
 

@@ -27,7 +27,9 @@ or legal shield-control readiness for other responses.
 Native grounded shield startup/hold and catch/shield readiness are required;
 shieldstun, hitstop and capture do not permit fresh attacks. Front grabs require
 a currently vulnerable, ordinarily grabbable target inside X/Y bounds and native
-facing. Moving targets also need a valid startup projection. Rear/downed/tripped
+facing. Copied and live-follow targets both retain known actionable deadlines;
+a punish must reach the target before that deadline. Moving targets also need a
+valid startup projection. Rear/downed/tripped
 bodies cannot receive an ordinary grab; a configured backup may cover either side
 or a vulnerable downed body.
 

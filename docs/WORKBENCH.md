@@ -34,6 +34,33 @@ device operations.
 | Transfer files | Explicit FTP operation; close Smash before active replacement |
 | Offline UI check | `python3 tools/workbench.py --web --offline-smoke` |
 
+In **Build & releases**, the build selector offers only **Standard** and
+**Diagnostic**, defaulting to Standard each launch. Diagnostic retains the working
+same-binary feature test using five independent `[universal.settings]` booleans:
+`diagnostic_assistance_enabled`, `diagnostic_menu_enabled`,
+`diagnostic_master_switch_enabled`, `diagnostic_recording_enabled`, and
+`diagnostic_attack_tracking_enabled`. All default off. Enable one at a time and
+restart Smash without rebuilding; test experimental ATTACK tracking last.
+Recording additionally requires `battle_log_enabled`. Remove the two retired
+Diagnostic keys; startup rejects them with migration guidance. Earlier numbered stages are retired; existing packages are
+left on disk and should not be confused with the newly built Diagnostic.
+
+Build, upload, preview and verify share the selection and require matching package
+metadata. Rebuild Diagnostic before its first upload; old no-startup Diagnostic
+packages are rejected. Preserve plugin/configuration backups and leave configuration
+replacement unchecked unless explicitly requested. Standard remains a separate
+full-featured build, not a claim that all additional systems are device-validated.
+See [Diagnostic testing](BUILD.md#diagnostic-same-binary-passivelive-test).
+
+Transfer paths are remembered across launches. Changing an endpoint resets its path
+to the local configuration default or `/ultimate/kirby_assist` on the Switch;
+review the path before previewing. Advanced legacy imports require explicit
+replacement confirmation, including abbreviated helper options.
+
+Plugin uploads with configuration synchronization reject unsupported custom remote
+roots or FTP credentials before any plugin upload. Local `.diagnostic-backups`
+are excluded from packaged source archives.
+
 <a id="battle-recordings"></a>
 ## Battle Logs
 
@@ -56,8 +83,9 @@ state directory. SHA-256 identities deduplicate imports and downloads. The local
 library displays up to 500 newest recordings; the API pages observations and
 events rather than returning an entire match on each playback request.
 
-The decoder accepts `KBRYREC` versions 1–5 with a 128-byte header and an
-18 MiB cap. Current v5 recordings include optional fighter/stage/controller data,
+The decoder accepts `KBRYREC` versions 1–8 with a 128-byte header and a
+24 MiB cap, including recordings above the default 18 MiB native budget.
+Current recordings include optional fighter/stage/controller data,
 bounded attack-observed objects, typed auxiliary query results and loss/coverage
 TLVs. Unknown native statuses and fighter kinds retain numeric IDs. Unsupported,
 malformed, out-of-order or structurally incomplete files are rejected without
@@ -68,8 +96,9 @@ The wire reference is `crates/kirby_assist_core/docs/TELEMETRY.md`.
 ### Native recording contract
 
 Startup `[universal.settings]` accepts `battle_log_enabled` (Rust default `true`)
-and `battle_log_max_mib` (1–18, default 18). The native runtime always reserves
-**one fixed 18 MiB buffer** when enabled; the size setting does not reduce it.
+and `battle_log_max_mib` (1–24, default 18). When enabled, the native runtime
+preallocates **one buffer of the configured MiB size**; the same allocation is
+recycled after saving, not replaced with a fixed budget.
 The byte cap includes the header; the record limit is 100,000. Append/finish do
 not allocate, access native state or perform file I/O. A full buffer truncates
 rather than recycling within that match. A worker saves/recycles the single

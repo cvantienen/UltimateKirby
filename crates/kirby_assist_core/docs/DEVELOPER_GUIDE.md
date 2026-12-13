@@ -52,6 +52,15 @@ Large responsibilities have local children instead of expanding the entry files:
 - Shared controller input/receipts, mapper-hook admission, manual handoff/takeover
   and DI trajectory calculations have dedicated children.
 
+Menu page navigation uses **L + ZL** for the previous top-level page and
+**L + ZR** for the next, wrapping across Ledge, Buttons, Reactions & Assists,
+Fighter settings, Appearance, and Battle logs. Fighter-setting groups are not
+separate top-level pages. **L + D-pad** continues to navigate and edit within
+the current page. **L + R3** opens or closes the action selector; ZR no longer
+opens it. Within the selector, **L + D-pad Up/Down** highlights an action and
+**L + D-pad Right** activates it. Sequence editing, saving, testing, management,
+step tools and fighter-setting group changes remain available there.
+
 These are ownership boundaries, not new feature switches or changed controller
 schedules. Existing public types are re-exported where an extraction would
 otherwise change their import path.

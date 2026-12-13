@@ -216,7 +216,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     let gap = 6.0 * scale;
     let [width, max_height] = view.appearance.panel_size(display.x, display.y);
     igPushFont(std::ptr::null_mut(), text_size);
-    let compact_controls = c"Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close";
+    let compact_controls = c"Hold L: D-pad adjust | R3 actions | ZL previous page | ZR next page | Minus close";
     let footer = view.direct_controls.as_deref().unwrap_or(compact_controls);
     let content_width = (width - 8.0 * scale).max(1.0);
     let height = if view.battle_logs || view.mode == 1 {
@@ -357,7 +357,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let footer = if let Some(controls) = &view.direct_controls {
         controls.as_c_str()
     } else {
-        c"Hold L: D-pad adjust | R3 select | ZL page | ZR actions | Minus close"
+        c"Hold L: D-pad adjust | R3 actions | ZL previous page | ZR next page | Minus close"
     };
     let footer_height = measure_text(footer, available.x.max(1.0)).y;
     let status = view.status.as_ref();

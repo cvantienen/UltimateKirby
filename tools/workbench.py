@@ -299,27 +299,33 @@ class Workbench:
         return command(argv, interactive=False) if self.noninteractive else command(argv)
 
 
-    def build_release(self, cache):
-        """Build Standard once and archive only successful outputs."""
+    def build_release(self, cache, *, diagnostic=False):
+        """Build the explicitly selected mode and archive only successful outputs."""
+        label, feature = tool_paths.release_mode(diagnostic=diagnostic)
         argv = helper("build.py")
+        if feature:
+            argv.append("--" + feature)
         if cache:
             argv += ["--cargo-home", str(Path(cache).expanduser())]
         built_version = version()
-        details = {"command": argv, "version": built_version, "build": "Standard"}
+        details = {"command": argv, "version": built_version, "build": label}
         def operation():
             result = self.execute(argv)
-            folder = upload_switch.selected_source(built_version)
-            artifacts = [{"build": "Standard", "source": str(path), **self.history.archive(path.read_bytes())}
+            mode = {"diagnostic": True} if diagnostic else {}
+            folder = upload_switch.selected_source(built_version, **mode)
+            artifacts = [{"build": label, "source": str(path), **self.history.archive(path.read_bytes())}
                          for path in sorted(folder.iterdir()) if path.is_file() and not path.is_symlink()]
             return {**result, "artifacts": artifacts}
         self.history.perform("build", details, operation)
         self.preferences["last_built_version"] = built_version
+        self.preferences["last_built_build"] = label
         self.save_preferences()
         return True
 
 
-    def upload_release(self, release, targets, *, verify=False, config_parts=None, **unused):
+    def upload_release(self, release, targets, *, verify=False, config_parts=None, diagnostic=False, **unused):
         """Verify plugins first, then replace explicitly selected configuration files."""
+        label, feature = tool_paths.release_mode(diagnostic=diagnostic)
         upload_switch.release_version(release)
         self.validate_release_targets(targets)
         if config_parts and (verify or not set(config_parts) <= {'fighters', 'config', 'menu'}):
@@ -327,6 +333,8 @@ class Workbench:
         failures = []
         for host, name in targets:
             argv = helper('upload_switch.py', host, '-v', release, '--port', self.port(name))
+            if feature:
+                argv.append("--" + feature)
             if verify:
                 argv.append('--verify-only')
             if config_parts:
@@ -334,7 +342,7 @@ class Workbench:
                          '--repo-config', str(sequence_sources.SOURCE.parent)]
                 for part in config_parts:
                     argv += ['--config-part', part]
-            details = {'version': release, 'target': name, 'host': host, 'command': argv}
+            details = {'version': release, 'build': label, 'target': name, 'host': host, 'command': argv}
             try:
                 self.history.perform('verify' if verify else 'upload', details, lambda argv=argv: self.execute(argv))
             except (OSError, RuntimeError) as error:
@@ -389,11 +397,11 @@ class Workbench:
             if row.get("action") == "upload" and row.get("status") == "success" and row.get("receipt", {}).get("verified_deployment"):
                 shipped[details.get("target", "unknown")] = row
         for target, row in shipped.items():
-            print(f"Last VERIFIED {target} upload: {row['details'].get('version')} at {row['time']}")
+            print(f"Last VERIFIED {target} upload: {row['details'].get('version')} · {row['details'].get('build', 'Standard')} at {row['time']}")
         print("\nRecent operations (started with no completion = unknown/interrupted):")
         for row in rows[-20:]:
             details = row.get("details", {})
-            print(f"{row['id']} | {row['action']} | {row['status']} | {details.get('version','')} {details.get('target','')}")
+            print(f"{row['id']} | {row['action']} | {row['status']} | {details.get('version','')} {details.get('build','')} {details.get('target','')}")
             if details.get("source") or details.get("destination"):
                 print(f"  {details.get('source','')} -> {details.get('destination','')} | {details.get('fighter') or 'whole file'}")
             print("  log:", row["log"])

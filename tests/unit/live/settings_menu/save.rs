@@ -534,6 +534,20 @@ fn orphan_temporary_recovery_preserves_valid_live_file_and_allows_next_save() {
 }
 
 #[test]
+fn interrupted_first_save_publishes_valid_temporary_and_allows_next_save() {
+    let directory = Directory::new();
+    let path = directory.0.join("yoshi.toml");
+    let temp = directory.0.join("temp");
+    let backup = directory.0.join("backup");
+    fs::write(&temp, SOURCE).unwrap();
+    recover_paths(&path, &temp).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), SOURCE);
+    assert!(!temp.exists());
+    assert!(write_recipe_paths(&job(), &path, &temp, &backup).unwrap().1);
+    assert_eq!(fs::read_to_string(&backup).unwrap(), SOURCE);
+}
+
+#[test]
 fn orphan_temporary_is_retained_when_live_file_is_missing_or_invalid() {
     let directory = Directory::new();
     let path = directory.0.join("yoshi.toml");

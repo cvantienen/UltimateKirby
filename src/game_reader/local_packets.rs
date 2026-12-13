@@ -25,6 +25,11 @@ impl Packets {
 
     pub(crate) fn drop_one(&mut self) { self.dropped = self.dropped.saturating_add(1); }
 
+    pub(crate) fn discard(&mut self) {
+        self.slots = [None; 8];
+        self.dropped = 0;
+    }
+
     pub(crate) fn drain(&mut self, fence: Option<(u64, u64)>, now: Instant)
         -> ([Option<ControllerObservation>; 8], u32) {
         let mut copied = [None; 8];

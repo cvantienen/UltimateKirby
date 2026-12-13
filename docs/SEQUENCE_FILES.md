@@ -378,7 +378,12 @@ validate. The loader does not rewrite or discard your saved file automatically.
 See [the migration list](SETTINGS_REFERENCE.md#retired-saved-names-require-migration).
 
 Unsaved edits/selections last only for the match. Training saves remain explicit,
-serialized, backed up and verified. Navigation inputs remain owned through
+serialized, backed up and verified. Explicit recipe/tuning save requests are also
+dispatched while the menu retains presentation through a temporarily absent fighter;
+Training permission is still required. Interrupted first saves publish a validated
+temporary catalog only when no canonical or rollback file exists; existing valid
+canonical files take precedence. Invalid temporary files are retained for diagnosis.
+Navigation inputs remain owned through
 release so closing a menu cannot start a gameplay tape.
 
 ## Editing button holds and checks

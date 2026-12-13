@@ -63,6 +63,7 @@ class GuiTests(unittest.TestCase):
 
     def test_loopback_routes_preserve_auth_and_remove_monitor_without_device_calls(self):
         self.app.offline_smoke = True
+        self.app.preferences.update(gui_source_file=str(self.root / 'saved-config.toml'))
         urls = queue.Queue()
         failures = []
         from workbench_local_broker import LocalBroker
@@ -93,6 +94,9 @@ class GuiTests(unittest.TestCase):
                 code, html, headers = request('GET', '/')
                 self.assertEqual(code, 200)
                 token = json.loads(re.search(r'const TOKEN\s*=\s*("[0-9a-f]+")', html)[1])
+                initial = json.loads(re.search(r'INITIAL\s*=\s*(\{[^\n]+\})', html)[1])
+                self.assertEqual(initial['source_file'], str(self.root / 'saved-config.toml'))
+                self.assertEqual(initial['destination_file'], '/ultimate/kirby_assist')
                 self.assertIn('cdn.jsdelivr.net', headers['Content-Security-Policy'])
                 self.assertEqual(request('GET', '/ui/operations.js')[0], 200)
                 self.assertEqual(request('GET', '/battle/')[0], 200)
@@ -151,6 +155,138 @@ class GuiTests(unittest.TestCase):
             run.assert_not_called()
             self.gui.perform({'action': 'helper', 'helper': 'upload_switch.py', 'arguments': '--help'})
             run.assert_called_once()
+
+    def test_abbreviated_writing_helper_flags_require_confirmation(self):
+        with patch.object(self.app, 'run') as run:
+            for flag in ('--u', '--upl', '-u', '-upl'):
+                with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, 'Close Smash'):
+                    self.gui.perform({'action': 'helper', 'helper': 'build.py', 'arguments': flag})
+            for flag in ('--i draft.txt', '--import draft.txt', '--import-f=draft.txt'):
+                with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, 'Confirm sequence'):
+                    self.gui.perform({'action': 'helper', 'helper': 'sequence_sources.py', 'arguments': flag})
+            run.assert_not_called()
+            self.gui.perform({'action': 'helper', 'helper': 'build.py', 'arguments': '--u', 'ready': True})
+            self.gui.perform({'action': 'helper', 'helper': 'sequence_sources.py',
+                              'arguments': '--import=draft.txt', 'confirmed': True})
+            self.assertEqual(run.call_count, 2)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node required for browser JavaScript regression')
+    def test_browser_helper_import_confirmation_and_endpoint_defaults(self):
+        script = r'''
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const code = fs.readFileSync('tools/workbench_ui/operations.js', 'utf8');
+const inputs = Object.fromEntries(['helper', 'arguments', 'source', 'sourceFile', 'destination', 'destinationFile']
+  .map(id => [id, {value: '', addEventListener(event, fn) { this[event] = fn; }}]));
+let accepted = false, prompts = 0, calls = [], invalidations = 0;
+const context = {$: id => inputs[id], INITIAL: {file: '/repo/config.toml'},
+  confirm: () => { prompts++; return accepted; },
+  run: (...args) => calls.push(args), invalidate: () => invalidations++};
+vm.createContext(context);
+vm.runInContext(code.slice(code.indexOf('function runHelper()'), code.indexOf('function editorSettings()')), context);
+inputs.helper.value = 'sequence_sources.py';
+for (const args of ['--import-file draft.txt', '--import=draft.txt', '"--import-file" draft.txt']) {
+  inputs.arguments.value = args;
+  context.runHelper();
+}
+assert.equal(prompts, 3); assert.equal(calls.length, 0);
+accepted = true; context.runHelper();
+assert.equal(calls[0][1].confirmed, true);
+inputs.arguments.value = '--check'; context.runHelper();
+assert.equal(prompts, 4); assert.equal(calls[1][1].confirmed, false);
+vm.runInContext(code.slice(code.indexOf('for (const [endpoint, file]'), code.indexOf('function previewTransfer()')), context);
+inputs.destination.value = 'switch2'; inputs.destination.change();
+assert.equal(inputs.destinationFile.value, '/ultimate/kirby_assist');
+inputs.source.value = 'local'; inputs.source.change();
+assert.equal(inputs.sourceFile.value, '/repo/config.toml'); assert.equal(invalidations, 2);
+'''
+        subprocess.run(['node', '-e', script], check=True, capture_output=True, text=True)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node required for browser JavaScript regression')
+    def test_browser_stage_selection_and_upload_confirmation(self):
+        script = r'''
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const code = fs.readFileSync('tools/workbench_ui/operations.js', 'utf8');
+const inputs = new Map();
+const input = id => { if (!inputs.has(id)) inputs.set(id, {value: '', checked: false, addEventListener() {}}); return inputs.get(id); };
+let prompt = '';
+const context = {$: input, offlineSmoke: false, busy: false, runPending: false, lanBusy: false,
+  error: () => {}, confirm: text => {prompt = text; return false;}};
+vm.createContext(context);
+vm.runInContext(code.slice(code.indexOf('function settings()'), code.indexOf('function operationControls()')), context);
+vm.runInContext(code.slice(code.indexOf('async function run('), code.indexOf('function runHelper()')), context);
+input('ready').checked = true;
+(async () => {
+  for (const [stage, label] of [['standard', 'Standard'], ['diagnostic', 'Diagnostic (independent feature switches']]) {
+    input('diagnosticStage').value = stage;
+    const settings = context.settings();
+    assert.equal(settings.diagnostic, stage === 'diagnostic');
+    assert.deepEqual(Object.keys(settings).filter(key => key.startsWith('diagnostic')), ['diagnostic']);
+    await context.run('upload');
+    assert.ok(prompt.includes(label), prompt);
+    if (stage === 'diagnostic') {
+      assert.ok(prompt.includes('ATTACK experimental'));
+      assert.ok(prompt.includes('all default off'));
+    }
+  }
+  for (const stage of ['config-only', 'retained-live', 'no-startup', 'unexpected']) {
+    input('diagnosticStage').value = stage;
+    assert.throws(() => context.settings(), /Choose Standard or Diagnostic/);
+  }
+  const html = fs.readFileSync('tools/workbench_ui/index.html', 'utf8');
+  assert.ok(html.includes('<option value="standard" selected>'));
+  const select = html.split('<select id="diagnosticStage">')[1].split('</select>')[0];
+  assert.deepEqual([...select.matchAll(/value="([^"]+)"/g)].map(match => match[1]), ['standard', 'diagnostic']);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+'''
+        subprocess.run(['node', '-e', script], check=True, capture_output=True, text=True)
+
+    def test_failed_breakdown_preview_cannot_restore_previous_confirmation(self):
+        self.gui.breakdown = {'old': True}
+        self.gui.breakdown_id = 'old'
+        self.gui.breakdown_preview = {'form': {}}
+        with patch.object(self.gui, 'perform', side_effect=RuntimeError('preview failed')):
+            self.gui.start({'action': 'breakdown-preview'})
+            self.gui.thread.join(timeout=2)
+        self.assertIsNone(self.gui.breakdown)
+        self.assertIsNone(self.gui.breakdown_id)
+        self.assertIsNone(self.gui.snapshot()['breakdown'])
+
+    def test_diagnostic_history_survives_compaction_and_missing_target(self):
+        record = {'id': 'diagnostic', 'action': 'upload', 'status': 'success',
+                  'details': {'version': '2.2.5', 'build': 'Diagnostic', 'target': 'switch2'},
+                  'receipt': {'verified_deployment': True}}
+        self.gui.rows = [record, {**record, 'id': 'missing-target', 'details': {}},
+                         {**record, 'id': 'invalid-target', 'details': {'target': {}}}]
+        state = self.gui.snapshot()
+        self.assertEqual(state['history'][0]['details']['build'], 'Diagnostic')
+        self.assertEqual(state['shipped']['switch2']['details']['build'], 'Diagnostic')
+        self.assertEqual(list(state['shipped']), ['switch2'])
+
+    def test_config_only_history_survives_compaction_and_missing_target(self):
+        record = {'id': 'diagnostic', 'action': 'upload', 'status': 'success',
+                  'details': {'version': '2.2.5', 'build': 'DiagnosticConfig', 'target': 'switch2'},
+                  'receipt': {'verified_deployment': True}}
+        self.gui.rows = [record, {**record, 'id': 'missing-target', 'details': {}},
+                         {**record, 'id': 'invalid-target', 'details': {'target': {}}}]
+        state = self.gui.snapshot()
+        self.assertEqual(state['history'][0]['details']['build'], 'DiagnosticConfig')
+        self.assertEqual(state['shipped']['switch2']['details']['build'], 'DiagnosticConfig')
+        self.assertEqual(list(state['shipped']), ['switch2'])
+
+    def test_passive_hook_history_survives_compaction_and_missing_target(self):
+        record = {'id': 'diagnostic', 'action': 'upload', 'status': 'success',
+                  'details': {'version': '2.2.5', 'build': 'DiagnosticHook', 'target': 'switch2'},
+                  'receipt': {'verified_deployment': True}}
+        self.gui.rows = [record, {**record, 'id': 'missing-target', 'details': {}},
+                         {**record, 'id': 'invalid-target', 'details': {'target': {}}}]
+        state = self.gui.snapshot()
+        self.assertEqual(state['history'][0]['details']['build'], 'DiagnosticHook')
+        self.assertEqual(state['shipped']['switch2']['details']['build'], 'DiagnosticHook')
+        self.assertEqual(list(state['shipped']), ['switch2'])
 
     def test_connection_settings_are_lan_only_atomic_and_do_not_connect(self):
         settings = {'action': 'connection-settings', 'switch1_host': '10.0.0.1',
@@ -278,6 +414,27 @@ class GuiTests(unittest.TestCase):
         config_read.assert_not_called()
         set_version.assert_not_called()
         upload.assert_called_once_with('2.2.5', list(workbench.TARGETS), verify=False)
+
+    def test_retired_and_invalid_diagnostic_api_options_are_rejected(self):
+        for selection in ({'diagnostic_no_startup': True}, {'diagnostic_retained_live': True},
+                          {'diagnostic': 'true'}, {'diagnostic': 1}):
+            with patch.object(self.app, 'build_release') as build, patch.object(self.app, 'run') as preview:
+                with self.assertRaises(ValueError):
+                    self.gui.perform({'action': 'build', 'version': '2.2.5', **selection})
+                build.assert_not_called()
+                preview.assert_not_called()
+
+    def test_diagnostic_ship_propagates_selection_without_version_change(self):
+        with patch.object(controller_module, 'version', return_value='2.2.5'), \
+             patch.object(self.app, 'build_release') as build, patch.object(self.app, 'run') as preview, \
+             patch.object(self.app, 'upload_release', return_value=True) as upload:
+            result = self.gui.perform({'action': 'ship', 'version': '2.2.5', 'target': 'all',
+                                       'ready': True, 'diagnostic': True})
+        assert build.call_args.kwargs == {'diagnostic': True}
+        assert upload.call_args.kwargs == {'verify': False, 'diagnostic': True}
+        assert all('--diagnostic' in call.args[1] for call in preview.call_args_list)
+        assert result['build'] == 'Diagnostic'
+
 
     def test_upload_passes_only_checked_replacement_parts(self):
         for parts in (('fighters',), ('config',), ('menu',), ('fighters', 'config', 'menu')):

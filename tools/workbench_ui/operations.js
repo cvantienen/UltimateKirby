@@ -126,10 +126,13 @@ async function api(path, data) {
   return result;
 }
 function settings() {
+  if (!["standard", "diagnostic"].includes($("diagnosticStage").value))
+    throw Error("Choose Standard or Diagnostic.");
   return {
     version: $("release").value.trim(),
     target: $("target").value,
     cargo_home: $("cargo").value,
+    diagnostic: $("diagnosticStage").value === "diagnostic",
     ready: $("ready").checked,
     replace_fighters: $("replaceFighters").checked,
     replace_config: $("replaceConfig").checked,
@@ -183,7 +186,7 @@ async function run(action, extra = {}) {
         .map(([, label]) => label);
       if (
         !confirm(
-          "Upload and verify the plugin on selected Switches?\n\n" +
+          `Upload and verify ${$("diagnosticStage").value === "diagnostic" ? "Diagnostic (independent feature switches; all default off; ATTACK experimental; may recover saved files)" : "Standard"} on selected Switches?\n\n` +
             (selected.length
               ? "Then REPLACE from local sources: " +
                 selected.join(", ") +
@@ -253,6 +256,13 @@ for (const id of [
   "includeMenu",
 ])
   $(id).addEventListener("input", invalidate);
+for (const [endpoint, file] of [["source", "sourceFile"], ["destination", "destinationFile"]])
+  $(endpoint).addEventListener("change", () => {
+    $(file).value = $(endpoint).value === "local"
+      ? INITIAL.file
+      : "/ultimate/kirby_assist";
+    invalidate();
+  });
 function previewTransfer() {
   invalidate();
   run("preview", transferSettings());
@@ -290,12 +300,15 @@ function runHelper() {
   const name = $("helper").value,
     args = $("arguments").value;
   let confirmed = false;
+  const imports = name === "sequence_sources.py" &&
+    Array.from(args.matchAll(/(?:^|\s)["']?(--[A-Za-z-]+)(?==|\s|["']|$)/g))
+      .some((match) => "--import-file".startsWith(match[1]));
   if (
-    ["sync_sequences.py", "upload_sequences.py"].includes(name) &&
+    (["sync_sequences.py", "upload_sequences.py"].includes(name) || imports) &&
     !["--help", "-h"].includes(args.trim())
   ) {
     confirmed = confirm(
-      `Run ${name} ${args}?\n\nThis can replace saved sequences. Confirm the direction, fighter and destination before continuing.`,
+      `Run ${name} ${args}?\n\n${imports ? "This can replace repository fighter sources." : "This can replace saved sequences."} Confirm the direction, fighter and destination before continuing.`,
     );
     if (!confirmed) return;
   }
@@ -526,7 +539,7 @@ function shippedCards(target_el, shipped) {
       `${target === "switch1" ? "Switch 1" : "Switch 2"} · ${$(target + "Host").value}`,
     );
     const v = document.createElement("strong");
-    v.textContent = record ? record.details.version : "none verified";
+    v.textContent = record ? `${record.details.version} · ${record.details.build || "Standard"}` : "none verified";
     card.append(v);
     const when = document.createElement("span");
     when.textContent = record
@@ -551,7 +564,7 @@ function drawHistory(rows, shipped) {
     const meta = document.createElement("div");
     meta.className = "meta";
     const title = document.createElement("strong");
-    title.textContent = [r.action, r.details.version, r.details.target]
+    title.textContent = [r.action, r.details.version, r.details.build, r.details.target]
       .filter(Boolean)
       .join(" · ");
     const detail = document.createElement("div");

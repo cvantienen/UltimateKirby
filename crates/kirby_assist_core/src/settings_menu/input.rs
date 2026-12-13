@@ -509,8 +509,8 @@ impl Sample {
 }
 
 impl MenuSelection {
-    /// Minus toggles visibility. Hold L for D-pad navigation, ZL pages,
-    /// R3 selection, and ZR contextual actions.
+    /// Minus toggles visibility. Hold L for D-pad navigation, ZL previous page,
+    /// ZR next page, and R3 action-selector toggle.
     pub fn input(&mut self, buttons: u32, presets: &MenuPresets) -> u32 {
         self.input_with_editing(buttons, presets, true)
     }
@@ -525,7 +525,7 @@ impl MenuSelection {
             && self.binding_input.map_or(buttons, |(physical, _)| physical) & MAPPER_L != 0;
         let mask = self.input_menu_sample(buttons, presets, allow_editing);
         if navigating {
-            let mask = mask & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_ZL | MAPPER_MINUS);
+            let mask = mask & (MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_ZL | MAPPER_ZR | MAPPER_MINUS);
             self.binding_layout.binding_ownership(mask)
         } else {
             mask
@@ -592,7 +592,10 @@ impl MenuSelection {
             self.pad_quarantine |= s.pad;
         }
         if let Some(mask) = self.page_cycle_input(&s) {
-            return mask;
+            return mask | s.quarantined;
+        }
+        if s.quarantined & (MAPPER_ZL | MAPPER_ZR) != 0 {
+            return s.consume(s.quarantined | self.pad_quarantine | if s.navigation { MAPPER_L } else { 0 });
         }
         if !s.navigation && !s.toggled {
             if self.quick_menu
@@ -606,12 +609,12 @@ impl MenuSelection {
             self.trigger_ready |= !s.buttons & (MAPPER_L | bindings::BUTTON_MASK);
             return bound | self.button_latch | self.pad_quarantine | MAPPER_MINUS;
         }
-        if s.navigation && !s.toggled && s.pad == 0 && s.pressed & MAPPER_ZR != 0 {
+        if s.navigation && !s.toggled && s.pad == 0 && s.pressed & MENU_STICK_CLICK != 0 {
             self.menu_action_cursor = self.menu_action_cursor.is_none().then_some(0);
             self.hold.reset();
             self.content_changed();
-            self.pad_quarantine |= MAPPER_ZR;
-            return s.consume(MAPPER_L | MAPPER_ZR);
+            self.pad_quarantine |= MENU_STICK_CLICK;
+            return s.consume(MAPPER_L);
         }
         if let Some(mask) = self.menu_actions_input(presets, &s) {
             return mask;
@@ -809,9 +812,7 @@ impl MenuSelection {
                     }
                     self.tuning_row = next;
                 }
-            } else if self.tuning_row < crate::fighters::fighter_tuning::COUNT
-                && !crate::fighters::fighter_tuning::Tuning::is_bool(self.tuning_row)
-            {
+            } else if self.tuning_row < crate::fighters::fighter_tuning::COUNT {
                 self.adjust_tuning(s.pad == DPAD_RIGHT);
             }
             if s.pad & (DPAD_UP | DPAD_DOWN) != 0 {

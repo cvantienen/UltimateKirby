@@ -16,11 +16,22 @@ static STARTUP_FAILURE: AtomicU64 = AtomicU64::new(0);
 static CONTENDED_SAMPLES: AtomicU64 = AtomicU64::new(0);
 static LOCAL_PACKETS: Mutex<super::local_packets::Packets> = Mutex::new(super::local_packets::Packets::new());
 static PACKET_CONTENTION: AtomicU64 = AtomicU64::new(0);
+static PACKET_RESET: AtomicBool = AtomicBool::new(false);
+
+fn reset_packets(packets: &mut super::local_packets::Packets) {
+    if PACKET_RESET.swap(false, Ordering::AcqRel) {
+        packets.discard();
+        PACKET_CONTENTION.swap(0, Ordering::Relaxed);
+    }
+}
 
 pub(crate) fn local_packet_dropped() { PACKET_CONTENTION.fetch_add(1, Ordering::Relaxed); }
 
 pub(crate) fn local_packet(packet: super::local_packets::Packet) {
-    if let Ok(mut packets) = LOCAL_PACKETS.try_lock() { packets.push(packet); }
+    if let Ok(mut packets) = LOCAL_PACKETS.try_lock() {
+        reset_packets(&mut packets);
+        packets.push(packet);
+    }
     else { PACKET_CONTENTION.fetch_add(1, Ordering::Relaxed); }
 }
 
@@ -154,15 +165,24 @@ impl State {
 
     pub(super) fn end(&mut self, now: Instant, reason: EndReason) {
         if self.last_sample.take().is_some() { self.inactive_since = now; }
-        if self.generation.take().is_some() {
+        if let Some(generation) = self.generation.take() {
             if let Some(buffer) = self.buffer.as_mut() {
                 // Charge unflushed packets to their ending session, never the
                 // next match. No synthetic terminal sample is introduced.
-                if let Ok(mut packets) = LOCAL_PACKETS.try_lock() {
-                    let (_, dropped) = packets.drain(None, now);
-                    let dropped = u64::from(dropped).saturating_add(PACKET_CONTENTION.swap(0, Ordering::Relaxed));
-                    buffer.note_observation_omissions(0, dropped, Default::default());
-                }
+                let contended = PACKET_CONTENTION.swap(0, Ordering::Relaxed);
+                let dropped = if let Ok(mut packets) = LOCAL_PACKETS.try_lock() {
+                    reset_packets(&mut packets);
+                    u64::from(packets.drain(None, now).1)
+                } else {
+                    // Discard the old queue at its next lock acquisition. Its
+                    // unknown contents belong only to this ending session.
+                    PACKET_RESET.store(true, Ordering::Release);
+                    buffer.note_loss(LossObservation { reason: LossReason::Contention, domain: 4,
+                        count: 1, generation: Some(generation), updates: None, captured: None,
+                        queries: 0, controllers: 0, lower_bound: true });
+                    0
+                };
+                buffer.note_observation_omissions(0, dropped.saturating_add(contended), Default::default());
                 let _ = buffer.finish(reason);
                 self.pending = true;
             }
@@ -274,12 +294,16 @@ struct LossSlot {
     query_dropped: AtomicU64,
     controller_dropped: AtomicU64,
     unavailable: AtomicU64,
+    geometry: AtomicU64,
+    geometry_dropped: AtomicU64,
+    geometry_unavailable: AtomicU64,
 }
 impl LossSlot {
     fn new() -> Self {
         Self { state: AtomicU64::new(0), generation: AtomicU64::new(0), update: AtomicU64::new(0),
             queries: AtomicU64::new(0), controllers: AtomicU64::new(0), domain: AtomicU64::new(0),
-            query_dropped: AtomicU64::new(0), controller_dropped: AtomicU64::new(0), unavailable: AtomicU64::new(0) }
+            query_dropped: AtomicU64::new(0), controller_dropped: AtomicU64::new(0), unavailable: AtomicU64::new(0),
+            geometry: AtomicU64::new(0), geometry_dropped: AtomicU64::new(0), geometry_unavailable: AtomicU64::new(0) }
     }
 }
 struct Service { state: Mutex<State>, losses: [LossSlot; 8], unlocated: AtomicU64 }
@@ -289,6 +313,15 @@ impl Service {
     }
     fn contend_coverage(&self, sample: &MatchSample, queries: usize, controllers: usize, domain: u8,
         coverage: super::recording::Coverage) {
+        self.contend_details_inner(sample, queries, controllers, domain, coverage, 0, Default::default());
+    }
+    fn contend_details(&self, sample: &MatchSample, queries: usize, controllers: usize,
+        coverage: super::recording::Coverage, geometry: usize, geometry_coverage: super::recording::GeometryCoverage) {
+        let domain = 2 | 4 | if geometry != 0 || geometry_coverage.dropped != 0 || geometry_coverage.unavailable != 0 { 8 } else { 0 };
+        self.contend_details_inner(sample, queries, controllers, domain, coverage, geometry, geometry_coverage);
+    }
+    fn contend_details_inner(&self, sample: &MatchSample, queries: usize, controllers: usize, domain: u8,
+        coverage: super::recording::Coverage, geometry: usize, geometry_coverage: super::recording::GeometryCoverage) {
         CONTENDED_SAMPLES.fetch_add(1, Ordering::Relaxed);
         for slot in &self.losses {
             if slot.state.compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() { continue; }
@@ -300,6 +333,9 @@ impl Service {
             slot.query_dropped.store(coverage.query_dropped as u64, Ordering::Relaxed);
             slot.controller_dropped.store(coverage.controller_dropped as u64, Ordering::Relaxed);
             slot.unavailable.store(coverage.unavailable_queries as u64, Ordering::Relaxed);
+            slot.geometry.store(geometry as u64, Ordering::Relaxed);
+            slot.geometry_dropped.store(geometry_coverage.dropped as u64, Ordering::Relaxed);
+            slot.geometry_unavailable.store(geometry_coverage.unavailable as u64, Ordering::Relaxed);
             slot.state.store(2, Ordering::Release);
             return;
         }
@@ -329,18 +365,24 @@ impl Service {
                     unavailable_queries: slot.unavailable.load(Ordering::Relaxed) as u32 };
                 buffer.note_observation_omissions(queries, controllers, coverage);
                 buffer.note_loss(LossObservation { reason: LossReason::Contention,
-                    domain: slot.domain.load(Ordering::Relaxed) as u8, count: 1, generation: Some(generation),
+                    domain: slot.domain.load(Ordering::Relaxed) as u8,
+                    count: if slot.domain.load(Ordering::Relaxed) & 1 != 0 { 1 }
+                        else { (queries + controllers + slot.geometry.load(Ordering::Relaxed)).max(1) },
+                    generation: Some(generation),
                     updates: Some((update, update)), captured: None,
                     queries: queries.min(u32::MAX as u64) as u32, controllers: controllers.min(u32::MAX as u64) as u32,
                     lower_bound: false });
                 buffer.note_coverage_loss(generation, coverage);
+                buffer.note_geometry_loss(generation, super::recording::GeometryCoverage {
+                    dropped: slot.geometry_dropped.load(Ordering::Relaxed) as u32,
+                    unavailable: slot.geometry_unavailable.load(Ordering::Relaxed) as u32, deduplicated: 0 });
             }
             slot.state.store(0, Ordering::Release);
         }
         let unlocated = self.unlocated.swap(0, Ordering::Relaxed);
         if unlocated != 0 {
             // These losses cannot safely be charged to this recording's counters.
-            buffer.note_loss(LossObservation { reason: LossReason::Contention, domain: 1 | 2 | 4,
+            buffer.note_loss(LossObservation { reason: LossReason::Contention, domain: 1 | 2 | 4 | 8,
                 count: unlocated, generation: None, updates: None, captured: None,
                 queries: 0, controllers: 0, lower_bound: true });
         }
@@ -364,9 +406,14 @@ pub struct Status {
     pub capture_error: Option<&'static str>,
 }
 
-pub fn install(enabled: bool, _max_mib: u32) {
+fn configured_buffer(max_mib: u32) -> Result<Recording, RecordingError> {
+    if !(1..=24).contains(&max_mib) { return Err(RecordingError::InvalidLimit); }
+    Recording::new(max_mib as usize * 1024 * 1024)
+}
+
+pub fn install(enabled: bool, max_mib: u32) {
     if !enabled || SERVICE.get().is_some() { return; }
-    let Ok(buffer) = Recording::new(super::recording::DEFAULT_PAYLOAD_LIMIT) else {
+    let Ok(buffer) = configured_buffer(max_mib) else {
         STARTUP_FAILURE.store(1, Ordering::Release);
         return;
     };
@@ -398,23 +445,29 @@ pub fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample]) {
 }
 
 /// Attach only copied lease observations; contention is an explicit callback omission.
-pub(crate) fn enrich(sample: MatchSample, queries: &[super::recording::QueryObservation], controllers: &[super::recording::ControllerObservation], mut coverage: super::recording::Coverage,
+pub(crate) fn enrich(sample: MatchSample, queries: &[super::recording::QueryObservation], controllers: &[super::recording::ControllerObservation], coverage: super::recording::Coverage,
     geometry: &[super::recording::GeometryObservation], geometry_coverage: super::recording::GeometryCoverage) {
     let Some(service) = SERVICE.get() else { return; };
     let Ok(mut state) = service.state.try_lock() else {
-        service.contend_coverage(&sample, queries.len(), controllers.len(), 2 | 4, coverage);
+        service.contend_details(&sample, queries.len(), controllers.len(), coverage, geometry.len(), geometry_coverage);
         return;
     };
     service.drain(&mut state);
+    enrich_state(&mut state, sample, queries, controllers, coverage, geometry, geometry_coverage);
+}
+
+fn enrich_state(state: &mut State, sample: MatchSample, queries: &[super::recording::QueryObservation],
+    controllers: &[super::recording::ControllerObservation], mut coverage: super::recording::Coverage,
+    geometry: &[super::recording::GeometryObservation], geometry_coverage: super::recording::GeometryCoverage) {
     let Some(buffer) = state.buffer.as_mut() else { return; };
     // Never charge a newer match's observations to a previous pending recording.
-    if buffer.generation() != Some(sample.generation)
-        || buffer.details_attached(sample.generation, sample.update) { return; }
+    if buffer.generation() != Some(sample.generation) { return; }
     let mut combined = [None; 8];
     let mut len = 0;
     let fence = super::coordinator::packet_fence().filter(|(generation, _, _)| *generation == sample.generation)
         .map(|(generation, revision, _)| (generation, revision));
     if let Ok(mut packets) = LOCAL_PACKETS.try_lock() {
+        reset_packets(&mut packets);
         let (packets, dropped) = packets.drain(fence, Instant::now());
         coverage.controller_dropped = coverage.controller_dropped.saturating_add(dropped);
         for packet in packets.into_iter().flatten() {
@@ -438,18 +491,28 @@ pub(crate) fn enrich(sample: MatchSample, queries: &[super::recording::QueryObse
         captured: sample.captured, current: false, physical: None, mapped: None,
     }));
     let controllers = &combined[..len];
+    if buffer.details_attached(sample.generation, sample.update)
+        && queries.is_empty() && controllers.is_empty() && geometry.is_empty()
+        && coverage.query_dropped == 0 && coverage.controller_dropped == 0 && coverage.unavailable_queries == 0
+        && geometry_coverage.dropped == 0 && geometry_coverage.unavailable == 0 && geometry_coverage.deduplicated == 0 {
+        return;
+    }
     if let Err(error) = buffer.attach_details(sample.generation, sample.update, queries, controllers, coverage, geometry, geometry_coverage) {
         buffer.note_omissions(1);
         buffer.note_observation_omissions(queries.len() as u64, controllers.len() as u64, coverage);
         let reason = loss_reason(&error, buffer.truncated());
         let updates_match = queries.iter().all(|q| q.update == sample.update)
-            && controllers.iter().all(|c| c.update == sample.update);
-        buffer.note_loss(LossObservation { reason, domain: 2 | 4, count: 1,
+            && controllers.iter().filter(|c| !c.detached).all(|c| c.update == sample.update)
+            && geometry.iter().all(|g| g.update == sample.update);
+        buffer.note_loss(LossObservation { reason,
+            domain: 2 | 4 | if geometry.is_empty() { 0 } else { 8 },
+            count: (queries.len() + controllers.len() + geometry.len()).max(1) as u64,
             generation: Some(sample.generation), updates: updates_match.then_some((sample.update, sample.update)),
             captured: if matches!(error, RecordingError::TimestampOutOfOrder) { None }
-                else { super::recording::observation_range(queries, controllers) },
+                else { super::recording::detail_range(queries, controllers, geometry) },
             queries: queries.len() as u32, controllers: controllers.len() as u32, lower_bound: false });
         buffer.note_coverage_loss(sample.generation, coverage);
+        buffer.note_geometry_loss(sample.generation, geometry_coverage);
         if reason == LossReason::BufferExhaustion { buffer.note_full_drop(); }
     }
 }

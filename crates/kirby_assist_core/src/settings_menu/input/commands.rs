@@ -10,7 +10,12 @@ impl MenuSelection {
             actions.extend(["Restore appearance defaults", "Save appearance"]);
         } else if self.editing_allowed() {
             if self.tuning_page {
-                actions.extend(["Restore selected setting", "Save fighter settings"]);
+                actions.extend([
+                    "Restore selected setting",
+                    "Save fighter settings",
+                    "Previous setting group",
+                    "Next setting group",
+                ]);
             } else if self.managing() {
                 actions.extend([
                     "Confirm selected item / erase character",
@@ -28,6 +33,7 @@ impl MenuSelection {
                     "Previous step",
                     "Next step",
                     "Step tools",
+                    "Confirm focused item",
                 ]);
                 if self.mode_editor_origin.is_some() {
                     actions.extend(["Previous rule", "Next rule"]);
@@ -43,29 +49,28 @@ impl MenuSelection {
                 actions.push("Open rule list");
             }
         }
+        if Self::page_link(self.row) && !self.tuning_page {
+            actions.push("Open selected page");
+        }
+        if self.recipe_editing || !self.appearance_page() && !self.tuning_page
+            && self.row.slot().is_none() && Self::mode_trigger(self.row).is_none()
+            && !Self::page_link(self.row)
+        {
+            actions.push("Change focused field");
+        }
         actions
     }
 
     pub(super) fn page_cycle_input(&mut self, s: &Sample) -> Option<u32> {
-        if !s.editing || s.toggled || !s.navigation || s.buttons & MAPPER_ZL == 0 {
+        let triggers = s.buttons & (MAPPER_ZL | MAPPER_ZR);
+        if !s.editing || s.toggled || !s.navigation || triggers == 0 {
             return None;
         }
-        if s.pressed & MAPPER_ZL != 0 {
-            if self.training_category >= Self::TRAINING_CATEGORIES.len() as u8 {
-                self.training_category = if self.tuning_page {
-                    3
-                } else if self.modes_menu {
-                    2
-                } else if self.button_menu {
-                    1
-                } else {
-                    0
-                };
-            }
-            self.next_menu_page();
+        if triggers.count_ones() == 1 && s.pressed & triggers & !s.quarantined != 0 {
+            self.cycle_menu_page(triggers == MAPPER_ZR);
         }
-        self.pad_quarantine |= MAPPER_ZL;
-        Some(s.consume(MAPPER_L | MAPPER_ZL))
+        self.pad_quarantine |= triggers;
+        Some(s.consume(MAPPER_L | triggers))
     }
 
     pub(super) fn menu_actions_input(&mut self, presets: &MenuPresets, s: &Sample) -> Option<u32> {
@@ -79,7 +84,7 @@ impl MenuSelection {
             if vertical && (s.pad_pressed() || repeat) {
                 self.menu_action_cursor = Some(cycle(cursor, actions.len(), s.pad == DPAD_DOWN));
                 self.content_changed();
-            } else if s.pad == 0 && s.pressed & MENU_STICK_CLICK != 0 {
+            } else if s.pad == DPAD_RIGHT && s.pad_pressed() {
                 self.menu_action_cursor = None;
                 self.activate_menu_action(presets, s, actions[cursor.min(actions.len() - 1)]);
                 self.content_changed();
@@ -87,8 +92,8 @@ impl MenuSelection {
         } else {
             return None;
         }
-        self.pad_quarantine |= s.pad | (s.buttons & (MENU_STICK_CLICK | MAPPER_ZR));
-        Some(s.consume(MAPPER_L | MAPPER_ZR))
+        self.pad_quarantine |= s.pad;
+        Some(s.consume(MAPPER_L))
     }
 
     pub(super) fn navigation_command_input(
@@ -147,10 +152,6 @@ impl MenuSelection {
                 Some("Save fighter settings")
             } else if command & MAPPER_X != 0 {
                 Some("Restore selected setting")
-            } else if command & MAPPER_ZL != 0 {
-                Some("Previous setting group")
-            } else if command & MAPPER_ZR != 0 {
-                Some("Next setting group")
             } else if select && crate::fighters::fighter_tuning::Tuning::is_bool(self.tuning_row) {
                 let enabled = self.tuning.0[self.tuning_row]
                     .unwrap_or(self.tuning_values[self.tuning_row])
@@ -358,7 +359,10 @@ impl MenuSelection {
                 }
             }
             "Change focused field" => {
-                if let Some(slot) = self.row.slot() {
+                if self.row.slot().is_none() {
+                    self.adjust_mode(true);
+                    self.changed();
+                } else if let Some(slot) = self.row.slot() {
                     let key = (slot as usize, self.choices[slot as usize]);
                     if self
                         .editor

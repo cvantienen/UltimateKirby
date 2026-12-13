@@ -101,12 +101,14 @@ class Controller:
             def compact(row):
                 return {**{k: row.get(k) for k in ('id', 'action', 'status', 'time', 'log')},
                         'details': {k: v for k, v in row.get('details', {}).items()
-                                    if k in {'version', 'target', 'source', 'destination', 'fighter'}},
+                                    if k in {'version', 'build', 'target', 'source', 'destination', 'fighter'}},
                         'receipt': {'verified_deployment': row.get('receipt', {}).get('verified_deployment', False)}}
             shipped = {}
             for row in self.rows:
                 if row.get('action') == 'upload' and row.get('status') == 'success' and row.get('receipt', {}).get('verified_deployment'):
-                    shipped[row['details']['target']] = compact(row)
+                    target = row.get('details', {}).get('target')
+                    if isinstance(target, str) and target in {'switch1', 'switch2'}:
+                        shipped[target] = compact(row)
             return {"busy": self.busy, "status": self.status, "output": self.output.value(),
                     "result": self.result, "result_id": self.result_id, "action": self.action,
                     "preview": self.preview, "plan_id": self.plan_id,
@@ -132,6 +134,8 @@ class Controller:
             # Prevent a previous preview being mistaken for a newly failed one.
             if data['action'] == 'preview':
                 self.plan = self.plan_id = self.preview = None
+            if data['action'] == 'breakdown-preview':
+                self.breakdown = self.breakdown_id = self.breakdown_preview = None
             self.thread = threading.Thread(target=self._worker, args=(dict(data),), daemon=False)
             self.thread.start()
 
@@ -190,6 +194,11 @@ class Controller:
         if action == 'connection-settings':
             return {'saved': True}
         if action in {'ship', 'build', 'upload', 'verify'}:
+            if any(key.startswith('diagnostic_') for key in data):
+                raise ValueError('Retired diagnostic stages are unsupported; use diagnostic boolean')
+            diagnostic = data.get('diagnostic', False)
+            label, feature = upload_switch.tool_paths.release_mode(diagnostic=diagnostic)
+            mode = {'diagnostic': True} if diagnostic else {}
             release = upload_switch.release_version(str(data.get('version', '')).strip())
             target = data.get('target', 'all')
             if target not in {'all', 'switch1', 'switch2'}:
@@ -202,20 +211,21 @@ class Controller:
             if action in {'ship', 'build'}:
                 if version() != release:
                     raise ValueError('Choose the current project version; builds do not change versions')
-                self.app.build_release(cache)
+                self.app.build_release(cache, **mode)
                 if version() != release:
                     raise RuntimeError('Source version changed during build; upload cancelled')
             if action in {'ship', 'upload', 'verify'}:
                 for host, name in targets:
                     self.app.run('upload-preview', helper('upload_switch.py', host, '-v', release,
-                        '--port', self.app.port(name), '--dry-run'),
-                        {'version': release, 'target': name, 'host': host})
+                        '--port', self.app.port(name), '--dry-run',
+                        *(['--' + feature] if feature else [])),
+                        {'version': release, 'build': label, 'target': name, 'host': host})
                 config_parts = [part for part in ('fighters', 'config', 'menu')
                                 if action != 'verify' and data.get('replace_' + part) is True]
-                if not self.app.upload_release(release, targets, verify=action == 'verify',
+                if not self.app.upload_release(release, targets, verify=action == 'verify', **mode,
                                                **({'config_parts': config_parts} if config_parts else {})):
                     raise RuntimeError('Some Switches failed; inspect individual upload results')
-            return {'version': release, 'targets': [name for _, name in targets]}
+            return {'version': release, 'build': label, 'targets': [name for _, name in targets]}
         if action == 'validate':
             path = Path(data.get('file', '')).expanduser().resolve()
             self.app.preferences['sequences'] = str(path)
@@ -261,9 +271,13 @@ class Controller:
             args = shlex.split(str(data.get('arguments', '--help')))
             readonly = args in (['-h'], ['--help'])
             writes = not readonly and (name.startswith('upload') or name == 'sync_sequences.py'
-                or name == 'build.py' and any(a in args for a in ('--upload', '-upload')))
+                or name == 'build.py' and any(
+                    len(a) > 1 and a.startswith('-') and any(flag.startswith(a) for flag in ('--upload', '-upload'))
+                    for a in args))
             # --import-file rewrites the repository fighter sources, so it is confirmed too.
-            imports = not readonly and name == 'sequence_sources.py' and any(a.startswith('--import-file') for a in args)
+            imports = not readonly and name == 'sequence_sources.py' and any(
+                a.startswith('--') and len(a.split('=', 1)[0]) > 2
+                and '--import-file'.startswith(a.split('=', 1)[0]) for a in args)
             sequence_write = writes and name in {'sync_sequences.py', 'upload_sequences.py'} or imports
             if writes and data.get('ready') is not True:
                 raise ValueError('Close Smash and open FTP first')

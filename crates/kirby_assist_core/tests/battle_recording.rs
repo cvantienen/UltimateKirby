@@ -783,7 +783,7 @@ fn v4_extensions_preserve_typed_values_controller_provenance_and_atomic_limits()
     assert_eq!(&limited.as_bytes()[HEADER_LEN..], before);
     assert_eq!(limited.metrics().dropped_on_full, 1);
     assert!(matches!(
-        RecordingBuffer::new(recording::DEFAULT_PAYLOAD_LIMIT + 1, 1),
+        RecordingBuffer::new(recording::MAX_PAYLOAD_LIMIT + 1, 1),
         Err(RecordingError::InvalidLimit)
     ));
 }

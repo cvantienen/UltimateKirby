@@ -54,6 +54,15 @@ def test_optional_configuration_prepared_only_after_plugin_verification(tmp_path
     assert events[-2:] == ['config-preview', 'config-backup-and-sync']
 
 
+@pytest.mark.parametrize('options', [{'root': '/sd'}, {'user': 'custom'}, {'password': 'custom'}])
+def test_unsupported_config_connection_rejected_before_plugin_write(tmp_path, options):
+    with patch.object(upload.ftplib, 'FTP') as ftp:
+        with pytest.raises(ValueError, match='default anonymous SD-root'):
+            upload.upload_files(plugin(tmp_path), '192.168.1.142',
+                                config_direction='switch-to-repo', config_confirmed=True, **options)
+        ftp.assert_not_called()
+
+
 def test_plugin_verification_failure_prevents_configuration_reads(tmp_path):
     with patch.object(upload.ftplib, 'FTP', return_value=FTP([], corrupt=True)), patch.object(transfer, 'prepare') as prepare:
         with pytest.raises(RuntimeError, match='verification failed'):
@@ -127,4 +136,64 @@ def test_unconfirmed_config_transfer_fails_without_connection(tmp_path):
     with patch.object(upload.ftplib, 'FTP') as ftp:
         with pytest.raises(ValueError, match='confirm'):
             upload.upload_files(plugin(tmp_path), '192.168.1.142', config_direction='switch-to-repo')
+        ftp.assert_not_called()
+
+
+def test_source_identity_rejects_cross_mode_without_network(tmp_path):
+    version = '1.7.6'
+    release = tmp_path / f'Latestbuild-{version}'
+    for label in ('Standard', 'Diagnostic'):
+        folder = release / label
+        folder.mkdir(parents=True)
+        (folder / f'RELEASE_SUMMARY-{version}.txt').write_text(f'Build: {label}\n')
+        if label == 'Diagnostic':
+            (folder / 'VALIDATION.json').write_text('{"build":"Diagnostic","diagnostic_mode":"retained-live","same_binary_execution_toggle":true}')
+    with patch.object(upload, 'DEFAULT_RELEASE_ROOT', tmp_path), patch.object(upload.ftplib, 'FTP') as ftp:
+        assert upload.selected_source(version).name == 'Standard'
+        assert upload.selected_source(version, diagnostic=True).name == 'Diagnostic'
+        (release / 'Standard' / f'RELEASE_SUMMARY-{version}.txt').write_text('Build: Diagnostic\n')
+        with pytest.raises(RuntimeError, match='Build: Standard'):
+            upload.selected_source(version)
+        with pytest.raises(RuntimeError, match='--diagnostic'):
+            upload.upload_files(release / 'Diagnostic', '192.168.1.142', dry_run=True)
+        ftp.assert_not_called()
+
+
+def test_explicit_diagnostic_dry_run_is_labeled(tmp_path, capsys):
+    source = tmp_path / 'Diagnostic'
+    source.mkdir()
+    (source / 'libkirby_assist.nro').write_bytes(bytes(16) + b'NRO0plugin')
+    (source / 'RELEASE_SUMMARY-1.7.6.txt').write_text('Build: Diagnostic\n')
+    (source / 'VALIDATION.json').write_text('{"build":"Diagnostic","diagnostic_mode":"retained-live","same_binary_execution_toggle":true}')
+    with patch.object(upload.ftplib, 'FTP') as ftp:
+        upload.upload_files(source, '192.168.1.142', version='1.7.6', diagnostic=True, dry_run=True)
+        ftp.assert_not_called()
+    assert 'Build: Diagnostic (independent feature switches; all default off; ATTACK experimental)' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('metadata', [
+    {},
+    {'build': 'Diagnostic', 'diagnostic_mode': 'no-startup', 'same_binary_execution_toggle': True},
+    {'build': 'Diagnostic', 'diagnostic_mode': 'retained-live', 'same_binary_execution_toggle': False},
+    {'build': 'Diagnostic', 'diagnostic_mode': 'retained-live', 'same_binary_execution_toggle': 1},
+])
+def test_legacy_or_incomplete_diagnostic_metadata_rejected_before_connection(tmp_path, metadata):
+    import json
+    source = tmp_path / 'Latestbuild-1.7.6' / 'Diagnostic'
+    source.mkdir(parents=True)
+    (source / 'RELEASE_SUMMARY-1.7.6.txt').write_text('Build: Diagnostic\n')
+    (source / 'VALIDATION.json').write_text(json.dumps(metadata))
+    with patch.object(upload, 'DEFAULT_RELEASE_ROOT', tmp_path), patch.object(upload.ftplib, 'FTP') as ftp:
+        with pytest.raises(RuntimeError, match='same-binary'):
+            upload.selected_source('1.7.6', diagnostic=True)
+        with pytest.raises(RuntimeError, match='same-binary'):
+            upload.upload_files(source, '192.168.1.142', version='1.7.6', diagnostic=True, dry_run=True)
+        ftp.assert_not_called()
+
+
+@pytest.mark.parametrize('label', ['DiagnosticRetained', 'DiagnosticConfig', 'DiagnosticMenu', 'Standard'])
+def test_diagnostic_cannot_upload_other_build_folder(tmp_path, label):
+    with patch.object(upload.ftplib, 'FTP') as ftp:
+        with pytest.raises(RuntimeError, match='build folder'):
+            upload.upload_files(tmp_path / label, '192.168.1.142', diagnostic=True, dry_run=True)
         ftp.assert_not_called()

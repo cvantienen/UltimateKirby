@@ -85,7 +85,7 @@ fn diagnostic_add_and_duplicate_keep_other_option_indices_and_edits_stable() {
     assert!(m.recipe_editing);
     assert!(!m.managing());
     assert_eq!(m.choices[0], 3);
-    assert_ne!(m.input(MAPPER_L | MENU_STICK_CLICK, &p) & MENU_STICK_CLICK, 0); // held confirm remains menu-owned
+    assert_ne!(m.input(MAPPER_L, &p) & MENU_STICK_CLICK, 0); // navigation owns the stick click
     m.input(0, &p);
     tap(&mut m, &p, DPAD_DOWN);
     tap(&mut m, &p, DPAD_RIGHT);

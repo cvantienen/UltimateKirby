@@ -533,6 +533,7 @@ impl SettingsMenu {
         self.ledge_held = false;
         self.rules.clear();
         self.resolved = ResolvedSettings::default();
+        request_saves(selection, kind, &profile.menu_options, input.available && input.training);
         #[cfg(not(test))]
         {
             if self.view_revision != Some(selection.revision)

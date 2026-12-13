@@ -150,6 +150,26 @@ def test_valid_recording_above_old_eight_mib_limit():
     assert result['summary']['count'] == 30_000
 
 
+def test_valid_recording_above_eighteen_mib_budget():
+    result = decode(recording(samples=70_000, version=3))
+    assert 18 * 1024 * 1024 < result['summary']['byte_length'] <= 24 * 1024 * 1024
+    assert result['summary']['count'] == 70_000
+
+
+@pytest.mark.parametrize('mib', [1, 18, 24])
+def test_v8_configured_payload_budgets_are_accepted(mib):
+    data = bytearray(recording_v4(extension=coverage_tlv() + tlv(6, bytes(12)), version=8))
+    struct.pack_into('<Q', data, 16, mib * 1024 * 1024)
+    assert decode(bytes(data))['summary']['version'] == 8
+
+
+def test_v8_payload_budget_above_twenty_four_mib_is_rejected():
+    data = bytearray(recording_v4(extension=coverage_tlv() + tlv(6, bytes(12)), version=8))
+    struct.pack_into('<Q', data, 16, 24 * 1024 * 1024 + 1)
+    with pytest.raises(ValueError, match='payload limit mismatch'):
+        decode(bytes(data))
+
+
 def test_twenty_four_mib_import_limit(tmp_path):
     logs = BattleLogs(app(tmp_path))
     first = logs.perform({'operation': 'import', 'content': base64.b64encode(recording(version=3)).decode()})

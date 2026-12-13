@@ -155,7 +155,7 @@ fn opening_and_browsing_recipe_tools_does_not_cancel_held_ledge_or_spacing() {
         m.set_training_category(0);
         m.input_with_editing(0, &presets, true);
         m.input_with_editing(MAPPER_L, &presets, true);
-        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &presets, true);
+        super::select_menu_action(&mut m, &presets, "Edit sequence", true);
         m.input_with_editing(MAPPER_L, &presets, true);
         assert!(m.recipe_editing);
         assert!(!m.cancel_pending);
@@ -170,7 +170,7 @@ fn opening_and_browsing_recipe_tools_does_not_cancel_held_ledge_or_spacing() {
         m.recipe_editing = false;
         assert!(!m.cancel_pending);
         m.input_with_editing(MAPPER_L, &presets, true);
-        m.input_with_editing(MAPPER_L | MAPPER_ZR, &presets, true);
+        m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &presets, true);
         assert!(m.menu_action_cursor.is_some());
         assert!(!m.cancel_pending);
         assert_eq!(m.auto_spacing_held(), spacing);

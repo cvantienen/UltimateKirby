@@ -25,6 +25,21 @@ fresh hit confirmation in combat policies. Slow rate is not a simulation clock;
 world-move seed is not complete RNG state; kinetic type is not individual energy
 state. These declarations still require on-device compatibility verification.
 
+## Recorder retention and loss accounting
+
+`battle_log_max_mib` sets the single preallocated payload budget, including the
+128-byte header: 1–24 MiB, default 18. Full recordings truncate without wrapping;
+append and enrichment never allocate. The wire format remains version 8.
+
+Only the first detail attachment to a callback sample is retained. Later mapper
+polls reusing that sample report rejected query/controller/geometry observations
+as explicit losses, rather than silently skipping them. Failed geometry detail
+attachments include scope-domain loss counts and copied observation times when
+valid; geometry queue drops and unavailable details remain explicit. Ending a
+session drains queued local packets; if the queue lock is contended, it marks
+incomplete controller loss and discards the old queue on its next acquisition,
+never charging those packets to the next match.
+
 ## Native-read safety and workload
 
 Attack records are copied only through the pinned 0x54-byte geometry prefix.
