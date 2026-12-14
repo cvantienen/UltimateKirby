@@ -3,7 +3,7 @@ use super::*;
 
 /// Ledge, trump and defensive-guard sampling for the observation's own context.
 ///
-pub(super) fn sample_ledge(state: &mut State, p: &Pass, c: &Collected, tick: i64) {
+pub(super) fn sample_ledge(state: &mut State, p: &DecisionSnapshot, c: &Collected, tick: i64) {
     let Some((mut context, opponent, edge, spot)) = c.ledge.observation else {
         reset_ledge_outputs(state);
         return;
@@ -34,12 +34,12 @@ pub(super) fn reset_ledge_outputs(state: &mut State) {
 /// Updates ledge-trump timing from the current ledge and edge observations.
 pub(super) fn sample_trump(
     state: &mut State,
-    p: &Pass,
+    p: &DecisionSnapshot,
     context: GameplayContext,
     edge: Option<[f32; 2]>,
     tick: i64,
 ) {
-    let Pass {
+    let DecisionSnapshot {
         needs: ObservationNeeds {
             find_trump_edge, ..
         },
@@ -82,14 +82,14 @@ pub(super) fn sample_trump(
 /// Samples the ledge-trap policy and returns whether it holds the ledge input.
 pub(super) fn sample_ledge_response(
     state: &mut State,
-    p: &Pass,
+    p: &DecisionSnapshot,
     context: &mut GameplayContext,
     opponent: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     spot: Option<kirby_assist_core::policies::ledge_position::LedgeSpot>,
     previewing: bool,
     tick: i64,
 ) -> bool {
-    let Pass {
+    let DecisionSnapshot {
         config,
         needs: ObservationNeeds { find_trap_edge, .. },
         own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
@@ -191,14 +191,14 @@ pub(super) fn sample_ledge_response(
 /// Samples automatic positioning against the observed ledge and opponent.
 pub(super) fn sample_ledge_positioning(
     state: &mut State,
-    p: &Pass,
+    p: &DecisionSnapshot,
     context: &GameplayContext,
     opponent: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     held: bool,
     previewing: bool,
     tick: i64,
 ) {
-    let Pass {
+    let DecisionSnapshot {
         config,
         tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
@@ -250,14 +250,13 @@ pub(super) fn sample_ledge_positioning(
 /// Advances defensive guard state using admitted threat and action facts.
 pub(super) fn sample_defensive_guard(
     state: &mut State,
-    p: &Pass,
+    p: &DecisionSnapshot,
     c: &Collected,
     context: &GameplayContext,
     held: bool,
 ) {
-    let Pass {
-        reads,
-        object_id,
+    let DecisionSnapshot {
+        guard_clock,
         config,
         policy: ObservationPolicySnapshot {
             analysis_settings, ..
@@ -321,7 +320,7 @@ pub(super) fn sample_defensive_guard(
                         | kirby_assist_core::fighters::native_states::GUARD
                 )
             {
-                reads.known_guard_clock(object_id)
+                guard_clock
             } else {
                 None
             },

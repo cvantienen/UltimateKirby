@@ -1,7 +1,6 @@
-//! Technical: Collects live fighter observations and coordinates read-only
-//! native facts with portable policy state.
-//! Plain English: This module watches the active fighter and passes copied
-//! information to the assistance logic.
+//! Game-thread capture transaction: collect native observations, freeze copied
+//! battle facts, and hand off to snapshot-only assistance evaluation.
+//! Native accessors and lazy readers never cross the decision boundary.
 use super::*;
 
 #[path = "observation/admission.rs"]
@@ -72,7 +71,7 @@ mod damage_collection {
             outward,
         });
         let (damage_geometry, damage_trajectory) = if di_context.is_some() {
-            let cached_geometry = STATE.try_lock().ok().and_then(|s| s.survival.damage_geometry);
+            let cached_geometry = p.policy.damage_geometry;
             damage::observe(
                 reads,
                 object,
@@ -180,16 +179,9 @@ mod defense_collection {
             tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
             ..
         } = *p;
-        let (configured, target, allowed) = STATE.try_lock().ok().map_or((None, None, false), |s| {
-            (
-                s.presentation
-                    .settings_menu
-                    .as_ref()
-                    .and_then(|m| m.reflect_config(fighter_kind)),
-                s.combat.reflector.policy().target_key(),
-                !automatic_suspended && !clatter && s.delivery.action_owner.allows(Owner::Reflect),
-            )
-        });
+        let configured = p.policy.reflect_config;
+        let target = p.policy.reflect_target;
+        let allowed = p.policy.reflect_allowed && !automatic_suspended && !clatter;
         reflect::observe(
             reads,
             object,
@@ -208,19 +200,7 @@ mod defense_collection {
         {
             return None;
         }
-        let mut id = {
-            let state = STATE.try_lock().ok()?;
-            let menu = state.presentation.settings_menu.as_ref()?;
-            if !menu.counter_held()
-                || menu
-                    .fighter_tuning(p.fighter_kind)
-                    .get(kirby_assist_core::fighters::fighter_tuning::COUNTER_AIM_AFTER_ACTIVATION)
-                    != 1.
-            {
-                return None;
-            }
-            state.combat.counter.policy().aim_target()?
-        };
+        let mut id = p.policy.counter_aim_target?;
         if !game::is_active(id) {
             return None;
         }
@@ -247,17 +227,8 @@ mod defense_collection {
     }
 
     pub(super) unsafe fn collect_counter(p: &Pass) -> Option<CounterObservation> {
-        let (configured, allowed) = STATE.try_lock().ok().map_or((None, false), |s| {
-            (
-                p.policy.counter_config,
-                s.presentation
-                    .settings_menu
-                    .as_ref()
-                    .is_some_and(|m| m.counter_held())
-                    && !p.tech_obs.derived.clatter
-                    && s.delivery.action_owner.allows(Owner::Counter),
-            )
-        });
+        let configured = p.policy.counter_config;
+        let allowed = p.policy.counter_allowed && !p.tech_obs.derived.clatter;
         counter::observe(
             p.reads,
             p.object,
@@ -268,37 +239,23 @@ mod defense_collection {
         )
     }
 }
-#[path = "../../live/decisions/defense_sampling.rs"]
-mod defense_sampling;
+#[path = "../../live/decisions.rs"]
+mod decisions;
 #[path = "observation/ledge_collection.rs"]
 mod ledge_collection;
-#[path = "../../live/decisions/ledge_sampling.rs"]
-mod ledge_sampling;
 #[path = "observation/native_basics.rs"]
 mod native_basics;
-#[path = "../../live/decisions/publication.rs"]
-mod publication;
-#[path = "../../live/decisions/reaction_sampling.rs"]
-mod reaction_sampling;
 #[path = "observation/snapshot.rs"]
 mod snapshot;
-#[path = "../../live/decisions/survival_sampling.rs"]
-mod survival_sampling;
 
 use self::admission::*;
 use self::collection::*;
 use self::combat_collection::*;
 use self::damage_collection::*;
 use self::defense_collection::*;
-use self::defense_sampling::*;
 use self::ledge_collection::*;
-use self::ledge_sampling::*;
 use self::native_basics::*;
-use self::publication::*;
-use self::reaction_sampling::*;
 use self::snapshot::*;
-use self::survival_sampling::*;
-
 /// Read-only inputs of one accepted observation, shared by every stage.
 /// Borrows frame-local facts and groups copied state for read-only observation stages.
 #[derive(Clone, Copy)]
@@ -325,9 +282,9 @@ struct Pass<'a> {
     tech_obs: TechObservation,
 }
 
-// This observer reads game facts and publishes input requests; it never changes
-// fighter status. Native reads happen outside STATE and publication revalidates
-/// Observes the fighter's state, including native reads and session validation. This function never changes fighter status and ensures that the session is revalidated because native reads can re-enter hooks.
+/// Captures one accepted fighter observation outside the state lock, then
+/// evaluates its immutable snapshot only if publication fences still match.
+/// Native calls may re-enter hooks; no accessor escapes this transaction.
 pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster: bool) {
     let Some(config) = CONFIG.get().map(Box::as_ref) else {
         return;
@@ -397,6 +354,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         own.native.stopped,
         &config,
         policy.analysis_settings,
+        policy.auto_tech_enabled,
     );
     let pass = Pass {
         reads: &reads,
@@ -419,11 +377,27 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         }
         return;
     }
+    let snapshot = decisions::DecisionSnapshot {
+        config: pass.config,
+        object_id: pass.object_id,
+        fighter_kind: pass.fighter_kind,
+        needs: pass.needs,
+        policy: pass.policy,
+        flags: pass.flags,
+        own: pass.own,
+        tech_obs: pass.tech_obs,
+        known_statuses: reads.known_statuses(),
+        guard_clock: reads.known_guard_clock(object_id),
+    };
+    let snapshot = decisions::BattleSnapshot {
+        context: snapshot,
+        facts: collected,
+    };
+    let _snapshot_only = game::queries::SnapshotOnlyLease::acquire();
     if let Ok(mut state) = STATE.try_lock() {
-        publish_observation(
+        decisions::evaluate(
             &mut state,
-            &pass,
-            &collected,
+            &snapshot,
             &publication,
             observation_sequence,
         );

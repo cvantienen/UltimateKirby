@@ -19,6 +19,68 @@ copied facts. Collection does not grant attack admission: publication still chec
 ownership, capture, stop and session fences. No second native scan is added for
 handoff, and unknown contact/terrain/multiplier evidence stays unknown.
 
+## Snapshot-only decision boundary
+
+The capture transaction finishes native collection before constructing a
+`BattleSnapshot`: copied contexts, bounded candidate facts, known statuses and an
+optional guard-progress clock. `src/live/decisions.rs` evaluates all five policy
+families from this read-only snapshot. The decision context contains no native
+accessor or `FrameReads`; status and guard-clock consumers cannot initiate reads.
+The native query layer rejects auxiliary acquisition while the scoped
+`SnapshotOnlyLease` is active, including nested evaluation and unwind.
+
+Publication still checks the session ticket, settings/observation sequence,
+selected object and exact mapper tick before changing policy state. Capture and
+mapped delivery are separate phases; mapped receipts are not native acceptance.
+No simulation-frame identity, cross-frame dirty-value reuse or atomic engine
+snapshot is implied. Live baseline and decision snapshots do not require a
+recording buffer or successful file save. The fixed independent capture profile
+collects supported baseline surfaces, stocks and attack-observed weapon/item
+snapshots regardless of assistance or recording switches. File storage remains
+optional. Weapon/item snapshots carry matching generation/update/time and are
+revoked by a nonblocking atomic invalidation fence.
+Recent baseline reuse revalidates local lifecycle status and identity rather than
+allowing a pre-death sample to authorize assistance. This adds a status check,
+not a second combat capture.
+
+Capture copies counter/reflector admission, follow targets, DI geometry cache,
+tech enablement and pending follow-up demand once before native collection.
+Collectors no longer reacquire the assistance mutex independently for those
+values; publication fences still reject settings/session changes afterward.
+
+## Independent bounded capture profile
+
+`src/game_reader/capture_profile.rs` defines fixed acquisition scope.
+`src/game_reader/capture.rs` prefetches common facts inside the selected mapper's
+sample lease, before assistance admission: clatter, hit status, motion metadata,
+applicable movement parameters, consumed guard states, damage launch/work values,
+capture links and grounded support rays. These reads do not depend on enabled
+assistance modes. Missing motion, invalid lifecycle or expired leases do not
+authorize additional reads. Baseline scheduling retains its existing approximate
+60 Hz reuse interval; auxiliary capture runs per accepted mapper lease. Neither
+is a verified simulation-frame clock or a background timer.
+
+`CaptureLease` limits auxiliary acquisition to 512 native reads, including at
+most 128 ray queries, 32 attack-geometry getters and 64 joint probes. Exact cached
+scalar/ray queries do not spend another acquisition slot. Identity/lifecycle
+validation and baseline reads are outside these auxiliary counts. Exhaustion
+marks the capture incomplete and prevents fresh assistance publication; it is
+not evidence of a safe floor or an absent attack. Scoped metrics expose actual
+acquisition counts and exhaustion; profile-added baseline/object reads have a
+separate counter. These are read counts, not measured CPU timings.
+
+Support rays retain exact origin, displacement and passable arguments, matching
+the existing two-sided momentum-aware ground checks. Parameterized collision
+forecasts still run within the same bounded capture transaction. Their arguments
+and configured thresholds cannot be replaced by one universal floor-safe value.
+
+The independent profile adds work when modes/logging are OFF. It does not yet
+replace all feature-conditioned collection: specialized forecasts, selected
+follow targets and tuning-dependent geometry remain demanded by copied policy
+state. Those remaining paths share the acquisition budget and never run during
+decision evaluation. Do not claim a fully mode-independent raw geometry snapshot,
+complete object enumeration, dirty-frame optimization or device-certified timing.
+
 ## Facts versus estimates
 
 Native pose, configuration, derived pose and tech values have distinct structures;

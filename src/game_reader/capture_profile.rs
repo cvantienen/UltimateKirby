@@ -1,0 +1,35 @@
+//! Fixed game-thread capture scope, independent of assistance and recording storage.
+#[derive(Clone, Copy)]
+pub(crate) struct CaptureProfile {
+    pub surfaces: bool,
+    pub stocks: bool,
+    pub objects: bool,
+    pub attack_sources: bool,
+}
+
+pub(crate) const INDEPENDENT: CaptureProfile = CaptureProfile {
+    surfaces: true,
+    stocks: true,
+    objects: true,
+    attack_sources: true,
+};
+
+pub(crate) const OBJECT_CAPACITY: usize = 32;
+pub(crate) const ATTACK_CAPACITY: i32 = 8;
+pub(crate) const AUXILIARY_READ_LIMIT: u32 = 512;
+pub(crate) const RAY_PROBE_LIMIT: u32 = 128;
+pub(crate) const ATTACK_GEOMETRY_LIMIT: u32 = 32;
+pub(crate) const JOINT_PROBE_LIMIT: u32 = 64;
+
+thread_local! {
+    static ADDITIONAL_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts profile-added scalar reads, not elapsed time or all lifecycle native calls.
+pub(crate) fn additional_native_reads() -> u64 {
+    ADDITIONAL_READS.with(std::cell::Cell::get)
+}
+
+pub(super) fn count_additional_read() {
+    ADDITIONAL_READS.with(|reads| reads.set(reads.get().saturating_add(1)));
+}

@@ -61,11 +61,7 @@ pub(super) unsafe fn collect_combat(p: &Pass) -> CombatFacts {
     };
     let trip_context =
         kirby_followups::trip_context(&followup_observation, trip_kirby, trip_targets);
-    let fair_pending = !automatic_suspended
-        && STATE
-            .try_lock()
-            .ok()
-            .is_some_and(|s| kirby_followups::fair_active(&s.combat.fair_followup));
+    let fair_pending = p.policy.fair_pending;
     // Only the still-supported Kirby automatic fair-one follow-up needs hit
     // evidence. Retired manually bound finishers do not widen this window.
     let fair_hit_window = kirby_followups::fair_hit_window(

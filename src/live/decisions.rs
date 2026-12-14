@@ -1,0 +1,74 @@
+//! Assistance evaluation consumes copied capture facts, never native accessors.
+use super::{
+    AutoGrabLimits, AutomaticFlags, Collected, CombatFacts, DamageFacts, DerivedTechFacts,
+    LedgeFacts, NativeFighterPose, NativeObservationBasics, NativeTechFacts, ObservationNeeds,
+    ObservationPolicySnapshot, ObservationPublication, PostureFacts, TechConfig, TechObservation,
+};
+use crate::live::{kirby_followups, State, CONTROLLER_SAMPLE_LIFETIME, RUNTIME_ENABLED};
+use kirby_assist_core::live_input::{LiveConfig as Config, RawAutoControls, HID_ZR};
+use kirby_assist_core::manual_controls::turbo_movement_allowed;
+use kirby_assist_core::policies::ledge_position::LedgePosition;
+use kirby_assist_core::policies::ledge_trap::{LedgeTrap, CLIFF_CATCH_MOVE};
+use kirby_assist_core::policies::ledge_trump::LedgeTrump;
+use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::shared::native_input::{MAPPER_PLUS, MAPPER_ZR};
+use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext};
+use kirby_assist_core::shared::survival::tech_input::{TechContext, TechInput};
+use kirby_assist_core::shared::timing::{AnimationClock, AnimationSample};
+use std::sync::atomic::Ordering;
+use std::time::Instant;
+
+#[derive(Clone, Copy)]
+pub(super) struct DecisionSnapshot<'a> {
+    pub(super) config: &'a Config,
+    pub(super) object_id: u32,
+    pub(super) fighter_kind: i32,
+    pub(super) needs: ObservationNeeds,
+    pub(super) policy: ObservationPolicySnapshot,
+    pub(super) flags: AutomaticFlags,
+    pub(super) own: NativeObservationBasics,
+    pub(super) tech_obs: TechObservation,
+    pub(super) known_statuses: [Option<(u32, i32)>; 16],
+    pub(super) guard_clock: Option<(
+        u32,
+        kirby_assist_core::policies::autopilot_guard::GuardClock,
+    )>,
+}
+
+#[path = "decisions/defense_sampling.rs"]
+mod defense_sampling;
+#[path = "decisions/ledge_sampling.rs"]
+mod ledge_sampling;
+#[path = "decisions/publication.rs"]
+mod publication;
+#[path = "decisions/reaction_sampling.rs"]
+mod reaction_sampling;
+#[path = "decisions/survival_sampling.rs"]
+mod survival_sampling;
+
+use defense_sampling::*;
+use ledge_sampling::*;
+use publication::*;
+use reaction_sampling::*;
+use survival_sampling::*;
+
+#[derive(Clone, Copy)]
+pub(super) struct BattleSnapshot<'a> {
+    pub(super) context: DecisionSnapshot<'a>,
+    pub(super) facts: Collected,
+}
+
+pub(super) fn evaluate(
+    state: &mut State,
+    snapshot: &BattleSnapshot,
+    publication: &ObservationPublication,
+    observation_sequence: u64,
+) {
+    publish_observation(
+        state,
+        &snapshot.context,
+        &snapshot.facts,
+        publication,
+        observation_sequence,
+    );
+}

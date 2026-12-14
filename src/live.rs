@@ -346,6 +346,10 @@ unsafe fn map_controls(
             .filter(|_| observations::battle_menu_ready_go() == Some(true))
             .map(|(generation, revision, _)| (generation, revision));
         let _sample_lease = game::SampleLease::install(sample);
+        let _capture_lease = game::queries::CaptureLease::acquire();
+        if let Some(sample) = sample {
+            game::capture::common(sample);
+        }
         struct RecordingLease(Option<game::sampling::MatchSample>, i32, *mut c_void,
             Option<(Instant, game::recording::ControllerState)>, Option<(u64, u64)>);
         impl Drop for RecordingLease {

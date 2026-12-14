@@ -4,16 +4,17 @@ use super::*;
 // Policy/publication stage: the native reads above are finished. Check the
 // session again before updating history, because those reads can re-enter
 // hooks. No file loading or JSON parsing belongs in this per-update path.
-// The caller holds STATE: nothing below may query the game.
+// The caller holds STATE and the native-query seal. Only copied snapshot facts
+// are available below; no native reader or accessor is part of the context.
 /// Publishes collected facts only after validating session and observation fences.
 pub(super) fn publish_observation(
     state: &mut State,
-    p: &Pass,
+    p: &DecisionSnapshot,
     c: &Collected,
     publication: &ObservationPublication,
     observation_sequence: u64,
 ) {
-    let Pass { object_id, .. } = *p;
+    let DecisionSnapshot { object_id, .. } = *p;
     let tick = publication.tick;
     // Queries belong to the controller sample captured before observation.
     // Never relabel a late result as a newer sample: buttons/ledge priority
@@ -75,7 +76,7 @@ pub(super) fn publish_observation(
 
 // Release completed reservations before sampling new candidates, so a finished
 // tape cannot reject the next legal action or add an unnecessary release frame.
-pub(super) fn release_completed_owners(state: &mut State, p: &Pass) {
+pub(super) fn release_completed_owners(state: &mut State, p: &DecisionSnapshot) {
     if !state
         .combat
         .reactions
@@ -99,7 +100,7 @@ pub(super) fn release_completed_owners(state: &mut State, p: &Pass) {
 }
 
 /// A pending grab hand-off tracks the opponent's native clock for as long as it lasts.
-pub(super) fn observe_grab_handoff_clock(state: &mut State, p: &Pass, c: &Collected) {
+pub(super) fn observe_grab_handoff_clock(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
     let rule_observation = c.rule_observation;
     if state.combat.grab_handoff.pending() {
         let clock_context =
@@ -134,14 +135,13 @@ pub(super) fn observe_grab_handoff_clock(state: &mut State, p: &Pass, c: &Collec
 // evidence of a new event; a known native status change is. This adds
 // no roster pass or native queries and prevents duplicate/stale reads.
 /// Feeds cached status transitions into policies without repeating native reads.
-pub(super) fn observe_known_statuses(state: &mut State, p: &Pass) {
-    let Pass {
-        reads,
+pub(super) fn observe_known_statuses(state: &mut State, p: &DecisionSnapshot) {
+    let DecisionSnapshot {
+        known_statuses,
         policy: ObservationPolicySnapshot { oos_enabled, .. },
         ..
     } = *p;
     if state.survival.spot_dodge.policy().is_some() || state.combat.reactions.policy().is_some() || oos_enabled {
-        let known_statuses = reads.known_statuses();
         if let Some(spot) = state.survival.spot_dodge.policy_mut() {
             spot.observe_statuses(&known_statuses);
         }
@@ -152,8 +152,8 @@ pub(super) fn observe_known_statuses(state: &mut State, p: &Pass) {
 }
 
 /// Publishes the hitstop SDI/DI contexts and marks this input update as evaluated.
-pub(super) fn publish_damage_contexts(state: &mut State, p: &Pass, c: &Collected, tick: i64) {
-    let Pass { object_id, .. } = *p;
+pub(super) fn publish_damage_contexts(state: &mut State, p: &DecisionSnapshot, c: &Collected, tick: i64) {
+    let DecisionSnapshot { object_id, .. } = *p;
     let DamageFacts {
         sdi_context,
         di_context,
@@ -169,8 +169,8 @@ pub(super) fn publish_damage_contexts(state: &mut State, p: &Pass, c: &Collected
 }
 
 /// Publishes the current manual-control context and input epoch.
-pub(super) fn publish_manual_context(state: &mut State, p: &Pass, c: &Collected) {
-    let Pass {
+pub(super) fn publish_manual_context(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
+    let DecisionSnapshot {
         own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
         tech_obs:
             TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },

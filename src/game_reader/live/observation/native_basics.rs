@@ -97,20 +97,12 @@ pub(super) unsafe fn observe_tech_state(
     stopped: bool,
     config: &Config,
     tuning: kirby_assist_core::fighters::fighter_tuning::Tuning,
+    auto_tech_enabled: bool,
 ) -> TechObservation {
     // Hitstop freezes native action progress. It differs from cancellation:
     // keep remembered cooldowns/plans while withholding new mash/tech requests.
     let clatter_remaining = game::clatter_time(object, 0);
     let clatter = !stopped && clatter_remaining.is_finite() && clatter_remaining > 0.0;
-    let auto_tech_enabled = STATE.try_lock().ok().is_some_and(|state| {
-        state
-            .presentation
-            .settings_menu
-            .as_ref()
-            .map_or(config.controls.auto_tech, |menu| {
-                menu.auto_tech(config.controls.auto_tech)
-            })
-    });
     let assessment = assess_tech(
         reads,
         object,

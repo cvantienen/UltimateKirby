@@ -1,0 +1,549 @@
+//! Compile and exercise production snapshot evaluation without native readers.
+#![allow(dead_code, unexpected_cfgs, unused_imports)]
+use kirby_assist_core::config::settings::AssistSettings;
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+use kirby_assist_core::live_input::{LiveConfig as Config, RawAutoControls};
+use kirby_assist_core::manual_controls::{
+    DashPivotAssist, ManualContext, ManualOverlay, TurboState,
+};
+use kirby_assist_core::policies::ledge_position::LedgePosition;
+use kirby_assist_core::policies::ledge_trap::LedgeTrap;
+use kirby_assist_core::policies::ledge_trump::LedgeTrump;
+use kirby_assist_core::runtime::session::{MatchSession, SessionTicket};
+use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Owner};
+use kirby_assist_core::shared::observations::gameplay::{
+    ControllerOutput, GameplayContext, NativeFighterPose,
+};
+use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
+use kirby_assist_core::shared::survival::tech_input::{TechInput, TechOutput};
+use kirby_assist_core::shared::timing::AnimationClock;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex, OnceLock,
+};
+use std::time::{Duration, Instant};
+const CONTROLLER_SAMPLE_LIFETIME: Duration = Duration::from_millis(250);
+static RUNTIME_ENABLED: AtomicBool = AtomicBool::new(true);
+static MASTER_IN_MATCH: AtomicBool = AtomicBool::new(false);
+static PROFILES: OnceLock<FighterProfiles> = OnceLock::new();
+static SEQUENCES: OnceLock<Mutex<kirby_assist_core::sequence_config::SequenceLibrary>> =
+    OnceLock::new();
+static SEQUENCES_UPDATED: AtomicBool = AtomicBool::new(false);
+static STATE: Mutex<State> = Mutex::new(State::new());
+fn settings_for_fighter(_: Option<i32>, base: AssistSettings) -> AssistSettings {
+    base
+}
+macro_rules! owned_menu_tests {
+    ($scope:ident; $($items:item)*) => {};
+}
+#[path = "../../../src/live/settings_menu.rs"]
+mod settings_menu;
+#[path = "../../../src/live/session/state.rs"]
+mod state;
+use state::State;
+#[path = "../../../src/live/fighters/kirby_followups.rs"]
+mod kirby_followups;
+mod live {
+    pub(crate) use super::{
+        kirby_followups, tech, State, CONTROLLER_SAMPLE_LIFETIME, RUNTIME_ENABLED,
+    };
+}
+mod damage {
+    pub(crate) type GeometryCache = (
+        u32,
+        u64,
+        Option<kirby_assist_core::shared::survival::auto_di::BlastZone>,
+    );
+}
+mod tech {
+    pub(crate) const TECH_INPUT_DELAY_FRAMES: f32 = 1.;
+    #[derive(Clone, Copy)]
+    pub(crate) struct TechAssessment {
+        pub(crate) status: i32,
+        pub(crate) situation: i32,
+        pub(crate) contact_in: Option<f32>,
+        pub(crate) remaining_stop: u64,
+        pub(crate) reason: &'static str,
+    }
+}
+#[path = "../../../src/game_reader/live/observation/snapshot.rs"]
+mod captured_policy;
+use captured_policy::{
+    AutoGrabLimits, AutomaticFlags, ObservationNeeds, ObservationPolicySnapshot,
+};
+mod game {
+    pub(crate) struct Object;
+}
+mod frame {
+    pub(crate) struct FrameReads;
+    impl FrameReads {
+        pub(crate) fn capture_link(&self, _: *mut super::game::Object) -> bool {
+            panic!("native capture reads are forbidden during evaluation")
+        }
+    }
+}
+// Remaining carriers belong to native collection modules, not evaluation.
+#[derive(Clone, Copy)]
+pub(crate) struct NativeTechFacts {
+    pub(crate) clatter_remaining: f32,
+    pub(crate) native_guard: bool,
+    pub(crate) reaction_remaining: Option<f32>,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct TechConfig {
+    pub(crate) auto_tech_enabled: bool,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct DerivedTechFacts {
+    pub(crate) assessment: tech::TechAssessment,
+    pub(crate) clatter: bool,
+    pub(crate) tech: bool,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct TechObservation {
+    pub(crate) native: NativeTechFacts,
+    pub(crate) configured: TechConfig,
+    pub(crate) derived: DerivedTechFacts,
+}
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ObservationConfig {
+    pub(crate) sequence_input_delay: f32,
+}
+#[derive(Clone, Copy, Default)]
+pub(crate) struct DerivedFighterState {
+    pub(crate) damage_stop: bool,
+}
+#[derive(Clone, Copy, Default)]
+pub(crate) struct NativeObservationBasics {
+    pub(crate) native: NativeFighterPose,
+    pub(crate) configured: ObservationConfig,
+    pub(crate) derived: DerivedFighterState,
+}
+impl NativeObservationBasics {
+    pub(crate) fn gameplay_context(&self) -> GameplayContext {
+        self.native
+            .gameplay_context(self.configured.sequence_input_delay)
+    }
+}
+#[derive(Clone, Copy)]
+pub(crate) struct CombatFacts {
+    pub(crate) trip_context: kirby_assist_core::fighters::kirby::TripContext,
+    pub(crate) fair_context: kirby_assist_core::fighters::kirby::FairContext,
+    pub(crate) fair_pending: bool,
+    pub(crate) fair_hit_window: bool,
+    pub(crate) outward: f32,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct PostureFacts {
+    pub(crate) target: Option<f32>,
+    pub(crate) floor_safe: bool,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct LedgeFacts {
+    pub(crate) opponent: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
+    pub(crate) observation: Option<LedgeObservation>,
+    pub(crate) guard_ready: bool,
+    pub(crate) guard_threat: bool,
+    pub(crate) guard_context: Option<GameplayContext>,
+}
+type LedgeObservation = (
+    GameplayContext,
+    Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
+    Option<[f32; 2]>,
+    Option<kirby_assist_core::policies::ledge_position::LedgeSpot>,
+);
+#[derive(Clone, Copy)]
+pub(crate) struct DamageFacts {
+    pub(crate) sdi_context: SdiContext,
+    pub(crate) di_context: Option<kirby_assist_core::shared::survival::auto_di::Context>,
+    pub(crate) geometry: Option<damage::GeometryCache>,
+    pub(crate) trajectory: Option<kirby_assist_core::shared::survival::auto_di::Trajectory>,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct Collected {
+    pub(crate) rule_observation: Option<RuleObservation>,
+    pub(crate) simple_readiness: [bool; 3],
+    pub(crate) ledge: LedgeFacts,
+    pub(crate) combat: CombatFacts,
+    pub(crate) posture: PostureFacts,
+    pub(crate) manual_context: ManualContext,
+    pub(crate) combo_velocity_y: f32,
+    pub(crate) dodge_response_ready: bool,
+    pub(crate) spot_observation: Option<(
+        kirby_assist_core::policies::spot_dodge::Context,
+        [Option<kirby_assist_core::policies::spot_dodge::Target>; 8],
+    )>,
+    pub(crate) damage: DamageFacts,
+    pub(crate) oos_context: Option<kirby_assist_core::policies::out_of_shield::Context>,
+    pub(crate) oos_follow: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
+    pub(crate) reflect_observation: Option<ReflectObservation>,
+    pub(crate) counter_observation: Option<CounterObservation>,
+    pub(crate) counter_attacker_poses: [Option<(u32, i32, u64, f32)>; 16],
+    pub(crate) spacing_observation: Option<(
+        GameplayContext,
+        Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
+    )>,
+    pub(crate) spacing_requires_guard: bool,
+    pub(crate) counter_aim_direction: Option<f32>,
+}
+pub(crate) type RuleObservation = (
+    GameplayContext,
+    [Option<kirby_assist_core::policies::spot_dodge::roll_read::Target>; 8],
+    Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
+);
+pub(crate) type ReflectObservation = (
+    kirby_assist_core::fighters::game_and_watch::Config,
+    kirby_assist_core::fighters::game_and_watch::Context,
+    Option<kirby_assist_core::fighters::game_and_watch::Threat>,
+);
+pub(crate) type CounterObservation = (
+    kirby_assist_core::fighters::auto_counter::Config,
+    kirby_assist_core::fighters::auto_counter::Context,
+    Option<kirby_assist_core::fighters::auto_counter::Threat>,
+);
+
+pub(crate) struct ObservationPublication {
+    pub(crate) session_ticket: SessionTicket,
+    pub(crate) index: i32,
+    pub(crate) tick: i64,
+    pub(crate) setup_sequence: u64,
+}
+impl ObservationPublication {
+    pub(crate) fn is_current(&self, state: &State) -> bool {
+        self.accepts_at(state, self.setup_sequence)
+    }
+    pub(crate) fn accepts_at(&self, state: &State, sequence: u64) -> bool {
+        state.session_route.session.accepts(self.session_ticket)
+            && state.session_route.mapping_index == Some(self.index)
+            && kirby_assist_core::shared::observations::observation::observation_inputs_current(
+                sequence,
+                state.session_route.observation_sequence,
+                self.tick,
+                state.delivery.raw_tick,
+            )
+            && RUNTIME_ENABLED.load(Ordering::Acquire)
+    }
+}
+#[path = "../../../src/live/decisions.rs"]
+mod decisions;
+
+fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
+    let object_id = 7;
+    let observation = kirby_followups::Observation {
+        object: object_id,
+        kind: 6,
+        status: 0,
+        situation: 0,
+        motion: 1,
+        frame: 4.,
+        rate: 1.,
+        stopped: false,
+        facing: 1.,
+    };
+    decisions::BattleSnapshot {
+        context: decisions::DecisionSnapshot {
+            config,
+            object_id,
+            fighter_kind: 6,
+            needs: ObservationNeeds {
+                find_trump_edge: false,
+                find_trap_edge: false,
+                observe_ledge: false,
+                preview_start: false,
+                continue_ledge_response: false,
+                literal_ledge_timeline: false,
+                file_ledge_timeline: false,
+                ground_ledge_timeline: false,
+                observe_trump: false,
+                observe_spacing: false,
+                observe_guard: false,
+            },
+            policy: ObservationPolicySnapshot::default(),
+            flags: AutomaticFlags {
+                capture_link: false,
+                scope: Default::default(),
+                trip_kirby: false,
+                trip_watch: false,
+                limits: AutoGrabLimits {
+                    legacy_close: 10.,
+                    range: 10.,
+                    shield_height: 10.,
+                    backup_range: 10.,
+                    backup_height: 10.,
+                },
+            },
+            own: NativeObservationBasics {
+                native: NativeFighterPose {
+                    motion_kind: 1,
+                    motion_frame: 4.,
+                    motion_rate: 1.,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            tech_obs: TechObservation {
+                native: NativeTechFacts {
+                    clatter_remaining: 0.,
+                    native_guard: false,
+                    reaction_remaining: None,
+                },
+                configured: TechConfig {
+                    auto_tech_enabled: false,
+                },
+                derived: DerivedTechFacts {
+                    assessment: tech::TechAssessment {
+                        status: 0,
+                        situation: 0,
+                        contact_in: None,
+                        remaining_stop: 0,
+                        reason: "host",
+                    },
+                    clatter: false,
+                    tech: false,
+                },
+            },
+            known_statuses: [None; 16],
+            guard_clock: None,
+        },
+        facts: Collected {
+            rule_observation: None,
+            simple_readiness: [false; 3],
+            ledge: LedgeFacts {
+                opponent: None,
+                observation: None,
+                guard_ready: false,
+                guard_threat: false,
+                guard_context: None,
+            },
+            combat: CombatFacts {
+                trip_context: kirby_followups::trip_context(&observation, false, [None; 8]),
+                fair_context: kirby_followups::fair_context(&observation, false, || {
+                    panic!("no native hit read")
+                }),
+                fair_pending: false,
+                fair_hit_window: false,
+                outward: 0.,
+            },
+            posture: PostureFacts {
+                target: Some(-1.),
+                floor_safe: true,
+            },
+            manual_context: ManualContext {
+                status: 0,
+                situation: 0,
+                motion: 1,
+                frame: 4.,
+                rate: 1.,
+                stopped: false,
+                facing: 1.,
+            },
+            combo_velocity_y: 0.,
+            dodge_response_ready: false,
+            spot_observation: None,
+            damage: DamageFacts {
+                sdi_context: SdiContext {
+                    object: object_id,
+                    damage_stop: false,
+                    damage_percent: 25.,
+                    remaining: 0,
+                    input_delay: 0.,
+                    outward: -1.,
+                },
+                di_context: None,
+                geometry: None,
+                trajectory: None,
+            },
+            oos_context: None,
+            oos_follow: None,
+            reflect_observation: None,
+            counter_observation: None,
+            counter_attacker_poses: [None; 16],
+            spacing_observation: None,
+            spacing_requires_guard: false,
+            counter_aim_direction: None,
+        },
+    }
+}
+
+fn ready_state() -> (State, ObservationPublication) {
+    let mut state = State::new();
+    let ticket = state.update_match(true).unwrap();
+    state.session_route.mapping_index = Some(0);
+    state.session_route.associated_object = Some(7);
+    state.session_route.fighter_kind = Some(6);
+    state.session_route.observation_sequence = 11;
+    state.delivery.raw_tick = 5;
+    state.delivery.raw_connected = true;
+    state.delivery.raw_seen = Some(Instant::now());
+    state.presentation.settings_menu = Some(settings_menu::SettingsMenu::default());
+    (
+        state,
+        ObservationPublication {
+            session_ticket: ticket,
+            index: 0,
+            tick: 5,
+            setup_sequence: 11,
+        },
+    )
+}
+
+#[test]
+fn copied_snapshot_publishes_once_and_replays_identically_in_another_state() {
+    let config = Config::default();
+    let snapshot = snapshot(&config);
+    let (mut state, publication) = ready_state();
+    decisions::evaluate(&mut state, &snapshot, &publication, 11);
+    assert_eq!(state.delivery.evaluated_tick, Some(5));
+    assert_eq!(state.session_route.observed_object, Some(7));
+    assert_eq!(
+        state.survival.sdi_context,
+        Some(snapshot.facts.damage.sdi_context)
+    );
+    assert_eq!(state.combat.posture_target, Some(-1.));
+    assert!(state.combat.posture_floor_safe);
+    assert_eq!(state.combat.manual_context.unwrap().frame, 4.);
+    let seen = state.delivery.request_seen.unwrap();
+    state.combat.posture_target = Some(99.);
+    decisions::evaluate(&mut state, &snapshot, &publication, 11);
+    assert_eq!(
+        state.combat.posture_target,
+        Some(99.),
+        "same input tick must not advance policies twice"
+    );
+    assert_eq!(state.delivery.request_seen, Some(seen));
+    let (mut replay, fence) = ready_state();
+    decisions::evaluate(&mut replay, &snapshot, &fence, 11);
+    assert_eq!(replay.survival.sdi_context, state.survival.sdi_context);
+    assert_eq!(replay.delivery.policy_tick, state.delivery.policy_tick);
+    assert_eq!(replay.combat.posture_target, Some(-1.));
+}
+
+#[test]
+fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
+    use kirby_assist_core::fighters::native_states::{situation::GROUND, status::ATTACK, GUARD};
+    use kirby_assist_core::policies::autopilot_guard::GuardClock;
+    let config = Config {
+        autopilot_shield: true,
+        ..Config::default()
+    };
+    let mut snapshot = snapshot(&config);
+    let (mut state, mut publication) = ready_state();
+    PROFILES.get_or_init(FighterProfiles::default);
+    state
+        .presentation
+        .settings_menu
+        .as_mut()
+        .unwrap()
+        .input(settings_menu::MenuInput {
+            available: true,
+            gameplay: true,
+            bindings_blocked: false,
+            safety_jump: false,
+            fighter_kind: Some(6),
+            buttons: 0,
+            physical: 0,
+            layout: config.control_layout,
+            base: config.assist,
+            mash_default: false,
+            grab_default: false,
+            tech_default: false,
+            damage_defaults: [false; 2],
+            training: false,
+        });
+    state.combat.ledge_active = true;
+    snapshot.context.own.native.status = GUARD;
+    snapshot.context.tech_obs.derived.assessment.status = GUARD;
+    snapshot.context.tech_obs.derived.assessment.situation = GROUND;
+    snapshot.facts.ledge.guard_context = Some(GameplayContext {
+        status: GUARD,
+        situation: GROUND,
+        motion_kind: 1,
+        motion_frame: 4.,
+        motion_rate: 1.,
+        ..Default::default()
+    });
+    snapshot.facts.ledge.guard_ready = true;
+    snapshot.facts.ledge.guard_threat = true;
+    snapshot.context.guard_clock = Some((
+        8,
+        GuardClock {
+            status: ATTACK,
+            motion: 2,
+            frame: 1.,
+            rate: 1.,
+            stopped: false,
+        },
+    ));
+    decisions::evaluate(&mut state, &snapshot, &publication, 11);
+    assert!(state.survival.autopilot_guarding);
+    assert_ne!(state.survival.guard_output.requested, 0);
+    snapshot.facts.ledge.guard_threat = false;
+    snapshot.context.guard_clock.as_mut().unwrap().1.frame = 2.;
+    publication.tick += 1;
+    state.delivery.raw_tick = publication.tick;
+    decisions::evaluate(&mut state, &snapshot, &publication, 11);
+    assert!(
+        state.survival.autopilot_guarding,
+        "one copied native frame preserves the shield tail"
+    );
+    snapshot.context.guard_clock.as_mut().unwrap().1.frame = 7.;
+    publication.tick += 1;
+    state.delivery.raw_tick = publication.tick;
+    decisions::evaluate(&mut state, &snapshot, &publication, 11);
+    assert!(
+        !state.survival.autopilot_guarding,
+        "opponent progress expires the tail without own motion progress"
+    );
+    assert_eq!(state.survival.guard_output, ControllerOutput::NONE);
+}
+
+#[test]
+fn stale_capture_fences_do_not_publish_or_advance_policy_state() {
+    let config = Config::default();
+    let snapshot = snapshot(&config);
+    for stale in 0..5 {
+        let (mut state, publication) = ready_state();
+        match stale {
+            0 => state.delivery.raw_tick += 1,
+            1 => state.session_route.observation_sequence += 1,
+            2 => state.session_route.mapping_index = Some(1),
+            3 => state.session_route.associated_object = Some(8),
+            _ => {
+                state.update_match(false);
+                state.update_match(true);
+            }
+        }
+        state.combat.posture_target = Some(99.);
+        decisions::evaluate(&mut state, &snapshot, &publication, 11);
+        assert_eq!(state.combat.posture_target, Some(99.), "fence case {stale}");
+        assert!(
+            state.delivery.evaluated_tick.is_none(),
+            "fence case {stale}"
+        );
+        assert!(state.delivery.animation_clock.is_none());
+        assert!(state.survival.sdi_context.is_none());
+        assert!(state.delivery.request_seen.is_none());
+    }
+}
+
+#[test]
+fn expired_or_disconnected_physical_sample_cancels_before_snapshot_sampling() {
+    let config = Config::default();
+    let snapshot = snapshot(&config);
+    for disconnected in [false, true] {
+        let (mut state, publication) = ready_state();
+        if disconnected {
+            state.delivery.raw_connected = false;
+        } else {
+            state.delivery.raw_seen =
+                Some(Instant::now() - CONTROLLER_SAMPLE_LIFETIME - Duration::from_millis(1));
+        }
+        state.combat.posture_target = Some(99.);
+        decisions::evaluate(&mut state, &snapshot, &publication, 11);
+        assert!(state.combat.posture_target.is_none());
+        assert!(state.delivery.evaluated_tick.is_none());
+        assert!(state.survival.sdi_context.is_none());
+        assert!(state.delivery.animation_clock.is_none());
+        assert!(state.delivery.request_seen.is_none());
+    }
+}

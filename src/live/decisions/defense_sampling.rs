@@ -1,7 +1,7 @@
 //! Spacing, reflection, and counter policy sampling from collected facts.
 use super::*;
 
-pub(super) fn sample_spacing(state: &mut State, p: &Pass, c: &Collected, tick: i64) {
+pub(super) fn sample_spacing(state: &mut State, p: &DecisionSnapshot, c: &Collected, tick: i64) {
     let held = state
         .presentation
         .settings_menu
@@ -40,7 +40,7 @@ pub(super) fn sample_spacing(state: &mut State, p: &Pass, c: &Collected, tick: i
 
 ///
 
-pub(super) fn sample_counter(state: &mut State, p: &Pass, c: &Collected) {
+pub(super) fn sample_counter(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
     if p.policy.counter_held
         && state.delivery.action_owner.current_owner() == Some(Owner::GrabDodge)
     {
@@ -87,8 +87,8 @@ pub(super) fn sample_counter(state: &mut State, p: &Pass, c: &Collected) {
 }
 
 /// Advances the reflector policy from the copied projectile threat result.
-pub(super) fn sample_reflect(state: &mut State, p: &Pass, c: &Collected) {
-    let Pass {
+pub(super) fn sample_reflect(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
+    let DecisionSnapshot {
         tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..
     } = *p;

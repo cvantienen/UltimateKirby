@@ -20,7 +20,7 @@ class NativeCaptureSafetyTests(unittest.TestCase):
 #[derive(Clone,Copy)]struct Policy{automatic_suspended:bool,spacing_held:bool,counter_held:bool}
 #[derive(Clone,Copy)]struct ObservationNeeds{observe_ledge:bool}
 #[derive(Clone,Copy)]struct TechObservation;
-#[derive(Clone,Copy)]struct Pass{policy:Policy,needs:ObservationNeeds,tech_obs:TechObservation}
+#[derive(Clone,Copy)]struct DecisionSnapshot{policy:Policy,needs:ObservationNeeds,tech_obs:TechObservation}
 struct Collected{ledge:CollectedLedge}struct CollectedLedge{opponent:Option<()>}
 struct LedgeTrap{complete:bool}impl LedgeTrap{fn manual_after_response(&self)->bool{self.complete}fn reserves_response(&self,_:Option<()>)->bool{!self.complete}}
 struct Output{owned:u32,requested:u32,stick:Option<[f32;2]>}
@@ -36,13 +36,13 @@ struct Presentation{settings_menu:Option<Menu>}struct State{combat:Combat,delive
 struct Admission{automatic_suspended:bool,ledge_priority:bool}
 BODY
 #[test]fn neutral_completion_allows_reactions_but_final_input_keeps_priority(){
- let p=Pass{policy:Policy{automatic_suspended:true,spacing_held:false,counter_held:false},needs:ObservationNeeds{observe_ledge:true},tech_obs:TechObservation};
+ let p=DecisionSnapshot{policy:Policy{automatic_suspended:true,spacing_held:false,counter_held:false},needs:ObservationNeeds{observe_ledge:true},tech_obs:TechObservation};
  let c=Collected{ledge:CollectedLedge{opponent:Some(())}};
  let mut state=State{combat:Combat{ledge_active:true,ledge:Ledge{trap:Some(LedgeTrap{complete:true}),output:Output{owned:0,requested:0,stick:None}},reactions:Reactions{engine:None},grab_handoff:Grab},delivery:Delivery{action_owner:Ownership{owner:None,suspended:false,ledge:false}},presentation:Presentation{settings_menu:Some(Menu)}};
  assert!(!admit_automatic(&mut state,&p,&c).automatic_suspended);
  state.combat.ledge.output.owned=1;assert!(admit_automatic(&mut state,&p,&c).automatic_suspended);
  state.combat.ledge_active=false;state.combat.ledge.output.owned=0;state.combat.reactions.engine=Some(Engine);state.delivery.action_owner.owner=Some(Owner::RollRead);
- let p=Pass{policy:Policy{spacing_held:true,..p.policy},..p};assert!(!admit_automatic(&mut state,&p,&c).automatic_suspended);
+ let p=DecisionSnapshot{policy:Policy{spacing_held:true,..p.policy},..p};assert!(!admit_automatic(&mut state,&p,&c).automatic_suspended);
  state.delivery.action_owner.owner=None;assert!(admit_automatic(&mut state,&p,&c).automatic_suspended);
 }
 '''.replace('BODY', body.replace('pub(super) fn', 'fn')).replace('ObservationPolicySnapshot {\n                automatic_suspended,\n                ..\n            }', 'Policy { automatic_suspended, .. }')
@@ -56,7 +56,7 @@ BODY
         self.assertLess(publication.index('admit_automatic('), publication.index('sample_reactions('))
 
     def test_unavailable_observation_cannot_cancel_newer_publication(self):
-        block = section('src/game_reader/live/observation.rs', '    let collected = collect_observations(&pass);', '    if let Ok(mut state) = STATE.try_lock() {\n        publish_observation')
+        block = section('src/game_reader/live/observation.rs', '    let collected = collect_observations(&pass);', '    let snapshot = decisions::DecisionSnapshot {')
         harness = r'''
 use std::sync::Mutex;
 struct State { sequence:u64, cancelled:bool }
@@ -71,6 +71,73 @@ fn observe(observation_sequence:u64){let pass=();let publication=Publication; BL
 '''.replace('BLOCK', block)
         with tempfile.TemporaryDirectory(prefix='kirby-observation-fence-') as directory:
             source=Path(directory)/'fence.rs'; binary=Path(directory)/'fence-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
+            subprocess.run([str(binary)],check=True)
+
+    def test_capture_budget_bounds_reads_and_preserves_nested_windows(self):
+        budget = section('src/game_reader/queries.rs', '#[derive(Clone, Copy, Default)]\nstruct CaptureBudget', 'thread_local! {')
+        lease = section('src/game_reader/queries.rs', 'pub(crate) struct CaptureLease', '/// Prevents auxiliary native acquisition')
+        limits = section('src/game_reader/capture_profile.rs', 'pub(crate) const AUXILIARY_READ_LIMIT', 'thread_local! {')
+        harness = r'''
+use std::cell::Cell;
+mod capture_profile { LIMITS_BLOCK }
+#[derive(Clone,Copy,PartialEq)] enum Query { RayCheck, Other }
+BUDGET_BLOCK
+thread_local! {static CAPTURE_BUDGET:Cell<Option<CaptureBudget>>=const{Cell::new(None)};}
+LEASE_BLOCK
+#[test] fn bounded_scalar_and_ray_windows() {
+ let _lease=CaptureLease::acquire();
+ for _ in 0..128 {assert!(acquire_read(Some(Query::RayCheck)));}
+ assert!(!acquire_read(Some(Query::RayCheck)));
+ for _ in 128..512 {assert!(acquire_read(Some(Query::Other)));}
+ assert!(!acquire_read(Some(Query::Other)));
+ assert!(!acquire_geometry(false));
+}
+#[test] fn nested_windows_restore_parent_budget_and_unwind() {
+ let _outer=CaptureLease::acquire();
+ for _ in 0..32 {assert!(acquire_geometry(false));}
+ assert!(!acquire_geometry(false));
+ {let _inner=CaptureLease::acquire();assert!(acquire_geometry(false));}
+ assert!(!acquire_geometry(false));
+ let _=std::panic::catch_unwind(||{let _inner=CaptureLease::acquire();panic!("unwind");});
+ assert!(!acquire_geometry(false));
+ for _ in 0..64 {assert!(acquire_geometry(true));}
+ assert!(!acquire_geometry(true));
+}
+'''.replace('LIMITS_BLOCK',limits).replace('BUDGET_BLOCK',budget).replace('LEASE_BLOCK',lease.replace('super::capture_profile', 'crate::capture_profile'))
+        with tempfile.TemporaryDirectory(prefix='kirby-capture-budget-') as directory:
+            source=Path(directory)/'budget.rs'; binary=Path(directory)/'budget-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
+            subprocess.run([str(binary)],check=True)
+
+    def test_snapshot_evaluation_seals_native_queries_and_restores_nested_phase(self):
+        lease = section('src/game_reader/queries.rs', 'pub(crate) struct SnapshotOnlyLease', 'pub(super) fn clear()')
+        permit = section('src/game_reader/queries.rs', 'fn permit()', 'unsafe fn scalar(')
+        harness = r'''
+use std::cell::Cell;
+use std::time::Instant;
+thread_local! { static SNAPSHOT_ONLY: Cell<bool> = const { Cell::new(false) };
+ static READS: Cell<usize> = const { Cell::new(0) }; }
+struct Sample { generation:u64, update:u64, captured:Instant, local:u32 }
+impl Sample { fn fighter(&self,_:u32,_:Instant)->Option<()>{Some(())} }
+mod cached { pub fn complete()->bool { super::READS.with(|n| n.set(n.get()+1)); true }
+ pub fn current()->Option<super::Sample> { Some(super::Sample{generation:1,update:1,captured:super::Instant::now(),local:1}) } }
+LEASE
+PERMIT
+#[test] fn snapshot_phase_rejects_acquisition_before_native_validation() {
+ assert!(permit().is_some()); READS.with(|n| n.set(0));
+ { let _outer=SnapshotOnlyLease::acquire(); assert!(permit().is_none());
+   { let _inner=SnapshotOnlyLease::acquire(); assert!(permit().is_none()); }
+   assert!(permit().is_none()); }
+ READS.with(|n| assert_eq!(n.get(),0)); assert!(permit().is_some());
+ let _=std::panic::catch_unwind(|| {let _lease=SnapshotOnlyLease::acquire();panic!("unwind");});
+ assert!(permit().is_some());
+}
+'''.replace('LEASE', lease).replace('PERMIT', permit)
+        with tempfile.TemporaryDirectory(prefix='kirby-snapshot-seal-') as directory:
+            source=Path(directory)/'seal.rs'; binary=Path(directory)/'seal-tests'
             source.write_text(harness)
             subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
             subprocess.run([str(binary)],check=True)
@@ -282,7 +349,7 @@ use std::cell::Cell;
 use std::sync::Mutex;
 thread_local! { static POSES: Cell<usize> = const { Cell::new(0) };
  static GEOMETRY: Cell<usize> = const { Cell::new(0) }; }
-struct Policy { counter_held: bool }
+struct Policy { counter_held: bool, damage_geometry: Option<()> }
 struct Pass { policy: Policy, reads: (), object: (), object_id: u32 }
 mod counter { pub fn attacker_poses(_: (), _: (), _: u32) -> [Option<()>; 16] {
  super::POSES.with(|n| n.set(n.get() + 1)); [None; 16] } }
@@ -294,7 +361,7 @@ mod damage { pub fn observe(_: (), _: (), _: u32, _: bool, _: u64, _: Option<()>
  -> (Option<()>, Option<()>) {
  super::GEOMETRY.with(|n| n.set(n.get() + 1)); (Some(()), Some(())) } }
 fn collect(held: bool, observed: bool, di: bool) {
- let p = Pass { policy: Policy { counter_held: held }, reads: (), object: (), object_id: 1 };
+ let p = Pass { policy: Policy { counter_held: held, damage_geometry: None }, reads: (), object: (), object_id: 1 };
  let counter_observation = observed.then_some(());
  POSES_BLOCK
  let _ = poses;
@@ -327,7 +394,10 @@ fn collect(held: bool, observed: bool, di: bool) {
         for path in paths:
             text = (ROOT / 'src/game_reader' / path).read_text()
             self.assertNotIn('0..16', text, path)
-            self.assertIn('0..8', text, path)
+            if path == 'objects.rs':
+                self.assertIn('0..super::capture_profile::ATTACK_CAPACITY', text)
+            else:
+                self.assertIn('0..8', text, path)
         capture = section('src/live.rs', '    let sample = game::sample_mapper(wrapper, index);',
                           '    let _sample_lease =')
         self.assertLess(capture.index('coordinator_capture_current'), capture.index('selected_controller'))
@@ -429,11 +499,12 @@ impl Sampler { RECENT }
         self.assertNotIn('capture_battle_facts(', mapper)
         self.assertIn('game::queries::finish(sample)', mapper)
         stocks = section('src/game_reader/coordinator.rs', 'fn record_stocks(',
-                         '/// Re-establishes recording admission')
+                         '/// Re-establishes capture admission')
         harness = r'''
 extern crate self as kirby_assist_core;
 mod fighters {pub mod native_states {pub mod status {pub const DEAD:i32=181;pub const REBIRTH:i32=182;}}}
 struct FighterSample {status:i32,stocks:Option<u64>}
+mod capture_profile {pub fn count_additional_read(){}}
 STOCKS
 #[test]fn death_and_respawn_never_invoke_native_stock_getter(){
  for status in [181,182]{let mut f=FighterSample{status,stocks:None};
@@ -442,7 +513,7 @@ STOCKS
 #[test]fn live_fighter_retains_recorded_stock_count(){
  let mut f=FighterSample{status:0,stocks:None};record_stocks(&mut f,||Some(3));assert_eq!(f.stocks,Some(3));
 }
-'''.replace('STOCKS', stocks)
+'''.replace('STOCKS', stocks.replace('super::capture_profile', 'crate::capture_profile'))
         with tempfile.TemporaryDirectory(prefix='kirby-ko-safety-') as directory:
             source = Path(directory) / 'ko.rs'
             binary = Path(directory) / 'ko-tests'

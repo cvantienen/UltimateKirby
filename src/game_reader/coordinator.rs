@@ -11,7 +11,8 @@ static REVISION: AtomicU64 = AtomicU64::new(0);
 
 pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Option<MatchSample> {
     let config = CONFIG.get()?;
-    if super::recorder::enabled() {
+    let recording_enabled = super::recorder::enabled();
+    if recording_enabled {
         if observations::recording_result() == Some(true) {
             if let Some(result) = observations::recording_match_result() {
                 super::recorder::result(result);
@@ -33,6 +34,7 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
     let recent = SAMPLER.try_lock().ok()?.recent(Instant::now());
     if let Some(sample) = recent {
         if observations::valid_local_route(sample.local, index)
+            && local_in_play(sample.local)
             && sample.fighter(sample.local, Instant::now()).is_some_and(|fighter| {
                 !matches!(fighter.status,
                     kirby_assist_core::fighters::native_states::status::DEAD
@@ -61,7 +63,8 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
     let revision = REVISION.load(Ordering::Acquire);
     let generation = SAMPLER.try_lock().ok()?.generation();
     let mut collected = [None; CAPACITY];
-    let mut source = NativeSource;
+    let profile = super::capture_profile::INDEPENDENT;
+    let mut source = NativeSource::with_surfaces(profile.surfaces);
     for (slot, id) in ids.into_iter().enumerate() {
         let Some(id) = id else { continue };
         if controller::connected(controller) == 0
@@ -72,7 +75,7 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         }
         if !ids[..slot].contains(&Some(id)) {
             collected[slot] = source.fighter(id).map(|mut fighter| {
-                if config.battle_log_enabled {
+                if profile.stocks {
                     record_stocks(&mut fighter, || observations::fighter_stock_count(id));
                 }
                 fighter
@@ -117,25 +120,44 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         return None;
     }
     if let Some(sample) = sample {
-        let mut objects = [super::sampling::ObjectSample::default(); 32];
+        let mut objects = [super::sampling::ObjectSample::default(); super::capture_profile::OBJECT_CAPACITY];
         let mut count = 0;
-        if config.battle_log_enabled {
-            for object in super::objects::collect().into_iter().flatten() {
-                objects[count] = object;
-                count += 1;
-            }
+        let object_samples = super::objects::collect_if_requested(profile.objects);
+        for object in object_samples.into_iter().flatten() {
+            objects[count] = object;
+            count += 1;
         }
         if controller::connected(controller) == 0
             || observations::battle_menu_ready_go() != Some(true) {
             invalidate();
             return None;
         }
-        super::recorder::observe(sample, &objects[..count]);
+        super::objects::publish(&sample, object_samples);
+        if recording_enabled {
+            super::recorder::observe(sample, &objects[..count]);
+        }
     }
-    sample.filter(|sample| sample.fighter(local, Instant::now()).is_some_and(|fighter| {
+    let admitted = sample.filter(|sample| sample.fighter(local, Instant::now()).is_some_and(|fighter| {
         !matches!(fighter.status, kirby_assist_core::fighters::native_states::status::DEAD
             | kirby_assist_core::fighters::native_states::status::REBIRTH)
-    }))
+    }));
+    if admitted.is_none() { suspend(); }
+    admitted
+}
+
+unsafe fn local_in_play(id: u32) -> bool {
+    use kirby_assist_core::fighters::native_states::status;
+    let game = super::native::module_accessor(id);
+    if !super::native::is_active(id) || !super::native::object_pointer_aligned(game)
+        || super::native::battle_object_id(game) != id {
+        return false;
+    }
+    let current = super::native::status_kind(game);
+    !matches!(current, status::DEAD | status::REBIRTH | status::STANDBY)
+        && !(status::ENTRY..=status::LOSE).contains(&current)
+        && super::native::is_active(id)
+        && super::native::module_accessor(id) == game
+        && super::native::battle_object_id(game) == id
 }
 
 fn record_stocks(fighter: &mut FighterSample, read: impl FnOnce() -> Option<u64>) {
@@ -143,10 +165,11 @@ fn record_stocks(fighter: &mut FighterSample, read: impl FnOnce() -> Option<u64>
         | kirby_assist_core::fighters::native_states::status::REBIRTH) {
         return;
     }
+    super::capture_profile::count_additional_read();
     fighter.stocks = read();
 }
 
-/// Re-establishes recording admission after the native mapper has returned.
+/// Re-establishes capture admission after the native mapper has returned.
 /// # Safety
 /// Call only from the synchronous mapper hook; never from the save worker.
 pub(crate) unsafe fn capture_current(sample: &MatchSample, index: i32) -> bool {
@@ -173,6 +196,7 @@ pub(crate) fn packet_fence() -> Option<(u64, u64, Instant)> {
 }
 
 fn suspend() {
+    super::objects::clear();
     REVISION.fetch_add(1, Ordering::AcqRel);
     if let Ok(mut sampler) = SAMPLER.try_lock() {
         sampler.suspend();

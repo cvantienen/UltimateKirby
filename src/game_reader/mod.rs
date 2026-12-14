@@ -38,11 +38,13 @@ pub(crate) unsafe fn executable_bytes<'a>(start: usize, end: usize) -> &'a [u8] 
 }
 
 mod baseline;
+pub(crate) mod capture_profile;
 mod objects;
 pub(crate) use objects::remember as remember_battle_object;
 pub mod recording;
 mod recorder;
 mod cached;
+pub(crate) mod capture;
 mod coordinator;
 mod local_packets;
 pub mod sampling;

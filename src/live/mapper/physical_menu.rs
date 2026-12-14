@@ -111,7 +111,7 @@ pub(super) unsafe fn update_mapper_menu_and_input(
         && state.session_route.fighter_kind.is_some()
         && local_route_current(&state, frame.index)
     {
-        apply_menu_modes(&mut state, frame, kind);
+        apply_menu_modes(&mut state, frame);
     }
     true
 }
@@ -241,7 +241,7 @@ pub(super) fn run_settings_menu(
 
 /// Applies the menu's mode switches: attack-source tracking, automatic-mode
 /// suspension and the ledge-assist lifecycle.
-pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Option<i32>) {
+pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame) {
     let OverlayFrame { config, .. } = *frame;
     let menu = state.presentation.settings_menu.as_ref();
     let spacing_held = menu.is_some_and(|m| m.auto_spacing_held());
@@ -257,14 +257,7 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Op
         menu.is_some_and(|m| m.reserves_automatic_modes()),
     );
     let ledge_held = modes.ledge_active;
-    attack_sources::tracking(
-        spacing_held
-            || menu.is_some_and(|m| m.auto_shield_active(ledge_held, config.autopilot_shield))
-            || menu.is_some_and(|m| {
-                m.counter_held() && m.counter_config(kind.unwrap_or(-1)).is_some()
-                    || !ledge_held && m.reflect_config(kind.unwrap_or(-1)).is_some()
-            }),
-    );
+    attack_sources::tracking(game::capture_profile::INDEPENDENT.attack_sources);
     let ledge_inputs_reserved = modes.automatic_suspended;
     state
         .delivery

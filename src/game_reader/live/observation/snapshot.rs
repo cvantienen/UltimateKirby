@@ -79,6 +79,14 @@ pub(super) struct ObservationPolicySnapshot {
     pub(super) ordinary_backup: bool,
     /// Whether native policy inputs indicate shielding.
     pub(super) self_shielded: bool,
+    pub(super) damage_geometry: Option<damage::GeometryCache>,
+    pub(super) reflect_config: Option<kirby_assist_core::fighters::game_and_watch::Config>,
+    pub(super) reflect_target: Option<kirby_assist_core::fighters::game_and_watch::ProjectileKey>,
+    pub(super) reflect_allowed: bool,
+    pub(super) counter_allowed: bool,
+    pub(super) counter_aim_target: Option<u32>,
+    pub(super) auto_tech_enabled: bool,
+    pub(super) fair_pending: bool,
 }
 
 /// Determines the observation needs based on the current state and configuration.
@@ -367,6 +375,20 @@ pub(super) fn snapshot_observation_policy(
                     .is_none_or(kirby_assist_core::policies::reaction_rules::starts_direct_up_b),
                 want_up_special,
                 ordinary_backup,
+                auto_tech_enabled: menu.map_or(config.controls.auto_tech,
+                    |m| m.auto_tech(config.controls.auto_tech)),
+                fair_pending: !automatic_suspended
+                    && kirby_followups::fair_active(&state.combat.fair_followup),
+                damage_geometry: state.survival.damage_geometry,
+                reflect_config: menu.and_then(|m| m.reflect_config(fighter_kind)),
+                reflect_target: state.combat.reflector.policy().target_key(),
+                reflect_allowed: !automatic_suspended
+                    && state.delivery.action_owner.allows(Owner::Reflect),
+                counter_allowed: counter_held && state.delivery.action_owner.allows(Owner::Counter),
+                counter_aim_target: menu.filter(|m| m.counter_held()
+                    && m.fighter_tuning(fighter_kind)
+                        .get(kirby_assist_core::fighters::fighter_tuning::COUNTER_AIM_AFTER_ACTIVATION) == 1.)
+                    .and_then(|_| state.combat.counter.policy().aim_target()),
                 self_shielded: state.delivery.action_owner.policy_inputs().shield_held()
                     || matches!(
                         native_status,

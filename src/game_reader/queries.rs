@@ -301,12 +301,104 @@ struct Cache {
     epoch: u64,
 }
 
+#[derive(Clone, Copy, Default)]
+struct CaptureBudget {
+    reads: usize,
+    rays: usize,
+    geometry: usize,
+    joints: usize,
+    exhausted: usize,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct CaptureMetrics {
+    pub reads: usize,
+    pub rays: usize,
+    pub geometry: usize,
+    pub joints: usize,
+    pub exhausted: usize,
+}
+
+pub(crate) fn capture_metrics() -> CaptureMetrics {
+    CAPTURE_BUDGET.with(|budget| budget.get().map_or(CaptureMetrics::default(), |b| CaptureMetrics {
+        reads: b.reads, rays: b.rays, geometry: b.geometry, joints: b.joints,
+        exhausted: b.exhausted,
+    }))
+}
 thread_local! {
+    static CAPTURE_BUDGET: std::cell::Cell<Option<CaptureBudget>> = const { std::cell::Cell::new(None) };
+    static SNAPSHOT_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static CACHE: RefCell<Cache> = const { RefCell::new(Cache {
         entries: [None; CAPACITY],
         len: 0,
         epoch: 0,
     }) };
+}
+
+/// One bounded acquisition window on the game thread. Native identity checks
+/// remain mandatory and are not counted as optional combat/probe acquisition.
+pub(crate) struct CaptureLease(Option<CaptureBudget>);
+impl CaptureLease {
+    pub(crate) fn acquire() -> Self {
+        Self(CAPTURE_BUDGET.with(|budget| budget.replace(Some(CaptureBudget::default()))))
+    }
+}
+impl Drop for CaptureLease {
+    fn drop(&mut self) {
+        CAPTURE_BUDGET.with(|budget| budget.set(self.0));
+    }
+}
+
+fn acquire_read(query: Option<Query>) -> bool {
+    CAPTURE_BUDGET.with(|budget| {
+        let Some(mut current) = budget.get() else { return true; };
+        let exhausted = current.reads >= super::capture_profile::AUXILIARY_READ_LIMIT as usize
+            || query == Some(Query::RayCheck)
+                && current.rays >= super::capture_profile::RAY_PROBE_LIMIT as usize;
+        if exhausted {
+            current.exhausted += 1;
+            budget.set(Some(current));
+            return false;
+        }
+        current.reads += 1;
+        if query == Some(Query::RayCheck) { current.rays += 1; }
+        budget.set(Some(current));
+        true
+    })
+}
+fn acquire_geometry(joint: bool) -> bool {
+    CAPTURE_BUDGET.with(|budget| {
+        let Some(mut current) = budget.get() else { return true; };
+        if current.reads >= super::capture_profile::AUXILIARY_READ_LIMIT as usize
+            || if joint {
+                current.joints >= super::capture_profile::JOINT_PROBE_LIMIT as usize
+            } else {
+                current.geometry >= super::capture_profile::ATTACK_GEOMETRY_LIMIT as usize
+            }
+        {
+            current.exhausted += 1;
+            budget.set(Some(current));
+            return false;
+        }
+        current.reads += 1;
+        if joint { current.joints += 1; } else { current.geometry += 1; }
+        budget.set(Some(current));
+        true
+    })
+}
+
+/// Prevents auxiliary native acquisition while assistance evaluates a published snapshot.
+/// Restores the previous phase on unwind and nested evaluation.
+pub(crate) struct SnapshotOnlyLease(bool);
+impl SnapshotOnlyLease {
+    pub(crate) fn acquire() -> Self {
+        Self(SNAPSHOT_ONLY.with(|phase| phase.replace(true)))
+    }
+}
+impl Drop for SnapshotOnlyLease {
+    fn drop(&mut self) {
+        SNAPSHOT_ONLY.with(|phase| phase.set(self.0));
+    }
 }
 
 pub(super) fn clear() {
@@ -358,7 +450,7 @@ pub(super) unsafe fn admitted_object(object: *mut native::Object) -> Option<u32>
 }
 
 fn permit() -> Option<(u64, u64, Instant, u32)> {
-    if !cached::complete() {
+    if SNAPSHOT_ONLY.with(std::cell::Cell::get) || !cached::complete() {
         return None;
     }
     let sample = cached::current()?;
@@ -414,6 +506,11 @@ unsafe fn spatial_or_scalar(
     });
     if let Some(value) = found {
         return value;
+    }
+    if !acquire_read(Some(query)) {
+        unavailable_observation();
+        cached::unavailable();
+        return missing;
     }
     let value = read();
     let same_object = match object {
@@ -705,6 +802,10 @@ pub unsafe fn attack_geometry(
     };
     let before = permit();
     let epoch = CACHE.with(|cache| cache.borrow().epoch);
+    if !acquire_geometry(false) {
+        cached::unavailable();
+        return std::ptr::null();
+    }
     let geometry = native::attack_geometry(object, attack_slot, use_secondary_slot);
     // Copy the pinned prefix immediately; no identity getter or other native call first.
     let copied = if recording_enabled() && !geometry.is_null() && geometry.is_aligned() {
@@ -769,6 +870,11 @@ pub unsafe fn joint_position(
         world_position.write(invalid_vector());
         return;
     }
+    if !acquire_geometry(true) {
+        cached::unavailable();
+        world_position.write(invalid_vector());
+        return;
+    }
     let mut result = invalid_vector();
     native::joint_position(object, joint_hash, &offset, &mut result, apply_transform);
     if admitted_object(object) != id || permit() != before
@@ -796,6 +902,10 @@ pub unsafe fn cliff_position(object: *mut native::Object) -> native::Vector3 {
     if before.is_none() || id.is_none() || permit() != before
         || CACHE.with(|cache| cache.borrow().epoch) != epoch
     {
+        cached::unavailable();
+        return invalid_vector();
+    }
+    if !acquire_read(None) {
         cached::unavailable();
         return invalid_vector();
     }

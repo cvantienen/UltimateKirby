@@ -12,8 +12,8 @@ pub(super) struct Admission {
 }
 
 /// Applies session, ownership, context, and configuration gates to automatic tools.
-pub(super) fn admit_automatic(state: &mut State, p: &Pass, c: &Collected) -> Admission {
-    let Pass {
+pub(super) fn admit_automatic(state: &mut State, p: &DecisionSnapshot, c: &Collected) -> Admission {
+    let DecisionSnapshot {
         policy:
             ObservationPolicySnapshot {
                 automatic_suspended,
@@ -78,7 +78,7 @@ pub(super) fn admit_automatic(state: &mut State, p: &Pass, c: &Collected) -> Adm
 
 /// The reaction policies in priority order: fair follow-up, incoming-grab
 /// defense, its punish, then the OOS/roll-read arbitration.
-pub(super) fn sample_reactions(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
+pub(super) fn sample_reactions(state: &mut State, p: &DecisionSnapshot, c: &Collected, a: &Admission) {
     sample_fair(state, p, c, a);
     sample_spot_dodge(state, p, c, a);
     sample_spot_punish(state, p, c, a);
@@ -108,8 +108,8 @@ pub(super) fn sample_reactions(state: &mut State, p: &Pass, c: &Collected, a: &A
 }
 
 /// Advances Kirby's fair follow-up policy using admitted hit observations.
-pub(super) fn sample_fair(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
-    let Pass {
+pub(super) fn sample_fair(state: &mut State, p: &DecisionSnapshot, c: &Collected, a: &Admission) {
+    let DecisionSnapshot {
         fighter_kind,
         config,
         tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
@@ -137,8 +137,8 @@ pub(super) fn sample_fair(state: &mut State, p: &Pass, c: &Collected, a: &Admiss
 
 /// An incoming-grab defense is sampled once before new offensive
 /// choices. Existing committed owners remain protected by allows().
-pub(super) fn sample_spot_dodge(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
-    let Pass {
+pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Collected, a: &Admission) {
+    let DecisionSnapshot {
         policy:
             ObservationPolicySnapshot {
                 grab_dodge_enabled,
@@ -206,8 +206,8 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &Pass, c: &Collected, a: &
 }
 
 /// Advances the spot-dodge punish policy from current target and action facts.
-pub(super) fn sample_spot_punish(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
-    let Pass {
+pub(super) fn sample_spot_punish(state: &mut State, p: &DecisionSnapshot, c: &Collected, a: &Admission) {
+    let DecisionSnapshot {
         config,
         policy:
             ObservationPolicySnapshot {
@@ -270,8 +270,8 @@ pub(super) fn sample_spot_punish(state: &mut State, p: &Pass, c: &Collected, a: 
 // Admission and this handoff share the core selector; cached Grab input
 // is cleared before the winning reaction can reach the mapper.
 /// Applies higher-priority ownership and safety gates before grab automation.
-pub(super) fn preempt_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
-    let Pass {
+pub(super) fn preempt_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected, a: &Admission) {
+    let DecisionSnapshot {
         needs: ObservationNeeds {
             file_ledge_timeline,
             ..
@@ -326,8 +326,8 @@ pub(super) fn preempt_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admis
 }
 
 /// Samples grab eligibility and handoff state using the current admitted facts.
-pub(super) fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
-    let Pass {
+pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected, a: &Admission) {
+    let DecisionSnapshot {
         config,
         needs: ObservationNeeds {
             file_ledge_timeline,
@@ -417,13 +417,9 @@ pub(super) fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admiss
 }
 
 /// Advances the roll-read policy from target escape and follow-up observations.
-pub(super) fn sample_roll_read(state: &mut State, p: &Pass, c: &Collected, a: &Admission) {
-    let Pass {
+pub(super) fn sample_roll_read(state: &mut State, p: &DecisionSnapshot, c: &Collected, a: &Admission) {
+    let DecisionSnapshot {
         config,
-        needs: ObservationNeeds {
-            file_ledge_timeline,
-            ..
-        },
         policy: ObservationPolicySnapshot { rules_on, .. },
         flags: AutomaticFlags {
             capture_link: own_capture_link,
@@ -487,8 +483,8 @@ pub(super) fn sample_roll_read(state: &mut State, p: &Pass, c: &Collected, a: &A
 }
 
 /// Advances Kirby trip-follow-up state using current target snapshots.
-pub(super) fn sample_trip(state: &mut State, p: &Pass, c: &Collected) {
-    let Pass {
+pub(super) fn sample_trip(state: &mut State, p: &DecisionSnapshot, c: &Collected) {
+    let DecisionSnapshot {
         flags: AutomaticFlags { trip_kirby, .. },
         tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
         ..

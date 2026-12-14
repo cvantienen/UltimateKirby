@@ -3,8 +3,8 @@ use super::*;
 
 /// Mash and tech sampling. Returns the policy tick, absent during hitstop.
 ///
-pub(super) fn sample_tech_and_mash(state: &mut State, p: &Pass) -> Option<i64> {
-    let Pass {
+pub(super) fn sample_tech_and_mash(state: &mut State, p: &DecisionSnapshot) -> Option<i64> {
+    let DecisionSnapshot {
         config,
         object_id,
         own:
@@ -96,7 +96,7 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &Pass) -> Option<i64> {
                 } else {
                     None
                 },
-                input_delay: tech::TECH_INPUT_DELAY_FRAMES,
+                input_delay: crate::live::tech::TECH_INPUT_DELAY_FRAMES,
                 previous_guard: guard_held,
                 prepare_guard,
             },

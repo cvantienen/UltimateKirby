@@ -8,6 +8,9 @@ use kirby_assist_core::fighters::native_states::{self, status, work_ids};
 macro_rules! read {
     ($name:ident, $($args:expr),* $(,)?) => {{
         super::cached::count(stringify!($name), false);
+        if matches!(stringify!($name), "ground_touch_position" | "ground_touch_normal" | "ground_touch_material") {
+            super::capture_profile::count_additional_read();
+        }
         game::$name($($args),*)
     }};
 }
@@ -20,13 +23,26 @@ const JUMPS_MAXIMUM: i32 = 0x10000003;
 const CONTACT_MASKS: [u32; 4] = [0x8, 0x2, 0x4, 0x1];
 
 pub struct NativeSource;
+pub struct CaptureSource {
+    capture_surfaces: bool,
+}
+impl NativeSource {
+    pub fn with_surfaces(capture_surfaces: bool) -> CaptureSource {
+        CaptureSource { capture_surfaces }
+    }
+}
 impl Source for NativeSource {
     fn fighter(&mut self, id: u32) -> Option<FighterSample> {
-        unsafe { collect(id) }
+        unsafe { collect(id, super::capture_profile::INDEPENDENT.surfaces) }
+    }
+}
+impl Source for CaptureSource {
+    fn fighter(&mut self, id: u32) -> Option<FighterSample> {
+        unsafe { collect(id, self.capture_surfaces) }
     }
 }
 
-unsafe fn collect(id: u32) -> Option<FighterSample> {
+unsafe fn collect(id: u32, capture_surfaces: bool) -> Option<FighterSample> {
     if id >> 28 != 0 || !game::is_active(id) {
         return None;
     }
@@ -77,7 +93,7 @@ unsafe fn collect(id: u32) -> Option<FighterSample> {
         transitions: OBSERVED_TRANSITIONS.map(|term| read!(transition_enabled, object, term)),
         battle: None,
         surfaces: std::array::from_fn(|index| {
-            if !super::recorder::enabled() || !ground_contact[index] { return None; }
+            if !capture_surfaces || !ground_contact[index] { return None; }
             let mask = CONTACT_MASKS[index];
             let position = read!(ground_touch_position, object, mask);
             let normal = read!(ground_touch_normal, object, mask);
@@ -100,7 +116,7 @@ unsafe fn collect(id: u32) -> Option<FighterSample> {
             let target = read!(link_node_object_id, object, link);
             u32::try_from(target).ok().filter(|target| *target >> 28 == 0 && game::is_active(*target))
         });
-        let active_attacks = (0..8).fold(0u16, |mask, slot| {
+        let active_attacks = (0..super::capture_profile::ATTACK_CAPACITY).fold(0u16, |mask, slot| {
             mask | (u16::from(read!(attack_active, object, slot, false)) << slot)
         });
         additional.battle = Some(BattleContext {

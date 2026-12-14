@@ -41,7 +41,7 @@ pub(super) fn forget(id: u32) {
 /// Chains the native attack command, then records eligible active weapon/item IDs.
 unsafe fn remember_attack(lua_state: u64) {
     original!()(lua_state);
-    if game::queries::recording_enabled()
+    if game::capture_profile::INDEPENDENT.attack_sources
         && super::observations::recording_active() == Some(true) {
         game::remember_battle_object(game::lua_object(lua_state));
     }
