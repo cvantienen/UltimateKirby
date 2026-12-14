@@ -7,7 +7,6 @@ use super::{
 use crate::live::{kirby_followups, State, CONTROLLER_SAMPLE_LIFETIME};
 use kirby_assist_core::live_input::{LiveConfig as Config, RawAutoControls};
 use kirby_assist_core::manual_controls::turbo_movement_allowed;
-use kirby_assist_core::policies::ledge_position::LedgePosition;
 use kirby_assist_core::policies::ledge_trap::{LedgeTrap, CLIFF_CATCH_MOVE};
 use kirby_assist_core::policies::ledge_trump::LedgeTrump;
 use kirby_assist_core::shared::controller::action_owner::Owner;

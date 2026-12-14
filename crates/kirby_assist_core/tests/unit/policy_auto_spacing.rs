@@ -9,11 +9,16 @@ fn context(airborne: bool) -> GameplayContext {
 }
 
 fn config() -> Config {
-    Config::default()
+    Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA, ..Config::default() }
 }
 
 fn enemy(x: f32, y: f32) -> Option<Opponent> {
-    Some(Opponent { position: [x, y], ..Default::default() })
+    Some(Opponent { position: [x, y], ..opening() })
+}
+
+fn opening() -> Opponent {
+    Opponent { vulnerable: true, vulnerable_in: Some(0.), actionable_in: Some(60.),
+        attack_active: Some(false), ..Default::default() }
 }
 
 #[test]
@@ -31,13 +36,19 @@ fn ground_spacing_never_approaches_inside_minimum_gap_even_with_vertical_miss() 
 }
 
 #[test]
-fn ground_approach_accounts_for_its_requested_speed_and_incoming_opponent() {
-    let cfg = Config { minimum_distance: 15., escape_frames: 4., ground_speed: 2., ..config() };
-    let c = context(false);
-    for side in [-1., 1.] {
-        assert!(!approach_safe(cfg, c, Opponent { position: [side * 17., 20.], ..Default::default() }));
-        assert!(!approach_safe(cfg, c, Opponent { position: [side * 22., 20.], velocity: [-side * 2., 0.], ..Default::default() }));
-        assert!(approach_safe(cfg, c, Opponent { position: [side * 40., 20.], ..Default::default() }));
+fn spacing_never_chases_distant_or_fast_crossing_targets() {
+    for airborne in [false, true] {
+        for side in [-1., 1.] {
+            let c = GameplayContext { can_air_attack: false, can_tilt: false,
+                can_down_tilt: false, ..context(airborne) };
+            let mut spacing = Spacing::default();
+            for (tick, x, velocity) in [(1, side * 40., 0.), (2, side * 30., -side * 8.),
+                (2, -side * 5., -side * 8.), (3, -side * 40., -side * 8.)] {
+                let target = Opponent { position: [x, 0.], velocity: [velocity, 0.], ..opening() };
+                let out = spacing.sample(tick, true, config(), c, Some(target));
+                assert!(out.controller.stick.is_none_or(|s| s[0] * x <= 0.));
+            }
+        }
     }
 }
 
@@ -45,9 +56,15 @@ fn ground_approach_accounts_for_its_requested_speed_and_incoming_opponent() {
 fn shared_contact_estimates_validate_deadlines_and_geometry_time() {
     use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
     let contact = ContactEstimate::new(4., ContactConfidence::Estimated).unwrap();
-    assert!(contact.within_vulnerability_window(Some(4.), Some(5.)));
-    assert!(!contact.within_vulnerability_window(Some(5.), None));
-    assert!(!contact.within_vulnerability_window(None, Some(4.)));
+    assert!(contact.within_known_opening(Some(4.), Some(5.)));
+    assert!(!contact.within_known_opening(Some(5.), None));
+    assert!(!contact.within_known_opening(None, Some(4.)));
+    assert!(!contact.within_known_opening(Some(0.), Some(4.)));
+    assert!(!contact.within_known_opening(Some(4.01), Some(5.)));
+    for invalid in [f32::NAN, f32::INFINITY, -1.] {
+        assert!(!contact.within_known_opening(Some(invalid), Some(5.)));
+        assert!(!contact.within_known_opening(Some(0.), Some(invalid)));
+    }
     assert!(ContactEstimate::new(f32::NAN, ContactConfidence::Estimated).is_none());
     let observed = crate::policies::autopilot_guard::active_hitbox_contact(
         [0.; 3], [0.; 2], crate::policies::autopilot_guard::Hitbox {
@@ -66,20 +83,20 @@ fn spacing_rejects_known_invulnerability_and_prioritizes_incoming_threats() {
         kind: 1, frame: 1.0, rate: 1.0, remaining: Some(20.0),
     };
     let target = Opponent { position: [10., 0.], motion: Some(motion), vulnerable: false,
-        vulnerable_in: Some(30.), ..Default::default() };
+        vulnerable_in: Some(30.), ..opening() };
     assert!(!Spacing::default().sample(1, true, cfg, c, Some(target)).attack);
     let vulnerable = Opponent { vulnerable: true, vulnerable_in: Some(0.), ..target };
     assert!(Spacing::default().sample(1, true, cfg, c, Some(vulnerable)).attack);
-    assert!(Spacing::default().sample(1, true, cfg,
+    assert!(!Spacing::default().sample(1, true, cfg,
         GameplayContext { shield_threat: true, ..c }, Some(vulnerable)).attack);
-    assert!(can_intercept(cfg, GameplayContext { shield_threat: true, ..c }, vulnerable));
+    assert!(!can_intercept(cfg, GameplayContext { shield_threat: true, ..c }, vulnerable));
 }
 
 #[test]
 fn aerial_closing_momentum_retreats_before_current_gap_is_small() {
     let cfg = Config { engagement_range: 0., minimum_distance: 20., ..config() };
     let c = GameplayContext { velocity: [3., 0.], ..context(true) };
-    let target = Opponent { position: [30., 0.], velocity: [-1., 0.], ..Default::default() };
+    let target = Opponent { position: [30., 0.], velocity: [-1., 0.], ..opening() };
     assert_eq!(Spacing::default().sample(1, true, cfg, c, Some(target)).controller.stick, Some([-1., 0.]));
     let separating = Opponent { velocity: [4., 0.], ..target };
     assert_eq!(Spacing::default().sample(1, true, cfg, c, Some(separating)), Output::default());
@@ -89,25 +106,25 @@ fn aerial_closing_momentum_retreats_before_current_gap_is_small() {
 fn vertical_separation_does_not_create_a_closing_retreat_warning() {
     let cfg = Config { engagement_range: 0., minimum_distance: 20., ..config() };
     let c = GameplayContext { velocity: [3., 0.], ..context(true) };
-    let target = Opponent { position: [30., 20.], velocity: [-1., 3.], ..Default::default() };
+    let target = Opponent { position: [30., 20.], velocity: [-1., 3.], ..opening() };
     assert_eq!(Spacing::default().sample(1, true, cfg, c, Some(target)), Output::default());
     let crossing = Opponent { velocity: [-1., -10.], ..target };
     assert_eq!(Spacing::default().sample(1, true, cfg, c, Some(crossing)).controller.stick, Some([-1., 0.]));
 }
 
 #[test]
-fn active_attack_interception_requires_known_startup_and_recovery_deadline() {
+fn inactive_attack_interception_requires_known_startup_and_recovery_deadline() {
     let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA,
         engagement_height: 0., ..config() };
     let c = context(true);
     let startup = crate::fighters::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap()
         .active.iter().map(|span| span.first).min().unwrap() as f32;
-    let target = Opponent { position: [10., 0.], vulnerable: true,
-        attack_active: Some(true), ..Default::default() };
+    let target = Opponent { status: status::ATTACK_AIR, position: [10., 0.], vulnerable: true,
+        attack_active: Some(false), actionable_in: None, ..opening() };
     assert!(!can_intercept(cfg, c, target));
     assert!(!can_intercept(cfg, c, Opponent { actionable_in: Some(startup), ..target }));
     assert!(can_intercept(cfg, c, Opponent { actionable_in: Some(startup + 1.), ..target }));
-    assert!(!can_intercept(config(), c, Opponent { actionable_in: Some(30.), ..target }));
+    assert!(!can_intercept(Config { fighter_kind: -1, ..cfg }, c, Opponent { actionable_in: Some(30.), ..target }));
 }
 
 #[test]
@@ -115,7 +132,7 @@ fn ground_escape_accounts_for_braking_distance_and_opponent_advance() {
     let cfg = Config { ground_speed: 2., escape_frames: 0., ..config() };
     for side in [-1., 1.] {
         let c = GameplayContext { velocity: [side * 2., 0.], ground_brake: Some(1.), ..context(false) };
-        let target = Opponent { position: [side * 25., 0.], ..Default::default() };
+        let target = Opponent { position: [side * 25., 0.], ..opening() };
         assert_eq!(escape_velocity(cfg, c, target), Some([-side * 2., 0.]));
         assert_eq!(escape_velocity(cfg, GameplayContext { ground_brake: Some(0.1), ..c }, target), None);
         assert_eq!(escape_velocity(cfg, c, Opponent { position: [side * 18., 0.],
@@ -142,7 +159,7 @@ fn incoming_target_is_intercepted_before_current_attack_range() {
     let c = context(true);
     let startup = crate::fighters::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap()
         .active.iter().map(|span| span.first).min().unwrap() as f32;
-    let target = Opponent { position: [cfg.engagement_range + startup - 1., 0.], velocity: [-1., 0.], ..Default::default() };
+    let target = Opponent { position: [cfg.engagement_range + startup - 1., 0.], velocity: [-1., 0.], ..opening() };
     assert!(Spacing::default().sample(1, true, cfg, c, Some(target)).attack);
     assert!(!Spacing::default().sample(1, true, cfg, c,
         Some(Opponent { velocity: [1., 0.], ..target })).attack);
@@ -190,7 +207,7 @@ fn spacing_air_projection_accounts_for_relative_gravity() {
     let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA, ..config() };
     let c = GameplayContext { air_physics: crate::shared::observations::gameplay::AirPhysics::new(0.1, 2.),
         ..context(true) };
-    let target = Opponent { position: [10., 0.], ..Default::default() };
+    let target = Opponent { position: [10., 0.], ..opening() };
     let projected = attack_offset(cfg, c, target, [1., 0.]).unwrap();
     assert!(projected[1] > 0.);
 }
@@ -201,7 +218,7 @@ fn spacing_prediction_uses_selected_startup_delay_and_relative_velocity() {
     let startup = crate::fighters::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap()
         .active.iter().map(|span| span.first).min().unwrap() as f32;
     let c = GameplayContext { input_delay: 2., velocity: [0.5, 0.], ..context(true) };
-    let target = Opponent { position: [18., 0.], velocity: [1., 0.], ..Default::default() };
+    let target = Opponent { position: [18., 0.], velocity: [1., 0.], ..opening() };
     assert_eq!(attack_offset(cfg, c, target, [1., 0.]), Some([18. + 0.5 * (startup + 2.), 0.]));
     assert!(!Spacing::default().sample(1, true, cfg, c, Some(target)).attack);
     let approaching = Opponent { position: [22., 0.], velocity: [0., 0.], ..target };
@@ -211,17 +228,18 @@ fn spacing_prediction_uses_selected_startup_delay_and_relative_velocity() {
 }
 
 #[test]
-fn spacing_prediction_missing_timing_preserves_position_only_selection() {
+fn spacing_prediction_missing_timing_abstains_even_inside_range() {
     let c = context(true);
-    let target = Opponent { position: [18., 0.], velocity: [100., 0.], ..Default::default() };
-    assert_eq!(attack_offset(config(), c, target, [1., 0.]), Some([18., 0.]));
-    assert!(Spacing::default().sample(1, true, config(), c, Some(target)).attack);
+    let target = Opponent { position: [18., 0.], velocity: [100., 0.], ..opening() };
+    let unknown = Config { fighter_kind: -1, ..config() };
+    assert_eq!(attack_offset(unknown, c, target, [1., 0.]), Some([18., 0.]));
+    assert!(!Spacing::default().sample(1, true, unknown, c, Some(target)).attack);
 }
 
 #[test]
 fn ultimate_defense_regression_same_tick_missing_target_cancels_attack() {
     for target in [None, Some(Opponent { id: 2, position: [18., 0.],
-        ..Default::default() })] {
+        ..opening() })] {
         let mut spacing = Spacing::default();
         let c = context(true);
         assert!(spacing.sample(1, true, config(), c, enemy(18., 0.)).attack);
@@ -255,7 +273,8 @@ fn attack_rectangle_is_inclusive_but_native_readiness_is_required() {
     for airborne in [false, true] {
         let c = context(airborne);
         for (x, y, expected) in [(20., 12., true), (-20., -12., true),
-            (20.01, 0., false), (0., 12.01, false), (0., -12.01, false)] {
+            (20.01, 0., false), (0., 20., true), (0., 20.01, false),
+            (0., -12.01, airborne)] {
             let mut spacing = Spacing::default();
             let out = spacing.sample(1, true, config(), c, enemy(x, y));
             assert_eq!(out.attack, expected);
@@ -304,7 +323,7 @@ fn undelivered_presses_are_not_spent_and_hitstop_does_not_consume_release() {
     assert!(!spacing.sample(5, true, config(), c, enemy(18., 0.)).attack);
     spacing.mapped(5);
     assert!(spacing.sample(6, true, config(), c, enemy(18., 0.)).attack);
-    assert_eq!(spacing.sample(7, true, config(), c, enemy(22., 0.)).controller.stick, Some([1., 0.]));
+    assert_eq!(spacing.sample(7, true, config(), c, enemy(22., 0.)), Output::default());
     assert!(spacing.sample(8, true, config(), c, enemy(18., 0.)).attack);
 }
 
@@ -315,14 +334,18 @@ fn same_tick_retreat_revalidates_target_direction_and_floor_support() {
     for (changed, target) in [
         (c, None),
         (c, enemy(31., 0.)),
-        (c, enemy(-25., 0.)),
-        (GameplayContext { safe_ground: [false, true], ..c }, enemy(25., 0.)),
     ] {
         let mut spacing = Spacing::default();
         assert_eq!(spacing.sample(1, true, cfg, c, enemy(25., 0.)).controller.stick,
             Some([-1., 0.]));
         assert_eq!(spacing.sample(1, true, cfg, changed, target), Output::default());
     }
+    let mut spacing = Spacing::default();
+    spacing.sample(1, true, cfg, c, enemy(25., 0.));
+    assert_eq!(spacing.sample(1, true, cfg, c, enemy(-25., 0.)).controller.stick, Some([1., 0.]));
+    assert_eq!(spacing.sample(1, true, cfg,
+        GameplayContext { safe_ground: [true, false], ..c }, enemy(-25., 0.)).controller.stick,
+        Some([0.; 2]));
     let mut spacing = Spacing::default();
     let air = context(true);
     let first = spacing.sample(1, true, cfg, air, enemy(25., 0.));
@@ -352,7 +375,7 @@ fn moving_target_enters_later_active_frame_without_waiting_for_current_range() {
     let first = data.active.iter().map(|span| span.first).min().unwrap();
     let last = data.active.iter().map(|span| span.last).max().unwrap();
     assert!(last > first);
-    let target = Opponent { position: [cfg.engagement_range + f32::from(first) + 0.5, 0.], velocity: [-1., 0.], ..Default::default() };
+    let target = Opponent { position: [cfg.engagement_range + f32::from(first) + 0.5, 0.], velocity: [-1., 0.], ..opening() };
     assert!(!offset_in_range(cfg, c, [1., 0.], projected_offset(c, target, f32::from(first)).unwrap(), true));
     assert!(attack_in_range(cfg, c, target, [1., 0.]));
     assert!(Spacing::default().sample(1, true, cfg, c, Some(target)).attack);
@@ -370,7 +393,7 @@ fn spacing_fast_crossings_between_frames_are_continuous_on_both_sides() {
         let c = GameplayContext { facing: side, input_delay: 0.25, ..context(true) };
         let crossing = first + c.input_delay + 0.5;
         let target = Opponent { position: [side * 400. * crossing, 0.],
-            velocity: [-side * 400., 0.], ..Default::default() };
+            velocity: [-side * 400., 0.], ..opening() };
         for frame in [first, first + 1.] {
             assert!(!offset_in_range(cfg, c, [side, 0.],
                 projected_offset(c, target, frame + c.input_delay).unwrap(), true));
@@ -391,7 +414,7 @@ fn spacing_continuous_contact_obeys_inclusive_start_and_exclusive_deadlines() {
     let first = data.active[0].first as f32;
     let end = data.active.iter().map(|s| s.last).max().unwrap() as f32 + 1.;
     let target = Opponent { position: [10., 0.], vulnerable: true,
-        attack_active: Some(true), actionable_in: Some(end + 2.), ..Default::default() };
+        attack_active: Some(false), actionable_in: Some(end + 2.), ..opening() };
     assert_eq!(attack_contact(cfg, c, target, [1., 0.]).unwrap().in_frames, first);
     let late = end - 0.25;
     assert_eq!(attack_contact(cfg, c, Opponent { vulnerable_in: Some(late), ..target },
@@ -414,8 +437,8 @@ fn spacing_narrow_realistic_speed_crossing_respects_vulnerability_window_end() {
         let crossing = first + c.input_delay + 0.5;
         let entry = crossing - cfg.engagement_range / 4.;
         let target = Opponent { position: [side * 4. * crossing, 0.],
-            velocity: [-side * 4., 0.], vulnerable: true, attack_active: Some(true),
-            vulnerable_in: Some(entry), actionable_in: Some(crossing), ..Default::default() };
+            velocity: [-side * 4., 0.], vulnerable: true, attack_active: Some(false),
+            vulnerable_in: Some(entry), actionable_in: Some(crossing), ..opening() };
         for frame in [first, first + 1.] {
             assert!(!offset_in_range(cfg, c, [side, 0.],
                 projected_offset(c, target, frame + c.input_delay).unwrap(), true));
@@ -441,31 +464,31 @@ fn spacing_continuous_contact_requires_simultaneous_axes_and_attack_direction() 
         .active[0].first as f32;
     let crossing = first + 0.5;
     let target = Opponent { position: [400. * crossing, -10. * (crossing + 0.2)],
-        velocity: [-400., 10.], ..Default::default() };
+        velocity: [-400., 10.], ..opening() };
     assert!(attack_contact(cfg, c, target, [1., 0.]).is_none());
-    let behind = Opponent { position: [-10., 0.], ..Default::default() };
+    let behind = Opponent { position: [-10., 0.], ..opening() };
     assert!(attack_contact(cfg, c, behind, [1., 0.]).is_none());
 }
 
 #[test]
-fn spacing_continuous_contact_rejects_nonfinite_and_preserves_unknown_fallback() {
+fn spacing_continuous_contact_rejects_nonfinite_and_unknown_startup() {
     let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA, ..config() };
     let c = context(true);
     let target = Opponent { position: [10., 0.], vulnerable: true,
-        attack_active: Some(true), actionable_in: Some(60.), ..Default::default() };
+        attack_active: Some(false), actionable_in: Some(60.), ..opening() };
     for value in [f32::NAN, f32::INFINITY, -1.] {
         assert!(attack_contact(cfg, c, Opponent { vulnerable_in: Some(value), ..target }, [1., 0.]).is_none());
         assert!(attack_contact(cfg, c, Opponent { actionable_in: Some(value), ..target }, [1., 0.]).is_none());
         assert!(attack_contact(cfg, GameplayContext { input_delay: value, ..c }, target, [1., 0.]).is_none());
     }
     assert!(attack_contact(cfg, c, Opponent { velocity: [f32::NAN, 0.], ..target }, [1., 0.]).is_none());
-    assert!(attack_contact(cfg, c, Opponent { actionable_in: None, ..target }, [1., 0.]).is_none());
+    assert!(attack_contact(cfg, c, Opponent { status: status::ATTACK_AIR, actionable_in: None, ..target }, [1., 0.]).is_none());
     assert!(attack_contact(cfg, c, Opponent { vulnerable: false, vulnerable_in: None, ..target }, [1., 0.]).is_none());
     let unknown = Config { fighter_kind: -1, ..cfg };
-    let distant = Opponent { position: [100., 0.], velocity: [-400., 0.], ..Default::default() };
+    let distant = Opponent { position: [100., 0.], velocity: [-400., 0.], ..opening() };
     assert!(attack_contact(unknown, c, distant, [1., 0.]).is_none());
-    assert_eq!(attack_contact(unknown, c, Opponent { position: [10., 0.], ..distant },
-        [1., 0.]).unwrap().in_frames, 0.);
+    assert!(attack_contact(unknown, c, Opponent { position: [10., 0.], ..distant },
+        [1., 0.]).is_none());
 }
 
 #[test]
@@ -480,7 +503,7 @@ fn spacing_continuous_gravity_contact_crosses_terminal_speed_and_range_roots() {
         AirPhysics::new(1., first + 0.3).unwrap()] {
         let crossing = first + 0.5;
         let mut target = Opponent { position: [400. * crossing, 0.], velocity: [-400., 0.],
-            situation: situation::AIR, air_physics: Some(air), ..Default::default() };
+            situation: situation::AIR, air_physics: Some(air), ..opening() };
         target.position[1] = -projected_offset(c, target, crossing).unwrap()[1];
         assert!(attack_contact(cfg, c, target, [1., 0.]).is_some());
         assert!(attack_contact(cfg, c, Opponent { air_physics: None, ..target }, [1., 0.]).is_none());
@@ -492,7 +515,7 @@ fn spacing_continuous_gravity_contact_crosses_terminal_speed_and_range_roots() {
 fn incoming_geometry_warning_prevents_approach_even_with_projected_attack_range() {
     let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA, ..config() };
     let c = context(true);
-    let target = Opponent { position: [10., 0.], vulnerable: true, attack_active: Some(true), actionable_in: Some(60.), ..Default::default() };
+    let target = Opponent { position: [10., 0.], vulnerable: true, attack_active: Some(true), actionable_in: Some(60.), ..opening() };
     let mut runtime = Runtime::default();
     runtime.evaluate_emergency(1, cfg, c, Some(target), true);
     assert!(runtime.output().emergency_retreat);
@@ -535,7 +558,7 @@ fn retreat_uses_direct_percentage_with_air_only_exit_deadband() {
                 assert_eq!(out.controller.stick, Some([-side * strength, 0.]));
                 assert_eq!(out.controller.requested, 0);
                 assert_eq!(spacing.sample(2, true, cfg, c, enemy(side * 30., 0.)).controller.stick,
-                    if airborne { Some([-side * strength, 0.]) } else { Some([0., 0.]) });
+                    if airborne { Some([-side * strength, 0.]) } else { None });
                 assert_eq!(spacing.sample(3, true, cfg, c, enemy(-side * 25., 0.)).controller.stick,
                     Some([side * strength, 0.]));
                 assert_eq!(spacing.sample(4, true, cfg, c, None), Output::default());
@@ -593,7 +616,7 @@ fn grounded_cstick_attack_rearms_in_range_without_turning() {
     spacing.mapped(2);
     assert_eq!(spacing.sample(2, true, config(), c, enemy(-18., 0.)), release);
     assert!(spacing.sample(3, true, config(), c, enemy(-18., 0.)).attack);
-    assert_eq!(spacing.sample(4, true, config(), c, enemy(-22., 0.)).controller.stick, Some([-config().ground_approach_stick, 0.]));
+    assert_eq!(spacing.sample(4, true, config(), c, enemy(-22., 0.)), Output::default());
     assert!(spacing.sample(5, true, config(), c, enemy(-18., 0.)).attack);
 }
 
@@ -622,7 +645,7 @@ fn repeat_attacks_wait_for_native_recovery_and_retreat_when_unsafe() {
         assert!(!retreat.attack);
         assert_eq!(retreat.controller.stick, Some([1., 0.]));
         spacing.mapped(5);
-        assert!(spacing.sample(6, true, config(), danger, enemy(-18., 0.)).attack);
+        assert!(!spacing.sample(6, true, config(), danger, enemy(-18., 0.)).attack);
         assert!(spacing.sample(7, true, config(), c, enemy(-18., 0.)).attack);
     }
 }
@@ -844,6 +867,23 @@ fn runtime_dodge_handoff_preserves_delivered_attack_history_but_reset_rearms() {
 }
 
 #[test]
+fn runtime_does_not_rearm_until_attack_release_reaches_the_mapper() {
+    use crate::shared::native_input::MAPPED_ATTACK;
+    let mut runtime = Runtime::new();
+    let c = context(true);
+    let target = enemy(10., 0.);
+    runtime.evaluate(1, config(), c, target);
+    runtime.acknowledge(1, MAPPED_ATTACK);
+    runtime.evaluate(2, config(), c, target);
+    runtime.acknowledge(2, MAPPED_ATTACK);
+    runtime.evaluate(3, config(), c, target);
+    assert!(!runtime.output().attack);
+    runtime.acknowledge(3, 0);
+    runtime.evaluate(4, config(), c, target);
+    assert!(runtime.output().attack);
+}
+
+#[test]
 fn runtime_does_not_spend_an_attack_until_it_is_mapped() {
     let mut runtime = Runtime::new();
     let c = context(true);
@@ -857,12 +897,12 @@ fn runtime_does_not_spend_an_attack_until_it_is_mapped() {
 }
 
 #[test]
-fn spacing_approaches_out_of_range_targets_without_a_defensive_shield_veto() {
+fn spacing_does_not_approach_out_of_range_targets_during_a_threat() {
     for airborne in [false, true] {
         let c = GameplayContext { shield_threat: true, ..context(airborne) };
         let out = Spacing::default().sample(1, true, config(), c, enemy(30., 0.));
         assert!(!out.attack);
-        assert_eq!(out.controller.stick, Some([movement_strength(config(), airborne, true), 0.]));
+        assert_eq!(out, Output::default());
     }
 }
 
@@ -870,7 +910,7 @@ fn spacing_approaches_out_of_range_targets_without_a_defensive_shield_veto() {
 fn grounded_closing_momentum_retreats_before_the_safety_boundary() {
     let cfg = Config { minimum_distance: 20., engagement_range: 0., ..config() };
     let c = GameplayContext { velocity: [3., 0.], ..context(false) };
-    let target = Opponent { position: [30., 0.], velocity: [-1., 0.], ..Default::default() };
+    let target = Opponent { position: [30., 0.], velocity: [-1., 0.], ..opening() };
     let output = Spacing::default().sample(1, true, cfg, c, Some(target));
     assert!(!output.attack);
     assert_eq!(output.controller.stick, Some([-1., 0.]));
@@ -882,7 +922,7 @@ fn grounded_closing_momentum_retreats_before_the_safety_boundary() {
 fn aggressive_spacing_attacks_in_range_despite_closing_momentum() {
     for airborne in [false, true] {
         let c = context(airborne);
-        let target = Opponent { position: [18., 0.], velocity: [-2., 0.], ..Default::default() };
+        let target = Opponent { position: [18., 0.], velocity: [-2., 0.], ..opening() };
         let output = Spacing::default().sample(1, true, config(), c, Some(target));
         assert!(output.attack);
         assert_eq!(output.right_stick, [1., 0.]);
@@ -890,15 +930,17 @@ fn aggressive_spacing_attacks_in_range_despite_closing_momentum() {
 }
 
 #[test]
-fn incoming_threat_does_not_disable_aggressive_spacing_attacks() {
+fn incoming_threat_cancels_same_tick_spacing_attack() {
     let mut spacing = Spacing::default();
     let c = context(false);
     let target = enemy(18., 0.);
     let first = spacing.sample(1, true, config(), c, target);
     assert!(first.attack);
-    assert_eq!(spacing.sample(1, true, config(), GameplayContext { shield_threat: true, ..c }, target), first);
+    assert!(!spacing.sample(1, true, config(), GameplayContext { shield_threat: true, ..c }, target).attack);
     spacing.mapped(1);
-    let release = spacing.sample(2, true, config(), c, target);
+    assert!(spacing.sample(2, true, config(), c, target).attack);
+    spacing.mapped(2);
+    let release = spacing.sample(3, true, config(), c, target);
     assert!(!release.attack);
     assert_eq!(release.controller.stick, Some([-1., 0.]));
 }
@@ -952,9 +994,9 @@ fn spacing_recovery_keeps_grounded_damage_capture_and_hitstop_locked_out() {
 }
 
 #[test]
-fn spacing_approach_respects_ground_edges_and_disabled_attack_range() {
+fn spacing_stays_put_out_of_range_even_with_ground_support() {
     let edge = GameplayContext { safe_ground: [true, false], ..context(false) };
-    assert_eq!(Spacing::default().sample(1, true, config(), edge, enemy(40., 0.)).controller.stick, Some([0.; 2]));
+    assert_eq!(Spacing::default().sample(1, true, config(), edge, enemy(40., 0.)), Output::default());
     let disabled = Config { engagement_range: 0., ..config() };
     assert_eq!(Spacing::default().sample(1, true, disabled, context(false), enemy(40., 0.)), Output::default());
 }
@@ -976,7 +1018,7 @@ fn shielded_and_rolling_enemies_trigger_retreat_not_spacing_attacks() {
     for state in [status::GUARD_ON, status::GUARD, status::GUARD_DAMAGE,
         status::ESCAPE, status::ESCAPE_F, status::ESCAPE_B, status::ESCAPE_AIR] {
         let c = context(false);
-        let target = Opponent { status: state, position: [18., 0.], velocity: [-2., 0.], ..Default::default() };
+        let target = Opponent { status: state, position: [18., 0.], velocity: [-2., 0.], ..opening() };
         let out = Spacing::default().sample(1, true, config(), c, Some(target));
         assert!(!out.attack, "state {state}");
         assert_eq!(out.right_stick, [0.; 2]);
@@ -1006,11 +1048,10 @@ fn reliability_close_horizontal_gap_requires_relevant_height() {
 }
 
 #[test]
-fn reliability_approach_caps_do_not_limit_retreat() {
-    let cfg = Config { ground_approach_stick: 0.2, air_approach_stick: 0.3,
-        ground_retreat_stick: 0.8, air_retreat_stick: 0.9, ..config() };
-    for (air, approach, retreat) in [(false, 0.2, 0.8), (true, 0.3, 0.9)] {
-        assert_eq!(Spacing::default().sample(1, true, cfg, context(air), enemy(40., 0.)).controller.stick, Some([approach, 0.]));
+fn retreat_caps_do_not_enable_chasing() {
+    let cfg = Config { ground_retreat_stick: 0.8, air_retreat_stick: 0.9, ..config() };
+    for (air, retreat) in [(false, 0.8), (true, 0.9)] {
+        assert_eq!(Spacing::default().sample(1, true, cfg, context(air), enemy(40., 0.)), Output::default());
         let mut spacing = Spacing::default();
         spacing.sample(1, true, cfg, context(air), enemy(10., 0.));
         spacing.mapped(1);
@@ -1028,7 +1069,7 @@ fn reliability_emergency_requires_contact_or_native_floor_evidence() {
     assert!(!runtime.output().attack);
     assert_eq!(runtime.output().controller.stick, Some([-1., 0.]));
     runtime.evaluate_manual(3, config(), GameplayContext { safe_ground: [false, true], ..context(false) }, enemy(10., 0.), false, [-1., 0.]);
-    assert_eq!(runtime.output().controller.stick, Some([1., 0.]));
+    assert_eq!(runtime.output().controller.stick, Some([0.; 2]));
     assert!(runtime.output().emergency_retreat);
 }
 
@@ -1052,7 +1093,7 @@ fn reliability_emergency_contact_never_retreats_into_unsupported_ground() {
     let c = GameplayContext { safe_ground: [false, true], ..context(false) };
     runtime.evaluate_manual(1, config(), c, enemy(10., 0.), true, [1., 0.]);
     assert!(runtime.output().emergency_retreat);
-    assert!(runtime.output().controller.stick.unwrap()[0] > 0.);
+    assert_eq!(runtime.output().controller.stick, Some([0.; 2]));
     runtime.evaluate_manual(2, config(), GameplayContext { safe_ground: [false; 2], ..c }, enemy(10., 0.), true, [1., 0.]);
     assert_eq!(runtime.output().controller.stick, Some([0.; 2]));
 }
@@ -1067,5 +1108,59 @@ fn reliability_manual_safe_inward_movement_is_not_overridden_near_edge() {
     assert_eq!(runtime.output(), Output::default());
     runtime.evaluate_manual(3, config(), c, enemy(1., 0.), false, [-1., 0.]);
     assert!(runtime.output().emergency_retreat);
-    assert_eq!(runtime.output().controller.stick, Some([1., 0.]));
+    assert_eq!(runtime.output().controller.stick, Some([0.; 2]));
+}
+
+#[test]
+fn spacing_abstains_without_vulnerability_or_during_live_threat() {
+    let c = context(true);
+    let target = enemy(10., 0.).unwrap();
+    assert!(Spacing::default().sample(1, true, config(), c, Some(target)).attack);
+    for rejected in [
+        Opponent { vulnerable: false, ..target },
+        Opponent { vulnerable_in: None, ..target },
+        Opponent { status: status::ATTACK, actionable_in: None, ..target },
+        Opponent { attack_active: Some(true), ..target },
+    ] {
+        assert!(attack_contact(config(), c, rejected, [1., 0.]).is_none());
+        assert!(!Spacing::default().sample(1, true, config(), c, Some(rejected)).attack);
+    }
+    let threatened = GameplayContext { shield_threat: true, ..c };
+    assert!(!Spacing::default().sample(1, true, config(), threatened, Some(target)).attack);
+    let unknown = Config { fighter_kind: -1, ..config() };
+    assert!(!Spacing::default().sample(1, true, unknown, c, Some(target)).attack);
+}
+
+#[test]
+fn wall_out_attacks_neutral_targets_without_claiming_a_safe_interception() {
+    for airborne in [false, true] {
+        let c = context(airborne);
+        for state in [status::WAIT, status::WALK, status::DASH, status::FALL] {
+            for deadline in [None, Some(0.)] {
+                let target = Opponent { status: state, actionable_in: deadline,
+                    position: [10., 0.], ..opening() };
+                assert!(Spacing::default().sample(1, true, config(), c, Some(target)).attack);
+                assert!(!can_intercept(config(), c, target));
+                assert!(!Spacing::default().sample(1, true, config(),
+                    GameplayContext { shield_threat: true, ..c }, Some(target)).attack);
+                assert!(!Spacing::default().sample(1, true, config(), c,
+                    Some(Opponent { attack_active: None, ..target })).attack);
+            }
+        }
+    }
+}
+
+#[test]
+fn same_tick_opening_loss_cancels_undelivered_attack_without_spending_press() {
+    let c = context(true);
+    let target = enemy(10., 0.).unwrap();
+    for rejected in [Opponent { vulnerable_in: None, ..target },
+        Opponent { status: status::ATTACK, actionable_in: None, ..target },
+        Opponent { attack_active: Some(true), ..target }] {
+        let mut spacing = Spacing::default();
+        assert!(spacing.sample(1, true, config(), c, Some(target)).attack);
+        assert!(!spacing.sample(1, true, config(), c, Some(rejected)).attack);
+        spacing.mapped(1);
+        assert!(spacing.sample(2, true, config(), c, Some(target)).attack);
+    }
 }

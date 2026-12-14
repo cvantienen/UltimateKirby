@@ -6,7 +6,6 @@ use kirby_assist_core::live_input::{LiveConfig as Config, RawAutoControls};
 use kirby_assist_core::manual_controls::{
     DashPivotAssist, ManualContext, ManualOverlay, TurboState,
 };
-use kirby_assist_core::policies::ledge_position::LedgePosition;
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
 use kirby_assist_core::policies::ledge_trump::LedgeTrump;
 use kirby_assist_core::runtime::session::{MatchSession, SessionTicket};
@@ -253,7 +252,6 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
             fighter_kind: 6,
             needs: ObservationNeeds {
                 find_trump_edge: false,
-                find_trap_edge: false,
                 observe_ledge: false,
                 preview_start: false,
                 continue_ledge_response: false,
@@ -393,6 +391,52 @@ fn ready_state() -> (State, ObservationPublication) {
             setup_sequence: 11,
         },
     )
+}
+
+#[test]
+fn spacing_observation_gap_preserves_delivered_attack_and_release_history() {
+    use kirby_assist_core::shared::native_input::MAPPED_ATTACK;
+    use kirby_assist_core::shared::observations::gameplay::Opponent;
+    let config = Config::default();
+    let (mut state, mut publication) = ready_state();
+    state.delivery.action_owner.observe_manual(0, [0.; 4]);
+    let mut captured = snapshot(&config);
+    captured.context.fighter_kind = kirby_assist_core::fighters::fighter_kinds::LUCINA;
+    captured.context.policy.spacing_held = true;
+    captured.context.policy.analysis_settings.0[
+        kirby_assist_core::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE
+    ] = Some(20.);
+    let context = GameplayContext { gameplay: true, held: true, can_air_attack: true,
+        can_control: true, facing: 1., situation: 2,
+        status: kirby_assist_core::fighters::native_states::status::FALL,
+        ..Default::default() };
+    captured.facts.spacing_observation = Some((context, Some(Opponent {
+        id: 8, position: [10., 0.], vulnerable: true, vulnerable_in: Some(0.),
+        actionable_in: Some(60.), attack_active: Some(false), ..Default::default()
+    })));
+    decisions::evaluate(&mut state, &captured, &publication, 11);
+    assert!(state.combat.spacing.output().attack);
+    state.combat.spacing.acknowledge(5, MAPPED_ATTACK);
+    // A temporarily missing observation must clear proposals, not delivered history.
+    captured.facts.spacing_observation = None;
+    state.delivery.evaluated_tick = None;
+    state.delivery.raw_tick = 6;
+    publication.tick = 6;
+    captured.provenance.input_tick = 6;
+    decisions::evaluate(&mut state, &captured, &publication, 11);
+    assert_eq!(state.combat.spacing.output(), Default::default());
+    state.survival.oos.clear_output();
+    state.delivery.evaluated_tick = None;
+    state.delivery.raw_tick = 7;
+    publication.tick = 7;
+    captured.provenance.input_tick = 7;
+    captured.facts.spacing_observation = Some((context, Some(Opponent {
+        id: 8, position: [10., 0.], vulnerable: true, vulnerable_in: Some(0.),
+        actionable_in: Some(60.), attack_active: Some(false), ..Default::default()
+    })));
+    decisions::evaluate(&mut state, &captured, &publication, 11);
+    assert!(!state.combat.spacing.output().attack);
+    assert_eq!(state.combat.spacing.output().controller.stick, Some([-1., 0.]));
 }
 
 #[test]

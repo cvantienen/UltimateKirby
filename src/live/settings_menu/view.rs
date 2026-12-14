@@ -90,7 +90,8 @@ mod text_cache {
             .map_err(|_| "Not enough memory for menu rows")?;
         for source in lines {
             cached.push(
-                copy_text(source)?.unwrap_or_else(|| c"Invalid menu text (embedded NUL)".to_owned()),
+                copy_text(source)?
+                    .unwrap_or_else(|| c"Invalid menu text (embedded NUL)".to_owned()),
             );
         }
         Ok(cached)
@@ -217,7 +218,10 @@ pub(super) enum PanelWidget {
     },
 }
 
-pub(super) fn panel_widgets(panel: &RecipePanel, body: &[CString]) -> Result<Vec<PanelWidget>, &'static str> {
+pub(super) fn panel_widgets(
+    panel: &RecipePanel,
+    body: &[CString],
+) -> Result<Vec<PanelWidget>, &'static str> {
     use kirby_assist_core::settings_menu::PanelWidget as Widget;
     let text = |value: &str| -> Result<CString, &'static str> {
         if panel.source_owned {
@@ -225,24 +229,47 @@ pub(super) fn panel_widgets(panel: &RecipePanel, body: &[CString]) -> Result<Vec
                 return Ok(c"Invalid menu text (embedded NUL)".to_owned());
             }
             let mut bytes = Vec::new();
-            bytes.try_reserve_exact(value.len().checked_add(1).ok_or("Menu text is too large")?)
+            bytes
+                .try_reserve_exact(value.len().checked_add(1).ok_or("Menu text is too large")?)
                 .map_err(|_| "Not enough memory for menu text")?;
             bytes.extend_from_slice(value.as_bytes());
             bytes.push(0);
             CString::from_vec_with_nul(bytes).map_err(|_| "Invalid menu text")
         } else {
-            text_cache::copy_text(value).map(|text| text.unwrap_or_else(|| c"Invalid menu text (embedded NUL)".to_owned()))
+            text_cache::copy_text(value)
+                .map(|text| text.unwrap_or_else(|| c"Invalid menu text (embedded NUL)".to_owned()))
         }
     };
     let mut widgets = Vec::new();
-    widgets.try_reserve_exact(body.len()).map_err(|_| "Not enough memory for menu widgets")?;
+    widgets
+        .try_reserve_exact(body.len())
+        .map_err(|_| "Not enough memory for menu widgets")?;
     for index in 0..body.len() {
         widgets.push(match panel.rows.get(index).map(|row| &row.widget) {
-            Some(Widget::Field { label, value }) => PanelWidget::Field { label: text(label)?, value: text(value)? },
-            Some(Widget::Choice { label, value }) => PanelWidget::Choice { label: text(label)?, value: text(value)? },
-            Some(Widget::Toggle { label, enabled }) => PanelWidget::Toggle { label: text(label)?, enabled: *enabled },
-            Some(Widget::Action { label }) => PanelWidget::Action { label: text(label)? },
-            Some(Widget::Meter { label, fraction, value }) => PanelWidget::Meter { label: text(label)?, fraction: *fraction, value: text(value)? },
+            Some(Widget::Field { label, value }) => PanelWidget::Field {
+                label: text(label)?,
+                value: text(value)?,
+            },
+            Some(Widget::Choice { label, value }) => PanelWidget::Choice {
+                label: text(label)?,
+                value: text(value)?,
+            },
+            Some(Widget::Toggle { label, enabled }) => PanelWidget::Toggle {
+                label: text(label)?,
+                enabled: *enabled,
+            },
+            Some(Widget::Action { label }) => PanelWidget::Action {
+                label: text(label)?,
+            },
+            Some(Widget::Meter {
+                label,
+                fraction,
+                value,
+            }) => PanelWidget::Meter {
+                label: text(label)?,
+                fraction: *fraction,
+                value: text(value)?,
+            },
             _ => PanelWidget::Text,
         });
     }
@@ -407,9 +434,8 @@ fn row_value(
         MenuRow::TiltTurn => selection.tilt_turn,
         MenuRow::AutoReflect => selection.auto_reflect,
         MenuRow::AutoShield => selection.auto_shield,
-        MenuRow::AutoCounter => selection.auto_counter,
+        row if MenuSelection::tuning_toggle_index(row).is_some() => selection.tuning_toggle(row)?,
         MenuRow::OutOfShield => selection.out_of_shield,
-        MenuRow::ShieldPressure => selection.shield_pressure,
         MenuRow::SpotPunish => selection.spot_punish,
         MenuRow::GrabDodge => selection.grab_dodge,
         MenuRow::AutoTech => selection.auto_tech,
@@ -542,8 +568,10 @@ fn recipe_panel(profile: &FighterProfile, selection: &MenuSelection) -> RecipePa
             panel.header.push("TEST RUNNING".into());
         }
         panel.header.extend(selection.save_status.clone());
-        panel.footer =
-            vec!["Hold L: D-pad adjust | R3 actions | ZL previous page | ZR next page | Minus close".into()];
+        panel.footer = vec![
+            "Hold L: D-pad adjust | R3 actions | ZL previous page | ZR next page | Minus close"
+                .into(),
+        ];
     }
     panel
 }
@@ -640,8 +668,14 @@ pub(super) fn build(
     let body = if !show_details {
         Vec::new()
     } else if source_owned_body {
-        panel.body.iter().map(|line| CString::new(line.as_str())
-            .unwrap_or_else(|_| c"Invalid menu text (embedded NUL)".to_owned())).collect()
+        panel
+            .body
+            .iter()
+            .map(|line| {
+                CString::new(line.as_str())
+                    .unwrap_or_else(|_| c"Invalid menu text (embedded NUL)".to_owned())
+            })
+            .collect()
     } else {
         text_cache::copy_lines(&panel.body)?
     };

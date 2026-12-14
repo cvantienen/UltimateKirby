@@ -12,13 +12,6 @@ Retired hold/toggle/lead settings are not aliases. Current defense comes from
 Shared response/geometry helpers remain active; removing the old mode does not
 mean those helpers are unnecessary.
 
-## Shield pressure
-
-There is no dedicated production Shield-pressure mode. Historical enemy-shield
-and shield-origin-roll metadata does not supply the current simple selector with
-crossing/vulnerability history or numeric priorities. Use
-[reaction rules](REACTION_RULES.md) or [out of shield](OUT_OF_SHIELD.md).
-
 ## Two-frame and regrab punish
 
 A hang, regrab, or temporary vulnerability alone does not launch an automatic

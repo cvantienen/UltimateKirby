@@ -246,7 +246,7 @@ fn shield_grab_mode_only_sends_standing_grab_inside_close_range() {
             vulnerable_in: Some(0.),
             ..t(0x1c, distance, 0.)
         });
-        let out = a.sample_simple(true, native, c(0.), targets, None, 22., 35.);
+        let out = a.sample_standing_grab(true, native, c(0.), targets, None, 22.);
         assert_eq!(
             out.requested,
             if distance <= 22. {
@@ -329,7 +329,7 @@ fn confirmed_shield_contact_grabs_only_after_shieldstun_and_only_front_vulnerabl
             ..follow(t(0x1c, 20., n as f32))
         };
         assert_eq!(
-            a.sample_simple(
+            a.sample_standing_grab(
                 true,
                 native,
                 GameplayContext {
@@ -338,9 +338,7 @@ fn confirmed_shield_contact_grabs_only_after_shieldstun_and_only_front_vulnerabl
                 },
                 [None; 8],
                 Some(enemy),
-                22.,
-                35.
-            )
+                22.)
             .requested,
             expected
         );
@@ -374,7 +372,7 @@ fn old_far_grab_range_never_drops_shield_or_drives_an_approach() {
             vulnerable_in: Some(0.),
             ..t(0x1c, 35., n as f32)
         });
-        let out = a.sample_simple(
+        let out = a.sample_standing_grab(
             true,
             native,
             GameplayContext {
@@ -383,9 +381,7 @@ fn old_far_grab_range_never_drops_shield_or_drives_an_approach() {
             },
             targets,
             None,
-            22.,
-            80.,
-        );
+            22.);
         assert_eq!(out.owned, 0);
         assert_eq!(out.requested, 0);
         assert_eq!(out.stick, None);
@@ -536,7 +532,7 @@ fn held_shield_grabs_an_approaching_shield_and_releases_synthetic_guard_on_catch
             vulnerable_in: Some(0.),
             ..t(0x1c, 22., n as f32)
         });
-        let out = a.sample_simple(true, native, lc, targets, None, 22., 35.);
+        let out = a.sample_standing_grab(true, native, lc, targets, None, 22.);
         assert_eq!(out.requested, expected);
         if n == 1 {
             assert_eq!(out.owned, kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS);

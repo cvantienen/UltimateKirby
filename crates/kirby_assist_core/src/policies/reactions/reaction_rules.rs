@@ -389,6 +389,10 @@ pub enum Feedback {
     MissingTarget,
     /// `Finished` option in the `Feedback` Smash policy state.
     Finished,
+    UnknownTiming,
+    Opening,
+    IncomingThreat,
+    Readiness,
 }
 impl Feedback {
     /// Returns the display label for the value.
@@ -405,6 +409,10 @@ impl Feedback {
             Self::Cancelled => "preempted",
             Self::MissingTarget => "target lost",
             Self::Finished => "finished",
+            Self::UnknownTiming => "unknown move/setup timing",
+            Self::Opening => "contact outside recovery window",
+            Self::IncomingThreat => "incoming attack",
+            Self::Readiness => "waiting for native readiness",
         }
     }
 }
@@ -663,7 +671,7 @@ impl Engine {
             return ControllerOutput::default();
         }
         if self.plan.is_none() && !c.stopped {
-            self.start_matching_roll(rules, c, &targets, &mut follow);
+            self.start_matching_roll(rules, settings.fighter_kind, c, &targets, &mut follow);
         }
         c.held = true;
         let Some(plan) = self.plan.as_mut() else {
@@ -691,6 +699,7 @@ impl Engine {
     fn start_matching_roll(
         &mut self,
         rules: &Resolved,
+        kind: i32,
         c: GameplayContext,
         targets: &[Option<Target>; 8],
         follow: &mut Option<Opponent>,
@@ -734,7 +743,19 @@ impl Engine {
                 );
                 let mut seq = candidate.sequence;
                 seq.while_held = false;
-                *follow = Some(follow.filter(|e| e.id == enemy.id).unwrap_or(enemy));
+                let fresh = follow.filter(|e| e.id == enemy.id).unwrap_or(enemy);
+                let contact = crate::policies::opening::Contact::reaction_recipe(
+                    &seq, kind, crate::fighters::fighter_data::ordinary_grab(
+                        kind, crate::fighters::native_states::status::CATCH,
+                    ).map(|grab| f32::from(grab.first)), c, fresh,
+                );
+                if crate::policies::opening::Contact::offensive(&seq)
+                    && (c.shield_threat || !contact.within_opening(fresh, c.input_delay, 0., false)
+                        || !contact.projected_range(c.position, c.velocity, fresh,
+                            r.max, r.height, c.input_delay)) {
+                    continue;
+                }
+                *follow = Some(fresh);
                 self.plan = Some(InputTimeline::new(seq, enemy));
                 self.target = Some(t.id);
                 self.tracks[i].as_mut().unwrap().used = true;

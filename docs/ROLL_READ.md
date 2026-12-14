@@ -17,8 +17,7 @@ tape. Missing recipes mean no custom response. The old compiled Kirby/Yoshi
 Roll-read/far-smash fallback is retired.
 
 Long-form `roll`, `roll_cross`, `roll_vulnerable` and
-`roll_cross_vulnerable` are not aliases for `auto_roll`. Enemy shield-history
-rules are a separate [legacy Shield pressure](LEGACY_FEATURES.md#shield-pressure) concept.
+`roll_cross_vulnerable` are not aliases for `auto_roll`.
 
 Source: `policies/reactions/reaction_rules/automatic_watch.rs`, publicly under
 `policies::reaction_rules`; `Runtime` owns policy/output lifecycle. Native

@@ -6,7 +6,6 @@ pub(super) struct ObservationNeeds {
     /// Whether to inspect a new ledge-trump edge.
     pub(super) find_trump_edge: bool,
     /// Whether to inspect a new ledge-trap edge.
-    pub(super) find_trap_edge: bool,
     /// Whether general ledge tracking is needed.
     pub(super) observe_ledge: bool,
     /// Whether a preview must initialize its target.
@@ -118,21 +117,6 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
                 .trump_seek_tick
                 .is_none_or(|last| state.delivery.raw_tick.wrapping_sub(last) >= 30)
             && trump_held,
-        find_trap_edge: config.assist.enabled
-            && config.assist.auto_position
-            && !config.assist.manual_spacing
-            && !config.assist.distance_agnostic
-            && state.combat.ledge_active
-            && !preview_selected
-            && state
-                .combat
-                .ledge_seek_tick
-                .is_none_or(|last| state.delivery.raw_tick.wrapping_sub(last) >= 30)
-            && state
-                .combat
-                .ledge_position
-                .as_ref()
-                .is_none_or(|p| p.spot().is_none()),
         observe_ledge: config.assist.enabled && state.combat.ledge_active,
         preview_start: preview_selected && !file_ledge_timeline,
         continue_ledge_response: state
@@ -498,7 +482,7 @@ pub(super) unsafe fn derive_automatic_flags(
         } else {
             0.
         };
-        analysis_settings.auto_grab_ranges(fighter_kind, standing).0
+        analysis_settings.auto_grab_range(fighter_kind, standing)
     } else {
         0.
     };

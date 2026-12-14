@@ -2,7 +2,10 @@ use super::*;
 
 #[test]
 fn damaged_preferences_are_clamped_and_unknown_keys_rejected() {
-    let v = Appearance::parse(r#"{"scale":65535,"text_size":0,"anchor":255,"theme":255,"opacity":0,"offset_x":65535}"#).unwrap();
+    let v = Appearance::parse(
+        r#"{"scale":65535,"text_size":0,"anchor":255,"theme":255,"opacity":0,"offset_x":65535}"#,
+    )
+    .unwrap();
     assert_eq!(
         (
             v.scale,
@@ -27,7 +30,10 @@ fn settings_navigation_adjustment_reset_and_save_never_start_actions() {
     m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     let tap = |m: &mut MenuSelection, b| {
         m.input(0, &p);
-        let consumed = m.input(b | MENU_STICK_CLICK | crate::shared::native_input::MAPPER_L, &p);
+        let consumed = m.input(
+            b | MENU_STICK_CLICK | crate::shared::native_input::MAPPER_L,
+            &p,
+        );
         consumed
     };
     tap(&mut m, DPAD_RIGHT);
@@ -131,9 +137,14 @@ fn ordered_appearance_fields_adjust_the_displayed_setting() {
     m.menu_hidden = false;
     m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     for (row, label) in [
-        (3, "Width:"), (4, "Height:"), (5, "Location:"),
-        (6, "Position X:"), (7, "Position Y:"), (8, "Horizontal inset:"),
-        (9, "Vertical inset:"), (10, "Corner rounding:"),
+        (3, "Width:"),
+        (4, "Height:"),
+        (5, "Location:"),
+        (6, "Position X:"),
+        (7, "Position Y:"),
+        (8, "Horizontal inset:"),
+        (9, "Vertical inset:"),
+        (10, "Corner rounding:"),
         (11, "Background opacity:"),
     ] {
         m.appearance_row = row;
@@ -144,7 +155,9 @@ fn ordered_appearance_fields_adjust_the_displayed_setting() {
         let after = m.appearance_panel();
         assert_ne!(before.body[row], after.body[row]);
         for other in 0..MenuSelection::APPEARANCE_ROWS {
-            if other != row { assert_eq!(before.body[other], after.body[other]); }
+            if other != row {
+                assert_eq!(before.body[other], after.body[other]);
+            }
         }
         assert!(!m.appearance_save_requested);
     }
@@ -164,4 +177,3 @@ fn placement_respects_each_anchor_and_bounded_insets() {
         assert!(pivot.iter().all(|v| (0.0..=1.0).contains(v)));
     }
 }
-

@@ -340,3 +340,29 @@ fn opponent_predictions_do_not_replace_copied_identity_position_or_velocity() {
         (native.id, native.status, native.position, native.velocity));
     assert_eq!((interpreted.vulnerable_in, interpreted.actionable_in), (Some(3.), Some(5.)));
 }
+
+#[test]
+fn recovery_opening_requires_both_deadlines_and_rejects_equal_or_unknown_end() {
+    use kirby_assist_core::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
+    let contact = ContactEstimate::new(5., ContactConfidence::Estimated).unwrap();
+    assert!(contact.within_known_opening(Some(5.), Some(6.)));
+    for (first, last) in [(None, Some(6.)), (Some(0.), None), (Some(0.), Some(5.)),
+        (Some(6.), Some(10.)), (Some(f32::NAN), Some(10.)), (Some(0.), Some(f32::INFINITY))] {
+        assert!(!contact.within_known_opening(first, last));
+    }
+}
+
+#[test]
+fn earliest_observed_contact_survives_catalog_warnings_and_unrelated_misses() {
+    use kirby_assist_core::policies::autopilot_guard::IncomingAssessment as A;
+    let far = A::ObservedGeometry { source: Some(1), time: Some(5.), hit: true };
+    let near = A::ObservedGeometry { source: Some(2), time: Some(2.), hit: true };
+    let warning = A::WarningOnly { source: Some(3), requires_guard: true };
+    let miss = A::ObservedGeometry { source: Some(4), time: None, hit: false };
+    for sequence in [[far, warning, near, miss], [warning, miss, near, far]] {
+        let best = sequence.into_iter().fold(A::Clear, A::merge);
+        assert_eq!(best, near);
+        assert_eq!(best.contact().unwrap().in_frames, 2.);
+    }
+    assert_eq!(miss.merge(warning), warning);
+}

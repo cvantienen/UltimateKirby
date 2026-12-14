@@ -335,7 +335,8 @@ impl Engine {
             return self.cancel_output();
         }
         if self.plan.is_none() {
-            if let Some(enemy) = self.admit_simple(rules, c, &targets, readiness) {
+            self.feedback = Feedback::Watching;
+            if let Some(enemy) = self.admit_simple(rules, settings.fighter_kind, c, &targets, readiness) {
                 follow = Some(enemy);
             }
         }
@@ -385,11 +386,42 @@ impl Engine {
     fn admit_simple(
         &mut self,
         rules: &Resolved,
+        kind: i32,
         c: GameplayContext,
         targets: &[Option<Target>; 8],
         readiness: [bool; 3],
     ) -> Option<Opponent> {
-        let (i, sequence) = self.simple_candidate(rules, c, targets, readiness)?;
+        let eligible = targets.map(|target| target.filter(|t| {
+            let Some(sequence) = event(t.status).and_then(|event| rules.simple_sequence(event)) else {
+                return false;
+            };
+            if !event(t.status).is_some_and(|event| readiness[event]) {
+                self.feedback = Feedback::Readiness;
+                return false;
+            }
+            if !crate::policies::opening::Contact::offensive(sequence) { return true; }
+            let enemy = t.opponent(t.situation, t.actionable_in);
+            let contact = crate::policies::opening::Contact::reaction_recipe(
+                sequence, kind, crate::fighters::fighter_data::ordinary_grab(
+                    kind, crate::fighters::native_states::status::CATCH,
+                ).map(|grab| f32::from(grab.first)), c, enemy,
+            );
+            let rejected = if c.shield_threat {
+                Some(Feedback::IncomingThreat)
+            } else if contact.startup.is_none() {
+                Some(Feedback::UnknownTiming)
+            } else if !contact.within_opening(enemy, c.input_delay, 0., false) {
+                Some(Feedback::Opening)
+            } else if !contact.projected_range(c.position, c.velocity, enemy,
+                sequence.reaction.max, sequence.reaction.height, c.input_delay) {
+                Some(Feedback::Range)
+            } else { None };
+            if let Some(reason) = rejected {
+                self.feedback = reason;
+                false
+            } else { true }
+        }));
+        let (i, sequence) = self.simple_candidate(rules, c, &eligible, readiness)?;
         // Copy the winning tape once, not once for every candidate.
         let mut sequence = *sequence;
         let t = targets[i].unwrap();

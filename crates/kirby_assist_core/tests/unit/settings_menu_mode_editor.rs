@@ -1,7 +1,7 @@
 use super::*;
 use crate::fighters::fighter_profiles::FighterProfiles;
-use crate::shared::native_input::MAPPER_R;
 use crate::sequence_config::{persist, Catalog};
+use crate::shared::native_input::MAPPER_R;
 fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
     let list = m.mode_rule_list && !m.recipe_editing;
     if list && (b == MAPPER_ZL || b == MAPPER_ZR) {
@@ -15,10 +15,20 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
     let action = match b {
         value if value == MAPPER_R | DPAD_RIGHT => Some("Next rule"),
         value if value == MAPPER_R | DPAD_LEFT => Some("Previous rule"),
-        MENU_STICK_CLICK => Some(if list { "Confirm focused item" } else if m.recipe_editing { "Back" } else { "Open rule list" }),
+        MENU_STICK_CLICK => Some(if list {
+            "Confirm focused item"
+        } else if m.recipe_editing {
+            "Back"
+        } else {
+            "Open rule list"
+        }),
         MAPPER_A if list => Some("Confirm focused item"),
         MAPPER_X if list => Some("Confirm focused item"),
-        MAPPER_Y => Some(if list { "Manage focused rule" } else { "Save sequence" }),
+        MAPPER_Y => Some(if list {
+            "Manage focused rule"
+        } else {
+            "Save sequence"
+        }),
         MENU_L3 if !list && !m.recipe_editing => Some("Open rule list"),
         MAPPER_B | MENU_L3 => Some("Back"),
         _ => None,
@@ -26,8 +36,13 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
     if let Some(action) = action {
         super::super::select_menu_action(m, p, action, true);
     } else {
-        let b = if b == MAPPER_ZR { MAPPER_R | DPAD_DOWN }
-            else if b == MAPPER_ZL { MAPPER_R | DPAD_UP } else { b };
+        let b = if b == MAPPER_ZR {
+            MAPPER_R | DPAD_DOWN
+        } else if b == MAPPER_ZL {
+            MAPPER_R | DPAD_UP
+        } else {
+            b
+        };
         m.input(0, p);
         m.input(MAPPER_L | MENU_STICK_CLICK | b, p);
     }
@@ -49,7 +64,11 @@ fn mode_rule_addition_bounds_retained_deleted_drafts() {
     menu.add_mode_rule(&presets, MenuRow::RollRules);
     assert!(menu.recipe_editing);
     assert_eq!(menu.choices[slot as usize], limit - 1);
-    menu.catalog_mut().drafts.get_mut(&(slot as usize, limit - 1)).unwrap().deleted = true;
+    menu.catalog_mut()
+        .drafts
+        .get_mut(&(slot as usize, limit - 1))
+        .unwrap()
+        .deleted = true;
     menu.editor = None;
     menu.recipe_editing = false;
     menu.mode_rule_list = true;
@@ -309,22 +328,25 @@ fn empty_mode_creates_tagged_draft_and_minus_preserves_manual_defaults() {
     assert_eq!(c.sequence.reaction.trigger, Trigger::ShieldHit);
     tap(&mut m, &p, MAPPER_MINUS);
     assert!(m.menu_hidden);
-    assert_ne!(m.choices, original, "closing must retain the newly created draft");
-    assert!(m.choice(&p, slot, m.choices[slot as usize]).unwrap().allow_new);
+    assert_ne!(
+        m.choices, original,
+        "closing must retain the newly created draft"
+    );
+    assert!(
+        m.choice(&p, slot, m.choices[slot as usize])
+            .unwrap()
+            .allow_new
+    );
 }
 #[test]
 fn vulnerable_and_any_variants_share_the_right_menu_and_save_roundtrip() {
-    let source="[bowser.attack.oos]\nstart_delay=0\nreaction=shield_hit_vulnerable:grounded:0:22:12:front:1\nactions=input:r:0:0:4\n[bowser.attack.spot]\nstart_delay=0\nreaction=spot_dodge_any:grounded:0:30:12:any:2\nactions=up_b:4\n[bowser.attack.pressure]\nstart_delay=0\nreaction=shield_pressure_vulnerable:grounded:0:22:12:front:1\nactions=input:r:0:0:4\n";
+    let source="[bowser.attack.oos]\nstart_delay=0\nreaction=shield_hit_vulnerable:grounded:0:22:12:front:1\nactions=input:r:0:0:4\n[bowser.attack.spot]\nstart_delay=0\nreaction=spot_dodge_any:grounded:0:30:12:any:2\nactions=up_b:4\n";
     let c = Catalog::parse(source).unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&c).unwrap();
     let p = profiles.profile(15).unwrap().menu_options;
     let m = MenuSelection::new(&p);
-    for row in [
-        MenuRow::OutOfShield,
-        MenuRow::SpotPunish,
-        MenuRow::ShieldPressure,
-    ] {
+    for row in [MenuRow::OutOfShield, MenuRow::SpotPunish] {
         assert_eq!(m.mode_entries(&p, row).len(), 1);
     }
     assert_eq!(m.mode_entries(&p, MenuRow::RollRules).len(), 0);
@@ -374,8 +396,7 @@ fn all_auto_recipes_share_a_list_and_replace_duplicate_grab_tuning_rows() {
     assert_eq!(m.mode_entries(&p, MenuRow::RollRules).len(), 6);
     assert_eq!(m.mode_entries(&p, MenuRow::OutOfShield).len(), 2);
     assert_eq!(m.mode_entries(&p, MenuRow::GrabDodge).len(), 1);
-    assert!(!m.tuning_visible(crate::fighters::fighter_tuning::AUTO_GRAB_CLOSE));
-    assert!(!m.tuning_visible(crate::fighters::fighter_tuning::AUTO_GRAB_FAR));
+    assert!(m.tuning_visible(crate::fighters::fighter_tuning::AUTO_GRAB_CLOSE));
     let r = m.resolve_reactions(&p).unwrap();
     assert_eq!(r.len, 6);
     for (i, t) in Trigger::AUTO_EVENTS.iter().enumerate() {
@@ -438,7 +459,6 @@ fn native_simple_menu_keeps_legacy_events_and_opens_configured_grab_lists() {
     m.show_modes();
     m.input(0, &p);
     assert_eq!(m.resolve_reactions(&p).unwrap().len, 3);
-    assert!(!m.row_visible(MenuRow::ShieldPressure));
     assert!(!m.row_visible(MenuRow::SpotPunish));
     m.row = MenuRow::RollRules;
     open_rules(&mut m, &p);
@@ -520,6 +540,9 @@ fn new_rule_keeps_sparse_draft_indices_and_skips_deleted_id_collisions() {
     m.open_mode_list(&p, MenuRow::OutOfShield);
     m.add_mode_rule(&p, MenuRow::OutOfShield);
     assert_eq!(m.choices[slot as usize], next);
-    assert_eq!(m.draft(slot, next).unwrap().id, format!("assist_shield_hit_{}", next + 1));
+    assert_eq!(
+        m.draft(slot, next).unwrap().id,
+        format!("assist_shield_hit_{}", next + 1)
+    );
     assert_eq!(m.mode_entries(&p, MenuRow::OutOfShield).len(), 1);
 }

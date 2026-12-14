@@ -2,7 +2,6 @@
 //! Execute copied-ID snapshots and native adapters against local read-only stubs.
 #![allow(dead_code, unexpected_cfgs, unused_imports)]
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::policies::ledge_position::LedgePosition;
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
 use kirby_assist_core::sequence_config::SequenceLibrary;
 use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
@@ -1692,4 +1691,29 @@ fn counter_observer_does_not_fabricate_missing_active_hitbox() {
     SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
     assert!(counter_scan(&mut own).is_none());
     SOURCES.with(|s| s.borrow_mut().clear());
+}
+
+#[test]
+fn incoming_scan_keeps_measured_contact_after_an_earlier_root_warning() {
+    use kirby_assist_core::policies::autopilot_guard::{Envelope, IncomingAssessment};
+    use kirby_assist_core::fighters::native_states::status;
+    let mut own = Actor::new(1);
+    let mut warning = Box::new(Actor::new(2));
+    warning.active = false;
+    warning.status = status::SPECIAL_S;
+    warning.motion = 0;
+    let mut contact = Box::new(Actor::new(3));
+    contact.position[0] = 200.;
+    contact.geometry.x = -200.;
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![warning, contact]);
+    let assessment = unsafe {
+        observations::incoming_fighter_assessment(
+            &frame::FrameReads::default(), own.object(), 1, [0.; 2], [0.; 2],
+            Envelope::default(),
+        )
+    };
+    assert!(matches!(assessment, IncomingAssessment::ObservedGeometry {
+        source: Some(3), time: Some(0.), hit: true,
+    }));
+    SOURCES.with(|sources| sources.borrow_mut().clear());
 }

@@ -1,4 +1,4 @@
-//! Physical manual-tool proposals: posture, damage sticks, Turbo, pivot, and ledge walking.
+//! Physical manual-tool proposals: posture, damage sticks, Turbo, pivot, and Auto Walk.
 use super::*;
 
 /// Each manual tool's proposal for this poll, before owner arbitration.
@@ -10,7 +10,7 @@ pub(super) struct ToolSamples {
     pub(super) turbo_stick: Option<[f32; 2]>,
     /// Dash-pivot helper's left-stick proposal.
     pub(super) pivot_stick: Option<[f32; 2]>,
-    /// Manual ledge-walk helper's left-stick proposal.
+    /// Shared Auto Walk movement proposal.
     pub(super) manual_walk_stick: Option<[f32; 2]>,
     /// Snapshot of the current native action context.
     pub(super) manual_context: Option<ManualContext>,
@@ -145,28 +145,17 @@ pub(super) fn sample_mapper_posture(
         tilt_aiming,
     }
 }
-/// Handles manual ledge walking, returning the appropriate stick input if conditions are met.
-pub(super) fn manual_ledge_walk(
+/// Applies the shared movement-only cap while a manual L mode is held.
+pub(super) fn manual_auto_walk(
     state: &State,
     frame: &OverlayFrame,
     gate: &PollGate,
     turbo: TurboOutput,
 ) -> Option<[f32; 2]> {
-    let OverlayFrame {
-        config,
-        physical_stick,
-        physical_right_stick,
-        ..
-    } = *frame;
-    let PollGate {
-        policy_buttons,
-        fresh,
-        manual_scope,
-        ..
-    } = *gate;
-    if !manual_scope
-        || policy_buttons & MAPPER_L == 0
-        || !state.combat.ledge_active
+    if !gate.manual_scope
+        || !gate.fresh
+        || gate.policy_buttons & MAPPER_L == 0
+        || turbo.stick.is_some()
         || state
             .presentation
             .settings_menu
@@ -175,46 +164,53 @@ pub(super) fn manual_ledge_walk(
     {
         return None;
     }
-    let settings = state.presentation.settings_menu.as_ref().map_or_else(
-        || settings_for_fighter(state.session_route.fighter_kind, config.assist),
-        |p| p.settings(state.session_route.fighter_kind, &config.assist),
-    );
-    if !settings.enabled {
+    let spacing = state
+        .presentation
+        .settings_menu
+        .as_ref()
+        .is_some_and(|menu| menu.auto_spacing_held());
+    if !spacing && (!state.combat.ledge_active || !state.combat.ledge_walk_ready) {
         return None;
     }
-
-    let walking = if fresh && settings.manual_spacing && state.combat.ledge_walk_ready {
-        let stick = ledge_walk_stick(physical_stick, settings.walk_strength);
-        let spot = state.combat.ledge_visits.walking_ledge();
-        let manual_attack = policy_buttons
-            & (kirby_assist_core::shared::native_input::MAPPER_A
-                | kirby_assist_core::shared::native_input::MAPPER_B
-                | settings.grab_button)
-            != 0
-            || physical_right_stick.iter().any(|value| value.abs() > 0.2);
-        if manual_attack {
-            return None;
-        }
-        Some(match (state.combat.ledge_walk_motion, spot) {
-            (Some((position, velocity)), Some(spot)) => {
-                kirby_assist_core::manual_controls::stop_walk_at_ledge(
-                    stick,
-                    position,
-                    velocity,
-                    spot,
-                    settings.stand_distance,
-                )
-            }
-            _ => stick,
-        })
-    } else {
-        None
-    };
-    if state.combat.ledge.output().stick.is_none() && turbo.stick.is_none() {
-        walking
-    } else {
-        None
+    let settings = state.presentation.settings_menu.as_ref().map_or_else(
+        || settings_for_fighter(state.session_route.fighter_kind, frame.config.assist),
+        |menu| menu.settings(state.session_route.fighter_kind, &frame.config.assist),
+    );
+    if !settings.auto_walk
+        || !spacing && state.combat.ledge.output().stick.is_some()
+        || spacing
+            && (state.combat.spacing.output().controller.owned != 0
+                || state.combat.spacing.output().controller.stick.is_some())
+    {
+        return None;
     }
+    let percent = if spacing {
+        settings.auto_walk_spacing_percent
+    } else {
+        settings.auto_walk_ledge_percent
+    };
+    let stick = kirby_assist_core::manual_controls::auto_walk_input(
+        frame.physical_stick,
+        frame.physical_right_stick,
+        gate.policy_buttons,
+        settings.grab_button,
+        percent,
+    )?;
+    if !spacing {
+        if let (Some((position, velocity)), Some(spot)) = (
+            state.combat.ledge_walk_motion,
+            state.combat.ledge_visits.walking_ledge(),
+        ) {
+            return Some(kirby_assist_core::manual_controls::stop_walk_at_ledge(
+                stick,
+                position,
+                velocity,
+                spot,
+                settings.stand_distance,
+            ));
+        }
+    }
+    Some(stick)
 }
 /// Samples the damage stick inputs for the given state and configuration, handling DI, SDI, and damage trajectory considerations.
 pub(super) fn sample_damage_sticks(
@@ -391,9 +387,12 @@ pub(super) fn sample_tools(
         mash_stick,
         ..
     } = *gate;
-    let (turbo_output, pivot_stick) = sample_turbo_and_pivot(state, frame, gate);
+    let (turbo_output, mut pivot_stick) = sample_turbo_and_pivot(state, frame, gate);
     let turbo_stick = turbo_output.stick;
-    let manual_walk_stick = manual_ledge_walk(state, frame, gate, turbo_output);
+    let manual_walk_stick = manual_auto_walk(state, frame, gate, turbo_output);
+    if manual_walk_stick.is_some() {
+        pivot_stick = None;
+    }
     let manual_context = state.combat.manual_context;
     let posture = sample_mapper_posture(state, frame, gate, manual_context);
     // Menu input is reserved during entry/respawn too.

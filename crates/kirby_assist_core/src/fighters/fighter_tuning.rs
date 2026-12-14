@@ -3,30 +3,6 @@
 //! policy values with the shared `DEFAULTS` fallbacks.
 use crate::config::settings::AssistSettings;
 
-/// Default close/approach automatic-grab ranges: the standing range, and that
-/// range scaled by the fighter's dash-grab/standing-grab reach ratio.
-///
-/// The approach range is never shorter than the close range. A dash grab whose
-/// reach rounds to the standing reach would otherwise produce an approach range
-/// a float ulp below it, which disagrees with [`Tuning::auto_grab_ranges`].
-fn default_auto_grab_ranges(kind: i32, standing: f32) -> (f32, f32) {
-    if !standing.is_finite() || standing <= 0. {
-        return (0., 0.);
-    }
-    let Some((base, dash)) =
-        crate::fighters::fighter_data::ordinary_grab(kind, crate::fighters::native_states::CATCH)
-            .zip(crate::fighters::fighter_data::ordinary_grab(
-                kind,
-                crate::fighters::native_states::CATCH_DASH,
-            ))
-            .and_then(|(base, dash)| Some((base.reach?, dash.reach?)))
-            .filter(|(base, dash)| *base > 0. && *dash > 0.)
-    else {
-        return (0., 0.);
-    };
-    (standing, (standing * dash / base).max(standing))
-}
-
 /// Whether this fighter should turn down tilt toward the opponent by default.
 fn tilt_turn_down_default(kind: i32) -> bool {
     matches!(
@@ -91,10 +67,6 @@ const DEFAULTS: [f32; COUNT] = {
     d[TECH_CEILING_ORIGIN] = 5.;
     d[TECH_FLOOR_PADDING] = 1.5;
     d[TECH_CEILING_PADDING] = 2.;
-    d[PUNISH_HEIGHT] = 8.;
-    d[ROLL_SMASH_HEIGHT] = 6.;
-    d[ROLL_SMASH_WATCH] = 64.;
-    d[ROLL_GRAB_HEIGHT] = 4.;
     d[CROUCH_RANGE] = 45.;
     d[CROUCH_HEIGHT] = 20.;
     d[SHIELD_SCAN_X] = 96.;
@@ -111,26 +83,13 @@ const DEFAULTS: [f32; COUNT] = {
     d[COUNTER_HEIGHT] = 16.;
     d[COUNTER_HALF_DEPTH] = 5.;
     d[AUTO_SPACING_MINIMUM_DISTANCE] = 15.;
-    d[AUTO_SPACING_GROUND_SPEED] = 0.49;
     d[AUTO_SPACING_GROUND_RETREAT_STICK] = 1.;
     d[AUTO_SPACING_AIR_RETREAT_STICK] = 1.;
     d[AUTO_SPACING_ENGAGEMENT_HEIGHT] = 12.;
-    d[AUTO_SPACING_GROUND_BRAKING] = 1.;
-    d[AUTO_SPACING_AIR_BRAKING] = 1.;
-    d[AUTO_SPACING_BRAKING_DISTANCE] = 10.;
     d[AUTO_SPACING_ENGAGEMENT_RANGE] = 20.;
-    d[AUTO_SPACING_MAXIMUM_DRIFT] = 1.;
-    d[AUTO_SPACING_MINIMUM_DRIFT] = 0.1;
-    d[AUTO_SPACING_GROUND_STARTUP] = 8.;
-    d[AUTO_SPACING_GROUND_ACTIVE_FRAMES] = 5.;
-    d[AUTO_SPACING_GROUND_REACH] = 20.;
-    d[AUTO_SPACING_GROUND_HEIGHT] = 9.;
-    d[AUTO_SPACING_GROUND_COMMITMENT] = 33.;
-    d[AUTO_SPACING_AERIAL_STARTUP] = 6.;
-    d[AUTO_SPACING_AERIAL_ACTIVE_FRAMES] = 3.;
-    d[AUTO_SPACING_AERIAL_REACH] = 20.;
-    d[AUTO_SPACING_AERIAL_HEIGHT] = 12.;
-    d[AUTO_SPACING_AERIAL_COMMITMENT] = 30.;
+    d[AUTO_WALK_DEFAULT] = 1.;
+    d[AUTO_WALK_LEDGE_PERCENT] = 35.;
+    d[AUTO_WALK_SPACING_PERCENT] = 49.;
     d
 };
 
@@ -183,51 +142,21 @@ impl Tuning {
     }
     /// Whether this tuning row is displayed and parsed as a frame count.
     pub fn frames(i: usize) -> bool {
-        matches!(
-            i,
-            GRAB_DODGE_LOOKAHEAD
-                | SHIELD_FORECAST
-                | SHIELD_HOLD
-                | REFLECT_STARTUP
-                | REFLECT_MARGIN
-                | REFLECT_MAX_HOLD
-                | COUNTER_STARTUP
-                | COUNTER_MARGIN
-                | AUTO_SPACING_GROUND_STARTUP
-                | AUTO_SPACING_GROUND_ACTIVE_FRAMES
-                | AUTO_SPACING_GROUND_COMMITMENT
-                | AUTO_SPACING_AERIAL_STARTUP
-                | AUTO_SPACING_AERIAL_ACTIVE_FRAMES
-                | AUTO_SPACING_AERIAL_COMMITMENT
-        )
+        matches!(i, GRAB_DODGE_LOOKAHEAD | SHIELD_FORECAST | SHIELD_HOLD
+            | REFLECT_STARTUP | REFLECT_MARGIN | REFLECT_MAX_HOLD | COUNTER_STARTUP | COUNTER_MARGIN)
     }
-    /// Menu rows shown for this fighter: reflect rows need a supported reflector,
-    /// the legacy punish/roll rows are hidden, and crouch rows are Kirby-only.
     pub fn visible(kind: i32, i: usize) -> bool {
         match i {
             REFLECT_DEFAULT..=REFLECT_HALF_DEPTH => crate::fighters::game_and_watch::supports(kind),
-            COUNTER_DEFAULT..=COUNTER_HALF_DEPTH => crate::fighters::auto_counter::supports(kind),
+            COUNTER_STARTUP..=COUNTER_HALF_DEPTH => crate::fighters::auto_counter::supports(kind),
             COUNTER_AIM_AFTER_ACTIVATION => kind == crate::fighters::fighter_kinds::LUCINA,
-            PUNISH_DOWN_REACH..=ROLL_GRAB_WATCH => false,
-            AUTO_SPACING_GROUND_SPEED..=AUTO_SPACING_BRAKING_DISTANCE
-            | AUTO_SPACING_GROUND_MOVE..=AUTO_SPACING_GROUND_COMMITMENT
-            | AUTO_SPACING_AERIAL_MOVE..=AUTO_SPACING_AERIAL_COMMITMENT => false,
-            AUTO_SPACING_MINIMUM_DISTANCE | AUTO_SPACING_ENGAGEMENT_RANGE => true,
             CROUCH_RANGE..=CROUCH_HEIGHT => kind == crate::fighters::fighter_kinds::KIRBY,
-            TILT_TURN_DOWN..=TILT_TURN_UP => true,
             _ => i < COUNT,
         }
     }
-    /// Whether the menu row stores an on/off value instead of a scalar.
     pub fn is_bool(i: usize) -> bool {
-        (MANUAL_SPACING..=OUT_OF_SHIELD_DEFAULT).contains(&i)
-            || i == REFLECT_DEFAULT
-            || i == COUNTER_DEFAULT
-            || i == COUNTER_AIM_AFTER_ACTIVATION
-            || i == AUTO_DI_DEFAULT
-            || i == AUTO_SDI_DEFAULT
-            || i == AUTO_SPACING_GROUND_BRAKING
-            || i == AUTO_SPACING_AIR_BRAKING
+        matches!(i, GRAB_DODGE_DEFAULT | OUT_OF_SHIELD_DEFAULT | REFLECT_DEFAULT
+            | COUNTER_AIM_AFTER_ACTIVATION | AUTO_DI_DEFAULT | AUTO_SDI_DEFAULT | AUTO_WALK_DEFAULT)
             || (TILT_TURN_DOWN..=TILT_TURN_UP).contains(&i)
     }
     /// Resolves which physical C-stick tilts should face the opponent.
@@ -245,11 +174,17 @@ impl Tuning {
             minimum_distance: self.get(AUTO_SPACING_MINIMUM_DISTANCE),
             engagement_range: self.get(AUTO_SPACING_ENGAGEMENT_RANGE),
             engagement_height: self.get(AUTO_SPACING_ENGAGEMENT_HEIGHT),
-            ground_approach_stick: self.get(AUTO_SPACING_GROUND_SPEED),
-            air_approach_stick: self.get(AUTO_SPACING_MAXIMUM_DRIFT),
             ground_retreat_stick: self.get(AUTO_SPACING_GROUND_RETREAT_STICK),
             air_retreat_stick: self.get(AUTO_SPACING_AIR_RETREAT_STICK),
             fighter_kind: kind,
+            ground_speed: crate::fighters::fighter_data::fighter(kind)
+                .and_then(|data| data.numeric_stat("walkspeed.walkspeed"))
+                .filter(|speed| speed.is_finite() && (0.01..=10.).contains(speed))
+                .unwrap_or(Config::default().ground_speed),
+            air_speed: crate::fighters::fighter_data::fighter(kind)
+                .and_then(|data| data.numeric_stat("airspeed.airspeed"))
+                .filter(|speed| speed.is_finite() && (0.01..=10.).contains(speed))
+                .unwrap_or(Config::default().air_speed),
             ..Config::default()
         }
     }
@@ -266,19 +201,8 @@ impl Tuning {
         self.get(GRAB_DODGE_LOOKAHEAD)
     }
     /// Close-range limit for an automatic standing grab.
-    pub fn auto_grab_range(&self, kind: i32, standing: f32) -> f32 {
-        self.auto_grab_ranges(kind, standing).0
-    }
-    /// Returns the per-fighter automatic-grab ranges.
-    pub fn auto_grab_ranges(&self, kind: i32, standing: f32) -> (f32, f32) {
-        let (close, far) = match (self.0[AUTO_GRAB_CLOSE], self.0[AUTO_GRAB_FAR]) {
-            (Some(close), Some(far)) => (close, far),
-            (close, far) => {
-                let defaults = default_auto_grab_ranges(kind, standing);
-                (close.unwrap_or(defaults.0), far.unwrap_or(defaults.1))
-            }
-        };
-        (close, far.max(close))
+    pub fn auto_grab_range(&self, _kind: i32, standing: f32) -> f32 {
+        self.value(AUTO_GRAB_CLOSE, if standing.is_finite() && standing > 0. { standing } else { 0. })
     }
     /// Returns the shield observation used by the response.
     pub fn shield(&self) -> crate::policies::autopilot_guard::Envelope {
@@ -310,65 +234,25 @@ impl Tuning {
     }
     /// Returns the geometric bounds for the observed object.
     pub fn bounds(i: usize) -> (f32, f32, f32) {
-        if Self::is_bool(i) {
-            return (0., 1., 1.);
-        }
+        if Self::is_bool(i) { return (0., 1., 1.); }
         match i {
-            AUTO_SPACING_GROUND_MOVE | AUTO_SPACING_AERIAL_MOVE => (0., 5., 1.),
-            AUTO_SPACING_GROUND_SPEED
-            | AUTO_SPACING_MAXIMUM_DRIFT
-            | AUTO_SPACING_MINIMUM_DRIFT
-            | AUTO_SPACING_GROUND_RETREAT_STICK
-            | AUTO_SPACING_AIR_RETREAT_STICK => (0., 1., 0.01),
-            AUTO_SPACING_MINIMUM_DISTANCE
-            | AUTO_SPACING_BRAKING_DISTANCE
-            | AUTO_SPACING_ENGAGEMENT_RANGE
-            | AUTO_SPACING_GROUND_REACH
-            | AUTO_SPACING_AERIAL_REACH => (0., 150., 0.5),
-            AUTO_SPACING_GROUND_HEIGHT
-            | AUTO_SPACING_AERIAL_HEIGHT
-            | AUTO_SPACING_ENGAGEMENT_HEIGHT => (0., 100., 0.5),
-            AUTO_SPACING_GROUND_STARTUP
-            | AUTO_SPACING_GROUND_ACTIVE_FRAMES
-            | AUTO_SPACING_GROUND_COMMITMENT
-            | AUTO_SPACING_AERIAL_STARTUP
-            | AUTO_SPACING_AERIAL_ACTIVE_FRAMES
-            | AUTO_SPACING_AERIAL_COMMITMENT => (1., 300., 1.),
-            REFLECT_STARTUP => (6., 30., 1.),
-            REFLECT_MARGIN => (0., 8., 1.),
-            REFLECT_MAX_HOLD => (6., 120., 1.),
-            COUNTER_STARTUP => (1., 30., 1.),
-            COUNTER_MARGIN => (0., 10., 1.),
-            COUNTER_HALF_WIDTH | COUNTER_HALF_DEPTH => (1., 30., 0.5),
+            AUTO_WALK_LEDGE_PERCENT | AUTO_WALK_SPACING_PERCENT => (0., 100., 1.),
+            AUTO_SPACING_GROUND_RETREAT_STICK | AUTO_SPACING_AIR_RETREAT_STICK => (0., 1., 0.01),
+            AUTO_SPACING_MINIMUM_DISTANCE | AUTO_SPACING_ENGAGEMENT_RANGE => (0., 150., 0.5),
+            AUTO_SPACING_ENGAGEMENT_HEIGHT => (0., 100., 0.5),
+            REFLECT_STARTUP => (6., 30., 1.), REFLECT_MARGIN => (0., 8., 1.),
+            REFLECT_MAX_HOLD => (6., 120., 1.), COUNTER_STARTUP => (1., 30., 1.),
+            COUNTER_MARGIN => (0., 10., 1.), COUNTER_HALF_WIDTH | COUNTER_HALF_DEPTH => (1., 30., 0.5),
             COUNTER_HEIGHT => (1., 60., 0.5),
-            GRAB_DODGE_LOOKAHEAD => (
-                MIN_GRAB_DODGE_LOOKAHEAD_FRAMES,
-                MAX_GRAB_DODGE_LOOKAHEAD_FRAMES,
-                0.5,
-            ),
-            WALK_STRENGTH => (0.1, 0.5, 0.01),
-            MOVE_STRENGTH => (0.1, 1.0, 0.01),
-            SHIELD_SCAN_X | SHIELD_SCAN_Y => (1.0, 300.0, 1.0),
-            GRAB_RANGE => (1.0, 60.0, 0.5),
-            REFLECT_HALF_WIDTH | REFLECT_HALF_DEPTH => (1., 30., 0.5),
-            REFLECT_HEIGHT => (1., 60., 0.5),
-            SHIELD_FORECAST => (0.0, 10.0, 0.5),
-            TECH_FLOOR_PADDING | TECH_CEILING_PADDING => (0.0, 15.0, 0.5),
-            SHIELD_HOLD => (0.0, 20.0, 0.5),
-            GRAB_DODGE_PADDING | TECH_HALF_WIDTH => (0.0, 30.0, 0.5),
-            SHIELD_BODY_HALF_WIDTH
-            | SHIELD_BODY_HALF_DEPTH
-            | TECH_FLOOR_ORIGIN
-            | TECH_WALL_LOW
-            | TECH_WALL_MID => (0.0, 40.0, 0.5),
-            SHIELD_BODY_HEIGHT | GRAB_DODGE_HEIGHT | TECH_WALL_HIGH | TECH_CEILING_ORIGIN
-            | PUNISH_HEIGHT | ROLL_SMASH_HEIGHT | ROLL_GRAB_HEIGHT => (0.0, 60.0, 0.5),
-            SHIELD_WARNING_X | SHIELD_WARNING_Y | PUNISH_DOWN_REACH | PUNISH_FORWARD_REACH
-            | CROUCH_HEIGHT => (0.0, 100.0, 0.5),
-            AUTO_GRAB_CLOSE | AUTO_GRAB_FAR | ROLL_SMASH_WATCH | ROLL_GRAB_WATCH | CROUCH_RANGE => {
-                (0.0, 150.0, 0.5)
-            }
-            _ => (1.0, 150.0, 0.5),
+            GRAB_DODGE_LOOKAHEAD => (MIN_GRAB_DODGE_LOOKAHEAD_FRAMES, MAX_GRAB_DODGE_LOOKAHEAD_FRAMES, 0.5),
+            SHIELD_SCAN_X | SHIELD_SCAN_Y => (1., 300., 1.), GRAB_RANGE => (1., 60., 0.5),
+            REFLECT_HALF_WIDTH | REFLECT_HALF_DEPTH => (1., 30., 0.5), REFLECT_HEIGHT => (1., 60., 0.5),
+            SHIELD_FORECAST => (0., 10., 0.5), TECH_FLOOR_PADDING | TECH_CEILING_PADDING => (0., 15., 0.5),
+            SHIELD_HOLD => (0., 20., 0.5), GRAB_DODGE_PADDING | TECH_HALF_WIDTH => (0., 30., 0.5),
+            SHIELD_BODY_HALF_WIDTH | SHIELD_BODY_HALF_DEPTH | TECH_FLOOR_ORIGIN | TECH_WALL_LOW | TECH_WALL_MID => (0., 40., 0.5),
+            SHIELD_BODY_HEIGHT | GRAB_DODGE_HEIGHT | TECH_WALL_HIGH | TECH_CEILING_ORIGIN => (0., 60., 0.5),
+            SHIELD_WARNING_X | SHIELD_WARNING_Y | CROUCH_HEIGHT => (0., 100., 0.5),
+            AUTO_GRAB_CLOSE | CROUCH_RANGE => (0., 150., 0.5), _ => (1., 150., 0.5),
         }
     }
     /// Parses and saves one named per-fighter tuning override.
@@ -402,61 +286,25 @@ impl Tuning {
     /// Returns the resolved tuning values.
     pub fn values(s: AssistSettings) -> Values {
         let mut values = DEFAULTS;
-        values[WALK_STRENGTH] = s.walk_strength;
         values[GRAB_RANGE] = s.fighter.grab.standing_range;
-        values[HORIZONTAL_RANGE] = s.horizontal_range;
-        values[VERTICAL_RANGE] = s.vertical_range;
-        values[FOLLOW_RANGE] = s.follow_range;
-        values[FOLLOW_VERTICAL_RANGE] = s.follow_vertical_range;
         values[STAND_DISTANCE] = s.stand_distance;
-        values[MOVE_STRENGTH] = s.move_strength;
-        values[MANUAL_SPACING] = f32::from(s.manual_spacing);
-        values[AUTO_POSITION] = f32::from(s.auto_position);
-        values[USE_RANGE_LIMITS] = f32::from(!s.distance_agnostic);
-        let kirby = s.fighter_kind == crate::fighters::fighter_kinds::KIRBY;
-        let yoshi = s.fighter_kind == crate::fighters::fighter_kinds::YOSHI;
-        values[PUNISH_DOWN_REACH] = if kirby {
-            14.0
-        } else if yoshi {
-            13.0
-        } else {
-            12.0
-        };
-        values[PUNISH_FORWARD_REACH] = if kirby { 22.0 } else { 21.0 };
-        values[ROLL_GRAB_WATCH] = if kirby { 32.0 } else { 36.0 };
-        (values[AUTO_GRAB_CLOSE], values[AUTO_GRAB_FAR]) =
-            default_auto_grab_ranges(s.fighter_kind, s.fighter.grab.standing_range);
+        values[AUTO_GRAB_CLOSE] = s.fighter.grab.standing_range;
         values[TILT_TURN_DOWN] = f32::from(tilt_turn_down_default(s.fighter_kind));
-        values[AUTO_SPACING_MAXIMUM_DRIFT] = 1.;
+        values[AUTO_WALK_DEFAULT] = f32::from(s.auto_walk);
+        values[AUTO_WALK_LEDGE_PERCENT] = s.auto_walk_ledge_percent;
+        values[AUTO_WALK_SPACING_PERCENT] = s.auto_walk_spacing_percent;
         Values(values)
     }
     /// Applies saved per-fighter overrides to the runtime assistance settings.
     pub fn apply(self, mut s: AssistSettings) -> AssistSettings {
-        let v = self.0;
-        let set = |slot: usize, target: &mut f32| {
-            if let Some(x) = v[slot] {
-                *target = x;
-            }
-        };
-        set(WALK_STRENGTH, &mut s.walk_strength);
-        set(GRAB_RANGE, &mut s.fighter.grab.standing_range);
-        set(HORIZONTAL_RANGE, &mut s.horizontal_range);
-        set(VERTICAL_RANGE, &mut s.vertical_range);
-        set(FOLLOW_RANGE, &mut s.follow_range);
-        set(FOLLOW_VERTICAL_RANGE, &mut s.follow_vertical_range);
-        set(STAND_DISTANCE, &mut s.stand_distance);
-        set(MOVE_STRENGTH, &mut s.move_strength);
-        if let Some(x) = v[MANUAL_SPACING] {
-            s.manual_spacing = x == 1.0;
-        }
-        if let Some(x) = v[AUTO_POSITION] {
-            s.auto_position = x == 1.0;
-        }
-        if let Some(x) = v[USE_RANGE_LIMITS] {
-            s.distance_agnostic = x != 1.0;
-        }
+        if let Some(value) = self.0[GRAB_RANGE] { s.fighter.grab.standing_range = value; }
+        if let Some(value) = self.0[STAND_DISTANCE] { s.stand_distance = value; }
+        if let Some(value) = self.0[AUTO_WALK_DEFAULT] { s.auto_walk = value == 1.; }
+        if let Some(value) = self.0[AUTO_WALK_LEDGE_PERCENT] { s.auto_walk_ledge_percent = value; }
+        if let Some(value) = self.0[AUTO_WALK_SPACING_PERCENT] { s.auto_walk_spacing_percent = value; }
         s
     }
+
 }
 
 #[cfg(test)]

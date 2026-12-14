@@ -132,7 +132,9 @@ Incoming assessments distinguish observed geometry hit/miss, catalog estimates,
 warning-only uncertainty and clear observations. Source and contact time are
 optional; warnings do not fabricate timing. A measured active miss is not
 replaced by a root-only startup guess. The compatible guard boolean retains its
-existing behavior while snapshots preserve the richer evidence. Observed attack
+defensive fallback while snapshots preserve the richer evidence. Bounded scans
+retain the earliest measured contact across slots and sources; root warnings
+cannot replace that contact. Observed attack
 geometry still intersects an estimated defender body—not verified hurtboxes.
 
 Current indexed attack records are copied immediately and transformed by the
@@ -148,6 +150,14 @@ scan budgets; sharing conversion does not make their scans atomic or equivalent.
 Local native bindings do not establish a readable per-part hurtbox/catch layout
 or allocated-slot enumeration contract. Catalog ordinary-grab reach is not
 native catch geometry, and whole-body hit status supplies no hurtbox dimensions.
+
+Shared recovery-punish timing now requires known protection and actionability
+deadlines and identifiable attack startup. It does not certify collision reach.
+The live reader still supplies zero additional input delay; authored sequence
+compensation is separate. Mapper polls and pose-change counters are not measured
+input-to-native-start latency and must not be used as calibration samples.
+Native hurtbox geometry, future per-frame move shapes, and device-measured input
+latency remain unavailable to these policies.
 Do not introduce guessed offsets or scan indexed slots to reduce approximation.
 Joint positions are transforms, not collision volumes. No verified per-part
 hurtbox enumeration or read-only future-pose evaluator is claimed. Never advance

@@ -1,0 +1,385 @@
+//! Shared timing admission for automatic recovery punishes; range is checked separately.
+use crate::sequence_config::{Action, InputReference, Sequence};
+use crate::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_X, MAPPER_Y};
+use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate, Opponent};
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Contact {
+    pub(crate) setup: f32,
+    pub(crate) startup: Option<f32>,
+    earliest_startup: Option<f32>,
+    pub(crate) grab: bool,
+}
+
+impl Contact {
+    pub(crate) fn recipe(
+        sequence: &Sequence,
+        kind: i32,
+        grab_startup: Option<f32>,
+        input_delay: f32,
+    ) -> Self {
+        Self::resolve_recipe(sequence, kind, grab_startup, input_delay, None)
+    }
+
+    pub(crate) fn reaction_recipe(
+        sequence: &Sequence,
+        kind: i32,
+        grab_startup: Option<f32>,
+        context: crate::shared::observations::gameplay::GameplayContext,
+        enemy: Opponent,
+    ) -> Self {
+        Self::resolve_recipe(
+            sequence,
+            kind,
+            grab_startup,
+            context.sequence_input_delay,
+            Some((context, enemy)),
+        )
+    }
+
+    fn resolve_recipe(
+        sequence: &Sequence,
+        kind: i32,
+        grab_startup: Option<f32>,
+        input_delay: f32,
+        observation: Option<(
+            crate::shared::observations::gameplay::GameplayContext,
+            Opponent,
+        )>,
+    ) -> Self {
+        if !input_delay.is_finite() || !(0.0..=120.0).contains(&input_delay) {
+            return Self::default();
+        }
+        let mut setup = f32::from(sequence.start_delay.saturating_sub(input_delay as u16));
+        let airborne = observation
+            .is_some_and(|(c, _)| c.situation == crate::fighters::native_states::situation::AIR);
+        for action in sequence.actions() {
+            let literal = match *action {
+                Action::Input {
+                    buttons,
+                    stick,
+                    frames,
+                    ..
+                }
+                | Action::OpponentInput {
+                    buttons,
+                    stick,
+                    frames,
+                } => Some((buttons, stick, [0.; 2], u16::from(frames))),
+                Action::Controller {
+                    buttons,
+                    stick,
+                    cstick,
+                    frames,
+                    ..
+                } => Some((buttons, stick, cstick, u16::from(frames))),
+                Action::Tap {
+                    buttons,
+                    stick,
+                    frames,
+                    ..
+                } => Some((buttons, stick, [0.; 2], frames)),
+                Action::CStick { stick, frames } => Some((0, [0.; 2], stick, u16::from(frames))),
+                _ => None,
+            };
+            if let Some((buttons, stick, cstick, frames)) = literal {
+                if frames == 0 {
+                    return Self {
+                        setup,
+                        ..Self::default()
+                    };
+                }
+                if buttons & (MAPPER_X | MAPPER_Y) != 0 && !airborne {
+                    // A grounded jump needs native jump-squat timing before an aerial can be predicted.
+                    return Self {
+                        setup,
+                        ..Self::default()
+                    };
+                }
+                let grab = buttons & MAPPER_R != 0;
+                if grab || buttons & (MAPPER_A | MAPPER_B) != 0 || cstick != [0.; 2] {
+                    let startup = if grab
+                        && !airborne
+                        && buttons & (MAPPER_A | MAPPER_B) == 0
+                        && stick == [0.; 2]
+                        && cstick == [0.; 2]
+                    {
+                        grab_startup
+                    } else {
+                        let facing = observation.map_or(Some(1.), |(c, _)| {
+                            (c.facing.is_finite() && c.facing.abs() >= 0.5)
+                                .then_some(c.facing.signum())
+                        });
+                        let reference = |r: InputReference| match r {
+                            InputReference::Screen => Some(1.),
+                            InputReference::Facing => facing,
+                            InputReference::Opponent => observation.and_then(|(c, e)| {
+                                let dx = e.position[0] - c.position[0];
+                                (dx.is_finite() && dx.abs() > 0.001).then_some(dx.signum())
+                            }),
+                        };
+                        let (left, right) = match *action {
+                            Action::Input { relative, .. } => (
+                                if relative {
+                                    reference(InputReference::Facing)
+                                } else {
+                                    Some(1.)
+                                },
+                                Some(1.),
+                            ),
+                            Action::OpponentInput { .. } => {
+                                (reference(InputReference::Opponent), Some(1.))
+                            }
+                            Action::Tap { .. } => (reference(InputReference::Facing), Some(1.)),
+                            Action::Controller {
+                                reference: left,
+                                cstick_reference: right,
+                                ..
+                            } => (reference(left), reference(right)),
+                            _ => (Some(1.), Some(1.)),
+                        };
+                        let left = if stick[0] == 0. { Some(1.) } else { left };
+                        let right = if cstick[0] == 0. { Some(1.) } else { right };
+                        let facing = if !airborne || stick[0] == 0. && cstick[0] == 0. {
+                            Some(1.)
+                        } else {
+                            facing
+                        };
+                        match left.zip(right).zip(facing) {
+                            Some(((left, right), facing)) => Self::startup(
+                                kind,
+                                buttons,
+                                [stick[0] * left, stick[1]],
+                                [cstick[0] * right, cstick[1]],
+                                airborne,
+                                facing,
+                            ),
+                            None => None,
+                        }
+                    };
+                    let earliest_startup = if !airborne && cstick != [0.; 2] {
+                        let (tilt, smash) = Self::ground_moves(cstick);
+                        Self::named_startup(kind, tilt)
+                            .zip(Self::named_startup(kind, smash))
+                            .map(|(tilt, smash)| tilt.min(smash))
+                    } else {
+                        startup
+                    };
+                    return Self {
+                        setup,
+                        startup,
+                        earliest_startup,
+                        grab,
+                    };
+                }
+                setup += f32::from(frames);
+                continue;
+            }
+            setup += match *action {
+                Action::Wait(frames) | Action::Drift { frames, .. } => f32::from(frames),
+                Action::Chase { frames, .. } | Action::Approach { frames, .. } => f32::from(frames),
+                Action::Walk { .. }
+                | Action::Run { .. }
+                | Action::Face(_)
+                | Action::LedgePosition { .. } => {
+                    return Self {
+                        setup,
+                        ..Self::default()
+                    }
+                }
+                Action::Empty | Action::EndFacing | Action::Range(_) => 0.,
+                _ => {
+                    return Self {
+                        setup,
+                        ..Self::default()
+                    }
+                }
+            };
+        }
+        Self {
+            setup,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn offensive(sequence: &Sequence) -> bool {
+        sequence.actions().iter().any(|action| match action {
+            Action::Input { buttons, .. }
+            | Action::OpponentInput { buttons, .. }
+            | Action::Tap { buttons, .. } => buttons & (MAPPER_A | MAPPER_B | MAPPER_R) != 0,
+            Action::Controller {
+                buttons, cstick, ..
+            } => buttons & (MAPPER_A | MAPPER_B | MAPPER_R) != 0 || *cstick != [0.; 2],
+            Action::CStick { .. } => true,
+            _ => false,
+        })
+    }
+
+    fn named_startup(kind: i32, name: &str) -> Option<f32> {
+        crate::fighters::fighter_data::named_move(kind, name)?
+            .active
+            .iter()
+            .map(|span| f32::from(span.first))
+            .min_by(f32::total_cmp)
+    }
+
+    fn ground_moves(axis: [f32; 2]) -> (&'static str, &'static str) {
+        if axis[1] > 0. {
+            ("Up Tilt", "Up Smash")
+        } else if axis[1] < 0. {
+            ("Down Tilt", "Down Smash")
+        } else {
+            ("Forward Tilt", "Forward Smash")
+        }
+    }
+
+    fn startup(
+        kind: i32,
+        buttons: u32,
+        stick: [f32; 2],
+        cstick: [f32; 2],
+        airborne: bool,
+        facing: f32,
+    ) -> Option<f32> {
+        if !stick
+            .iter()
+            .chain(cstick.iter())
+            .all(|v| v.is_finite() && v.abs() <= 1.)
+        {
+            return None;
+        }
+        let attack_buttons = buttons & (MAPPER_A | MAPPER_B | MAPPER_R);
+        if buttons & (MAPPER_X | MAPPER_Y) != 0 {
+            return None;
+        }
+        if attack_buttons == MAPPER_A || attack_buttons == 0 && cstick != [0.; 2] {
+            let axis = if cstick != [0.; 2] { cstick } else { stick };
+            let named = |name| Self::named_startup(kind, name);
+            if axis[0] != 0. && axis[1] != 0. {
+                return None;
+            }
+            if airborne {
+                return named(if axis == [0.; 2] {
+                    "Neutral Air"
+                } else if axis[1] > 0. {
+                    "Up Air"
+                } else if axis[1] < 0. {
+                    "Down Air"
+                } else if axis[0] * facing < 0. {
+                    "Back Air"
+                } else {
+                    "Forward Air"
+                });
+            }
+            if axis == [0.; 2] {
+                return named("Jab 1");
+            }
+            let (tilt, smash) = Self::ground_moves(axis);
+            return if cstick != [0.; 2] {
+                // The player's C-stick mapping can select tilt or smash.
+                Some(named(tilt)?.max(named(smash)?))
+            } else if axis[0].abs().max(axis[1].abs()) == 1. {
+                named(smash)
+            } else if axis[0].abs().max(axis[1].abs()) == 0.6 {
+                named(tilt)
+            } else {
+                None
+            };
+        }
+        if airborne || cstick != [0.; 2] || attack_buttons != MAPPER_B {
+            return None;
+        }
+        if stick == [0., 1.] {
+            return crate::policies::out_of_shield::OutOfShield::up_b_startup(kind);
+        }
+        let motion = if stick == [0., -1.] {
+            "special_lw"
+        } else if stick == [0.; 2] {
+            "special_n"
+        } else {
+            return None;
+        };
+        crate::fighters::fighter_data::fighter(kind)?
+            .move_for_motion(crate::shared::timing::motion_hash(motion))?
+            .active
+            .iter()
+            .map(|span| f32::from(span.first))
+            .min_by(f32::total_cmp)
+    }
+
+    pub(crate) fn projected_range(
+        self,
+        own: [f32; 2],
+        velocity: [f32; 2],
+        enemy: Opponent,
+        range: f32,
+        height: f32,
+        delay: f32,
+    ) -> bool {
+        let Some(startup) = self.startup else {
+            return false;
+        };
+        let frames = self.setup + startup + delay;
+        if !frames.is_finite()
+            || !(0.0..=120.0).contains(&frames)
+            || !range.is_finite()
+            || range < 0.
+            || !height.is_finite()
+            || height < 0.
+            || !own
+                .iter()
+                .chain(velocity.iter())
+                .chain(enemy.position.iter())
+                .chain(enemy.velocity.iter())
+                .all(|v| v.is_finite())
+        {
+            return false;
+        }
+        let offset = [
+            enemy.position[0] - own[0] + (enemy.velocity[0] - velocity[0]) * frames,
+            enemy.position[1] - own[1] + (enemy.velocity[1] - velocity[1]) * frames,
+        ];
+        let earliest = self.earliest_startup.unwrap_or(startup);
+        let first = self.setup + earliest + delay;
+        let early_offset = [
+            enemy.position[0] - own[0] + (enemy.velocity[0] - velocity[0]) * first,
+            enemy.position[1] - own[1] + (enemy.velocity[1] - velocity[1]) * first,
+        ];
+        offset[0].abs() <= range
+            && offset[1].abs() <= height
+            && early_offset[0].abs() <= range
+            && early_offset[1].abs() <= height
+    }
+
+    pub(crate) fn within_opening(
+        self,
+        enemy: Opponent,
+        delay: f32,
+        elapsed: f32,
+        emitting: bool,
+    ) -> bool {
+        if !delay.is_finite()
+            || !(0.0..=120.0).contains(&delay)
+            || !elapsed.is_finite()
+            || elapsed < 0.
+        {
+            return false;
+        }
+        let Some(startup) = self.startup.filter(|v| v.is_finite() && *v > 0.) else {
+            return false;
+        };
+        let setup = if emitting {
+            0.
+        } else {
+            (self.setup - elapsed).max(0.)
+        };
+        [self.earliest_startup.unwrap_or(startup), startup]
+            .into_iter()
+            .all(|startup| {
+                ContactEstimate::new(setup + startup + delay, ContactConfidence::Estimated)
+                    .is_some_and(|contact| {
+                        contact.within_known_opening(enemy.vulnerable_in, enemy.actionable_in)
+                    })
+            })
+    }
+}

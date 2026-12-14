@@ -23,7 +23,8 @@ fn copying_inputs_keeps_destination_reaction_conditions() {
     let mut source = RecipeEditor::custom();
     source.len = 1;
     source.actions[0] = PRESETS[3].1;
-    source.reaction = crate::policies::reaction_rules::Rule::parse("roll:any:0:20:12:any:1").unwrap();
+    source.reaction =
+        crate::policies::reaction_rules::Rule::parse("roll:any:0:20:12:any:1").unwrap();
     let mut target = source;
     target.actions[0] = PRESETS[16].1;
     target.reaction = crate::policies::reaction_rules::Rule::default();
@@ -103,7 +104,9 @@ fn button_panel_composes_all_gameplay_buttons_and_preserves_sticks_hold_and_dela
     let panel = e.panel(KEY, true);
     assert_eq!(panel.rows.len(), panel.body.len());
     for (row, (_, name)) in panel.rows.iter().zip(INPUT_BUTTONS) {
-        assert!(matches!(&row.widget, crate::settings_menu::PanelWidget::Toggle { label, enabled: true } if label == name));
+        assert!(
+            matches!(&row.widget, crate::settings_menu::PanelWidget::Toggle { label, enabled: true } if label == name)
+        );
     }
     assert_eq!(panel.focus, Some(INPUT_BUTTONS.len() - 1));
     let result = e.compiled(KEY).unwrap();
@@ -162,11 +165,16 @@ fn legacy_saved_actions_are_retained_without_reintroducing_fixed_duplicates() {
 fn copy_picker_keeps_authored_name_and_explicit_action_metadata() {
     let mut e = editor();
     let name = "Save: folder/a | [x] custom → source  ";
-    e.copy_sources.push(CopySource { slot: crate::fighters::fighter_profiles::presets::PresetSlot::Neutral,
-        index: 0, name: name.into() });
+    e.copy_sources.push(CopySource {
+        slot: crate::fighters::fighter_profiles::presets::PresetSlot::Neutral,
+        index: 0,
+        name: name.into(),
+    });
     let mut panel = RecipePanel::default();
     e.copy_panel(&mut panel, 0, 0);
     assert!(panel.source_owned);
     assert_eq!(panel.focus, Some(0));
-    assert!(matches!(&panel.rows[0].widget, crate::settings_menu::PanelWidget::Action { label } if label == name));
+    assert!(
+        matches!(&panel.rows[0].widget, crate::settings_menu::PanelWidget::Action { label } if label == name)
+    );
 }

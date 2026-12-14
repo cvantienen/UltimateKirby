@@ -87,7 +87,7 @@ fn target(frame: f32, x: f32) -> Target {
         situation: crate::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
         vulnerable_in: Some(0.),
-        actionable_in: Some(5.),
+        actionable_in: Some(60.),
     }
 }
 /// Regression test for `event_identity_requires_matching_motion_status_and_nonrewound_frame`.
@@ -169,12 +169,18 @@ fn resolved(s: Sequence) -> Resolved {
     .unwrap();
     r
 }
+fn settings() -> AssistSettings {
+    AssistSettings {
+        fighter_kind: 0, // Mario has known Jab 1 and Up-B contact timing.
+        ..AssistSettings::default()
+    }
+}
 /// Updates the toggle state from the current button sample and match state.
 fn sample(e: &mut Engine, r: &Resolved, c: GameplayContext, t: Target) -> ControllerOutput {
     e.sample(
         true,
         r,
-        AssistSettings::default(),
+        settings(),
         c,
         [Some(t), None, None, None, None, None, None, None],
         None,
@@ -211,13 +217,13 @@ fn roll_sequence_in_static_shield_uses_the_real_opponent_clock_from_its_first_sa
             // Discovery does not yet have a locked follow ID. The target
             // snapshot itself must seed this first frame's native clock.
             let follow = (frame > 0).then_some(following);
-            let out = engine.sample(true, &rules, AssistSettings::default(), c, targets, follow);
+            let out = engine.sample(true, &rules, settings(), c, targets, follow);
             assert_eq!(out.requested, expected, "native frame {frame}");
             for _ in 0..repeats {
                 let duplicate = engine.sample(
                     true,
                     &rules,
-                    AssistSettings::default(),
+                    settings(),
                     c,
                     targets,
                     Some(following),
@@ -241,7 +247,7 @@ fn new_spatial_roll_response_replaces_unrelated_follow_but_keeps_matching_live_f
         let out = engine.sample(
             true,
             &rules,
-            AssistSettings::default(),
+            settings(),
             context(0.),
             [Some(selected), None, None, None, None, None, None, None],
             Some(live),
@@ -354,20 +360,20 @@ fn recovery_rolls_preserve_crossing_and_vulnerability_checks() {
 
 #[test]
 fn reaction_shield_retention_requires_a_grounded_observation() {
-    let rules = resolved(sequence("auto_roll:20:12", "up_air:3"));
+    let rules = resolved(sequence("auto_roll:20:12", "jab:1,up_air:3"));
     for situation in [crate::fighters::native_states::situation::GROUND,
         crate::fighters::native_states::situation::AIR] {
         let mut engine = Engine::default();
         let targets = [Some(target(0., 5.)), None, None, None, None, None, None, None];
-        let first = engine.sample_simple_ready(true, &rules, AssistSettings::default(),
-            context(0.), targets, None, [true; 3]);
+        let first = engine.sample_simple_ready(true, &rules, settings(),
+            GameplayContext { can_act: true, ..context(0.) }, targets, None, [true; 3]);
         assert_ne!(first.requested & MAPPER_A, 0);
         let c = GameplayContext {
             situation,
             status: crate::fighters::native_states::status::GUARD,
             ..context(1.)
         };
-        let out = engine.sample_simple_ready(true, &rules, AssistSettings::default(),
+        let out = engine.sample_simple_ready(true, &rules, settings(),
             c, targets, None, [false; 3]);
         assert_ne!(out.requested & MAPPER_A, 0);
         assert_eq!(out.requested & MAPPER_ZR != 0,
@@ -409,7 +415,7 @@ fn airborne_reactions_buffer_only_compatible_fresh_tapes_and_cancel_on_new_hit()
         let out = engine.sample_simple_ready(
             true,
             &rules,
-            AssistSettings::default(),
+            settings(),
             c,
             targets,
             None,
@@ -430,7 +436,7 @@ fn airborne_reactions_buffer_only_compatible_fresh_tapes_and_cancel_on_new_hit()
                 .sample_simple_ready(
                     true,
                     &rules,
-                    AssistSettings::default(),
+                    settings(),
                     stunned,
                     targets,
                     Some(target(1., 5.).opponent(situation::GROUND, None)),
@@ -449,11 +455,11 @@ fn reliability_unrelated_noncombat_follow_does_not_consume_available_reaction() 
     let t = target(0.0, 5.0);
     let targets = [Some(t), None, None, None, None, None, None, None];
     let unrelated = Opponent { id: 8, status: crate::fighters::native_states::status::DEAD, ..Default::default() };
-    let output = engine.sample_simple_ready(true, &rules, AssistSettings::default(), context(0.0), targets, Some(unrelated), [true; 3]);
+    let output = engine.sample_simple_ready(true, &rules, settings(), context(0.0), targets, Some(unrelated), [true; 3]);
     assert_ne!(output.requested & MAPPER_A, 0);
     assert_eq!(engine.target, Some(t.id));
     let locked_dead = Opponent { id: t.id, ..unrelated };
-    assert_ne!(engine.sample_simple_ready(true, &rules, AssistSettings::default(), context(1.0), targets, Some(locked_dead), [true; 3]).requested & MAPPER_A, 0);
+    assert_ne!(engine.sample_simple_ready(true, &rules, settings(), context(1.0), targets, Some(locked_dead), [true; 3]).requested & MAPPER_A, 0);
     assert!(engine.plan.is_some());
 }
 
@@ -463,7 +469,7 @@ fn reliability_suppressed_unattempted_event_can_start_but_cancelled_tape_cannot_
     let mut engine = Engine::default();
     let t = target(0., 5.);
     let targets = [Some(t), None, None, None, None, None, None, None];
-    let settings = AssistSettings::default();
+    let settings = settings();
     assert_eq!(engine.sample_simple_ready(false, &rules, settings, context(0.), targets, None, [true; 3]).owned, 0);
     assert!(!engine.tracks[0].unwrap().used);
     engine.suspend();
@@ -479,8 +485,8 @@ fn reliability_unattempted_event_expires_when_observed_missing_or_ended() {
     for next in [None, Some(Target { status: 0, ..target(1., 5.) })] {
         let mut engine = Engine::default();
         let targets = [Some(target(0., 5.)), None, None, None, None, None, None, None];
-        engine.sample_simple_ready(false, &rules, AssistSettings::default(), context(0.), targets, None, [true; 3]);
-        engine.sample_simple_ready(false, &rules, AssistSettings::default(), context(1.), [next, None, None, None, None, None, None, None], None, [true; 3]);
+        engine.sample_simple_ready(false, &rules, settings(), context(0.), targets, None, [true; 3]);
+        engine.sample_simple_ready(false, &rules, settings(), context(1.), [next, None, None, None, None, None, None, None], None, [true; 3]);
         assert!(engine.tracks.iter().all(Option::is_none));
     }
 }
@@ -490,7 +496,7 @@ fn reliability_literal_reaction_tail_survives_missing_follow_and_does_not_retime
     let rules = resolved(sequence("auto_roll:20:12", "jab:4,b:1"));
     let mut engine = Engine::default();
     let targets = [Some(target(0., 5.)), None, None, None, None, None, None, None];
-    let settings = AssistSettings::default();
+    let settings = settings();
     assert_ne!(engine.sample_simple_ready(true, &rules, settings, context(0.), targets, None, [true; 3]).requested & MAPPER_A, 0);
     assert_ne!(engine.sample_simple_ready(true, &rules, settings, context(2.), [None; 8], None, [false; 3]).requested & MAPPER_A, 0);
     let out = engine.sample_simple_ready(true, &rules, settings, context(5.), [None; 8], None, [false; 3]);
@@ -504,22 +510,22 @@ fn reliability_pending_up_b_receipt_still_requires_locked_follow() {
     let mut engine = Engine::default();
     let targets = [Some(target(0., 5.)), None, None, None, None, None, None, None];
     let c = GameplayContext { can_act: true, ..context(0.) };
-    assert_ne!(engine.sample_simple_ready(true, &rules, AssistSettings::default(), c, targets, None, [true; 3]).requested & MAPPER_B, 0);
+    assert_ne!(engine.sample_simple_ready(true, &rules, settings(), c, targets, None, [true; 3]).requested & MAPPER_B, 0);
     engine.attempted_up_special(0, 7);
     engine.mapped_up_special(0, 7);
     assert!(engine.up_b_receipt_pending());
-    let out = engine.sample_simple_ready(true, &rules, AssistSettings::default(), GameplayContext { motion_frame: 1., ..c }, [None; 8], None, [false; 3]);
+    let out = engine.sample_simple_ready(true, &rules, settings(), GameplayContext { motion_frame: 1., ..c }, [None; 8], None, [false; 3]);
     assert_eq!(out.owned, 0);
     assert!(!engine.committed());
 }
 
 #[test]
 fn reliability_spatial_reaction_still_requires_locked_follow() {
-    let rules = resolved(sequence("auto_roll:20:12", "opponent_input:a:1:0:4"));
+    let rules = resolved(sequence("auto_roll:20:12", "jab:1,opponent_input:a:1:0:4"));
     let mut engine = Engine::default();
     let targets = [Some(target(0., 5.)), None, None, None, None, None, None, None];
-    engine.sample_simple_ready(true, &rules, AssistSettings::default(), context(0.), targets, None, [true; 3]);
-    let out = engine.sample_simple_ready(true, &rules, AssistSettings::default(), context(1.), [None; 8], None, [false; 3]);
+    engine.sample_simple_ready(true, &rules, settings(), context(0.), targets, None, [true; 3]);
+    let out = engine.sample_simple_ready(true, &rules, settings(), context(1.), [None; 8], None, [false; 3]);
     assert_eq!(out.owned, 0);
     assert_eq!(engine.feedback, Feedback::MissingTarget);
     assert!(!engine.committed());
@@ -554,7 +560,7 @@ fn automatic_recovery_rolls_rearm_without_confusing_getup_attacks() {
                 .sample_simple_ready(
                     true,
                     &rules,
-                    AssistSettings::default(),
+                    settings(),
                     context(frame),
                     targets,
                     None,
@@ -624,6 +630,72 @@ fn scoped_regression_roll_dispatch_ignores_automatic_event_recipes() {
 }
 
 #[test]
+fn unverified_or_late_contact_does_not_spend_reaction_event() {
+    for trigger in ["auto_roll:20:12", "roll:any:0:20:12:any:1"] {
+        for rejected in [
+            Target { actionable_in: None, ..target(0., 5.) },
+            Target { vulnerable_in: None, ..target(0., 5.) },
+            Target { actionable_in: Some(1.), ..target(0., 5.) },
+        ] {
+            let rules = resolved(sequence(trigger, "a:3"));
+            let mut engine = Engine::default();
+            let automatic = trigger.starts_with("auto_");
+            let observe = |engine: &mut Engine, c, t| {
+                if automatic {
+                    engine.sample_simple_ready(true, &rules, settings(), c,
+                        [Some(t), None, None, None, None, None, None, None], None, [true; 3])
+                } else {
+                    sample(engine, &rules, c, t)
+                }
+            };
+            let out = observe(&mut engine, context(0.), rejected);
+            assert_eq!(out.owned, 0, "{trigger}");
+            assert!(!engine.committed());
+            assert!(!engine.tracks[0].unwrap().used);
+            assert_ne!(observe(&mut engine, context(1.), target(1., 5.)).requested & MAPPER_A, 0);
+            assert!(engine.committed());
+            assert!(engine.tracks[0].unwrap().used);
+            engine.cancel();
+            assert_ne!(observe(&mut engine, context(2.), target(0., 5.)).requested & MAPPER_A, 0);
+        }
+    }
+}
+
+#[test]
+fn nonoffensive_tape_does_not_require_known_contact() {
+    let rules = resolved(sequence("auto_roll:20:12", "wait:3"));
+    let mut engine = Engine::default();
+    let t = Target { vulnerable_in: None, actionable_in: None, ..target(0., 5.) };
+    engine.sample_simple_ready(true, &rules, settings(), context(0.),
+        [Some(t), None, None, None, None, None, None, None], None, [true; 3]);
+    assert!(engine.committed());
+    assert!(engine.tracks[0].unwrap().used);
+}
+
+#[test]
+fn ambiguous_attack_recipes_abstain_without_spending_reaction_event() {
+    for actions in ["down_smash:1", "up_air:3", "opponent_input:a:1:0:4", "cstick"] {
+        for trigger in ["auto_roll:20:12", "roll:any:0:20:12:any:1"] {
+            let mut seq = sequence(trigger, if actions == "cstick" { "a:1" } else { actions });
+            if actions == "cstick" {
+                seq.actions[0] = Action::CStick { stick: [1., 0.], frames: 1 };
+            }
+            let rules = resolved(seq);
+            let mut engine = Engine::default();
+            let out = if trigger.starts_with("auto_") {
+                engine.sample_simple_ready(true, &rules, settings(), context(0.),
+                    [Some(target(0., 5.)), None, None, None, None, None, None, None], None, [true; 3])
+            } else {
+                sample(&mut engine, &rules, context(0.), target(0., 5.))
+            };
+            assert_eq!(out.owned, 0, "{trigger}: {actions}");
+            assert!(!engine.committed());
+            assert!(!engine.tracks[0].unwrap().used);
+        }
+    }
+}
+
+#[test]
 fn one_attempt_per_roll_and_new_roll_rearms() {
     let r = resolved(sequence("roll:any:0:20:12:any:1", "jab:1"));
     let mut e = Engine::default();
@@ -641,7 +713,7 @@ fn one_attempt_per_roll_and_new_roll_rearms() {
 /// Regression test for `crossing_survives_exact_zero_and_priority_chooses_the_first_match`.
 #[test]
 fn crossing_survives_exact_zero_and_priority_chooses_the_first_match() {
-    let r = resolved(sequence("roll_cross:any:0:20:12:any:1", "down_smash:4"));
+    let r = resolved(sequence("roll_cross:any:0:20:12:any:1", "jab:4"));
     let mut e = Engine::default();
     assert_eq!(sample(&mut e, &r, context(1.), target(1., 4.)).requested, 0);
     sample(&mut e, &r, context(2.), target(2., 0.));
@@ -700,4 +772,17 @@ fn spatial_response_requires_fresh_target_and_no_new_plan_starts_in_stop() {
     sample(&mut e, &r, c, target(2., 5.));
     assert!(!e.committed());
     assert_eq!(e.feedback, Feedback::MissingTarget);
+}
+
+#[test]
+fn unverified_first_actor_does_not_hide_a_later_known_opening() {
+    let rules = resolved(sequence("auto_roll:20:12", "a:3"));
+    let unknown = Target { actionable_in: None, ..target(0., 5.) };
+    let known = Target { id: 8, ..target(0., 6.) };
+    let mut engine = Engine::default();
+    let out = engine.sample_simple_ready(true, &rules, settings(), context(0.),
+        [Some(unknown), Some(known), None, None, None, None, None, None], None, [true; 3]);
+    assert_ne!(out.requested & MAPPER_A, 0);
+    assert_eq!(engine.target(), Some(known.id));
+    assert!(!engine.tracks[0].unwrap().used);
 }

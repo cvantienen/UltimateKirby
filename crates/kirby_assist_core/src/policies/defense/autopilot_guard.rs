@@ -12,6 +12,18 @@ pub enum IncomingAssessment {
 }
 
 impl IncomingAssessment {
+    /// Measured contacts outrank warnings; among contacts retain the earliest.
+    pub fn merge(self, candidate: Self) -> Self {
+        let rank = |value: Self| match value {
+            Self::ObservedGeometry { time: Some(time), hit: true, .. }
+                if time.is_finite() && time >= 0. => (3, -time),
+            value if value.requires_guard() => (2, 0.),
+            Self::ObservedGeometry { .. } => (1, 0.),
+            _ => (0, 0.),
+        };
+        if rank(candidate) > rank(self) { candidate } else { self }
+    }
+
     pub const fn requires_guard(self) -> bool {
         match self {
             Self::Clear => false,

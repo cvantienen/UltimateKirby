@@ -1,10 +1,10 @@
 use super::*;
 use crate::fighters::fighter_profiles::FighterProfiles;
+use crate::sequence_config::Catalog as FileCatalog;
 use crate::shared::native_input::MAPPER_A as A;
 use crate::shared::native_input::MAPPER_B as B;
 use crate::shared::native_input::MAPPER_X;
 use crate::shared::native_input::MAPPER_Y as Y;
-use crate::sequence_config::Catalog as FileCatalog;
 /// Returns the `presets` result.
 fn presets() -> MenuPresets {
     let file=FileCatalog::parse("[yoshi.neutral.alpha]\nname=Alpha\nstart_delay=0\nactions=a\n[yoshi.neutral.beta]\nname=Beta\nstart_delay=0\nactions=b\n").unwrap();
@@ -17,14 +17,35 @@ fn run_action(menu: &mut MenuSelection, p: &MenuPresets, label: &str) {
 }
 fn tap(menu: &mut MenuSelection, p: &MenuPresets, button: u32) {
     let action = match button {
-        B => Some(if menu.managing() { "Back" } else { "Manage recipe" }),
+        B => Some(if menu.managing() {
+            "Back"
+        } else {
+            "Manage recipe"
+        }),
         A if menu.managing() => Some("Confirm selected item / erase character"),
-        Y => Some(if menu.managing() { "Save name" } else { "Save sequence" }),
-        MAPPER_X => Some(if menu.managing() { "Insert character" } else { "Test / stop sequence" }),
-        MENU_STICK_CLICK => Some(if menu.recipe_editing { "Back" } else { "Edit sequence" }),
+        Y => Some(if menu.managing() {
+            "Save name"
+        } else {
+            "Save sequence"
+        }),
+        MAPPER_X => Some(if menu.managing() {
+            "Insert character"
+        } else {
+            "Test / stop sequence"
+        }),
+        MENU_STICK_CLICK => Some(if menu.recipe_editing {
+            "Back"
+        } else {
+            "Edit sequence"
+        }),
         DPAD_RIGHT if menu.recipe_editing && !menu.managing() => {
-            let key = (menu.row.slot().unwrap() as usize, menu.choices[menu.row.slot().unwrap() as usize]);
-            menu.editor.as_ref().is_some_and(|editor| !editor.repeatable(key))
+            let key = (
+                menu.row.slot().unwrap() as usize,
+                menu.choices[menu.row.slot().unwrap() as usize],
+            );
+            menu.editor
+                .as_ref()
+                .is_some_and(|editor| !editor.repeatable(key))
                 .then_some("Change focused field")
         }
         _ => None,
@@ -168,9 +189,9 @@ fn closing_or_match_reset_exits_manager_without_deleting_or_renaming() {
 /// Regression test for `empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe`.
 #[test]
 fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
+    use crate::policies::ledge_trap::LedgeTrap;
     use crate::shared::observations::gameplay::GameplayContext;
     use crate::shared::observations::gameplay::Opponent;
-    use crate::policies::ledge_trap::LedgeTrap;
     for kind in [10, 11] {
         let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
         let profile = profiles.profile(kind).unwrap();

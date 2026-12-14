@@ -376,13 +376,22 @@ impl MenuSelection {
     }
     /// Unmarked rename buffer, UTF-8 byte cursor and active controller picker label.
     pub fn rename_presentation(&self) -> Option<(&str, usize, &'static str)> {
-        let catalog::Mode::Name { text, cursor, picker } = &self.catalog.as_ref()?.mode else {
+        let catalog::Mode::Name {
+            text,
+            cursor,
+            picker,
+        } = &self.catalog.as_ref()?.mode
+        else {
             return None;
         };
-        Some((std::str::from_utf8(text).ok()?, *cursor, match picker {
-            catalog::NamePicker::Alphabet => "Alphabet",
-            catalog::NamePicker::Terms => "Predefined terms",
-        }))
+        Some((
+            std::str::from_utf8(text).ok()?,
+            *cursor,
+            match picker {
+                catalog::NamePicker::Alphabet => "Alphabet",
+                catalog::NamePicker::Terms => "Predefined terms",
+            },
+        ))
     }
 
     /// Current source display name only while the catalog delete confirmation is active.
@@ -426,9 +435,19 @@ impl MenuSelection {
         }
         self.source(presets, slot, index).map(|s| s.sequence())
     }
-    pub fn recipe_preview_timing(&self, presets: &MenuPresets, slot: PresetSlot, index: usize) -> Option<Vec<(u32, bool)>> {
+    pub fn recipe_preview_timing(
+        &self,
+        presets: &MenuPresets,
+        slot: PresetSlot,
+        index: usize,
+    ) -> Option<Vec<(u32, bool)>> {
         self.recipe_snapshot(presets, slot, index)
-            .filter(|sequence| sequence.actions().iter().any(|action| *action != crate::sequence_config::Action::Empty))
+            .filter(|sequence| {
+                sequence
+                    .actions()
+                    .iter()
+                    .any(|action| *action != crate::sequence_config::Action::Empty)
+            })
             .map(editor::RecipeEditor::preview_timing)
     }
 

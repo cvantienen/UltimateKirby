@@ -42,7 +42,10 @@ Final directional readiness, continuous contact and floor checks remain separate
   input delay and known vulnerability/actionability deadlines. Bounded analytic
   range crossings handle fast targets that enter and leave between whole frames;
   relative gravity and terminal-speed transitions remain represented. Missing move
-  data uses current roots; invalid required motion data abstains. This is an
+  startup or vulnerability/actionability deadlines abstain from attacking. Active
+  enemy hitboxes and incoming shield threats also block fresh spacing attacks.
+  Fighter catalog walk/air speeds supply movement estimates; configured stick
+  caps and live velocity still apply. This is an
   estimated root-range envelope, not native hitbox reach or guaranteed contact.
 - Ground requests use half-strength main stick, a delivered direction/Attack
   release preparation, then A. Horizontal ground attacks wait for native facing.

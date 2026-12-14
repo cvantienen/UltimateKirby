@@ -181,9 +181,12 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
     let spot_observation = collect_spot_dodge(p);
     let damage = collect_damage(p, combat.outward);
     let oos_follow = rule_observation.and_then(|(_, _, follow)| follow);
-    let spacing_observation = collect_spacing(p);
-    let spacing_requires_guard = p.policy.spacing_held && ledge.guard_threat;
-    let oos_context = collect_oos_context(p, oos_readiness, ledge.guard_threat);
+    let mut spacing_observation = collect_spacing(p);
+    if let Some((context, _)) = spacing_observation.as_mut() {
+        context.shield_threat = shield_threat;
+    }
+    let spacing_requires_guard = p.policy.spacing_held && shield_threat;
+    let oos_context = collect_oos_context(p, oos_readiness, shield_threat);
     let reflect_observation = collect_reflect(p);
     let counter_observation = collect_counter(p);
     Collected {
@@ -271,6 +274,12 @@ pub(super) unsafe fn collect_spacing(
         position,
         facing: p.reads.facing(p.object),
         velocity: [p.reads.speed_x(p.object), p.reads.speed_y(p.object)],
+        ground_brake: (available && p.own.native.situation
+            == kirby_assist_core::fighters::native_states::situation::GROUND)
+            .then(|| p.reads.ground_brake(p.object)).flatten(),
+        air_physics: (available && p.own.native.situation
+            == kirby_assist_core::fighters::native_states::situation::AIR)
+            .then(|| observations::native_air_physics(p.object)).flatten(),
         can_control: available
             && (p.own.native.situation == kirby_assist_core::fighters::native_states::situation::GROUND
                 && matches!(p.own.native.status, kirby_assist_core::fighters::native_states::status::WAIT

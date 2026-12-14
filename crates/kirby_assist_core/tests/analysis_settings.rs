@@ -11,24 +11,9 @@ use kirby_assist_core::shared::survival::tech_prediction;
 use kirby_assist_core::shared::survival::tech_prediction::Body;
 
 #[test]
-fn retired_roll_settings_remain_loadable_hidden_and_are_omitted_on_save() {
-    let source = "[kirby.settings]\n\
-        punish_down_reach = 14\n\
-        punish_forward_reach = 22\n\
-        punish_height = 8\n\
-        roll_smash_height = 6\n\
-        roll_smash_watch = 64\n\
-        roll_grab_height = 4\n\
-        roll_grab_watch = 32\n";
-    let original = Catalog::parse(source).unwrap().tuning[&6];
-    for i in PUNISH_DOWN_REACH..=ROLL_GRAB_WATCH {
-        assert!(original.0[i].is_some());
-        assert!(!Tuning::visible(6, i));
-    }
-    let saved = persist::update_tuning(source, 6, original).unwrap();
-    let reparsed = Catalog::parse(&saved).unwrap().tuning[&6];
-    for i in PUNISH_DOWN_REACH..=ROLL_GRAB_WATCH {
-        assert_eq!(reparsed.0[i], None, "{}", KEYS[i]);
+fn removed_roll_settings_are_rejected() {
+    for key in ["punish_down_reach", "punish_forward_reach", "punish_height", "roll_smash_height", "roll_smash_watch", "roll_grab_height", "roll_grab_watch"] {
+        assert!(Catalog::parse(&format!("[kirby.settings]\n{key}=1\n")).is_err(), "{key}");
     }
 }
 #[test]
@@ -201,13 +186,7 @@ fn saved_values_round_trip_per_fighter_and_leave_recipe_inputs_unchanged() {
     let updated = persist::update_tuning(source, 5, t).unwrap();
     assert!(updated.starts_with(source));
     let c = Catalog::parse(&updated).unwrap();
-    let mut expected = t;
-    for i in (PUNISH_DOWN_REACH..=ROLL_GRAB_WATCH)
-        .chain(AUTO_SPACING_GROUND_MOVE..=AUTO_SPACING_AERIAL_COMMITMENT)
-        .chain(AUTO_SPACING_MINIMUM_DRIFT..=AUTO_SPACING_BRAKING_DISTANCE)
-    {
-        expected.0[i] = None;
-    }
+    let expected = t;
     assert_eq!(c.tuning[&5], expected);
     assert!(c.tuning.get(&6).is_none());
     let mut custom = Tuning::default();
@@ -240,7 +219,6 @@ fn zero_shield_tail_still_shields_an_actual_threat_and_specialist_rows_are_filte
 #[test]
 fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
     use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
-    use kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
     use kirby_assist_core::settings_menu::MenuRow;
     use kirby_assist_core::settings_menu::MenuSelection;
     let p = MenuPresets::default();
@@ -262,27 +240,12 @@ fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
         panel.body,
         panel.focus
     );
-    m.tuning_row = AUTO_GRAB_FAR;
-    let panel = m.recipe_panel(&p);
-    assert!(panel.focus.unwrap() < panel.body.len());
-    assert!(!panel.body.iter().any(|s| s.contains("approach range")));
-    assert!(panel.body[panel.focus.unwrap()].contains(LABELS[TILT_TURN_DOWN]));
-    m.input(kirby_assist_core::shared::native_input::MAPPER_L, &p);
-    assert_eq!(m.tuning_row, TILT_TURN_DOWN);
     m.tuning_row = usize::MAX;
     let panel = m.recipe_panel(&p);
     assert!(
         panel.focus.unwrap() < panel.body.len(),
         "retired/invalid focus cannot address past the visible rows"
     );
-    m.tuning_row = PUNISH_HEIGHT;
-    m.input(kirby_assist_core::shared::native_input::MAPPER_L, &p);
-    assert_eq!(m.tuning_row, SHIELD_SCAN_X);
-    m.input(
-        kirby_assist_core::shared::native_input::MAPPER_L | DPAD_DOWN,
-        &p,
-    );
-    assert_eq!(m.tuning_row, SHIELD_SCAN_Y);
     m.tuning_row = usize::MAX;
     m.input(kirby_assist_core::shared::native_input::MAPPER_L, &p);
     assert!(Tuning::visible(15, m.tuning_row));
@@ -347,21 +310,12 @@ fn menu_automatic_grab_values_match_full_defaults_for_every_registered_fighter()
         let base = profile.apply(AssistSettings::default());
         let values = Tuning::values(base);
         let default = Tuning::default();
-        assert_eq!(
-            default.auto_grab_ranges(kind, profile.grab.grab.standing_range),
-            (values[AUTO_GRAB_CLOSE], values[AUTO_GRAB_FAR]),
-            "fighter {kind}"
-        );
-        for (close, far) in [(None, Some(8.)), (Some(40.), None), (Some(9.), Some(35.))] {
-            let mut t = Tuning::default();
-            t.0[AUTO_GRAB_CLOSE] = close;
-            t.0[AUTO_GRAB_FAR] = far;
-            let old_close = t.value(AUTO_GRAB_CLOSE, values[AUTO_GRAB_CLOSE]);
-            let old_far = t.value(AUTO_GRAB_FAR, values[AUTO_GRAB_FAR]).max(old_close);
-            assert_eq!(
-                t.auto_grab_ranges(kind, profile.grab.grab.standing_range),
-                (old_close, old_far)
-            );
+        assert_eq!(default.auto_grab_range(kind, profile.grab.grab.standing_range), values[AUTO_GRAB_CLOSE]);
+        for close in [None, Some(40.), Some(9.)] {
+            let mut tuning = Tuning::default();
+            tuning.0[AUTO_GRAB_CLOSE] = close;
+            assert_eq!(tuning.auto_grab_range(kind, profile.grab.grab.standing_range),
+                close.unwrap_or(values[AUTO_GRAB_CLOSE]));
         }
     }
 }

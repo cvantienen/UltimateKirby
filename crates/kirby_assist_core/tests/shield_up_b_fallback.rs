@@ -61,7 +61,7 @@ fn targets(x: f32) -> [Option<Target>; 8] {
             situation: kirby_assist_core::fighters::native_states::situation::GROUND,
             velocity_x: 0.,
             vulnerable_in: Some(0.),
-            actionable_in: None,
+            actionable_in: Some(60.),
         }),
         None,
         None,
@@ -79,11 +79,13 @@ fn follow(target: Target) -> Opponent {
         position: target.position,
         velocity: [target.velocity_x, 0.],
         vulnerable: target.vulnerable_in == Some(0.),
+        vulnerable_in: target.vulnerable_in,
+        actionable_in: target.actionable_in,
         motion: Some(MotionTiming {
             kind: target.motion,
             frame: target.frame,
             rate: target.rate,
-            remaining: None,
+            remaining: target.actionable_in,
         }),
         ..Default::default()
     }
@@ -131,7 +133,11 @@ fn explicit_backup_for(kind: i32) -> AutomaticConfig<'static> {
     } else {
         &OTHER
     };
-    AutomaticConfig{backup:Some(cell.get_or_init(||{
+    static GRAB: std::sync::OnceLock<kirby_assist_core::sequence_config::Sequence> =
+        std::sync::OnceLock::new();
+    AutomaticConfig{shield_grab:Some(GRAB.get_or_init(||{
+        Catalog::parse("[bowser.roll.grab]\nstart_delay=0\nreaction=auto_shield_grab:22:24\nactions=input:r:0:0:4\n").unwrap().entries()[0].sequence
+    })),backup:Some(cell.get_or_init(||{
         Catalog::parse("[bowser.roll.backup]\nstart_delay=0\nreaction=auto_shield_backup:22:24\nactions=up_b:4\n").unwrap().entries()[0].sequence
     })),..Default::default()}
 }
@@ -175,7 +181,7 @@ fn front_grab_wins_and_close_ungrabbable_targets_receive_up_b_in_the_same_observ
             })
         );
         assert_eq!(o.shield_up_b_pending(), expected & MAPPER_B != 0);
-        assert_eq!(o.automatic_grab_pending(), expected & MAPPER_R != 0);
+        assert_eq!(o.configured_committed(), expected & MAPPER_R != 0);
     }
 }
 #[test]
@@ -388,7 +394,7 @@ fn roll_up_b_wins_before_new_shield_fallback_and_active_fallback_cannot_become_a
     ts[0].as_mut().unwrap().status = kirby_assist_core::fighters::native_states::ESCAPE_F;
     let mut e = Engine::default();
     let mut o = OutOfShield::new();
-    let reaction = e.sample_simple(true, &rules, AssistSettings::default(), lc(0.), ts, None);
+    let reaction = e.sample_simple(true, &rules, AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() }, lc(0.), ts, None);
     assert_ne!(reaction.requested & MAPPER_B, 0);
     assert_eq!(
         sample(&mut o, reaction.owned == 0, c(0.), lc(0.), ts).owned,
@@ -545,7 +551,7 @@ fn roll_priority_is_rechecked_when_a_cancelled_fallback_proposes_a_fresh_grab() 
     let out = engine.sample_simple(
         owner.allows(Owner::RollRead),
         &rules,
-        AssistSettings::default(),
+        AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() },
         lc(1.),
         next,
         None,

@@ -134,11 +134,9 @@ pub(super) struct CombatState {
     /// Whether a ledge interaction is active in the current observation.
     pub(super) ledge_active: bool,
     /// Mapper tick of the last ledge-edge search.
-    pub(super) ledge_seek_tick: Option<i64>,
     /// Mapper tick of the last trump-edge search.
     pub(super) trump_seek_tick: Option<i64>,
     /// Last copied ground-ledge position and approach facts.
-    pub(super) ledge_position: Option<LedgePosition>,
     /// Projectile-reflector policy state, including receipts.
     pub(super) reflector: kirby_assist_core::fighters::game_and_watch::Runtime,
     /// Counter policy and current controller proposal.
@@ -349,7 +347,7 @@ impl State {
             self.survival.spot_dodge.preempt(plan.keep_dodge_defense);
         }
         if !plan.keep_spacing {
-            if keep.is_none() && self.lifecycle_modes().spacing_held {
+            if self.lifecycle_modes().spacing_held {
                 self.combat.spacing.suspend_for_manual();
             } else {
                 self.combat.spacing.reset();
@@ -414,9 +412,7 @@ impl State {
                 ledge: kirby_assist_core::policies::ledge_trap::Runtime::new(),
                 ledge_visits: kirby_assist_core::policies::ledge_trap::LedgeVisits::new(),
                 ledge_active: false,
-                ledge_seek_tick: None,
                 trump_seek_tick: None,
-                ledge_position: None,
                 reflector: kirby_assist_core::fighters::game_and_watch::Runtime::new(),
                 counter: kirby_assist_core::fighters::auto_counter::Runtime::new(),
                 trump: None,
@@ -477,8 +473,6 @@ impl State {
         self.survival.clear_guard();
         self.combat.ledge.discard_policy();
         self.combat.ledge.clear_output();
-        self.combat.ledge_position = None;
-        self.combat.ledge_seek_tick = None;
         self.combat.trump_seek_tick = None;
         self.combat.trump = None;
         self.combat.trump_output = ControllerOutput::default();

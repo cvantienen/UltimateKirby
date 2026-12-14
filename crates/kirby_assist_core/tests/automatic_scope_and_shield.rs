@@ -14,8 +14,14 @@ use kirby_assist_core::shared::observations::gameplay::Opponent;
 mod support;
 use support::{
     actionable_context as own, bowser_settings as settings, dodge_followup as recipe,
-    stationary_targets as targets, vulnerable_opponent as enemy,
+    stationary_targets, vulnerable_opponent as enemy,
 };
+
+fn targets(status: i32) -> [Option<kirby_assist_core::shared::observations::gameplay::ObservedOpponent>; 8] {
+    let mut targets = stationary_targets(status);
+    targets[0].as_mut().unwrap().actionable_in = Some(120.);
+    targets
+}
 
 #[test]
 fn busy_native_states_never_acquire_even_with_a_cancel_flag() {

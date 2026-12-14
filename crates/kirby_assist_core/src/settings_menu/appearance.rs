@@ -140,13 +140,7 @@ impl MenuSelection {
 
     pub fn appearance_panel(&self) -> RecipePanel {
         let v = self.appearance.validated();
-        let themes = [
-            "Teal",
-            "Blue",
-            "Amber",
-            "Violet",
-            "High contrast",
-        ];
+        let themes = ["Teal", "Blue", "Amber", "Violet", "High contrast"];
         let anchors = [
             "Top left",
             "Top right",
@@ -181,9 +175,17 @@ impl MenuSelection {
         };
         for (index, text) in panel.body.iter().enumerate() {
             let widget = match index {
-                0 => PanelWidget::Choice { label: "Accent color".into(), value: themes[v.theme as usize].into() },
-                5 => PanelWidget::Choice { label: "Anchor".into(), value: anchors[v.anchor as usize].into() },
-                12 | 13 => PanelWidget::Action { label: text.clone() },
+                0 => PanelWidget::Choice {
+                    label: "Accent color".into(),
+                    value: themes[v.theme as usize].into(),
+                },
+                5 => PanelWidget::Choice {
+                    label: "Anchor".into(),
+                    value: anchors[v.anchor as usize].into(),
+                },
+                12 | 13 => PanelWidget::Action {
+                    label: text.clone(),
+                },
                 _ => {
                     let (label, value, min, max, percent) = match index {
                         1 => ("UI scale", v.scale, 50, 200, true),
@@ -198,11 +200,17 @@ impl MenuSelection {
                         11 => ("Background opacity", v.opacity, 35, 100, true),
                         _ => unreachable!(),
                     };
-                    PanelWidget::Meter { label: label.into(), fraction: (value - min) as f32 / (max - min) as f32,
-                        value: format!("{value}{}", if percent { "%" } else { " px" }) }
+                    PanelWidget::Meter {
+                        label: label.into(),
+                        fraction: (value - min) as f32 / (max - min) as f32,
+                        value: format!("{value}{}", if percent { "%" } else { " px" }),
+                    }
                 }
             };
-            panel.rows.push(PanelRow { field: Some(PanelField::Appearance(index)), widget });
+            panel.rows.push(PanelRow {
+                field: Some(PanelField::Appearance(index)),
+                widget,
+            });
         }
         panel
     }

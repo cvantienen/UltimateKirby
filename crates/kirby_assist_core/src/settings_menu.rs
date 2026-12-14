@@ -181,25 +181,27 @@ pub enum MenuRow {
     RollRules,
     /// `FighterSettings` option in the `MenuRow` Smash policy state.
     FighterSettings,
-    /// `ShieldPressure` option in the `MenuRow` Smash policy state.
-    ShieldPressure,
     /// `L3Sequence` option in the `MenuRow` Smash policy state.
     L3Sequence,
     /// `R3Sequence` option in the `MenuRow` Smash policy state.
     R3Sequence,
     /// `AutoReflect` option in the `MenuRow` Smash policy state.
     AutoReflect,
-    /// Configured fighter counter.
-    AutoCounter,
+    /// Shared manual movement cap for held L modes.
+    AutoWalk,
     /// Experimental launch DI.
     AutoDi,
     /// Experimental hitstop SDI.
     AutoSdi,
     AutoShield,
+    TiltTurnDown,
+    TiltTurnForward,
+    TiltTurnUp,
+    CounterAim,
 }
 impl MenuRow {
     /// `ALL` is a configuration value used by the Smash runtime.
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 36] = [
         Self::Neutral,
         Self::Jump,
         Self::Roll,
@@ -225,14 +227,17 @@ impl MenuRow {
         Self::LedgePage,
         Self::RollRules,
         Self::FighterSettings,
-        Self::ShieldPressure,
         Self::L3Sequence,
         Self::R3Sequence,
         Self::AutoReflect,
-        Self::AutoCounter,
+        Self::AutoWalk,
         Self::AutoDi,
         Self::AutoSdi,
         Self::AutoShield,
+        Self::TiltTurnDown,
+        Self::TiltTurnForward,
+        Self::TiltTurnUp,
+        Self::CounterAim,
     ];
     /// Returns the selected recipe slot.
     pub fn slot(self) -> Option<PresetSlot> {
@@ -271,7 +276,6 @@ impl MenuRow {
             Self::R3Sequence => "R3 button",
             Self::RollRead => "Legacy roll read",
             Self::RollRules => "Auto react",
-            Self::ShieldPressure => "Shield pressure",
             Self::FighterSettings => "Fighter settings",
             Self::AutoMash => "Auto-mash",
             Self::IdleCrouch => "Idle crouch",
@@ -283,7 +287,11 @@ impl MenuRow {
             Self::OutOfShield => "Automatic grabs",
             Self::AutoReflect => "Auto-reflect",
             Self::AutoShield => "Auto-shield",
-            Self::AutoCounter => "Auto-counter",
+            Self::AutoWalk => "Auto Walk",
+            Self::TiltTurnDown => "Face down tilt",
+            Self::TiltTurnForward => "Face forward tilt",
+            Self::TiltTurnUp => "Face up tilt",
+            Self::CounterAim => "Aim confirmed counter",
             Self::AutoDi => "Auto DI (experimental)",
             Self::AutoSdi => "Auto SDI (experimental)",
             Self::ButtonsPage => "Button recipes",
@@ -296,11 +304,26 @@ impl MenuRow {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PanelWidget {
     Text,
-    Field { label: String, value: String },
-    Choice { label: String, value: String },
-    Toggle { label: String, enabled: bool },
-    Action { label: String },
-    Meter { label: String, fraction: f32, value: String },
+    Field {
+        label: String,
+        value: String,
+    },
+    Choice {
+        label: String,
+        value: String,
+    },
+    Toggle {
+        label: String,
+        enabled: bool,
+    },
+    Action {
+        label: String,
+    },
+    Meter {
+        label: String,
+        fraction: f32,
+        value: String,
+    },
 }
 
 /// Stable identity of an editable field, independent of its displayed row.
@@ -333,9 +356,17 @@ impl RecipePanel {
         self.push_field(text, None, widget);
     }
 
-    pub(super) fn push_field(&mut self, text: String, field: Option<PanelField>, widget: PanelWidget) {
+    pub(super) fn push_field(
+        &mut self,
+        text: String,
+        field: Option<PanelField>,
+        widget: PanelWidget,
+    ) {
         while self.rows.len() < self.body.len() {
-            self.rows.push(PanelRow { field: None, widget: PanelWidget::Text });
+            self.rows.push(PanelRow {
+                field: None,
+                widget: PanelWidget::Text,
+            });
         }
         self.body.push(text);
         self.rows.push(PanelRow { field, widget });
@@ -387,7 +418,6 @@ pub struct MenuSelection {
     pub roll_rules: bool,
     /// Native runtime uses the simplified event controller; legacy readers stay loadable.
     pub simplified_reactions: bool,
-    pub shield_pressure: bool,
     pub rule_toggles: u8,
     pub rule_button_mask: u32,
     rule_binding_stamp: Option<u64>,
@@ -452,8 +482,7 @@ pub struct MenuSelection {
     pub grab_dodge: bool,
     pub auto_tech: bool,
     pub auto_reflect: bool,
-    /// Runtime auto-counter toggle.
-    pub auto_counter: bool,
+
     pub auto_shield: bool,
     previous: Option<u32>,
     // Menu-held directions must be released before becoming gameplay triggers.
@@ -477,7 +506,6 @@ impl MenuSelection {
                 }
             }),
             roll_rules: true,
-            shield_pressure: true,
             y_fighter_kind: crate::fighters::fighter_kinds::KIRBY,
             idle_crouch: true,
             tilt_turn: true,
@@ -493,12 +521,10 @@ impl MenuSelection {
     /// The on/off setting a mode row toggles; Auto-mash is an event, not a flag.
     fn mode_flag(&mut self, row: MenuRow) -> Option<&mut bool> {
         Some(match row {
-            MenuRow::ShieldPressure => &mut self.shield_pressure,
             MenuRow::RollRules => &mut self.roll_rules,
             MenuRow::AutoTech => &mut self.auto_tech,
             MenuRow::AutoReflect => &mut self.auto_reflect,
             MenuRow::AutoShield => &mut self.auto_shield,
-            MenuRow::AutoCounter => &mut self.auto_counter,
             MenuRow::AutoLedge => &mut self.auto_ledge,
             MenuRow::IdleCrouch => &mut self.idle_crouch,
             MenuRow::TiltTurn => &mut self.tilt_turn,
@@ -520,15 +546,28 @@ impl MenuSelection {
         ]
         .map(|i| self.tuning.0[i].unwrap_or(self.tuning_values[i]) == 1.0)
     }
+    pub fn tuning_toggle_index(row: MenuRow) -> Option<usize> {
+        use crate::fighters::fighter_tuning::*;
+        Some(match row {
+            MenuRow::AutoWalk => AUTO_WALK_DEFAULT,
+            MenuRow::AutoDi => AUTO_DI_DEFAULT,
+            MenuRow::AutoSdi => AUTO_SDI_DEFAULT,
+            MenuRow::TiltTurnDown => TILT_TURN_DOWN,
+            MenuRow::TiltTurnForward => TILT_TURN_FORWARD,
+            MenuRow::TiltTurnUp => TILT_TURN_UP,
+            MenuRow::CounterAim => COUNTER_AIM_AFTER_ACTIVATION,
+            _ => return None,
+        })
+    }
+    pub fn tuning_toggle(&self, row: MenuRow) -> Option<bool> {
+        Self::tuning_toggle_index(row)
+            .map(|i| self.tuning.0[i].unwrap_or(self.tuning_values[i]) == 1.0)
+    }
     /// Applies the selected adjustment mode to the value.
     fn adjust_mode(&mut self, _forward: bool) {
         match self.row {
-            MenuRow::AutoDi | MenuRow::AutoSdi => {
-                let i = if self.row == MenuRow::AutoDi {
-                    crate::fighters::fighter_tuning::AUTO_DI_DEFAULT
-                } else {
-                    crate::fighters::fighter_tuning::AUTO_SDI_DEFAULT
-                };
+            row if Self::tuning_toggle_index(row).is_some() => {
+                let i = Self::tuning_toggle_index(row).unwrap();
                 let enabled = self.tuning.0[i].unwrap_or(self.tuning_values[i]) == 1.0;
                 self.tuning.0[i] = Some(f32::from(!enabled));
                 self.recipes_edited("Unsaved fighter settings — Fighter settings / Y: Save");
@@ -582,9 +621,7 @@ impl MenuSelection {
             return false;
         }
         crate::fighters::fighter_tuning::Tuning::visible(self.y_fighter_kind, i)
-            && i != crate::fighters::fighter_tuning::AUTO_GRAB_FAR
-            && !(i == crate::fighters::fighter_tuning::AUTO_GRAB_CLOSE
-                && self.auto_grab_configured != 0)
+            && !crate::fighters::fighter_tuning::Tuning::is_bool(i)
     }
     /// The first visible fighter-setting row at or after `row`, wrapping to the first one.
     fn tuning_visible_index(&self, row: usize) -> usize {

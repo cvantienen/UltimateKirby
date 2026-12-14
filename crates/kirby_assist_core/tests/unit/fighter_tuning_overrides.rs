@@ -36,9 +36,9 @@ const SOURCE: &str = "# keep recipes\n[kirby.neutral.nair]\nstart_delay=0\nactio
 #[test]
 fn saved_overrides_are_per_fighter_and_preserve_recipes() {
     let mut tuning = Tuning::default();
-    tuning.set("walk_strength", "0.28").unwrap();
+    tuning.set("auto_walk_ledge_percent", "28").unwrap();
     tuning.set("grab_range", "14.5").unwrap();
-    tuning.set("use_range_limits", "true").unwrap();
+    tuning.set("auto_walk_default", "true").unwrap();
     tuning.set("counter_aim_after_activation", "true").unwrap();
     let output = persist::update_tuning(SOURCE, 5, tuning).unwrap();
     assert!(output.starts_with(SOURCE));
@@ -92,36 +92,9 @@ fn invalid_settings_reject_before_loading() {
     assert!(Catalog::parse("[yoshi.settings]\n[yoshi.settings]\n").is_err());
 }
 #[test]
-fn retained_auto_spacing_overrides_parse_for_compatibility() {
-    for (key, value) in [
-        ("auto_spacing_ground_speed", "1"),
-        ("auto_spacing_maximum_drift", "0.6"),
-        ("auto_spacing_minimum_drift", "0.15"),
-        ("auto_spacing_ground_braking", "false"),
-        ("auto_spacing_air_braking", "true"),
-        ("auto_spacing_braking_distance", "3.5"),
-        ("auto_spacing_ground_move", "3"),
-        ("auto_spacing_ground_startup", "9"),
-        ("auto_spacing_ground_active_frames", "2"),
-        ("auto_spacing_ground_reach", "18.5"),
-        ("auto_spacing_ground_height", "21"),
-        ("auto_spacing_ground_commitment", "40"),
-        ("auto_spacing_aerial_move", "5"),
-        ("auto_spacing_aerial_startup", "7"),
-        ("auto_spacing_aerial_active_frames", "4"),
-        ("auto_spacing_aerial_reach", "22"),
-        ("auto_spacing_aerial_height", "13.5"),
-        ("auto_spacing_aerial_commitment", "31"),
-    ] {
-        let mut expected = Tuning::default();
-        expected.set(key, value).unwrap();
-        let source = format!("# saved tuning\n\n[yoshi.settings]\n{key}={value}");
-        assert_eq!(Catalog::parse(&source).unwrap().tuning[&crate::fighters::fighter_kinds::YOSHI], expected);
-        assert!(Tuning::default().set(key, "invalid").is_err());
-    }
-    for value in ["10", "invalid"] {
-        assert_eq!(Tuning::default().set("auto_defense_lead_frames", value).unwrap_err(),
-            "unknown fighter setting auto_defense_lead_frames");
+fn removed_spacing_settings_are_rejected() {
+    for key in ["auto_spacing_ground_speed", "auto_spacing_ground_move", "auto_spacing_aerial_startup", "counter_default", "auto_grab_dash_range", "auto_position"] {
+        assert!(Tuning::default().set(key, "1").is_err(), "{key}");
     }
 }
 
@@ -165,42 +138,6 @@ fn auto_spacing_rejects_invalid_fields() {
     }
 }
 #[test]
-fn active_auto_spacing_saved_lucina_values_survive_new_defaults() {
-    for (key, value) in [
-        ("auto_spacing_ground_move", "2"),
-        ("auto_spacing_aerial_move", "2"),
-        ("auto_spacing_ground_speed", "0"),
-        ("auto_spacing_maximum_drift", "0.45"),
-    ] {
-        let source = format!("[lucina.settings]\nauto_spacing_minimum_distance=12\n{key}={value}");
-        let catalog = Catalog::parse(&source).unwrap();
-        let tuning = catalog.tuning[&crate::fighters::fighter_kinds::LUCINA];
-        let i = KEYS.iter().position(|candidate| *candidate == key).unwrap();
-        assert_eq!(tuning.0[i], Some(value.parse().unwrap()));
-        let saved = persist::update_tuning(&source, crate::fighters::fighter_kinds::LUCINA, tuning).unwrap();
-        let loaded = Catalog::parse(&saved).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA];
-        if i == AUTO_SPACING_GROUND_SPEED || i == AUTO_SPACING_MAXIMUM_DRIFT {
-            assert_eq!(loaded.0[i], tuning.0[i]);
-        } else {
-            assert_eq!(loaded.0[i], None);
-        }
-        assert_eq!(loaded.auto_spacing(crate::fighters::fighter_kinds::LUCINA), tuning.auto_spacing(crate::fighters::fighter_kinds::LUCINA));
-    }
-    let catalog = Catalog::parse("[lucina.settings]\nauto_spacing_minimum_distance=12\n").unwrap();
-    let tuning = catalog.tuning[&crate::fighters::fighter_kinds::LUCINA];
-    let config = tuning.auto_spacing(crate::fighters::fighter_kinds::LUCINA);
-    assert_eq!(config.minimum_distance, 12.);
-    assert_eq!(config.fighter_kind, crate::fighters::fighter_kinds::LUCINA);
-    let source = persist::update_tuning("", crate::fighters::fighter_kinds::LUCINA, tuning).unwrap();
-    assert!(!source.contains("reactive_retreat"));
-    assert_eq!(
-        Catalog::parse(&source).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA],
-        tuning
-    );
-    assert_eq!(Tuning::default().set("auto_defense_lead_frames", "10").unwrap_err(), "unknown fighter setting auto_defense_lead_frames");
-}
-
-#[test]
 fn auto_spacing_defaults_resolve_by_fighter_and_match_menu() {
     for kind in [
         crate::fighters::fighter_kinds::LUCINA,
@@ -218,41 +155,18 @@ fn auto_spacing_defaults_resolve_by_fighter_and_match_menu() {
         assert_eq!(config.minimum_distance, 15.);
         assert_eq!(config.engagement_range, 20.);
         assert!(Tuning::visible(kind, AUTO_SPACING_ENGAGEMENT_HEIGHT));
-        assert!(!Tuning::visible(kind, AUTO_SPACING_GROUND_SPEED));
-        assert_eq!(menu[AUTO_SPACING_GROUND_MOVE], 0.);
-        assert_eq!(menu[AUTO_SPACING_AERIAL_MOVE], 0.);
     }
 }
-/// Regression test for `applied_values_change_decisions_and_inputs_only`.
 #[test]
-fn applied_values_change_decisions_and_inputs_only() {
+fn applied_values_change_manual_caps_without_changing_recipe_inputs() {
     let base = AssistSettings::default();
-    assert_eq!(
-        Tuning::default().apply(base).walk_strength,
-        base.walk_strength
-    );
     let mut tuning = Tuning::default();
-    tuning.set("walk_strength", "0.28").unwrap();
+    tuning.set("auto_walk_ledge_percent", "28").unwrap();
+    tuning.set("auto_walk_spacing_percent", "100").unwrap();
     tuning.set("grab_range", "14.5").unwrap();
-    tuning.set("use_range_limits", "true").unwrap();
-    let s = tuning.apply(base);
-    assert_eq!(s.fighter.grab.standing_range, 14.5);
-    assert!(!s.distance_agnostic);
-    assert_eq!(
-        s.fighter.grab.standing_startup,
-        base.fighter.grab.standing_startup
-    );
-    assert_eq!(s.sequence_overrides, base.sequence_overrides);
-    assert_eq!(
-        crate::manual_controls::ledge_walk_stick([1.0, -0.6], s.walk_strength),
-        [0.26, -0.6]
-    );
-    assert_eq!(
-        crate::manual_controls::ledge_walk_stick([-1.0, 0.0], s.walk_strength),
-        [-0.5, 0.0]
-    );
-    assert_eq!(
-        crate::manual_controls::ledge_walk_stick([0.15, 0.0], s.walk_strength),
-        [0.15, 0.0]
-    );
+    let settings = tuning.apply(base);
+    assert_eq!(settings.auto_walk_ledge_percent, 28.);
+    assert_eq!(settings.auto_walk_spacing_percent, 100.);
+    assert_eq!(settings.fighter.grab.standing_range, 14.5);
+    assert_eq!(settings.sequence_overrides, base.sequence_overrides);
 }

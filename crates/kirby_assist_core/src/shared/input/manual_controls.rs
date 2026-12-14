@@ -162,37 +162,39 @@ pub struct ManualContext {
     pub facing: f32,
 }
 
-/// Preserve fine physical input and crouching while capping horizontal motion
-/// for manual ledge spacing. Attack recipes bypass this cap explicitly.
-pub fn ledge_walk_stick(physical: [f32; 2], maximum: f32) -> [f32; 2] {
-    let base = if maximum.is_finite() {
-        maximum.clamp(0.1, 0.45)
-    } else {
-        0.35
-    };
-    // The existing setting remains the baseline for old config files. Use a
-    // slightly lower cap normally, with a fixed fast-walk request near full
-    // horizontal. The overlay also clears digital stick-flick aliases.
-    let full_horizontal = physical[0].is_finite()
-        && physical[1].is_finite()
-        && physical[0].abs() >= 0.95
-        && physical[1].abs() <= 0.15;
-    let cap = if full_horizontal {
-        0.5 // Full analog deflection can dash even with digital flick aliases cleared.
-    } else {
-        (base - 0.02).clamp(0.1, 0.45)
-    };
-    let x = if physical[0].is_finite() {
-        physical[0].clamp(-cap, cap)
+/// Caps only physical horizontal movement without amplifying fine input.
+pub fn auto_walk_stick(physical: [f32; 2], percent: f32) -> [f32; 2] {
+    let cap = if percent.is_finite() {
+        percent.clamp(0.0, 100.0) / 100.0
     } else {
         0.0
     };
-    let y = if physical[1].is_finite() {
-        physical[1].clamp(-1.0, 1.0)
+    [
+        if physical[0].is_finite() {
+            physical[0].clamp(-cap, cap)
+        } else {
+            0.0
+        },
+        physical[1],
+    ]
+}
+
+/// Manual attacks retain their physical sticks; authored inputs never call this helper.
+pub fn auto_walk_input(
+    physical: [f32; 2],
+    right: [f32; 2],
+    buttons: u32,
+    grab: u32,
+    percent: f32,
+) -> Option<[f32; 2]> {
+    use crate::shared::native_input::{MAPPER_A, MAPPER_B};
+    if buttons & (MAPPER_A | MAPPER_B | grab | RIGHT_STICK_DIRECTIONS) != 0
+        || right.iter().any(|v| !v.is_finite() || *v != 0.0)
+    {
+        None
     } else {
-        0.0
-    };
-    [x, y]
+        Some(auto_walk_stick(physical, percent))
+    }
 }
 
 /// Release only outward manual walking input at a known ledge gap.

@@ -6,7 +6,6 @@ use crate::policies::reaction_rules::Trigger;
 impl MenuSelection {
     pub(super) fn mode_trigger(row: MenuRow) -> Option<Trigger> {
         match row {
-            MenuRow::ShieldPressure => Some(Trigger::EnemyShield),
             MenuRow::SpotPunish => Some(Trigger::SpotDodge),
             MenuRow::RollRules => Some(Trigger::Roll),
             MenuRow::GrabDodge => Some(Trigger::GrabDodged),
@@ -21,10 +20,7 @@ impl MenuSelection {
         match row {
             MenuRow::RollRules => Some(&Trigger::AUTO_EVENTS),
             MenuRow::GrabDodge => Some(&[Trigger::AutoGrabDodged]),
-            MenuRow::OutOfShield => Some(&[
-                Trigger::AutoShieldGrab,
-                Trigger::AutoShieldBackup,
-            ]),
+            MenuRow::OutOfShield => Some(&[Trigger::AutoShieldGrab, Trigger::AutoShieldBackup]),
             _ => None,
         }
     }
@@ -146,7 +142,7 @@ impl MenuSelection {
             return;
         }
         let slot = match trigger {
-            Trigger::ShieldHit | Trigger::SpotDodge | Trigger::EnemyShield => PresetSlot::Attack,
+            Trigger::ShieldHit | Trigger::SpotDodge => PresetSlot::Attack,
             Trigger::LedgeRegrab => PresetSlot::Drop,
             _ => PresetSlot::Roll,
         };
@@ -155,12 +151,8 @@ impl MenuSelection {
             self.save_status = Some("Save and restart before adding more options".into());
             return;
         }
-        let (id, _) = self.fresh_choice_id(
-            presets,
-            slot,
-            &format!("assist_{}", trigger.token()),
-            next,
-        );
+        let (id, _) =
+            self.fresh_choice_id(presets, slot, &format!("assist_{}", trigger.token()), next);
         let sequence = self.new_mode_sequence(trigger);
         self.catalog_mut().drafts.insert(
             (slot as usize, next),
@@ -193,7 +185,10 @@ impl MenuSelection {
         if trigger.simple().is_some() {
             let (range, height) = match trigger {
                 Trigger::AutoShieldGrab | Trigger::AutoShieldBackup => (
-                    self.tuning.auto_grab_range(self.y_fighter_kind, self.tuning_values[1]),
+                    self.tuning.auto_grab_range(
+                        self.y_fighter_kind,
+                        self.tuning_values[crate::fighters::fighter_tuning::GRAB_RANGE],
+                    ),
                     24.,
                 ),
                 trigger if trigger.simple() == Some(2) => (40., 20.),
@@ -300,13 +295,27 @@ impl MenuSelection {
             panel.body.push("+ Add rule".into());
         }
         panel.source_owned = true;
-        let can_add = !simple || self.auto_mode_events(*row)
-            .is_some_and(|events| !self.missing_auto_events(presets, events, &entries).is_empty());
-        panel.rows = panel.body.iter().enumerate().map(|(index, label)| PanelRow { field: None,
-            widget: if index < entries.len() || can_add {
-                PanelWidget::Action { label: label.clone() }
-            } else { PanelWidget::Text },
-        }).collect();
+        let can_add = !simple
+            || self.auto_mode_events(*row).is_some_and(|events| {
+                !self
+                    .missing_auto_events(presets, events, &entries)
+                    .is_empty()
+            });
+        panel.rows = panel
+            .body
+            .iter()
+            .enumerate()
+            .map(|(index, label)| PanelRow {
+                field: None,
+                widget: if index < entries.len() || can_add {
+                    PanelWidget::Action {
+                        label: label.clone(),
+                    }
+                } else {
+                    PanelWidget::Text
+                },
+            })
+            .collect();
         panel.focus = Some(self.mode_rule_cursor.min(entries.len()));
         panel
             .footer

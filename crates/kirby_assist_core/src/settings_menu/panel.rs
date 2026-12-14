@@ -20,12 +20,22 @@ impl MenuSelection {
             self.recipe_panel_contents(presets)
         };
         if self.menu_action_cursor.is_some() {
-            panel.rows = panel.body.iter().map(|label| PanelRow {
-                field: None, widget: PanelWidget::Action { label: label.clone() },
-            }).collect();
+            panel.rows = panel
+                .body
+                .iter()
+                .map(|label| PanelRow {
+                    field: None,
+                    widget: PanelWidget::Action {
+                        label: label.clone(),
+                    },
+                })
+                .collect();
         }
         while panel.rows.len() < panel.body.len() {
-            panel.rows.push(PanelRow { field: None, widget: PanelWidget::Text });
+            panel.rows.push(PanelRow {
+                field: None,
+                widget: PanelWidget::Text,
+            });
         }
         panel.footer.clear();
         panel
@@ -37,7 +47,10 @@ impl MenuSelection {
         }
         if self.training_tab_focus {
             return RecipePanel {
-                body: Self::TRAINING_CATEGORIES.iter().map(|label| (*label).into()).collect(),
+                body: Self::TRAINING_CATEGORIES
+                    .iter()
+                    .map(|label| (*label).into())
+                    .collect(),
                 focus: Some(self.training_category as usize),
                 ..Default::default()
             };
@@ -90,14 +103,32 @@ impl MenuSelection {
             let value = self.tuning.0[i].unwrap_or(self.tuning_values[i]);
             let (min, max, _) = Tuning::bounds(i);
             let label = fighter_tuning::LABELS[i].to_owned();
-            let shown = self.tuning_line(i, false).split_once(": ").unwrap().1.to_owned();
+            let shown = self
+                .tuning_line(i, false)
+                .split_once(": ")
+                .unwrap()
+                .1
+                .to_owned();
             let widget = if Tuning::is_bool(i) {
-                PanelWidget::Toggle { label, enabled: value == 1.0 }
+                PanelWidget::Toggle {
+                    label,
+                    enabled: value == 1.0,
+                }
             } else {
-                PanelWidget::Meter { label, value: shown,
-                    fraction: if max > min && value.is_finite() { ((value - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 } }
+                PanelWidget::Meter {
+                    label,
+                    value: shown,
+                    fraction: if max > min && value.is_finite() {
+                        ((value - min) / (max - min)).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                }
             };
-            panel.rows.push(PanelRow { field: Some(PanelField::Tuning(i)), widget });
+            panel.rows.push(PanelRow {
+                field: Some(PanelField::Tuning(i)),
+                widget,
+            });
         }
         panel
     }
@@ -119,11 +150,16 @@ impl MenuSelection {
             } else {
                 "OFF".into()
             }
-        } else if i == 0
-            || i == 7
-            || i == fighter_tuning::AUTO_SPACING_GROUND_RETREAT_STICK
-            || i == fighter_tuning::AUTO_SPACING_AIR_RETREAT_STICK
-        {
+        } else if matches!(
+            i,
+            fighter_tuning::AUTO_WALK_LEDGE_PERCENT | fighter_tuning::AUTO_WALK_SPACING_PERCENT
+        ) {
+            format!("{value:.0}%")
+        } else if matches!(
+            i,
+            fighter_tuning::AUTO_SPACING_GROUND_RETREAT_STICK
+                | fighter_tuning::AUTO_SPACING_AIR_RETREAT_STICK
+        ) {
             format!("{:.0}%", value * 100.0)
         } else if Tuning::frames(i) {
             format!("{value:.decimals$} frames")
@@ -132,15 +168,8 @@ impl MenuSelection {
         };
         let origin = if custom.is_some() {
             " [custom]"
-        } else if i == 1 {
+        } else if i == fighter_tuning::GRAB_RANGE {
             " [fighter reference]"
-        } else if i < 14
-            || matches!(
-                i,
-                fighter_tuning::AUTO_DI_DEFAULT | fighter_tuning::AUTO_SDI_DEFAULT
-            )
-        {
-            " [default]"
         } else if Tuning::frames(i) {
             " [policy default]"
         } else {
@@ -159,29 +188,75 @@ impl MenuSelection {
         } else {
             header.split_off(1)
         };
-        let mut panel = RecipePanel { header, body, source_owned: true, ..Default::default() };
+        let mut panel = RecipePanel {
+            header,
+            body,
+            source_owned: true,
+            ..Default::default()
+        };
         match &catalog.mode {
             catalog::Mode::Actions(selected) => {
                 panel.focus = Some(*selected);
-                panel.rows = panel.body.iter().map(|text| PanelRow { field: None,
-                    widget: PanelWidget::Action { label: text[2..].to_owned() } }).collect();
+                panel.rows = panel
+                    .body
+                    .iter()
+                    .map(|text| PanelRow {
+                        field: None,
+                        widget: PanelWidget::Action {
+                            label: text[2..].to_owned(),
+                        },
+                    })
+                    .collect();
             }
-            catalog::Mode::Name { text, cursor, picker } => {
+            catalog::Mode::Name {
+                text,
+                cursor,
+                picker,
+            } => {
                 let name = String::from_utf8_lossy(text);
                 let position = name[..*cursor].chars().count() + 1;
                 let character = name[*cursor..].chars().next().unwrap_or(' ');
                 panel.rows = vec![
-                    PanelRow { field: None, widget: PanelWidget::Field { label: "Name".into(), value: name.to_string() } },
-                    PanelRow { field: None, widget: PanelWidget::Field { label: "Character".into(),
-                        value: format!("{position} of {}: {character}\n{}", name.chars().count(), panel.body[1]) } },
-                    PanelRow { field: None, widget: PanelWidget::Choice { label: "Name picker".into(),
-                        value: match picker { catalog::NamePicker::Alphabet => "Alphabet", catalog::NamePicker::Terms => "Predefined terms" }.into() } },
+                    PanelRow {
+                        field: None,
+                        widget: PanelWidget::Field {
+                            label: "Name".into(),
+                            value: name.to_string(),
+                        },
+                    },
+                    PanelRow {
+                        field: None,
+                        widget: PanelWidget::Field {
+                            label: "Character".into(),
+                            value: format!(
+                                "{position} of {}: {character}\n{}",
+                                name.chars().count(),
+                                panel.body[1]
+                            ),
+                        },
+                    },
+                    PanelRow {
+                        field: None,
+                        widget: PanelWidget::Choice {
+                            label: "Name picker".into(),
+                            value: match picker {
+                                catalog::NamePicker::Alphabet => "Alphabet",
+                                catalog::NamePicker::Terms => "Predefined terms",
+                            }
+                            .into(),
+                        },
+                    },
                 ];
             }
             catalog::Mode::Delete => {
                 if let Some(name) = self.delete_presentation(presets) {
-                    panel.rows.push(PanelRow { field: None, widget: PanelWidget::Field {
-                        label: "Delete option".into(), value: format!("{name}\n{}", panel.body[0]) } });
+                    panel.rows.push(PanelRow {
+                        field: None,
+                        widget: PanelWidget::Field {
+                            label: "Delete option".into(),
+                            value: format!("{name}\n{}", panel.body[0]),
+                        },
+                    });
                 }
             }
             catalog::Mode::Closed => {}

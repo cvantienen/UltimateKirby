@@ -15,7 +15,13 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, button: u32) {
         MENU_STICK_CLICK if m.row.slot().is_some() => Some("Edit sequence"),
         MENU_STICK_CLICK if MenuSelection::mode_trigger(m.row).is_some() => Some("Open rule list"),
         MENU_STICK_CLICK => Some("Open selected page"),
-        MAPPER_B => Some(if m.recipe_editing || command || m.managing() || m.mode_rule_list { "Back" } else { "Manage recipe" }),
+        MAPPER_B => Some(
+            if m.recipe_editing || command || m.managing() || m.mode_rule_list {
+                "Back"
+            } else {
+                "Manage recipe"
+            },
+        ),
         MAPPER_A if MenuSelection::page_link(m.row) => Some("Open selected page"),
         MAPPER_A if m.managing() => Some("Confirm selected item / erase character"),
         MAPPER_A if command || m.mode_rule_list => Some("Confirm focused item"),
@@ -24,7 +30,7 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, button: u32) {
         value if value == MAPPER_ZL | MAPPER_ZR => {
             if command { return; }
             Some("Step tools")
-        },
+        }
         _ => None,
     };
     if let Some(action) = action {
@@ -103,7 +109,10 @@ fn deleting_saved_recipe_discards_its_editor_without_disturbing_other_drafts() {
     let mut m = MenuSelection::new(&p);
     let mut e = editor::RecipeEditor::default();
     for index in [0, 1] {
-        e.ensure((slot as usize, index), m.choice(&p, slot, index).unwrap().sequence);
+        e.ensure(
+            (slot as usize, index),
+            m.choice(&p, slot, index).unwrap().sequence,
+        );
     }
     m.editor = Some(Box::new(e));
     let other = m.recipe_snapshot(&p, slot, 1);
@@ -259,11 +268,7 @@ fn menu_production_pages_navigate_all_registered_fighters_without_editor_or_reti
                 .filter(|r| m.row_visible(*r))
                 .collect();
             assert!(!visible.is_empty());
-            for row in [
-                MenuRow::RollRead,
-                MenuRow::ShieldPressure,
-                MenuRow::SpotPunish,
-            ] {
+            for row in [MenuRow::RollRead, MenuRow::SpotPunish] {
                 assert!(!m.row_visible(row));
             }
             let mut visited = std::collections::BTreeSet::new();

@@ -60,7 +60,8 @@ pub(super) fn compose_native_request(
     // and decide its stick priority explicitly; do not write
     // another independent A/R/ZR history after this point.
     let sequence_walking = metadata.walking;
-    let exclusive_sequence = selected.owned & kirby_assist_core::shared::native_input::GAMEPLAY_BUTTONS
+    let exclusive_sequence = selected.owned
+        & kirby_assist_core::shared::native_input::GAMEPLAY_BUTTONS
         == kirby_assist_core::shared::native_input::GAMEPLAY_BUTTONS;
     if exclusive_sequence {
         prep.reserved_dpad |= kirby_assist_core::shared::native_input::MAPPER_DPAD_BUTTONS;
@@ -72,7 +73,7 @@ pub(super) fn compose_native_request(
         || winner == Some(Owner::Posture) && tilt_aiming;
     let owned_direction_flick = !direction_flick_reserved;
     let walk_cap_flick = manual_walk_stick.is_some()
-        && turbo_output.stick == manual_walk_stick
+        && matches!(winner, None | Some(Owner::Ledge | Owner::Spacing))
         && selected.owned == 0
         && !mash_takeover;
     let consumed = kirby_assist_core::shared::native_input::sequence_flick_consumption(
@@ -81,11 +82,14 @@ pub(super) fn compose_native_request(
     ) | prep.reserved_dpad
         | menu_consumed
         | mask_if(
-            winner != Some(Owner::Spacing) && (owned_direction_flick || walk_cap_flick),
+            winner != Some(Owner::Spacing) && owned_direction_flick || walk_cap_flick,
             LEFT_STICK_SIDE_FLICKS,
         );
-    let requested =
-        kirby_assist_core::shared::native_input::selected_requests(selected.owned, selected.requested, 0);
+    let requested = kirby_assist_core::shared::native_input::selected_requests(
+        selected.owned,
+        selected.requested,
+        0,
+    );
     // Deliver the native jump pulse through the same raw
     // history as every other simulated input. The final
     // mapped flag supplements this path; it does not replace it.
@@ -221,7 +225,8 @@ pub(super) fn plan_stick_overlay(
         && manual_scope
         && !arbitration.tech_takeover
         && !arbitration.tech_press
-        && canonical_requested & kirby_assist_core::shared::native_input::SEQUENCE_GUARD_INPUTS == 0
+        && canonical_requested & kirby_assist_core::shared::native_input::SEQUENCE_GUARD_INPUTS
+            == 0
         && !physical_held(
             config,
             manual.buttons,
@@ -264,12 +269,11 @@ pub(super) fn plan_stick_overlay(
     if fresh
         && manual_scope
         && (winner == Some(Owner::Turbo) && turbo_stick.is_some()
-            || (winner == Some(Owner::Ledge) || winner.is_none())
+            || (matches!(winner, Some(Owner::Ledge | Owner::Spacing)) || winner.is_none())
                 && selected.owned == 0
-                && manual_walk_stick.is_some()
-                && turbo_output.stick == manual_walk_stick)
+                && manual_walk_stick.is_some())
     {
-        adjustments.left_stick = turbo_output.stick;
+        adjustments.left_stick = turbo_output.stick.or(manual_walk_stick);
     }
     // Preserve the selected literal A packet, including directional
     // smashes and one-frame presses. Plan metadata used to retain
@@ -290,9 +294,10 @@ pub(super) fn plan_stick_overlay(
     // Forward all exclusive sequence axes identically. Drift
     // and Run must not depend on the native mapper retaining
     // an analog value after physical flick history was masked.
-    if let Some(stick) =
-        kirby_assist_core::shared::native_input::exclusive_sequence_stick(selected.owned, selected.stick)
-    {
+    if let Some(stick) = kirby_assist_core::shared::native_input::exclusive_sequence_stick(
+        selected.owned,
+        selected.stick,
+    ) {
         adjustments.left_stick = Some(stick);
     }
     if exclusive_sequence {
@@ -379,7 +384,8 @@ pub(super) unsafe fn commit_overlay(
     // attacks. The facing helper only angles an existing
     // physical tilt or a converted A-button tilt; restore both sticks afterward.
     let blocks_c_stick =
-        kirby_assist_core::policies::move_input::blocks_physical_c_stick(selected.owned) || mash_takeover;
+        kirby_assist_core::policies::move_input::blocks_physical_c_stick(selected.owned)
+            || mash_takeover;
     let posture_c_stick = if winner == Some(Owner::Posture) {
         configured_c_stick.map(|(_, right)| right)
     } else {

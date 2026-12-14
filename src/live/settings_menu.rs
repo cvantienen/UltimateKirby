@@ -533,7 +533,12 @@ impl SettingsMenu {
         self.ledge_held = false;
         self.rules.clear();
         self.resolved = ResolvedSettings::default();
-        request_saves(selection, kind, &profile.menu_options, input.available && input.training);
+        request_saves(
+            selection,
+            kind,
+            &profile.menu_options,
+            input.available && input.training,
+        );
         #[cfg(not(test))]
         {
             if self.view_revision != Some(selection.revision)
@@ -764,13 +769,12 @@ fn new_selection_from_library(
     s.saved_tuning = s.tuning;
     s.tuning_values =
         kirby_assist_core::fighters::fighter_tuning::Tuning::values(profile.apply(*base));
-    s.tuning_values[11] = if grab_default { 1.0 } else { 0.0 };
+    s.tuning_values[kirby_assist_core::fighters::fighter_tuning::GRAB_DODGE_DEFAULT] =
+        if grab_default { 1.0 } else { 0.0 };
     s.grab_dodge = s.tuning.grab_dodge_default(grab_default);
     s.out_of_shield = s.tuning.oos_default();
     s.auto_reflect =
         s.tuning.0[kirby_assist_core::fighters::fighter_tuning::REFLECT_DEFAULT] == Some(1.);
-    s.auto_counter =
-        s.tuning.0[kirby_assist_core::fighters::fighter_tuning::COUNTER_DEFAULT] == Some(1.);
     s.auto_tech = tech_default;
     Some(s)
 }

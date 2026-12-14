@@ -10,17 +10,8 @@ tech_lookahead_frames = 5
 tech_cooldown_frames = 40
 turbo_walk_strength = 0.35
 ledge_trap = true
-ledge_manual_spacing = true
-ledge_distance_agnostic = true
-ledge_walk_strength = 0.35
 ledge_drop_defense = true
-ledge_trap_range = 20.0
-ledge_trap_vertical_range = 10.0
-ledge_follow_range = 40.0
-ledge_follow_vertical_range = 48.0
-ledge_auto_position = false
 ledge_stand_distance = 10.0
-ledge_move_strength = 0.65
 ledge_grab_button = R
 down_tilt_trip_smash = true
 kirby_fair1_smash = true
@@ -765,14 +756,8 @@ name = After dodging enemy grab
 default = false
 
 [bowser.settings]
-walk_strength = 0.49999985
 grab_range = 22
-vertical_range = 20
-follow_range = 45
-follow_vertical_range = 45
 stand_distance = 15
-manual_spacing = true
-auto_position = true
 grab_dodge_default = true
 out_of_shield_default = true
 grab_dodge_lookahead = 8
@@ -9506,7 +9491,6 @@ builtin = counter_hold
 
 [lucina.settings]
 # Manual ledge-walking stick scale, not a physics speed change. Larger values give stronger movement; smaller values give gentler movement. The existing curve is slightly lower at partial stick and 50% at full stick. Recipes keep their own strengths; auto spacing uses its separate ground cap.
-walk_strength = 0.5
 # Estimated body half-width in game units for incoming hitbox tests. Increase for more cautious shielding; decrease for tighter collision estimates. Does not change your hurtbox.
 shield_body_half_width = 10
 # Game frames ahead to predict approach, attack startup and active hits. Increase to shield earlier; decrease to react closer to contact. Longer prediction can be less accurate.
@@ -9538,7 +9522,6 @@ tilt_turn_forward = false
 # ON faces manual up C-stick tilts toward the tracked opponent; OFF keeps your own facing. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
 tilt_turn_up = true
 # Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
-counter_default = true
 # Estimated frames before the native counter becomes active. Increase to request earlier; decrease only if native startup is actually faster. This never changes the move's real startup.
 counter_startup = 6
 # Extra forecast frames before predicted incoming attack/projectile contact. Increase for earlier reactions; decrease to react later. Does not enable counters without a detected threat.
@@ -9732,7 +9715,6 @@ spatial_timeout = 60
 actions = facing_input:x:0:0:1, wait:4, facing_input:a:0:-1:1, wait:18, facing_input:a:0:0:4, facing_input:none:0:-1:1, wait:10, facing_input:x:0:0:1, wait:10, facing_input:a:0:-0.74:4, wait:17, facing_input:none:0:-1:4, controller_input:r:0:0:0:0:4:screen:screen, wait:16, facing_input:b:0:1:4
 name = zero death
 [luigi.settings]
-walk_strength = 0.49999985
 
 [luigi.dpad_right.menu_added_6]
 default = true

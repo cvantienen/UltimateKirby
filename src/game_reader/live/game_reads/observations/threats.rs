@@ -94,12 +94,11 @@ unsafe fn object_has_active_hitbox_threat(
         }
         *scan.observed_active = true;
         if *scan.geometry_budget == 0 {
-            return warning(scan.nearby_warning);
+            return result.merge(warning(scan.nearby_warning));
         }
         *scan.geometry_budget -= 1;
         let Some(data) = game::copied_attack_geometry(enemy, slot, false) else {
-            result = warning(scan.nearby_warning);
-            if result.requires_guard() { return result; }
+            result = result.merge(warning(scan.nearby_warning));
             continue;
         };
         let Some(mask) = super::super::hitboxes::situation_mask(scan.situation) else {
@@ -118,18 +117,17 @@ unsafe fn object_has_active_hitbox_threat(
         let scale = *scale.get_or_insert_with(|| game::scale(enemy));
         let Some(hitbox) = super::super::hitboxes::world_geometry(enemy, data, scale, target_velocity)
         else {
-            result = warning(scan.nearby_warning);
-            if result.requires_guard() { return result; }
+            result = result.merge(warning(scan.nearby_warning));
             continue;
         };
         let z = *scan.own_z.get_or_insert_with(|| game::pos_z(scan.own));
         if !z.is_finite() || !scan.position.iter().chain(scan.velocity.iter()).all(|v| v.is_finite()) {
-            return warning(true);
+            return result.merge(warning(true));
         }
         if let Some(contact) = kirby_assist_core::policies::autopilot_guard::active_hitbox_contact(
             [scan.position[0], scan.position[1], z], scan.velocity, hitbox, envelope,
         ) {
-            return IncomingAssessment::ObservedGeometry { source: None, time: Some(contact.in_frames), hit: true };
+            result = result.merge(IncomingAssessment::ObservedGeometry { source: None, time: Some(contact.in_frames), hit: true });
         }
         if matches!(result, IncomingAssessment::Clear) {
             result = IncomingAssessment::ObservedGeometry { source: None, time: None, hit: false };
@@ -239,10 +237,9 @@ unsafe fn scan_incoming_fighter_attack(
             IncomingAssessment::WarningOnly { requires_guard, .. } => IncomingAssessment::WarningOnly { source: Some(id), requires_guard },
             other => other,
         };
-        if observed.requires_guard() { return observed; }
+        result = result.merge(observed);
         // Do not replace a measured active miss with a root-only startup guess.
         if observed_active {
-            if matches!(result, IncomingAssessment::Clear) { result = observed; }
             continue;
         }
         // Root cutoffs apply only to estimated startup/recovery warnings.
@@ -278,7 +275,8 @@ unsafe fn scan_incoming_fighter_attack(
                     target_velocity,
                     envelope,
                 ) {
-                    return IncomingAssessment::WarningOnly { source: Some(id), requires_guard: true };
+                    result = result.merge(IncomingAssessment::WarningOnly { source: Some(id), requires_guard: true });
+                    continue;
                 }
             }
         }
@@ -303,10 +301,10 @@ unsafe fn scan_incoming_fighter_attack(
             kind, motion, frame, rate, envelope,
         );
         if imminent {
-            return IncomingAssessment::CatalogEstimate { source: Some(id), time: None };
+            result = result.merge(IncomingAssessment::CatalogEstimate { source: Some(id), time: None });
         }
         if near && reads.status_kind(enemy) == kirby_assist_core::fighters::native_states::status::SPECIAL_S {
-            return IncomingAssessment::WarningOnly { source: Some(id), requires_guard: true };
+            result = result.merge(IncomingAssessment::WarningOnly { source: Some(id), requires_guard: true });
         }
     }
     result

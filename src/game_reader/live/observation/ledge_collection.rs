@@ -43,7 +43,6 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
         needs:
             ObservationNeeds {
                 find_trump_edge,
-                find_trap_edge,
                 observe_ledge,
                 continue_ledge_response,
                 literal_ledge_timeline,
@@ -85,11 +84,6 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
         && !file_ledge_timeline
         && (ledge_opponent.is_some() || continue_ledge_response);
     let spatial_timeline = observe_ledge && ground_ledge_timeline;
-    let position_observation = observe_ledge
-        && !file_ledge_timeline
-        && config.assist.auto_position
-        && !config.assist.manual_spacing
-        && !config.assist.distance_agnostic;
     let ledge_observation = if observe_ledge || observe_trump || observe_guard || observe_spacing {
         let position = [reads.pos_x(object), reads.pos_y(object)];
         let velocity = [reads.speed_x(object), reads.speed_y(object)];
@@ -131,7 +125,7 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
             manual_input_epoch,
             position,
             velocity,
-            ground_brake: if response_observation || spatial_timeline || position_observation {
+            ground_brake: if response_observation || spatial_timeline {
                 reads.ground_brake(object)
             } else {
                 None
@@ -144,7 +138,7 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
                 && (response_observation
                     || spatial_timeline
                     || observe_trump
-                    || position_observation)
+                   )
             {
                 reads.ground_support(object, position, velocity[0])
             } else {
@@ -171,28 +165,7 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
         } else {
             None
         };
-        let spot = if find_trap_edge
-            && turbo_movement_allowed(context.status, context.situation, stopped)
-            && !clatter
-        {
-            let budget = game::queries::OptionalProbeLease::acquire();
-            let spot = nearest_ground_ledge(
-                position,
-                context.facing,
-                |probe| {
-                    let origin = game::Vector2 {
-                        x: probe[0],
-                        y: probe[1] + 2.0,
-                    };
-                    let delta = game::Vector2 { x: 0.0, y: -6.0 };
-                    game::ray_check(object, &origin, &delta, true) != 0
-                },
-                config.assist.stand_distance,
-            );
-            spot.filter(|_| budget.complete())
-        } else {
-            None
-        };
+        let spot = None;
         Some((context, ledge_opponent, edge, spot))
     } else {
         None

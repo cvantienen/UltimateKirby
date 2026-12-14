@@ -11,6 +11,13 @@ X/Y are absolute horizontal/vertical fighter-root separation, not diagonal
 range, stage height or hitbox reach. Each fighter has at most one recipe per
 simple event; missing recipes are not implicitly borrowed from other fighters.
 
+Automatic offensive recipes require identifiable startup, known vulnerability
+and actionability deadlines, and projected contact inside the configured X/Y
+limits. Ambiguous directional inputs or observation-dependent attack branches
+abstain instead of assuming zero startup. Nonoffensive input tapes remain
+available. A rejected proposal does not consume the opponent event; delivered
+responses retain their existing receipt/ownership lifecycle.
+
 | Event | Mode | Trigger |
 | --- | --- | --- |
 | `auto_roll` | Auto react | Ordinary roll or supported tech/get-up roll |
@@ -98,11 +105,11 @@ cancel every owned tape; explicit until-manual actions do hand back.
 
 ## Legacy migration
 
-Rich long-form roll/cross/vulnerability, spot-dodge, enemy-shield history and
+Rich long-form roll/cross/vulnerability, spot-dodge and
 confirmed-shield-hit metadata is not a second live unified workflow. Retained
 parser/model/editor structures cannot activate absent production policies. See
 [legacy grammar](REACTION_RULE_CHEATSHEET.md),
-[Shield pressure](LEGACY_FEATURES.md#shield-pressure) and [Auto defense](LEGACY_FEATURES.md#universal-auto-defense).
+and [Auto defense](LEGACY_FEATURES.md#universal-auto-defense).
 
 `auto_grab` is rejected; retained `ledge_regrab` is inert. Old helper bindings
 and retired saved names require explicit migration in

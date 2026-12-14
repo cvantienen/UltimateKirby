@@ -3,7 +3,9 @@
 **Automatic grabs** is shield-only: try a legal front grab, then the selected
 fighter's configured backup. It does not raise Shield from neutral, start an
 unshielded dash-grab chase or borrow another fighter's Up-B. A vulnerable enemy
-can qualify without previously hitting your shield.
+can qualify without previously hitting your shield only with a known recovery
+opening long enough for the response. Actionable idle targets and unknown attack
+startup no longer qualify as automatic recovery punishes.
 
 ## Configure
 

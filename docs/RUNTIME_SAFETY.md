@@ -41,7 +41,7 @@ Saved tapes and feature policies need explicit trigger, configuration, state,
 reset/cancellation, ownership and mapping. There is no universal confirmed-combo
 player or target/attribution ledger. `InputSequence` is a logical sampler;
 `ScenarioAction::PlaybackSlot` remains reserved and preserves physical input.
-Removed universal held-defense/shield-pressure/confirmed-playback implementations
+Removed universal held-defense/confirmed-playback implementations
 must not be described as active merely because shared helpers remain.
 
 Native pose and prediction structures separate facts from estimates, but mixed

@@ -4,7 +4,7 @@ use super::*;
 /// Ledge, trump and defensive-guard sampling for the observation's own context.
 ///
 pub(super) fn sample_ledge(state: &mut State, p: &DecisionSnapshot, c: &Collected, tick: i64) {
-    let Some((mut context, opponent, edge, spot)) = c.ledge.observation else {
+    let Some((mut context, opponent, edge, _spot)) = c.ledge.observation else {
         reset_ledge_outputs(state);
         return;
     };
@@ -19,8 +19,8 @@ pub(super) fn sample_ledge(state: &mut State, p: &DecisionSnapshot, c: &Collecte
         .is_some_and(|m| m.preview_slot().is_some());
     context.can_act = state.combat.turbo_ready;
     sample_trump(state, p, context, edge, tick);
-    let held = sample_ledge_response(state, p, &mut context, opponent, spot, previewing, tick);
-    sample_ledge_positioning(state, p, &context, opponent, held, previewing, tick);
+    sample_ledge_response(state, p, &mut context, opponent, previewing, tick);
+
 }
 
 /// Without a ledge observation the ledge/trump/guard policies release their history.
@@ -85,13 +85,12 @@ pub(super) fn sample_ledge_response(
     p: &DecisionSnapshot,
     context: &mut GameplayContext,
     opponent: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
-    spot: Option<kirby_assist_core::policies::ledge_position::LedgeSpot>,
     previewing: bool,
     tick: i64,
 ) -> bool {
     let DecisionSnapshot {
         config,
-        needs: ObservationNeeds { find_trap_edge, .. },
+        needs: ObservationNeeds { .. },
         own: NativeObservationBasics { native: NativeFighterPose { stopped, .. }, .. },
         tech_obs:
             TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
@@ -115,38 +114,6 @@ pub(super) fn sample_ledge_response(
     // launching actions during recovery. Do not collapse these flags.
     context.held = held;
     context.can_control = can_control;
-    if context.situation != kirby_assist_core::fighters::native_states::situation::GROUND {
-        state.combat.ledge_position = None;
-        state.combat.ledge_seek_tick = None;
-    }
-    if held
-        && !previewing
-        && context.situation == kirby_assist_core::fighters::native_states::situation::GROUND
-        && config.assist.auto_position
-        && !config.assist.manual_spacing
-        && !config.assist.distance_agnostic
-    {
-        if find_trap_edge && state.combat.turbo_ready && !stopped && !clatter {
-            state.combat.ledge_seek_tick = Some(tick);
-        }
-        state
-            .combat
-            .ledge_position
-            .get_or_insert_with(LedgePosition::default)
-            .lock(spot);
-        if let Some(spot) = state
-            .combat
-            .ledge_position
-            .as_ref()
-            .and_then(LedgePosition::spot)
-        {
-            state
-                .combat
-                .ledge
-                .acquire_policy()
-                .prepare_stance(spot.edge, spot.inward);
-        }
-    }
     {
         let state = &mut *state;
         let before = state.combat.ledge_visits.visit_epoch();
@@ -183,68 +150,6 @@ pub(super) fn sample_ledge_response(
         }
     }
     held
-}
-
-// Keep observing options during approach. An actionable opponent
-// response takes priority immediately; hanging/no-target uses the
-// locked, damped preparation controller instead of root chasing.
-/// Samples automatic positioning against the observed ledge and opponent.
-pub(super) fn sample_ledge_positioning(
-    state: &mut State,
-    p: &DecisionSnapshot,
-    context: &GameplayContext,
-    opponent: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
-    held: bool,
-    previewing: bool,
-    tick: i64,
-) {
-    let DecisionSnapshot {
-        config,
-        tech_obs: TechObservation { derived: DerivedTechFacts { clatter, .. }, .. },
-        ..
-    } = *p;
-    if held
-        && !previewing
-        && !state
-            .combat
-            .ledge
-            .policy()
-            .is_some_and(LedgeTrap::file_timeline_active)
-        && !state
-            .combat
-            .ledge
-            .policy()
-            .is_some_and(LedgeTrap::manual_after_response)
-        && !config.assist.manual_spacing
-        && !config.assist.distance_agnostic
-        && context.situation == kirby_assist_core::fighters::native_states::situation::GROUND
-        && !clatter
-    {
-        let preparing = !state
-            .combat
-            .ledge
-            .policy()
-            .is_some_and(LedgeTrap::owns_roll_navigation)
-            && (state.combat.ledge.output().owned == 0
-                || state.combat.ledge.policy().is_some_and(|trap| {
-                    matches!(trap.action_name(), "finished" | "return_to_ledge")
-                })
-                || opponent.is_some_and(|e| {
-                    (CLIFF_CATCH_MOVE..=kirby_assist_core::fighters::native_states::status::CLIFF_WAIT)
-                        .contains(&e.status)
-                }));
-        if preparing {
-            let movement = state
-                .combat
-                .ledge_position
-                .get_or_insert_with(LedgePosition::default)
-                .sample(tick, *context, config.assist);
-
-            if movement.owned != 0 {
-                state.combat.ledge.override_positioning(movement);
-            }
-        }
-    }
 }
 
 /// Advances defensive guard state using admitted threat and action facts.

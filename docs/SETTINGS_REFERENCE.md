@@ -193,7 +193,7 @@ model contracts, not rejected names or a second live response controller.
 | Auto-mash | Shared preference and current mode; takeover affects physical inputs | [Analog mash](ANALOG_MASH.md) |
 | DI / SDI | Shared preferences and fighter startup overrides | [DI/SDI](DI_SDI.md) |
 | Idle crouch / Tilt face | Supported posture mode and fighter directional settings | [Input recipes](INPUT_RECIPES.md) |
-| Simple roll/spot/air-dodge reactions | Auto react and saved simple event recipes; rich shield-pressure/priority policies are dormant | [Reaction rules](REACTION_RULES.md) and feature guides |
+| Simple roll/spot/air-dodge reactions | Auto react and saved simple event recipes; rich priority policies are dormant | [Reaction rules](REACTION_RULES.md) and feature guides |
 | Grab dodge + punish | Startup/current switch, incoming-grab estimates and optional after-dodge recipe | [Grab dodge](GRAB_DODGE.md) |
 | Out of shield | Startup/current switch and supported saved shield responses | [Out of shield](OUT_OF_SHIELD.md) |
 | Auto-Spacing & Attack | L mode swap + hold L; tune engagement/retreat settings | [Auto-spacing](AUTO_SPACING.md) |

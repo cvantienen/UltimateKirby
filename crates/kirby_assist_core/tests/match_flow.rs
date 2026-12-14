@@ -314,13 +314,13 @@ fn grounded_damage_interrupts_a_fixed_automatic_grab() {
         });
         assert_eq!(
             assist
-                .sample_simple(true, native, context(0., native.status), targets, None, 22., 35.)
+                .sample_standing_grab(true, native, context(0., native.status), targets, None, 22.)
                 .requested,
             MAPPER_R | MAPPER_ZR
         );
         native.status = status;
         native.frame = 1.;
-        let out = assist.sample_simple(true, native, context(1., status), targets, None, 22., 35.);
+        let out = assist.sample_standing_grab(true, native, context(1., status), targets, None, 22.);
         assert_eq!(out.requested, 0);
         assert_eq!(out.owned, 0);
         assert_eq!(out.stick, None);

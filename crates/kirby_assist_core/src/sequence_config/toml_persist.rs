@@ -286,15 +286,7 @@ pub fn update_tuning(
     tuning: crate::fighters::fighter_tuning::Tuning,
 ) -> Result<String, String> {
     let catalog = validate(source)?;
-    if catalog.tuning.get(&kind) == Some(&tuning)
-        && !tuning
-            .0
-            .iter()
-            .enumerate()
-            .any(|(i, value)| value.is_some() && super::super::persist::retired_tuning_field(i))
-    {
-        return Ok(source.to_owned());
-    }
+    if catalog.tuning.get(&kind) == Some(&tuning) { return Ok(source.to_owned()); }
     drop(catalog);
     let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     let fighter = profiles.profile(kind).ok_or("Unknown fighter")?.name;
@@ -310,7 +302,7 @@ pub fn update_tuning(
     let table = table_mut(&mut document, &path)?;
     use crate::fighters::fighter_tuning::{Tuning, KEYS};
     for (i, key) in KEYS.iter().enumerate() {
-        let value = tuning.0[i].filter(|_| !super::super::persist::retired_tuning_field(i));
+        let value = tuning.0[i];
         if let Some(value) = value {
             if !value.is_finite() {
                 return Err(format!("{key}: expected a finite value"));

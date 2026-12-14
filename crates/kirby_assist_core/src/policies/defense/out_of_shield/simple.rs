@@ -61,24 +61,10 @@ pub(super) fn target_valid(
             })
 }
 
-/// An actionable ordinary stance is a catch opportunity, not a recovery punish.
-/// Zero is evidence of present actionability, not a future contact deadline.
-pub(super) fn catch_opportunity(e: Opponent) -> bool {
-    e.actionable_in == Some(0.)
-        && crate::policies::reaction_rules::automatic_start_status(e.status)
-}
-
 pub(super) fn timing_feasible(e: Opponent, startup: Option<f32>) -> bool {
     use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
-    let actionable_in = if catch_opportunity(e) { None } else { e.actionable_in };
-    match startup {
-        Some(frames) => ContactEstimate::new(frames, ContactConfidence::Estimated)
-            .is_some_and(|contact| contact.within_vulnerability_window(e.vulnerable_in, actionable_in)),
-        // Unknown timing cannot establish a punish; stationary catch admission
-        // remains available without claiming guaranteed contact.
-        None => actionable_in.is_none_or(|frames| frames.is_finite() && frames > 0.)
-            && e.vulnerable_in.is_none_or(|frames| frames.is_finite() && frames == 0.),
-    }
+    startup.and_then(|frames| ContactEstimate::new(frames, ContactConfidence::Estimated))
+        .is_some_and(|contact| contact.within_known_opening(e.vulnerable_in, e.actionable_in))
 }
 
 pub(super) fn projected_within_range(

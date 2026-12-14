@@ -143,8 +143,6 @@ use kirby_assist_core::shared::survival::combat_assist::SdiState;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::policies::ledge_position::nearest_ground_ledge;
-use kirby_assist_core::policies::ledge_position::LedgePosition;
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
 use kirby_assist_core::policies::ledge_trump::nearest_floor_edge;
 use kirby_assist_core::policies::ledge_trump::LedgeTrump;

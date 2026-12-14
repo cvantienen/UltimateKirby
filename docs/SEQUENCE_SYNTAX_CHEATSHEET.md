@@ -317,10 +317,7 @@ actions = "press:r:4"
 
 All retained TRIGGER tokens: `off`, `roll`, `roll_cross`, `roll_vulnerable`,
 `roll_cross_vulnerable`, `shield_hit`, `shield_hit_vulnerable`, `grab_dodged`,
-`grab_dodged_vulnerable`, `ledge_regrab`, `spot_dodge`, `spot_dodge_any`,
-`enemy_shield`, `shield_roll`, `shield_roll_cross`, `shield_roll_vulnerable`,
-`shield_roll_cross_vulnerable`, `shield_roll_away`, `shield_roll_away_vulnerable`,
-`shield_pressure_vulnerable`.
+`grab_dodged_vulnerable`, `ledge_regrab`, `spot_dodge`, `spot_dodge_any`.
 `ledge_regrab` is inert compatibility syntax. To omit a trigger, omit `reaction`;
 bare `reaction = "off"` is **not valid**. Its full compatibility form is
 `reaction = "off:grounded:0:0:0:any:1"`.

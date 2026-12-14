@@ -15,8 +15,6 @@ use kirby_assist_core::shared::observations::gameplay::frames_until;
 use kirby_assist_core::shared::observations::gameplay::MotionTiming;
 use kirby_assist_core::shared::observations::gameplay::Opponent;
 use kirby_assist_core::fighters::kirby::TripTarget;
-use kirby_assist_core::policies::ledge_position::LedgePosition;
-use kirby_assist_core::policies::ledge_trap::in_tracking_range;
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
 use kirby_assist_core::policies::ledge_trap::CLIFF_CATCH_MOVE;
 use kirby_assist_core::policies::ledge_trap::CLIFF_JUMP3;

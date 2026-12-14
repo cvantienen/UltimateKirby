@@ -316,7 +316,9 @@ impl Catalog {
                     String::from_utf8_lossy(&text[next_character(text, *cursor)..])
                 ),
                 match picker {
-                    NamePicker::Alphabet => "Hold L: Left/Right moves cursor; Up/Down chooses a letter",
+                    NamePicker::Alphabet => {
+                        "Hold L: Left/Right moves cursor; Up/Down chooses a letter"
+                    }
                     NamePicker::Terms => "Hold L: Up/Down chooses a predefined term",
                 }
                 .into(),

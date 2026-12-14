@@ -203,8 +203,8 @@ fn every_auto_react_event_buffers_down_smash_but_keeps_up_smash_immediate() {
                 position: [10., 0.],
                 situation: kirby_assist_core::fighters::native_states::situation::GROUND,
                 velocity_x: 0.,
-                vulnerable_in: None,
-                actionable_in: None,
+                vulnerable_in: Some(0.),
+                actionable_in: Some(120.),
             };
             let mut engine = Engine::default();
             let out = engine.sample_simple_ready(

@@ -4,7 +4,7 @@
 <code>auto_grab</code> is rejected; <code>ledge_regrab</code> is inert.
 <a href="SEQUENCE_SYNTAX_CHEATSHEET.md">Complete syntax</a> · <a href="REACTION_RULE_CHEATSHEET.html">Searchable HTML</a>.</p>
 <p>Long-form metadata below is retained grammar/model reference, not live controls.
-Neither <code>shield_pressure::Pressure</code> nor universal <code>Defense</code> has a production caller.
+Universal <code>Defense</code> has no production caller.
 <a href="REACTION_RULES.md">Setup</a> · <a href="EDITOR_ACTION_CHEATSHEET.md">Editor actions</a></p>
 <h2>Current live event quick reference</h2>
 <table>
@@ -75,10 +75,9 @@ Do not add it alongside another <code>auto_roll</code> for the same fighter.</p>
 <h2>Dormant long-form metadata</h2>
 <p>The retained grammar is <code>TRIGGER:STATE:MIN_X:MAX_X:MAX_Y:SIDE:PRIORITY[:CONTROL]</code>.
 It describes portable model conditions, not the live simple event editor.
-Rich roll crossing/vulnerability, enemy-shield/shield-origin rolls,
-confirmed-shield-hit and legacy grab-dodge conditions do not establish a second
-live response path. <code>shield_pressure::Pressure</code> and universal
-<code>defense_response::Defense</code> have no production callers.</p>
+Rich roll crossing/vulnerability, confirmed-shield-hit and legacy grab-dodge
+conditions do not establish a second live response path. Universal
+<code>defense_response::Defense</code> has no production caller.</p>
 <p>Do not use old Menu/toggle-group and eight-priority-rule instructions to configure
 current Auto react. A retained parser token can be dormant; a known retired saved
 name is rejected. These are different contracts. <code>ledge_regrab</code> metadata is

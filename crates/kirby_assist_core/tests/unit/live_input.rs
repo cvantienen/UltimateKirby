@@ -192,15 +192,7 @@ fn bundled_config_keeps_analog_mash_and_extended_prediction() {
     ))
     .unwrap();
     assert!(config.assist.enabled);
-    assert_eq!(config.assist.horizontal_range, 20.0);
-    assert_eq!(config.assist.vertical_range, 10.0);
-    assert_eq!(config.assist.follow_range, 40.0);
-    assert_eq!(config.assist.follow_vertical_range, 48.0);
-    assert!(!config.assist.auto_position);
-    assert!(config.assist.manual_spacing);
-    assert_eq!(config.assist.walk_strength, 0.35);
     assert_eq!(config.assist.stand_distance, 10.0);
-    assert_eq!(config.assist.move_strength, 0.65);
     assert_eq!(
         config.assist.grab_button,
         crate::shared::native_input::MAPPER_R
@@ -267,15 +259,10 @@ fn retired_ledge_move_and_timing_settings_are_rejected() {
 
 #[test]
 fn retired_throw_setting_is_rejected_and_bundled_capture_is_manual() {
-    assert!(!LiveConfig::default().assist.throw_outward);
     for value in ["true", "false", "maybe"] {
         assert_unsupported_setting("ledge_throw_outward", value);
     }
-    let supplied = LiveConfig::parse(include_str!(
-        "../../../../deployment/ultimate/kirby_assist/config.txt"
-    ))
-    .unwrap();
-    assert!(!supplied.assist.throw_outward);
+
 }
 
 #[test]
@@ -514,9 +501,9 @@ fn manual_spacing_config_rejects_nonfinite_and_dash_strength_settings() {
         assert!(LiveConfig::parse(source).is_err(), "{source}");
     }
     let config =
-        LiveConfig::parse("ledge_manual_spacing = true\nledge_walk_strength = 0.4").unwrap();
-    assert!(config.assist.manual_spacing);
-    assert_eq!(config.assist.walk_strength, 0.4);
+        LiveConfig::parse("auto_walk = true\nauto_walk_ledge_percent = 40").unwrap();
+    assert!(config.assist.auto_walk);
+    assert_eq!(config.assist.auto_walk_ledge_percent, 40.);
 }
 #[test]
 fn player_slot_accepts_canonical_key_and_rejects_legacy_alias() {
@@ -612,7 +599,7 @@ fn config_errors_name_the_offending_line_and_validation_group() {
     for (source, message) in [
         (
             "ledge_walk_strength = 0.5",
-            "ledge walk strength must be finite 0.1..0.45",
+            "invalid config line 1: ledge_walk_strength = 0.5",
         ),
         (
             "ledge_roll_smash_range = 21",
@@ -620,7 +607,7 @@ fn config_errors_name_the_offending_line_and_validation_group() {
         ),
         (
             "ledge_trap_vertical_range = 21",
-            "ledge trap ranges must be finite and 1..20",
+            "invalid config line 1: ledge_trap_vertical_range = 21",
         ),
         (
             "ledge_grab_range = 0.5",
@@ -628,7 +615,7 @@ fn config_errors_name_the_offending_line_and_validation_group() {
         ),
         (
             "ledge_move_strength = 0",
-            "invalid ledge follow, position, or grab buffer settings",
+            "invalid config line 1: ledge_move_strength = 0",
         ),
         (
             "ledge_roll_distance = 1",

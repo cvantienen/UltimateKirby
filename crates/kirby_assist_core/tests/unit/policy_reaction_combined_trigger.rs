@@ -9,7 +9,7 @@ fn combined_trigger_roundtrips_and_requires_both_crossing_and_vulnerability() {
     sequence.len = 1;
     sequence.actions[0] = Action::Input {
         buttons: crate::shared::native_input::MAPPER_A,
-        stick: [0., -1.],
+        stick: [0., 0.],
         frames: 4,
         relative: true,
     };
@@ -49,12 +49,15 @@ fn combined_trigger_roundtrips_and_requires_both_crossing_and_vulnerability() {
             situation: crate::fighters::native_states::situation::GROUND,
             velocity_x: 0.,
             vulnerable_in: Some(vuln),
-            actionable_in: Some(6.),
+            actionable_in: Some(60.),
         };
         let out = engine.sample(
             true,
             &rules,
-            AssistSettings::default(),
+            AssistSettings {
+                fighter_kind: 5,
+                ..AssistSettings::default()
+            },
             ctx,
             [Some(target), None, None, None, None, None, None, None],
             None,

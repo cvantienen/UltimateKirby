@@ -35,7 +35,9 @@ does not supply an adapter or a response tape.
 - **Ledge priority:** admits ledge-compatible Safety, Ledge, Defense, Turbo and
   Posture. Active ledge selection also suppresses ordinary automatic searches.
 - **Commitment:** normally survives changing automatic gates; competitors do not
-  steal it. Safety can always interrupt, including while Counter is held.
+  steal it. A selected ledge tape also retains ledge activation across hold release
+  and competing spacing/counter/button holds until completion. Safety can always
+  interrupt, including while Counter is held.
 - **Held spacing defense:** GrabDodge, OOS and Defense can displace spacing when
   admitted. Lifecycle preservation keeps existing defensive state; a new L hold
   does not indiscriminately reset these spacing handoffs.

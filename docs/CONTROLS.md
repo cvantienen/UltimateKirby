@@ -169,7 +169,7 @@ Automatic grabs use
 shielded front-target admission and `auto_shield_grab`/`auto_shield_backup`;
 `auto_grab_dodged` follows confirmed assisted dodge. Active Spacing is distinct
 from held-L walking; Counter is Lucina-only. No retained metadata restores
-Yoshi jab-lock, Shield pressure or universal Auto Defense.
+Yoshi jab-lock or universal Auto Defense.
 
 ## Buttons during automatic input sequences
 

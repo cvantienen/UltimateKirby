@@ -61,17 +61,12 @@ impl MenuSelection {
         MenuRow::L3Sequence,
         MenuRow::R3Sequence,
     ];
-    /// Rows shown in Training's reaction category.
-    pub const REACTION_ROWS: [MenuRow; 6] = [
+    /// All assistance switches live on their own page.
+    pub const TOGGLE_ROWS: [MenuRow; 18] = [
         MenuRow::RollRules,
-        MenuRow::ShieldPressure,
         MenuRow::SpotPunish,
         MenuRow::OutOfShield,
         MenuRow::GrabDodge,
-        MenuRow::AutoCounter,
-    ];
-    /// Rows shown in Training's assist-toggle and advanced category.
-    pub const TOGGLE_ROWS: [MenuRow; 10] = [
         MenuRow::AutoShield,
         MenuRow::AutoReflect,
         MenuRow::AutoLedge,
@@ -81,31 +76,18 @@ impl MenuSelection {
         MenuRow::AutoMash,
         MenuRow::TiltTurn,
         MenuRow::IdleCrouch,
-        MenuRow::RollRead,
+        MenuRow::AutoWalk,
+        MenuRow::TiltTurnDown,
+        MenuRow::TiltTurnForward,
+        MenuRow::TiltTurnUp,
+        MenuRow::CounterAim,
     ];
-    pub const REACTION_ASSIST_ROWS: [MenuRow; 16] = [
-        MenuRow::RollRules,
-        MenuRow::ShieldPressure,
-        MenuRow::SpotPunish,
-        MenuRow::OutOfShield,
-        MenuRow::GrabDodge,
-        MenuRow::AutoCounter,
-        MenuRow::AutoShield,
-        MenuRow::AutoReflect,
-        MenuRow::AutoLedge,
-        MenuRow::AutoTech,
-        MenuRow::AutoDi,
-        MenuRow::AutoSdi,
-        MenuRow::AutoMash,
-        MenuRow::TiltTurn,
-        MenuRow::IdleCrouch,
-        MenuRow::RollRead,
-    ];
-    /// Category names shown by the Training menu's tab strip.
+    pub const REACTION_ROWS: [MenuRow; 0] = [];
+    pub const REACTION_ASSIST_ROWS: [MenuRow; 18] = Self::TOGGLE_ROWS;
     pub const TRAINING_CATEGORIES: [&'static str; 6] = [
         "Ledge",
         "Buttons",
-        "Reactions & Assists",
+        "Assistance",
         "Fighter settings",
         "Appearance",
         "Battle logs",
@@ -148,15 +130,13 @@ impl MenuSelection {
     /// Numeric settings available on the final Training category.
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];
     /// `ASSIST_ROWS` is a configuration value used by the Smash runtime.
-    pub const ASSIST_ROWS: [MenuRow; 20] = [
-        MenuRow::AutoShield,
+    pub const ASSIST_ROWS: [MenuRow; 21] = [
         MenuRow::RollRules,
-        MenuRow::ShieldPressure,
         MenuRow::SpotPunish,
         MenuRow::OutOfShield,
         MenuRow::GrabDodge,
+        MenuRow::AutoShield,
         MenuRow::AutoReflect,
-        MenuRow::AutoCounter,
         MenuRow::AutoLedge,
         MenuRow::AutoTech,
         MenuRow::AutoDi,
@@ -164,11 +144,14 @@ impl MenuSelection {
         MenuRow::AutoMash,
         MenuRow::TiltTurn,
         MenuRow::IdleCrouch,
-        MenuRow::RollRead,
+        MenuRow::AutoWalk,
+        MenuRow::TiltTurnDown,
+        MenuRow::TiltTurnForward,
+        MenuRow::TiltTurnUp,
+        MenuRow::CounterAim,
         MenuRow::LedgePage,
         MenuRow::ButtonsPage,
         MenuRow::FighterSettings,
-        MenuRow::ModesPage,
     ];
     /// Physical L is the sole menu-navigation modifier.
     pub(super) fn menu_navigation(&self) -> bool {
@@ -317,8 +300,14 @@ impl MenuSelection {
     /// Rows hidden by the build, the fighter or the reaction mode.
     pub(super) fn row_available(&self, row: MenuRow) -> bool {
         match row {
-            MenuRow::RollRead | MenuRow::AutoCounter => false,
-            MenuRow::ShieldPressure | MenuRow::SpotPunish => !self.simplified_reactions,
+            row if Self::tuning_toggle_index(row).is_some() => {
+                crate::fighters::fighter_tuning::Tuning::visible(
+                    self.y_fighter_kind,
+                    Self::tuning_toggle_index(row).unwrap(),
+                )
+            }
+            MenuRow::RollRead => false,
+            MenuRow::SpotPunish => !self.simplified_reactions,
             MenuRow::IdleCrouch => self.y_fighter_kind == crate::fighters::fighter_kinds::KIRBY,
             MenuRow::TiltTurn => {
                 crate::config::button_bindings::Mode::TiltTurn.supports(self.y_fighter_kind)

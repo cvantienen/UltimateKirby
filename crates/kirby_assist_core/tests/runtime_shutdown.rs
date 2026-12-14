@@ -6,7 +6,6 @@ use kirby_assist_core::shared::controller::action_owner::Owner;
 use kirby_assist_core::shared::survival::combat_assist::SdiContext;
 use kirby_assist_core::shared::survival::combat_assist::SdiState;
 use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::policies::ledge_position::LedgePosition;
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
 use kirby_assist_core::policies::ledge_trump::LedgeTrump;
 use kirby_assist_core::live_input::RawAutoControls;

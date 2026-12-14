@@ -2,11 +2,7 @@
 use super::*;
 
 pub(super) fn sample_spacing(state: &mut State, p: &DecisionSnapshot, c: &Collected, tick: i64) {
-    let held = state
-        .presentation
-        .settings_menu
-        .as_ref()
-        .is_some_and(|m| m.auto_spacing_held())
+    let held = p.policy.spacing_held
         && !state.survival.autopilot_guarding
         && state.survival.oos.output().owned == 0
         && state.delivery.action_owner.allows(Owner::Spacing);
@@ -23,16 +19,10 @@ pub(super) fn sample_spacing(state: &mut State, p: &DecisionSnapshot, c: &Collec
             );
         }
     } else {
-        let dodge_interrupt = state
-            .presentation
-            .settings_menu
-            .as_ref()
-            .is_some_and(|m| m.auto_spacing_held())
-            && state.delivery.action_owner.current_owner() == Some(Owner::GrabDodge);
-        if !dodge_interrupt {
-            state.combat.spacing.reset();
+        if p.policy.spacing_held {
+            state.combat.spacing.suspend_for_manual();
         } else {
-            state.combat.spacing.suspend_for_dodge();
+            state.combat.spacing.reset();
         }
         state.delivery.action_owner.release(Owner::Spacing);
     }

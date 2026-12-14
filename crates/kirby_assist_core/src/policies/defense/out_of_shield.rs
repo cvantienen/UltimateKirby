@@ -268,8 +268,6 @@ pub struct OutOfShield {
     configured_clock: crate::policies::ledge_trap::NativeAttempt,
     guard_hold: crate::policies::autopilot_guard::GuardHold,
     guard_tail_armed: bool,
-    guard_unknown_polls: u8,
-    guard_previous_pose: Option<(i32, u64, f32)>,
 }
 
 impl OutOfShield {
@@ -292,8 +290,6 @@ impl OutOfShield {
             configured_clock: crate::policies::ledge_trap::NativeAttempt::new(),
             guard_hold: crate::policies::autopilot_guard::GuardHold::new(),
             guard_tail_armed: false,
-            guard_unknown_polls: 0,
-            guard_previous_pose: None,
         }
     }
 
@@ -315,9 +311,7 @@ impl OutOfShield {
     }
     /// Cancels the pending.
     pub fn cancel_pending(&mut self) {
-        self.guard_previous_pose = None;
         self.guard_tail_armed = false;
-        self.guard_unknown_polls = 0;
         self.response.cancel();
         self.configured_response = false;
         self.configured_backup = false;
@@ -334,9 +328,7 @@ impl OutOfShield {
     /// Ledge/manual takeover releases inputs immediately. Delivered R retains
     /// only its bounded receipt so a competing script cannot turn it into Up-B.
     pub fn suspend_automatic(&mut self) {
-        self.guard_previous_pose = None;
         self.guard_tail_armed = false;
-        self.guard_unknown_polls = 0;
         self.guard_hold = crate::policies::autopilot_guard::GuardHold::new();
         self.shield_up_b.cancel();
         self.response.suspend();
@@ -377,7 +369,7 @@ impl OutOfShield {
         self.response.walking()
     }
     /// Samples the simple.
-    pub fn sample_simple(
+    pub fn sample_standing_grab(
         &mut self,
         allowed: bool,
         c: Context,
@@ -385,15 +377,14 @@ impl OutOfShield {
         targets: [Option<crate::shared::observations::gameplay::ObservedOpponent>; 8],
         attacker: Option<crate::shared::observations::gameplay::Opponent>,
         range: f32,
-        _legacy_far: f32,
     ) -> ControllerOutput {
         let startup = crate::fighters::fighter_data::ordinary_grab(c.kind, crate::fighters::native_states::CATCH)
             .map(|g| f32::from(g.first));
-        self.sample_simple_timed(allowed, c, context, targets, attacker, range, startup)
+        self.sample_standing_grab_timed(allowed, c, context, targets, attacker, range, startup)
     }
     /// The live adapter supplies this fighter's resolved standing/shield startup.
     /// No new delay: this only rejects projected misses before pressing Grab.
-    pub fn sample_simple_timed(
+    pub fn sample_standing_grab_timed(
         &mut self,
         allowed: bool,
         c: Context,
@@ -487,7 +478,9 @@ impl OutOfShield {
         self.response.delivery_tick(tick);
     }
     pub fn automatic_grab_pending(&self) -> bool {
-        self.simple.active() && !self.configured_response && !self.configured_settling
+        !self.configured_settling && (self.simple.active() && !self.configured_response
+            || self.configured_response && !self.configured_backup
+                && self.configured_grab_wait && !self.grab_delivery_pending())
     }
     /// Samples the configured.
     pub fn sample_configured(

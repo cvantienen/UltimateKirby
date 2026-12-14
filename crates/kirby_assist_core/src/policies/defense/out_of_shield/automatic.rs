@@ -109,7 +109,6 @@ struct Sample<'a> {
     startup: Option<f32>,
     settings: AssistSettings,
     config: AutomaticConfig<'a>,
-    tail_punish: bool,
 }
 impl Sample<'_> {
     fn backup_timing(&self) -> Option<super::shield_up_b::Timing> {
@@ -157,7 +156,6 @@ impl OutOfShield {
             startup,
             settings,
             config,
-            tail_punish: false,
         };
         self.revalidate_grab_wait(&f);
         // Delivered Up-B owns an input-free receipt, not a new shield tail.
@@ -213,26 +211,9 @@ impl OutOfShield {
             || f.c.status == crate::fighters::native_states::GUARD_DAMAGE;
         if eligible && threatened {
             self.guard_tail_armed = true;
-            self.guard_unknown_polls = 0;
         }
-        let clock_known = f.c.motion != crate::shared::timing::NO_MOTION_KIND
-            && f.c.frame.is_finite() && f.c.frame >= 0.
-            && f.c.rate.is_finite() && f.c.rate >= 0.
-            && (self.guard_previous_pose.is_some_and(|(status, motion, frame)| {
-                status == f.c.status && motion == f.c.motion
-                    && f.c.rate > 0. && f.c.frame > frame
-            }) || enemy.is_some_and(|(_, e)| {
-                e.motion != crate::shared::timing::NO_MOTION_KIND
-                    && e.frame.is_finite() && e.frame >= 0.
-                    && e.rate.is_finite() && e.rate > 0.
-            }));
-        self.guard_previous_pose = eligible.then_some((f.c.status, f.c.motion, f.c.frame));
-        // Missing clocks are not evidence that the block gap is safe. Keep a
-        // bounded conservative hold without changing the shared guard clock.
-        let uncertain = eligible && self.guard_tail_armed && !clock_known;
-        if uncertain && !threatened && !f.c.stopped && !f.context.stopped {
-            self.guard_unknown_polls = self.guard_unknown_polls.saturating_add(1);
-        }
+        let native_locked = f.c.stopped || f.context.stopped
+            || f.context.shield_stun_frames.is_some_and(|frames| frames > 0);
         let holding = self.guard_hold.sample_with_progress(
             eligible,
             f.c.threatened,
@@ -246,18 +227,12 @@ impl OutOfShield {
             6.,
             enemy,
         );
-        let holding = holding || uncertain && self.guard_unknown_polls < 24;
+        let holding = holding || eligible && self.guard_tail_armed && native_locked;
         if !eligible || !holding {
             self.guard_tail_armed = false;
-            self.guard_unknown_polls = 0;
-        }
-        // A safe ordinary catch does not need the expired attack's tail clock.
-        if holding && self.immediate_catch_opportunity(f) {
-            return Some(self.sample_response_or_grab(f));
         }
         if holding && self.immediate_tail_punish(f) {
             let mut punish = *f;
-            punish.tail_punish = true;
             punish.targets = f.targets.map(|target| target.filter(|e| {
                 e.actionable_in.is_some_and(|last| last.is_finite() && last > 0.)
             }));
@@ -288,7 +263,7 @@ impl OutOfShield {
         None
     }
 
-    pub(super) fn up_b_startup(kind: i32) -> Option<f32> {
+    pub(crate) fn up_b_startup(kind: i32) -> Option<f32> {
         let fighter = crate::fighters::fighter_data::fighter(kind)?;
         let motion = fighter.move_for_motion(crate::shared::timing::motion_hash("special_hi"))
             .and_then(|data| data.active.iter().map(|span| span.first).min())
@@ -316,40 +291,6 @@ impl OutOfShield {
                 _ => false,
             })
         })
-    }
-
-    fn immediate_catch_opportunity(&self, f: &Sample) -> bool {
-        if !f.allowed || !f.context.gameplay || !f.c.grounded
-            || f.context.situation != crate::fighters::native_states::situation::GROUND
-            || !super::ground_grab_state(f.c.status) || !f.c.shield_ready
-            || f.c.stopped || f.context.stopped || f.c.threatened
-            || self.configured_response || self.simple.active() || self.shield_up_b.active()
-        {
-            return false;
-        }
-        if f.c.can_grab && nearest_enemy(f.c.position[0], &f.targets, f.follow, |e| {
-            simple::catch_opportunity(e)
-                && simple::target_valid(f.c, f.context, e, f.limits.reach(f.shielded, f.startup))
-        }).is_some() {
-            return true;
-        }
-        let Some(backup) = f.config.backup else { return false; };
-        let direct = crate::policies::reaction_rules::starts_direct_up_b(backup);
-        let ready = if direct { f.c.can_up_special }
-            else { f.c.can_grab || f.c.can_jump || f.c.can_up_special };
-        let startup = direct.then(|| Self::up_b_startup(f.c.kind)).flatten()
-            .map(|frames| frames + f.context.input_delay);
-        ready && f.context.input_delay.is_finite()
-            && (0.0..=120.0).contains(&f.context.input_delay)
-            && nearest_enemy(f.c.position[0], &f.targets, f.follow, |e| {
-                simple::catch_opportunity(e) && e.vulnerable
-                    && super::automatic_shield_target_status(e.status)
-                    && simple::timing_feasible(e, startup)
-                    && super::target_within_range(f.c.position, e.position,
-                        f.limits.backup, f.limits.backup_height)
-                    && startup.is_none_or(|frames| simple::projected_within_range(
-                        f.c, f.context, e, f.limits.backup, f.limits.backup_height, frames))
-            }).is_some()
     }
 
     fn immediate_tail_punish(&self, f: &Sample) -> bool {
@@ -458,16 +399,14 @@ impl OutOfShield {
         let mut timing = f
             .backup_timing()
             .unwrap_or_else(super::shield_up_b::Timing::legacy);
-        if f.config.backup.is_none_or(crate::policies::reaction_rules::starts_direct_up_b) {
-            timing.startup = if f.tail_punish {
-                Self::up_b_startup(c.kind)
-            } else {
-                crate::fighters::fighter_data::fighter(c.kind)
-                    .and_then(|fighter| fighter.move_for_motion(crate::shared::timing::motion_hash("special_hi")))
-                    .and_then(|data| data.active.iter().map(|span| span.first).min())
-                    .map(f32::from)
-            };
-        }
+        timing.startup = if let Some(sequence) = f.config.backup {
+            let contact = super::contact::Contact::recipe(
+                sequence, c.kind, f.startup, f.context.sequence_input_delay,
+            );
+            contact.startup.map(|startup| contact.setup + startup)
+        } else {
+            Self::up_b_startup(c.kind)
+        };
         self.shield_up_b.sample(
             allowed,
             c,

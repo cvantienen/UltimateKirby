@@ -662,3 +662,25 @@ fn configured_reactions_can_preempt_spacing_and_finish_while_l_stays_held() {
         assert!(control.allows(owner));
     }
 }
+
+#[test]
+fn committed_ledge_mode_survives_release_and_competing_holds_until_completion() {
+    use kirby_assist_core::shared::controller::mode_rules::HeldModes;
+    let modes = HeldModes::resolve_committed_ledge(true, Some(Owner::Counter),
+        true, false, true, false);
+    assert!(modes.ledge_active);
+    assert!(!modes.spacing_active);
+    assert_eq!(modes.l_owner, Some(Owner::Ledge));
+    let mut ownership = ActionOwnership::new();
+    ownership.set_l_mode_hold(modes.l_owner);
+    ownership.set_automatic_suspended(modes.automatic_suspended);
+    assert_eq!(ownership.select(true, &[intent(Owner::Ledge, true)]), Some(Owner::Ledge));
+    assert_eq!(ownership.select(true, &[intent(Owner::Ledge, true),
+        intent(Owner::Spacing, true), intent(Owner::RollRead, true)]), Some(Owner::Ledge));
+    ownership.release(Owner::Ledge);
+    let released = HeldModes::resolve_committed_ledge(false, None, false, false, false, false);
+    assert!(!released.ledge_active);
+    ownership.set_l_mode_hold(released.l_owner);
+    ownership.set_automatic_suspended(released.automatic_suspended);
+    assert_eq!(ownership.select(true, &[intent(Owner::RollRead, true)]), Some(Owner::RollRead));
+}

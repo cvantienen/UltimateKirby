@@ -185,9 +185,8 @@ fn reliability_preempted_start_delay_is_one_attempt_per_visit() {
     assert!(trap.file_timeline_active());
 }
 
-/// Regression test for `standing_previous_getup_alone_cannot_create_a_visit`.
 #[test]
-fn standing_previous_getup_alone_cannot_create_a_visit() {
+fn first_seen_previous_getup_catches_up_without_observed_hang() {
     let mut v = LedgeVisits::default();
     let mut t = LedgeTrap::default();
     let standing = Opponent {
@@ -197,9 +196,9 @@ fn standing_previous_getup_alone_cannot_create_a_visit() {
     assert_eq!(
         t.sample_with_visits(&mut v, settings(), 0, ctx(0.0), Some(standing))
             .requested,
-        0
+        MAPPER_A
     );
-    assert!(t.file_timeline.is_none());
+    assert!(t.file_timeline.is_some());
 }
 /// Regression test for `ledge_attack_seen_without_its_hang_is_still_a_response_visit`.
 #[test]
@@ -331,5 +330,66 @@ fn completed_engine_rearms_for_next_observed_hang_without_releasing_l() {
             Some(getup),
         );
         assert!(t.complete);
+    }
+}
+
+#[test]
+fn missed_hang_after_a_neutral_observation_can_acquire_a_fresh_ledge_drop() {
+    let catalog = Catalog::parse("[kirby.drop.test]\nstart_delay=0\nactions=a:1").unwrap();
+    let mut settings = settings();
+    settings.sequence_overrides[PresetSlot::Drop as usize] = Some(catalog.entries()[0].sequence);
+    let mut visits = LedgeVisits::default();
+    let mut trap = LedgeTrap::default();
+    let standing = enemy(0, true);
+    assert_eq!(trap.sample_with_visits(&mut visits, settings, 0, ctx(0.), Some(standing)).owned, 0);
+    let drop = Opponent { previous_status: CLIFF_WAIT,
+        situation: crate::fighters::native_states::situation::AIR, ..standing };
+    assert_eq!(trap.sample_with_visits(&mut visits, settings, 1, ctx(1.), Some(drop)).requested, MAPPER_A);
+    trap.sample_with_visits(&mut visits, settings, 2, ctx(2.), Some(drop));
+    trap = LedgeTrap::default();
+    assert_eq!(trap.sample_with_visits(&mut visits, settings, 3, ctx(3.), Some(drop)).owned, 0);
+}
+
+#[test]
+fn first_seen_roll_uses_follow_range_and_finishes_once_after_option_changes() {
+    use crate::policies::ledge_trap::CLIFF_ESCAPE;
+    use crate::shared::native_input::MAPPER_B;
+    let catalog = Catalog::parse("[kirby.roll.test]\nstart_delay=0\nactions=a:2,b:1").unwrap();
+    let mut settings = settings();
+
+
+    settings.sequence_overrides[PresetSlot::Roll as usize] = Some(catalog.entries()[0].sequence);
+    let rolled = Opponent { previous_status: CLIFF_ESCAPE, position: [20., 0.],
+        ..enemy(0, true) };
+    let mut visits = LedgeVisits::default();
+    let mut trap = LedgeTrap::default();
+    assert_eq!(trap.sample_with_visits(&mut visits, settings, 0, ctx(0.), Some(rolled)).requested, MAPPER_A);
+    let changed = Opponent { position: [100., 0.], previous_status: 0, ..rolled };
+    assert_eq!(trap.sample_with_visits(&mut visits, settings, 1, ctx(1.), Some(changed)).requested, MAPPER_A);
+    assert_eq!(trap.sample_with_visits(&mut visits, settings, 2, ctx(2.), Some(changed)).requested, MAPPER_B);
+    trap.sample_with_visits(&mut visits, settings, 3, ctx(3.), Some(changed));
+    assert!(trap.complete);
+    assert_eq!(trap.sample_with_visits(&mut visits, settings, 4, ctx(4.), Some(rolled)).owned, 0);
+}
+
+#[test]
+fn committed_drop_finishes_on_landing_regrab_or_unrelated_target() {
+    use crate::shared::native_input::MAPPER_B;
+    let catalog = Catalog::parse("[kirby.drop.test]\nstart_delay=0\nactions=a:2,b:1").unwrap();
+    for outcome in [0, CLIFF_WAIT] {
+        let mut settings = settings();
+        settings.sequence_overrides[PresetSlot::Drop as usize] = Some(catalog.entries()[0].sequence);
+        let drop = Opponent { previous_status: CLIFF_WAIT,
+            situation: crate::fighters::native_states::situation::AIR, ..enemy(0, false) };
+        let mut visits = LedgeVisits::default();
+        let mut trap = LedgeTrap::default();
+        assert_eq!(trap.sample_with_visits(&mut visits, settings, 0, ctx(0.), Some(drop)).requested, MAPPER_A);
+        let unrelated = Opponent { id: drop.id + 1, ..enemy(CLIFF_WAIT, false) };
+        assert_eq!(trap.sample_with_visits(&mut visits, settings, 1, ctx(1.), Some(unrelated)).requested, MAPPER_A);
+        let changed = Opponent { status: outcome, ..enemy(outcome, true) };
+        assert_eq!(trap.sample_with_visits(&mut visits, settings, 2, ctx(2.), Some(changed)).requested, MAPPER_B);
+        trap.sample_with_visits(&mut visits, settings, 3, ctx(3.), Some(changed));
+        assert!(trap.complete);
+        assert_eq!(trap.action_name(), "file_complete");
     }
 }

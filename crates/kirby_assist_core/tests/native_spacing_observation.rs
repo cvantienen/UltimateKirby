@@ -2,7 +2,6 @@
 //! Execute copied-ID snapshots and native adapters against local read-only stubs.
 #![allow(dead_code, unexpected_cfgs, unused_imports)]
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::policies::ledge_position::LedgePosition;
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
 use kirby_assist_core::sequence_config::SequenceLibrary;
 use kirby_assist_core::shared::observations::battle_objects::FightersInGame;
@@ -282,6 +281,28 @@ fn spacing_observer_supplies_timing_and_ranks_full_spatial_distance() {
 }
 
 #[test]
+fn live_neutral_opponent_can_trigger_predictive_wall_out_without_a_recovery_window() {
+    use kirby_assist_core::policies::auto_spacing::{Config, Spacing};
+    use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+    let mut own = Actor::new(1);
+    let mut target = Box::new(Actor::new(2));
+    target.position = [12., 0., 0.];
+    target.active = false;
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![target]);
+    let target = unsafe { observations::spacing_opponent(&source_reads(), own.object(), 1) }.unwrap();
+    assert_eq!(target.actionable_in, Some(0.));
+    assert_eq!(target.attack_active, Some(false));
+    let c = GameplayContext { gameplay: true, facing: 1., can_tilt: true,
+        can_down_tilt: true, can_control: true, safe_ground: [true; 2], ..Default::default() };
+    let cfg = Config { fighter_kind: kirby_assist_core::fighters::fighter_kinds::LUCINA,
+        ..Config::default() };
+    let out = Spacing::default().sample(1, true, cfg, c, Some(target));
+    assert!(out.attack);
+    assert_eq!(out.controller.stick, Some([0.; 2]));
+    SOURCES.with(|sources| sources.borrow_mut().clear());
+}
+
+#[test]
 fn spacing_ranks_imminent_crossing_over_nearer_separating_target() {
     let mut own = Actor::new(1);
     for side in [-1., 1.] {
@@ -325,7 +346,8 @@ fn spacing_observer_does_not_forecast_deadlines_through_unknown_stop_duration() 
             else if stopped { None } else { Some(1.) });
         assert_eq!(target.actionable_in, if stopped { None } else { Some(29.) });
         assert_eq!(target.motion.unwrap().remaining, if stopped { None } else { Some(29.) });
-        assert_eq!(can_intercept(config, context, target), !stopped || vulnerable);
+        assert!(!can_intercept(config, context, target),
+            "unknown stop duration or current protection cannot establish a safe punish");
     }
     SOURCES.with(|sources| sources.borrow_mut().clear());
 }

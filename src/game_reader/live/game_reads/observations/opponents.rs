@@ -579,7 +579,7 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
     own_id: u32,
     settings: AssistSettings,
 ) -> Option<Opponent> {
-    let (tracked, locked_spot, roster, preview) = {
+    let (tracked, roster, preview) = {
         let state = STATE.try_lock().ok()?;
         (
             state
@@ -587,11 +587,6 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
                 .ledge
                 .policy()
                 .and_then(LedgeTrap::observation_target),
-            state
-                .combat
-                .ledge_position
-                .as_ref()
-                .and_then(LedgePosition::spot),
             state.session_route.ledge_roster.map(|(ids, _)| ids)?,
             state
                 .presentation
@@ -629,11 +624,6 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
         }
         let vulnerable = game::hit_status(enemy, 0) == 0;
         let cliff_position = observed_cliff_position(reads, enemy, status);
-        if let (Some(spot), Some(cliff)) = (locked_spot, cliff_position) {
-            if (spot.edge[0] - cliff[0]).abs() > 4.0 || (spot.edge[1] - cliff[1]).abs() > 6.0 {
-                continue;
-            }
-        }
         let frame = reads.motion_frame(enemy);
         let rate = reads.motion_rate(enemy);
         let kind = reads.motion_kind(enemy);
@@ -745,9 +735,6 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
                 None
             },
         });
-        if !preview && !in_tracking_range(settings, position, opponent, tracked == Some(id)) {
-            continue;
-        }
         let dx = opponent.position[0] - position[0];
         let dy = opponent.position[1] - position[1];
         let distance = dx * dx + dy * dy;
@@ -809,7 +796,7 @@ pub(in super::super) unsafe fn grab_targets(
             saved
                 .lock()
                 .ok()
-                .and_then(|c| c.tuning.get(&enemy_kind).and_then(|t| t.0[1]))
+                .and_then(|c| c.tuning.get(&enemy_kind).and_then(|t| t.0[kirby_assist_core::fighters::fighter_tuning::GRAB_RANGE]))
         }) {
             grab.reach = Some(reach);
         }

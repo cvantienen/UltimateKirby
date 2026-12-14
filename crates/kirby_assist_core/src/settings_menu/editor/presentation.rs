@@ -440,12 +440,23 @@ fn field_widget(r: &Recipe, field: Field, text: &str) -> super::super::PanelWidg
     let label = label.to_owned();
     let value = value.to_owned();
     match field {
-        Field::GroundOnly => PanelWidget::Toggle { label, enabled: r.sequence.ground_only },
-        Field::Buttons(_) => PanelWidget::Action { label: text.trim().to_owned() },
-        Field::WhileHeld | Field::Reference(_) | Field::CReference(_) | Field::TapButtons(_)
-        | Field::Direction(_) | Field::ShieldHold(_) | Field::Reaction(1 | 5) =>
-            PanelWidget::Choice { label, value },
-        Field::Kind(_) => PanelWidget::Action { label: text.trim().to_owned() },
+        Field::GroundOnly => PanelWidget::Toggle {
+            label,
+            enabled: r.sequence.ground_only,
+        },
+        Field::Buttons(_) => PanelWidget::Action {
+            label: text.trim().to_owned(),
+        },
+        Field::WhileHeld
+        | Field::Reference(_)
+        | Field::CReference(_)
+        | Field::TapButtons(_)
+        | Field::Direction(_)
+        | Field::ShieldHold(_)
+        | Field::Reaction(1 | 5) => PanelWidget::Choice { label, value },
+        Field::Kind(_) => PanelWidget::Action {
+            label: text.trim().to_owned(),
+        },
         _ => PanelWidget::Field { label, value },
     }
 }
@@ -525,7 +536,14 @@ const SETTING_ROW: Row = Row {
     bracket: true,
 };
 /// Adds the row.
-fn push_row(panel: &mut RecipePanel, focused: bool, row: Row, text: impl std::fmt::Display, field: Field, widget: super::super::PanelWidget) {
+fn push_row(
+    panel: &mut RecipePanel,
+    focused: bool,
+    row: Row,
+    text: impl std::fmt::Display,
+    field: Field,
+    widget: super::super::PanelWidget,
+) {
     let text = match (focused, row.bracket) {
         (true, true) => format!("{}[{text}]", row.focused),
         (true, false) => format!("{}{text}", row.focused),
@@ -599,7 +617,10 @@ pub(super) fn recipe_panel(
         FIELD_ROW,
         format_args!("Start delay: {} frames", r.sequence.start_delay),
         Field::Start,
-        super::super::PanelWidget::Field { label: "Start delay".into(), value: format!("{} frames", r.sequence.start_delay) },
+        super::super::PanelWidget::Field {
+            label: "Start delay".into(),
+            value: format!("{} frames", r.sequence.start_delay),
+        },
     );
     let mut frame_cursor = u32::from(r.sequence.start_delay);
     let mut after_check = false;
@@ -638,7 +659,13 @@ pub(super) fn recipe_panel(
                 if r.edited & (1 << i) != 0 { " *" } else { "" }
             ),
             Field::Kind(i),
-            super::super::PanelWidget::Action { label: format!("{:02}  {name}{}{timing}", i + 1, if r.edited & (1 << i) != 0 { " *" } else { "" }) },
+            super::super::PanelWidget::Action {
+                label: format!(
+                    "{:02}  {name}{}{timing}",
+                    i + 1,
+                    if r.edited & (1 << i) != 0 { " *" } else { "" }
+                ),
+            },
         );
         let expanded = selected.and_then(field_slot) == Some(i);
         let mut collapsed = String::new();
@@ -658,7 +685,13 @@ pub(super) fn recipe_panel(
             }
         }
         if !collapsed.is_empty() {
-            panel.push_body(format!("    {collapsed}"), super::super::PanelWidget::Field { label: "Step fields".into(), value: collapsed.replace(" | ", "\n") });
+            panel.push_body(
+                format!("    {collapsed}"),
+                super::super::PanelWidget::Field {
+                    label: "Step fields".into(),
+                    value: collapsed.replace(" | ", "\n"),
+                },
+            );
         }
     }
     let simple_event = r.sequence.reaction.trigger.simple().is_some();
@@ -667,7 +700,11 @@ pub(super) fn recipe_panel(
             // The trigger of a simple event is fixed, so it is shown but never focused.
             let text = field_value(r, Field::Reaction(0));
             let widget = field_widget(r, Field::Reaction(0), &text);
-            panel.push_field(text, Some(super::super::PanelField::Recipe(Field::Reaction(0))), widget);
+            panel.push_field(
+                text,
+                Some(super::super::PanelField::Recipe(Field::Reaction(0))),
+                widget,
+            );
         }
         let text = field_value(r, f);
         let widget = field_widget(r, f, &text);

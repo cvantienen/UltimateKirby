@@ -65,11 +65,8 @@ pub(super) struct Arbitration {
 /// Computes the action intents for the mapper based on the current state and input flags. Returns an array of `Intent` for each possible action.
 pub(super) fn mapper_action_intents(state: &mut State, inputs: MapperIntentInputs) -> [Intent; 15] {
     let ledge_priority = state.delivery.action_owner.ledge_priority()
-        && !state
-            .presentation
-            .settings_menu
-            .as_ref()
-            .is_some_and(|m| m.auto_spacing_held())
+        && (state.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending)
+            || !state.presentation.settings_menu.as_ref().is_some_and(|m| m.auto_spacing_held()))
         && state.combat.ledge_active
         && inputs.fresh
         && inputs.manual_scope

@@ -752,7 +752,12 @@ fn group_header(panel: &mut RecipePanel, names: &[&str], group: usize) {
 /// Updates numbered row.
 fn numbered_row(panel: &mut RecipePanel, i: usize, item: usize, text: impl std::fmt::Display) {
     let marker = if i == item { "> " } else { "" };
-    panel.push_body(format!("{marker}{:02}  {text}", i + 1), super::super::PanelWidget::Action { label: text.to_string() });
+    panel.push_body(
+        format!("{marker}{:02}  {text}", i + 1),
+        super::super::PanelWidget::Action {
+            label: text.to_string(),
+        },
+    );
 }
 /// Updates buttons panel.
 fn buttons_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) {
@@ -761,11 +766,17 @@ fn buttons_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) 
         .push(format!("STEP {:02} | BUTTON COMBINATION", slot + 1));
     let mask = input_buttons(r.sequence.actions[slot]).unwrap_or(0);
     for (i, (bit, name)) in INPUT_BUTTONS.iter().enumerate() {
-        panel.push_body(format!(
-            "{}[{}] {name}",
-            if i == item { "> " } else { "  " },
-            if mask & bit != 0 { "x" } else { " " }
-        ), super::super::PanelWidget::Toggle { label: (*name).into(), enabled: mask & bit != 0 });
+        panel.push_body(
+            format!(
+                "{}[{}] {name}",
+                if i == item { "> " } else { "  " },
+                if mask & bit != 0 { "x" } else { " " }
+            ),
+            super::super::PanelWidget::Toggle {
+                label: (*name).into(),
+                enabled: mask & bit != 0,
+            },
+        );
     }
     panel.focus = Some(item);
     panel.footer.extend([
@@ -780,8 +791,12 @@ fn tools_panel(panel: &mut RecipePanel, r: &Recipe, slot: usize, item: usize) {
         .push(format!("STEP {:02} | {}", slot + 1, action_name(r, slot)));
     panel.header.push("STEP TOOLS".into());
     for (i, name) in TOOLS.iter().enumerate() {
-        panel.push_body(format!("{}{name}", if i == item { "> " } else { "  " }),
-            super::super::PanelWidget::Action { label: (*name).into() });
+        panel.push_body(
+            format!("{}{name}", if i == item { "> " } else { "  " }),
+            super::super::PanelWidget::Action {
+                label: (*name).into(),
+            },
+        );
     }
     panel.focus = Some(item);
     panel

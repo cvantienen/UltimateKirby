@@ -149,7 +149,6 @@ struct SessionRouteState {
 }
 struct CombatState {
     ledge: kirby_assist_core::policies::ledge_trap::Runtime,
-    ledge_position: Option<LedgePosition>,
 }
 struct PresentationState {
     settings_menu: Option<Menu>,
@@ -158,7 +157,6 @@ static STATE: Mutex<State> = Mutex::new(State {
     session_route: SessionRouteState { ledge_roster: None },
     combat: CombatState {
         ledge: kirby_assist_core::policies::ledge_trap::Runtime::new(),
-        ledge_position: None,
     },
     presentation: PresentationState {
         settings_menu: None,

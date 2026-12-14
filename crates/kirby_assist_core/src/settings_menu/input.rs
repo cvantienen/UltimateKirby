@@ -595,7 +595,9 @@ impl MenuSelection {
             return mask | s.quarantined;
         }
         if s.quarantined & (MAPPER_ZL | MAPPER_ZR) != 0 {
-            return s.consume(s.quarantined | self.pad_quarantine | if s.navigation { MAPPER_L } else { 0 });
+            return s.consume(
+                s.quarantined | self.pad_quarantine | if s.navigation { MAPPER_L } else { 0 },
+            );
         }
         if !s.navigation && !s.toggled {
             if self.quick_menu

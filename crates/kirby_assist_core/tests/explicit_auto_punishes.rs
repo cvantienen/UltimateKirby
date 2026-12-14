@@ -58,7 +58,7 @@ fn target(status: i32, x: f32) -> [Option<Target>; 8] {
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
         vulnerable_in: Some(0.),
-        actionable_in: None,
+        actionable_in: Some(120.),
     });
     t
 }
@@ -129,8 +129,8 @@ fn unconfigured_fighters_never_get_up_b_from_generic_grab_backup_even_with_empty
         let Some(p) = profiles.profile(kind) else {
             continue;
         };
-        let (close, _far) = kirby_assist_core::fighters::fighter_tuning::Tuning::default()
-            .auto_grab_ranges(kind, p.grab.grab.standing_range);
+        let close = kirby_assist_core::fighters::fighter_tuning::Tuning::default()
+            .auto_grab_range(kind, p.grab.grab.standing_range);
         for enemy in [
             0,
             kirby_assist_core::fighters::native_states::ESCAPE,
@@ -234,8 +234,8 @@ fn yoshi_and_lucina_keep_saved_grab_limits_and_only_their_explicit_backup_metada
                     == kirby_assist_core::policies::reaction_rules::Trigger::AutoShieldBackup
         });
         assert_eq!(config.backup.copied(), authored.map(|e| e.sequence));
-        let (close, _far) = kirby_assist_core::fighters::fighter_tuning::Tuning::default()
-            .auto_grab_ranges(kind, p.grab.grab.standing_range);
+        let close = kirby_assist_core::fighters::fighter_tuning::Tuning::default()
+            .auto_grab_range(kind, p.grab.grab.standing_range);
         let range = config.limits(close).close;
         for (distance, want_grab) in [(range * 0.5, range > 0.), (range + 0.1, false)] {
             let c = own(kind, kirby_assist_core::fighters::native_states::GUARD);

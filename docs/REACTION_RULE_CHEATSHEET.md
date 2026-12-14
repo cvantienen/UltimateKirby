@@ -5,7 +5,7 @@ The current Auto-react controller uses six `auto_*:MAX_X:MAX_Y` events.
 [Complete syntax](SEQUENCE_SYNTAX_CHEATSHEET.md) · [Searchable HTML](REACTION_RULE_CHEATSHEET.html).
 
 Long-form metadata below is retained grammar/model reference, not live controls.
-Neither `shield_pressure::Pressure` nor universal `Defense` has a production caller.
+Universal `Defense` has no production caller.
 [Setup](REACTION_RULES.md) · [Editor actions](EDITOR_ACTION_CHEATSHEET.md)
 
 ## Current live event quick reference
@@ -52,10 +52,9 @@ Do not add it alongside another `auto_roll` for the same fighter.
 
 The retained grammar is `TRIGGER:STATE:MIN_X:MAX_X:MAX_Y:SIDE:PRIORITY[:CONTROL]`.
 It describes portable model conditions, not the live simple event editor.
-Rich roll crossing/vulnerability, enemy-shield/shield-origin rolls,
-confirmed-shield-hit and legacy grab-dodge conditions do not establish a second
-live response path. `shield_pressure::Pressure` and universal
-`defense_response::Defense` have no production callers.
+Rich roll crossing/vulnerability, confirmed-shield-hit and legacy grab-dodge
+conditions do not establish a second live response path. Universal
+`defense_response::Defense` has no production caller.
 
 Do not use old Menu/toggle-group and eight-priority-rule instructions to configure
 current Auto react. A retained parser token can be dormant; a known retired saved

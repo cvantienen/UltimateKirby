@@ -50,7 +50,11 @@ fn unified_l_modifier_restores_gameplay_dpad_and_preserves_spacing_swap() {
     let row = m.row;
     let consumed = m.input_with_editing(DPAD_DOWN, &presets, false);
     assert_eq!(m.row, row);
-    assert_eq!(consumed & DPAD_DOWN, 0, "unmodified D-pad belongs to gameplay");
+    assert_eq!(
+        consumed & DPAD_DOWN,
+        0,
+        "unmodified D-pad belongs to gameplay"
+    );
     m.input_with_editing(0, &presets, false);
     let consumed = m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets, false);
     assert_ne!(m.row, row);
@@ -58,19 +62,32 @@ fn unified_l_modifier_restores_gameplay_dpad_and_preserves_spacing_swap() {
     let row = m.row;
     let consumed = m.input_with_editing(DPAD_DOWN, &presets, false);
     assert_eq!(m.row, row);
-    assert_eq!(consumed & DPAD_DOWN, 0, "held unbound D-pad resumes gameplay when L is released");
+    assert_eq!(
+        consumed & DPAD_DOWN,
+        0,
+        "held unbound D-pad resumes gameplay when L is released"
+    );
     m.input_with_editing(0, &presets, false);
     m.input_with_editing(0, &presets, false);
-    assert_eq!(m.input_with_editing(DPAD_DOWN, &presets, false) & DPAD_DOWN, 0);
+    assert_eq!(
+        m.input_with_editing(DPAD_DOWN, &presets, false) & DPAD_DOWN,
+        0
+    );
     m.input_with_editing(0, &presets, false);
     m.input_with_editing(DPAD_UP, &presets, false);
-    assert!(m.l_spacing_selected(), "mode swap works while the menu is visible but inactive");
+    assert!(
+        m.l_spacing_selected(),
+        "mode swap works while the menu is visible but inactive"
+    );
     m.input_with_editing(DPAD_UP, &presets, false);
     assert!(m.l_spacing_selected());
     m.input_with_editing(MAPPER_L, &presets, false);
     assert!(m.auto_spacing_held());
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets, false);
-    assert!(m.auto_spacing_held(), "navigation preserves L's spacing mode");
+    assert!(
+        m.auto_spacing_held(),
+        "navigation preserves L's spacing mode"
+    );
     m.input_with_editing(MAPPER_L, &presets, false);
     assert!(m.auto_spacing_held());
     m.input_with_editing(0, &presets, false);
@@ -97,15 +114,31 @@ fn browsing_every_category_preserves_held_helpers_and_unmodified_gameplay() {
             m.input_with_editing(MAPPER_L, &presets, true);
             m.input_with_editing(MAPPER_L | MAPPER_ZL, &presets, true);
             m.input_with_editing(MAPPER_L, &presets, true);
-            let consumed = m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &presets, true);
+            let consumed =
+                m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &presets, true);
             m.input_with_editing(MAPPER_L, &presets, true);
             m.input_with_editing(MAPPER_L, &presets, true);
-            assert!(!m.cancel_pending, "category {} cancelled helpers", m.training_category);
+            assert!(
+                !m.cancel_pending,
+                "category {} cancelled helpers",
+                m.training_category
+            );
             assert_ne!(consumed & DPAD_RIGHT, 0);
-            assert_eq!(m.auto_spacing_held(), spacing, "category {}", m.training_category);
-            assert_eq!(m.ledge_held(MAPPER_L), !spacing, "category {}", m.training_category);
+            assert_eq!(
+                m.auto_spacing_held(),
+                spacing,
+                "category {}",
+                m.training_category
+            );
+            assert_eq!(
+                m.ledge_held(MAPPER_L),
+                !spacing,
+                "category {}",
+                m.training_category
+            );
             m.input_with_editing(MAPPER_L, &presets, true);
-            let consumed = m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets, true);
+            let consumed =
+                m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets, true);
             assert_ne!(consumed & DPAD_DOWN, 0);
             assert!(!m.cancel_pending, "cursor movement cancelled helpers");
             assert_eq!(m.auto_spacing_held(), spacing);
@@ -113,7 +146,11 @@ fn browsing_every_category_preserves_held_helpers_and_unmodified_gameplay() {
             m.input_with_editing(0, &presets, true);
             let row = m.row;
             let consumed = m.input_with_editing(MAPPER_A | MAPPER_B, &presets, true);
-            assert_eq!(consumed & (MAPPER_A | MAPPER_B), 0, "viewing must not consume face buttons");
+            assert_eq!(
+                consumed & (MAPPER_A | MAPPER_B),
+                0,
+                "viewing must not consume face buttons"
+            );
             assert_eq!(m.row, row);
             assert!(!m.cancel_pending);
         }
@@ -137,16 +174,27 @@ fn unified_editor_commands_require_l_and_dpad_gameplay_returns_on_release() {
     assert!(m.recipe_editing);
     m.input_with_editing(MAPPER_L, &presets, true);
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_UP, &presets, true);
-    assert_eq!(m.l_spacing_selected(), spacing_before, "navigation must not dispatch a D-pad binding");
+    assert_eq!(
+        m.l_spacing_selected(),
+        spacing_before,
+        "navigation must not dispatch a D-pad binding"
+    );
     m.input_with_editing(DPAD_UP, &presets, true);
-    assert_ne!(m.l_spacing_selected(), spacing_before, "release L restores held D-pad gameplay even in an editor");
+    assert_ne!(
+        m.l_spacing_selected(),
+        spacing_before,
+        "release L restores held D-pad gameplay even in an editor"
+    );
     m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     m.input_with_editing(0, &presets, true);
     m.input_with_editing(MAPPER_Y, &presets, true);
     assert!(!m.appearance_save_requested);
     m.input_with_editing(0, &presets, true);
     let consumed = menu_action(&mut m, &presets, "Save appearance");
-    assert!(m.appearance_save_requested, "Save appearance action remains reachable");
+    assert!(
+        m.appearance_save_requested,
+        "Save appearance action remains reachable"
+    );
     assert_ne!(consumed & MENU_STICK_CLICK, 0);
 }
 
@@ -286,7 +334,10 @@ fn fresh_defensive_defaults_preserve_saved_legacy_bindings() {
     profiles
         .add_sequence_choices(&Catalog::parse("").unwrap())
         .unwrap();
-    for kind in [crate::fighters::fighter_kinds::KIRBY, crate::fighters::fighter_kinds::LUCINA] {
+    for kind in [
+        crate::fighters::fighter_kinds::KIRBY,
+        crate::fighters::fighter_kinds::LUCINA,
+    ] {
         let presets = profiles.profile(kind).unwrap().menu_options;
         let selection = MenuSelection::new(&presets);
         for (slot, expected) in [
@@ -323,7 +374,10 @@ fn fresh_defensive_defaults_preserve_saved_legacy_bindings() {
         );
         fresh.menu_hidden = true;
         fresh.capture_binding_input(PresetSlot::Y.button(), &presets);
-        assert_eq!(fresh.counter_held(), crate::fighters::auto_counter::supports(kind));
+        assert_eq!(
+            fresh.counter_held(),
+            crate::fighters::auto_counter::supports(kind)
+        );
         let saved = persist::update(
             "",
             kind,
@@ -447,10 +501,17 @@ fn spacing_blocks_custom_buttons_until_l_release_and_swap_respects_press_edges()
     menu.input(MAPPER_L, &presets);
     assert!(menu.auto_spacing_held());
     menu.input(MAPPER_L | MAPPER_Y, &presets);
-    assert!(menu.preview_slot.is_none(), "L reserves custom buttons in spacing mode");
+    assert!(
+        menu.preview_slot.is_none(),
+        "L reserves custom buttons in spacing mode"
+    );
     menu.input(0, &presets);
     menu.input(MAPPER_Y, &presets);
-    assert_eq!(menu.preview_slot, Some(PresetSlot::Y), "custom buttons work after L release");
+    assert_eq!(
+        menu.preview_slot,
+        Some(PresetSlot::Y),
+        "custom buttons work after L release"
+    );
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
     assert!(!menu.l_spacing_selected());
     assert!(menu.preview_slot.is_none());
@@ -473,10 +534,16 @@ fn l_modes_reserve_custom_buttons_in_both_layouts_and_menu_states() {
     use crate::fighters::fighter_profiles::FighterProfiles;
     use crate::sequence_config::Catalog;
     let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&Catalog::parse(
-        "[kirby.y.manual]\nstart_delay=0\ndefault=true\nactions=fair:4\n",
-    ).unwrap()).unwrap();
-    let presets = profiles.profile(crate::fighters::fighter_kinds::KIRBY).unwrap().menu_options;
+    profiles
+        .add_sequence_choices(
+            &Catalog::parse("[kirby.y.manual]\nstart_delay=0\ndefault=true\nactions=fair:4\n")
+                .unwrap(),
+        )
+        .unwrap();
+    let presets = profiles
+        .profile(crate::fighters::fighter_kinds::KIRBY)
+        .unwrap()
+        .menu_options;
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         for hidden in [false, true] {
             for spacing in [false, true] {
@@ -487,9 +554,16 @@ fn l_modes_reserve_custom_buttons_in_both_layouts_and_menu_states() {
                     menu.set_binding_input(physical, layout);
                     menu.input_with_editing(layout.policy_buttons(physical), &presets, false);
                 }
-                assert!(menu.preview_slot.is_none(), "{layout:?}, hidden={hidden}, spacing={spacing}");
-                assert_eq!(menu.auto_spacing_held(), spacing,
-                    "layout={layout:?}, hidden={hidden}, spacing={spacing}, cancel={}", menu.cancel_pending);
+                assert!(
+                    menu.preview_slot.is_none(),
+                    "{layout:?}, hidden={hidden}, spacing={spacing}"
+                );
+                assert_eq!(
+                    menu.auto_spacing_held(),
+                    spacing,
+                    "layout={layout:?}, hidden={hidden}, spacing={spacing}, cancel={}",
+                    menu.cancel_pending
+                );
                 for physical in [0, MAPPER_Y] {
                     menu.set_binding_input(physical, layout);
                     menu.input_with_editing(layout.policy_buttons(physical), &presets, false);

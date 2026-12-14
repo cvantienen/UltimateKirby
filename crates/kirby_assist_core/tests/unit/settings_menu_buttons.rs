@@ -23,7 +23,11 @@ fn category(m: &mut MenuSelection, p: &MenuPresets, forward: bool, training: boo
         m.set_training_category(0);
     }
     m.input_with_editing(MAPPER_L, p, training);
-    m.input_with_editing(MAPPER_L | if forward { MAPPER_ZR } else { MAPPER_ZL }, p, training)
+    m.input_with_editing(
+        MAPPER_L | if forward { MAPPER_ZR } else { MAPPER_ZL },
+        p,
+        training,
+    )
 }
 
 #[test]

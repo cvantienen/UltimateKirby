@@ -443,6 +443,24 @@ pub mod mode_rules {
     }
 
     impl HeldModes {
+        /// A selected ledge tape owns its activation until completion; other
+        /// held modes cannot cancel it between emitted input steps.
+        pub fn resolve_committed_ledge(
+            committed_ledge: bool,
+            defensive_owner: Option<Owner>,
+            spacing_held: bool,
+            ledge_requested: bool,
+            custom_button: bool,
+            reserves_automatic: bool,
+        ) -> Self {
+            if committed_ledge {
+                Self::resolve(None, false, true, false, true)
+            } else {
+                Self::resolve(defensive_owner, spacing_held, ledge_requested,
+                    custom_button, reserves_automatic)
+            }
+        }
+
         pub fn resolve(
             defensive_owner: Option<Owner>,
             spacing_held: bool,

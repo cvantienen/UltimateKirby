@@ -1,42 +1,18 @@
 use super::*;
 
 #[test]
-fn legacy_tuning_parses_but_saves_omit_only_retired_fields() {
+fn removed_tuning_keys_are_rejected_and_live_walk_settings_round_trip() {
     use crate::fighters::fighter_tuning::*;
-    let retired = (PUNISH_DOWN_REACH..=ROLL_GRAB_WATCH)
-        .chain(AUTO_SPACING_GROUND_MOVE..=AUTO_SPACING_AERIAL_COMMITMENT)
-        .chain(AUTO_SPACING_MINIMUM_DRIFT..=AUTO_SPACING_BRAKING_DISTANCE);
-    let mut source = String::from("[lucina.settings]\n");
-    for i in retired.clone() {
-        let value = if Tuning::is_bool(i) { "true" } else { "1" };
-        source.push_str(&format!("{}={value}\n", KEYS[i]));
+    for key in ["punish_down_reach", "auto_spacing_ground_move", "auto_spacing_ground_speed",
+        "horizontal_range", "follow_range", "use_range_limits", "auto_position", "counter_default", "auto_grab_dash_range"] {
+        assert!(Catalog::parse(&format!("[lucina.settings]\n{key}=1\n")).is_err(), "{key}");
     }
-    source.push_str("auto_spacing_ground_speed=0.7\nauto_spacing_maximum_drift=0.8\nauto_spacing_engagement_range=35.5\n");
-    let recipe = "[lucina.roll.custom]\n# authored input stays intact\nname=Custom\nstart_delay=0\nactions=opponent_input:a:0:-1:4\n";
-    source.push_str(recipe);
-    let before = Catalog::parse(&source).unwrap();
-    let tuning = before.tuning[&crate::fighters::fighter_kinds::LUCINA];
-    for i in retired.clone() {
-        assert_eq!(tuning.0[i], Some(1.));
-    }
-    let saved = update_tuning(&source, crate::fighters::fighter_kinds::LUCINA, tuning).unwrap();
-    assert!(saved.contains(recipe));
-    let after = Catalog::parse(&saved).unwrap();
-    assert_eq!(after.entries(), before.entries());
-    let clean = after.tuning[&crate::fighters::fighter_kinds::LUCINA];
-    for i in retired {
-        assert_eq!(clean.0[i], None, "{}", KEYS[i]);
-    }
-    assert_eq!(clean.0[AUTO_SPACING_GROUND_SPEED], Some(0.7));
-    assert_eq!(clean.0[AUTO_SPACING_MAXIMUM_DRIFT], Some(0.8));
-    assert_eq!(clean.0[AUTO_SPACING_ENGAGEMENT_RANGE], Some(35.5));
-    let spacing = clean.auto_spacing(crate::fighters::fighter_kinds::LUCINA);
-    assert_eq!(spacing.ground_approach_stick, 0.7);
-    assert_eq!(spacing.air_approach_stick, 0.8);
-    assert_eq!(
-        update_tuning(&saved, crate::fighters::fighter_kinds::LUCINA, clean).unwrap(),
-        saved
-    );
+    let source = "[lucina.settings]\nauto_walk_default=true\nauto_walk_ledge_percent=0\nauto_walk_spacing_percent=100\nauto_spacing_engagement_range=35.5\n";
+    let tuning = Catalog::parse(source).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA];
+    assert_eq!(tuning.0[AUTO_WALK_LEDGE_PERCENT], Some(0.));
+    assert_eq!(tuning.0[AUTO_WALK_SPACING_PERCENT], Some(100.));
+    let saved = update_tuning(source, crate::fighters::fighter_kinds::LUCINA, tuning).unwrap();
+    assert_eq!(Catalog::parse(&saved).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA], tuning);
 }
 /// `SOURCE` is a configuration value used by the Smash runtime.
 const SOURCE: &str = "# keep\n[yoshi.roll.grab]\nname = Tongue grab\ndefault=true\nstart_delay=0\nactions=grab\n\n[kirby.roll.a]\nstart_delay=0\nactions=a\n";

@@ -111,22 +111,6 @@ pub enum Trigger {
     LedgeRegrab,
     /// `SpotDodge` option in the `Trigger` Smash policy state.
     SpotDodge,
-    /// `EnemyShield` option in the `Trigger` Smash policy state.
-    EnemyShield,
-    /// `ShieldRoll` option in the `Trigger` Smash policy state.
-    ShieldRoll,
-    /// `ShieldCross` option in the `Trigger` Smash policy state.
-    ShieldCross,
-    /// `ShieldVulnerable` option in the `Trigger` Smash policy state.
-    ShieldVulnerable,
-    /// `ShieldCrossVulnerable` option in the `Trigger` Smash policy state.
-    ShieldCrossVulnerable,
-    /// `ShieldAway` option in the `Trigger` Smash policy state.
-    ShieldAway,
-    /// `ShieldAwayVulnerable` option in the `Trigger` Smash policy state.
-    ShieldAwayVulnerable,
-    /// `ShieldPressureVulnerable` option in the `Trigger` Smash policy state.
-    ShieldPressureVulnerable,
     /// `ShieldHitVulnerable` option in the `Trigger` Smash policy state.
     ShieldHitVulnerable,
     /// `GrabDodgedVulnerable` option in the `Trigger` Smash policy state.
@@ -169,7 +153,7 @@ impl Trigger {
     }
 
     /// `ALL` is a configuration value used by the Smash runtime.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 18] = [
         Self::Off,
         Self::Roll,
         Self::Crossed,
@@ -179,14 +163,6 @@ impl Trigger {
         Self::GrabDodged,
         Self::LedgeRegrab,
         Self::SpotDodge,
-        Self::EnemyShield,
-        Self::ShieldRoll,
-        Self::ShieldCross,
-        Self::ShieldVulnerable,
-        Self::ShieldCrossVulnerable,
-        Self::ShieldAway,
-        Self::ShieldAwayVulnerable,
-        Self::ShieldPressureVulnerable,
         Self::ShieldHitVulnerable,
         Self::GrabDodgedVulnerable,
         Self::SpotDodgeAny,
@@ -204,49 +180,23 @@ impl Trigger {
             Self::GrabDodged | Self::GrabDodgedVulnerable => 2,
             Self::LedgeRegrab => 3,
             Self::SpotDodge | Self::SpotDodgeAny => 4,
-            t if t.shield_pressure() => 5,
             _ => 0,
         }
     }
     pub fn simple(self) -> Option<usize> {
         AutomaticEvent::from_trigger(self).map(AutomaticEvent::index)
     }
-    pub fn shield_pressure(self) -> bool {
+    pub fn defensive(self) -> bool {
         matches!(
             self,
-            Self::EnemyShield
-                | Self::ShieldRoll
-                | Self::ShieldCross
-                | Self::ShieldVulnerable
-                | Self::ShieldCrossVulnerable
-                | Self::ShieldAway
-                | Self::ShieldAwayVulnerable
-                | Self::ShieldPressureVulnerable
+            Self::ShieldHit
+                | Self::ShieldHitVulnerable
+                | Self::GrabDodged
+                | Self::GrabDodgedVulnerable
+                | Self::LedgeRegrab
+                | Self::SpotDodge
+                | Self::SpotDodgeAny
         )
-    }
-    /// `SHIELD_EVENTS` is a configuration value used by the Smash runtime.
-    pub const SHIELD_EVENTS: [Self; 8] = [
-        Self::EnemyShield,
-        Self::ShieldRoll,
-        Self::ShieldCross,
-        Self::ShieldVulnerable,
-        Self::ShieldCrossVulnerable,
-        Self::ShieldAway,
-        Self::ShieldAwayVulnerable,
-        Self::ShieldPressureVulnerable,
-    ];
-    pub fn defensive(self) -> bool {
-        self.shield_pressure()
-            || matches!(
-                self,
-                Self::ShieldHit
-                    | Self::ShieldHitVulnerable
-                    | Self::GrabDodged
-                    | Self::GrabDodgedVulnerable
-                    | Self::LedgeRegrab
-                    | Self::SpotDodge
-                    | Self::SpotDodgeAny
-            )
     }
     pub fn event_matches(self, event: Self) -> bool {
         self == event
@@ -261,10 +211,7 @@ impl Trigger {
     pub fn needs_vulnerable(self) -> bool {
         matches!(
             self,
-            Self::ShieldHitVulnerable
-                | Self::GrabDodgedVulnerable
-                | Self::SpotDodge
-                | Self::ShieldPressureVulnerable
+            Self::ShieldHitVulnerable | Self::GrabDodgedVulnerable | Self::SpotDodge
         )
     }
     pub fn events(self) -> &'static [Self] {
@@ -280,7 +227,7 @@ impl Trigger {
             2 => &[Self::GrabDodged, Self::GrabDodgedVulnerable],
             3 => &[Self::LedgeRegrab],
             4 => &[Self::SpotDodge, Self::SpotDodgeAny],
-            _ => &Self::SHIELD_EVENTS,
+            _ => &[],
         }
     }
     /// Returns the serialized token for the value.
@@ -301,14 +248,6 @@ impl Trigger {
             Self::GrabDodged => "grab_dodged",
             Self::LedgeRegrab => "ledge_regrab",
             Self::SpotDodge => "spot_dodge",
-            Self::EnemyShield => "enemy_shield",
-            Self::ShieldRoll => "shield_roll",
-            Self::ShieldCross => "shield_roll_cross",
-            Self::ShieldVulnerable => "shield_roll_vulnerable",
-            Self::ShieldCrossVulnerable => "shield_roll_cross_vulnerable",
-            Self::ShieldAway => "shield_roll_away",
-            Self::ShieldAwayVulnerable => "shield_roll_away_vulnerable",
-            Self::ShieldPressureVulnerable => "shield_pressure_vulnerable",
             Self::ShieldHitVulnerable => "shield_hit_vulnerable",
             Self::GrabDodgedVulnerable => "grab_dodged_vulnerable",
             Self::SpotDodgeAny => "spot_dodge_any",
@@ -537,17 +476,9 @@ impl Rule {
                     Trigger::AutoRoll => "Opponent roll (any)",
                     Trigger::AutoSpot => "Opponent spot dodge (any)",
                     Trigger::AutoAir => "Opponent air dodge (any)",
-                    Trigger::ShieldPressureVulnerable => "Shield / shield roll vulnerable",
                     Trigger::ShieldHitVulnerable => "After shield hit: enemy vulnerable",
                     Trigger::GrabDodgedVulnerable => "After dodging grab: enemy vulnerable",
                     Trigger::SpotDodgeAny => "Any enemy spot dodge",
-                    Trigger::EnemyShield => "Opponent holding shield",
-                    Trigger::ShieldRoll => "Roll out of shield",
-                    Trigger::ShieldCross => "Shield roll crossed me",
-                    Trigger::ShieldVulnerable => "Shield roll vulnerable",
-                    Trigger::ShieldCrossVulnerable => "Shield roll crossed + vulnerable",
-                    Trigger::ShieldAway => "Roll away out of shield",
-                    Trigger::ShieldAwayVulnerable => "Shield roll away + vulnerable",
                     Trigger::SpotDodge => "Opponent spot dodge vulnerable",
                     Trigger::ShieldHit => "After shield hit",
                     Trigger::GrabDodged => "After dodging grab",
@@ -561,9 +492,6 @@ impl Rule {
             4 => format!("    Max height difference: {:.0}", self.height),
             5 => format!("    Enemy side: {}", self.side.token()),
             6 => format!("    Priority: {} (1 first)", self.priority),
-            _ if self.trigger.shield_pressure() => {
-                "    Mode control: Shield pressure ON/OFF".into()
-            }
             _ if self.trigger.family() == Trigger::SpotDodge.family() => {
                 "    Mode control: Spot punish ON/OFF".into()
             }

@@ -110,9 +110,10 @@ fn automatic_grab_receipt_requires_final_native_catch_not_raw_or_stale_buttons()
     let c = context(kirby_assist_core::fighters::native_states::GUARD, 0.);
     let mut native = native(c, true);
     native.can_grab = true;
-    let opponent = Opponent { vulnerable: true, ..enemy(6., 0.) };
-    runtime.evaluate(|policy| policy.sample_simple_timed(
-        true, native, c, [None; 8], Some(opponent), 12., None,
+    let opponent = Opponent { vulnerable: true, vulnerable_in: Some(0.),
+        actionable_in: Some(20.), ..enemy(6., 0.) };
+    runtime.evaluate(|policy| policy.sample_standing_grab_timed(
+        true, native, c, [None; 8], Some(opponent), 12., Some(6.),
     ));
     assert_ne!(runtime.output().requested & MAPPER_R, 0);
     for buttons in [0, MAPPED_ATTACK, MAPPED_GUARD | MAPPED_GUARD_HOLD] {

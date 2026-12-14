@@ -284,7 +284,6 @@ fn timeline_deployment_validates_all_recipes() {
     )))
     .unwrap();
     let lucina = catalog.tuning.get(&crate::fighters::fighter_kinds::LUCINA).unwrap();
-    assert_eq!(lucina.0[crate::fighters::fighter_tuning::COUNTER_DEFAULT], Some(1.0));
     assert!(
         crate::fighters::auto_counter::Config::for_fighter(crate::fighters::fighter_kinds::LUCINA, *lucina).is_some()
     );

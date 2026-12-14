@@ -21,7 +21,11 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
 #[test]
 fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
     use crate::config::button_bindings::Builtin;
-    assert_eq!(Catalog::parse("[kirby.y.spacing]\nbuiltin=auto_spacing_toggle\ndefault=true\n").unwrap_err(), "line 2: unknown built-in button action");
+    assert_eq!(
+        Catalog::parse("[kirby.y.spacing]\nbuiltin=auto_spacing_toggle\ndefault=true\n")
+            .unwrap_err(),
+        "line 2: unknown built-in button action"
+    );
     let (p, mut m) = setup(
         "[kirby.x.counter]\nbuiltin=counter_toggle\ndefault=true\n",
         6,
@@ -29,7 +33,10 @@ fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
     m.menu_hidden = true;
     m.input(0, &p);
     m.input(MAPPER_Y, &p);
-    assert!(!m.auto_spacing_held(), "unassigned Y must not reactivate spacing");
+    assert!(
+        !m.auto_spacing_held(),
+        "unassigned Y must not reactivate spacing"
+    );
     for (slot, mode_index) in [(PresetSlot::X, 1)] {
         m.input(0, &p);
         let button = slot.button();
@@ -60,7 +67,11 @@ fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
 #[test]
 fn counter_hold_preempts_spacing_and_spacing_resumes_on_release() {
     let (p, mut m) = setup("", crate::fighters::fighter_kinds::LUCINA);
-    m.load_saved_recipes(&p, &Catalog::parse("").unwrap(), crate::fighters::fighter_kinds::LUCINA);
+    m.load_saved_recipes(
+        &p,
+        &Catalog::parse("").unwrap(),
+        crate::fighters::fighter_kinds::LUCINA,
+    );
     m.menu_hidden = true;
     m.l_spacing_selected = true;
     m.input(0, &p);
@@ -358,7 +369,10 @@ fn button_pages_expose_only_normal_and_input_sequence_editing() {
     let (p, mut m) = setup("", 6);
     tap(&mut m, &p, MAPPER_MINUS);
     assert!(m.quick_menu && !m.button_menu && !m.modes_menu);
-    assert!(MenuSelection::TRAINING_LEDGE_ROWS.iter().filter(|r| r.slot().is_some()).all(|r| m.row_visible(*r)));
+    assert!(MenuSelection::TRAINING_LEDGE_ROWS
+        .iter()
+        .filter(|r| r.slot().is_some())
+        .all(|r| m.row_visible(*r)));
     assert!(!m.row_visible(MenuRow::XSequence));
     m.row = MenuRow::ButtonsPage;
     super::select_menu_action(&mut m, &p, "Open selected page", true);
@@ -495,8 +509,8 @@ fn reaction_toggle_requires_release_and_menu_navigation_cannot_activate_it() {
 
 #[test]
 fn shared_toggle_groups_do_not_double_toggle_and_other_buttons_still_run_sequences() {
-    use crate::shared::native_input::*;
     use crate::policies::reaction_rules::Control;
+    use crate::shared::native_input::*;
     let (p,mut m)=setup("[yoshi.roll.a]\nstart_delay=0\nreaction=roll:any:0:10:12:any:1:toggle_x\nactions=jab:4\n[yoshi.roll.b]\nstart_delay=0\nreaction=roll:any:10:20:12:any:2:toggle_x\nactions=down_smash:4\n[yoshi.y.manual]\nstart_delay=0\ndefault=true\nactions=nair:4\n",5);
     tap(&mut m, &p, MAPPER_X);
     assert_eq!(m.rule_toggles, Control::ToggleX.bit());
@@ -510,8 +524,8 @@ fn shared_toggle_groups_do_not_double_toggle_and_other_buttons_still_run_sequenc
 
 #[test]
 fn removing_a_reaction_binding_clears_its_toggle_and_restores_normal_x_passthrough() {
-    use crate::shared::native_input::MAPPER_X;
     use crate::policies::reaction_rules::Control;
+    use crate::shared::native_input::MAPPER_X;
     let (p,mut m)=setup("[yoshi.roll.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:toggle_x\nactions=jab:4\n",5);
     tap(&mut m, &p, MAPPER_X);
     assert_eq!(m.rule_toggles, Control::ToggleX.bit());
@@ -527,9 +541,17 @@ fn removing_a_reaction_binding_clears_its_toggle_and_restores_normal_x_passthrou
 
 #[test]
 fn obsolete_defense_builtins_are_rejected_before_reload() {
-    for token in ["auto_defense_hold", "auto_defense_toggle", "auto_spacing", "auto_spacing_toggle"] {
+    for token in [
+        "auto_defense_hold",
+        "auto_defense_toggle",
+        "auto_spacing",
+        "auto_spacing_toggle",
+    ] {
         let text = format!("[kirby.y.retired]\nbuiltin={token}\ndefault=true\n");
-        assert_eq!(Catalog::parse(&text).unwrap_err(), format!("line 2: unknown built-in button action"));
+        assert_eq!(
+            Catalog::parse(&text).unwrap_err(),
+            format!("line 2: unknown built-in button action")
+        );
     }
 }
 

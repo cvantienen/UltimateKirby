@@ -135,7 +135,8 @@ fn left_stick_trigger_and_attack_release_share_one_consistent_history() {
 }
 #[test]
 fn reserved_taunts_are_removed_from_mapped_result_without_affecting_other_actions() {
-    let attack_and_up = crate::shared::native_input::MAPPED_ATTACK | crate::shared::native_input::MAPPED_TAUNT_UP;
+    let attack_and_up =
+        crate::shared::native_input::MAPPED_ATTACK | crate::shared::native_input::MAPPED_TAUNT_UP;
     let all = attack_and_up
         | crate::shared::native_input::MAPPED_TAUNT_SIDES
         | crate::shared::native_input::MAPPED_TAUNT_DOWN;
@@ -155,9 +156,9 @@ fn reserved_taunts_are_removed_from_mapped_result_without_affecting_other_action
 }
 #[test]
 fn first_reservation_clears_stale_dpad_history_and_takeover_releases_human_attack() {
-    use crate::shared::native_input::MAPPER_A;
     use crate::policies::ledge_trap::DPAD_DOWN;
     use crate::shared::native_input::ASSIST_BUTTONS;
+    use crate::shared::native_input::MAPPER_A;
     let mut overlay = ManualOverlay::default();
     let human = ButtonTrace {
         held: DPAD_DOWN | DPAD_LEFT | MAPPER_A,
@@ -206,7 +207,8 @@ fn diagonal_up_is_quarantined_until_its_release_without_disabling_normal_up_taun
                 | crate::shared::native_input::MAPPER_DPAD_UP,
             diagonal
         ),
-        crate::shared::native_input::MAPPED_TAUNT_DOWN | crate::shared::native_input::MAPPER_DPAD_UP
+        crate::shared::native_input::MAPPED_TAUNT_DOWN
+            | crate::shared::native_input::MAPPER_DPAD_UP
     );
     assert_ne!(reservation.sample(DPAD_SIDES, DPAD_UP, true) & DPAD_UP, 0);
     assert_ne!(reservation.sample(DPAD_SIDES, 0, true) & DPAD_UP, 0);
@@ -217,7 +219,8 @@ fn diagonal_up_is_quarantined_until_its_release_without_disabling_normal_up_taun
 #[test]
 fn turbo_starts_crouch_and_creep_on_first_eligible_input_update() {
     let settings = TurboSettings::default();
-    for status in crate::fighters::native_states::status::WAIT..=crate::fighters::native_states::status::TURN_RUN_BRAKE
+    for status in crate::fighters::native_states::status::WAIT
+        ..=crate::fighters::native_states::status::TURN_RUN_BRAKE
     {
         assert!(turbo_movement_allowed(
             status,
@@ -372,20 +375,37 @@ fn full_dash_then_same_direction_ease_becomes_max_walk_without_blocking_run() {
     assert_eq!(running.sample(2, 6, 0, false, [1.0, 0.0]).stick, None);
 }
 #[test]
-fn manual_ledge_walk_caps_both_sides_preserves_fine_input_and_vertical_control() {
-    for (input, expected) in [
-        ([1.0, 0.0], [0.5, 0.0]),
-        ([-1.0, -1.0], [-(0.35 - 0.02), -1.0]),
-        ([0.12, 0.7], [0.12, 0.7]),
-        ([0.0, 0.0], [0.0, 0.0]),
+fn auto_walk_caps_both_sides_without_rescaling_and_preserves_vertical_control() {
+    for (input, percent, expected) in [
+        ([1.0, 0.0], 35.0, [0.35, 0.0]),
+        ([-1.0, -1.0], 35.0, [-0.35, -1.0]),
+        ([0.12, 0.7], 49.0, [0.12, 0.7]),
+        ([0.0, 0.0], 35.0, [0.0, 0.0]),
+        ([1.0, 0.8], 0.0, [0.0, 0.8]),
+        ([-1.0, 0.0], 100.0, [-1.0, 0.0]),
+        ([1.2, 0.0], 150.0, [1.0, 0.0]),
+        ([1.0, 0.0], -10.0, [0.0, 0.0]),
     ] {
-        assert_eq!(ledge_walk_stick(input, 0.35), expected);
+        assert_eq!(auto_walk_stick(input, percent), expected);
+    }
+    assert_eq!(auto_walk_stick([f32::NAN, 0.7], f32::NAN), [0.0, 0.7]);
+}
+#[test]
+fn auto_walk_manual_attacks_specials_grabs_and_cstick_bypass_cap() {
+    use crate::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_R};
+    for button in [MAPPER_A, MAPPER_B, MAPPER_R, RIGHT_STICK_DIRECTIONS] {
+        assert_eq!(
+            auto_walk_input([1.0, -0.7], [0.0; 2], button, MAPPER_R, 0.0),
+            None
+        );
+    }
+    for right in [[0.01, 0.0], [0.21, 0.0], [0.0, -1.0], [f32::NAN, 0.0]] {
+        assert_eq!(auto_walk_input([1.0, -0.7], right, 0, MAPPER_R, 0.0), None);
     }
     assert_eq!(
-        ledge_walk_stick([f32::NAN, f32::INFINITY], f32::NAN),
-        [0.0, 0.0]
+        auto_walk_input([1.0, -0.7], [0.0; 2], 0, MAPPER_R, 49.0),
+        Some([0.49, -0.7])
     );
-    assert_eq!(ledge_walk_stick([1.0, 0.0], 1.0), [0.5, 0.0]);
 }
 #[test]
 fn walk_cap_clears_full_stick_direction_bits_and_returns_physical_input_on_exit() {
@@ -399,10 +419,10 @@ fn walk_cap_clears_full_stick_direction_bits_and_returns_physical_input_on_exit(
         };
         let physical = [direction, 0.0];
         let output = TurboOutput {
-            stick: Some(ledge_walk_stick(physical, 0.35)),
+            stick: Some(auto_walk_stick(physical, 35.0)),
         };
         let frame = overlay.apply_controls(human, physical, output, (1 << 21) | (1 << 23), 0, 0);
-        assert_eq!(frame.stick, [direction * 0.5, 0.0]);
+        assert_eq!(frame.stick, [direction * 0.35, 0.0]);
         assert_eq!(frame.buttons.held & LEFT_STICK_DIRECTIONS, 0);
         assert_eq!(frame.buttons.held & MAPPER_A, MAPPER_A);
         assert_ne!(frame.clear_autorepeat & LEFT_STICK_DIRECTIONS, 0);

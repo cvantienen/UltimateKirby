@@ -244,18 +244,21 @@ pub(super) fn run_settings_menu(
 pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame) {
     let OverlayFrame { config, .. } = *frame;
     let menu = state.presentation.settings_menu.as_ref();
+    let committed_ledge = state.combat.ledge.policy()
+        .is_some_and(LedgeTrap::committed_input_pending);
     let spacing_held = menu.is_some_and(|m| m.auto_spacing_held());
-    let custom_button = menu
-        .and_then(|m| m.preview_slot())
+    let custom_button = menu.and_then(|m| m.preview_slot())
         .is_some_and(|slot| slot.is_button());
     let defensive_owner = menu.and_then(|m| m.defensive_owner());
-    let modes = kirby_assist_core::shared::controller::mode_rules::HeldModes::resolve(
+    let modes = kirby_assist_core::shared::controller::mode_rules::HeldModes::resolve_committed_ledge(
+        committed_ledge,
         defensive_owner,
         spacing_held,
-        menu.is_some_and(|p| p.sequence_enabled(config.assist.enabled) && p.ledge_held),
+        committed_ledge || menu.is_some_and(|p| p.sequence_enabled(config.assist.enabled) && p.ledge_held),
         custom_button,
         menu.is_some_and(|m| m.reserves_automatic_modes()),
     );
+    let defensive_owner = defensive_owner.filter(|_| !committed_ledge);
     let ledge_held = modes.ledge_active;
     attack_sources::tracking(game::capture_profile::INDEPENDENT.attack_sources);
     let ledge_inputs_reserved = modes.automatic_suspended;
@@ -308,8 +311,6 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame) {
         state.combat.ledge_walk_motion = None;
         state.survival.clear_guard();
         state.combat.ledge.discard_policy();
-        state.combat.ledge_position = None;
-        state.combat.ledge_seek_tick = None;
         state.combat.ledge.clear_output();
     }
     if state.combat.ledge_active && state.combat.ledge.policy().is_none() {

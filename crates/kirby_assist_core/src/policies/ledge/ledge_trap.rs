@@ -257,11 +257,13 @@ mod visits {
                 self.visit_epoch = self.visit_epoch.wrapping_add(1);
                 // Keep the last real grabbed edge until a fresh cliff anchor is
                 // available; a clock-only regrab observation supplies no new edge.
-            } else if old.is_none()
-                && is_hanging(e.previous_status)
-                && e.situation == crate::fighters::native_states::situation::AIR
+            } else if old.is_none_or(|visit| !visit.armed)
+                && (is_ledge_option(e.previous_status)
+                    || is_hanging(e.previous_status)
+                        && e.situation == crate::fighters::native_states::situation::AIR)
             {
-                visit.armed = true; // First observation of an actual ledge release/drop.
+                visit.armed = true;
+                self.visit_epoch = self.visit_epoch.wrapping_add(1);
             }
             if is_hanging(e.status) {
                 if let Some(edge) = e.cliff_position.filter(|p| finite2(*p)) {
@@ -306,23 +308,16 @@ mod visits {
             if self.preview.is_some() {
                 return self.sample(settings, tick, ctx, enemy);
             }
+            let enemy = enemy.filter(|e| self.file_timeline.is_none() || self.target == Some(e.id));
             let observed = enemy
                 .filter(finite_opponent)
                 .map(|e| (e, visits.observe(e, ctx.position)));
             if settings.enabled && ctx.held && ctx.gameplay {
                 if let Some((e, visit)) = observed {
-                    // A fresh grab or a landing ends a drop response, including a
-                    // long shield hold. Other committed responses keep their inputs.
-                    let drop_ended = self.file_timeline.is_some()
-                        && self.slot
-                            == Some(crate::fighters::fighter_profiles::presets::PresetSlot::Drop)
-                        && self.target == Some(e.id)
-                        && (visit.new_visit
-                            || (e.situation == crate::fighters::native_states::situation::GROUND
-                                && !is_ledge_option(e.status)));
-                    if drop_ended
-                        || (self.file_timeline.is_none()
-                            && (visit.new_visit || self.complete && visit.allowed))
+                    // Once selected, the response finishes even if the opponent
+                    // lands, regrabs, or changes option during its input tape.
+                    if self.file_timeline.is_none()
+                        && (visit.new_visit || self.complete && visit.allowed)
                     {
                         *self = Self { ..Self::default() };
                     }
@@ -334,9 +329,10 @@ mod visits {
                     }
                 }
             }
+            let starting = self.file_timeline.is_none();
             let out = self.sample(settings, tick, ctx, enemy);
             if let Some((e, _)) = observed {
-                if self.target == Some(e.id) && self.slot.is_some() {
+                if starting && self.target == Some(e.id) && self.slot.is_some() {
                     visits.claim(e.id);
                 }
             }
@@ -466,32 +462,6 @@ fn response_slot(enemy: Opponent, from_hang: bool) -> Option<PresetSlot> {
                 ))
             .then_some(PresetSlot::Drop)
         })
-}
-
-/// Acquisition can use the actual cliff anchor instead of a hanging fighter's
-/// much lower root. Tracked opponents get a separate, bounded follow-up box.
-pub fn in_tracking_range(
-    settings: AssistSettings,
-    position: [f32; 2],
-    enemy: Opponent,
-    tracked: bool,
-) -> bool {
-    if settings.distance_agnostic {
-        return finite2(position) && finite2(enemy.position);
-    }
-    let reference = if !tracked && is_hanging(enemy.status) {
-        enemy.cliff_position.unwrap_or(enemy.position)
-    } else {
-        enemy.position
-    };
-    let dx = reference[0] - position[0];
-    let dy = reference[1] - position[1];
-    let limits = if tracked {
-        [settings.follow_range, settings.follow_vertical_range]
-    } else {
-        [settings.horizontal_range, settings.vertical_range]
-    };
-    dx.is_finite() && dy.is_finite() && dx.abs() <= limits[0] && dy.abs() <= limits[1]
 }
 
 /// Owns optional ledge playback and its current proposal; visit and positioning state remain independent.
@@ -681,10 +651,6 @@ impl LedgeTrap {
             self.target = None;
             return ControllerOutput::default();
         };
-        if !in_tracking_range(settings, ctx.position, enemy, self.target == Some(enemy.id)) {
-            self.target = None;
-            return ControllerOutput::default();
-        }
         let hang = is_hanging(enemy.status);
         let from_hang = self.target == Some(enemy.id) && is_hanging(self.last_status)
             || is_hanging(enemy.previous_status);
@@ -740,7 +706,8 @@ impl LedgeTrap {
             self.completion_reason = Some("missing_sequence");
             return self.end_visit();
         };
-        let timeline = file_timeline::Timeline::new(sequence, enemy);
+        let mut timeline = file_timeline::Timeline::new(sequence, enemy);
+        timeline.allow_continuous_progress();
         self.file_timeline = Some(timeline);
         self.continue_timeline(settings, ctx, Some(enemy))
     }

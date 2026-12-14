@@ -24,7 +24,11 @@ fn list_manager_explicit_default_requests_a_save_without_changing_the_recipe() {
         m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
     }
     super::super::select_menu_action(&mut m, &p, "Confirm selected item / erase character", true);
-    assert!(m.default_requested && m.save_requested && !m.delete_requested, "{:?}", m.recipe_panel(&p).into_lines());
+    assert!(
+        m.default_requested && m.save_requested && !m.delete_requested,
+        "{:?}",
+        m.recipe_panel(&p).into_lines()
+    );
     assert_eq!(
         m.choice(&p, PresetSlot::Neutral, m.choices[0]).unwrap().id,
         "first"

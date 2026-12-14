@@ -55,6 +55,19 @@ impl ContactEstimate {
             .then_some(Self { in_frames, confidence })
     }
 
+    /// Requires known protection and actionability deadlines for a recovery punish.
+    /// Range/geometry confidence remains separate from this timing guarantee.
+    pub fn within_known_opening(
+        self,
+        vulnerable_in: Option<f32>,
+        actionable_in: Option<f32>,
+    ) -> bool {
+        matches!((vulnerable_in, actionable_in), (Some(first), Some(last))
+            if first.is_finite() && last.is_finite()
+                && first >= 0.0 && last > first
+                && self.in_frames >= first && self.in_frames < last)
+    }
+
     /// Unknown deadlines impose no guarantee; known deadlines must contain contact.
     pub fn within_vulnerability_window(
         self,

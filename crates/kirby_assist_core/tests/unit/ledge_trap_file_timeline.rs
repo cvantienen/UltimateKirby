@@ -61,15 +61,17 @@ fn completed_timeline_keeps_its_original_completion_reason() {
 }
 
 #[test]
-fn reliability_gap_cancellation_is_visible_in_existing_ledge_status() {
+fn ledge_response_resumes_after_short_gap_without_skipping_next_input() {
     let mut settings = AssistSettings { enabled: true, ..Default::default() };
     settings.sequence_overrides[crate::fighters::fighter_profiles::presets::PresetSlot::Neutral as usize] = Some(sequence("a:2,b:1"));
     let mut trap = LedgeTrap::default();
     let opponent = enemy(CLIFF_CLIMB, false);
     assert_eq!(trap.sample(settings, 0, ctx(0.), Some(opponent)).requested, MAPPER_A);
-    assert_eq!(trap.sample(settings, 3, ctx(3.), Some(opponent)).requested, 0);
+    assert_eq!(trap.sample(settings, 3, ctx(3.), Some(opponent)).requested, MAPPER_B);
+    assert!(!trap.complete);
+    assert_eq!(trap.sample(settings, 4, ctx(4.), Some(opponent)).requested, 0);
     assert!(trap.complete);
-    assert_eq!(trap.action_name(), "native_clock_gap");
+    assert_eq!(trap.action_name(), "file_complete");
 }
 
 #[test]
@@ -1525,7 +1527,7 @@ fn timeline_dispatch_survives_takeoff_target_loss_and_hit_confirm_then_hands_bac
     let mut trap = LedgeTrap::default();
     let mut settings = AssistSettings {
         enabled: true,
-        manual_spacing: true,
+
         ..AssistSettings::default()
     };
     settings.sequence_overrides[0] = Some(sequence("short_hop, wait:2, up_special"));

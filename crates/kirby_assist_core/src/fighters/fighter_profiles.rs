@@ -178,7 +178,6 @@ pub mod presets {
         }
     }
 }
-pub mod spacing;
 
 // Keep the historical per-fighter module paths while sharing their construction.
 macro_rules! fighter_profiles {
@@ -349,34 +348,6 @@ impl FighterGrabData {
         }
     }
 }
-/// Response switches. Move selection for normal get-up uses GetupAttack.
-/// Ledge-drop recipes are selected separately through AssistSettings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LedgeResponses {
-    /// Whether the profile supports reacting to neutral ledge get-up.
-    pub neutral_getup: bool,
-    /// Whether the profile supports reacting to ledge jump.
-    pub jump_getup: bool,
-    /// Whether the profile supports reacting to ledge roll.
-    pub roll_getup: bool,
-    /// Whether the profile supports reacting to ledge attack.
-    pub attack_getup: bool,
-    /// Whether the profile permits its rear-block neutral-air reference.
-    pub rear_block_nair: bool,
-}
-impl Default for LedgeResponses {
-    /// Enables every built-in ledge response unless a profile disables one.
-    fn default() -> Self {
-        Self {
-            neutral_getup: true,
-            jump_getup: true,
-            roll_getup: true,
-            attack_getup: true,
-            rear_block_nair: true,
-        }
-    }
-}
-
 /// Read-only identity, grab data, and menu choices for one fighter.
 #[derive(Clone, Debug)]
 pub struct FighterProfile {

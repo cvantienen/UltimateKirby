@@ -14,6 +14,8 @@ pub mod ledge_trap;
 pub mod ledge_trump;
 #[path = "execution/move_input.rs"]
 pub mod move_input;
+#[path = "execution/opening.rs"]
+pub(crate) mod opening;
 #[path = "defense/out_of_shield.rs"]
 pub mod out_of_shield;
 #[path = "movement/posture.rs"]

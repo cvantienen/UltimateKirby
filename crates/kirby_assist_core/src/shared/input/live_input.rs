@@ -527,16 +527,10 @@ impl LiveConfig {
             "takeover" => setting.set(&mut self.controls.takeover)?,
             "ledge_trap" => setting.set(&mut self.assist.enabled)?,
             "ledge_drop_defense" => setting.set(&mut self.assist.drop_defense)?,
-            "ledge_trap_range" => setting.set(&mut self.assist.horizontal_range)?,
-            "ledge_trap_vertical_range" => setting.set(&mut self.assist.vertical_range)?,
-            "ledge_follow_range" => setting.set(&mut self.assist.follow_range)?,
-            "ledge_follow_vertical_range" => setting.set(&mut self.assist.follow_vertical_range)?,
-            "ledge_distance_agnostic" => setting.set(&mut self.assist.distance_agnostic)?,
-            "ledge_manual_spacing" => setting.set(&mut self.assist.manual_spacing)?,
-            "ledge_walk_strength" => setting.set(&mut self.assist.walk_strength)?,
-            "ledge_auto_position" => setting.set(&mut self.assist.auto_position)?,
+            "auto_walk" => setting.set(&mut self.assist.auto_walk)?,
+            "auto_walk_ledge_percent" => setting.set(&mut self.assist.auto_walk_ledge_percent)?,
+            "auto_walk_spacing_percent" => setting.set(&mut self.assist.auto_walk_spacing_percent)?,
             "ledge_stand_distance" => setting.set(&mut self.assist.stand_distance)?,
-            "ledge_move_strength" => setting.set(&mut self.assist.move_strength)?,
             "ledge_grab_button" => {
                 self.assist.grab_button = setting.choice(
                     &[
@@ -563,20 +557,10 @@ impl LiveConfig {
             return Err("sequence_input_delay_frames must be 0..120".into());
         }
         let assist = &self.assist;
-        if !finite_in(assist.walk_strength, 0.1, 0.45) {
-            return Err("ledge walk strength must be finite 0.1..0.45".into());
-        }
-        if !finite_in(assist.horizontal_range, 1.0, 20.0)
-            || !finite_in(assist.vertical_range, 1.0, 20.0)
-        {
-            return Err("ledge trap ranges must be finite and 1..20".into());
-        }
-        if !finite_in(assist.follow_range, 1.0, 100.0)
-            || !finite_in(assist.follow_vertical_range, 1.0, 100.0)
-            || !finite_in(assist.stand_distance, 2.0, 15.0)
-            || !finite_in(assist.move_strength, 0.1, 1.0)
-        {
-            return Err("invalid ledge follow, position, or grab buffer settings".into());
+        if !finite_in(assist.stand_distance, 2., 15.)
+            || !finite_in(assist.auto_walk_ledge_percent, 0., 100.)
+            || !finite_in(assist.auto_walk_spacing_percent, 0., 100.) {
+            return Err("invalid ledge stop distance or Auto Walk percentage".into());
         }
         if !finite_in(self.turbo.walk_strength, 0.05, 0.6) {
             return Err("turbo_walk_strength must be 0.05..0.6".into());

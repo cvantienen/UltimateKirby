@@ -135,31 +135,17 @@ pub fn toml_to_legacy(source: &str) -> Result<String, String> {
 pub fn legacy_to_toml(source: &str) -> Result<String, String> {
     Catalog::parse(source)?;
     let mut output = String::new();
-    let mut fighter_settings = false;
     for line in source.lines() {
         let line = super::parser::strip_comment(line);
         if line.is_empty() {
             continue;
         }
         if line.starts_with('[') {
-            let header = line.trim_start_matches('[').trim_end_matches(']');
-            let mut parts = header.split('.');
-            fighter_settings = parts.next().is_some_and(|name| name != "universal")
-                && parts.next() == Some("settings")
-                && parts.next().is_none();
             output.push_str(line);
             output.push('\n');
         } else {
             let (key, raw) = line.split_once('=').ok_or("Invalid legacy property")?;
             let key = key.trim().to_ascii_lowercase();
-            if fighter_settings
-                && crate::fighters::fighter_tuning::KEYS
-                    .iter()
-                    .position(|candidate| *candidate == key.trim())
-                    .is_some_and(super::persist::retired_tuning_field)
-            {
-                continue;
-            }
             let raw = raw.trim();
             let value = if string_property(&key) {
                 let text = if name_property(&key) {
@@ -382,14 +368,6 @@ pub mod layout {
             "auto_roll" | "auto_spot_dodge" | "auto_air_dodge" | "auto_shield_grab"
             | "auto_grab_dodged" | "auto_shield_backup" => Some((6, "AUTO REACT")),
             "spot_dodge" | "spot_dodge_any" => Some((4, "SPOT DODGE PUNISH")),
-            "shield_pressure_vulnerable"
-            | "enemy_shield"
-            | "shield_roll"
-            | "shield_roll_cross"
-            | "shield_roll_vulnerable"
-            | "shield_roll_cross_vulnerable"
-            | "shield_roll_away"
-            | "shield_roll_away_vulnerable" => Some((5, "SHIELD PRESSURE")),
             _ => None,
         }
     }

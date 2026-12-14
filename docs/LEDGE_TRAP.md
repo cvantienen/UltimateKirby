@@ -5,7 +5,9 @@ saved input row. Missing/empty rows mean no response: there is no compiled
 Kirby/Yoshi move picker, automatic two-frame punish or throw fallback.
 
 Use the assigned Ledge assist hold/toggle via [Controls](CONTROLS.md).
-Releasing a hold ends admission; a toggle lasts until changed/reset. Enabled
+Releasing a hold ends new acquisition, but an already selected response keeps
+its activation until completion. Competing spacing/counter/button holds do not
+cancel that tape. Native safety and explicit recipe handback still apply. Enabled
 selection is not native readiness. Active ledge admission suppresses new ordinary
 automatic roll/dodge/grab searches, while committed receipts and safety retain
 [mode protections](MODE_RULES.md).
@@ -21,6 +23,9 @@ automatic roll/dodge/grab searches, while committed receipts and safety retain
 | Air release after witnessed hang, excluding damage/capture | Drop |
 | Still hanging | Watch only |
 
+Current options and first-seen previous-option statuses can select a response
+even when the hang/option transition was missed. Options use the larger follow
+bounds during acquisition, so an inland roll is not rejected by the hang box.
 Tracking locks the target and optional copied cliff anchor. Acquiring a tape
 claims one response per observed visit, even before its start delay ends. A
 preempted pending tape is not retried by releasing/re-enabling activation; a
@@ -40,10 +45,14 @@ Timeline progress comes from rate-normalized native motion, not mapper polls.
 Stationary WAIT, like stationary guard/ledge poses, uses the tracked opponent's
 native progress clock so delayed getup responses do not stall while you stand
 still. Duplicate observations and hitstop do not advance that clock.
-Hitstop pauses duration. Unsafe gaps cancel rather than burst missed taps;
-already-held inputs/explicit predicates have bounded exceptions. Shared input
+Hitstop pauses duration. Short observation gaps inside an emitted hold/wait, or
+across its end, resume playback without skipping the next input or bursting taps.
+Invalid clocks, missed tap edges and unaccountable gaps still cancel. Opponent
+landing/regrab does not end an already selected Drop response, and unrelated
+targets cannot consume the locked visit. Committed spatial targets are not
+rejected solely for leaving the acquisition/follow box. Shared input
 delay shifts acquisition delay only, not every hold or learned online latency.
-Damage/capture, activation/scope/clock loss, timeout, ground-only takeoff or lost
+Damage/capture, runtime disable/scope/clock loss, timeout, ground-only takeoff or lost
 target-dependent facts cancel. Literal-only tails can continue without a fresh
 opponent; spatial/opponent-relative steps cannot. Existing action status retains
 timeline cancellation reasons (for example `native_clock_gap`) rather than
