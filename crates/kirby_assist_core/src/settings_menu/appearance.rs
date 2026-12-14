@@ -154,7 +154,7 @@ impl MenuSelection {
             "Bottom right",
             "Center",
         ];
-        RecipePanel {
+        let mut panel = RecipePanel {
             header: vec!["Menu appearance".into()],
             body: vec![
                 format!("Accent color: {}", themes[v.theme as usize]),
@@ -177,7 +177,34 @@ impl MenuSelection {
                     .into()
             })],
             focus: Some(self.appearance_row),
+            ..Default::default()
+        };
+        for (index, text) in panel.body.iter().enumerate() {
+            let widget = match index {
+                0 => PanelWidget::Choice { label: "Accent color".into(), value: themes[v.theme as usize].into() },
+                5 => PanelWidget::Choice { label: "Anchor".into(), value: anchors[v.anchor as usize].into() },
+                12 | 13 => PanelWidget::Action { label: text.clone() },
+                _ => {
+                    let (label, value, min, max, percent) = match index {
+                        1 => ("UI scale", v.scale, 50, 200, true),
+                        2 => ("Text size", v.text_size, 12, 24, false),
+                        3 => ("Width", v.width, 240, 1200, false),
+                        4 => ("Height", v.height, 360, 680, false),
+                        6 => ("Position X", v.position_x, 0, 800, false),
+                        7 => ("Position Y", v.position_y, 0, 360, false),
+                        8 => ("Horizontal inset", v.offset_x, 0, 40, true),
+                        9 => ("Vertical inset", v.offset_y, 0, 40, true),
+                        10 => ("Corner rounding", v.rounding, 0, 24, false),
+                        11 => ("Background opacity", v.opacity, 35, 100, true),
+                        _ => unreachable!(),
+                    };
+                    PanelWidget::Meter { label: label.into(), fraction: (value - min) as f32 / (max - min) as f32,
+                        value: format!("{value}{}", if percent { "%" } else { " px" }) }
+                }
+            };
+            panel.rows.push(PanelRow { field: Some(PanelField::Appearance(index)), widget });
         }
+        panel
     }
 
     pub(super) fn appearance_input(&mut self, buttons: u32, pressed: u32, pad: u32) -> Option<u32> {

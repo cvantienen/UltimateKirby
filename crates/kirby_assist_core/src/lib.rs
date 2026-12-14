@@ -6,9 +6,9 @@
 //!
 //! Canonical module paths expose responsibility directly; no legacy root aliases.
 //!
-//! Generic scenario tools use Scenario/ScenarioRule; the live ledge and
-//! combat tools have dedicated state machines. Both need live detection and
-//! input translation, plus checks for transitions and cancellation.
+//! Assistance tools use focused state machines driven by copied observations.
+//! The live adapter supplies detection and controller translation, with explicit
+//! transition, cancellation, and native-delivery checks.
 //! This crate can be tested on a computer without Skyline or a connected Switch.
 
 // See docs/DEVELOPER_GUIDE.md for the architecture, execution flow, and module map.

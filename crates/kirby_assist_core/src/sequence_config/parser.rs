@@ -334,6 +334,16 @@ impl Parser {
         let Some((key, value)) = line.split_once('=') else {
             return Err(format!("line {line_number}: expected key = value"));
         };
+        self.property_value(key.trim(), value.trim(), line_number, false)
+    }
+
+    fn property_value(
+        &mut self,
+        key: &str,
+        value: &str,
+        line_number: usize,
+        literal: bool,
+    ) -> Result<(), String> {
         match self.body {
             Body::Universal => {
                 let key = key.trim().to_ascii_lowercase();
@@ -368,7 +378,18 @@ impl Parser {
                     return Err(format!("line {line_number}: duplicate {}", key.name()));
                 }
                 self.seen |= bit;
-                apply_recipe_key(entry, key, value.trim(), line_number)
+                if literal && matches!(key, RecipeKey::Name) {
+                    if value.trim().is_empty()
+                        || value.len() > 64
+                        || value.chars().any(char::is_control)
+                    {
+                        return Err(format!("line {line_number}: name must be 1–64 bytes without control characters"));
+                    }
+                    entry.name = Some(value.trim().to_owned());
+                    Ok(())
+                } else {
+                    apply_recipe_key(entry, key, value.trim(), line_number)
+                }
             }
         }
     }
@@ -554,6 +575,56 @@ impl Catalog {
             match classify_section_header(line) {
                 Some(header) => parser.open_section(header, line, index + 1)?,
                 None => parser.property(line, index + 1)?,
+            }
+        }
+        parser.finish()
+    }
+
+    pub(super) fn parse_sections(sections: Vec<(String, toml::Table)>) -> Result<Self, String> {
+        let headers = sections
+            .iter()
+            .map(|(header, _)| format!("[{header}]\n"))
+            .collect::<String>();
+        let mut parser = Parser::new(count_sections(&headers)?)?;
+        for (index, (header, table)) in sections.into_iter().enumerate() {
+            let line = format!("[{header}]");
+            parser.open_section(
+                classify_section_header(&line).ok_or("Invalid section")?,
+                &line,
+                index + 1,
+            )?;
+            for (key, value) in table {
+                let key = key.to_ascii_lowercase();
+                let known = match parser.body {
+                    Body::Recipe => RecipeKey::parse(&key).is_some(),
+                    Body::Tuning(_) => {
+                        crate::fighters::fighter_tuning::KEYS.contains(&key.as_str())
+                    }
+                    Body::Universal => true,
+                };
+                if !known {
+                    continue;
+                }
+                if super::toml_format::string_property(&key) && !value.is_str() {
+                    return Err(format!("{header}.{key}: expected a TOML string"));
+                }
+                let text = match value {
+                    toml::Value::String(text) => text,
+                    toml::Value::Integer(number) => number.to_string(),
+                    toml::Value::Float(number) if number.is_finite() => number.to_string(),
+                    toml::Value::Boolean(flag) => flag.to_string(),
+                    _ => {
+                        return Err(format!(
+                            "{header}.{key}: expected a string, boolean, or finite number"
+                        ))
+                    }
+                };
+                if matches!(parser.body, Body::Universal) && text.contains(['#', '\n', '\r']) {
+                    return Err(format!(
+                        "{header}.{key}: unsupported line/comment character"
+                    ));
+                }
+                parser.property_value(&key, &text, index + 1, true)?;
             }
         }
         parser.finish()

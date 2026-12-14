@@ -71,21 +71,9 @@ def connect(endpoint):
 
 
 def remote_read(ftp, path):
-    data = bytearray()
-    def receive(block):
-        if len(data) + len(block) > MAX_BYTES:
-            raise RuntimeError('Remote configuration exceeds 512 KiB')
-        data.extend(block)
-    try:
-        ftp.retrbinary('RETR ' + path, receive)
-    except (ftplib.error_perm, ftplib.error_temp) as error:
-        if str(error)[:3] not in ('450', '550'):
-            raise
-        names = ftp.nlst(str(PurePosixPath(path).parent))
-        if any(PurePosixPath(name.rstrip('/')).name == PurePosixPath(path).name for name in names):
-            raise RuntimeError('Existing destination cannot be read: ' + path) from error
-        return None
-    return bytes(data)
+    from lan_network import read_ftp_file
+    return read_ftp_file(ftp, path, limit=MAX_BYTES,
+                         limit_error='Remote configuration exceeds 512 KiB')
 
 
 def folder(endpoint):

@@ -1,12 +1,29 @@
 //! Playable registrations are distinct from read-only DLC reference records.
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::policies::ledge_trap::ResponseImplementation;
 use kirby_assist_core::fighters::game_and_watch as projectile_reflect;
 use kirby_assist_core::sequence_config::Action;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::sequence_config::SequenceLibrary;
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::settings_menu::MenuSelection;
+
+#[test]
+fn registered_profiles_preserve_availability_without_a_second_identity_table() {
+    let profiles = FighterProfiles::default();
+    let enabled = AssistSettings { enabled: true, ..Default::default() };
+    let disabled = AssistSettings { enabled: false, ..Default::default() };
+    for profile in profiles.all_profiles() {
+        assert!(profile.apply(enabled).enabled, "{}", profile.name);
+        assert!(!profile.apply(disabled).enabled);
+        assert_eq!(profile.apply(enabled).fighter_kind, profile.fighter_kind);
+    }
+    for kind in (-1..=119).filter(|&kind| profiles.profile(kind).is_none()) {
+        let mut unknown = profiles.profile(6).unwrap().clone();
+        unknown.fighter_kind = kind;
+        assert!(!unknown.apply(enabled).enabled, "unknown kind {kind}");
+        assert!(!profiles.settings_for_fighter(Some(kind), enabled).enabled);
+    }
+}
 
 #[test]
 fn both_native_aegis_identities_enable_their_own_editable_menus_without_inherited_attacks() {
@@ -18,9 +35,9 @@ fn both_native_aegis_identities_enable_their_own_editable_menus_without_inherite
     .unwrap();
     file.validate(&profiles).unwrap();
     let library = SequenceLibrary::from_catalog(file);
-    for (kind, name, implementation, startup) in [
-        (90, "pyra", ResponseImplementation::Pyra, 7),
-        (91, "mythra", ResponseImplementation::Mythra, 6),
+    for (kind, name, startup) in [
+        (90, "pyra", 7),
+        (91, "mythra", 6),
     ] {
         let profile = profiles.profile(kind).expect("playable form must exist");
         assert_eq!(profile.name, name);
@@ -30,7 +47,7 @@ fn both_native_aegis_identities_enable_their_own_editable_menus_without_inherite
             ..Default::default()
         });
         assert!(base.enabled);
-        assert_eq!(base.implementation, Some(implementation));
+        assert_eq!(base.fighter_kind, kind);
         assert_eq!(profile.grab.grab.standing_startup, startup);
         assert_eq!(profile.grab.grab.standing_range, 12.);
         let selected = library.for_fighter(kind);

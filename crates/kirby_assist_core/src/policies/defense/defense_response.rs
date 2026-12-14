@@ -302,11 +302,6 @@ impl Response {
         }
         c.held = true;
         let output = plan.sample(settings, c, enemy, None, 0.0);
-        let output = if self.up_b.armed() || self.configured {
-            crate::policies::out_of_shield::direct_shield_input(c.status, output, plan.right_stick())
-        } else {
-            output
-        };
         match self.up_b.after_sample(false, output.requested) {
             UpBVerdict::Wait => return ControllerOutput::default(),
             UpBVerdict::Cancel => {

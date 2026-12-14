@@ -1,20 +1,9 @@
-//! Live stick-mash and HID tech-button policy shared by Switch and host tests.
-//! HID masks here are hardware button names, separate from logical actions.
-//! This module only PRODUCES requests. It does not send hardware packets or
-//! directly write game memory; the live adapter and MapperButtonOverlay do that.
-//!
-//! Flow: parse text settings -> advance scenario/cooldown history once per
-//! observed mapper update -> evaluate presets -> choose a mash stick or ZR press.
-//! Extend detection in src/live.rs and raw translation in native_input.rs too.
+//! Live stick-mash state and startup settings shared by Switch and host tests.
+//! HID masks here are hardware button names, separate from native mapper bits.
+//! This module only produces requests; the live adapter applies them.
+//! Collision-timed shield requests belong to `shared::survival::tech_input`.
 use crate::config::settings::AssistSettings;
-use crate::config::AssistConfig;
 use crate::manual_controls::TurboSettings;
-use crate::policies::assist::AssistEngine;
-use crate::policies::tools::{AutoMash, AutoTech};
-use crate::shared::controller::input::{ButtonSet, ControllerFrame, InputPermissions};
-use crate::shared::observations::state::{
-    FighterKind, FighterObservation, RunContext, Scenario, ScenarioSample,
-};
 use std::str::FromStr;
 
 // These bit positions name Nintendo HID buttons, not Smash's mapper bitfield.
@@ -55,217 +44,58 @@ const MASH_DIRECTIONS: [[f32; 2]; 4] = [
     [0.0, -1.0], // Down
 ];
 
-// Scenario age resets on exit/re-entry. It is separate from the tech cooldown:
-// a new collision may begin while the previous request is still cooling down.
-/// Runtime Smash data carried by `ScenarioCounter`.
+/// One mash session per selected controller. Duplicate callbacks reuse the
+/// cached direction; only distinct eligible native updates advance the cycle.
 #[derive(Default)]
-struct ScenarioCounter {
-    previous_active: bool,
-    /// current native animation frame.
-    frame: u32,
-}
-
-impl ScenarioCounter {
-    /// Applies the incoming state changes to the current value.
-    fn update(&mut self, active: bool) -> u32 {
-        self.frame = if active && self.previous_active {
-            // Saturation stops at u32::MAX instead of wrapping back to zero
-            // and accidentally re-triggering a once-only rule after a long hold.
-            self.frame.saturating_add(1)
-        } else {
-            0
-        };
-        self.previous_active = active;
-        self.frame
-    }
-}
-
-/// One session per controller. `input_tick` must identify the latest native
-/// sample consumed by the mapping callback; duplicate callbacks reuse output.
-#[derive(Default)]
-// This is the stateful part of live policy. The engine itself is stateless.
-// Keep one instance per selected controller and reset when object identity or
-// input-clock ordering changes; otherwise a respawn could inherit old timing.
-///
 pub struct RawAutoControls {
-    // `Option<T>` explicitly represents absence (None) or a value (Some(T)).
-    // A changed identity or backwards clock invalidates this entire session.
     identity: Option<u32>,
     last_tick: Option<i64>,
-    clatter: ScenarioCounter,
-    tech: ScenarioCounter,
-    // cooldown counts eligible scheduler updates, not wall-clock milliseconds
-    // or the game's internal tech lockout. It prevents our repeated ZR attempts.
-    cooldown: u16,
-    proposed: u64,
+    next_direction: usize,
     mash_stick: Option<[f32; 2]>,
-    tech_needs_release: bool,
 }
 
 impl RawAutoControls {
-    /// Cached left-stick proposal from the same update as the button result.
-    /// None returns ownership to the fresh physical stick immediately.
+    /// Cached left-stick proposal. None returns ownership to fresh physical input.
     pub fn mash_stick(&self) -> Option<[f32; 2]> {
         self.mash_stick
     }
 
-    /// Returns the remaining tech cooldown in game frames.
-    pub fn tech_cooldown_remaining(&self) -> u16 {
-        self.cooldown
-    }
-
-    /// Restores the state to its initial configuration.
+    /// Forget the current fighter and mash cadence.
     pub fn reset(&mut self) {
         *self = Self::default();
     }
 
-    /// Stop/unknown native timing releases cached pulses without forgetting
-    /// cooldowns. Resuming the same frozen animation must not replay a press.
+    /// Hitstop releases input without advancing or restarting the cycle.
+    /// Resuming the same tick must not replay the released direction.
     pub fn pause_inputs(&mut self) {
-        self.proposed = 0;
         self.mash_stick = None;
     }
 
-    // Convenience entry for host examples that assume the previous ZR output
-    // was released. The live adapter calls update_with_buttons with real history.
-    /// Applies the incoming state changes to the current value.
+    /// Advance once per eligible native update. Cancellation outranks cached
+    /// output and restarts the cycle on the next distinct active update.
     pub fn update(
         &mut self,
         settings: LiveSettings,
         input_tick: i64,
         object_id: u32,
         clatter_active: bool,
-        tech_opportunity: bool,
-    ) -> u64 {
-        self.update_with_buttons(
-            settings,
-            input_tick,
-            object_id,
-            clatter_active,
-            tech_opportunity,
-            0,
-        )
-    }
-
-    /// `previous_buttons` is the last game-visible output, not a continuously
-    /// held physical ZR. Only delay tech when a release is actually needed.
-    #[allow(clippy::too_many_arguments)]
-    pub fn update_with_buttons(
-        &mut self,
-        settings: LiveSettings,
-        input_tick: i64,
-        object_id: u32,
-        clatter_active: bool,
-        tech_opportunity: bool,
-        previous_buttons: u64,
-    ) -> u64 {
-        if !settings.enabled {
-            self.reset();
-            return 0;
-        }
-        // Reset before the duplicate-tick check: the same tick number can belong
-        // to a newly spawned fighter and must not reuse the old fighter's input.
-        if self.identity != Some(object_id) || self.last_tick.is_some_and(|tick| input_tick < tick)
-        {
+    ) {
+        if self.identity != Some(object_id) || self.last_tick.is_some_and(|tick| input_tick < tick) {
             self.reset();
             self.identity = Some(object_id);
         }
-        // Several native queries can happen inside one input update. Reusing
-        // the proposal prevents those queries from advancing the mash pattern
-        // or using up cooldown multiple times before input is actually mapped.
-        if self.last_tick == Some(input_tick) {
-            // Cancellation/readiness changes outrank cached timed output.
-            if !clatter_active || !settings.auto_mash {
-                self.mash_stick = None;
-                self.clatter.update(false);
-            }
-            if !tech_opportunity || !settings.auto_tech {
-                self.proposed = 0;
-            }
-            return self.proposed;
-        }
+        let duplicate = self.last_tick == Some(input_tick);
         self.last_tick = Some(input_tick);
-        self.cooldown = self.cooldown.saturating_sub(1);
-        let mash_frame = self.clatter.update(clatter_active && settings.auto_mash);
-        // Arm from the first READY opportunity, not the first collision seen
-        // during cooldown. Otherwise an opportunity that starts while blocked
-        // can never fire, because its once-only frame has already passed.
-        let tech_frame = self
-            .tech
-            .update(tech_opportunity && settings.auto_tech && self.cooldown == 0);
-        // ZR already visible? With takeover, first release it for an update,
-        // then request a fresh press. Without takeover a human-held shield is
-        // preserved, so the policy cannot force that release edge.
-        if tech_frame == 0 {
-            self.tech_needs_release = settings.takeover && previous_buttons & HID_ZR != 0;
+        if !settings.enabled || !settings.auto_mash || !clatter_active {
+            self.mash_stick = None;
+            self.next_direction = 0;
+            return;
         }
-        // Reuse the engine's scenario priority and existing tech timing. The
-        // generic mash preset selects Clatter; live translation below replaces
-        // its teaching-example button recipe with a rotating left-stick input.
-        let mut config = AssistConfig {
-            enabled: true,
-            ..AssistConfig::default()
-        };
-        let mut mash = AutoMash::default().rule();
-        mash.enabled = settings.auto_mash;
-        // Clatter must be selected on EVERY update for the analog cycle. This
-        // intentionally differs from AutoMash's teaching button pulse interval.
-        mash.timing = crate::config::RuleTiming::pulse_every(1);
-        let mut tech = AutoTech::default().rule();
-        if self.tech_needs_release {
-            tech.timing = crate::config::RuleTiming::after(1);
+        if duplicate {
+            return;
         }
-        tech.enabled = settings.auto_tech && self.cooldown == 0;
-        config.set_rule(mash);
-        config.set_rule(tech);
-        let observation = FighterObservation {
-            active: [
-                if tech_opportunity {
-                    ScenarioSample::new(Scenario::Tech, tech_frame)
-                } else {
-                    ScenarioSample::EMPTY
-                },
-                if clatter_active {
-                    ScenarioSample::new(Scenario::Clatter, mash_frame)
-                } else {
-                    ScenarioSample::EMPTY
-                },
-                ScenarioSample::EMPTY,
-            ],
-        };
-        // The live adapter has established local human input ownership. Raw
-        // controls apply to every fighter; no character identity is required.
-        let decision = AssistEngine.evaluate(
-            config,
-            RunContext {
-                is_locally_human_controlled: true,
-                fighter: FighterKind::Unknown,
-            },
-            observation,
-            ControllerFrame::default(),
-            InputPermissions::default(),
-        );
-        // Only tech emits a button. Mash emits a cached full-strength stick
-        // direction; neither the face buttons nor C-stick automate mashing.
-        self.proposed = 0;
-        self.mash_stick = if matches!(
-            decision.status,
-            crate::policies::assist::DecisionStatus::ProposedController(Scenario::Clatter)
-        ) {
-            // % 4 cycles indices 0,1,2,3. `as usize` supplies the integer type
-            // Rust uses for indexing arrays. One direction is presented per
-            // distinct input update, not several sequential inputs in one frame.
-            Some(MASH_DIRECTIONS[(mash_frame % 4) as usize])
-        } else {
-            None
-        };
-        if decision.recipe.buttons_to_add.contains(ButtonSet::SHIELD) {
-            self.proposed |= HID_ZR;
-            self.cooldown = settings
-                .tech_cooldown
-                .max(crate::shared::survival::tech_input::MIN_TECH_COOLDOWN_FRAMES);
-        }
-        self.proposed
+        self.mash_stick = Some(MASH_DIRECTIONS[self.next_direction]);
+        self.next_direction = (self.next_direction + 1) % MASH_DIRECTIONS.len();
     }
 }
 
@@ -413,7 +243,7 @@ const DEFAULT_COLLISION_LOOKAHEAD_FRAMES: f32 = 3.0;
 // These are Copy values, so each callback can take a stable settings snapshot.
 // Fields named "frames" in the text config count observed mapper updates; their
 // relationship to the simulation clock still depends on the live input cadence.
-/// Copyable shared preferences for the raw mash/tech controller helper.
+/// Copyable shared preferences for mash and the dedicated tech scheduler.
 ///
 /// A callback can copy this small value to keep one stable settings snapshot.
 /// `enabled` is the helper's master permission; each optional tool also has its

@@ -946,7 +946,7 @@ fn geometry_queries_require_a_reader_lease_and_write_only_caller_scratch() {
     let mut world = native::Vector3 { x: 0., y: 0., z: 0. };
     let before = READS.with(|r| r.borrow().len());
     unsafe {
-        assert!(game_reader::queries::attack_geometry(object, 0, false).is_null());
+        assert!(game_reader::queries::copied_attack_geometry(object, 0, false).is_none());
         game_reader::queries::joint_position(object, 1, &local, &mut world, true);
         assert!(game_reader::queries::cliff_position(object).x.is_nan());
     }
@@ -1417,7 +1417,7 @@ fn existing_geometry_reads_are_deduplicated_bounded_and_reset_per_lease() {
         unsafe {
             game_reader::queries::cliff_position(object);
             game_reader::queries::cliff_position(object);
-            game_reader::queries::attack_geometry(object, 0, false);
+            game_reader::queries::copied_attack_geometry(object, 0, false);
             let local = native::Vector3 { x: 1., y: 2., z: 3. };
             let mut world = native::Vector3 { x: 0., y: 0., z: 0. };
             for joint in 0..20 {

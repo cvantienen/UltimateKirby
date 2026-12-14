@@ -172,7 +172,7 @@ fn first_save_rejects_a_catalog_created_after_the_initial_read() {
     let path = directory.0.join("yoshi.toml");
     let temp = directory.0.join("temp");
     let backup = directory.0.join("backup");
-    let (original, updated) = read_updated(&path, &temp, |_| kirby_assist_core::sequence_config::toml_format::toml_to_legacy(SOURCE)).unwrap();
+    let (original, updated) = read_updated(&path, &temp, |_| Ok(SOURCE.to_owned())).unwrap();
     assert!(original.is_none());
     fs::write(&path, "").unwrap();
     let error = commit_source_paths(&path, &temp, &backup, original.as_deref(), &updated)
@@ -438,7 +438,7 @@ fn switch_style_rename_preserves_original_and_publishes_valid_temp() {
     let temp = directory.0.join("temp");
     fs::write(&path, SOURCE).unwrap();
     let updated = persist::update(
-        &kirby_assist_core::sequence_config::toml_format::toml_to_legacy(SOURCE).unwrap(),
+        SOURCE,
         job().kind,
         job().slot,
         "grab",
@@ -446,7 +446,6 @@ fn switch_style_rename_preserves_original_and_publishes_valid_temp() {
         false,
     )
     .unwrap();
-    let updated = kirby_assist_core::sequence_config::toml_format::legacy_to_toml(&updated).unwrap();
     fs::write(&temp, &updated).unwrap();
     replace_file(&path, &temp, SOURCE, |from, to| {
         if to.exists() {
@@ -503,7 +502,7 @@ fn interrupted_switch_save_recovers_missing_live_file_or_keeps_valid_published_f
     assert!(!temp.exists());
     assert!(!rollback.exists());
     let updated = persist::update(
-        &kirby_assist_core::sequence_config::toml_format::toml_to_legacy(SOURCE).unwrap(),
+        SOURCE,
         job().kind,
         job().slot,
         "grab",
@@ -511,7 +510,6 @@ fn interrupted_switch_save_recovers_missing_live_file_or_keeps_valid_published_f
         false,
     )
     .unwrap();
-    let updated = kirby_assist_core::sequence_config::toml_format::legacy_to_toml(&updated).unwrap();
     fs::write(&rollback, SOURCE).unwrap();
     fs::write(&path, &updated).unwrap();
     recover_paths(&path, &temp).unwrap();
@@ -711,8 +709,7 @@ fn unchanged_settings_save_reloads_disk_catalog_instead_of_stale_runtime_data() 
     let backup = directory.0.join("backup");
     let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
     tuning.set("stand_distance", "20").unwrap();
-    let source = persist::update_tuning(&kirby_assist_core::sequence_config::toml_format::toml_to_legacy(SOURCE).unwrap(), 5, tuning).unwrap();
-    let source = kirby_assist_core::sequence_config::toml_format::legacy_to_toml(&source).unwrap();
+    let source = persist::update_tuning(SOURCE, 5, tuning).unwrap();
     fs::write(&path, &source).unwrap();
     // Apply any legacy mode migration before exercising an unchanged save.
     write_tuning_paths(5, tuning, &path, &temp, &backup).unwrap();
@@ -1029,4 +1026,24 @@ fn split_fighter_edit_copy_delete_and_tuning_fit_save_worker_stack() {
         assert_eq!(saved.find(selected.kind, selected.slot, &selected.choice), Some(selected.sequence));
         assert!(!temp.exists());
     }).unwrap().join().unwrap();
+}
+
+#[test]
+fn direct_save_preserves_toml_extensions_and_literal_names_on_disk() {
+    let directory = Directory::new();
+    let path = directory.0.join("yoshi.toml");
+    let temp = path.with_extension("toml.menu.tmp");
+    let backup = path.with_extension("toml.menu.bak");
+    let source = SOURCE.replace("Tongue grab", "Tongue # grab").replace("default=true", "default=true\nfuture = { enabled = true, values = [1, 2] }");
+    fs::write(&path, &source).unwrap();
+    let mut request = job();
+    request.name = Some("Grab \"#1\"".into());
+    let catalog = write_paths(&request, &path, &temp, &backup).unwrap();
+    assert_eq!(catalog.entries()[0].name.as_deref(), Some("Grab \"#1\""));
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("[yoshi.roll.grab.future]"));
+    assert!(saved.contains("enabled = true"));
+    assert!(saved.contains("values = [1, 2]"));
+    assert_eq!(fs::read_to_string(&backup).unwrap(), source);
+    assert_eq!(Catalog::parse_toml(&saved).unwrap(), catalog);
 }

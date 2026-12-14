@@ -239,7 +239,7 @@ pub fn update(
     let mut inside = false;
     let mut replaced = false;
     for line in source.split_inclusive('\n') {
-        let clean = line.split('#').next().unwrap_or("").trim();
+        let clean = super::parser::strip_comment(line);
         if clean.starts_with('[') && clean.ends_with(']') {
             inside = matches_section(clean, &fighter, slot, choice);
             output.push_str(line);
@@ -314,7 +314,7 @@ pub fn update(
     super::layout::for_save(source, output)
 }
 
-fn recipe_properties(kind: i32, slot: PresetSlot, sequence: &Sequence) -> Result<String, String> {
+pub(super) fn recipe_properties(kind: i32, slot: PresetSlot, sequence: &Sequence) -> Result<String, String> {
     let invalid_binding_recipe = !slot.is_button()
         || sequence.len != 0
         || sequence.start_delay != 0
@@ -406,7 +406,7 @@ pub fn set_default(
     let mut output = String::with_capacity(source.len() + 64);
     let mut selected_row = false;
     for line in source.split_inclusive('\n') {
-        let clean = line.split('#').next().unwrap_or("").trim();
+        let clean = super::parser::strip_comment(line);
         if clean.starts_with('[') && clean.ends_with(']') {
             selected_row = row.iter().any(|e| {
                 e.fighter_kind == kind
@@ -465,7 +465,7 @@ pub fn validate_output(source: &str) -> Result<(), String> {
 }
 
 /// Validates the catalog.
-fn validate_catalog(catalog: &Catalog) -> Result<(), String> {
+pub(super) fn validate_catalog(catalog: &Catalog) -> Result<(), String> {
     // add_sequence_choices is a startup publisher: it deliberately leaks frozen
     // menu references for the game's lifetime. Saves must NEVER call it.
     // Check all recipes without publishing anything.
@@ -513,7 +513,7 @@ pub fn update_named(
     let mut inside = false;
     let mut output = String::with_capacity(updated.len() + name.len() + 8);
     for line in updated.split_inclusive('\n') {
-        let clean = line.split('#').next().unwrap_or("").trim();
+        let clean = super::parser::strip_comment(line);
         if clean.starts_with('[') && clean.ends_with(']') {
             inside = matches_section(clean, &entry.fighter, slot, choice);
             output.push_str(line);
@@ -555,7 +555,7 @@ pub fn delete(
     let mut inside = false;
     let mut output = String::with_capacity(source.len());
     for line in source.split_inclusive('\n') {
-        let clean = line.split('#').next().unwrap_or("").trim();
+        let clean = super::parser::strip_comment(line);
         if clean.starts_with('[') && clean.ends_with(']') {
             inside = matches_section(clean, &entry.fighter, slot, choice);
         }
@@ -611,7 +611,7 @@ pub fn update_tuning(
     let mut result = String::with_capacity(source.len() + 512);
     let mut skip = false;
     for raw in source.split_inclusive('\n') {
-        let line = raw.split('#').next().unwrap_or("").trim();
+        let line = super::parser::strip_comment(raw);
         if let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
             let mut parts = header.split('.');
             skip = parts.next().is_some_and(|p| words_id(p) == name)

@@ -47,7 +47,7 @@ pub struct Span {
 }
 
 /// One named fighter statistic exactly as loaded from the embedded data catalog.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct Stat {
     /// Catalog key naming the fighter statistic.
     pub key: String,
@@ -226,18 +226,9 @@ struct FighterRecord {
     /// Roster name from the serialized record.
     name: String,
     /// Serialized fighter-wide statistics.
-    stats: Vec<StatRecord>,
+    stats: Vec<Stat>,
     /// Serialized move frame data.
     moves: Vec<MoveRecord>,
-}
-
-/// Serialized key/value fighter statistic from the embedded data catalog.
-#[derive(Deserialize)]
-struct StatRecord {
-    /// Serialized statistic name.
-    key: String,
-    /// Serialized statistic value.
-    value: String,
 }
 
 /// Serialized move frame-data entry from the embedded data catalog.
@@ -305,18 +296,11 @@ fn parse_fighter(record: FighterRecord) -> Result<FighterData, String> {
         ));
     }
 
-    let mut stats = Vec::with_capacity(record.stats.len());
-    for stat in record.stats {
-        if stat.key.is_empty() {
-            return Err(format!(
-                "fighter {} has a statistic with an empty key",
-                record.name
-            ));
-        }
-        stats.push(Stat {
-            key: stat.key,
-            value: stat.value,
-        });
+    if record.stats.iter().any(|stat| stat.key.is_empty()) {
+        return Err(format!(
+            "fighter {} has a statistic with an empty key",
+            record.name
+        ));
     }
 
     let moves = record
@@ -328,7 +312,7 @@ fn parse_fighter(record: FighterRecord) -> Result<FighterData, String> {
     Ok(FighterData {
         kind: record.kind,
         name: record.name,
-        stats,
+        stats: record.stats,
         moves,
     })
 }
@@ -482,39 +466,6 @@ pub fn named_move(kind: i32, name: &str) -> Option<&'static MoveData> {
 fn unique<'a, T>(mut matches: impl Iterator<Item = &'a T>) -> Option<&'a T> {
     let first = matches.next()?;
     matches.next().is_none().then_some(first)
-}
-
-/// Small cache for fighter objects observed in controller/player slots.
-#[derive(Clone, Copy, Default)]
-pub struct FighterDataCache {
-    /// Cached battle-object IDs paired with their resolved fighter data.
-    slots: [Option<(u32, i32, &'static FighterData)>; 8],
-}
-
-impl FighterDataCache {
-    /// Creates an empty fighter-data cache for the eight controller slots.
-    pub const fn new() -> Self {
-        Self { slots: [None; 8] }
-    }
-
-    /// Resolves the configured binding for the requested action.
-    pub fn bind(&mut self, slot: usize, id: u32, kind: i32) -> Option<&'static FighterData> {
-        let entry = self.slots.get_mut(slot)?;
-        if let Some((old_id, old_kind, data)) = *entry {
-            if old_id == id && old_kind == kind {
-                return Some(data);
-            }
-        }
-        *entry = fighter(kind).map(|data| (id, kind, data));
-        entry.map(|(_, _, data)| data)
-    }
-
-    /// Forgets the fighter identity and data cached for one controller slot.
-    pub fn clear(&mut self, slot: usize) {
-        if let Some(entry) = self.slots.get_mut(slot) {
-            *entry = None;
-        }
-    }
 }
 
 #[cfg(test)]

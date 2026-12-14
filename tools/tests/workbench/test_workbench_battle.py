@@ -323,6 +323,18 @@ def test_v4_all_query_ids_have_the_rust_value_type(query):
     assert result['records'][0]['queries'][0]['query'] == query
 
 
+@pytest.mark.parametrize('query,version', [(37, 4), (38, 5), (41, 5), (42, 7), (45, 7), (46, 8), (50, 8)])
+def test_query_schema_version_boundaries(query, version):
+    kind = 1 if query == 42 else 2 if query in (41, 45, 46, 50) else 4
+    extension = query_tlv(query, kind, 0) + coverage_tlv()
+    if version >= 6:
+        extension += tlv(6, bytes(12))
+    assert decode(recording_v4(extension, version=version))['records'][0]['queries'][0]['query'] == query
+    if version > 4:
+        with pytest.raises(ValueError, match='query ID'):
+            decode(recording_v4(extension, version=version - 1))
+
+
 @pytest.mark.parametrize('bits', [0x7fc00000, 0x7f800000, 0xff800000])
 def test_v4_nonfinite_query_bits_are_rejected_like_the_writer(bits):
     with pytest.raises(ValueError, match='typed query value'):

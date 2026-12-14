@@ -37,6 +37,52 @@ fn spacing_attack_and_release_remove_stale_special_without_removing_jump() {
 }
 
 #[test]
+fn spacing_never_adds_an_attack_to_either_mapped_jump_flag() {
+    let cstick = mapped_spacing_attack(0, true, true) & !MAPPED_ATTACK_HOLD_BITS;
+    for jump in [MAPPED_JUMP, MAPPED_JUMP_MINI, MAPPED_JUMP | MAPPED_JUMP_MINI] {
+        let adjustment = MapperOutputAdjustments {
+            spacing_attack: Some((true, [1., 0.], [1., 0.])),
+            ..Default::default()
+        };
+        let (buttons, left, right) = adjustment.apply(
+            jump | MAPPED_ATTACK_HOLD_BITS | cstick,
+            [0; 2],
+            [0; 2],
+        );
+        assert_eq!(buttons, jump);
+        assert_eq!(left, [127, 0]);
+        assert_eq!(right, [0; 2]);
+    }
+}
+
+#[test]
+fn neutral_serialized_cstick_clears_its_mapped_attack_flag() {
+    let cstick = mapped_spacing_attack(0, true, true) & !MAPPED_ATTACK_HOLD_BITS;
+    for stick in [[f32::NAN, f32::INFINITY], [0.001, -0.001], [0., 0.]] {
+        let adjustment = MapperOutputAdjustments {
+            right_stick: Some(stick),
+            ..Default::default()
+        };
+        let (buttons, left, right) = adjustment.apply(
+            cstick | MAPPED_JUMP,
+            [12, -34],
+            [127; 2],
+        );
+        assert_eq!(buttons, MAPPED_JUMP);
+        assert_eq!(left, [12, -34]);
+        assert_eq!(right, [0; 2]);
+    }
+    let adjustment = MapperOutputAdjustments {
+        right_stick: Some([f32::NAN, 1.]),
+        ..Default::default()
+    };
+    assert_eq!(
+        adjustment.apply(cstick, [0; 2], [0; 2]),
+        (cstick, [0; 2], [0, 127])
+    );
+}
+
+#[test]
 fn composed_mapper_corrections_preserve_sequence_jump_grab_and_release_order() {
     let stale = MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL | MAPPED_GUARD_HOLD | MAPPED_CATCH;
     let grab = MapperOutputAdjustments {

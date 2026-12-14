@@ -102,7 +102,7 @@ struct Sample<'a> {
     allowed: bool,
     c: Context,
     context: GameplayContext,
-    targets: [Option<crate::policies::spot_dodge::roll_read::Target>; 8],
+    targets: [Option<crate::shared::observations::gameplay::ObservedOpponent>; 8],
     follow: Option<Opponent>,
     shielded: bool,
     limits: AutomaticLimits,
@@ -124,7 +124,7 @@ impl OutOfShield {
         allowed: bool,
         c: Context,
         context: GameplayContext,
-        targets: [Option<crate::policies::spot_dodge::roll_read::Target>; 8],
+        targets: [Option<crate::shared::observations::gameplay::ObservedOpponent>; 8],
         follow: Option<Opponent>,
         shielded: bool,
         close: f32,
@@ -554,8 +554,8 @@ impl OutOfShield {
             self.cancel_pending();
             return ControllerOutput::default();
         }
-        if delivered && output.requested & MAPPER_R == 0 {
-            // A queued Grab must never become a throw-producing B/Up input.
+        if delivered {
+            // A delivered Grab is a receipt, not another tape input or punish.
             self.response.cancel();
             self.end_response();
             return ControllerOutput::default();

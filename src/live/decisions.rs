@@ -4,8 +4,8 @@ use super::{
     LedgeFacts, NativeFighterPose, NativeObservationBasics, NativeTechFacts, ObservationNeeds,
     ObservationPolicySnapshot, ObservationPublication, PostureFacts, TechConfig, TechObservation,
 };
-use crate::live::{kirby_followups, State, CONTROLLER_SAMPLE_LIFETIME, RUNTIME_ENABLED};
-use kirby_assist_core::live_input::{LiveConfig as Config, RawAutoControls, HID_ZR};
+use crate::live::{kirby_followups, State, CONTROLLER_SAMPLE_LIFETIME};
+use kirby_assist_core::live_input::{LiveConfig as Config, RawAutoControls};
 use kirby_assist_core::manual_controls::turbo_movement_allowed;
 use kirby_assist_core::policies::ledge_position::LedgePosition;
 use kirby_assist_core::policies::ledge_trap::{LedgeTrap, CLIFF_CATCH_MOVE};
@@ -15,7 +15,6 @@ use kirby_assist_core::shared::native_input::{MAPPER_PLUS, MAPPER_ZR};
 use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext};
 use kirby_assist_core::shared::survival::tech_input::{TechContext, TechInput};
 use kirby_assist_core::shared::timing::{AnimationClock, AnimationSample};
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 #[derive(Clone, Copy)]

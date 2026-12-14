@@ -190,7 +190,7 @@ pub(crate) struct Collected {
 }
 pub(crate) type RuleObservation = (
     GameplayContext,
-    [Option<kirby_assist_core::policies::spot_dodge::roll_read::Target>; 8],
+    [Option<kirby_assist_core::shared::observations::gameplay::ObservedOpponent>; 8],
     Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
 );
 pub(crate) type ReflectObservation = (

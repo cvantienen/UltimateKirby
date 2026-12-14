@@ -1264,12 +1264,16 @@ auto_tech = true
 <td>Integer 0–7; selected physical controller (<code>npad_id</code> is rejected)</td>
 </tr>
 <tr>
+<td><code>diagnostic_assistance_enabled</code>, <code>diagnostic_menu_enabled</code>, <code>diagnostic_master_switch_enabled</code>, <code>diagnostic_recording_enabled</code>, <code>diagnostic_attack_tracking_enabled</code></td>
+<td><code>true</code> / <code>false</code>; diagnostic-only switches, each defaults to <code>false</code></td>
+</tr>
+<tr>
 <td><code>battle_log_enabled</code></td>
 <td>Boolean; default <code>true</code>; records copied callback samples in RAM</td>
 </tr>
 <tr>
 <td><code>battle_log_max_mib</code></td>
-<td>Integer 1–8; default <code>8</code>; fixed RAM budget, stop and mark truncated when full</td>
+<td>Integer 1–24; default <code>18</code>; capture-size limit in MiB, including the header</td>
 </tr>
 <tr>
 <td><code>tech_lookahead_frames</code></td>
@@ -1286,6 +1290,10 @@ auto_tech = true
 <tr>
 <td><code>auto_turn_tilts_active</code></td>
 <td><code>true</code> / <code>false</code>; retired misspelling is rejected</td>
+</tr>
+<tr>
+<td><code>auto_turn_tilts_c_stick_tilt_mapping</code></td>
+<td><code>true</code> / <code>false</code>; default <code>false</code>; declares that the game's C-stick mapping is Tilt Attack</td>
 </tr>
 <tr>
 <td><code>auto_turn_tilts</code></td>

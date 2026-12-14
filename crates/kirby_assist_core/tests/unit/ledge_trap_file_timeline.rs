@@ -39,6 +39,28 @@ fn moving_enemy(frame: f32) -> Opponent {
     }
 }
 #[test]
+fn released_timeline_stays_released_on_later_samples() {
+    let mut t = timeline("a:2");
+    assert_eq!(sample(&mut t, ctx(0.)).requested, MAPPER_A);
+    let released = sample(&mut t, GameplayContext { held: false, ..ctx(1.) });
+    assert_eq!(released.owned, 0);
+    for c in [ctx(2.), GameplayContext { gameplay: false, ..ctx(3.) }] {
+        assert_eq!(sample(&mut t, c).owned, 0);
+        assert_eq!(t.completion_reason(), Some("scope_end_or_damage"));
+    }
+}
+
+#[test]
+fn completed_timeline_keeps_its_original_completion_reason() {
+    let mut t = timeline("a:1");
+    sample(&mut t, ctx(0.));
+    sample(&mut t, ctx(1.));
+    assert_eq!(t.completion_reason(), Some("completed"));
+    sample(&mut t, ctx(2.));
+    assert_eq!(t.completion_reason(), Some("completed"));
+}
+
+#[test]
 fn reliability_gap_cancellation_is_visible_in_existing_ledge_status() {
     let mut settings = AssistSettings { enabled: true, ..Default::default() };
     settings.sequence_overrides[crate::fighters::fighter_profiles::presets::PresetSlot::Neutral as usize] = Some(sequence("a:2,b:1"));

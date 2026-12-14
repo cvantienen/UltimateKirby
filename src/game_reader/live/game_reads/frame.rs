@@ -53,6 +53,7 @@ pub(super) struct FrameReads {
 }
 impl FrameReads {
     /// Reuse the entire bounded attack scan only inside this observation.
+    #[cfg(test)]
     pub fn guard_threat(
         &self,
         own: u32,

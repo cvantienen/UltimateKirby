@@ -154,12 +154,10 @@ fn tuning_widgets_bound_invalid_and_out_of_range_meter_values() {
     selection.menu_hidden = false;
     selection.tuning_page = true;
     let index = 0;
-    let panel = RecipePanel::default();
-    let line = CString::new(format!("{}: invalid", kirby_assist_core::fighters::fighter_tuning::LABELS[index])).unwrap();
     for (value, expected) in [(f32::NAN, 0.0), (f32::INFINITY, 0.0), (f32::MAX, 1.0), (-f32::MAX, 0.0)] {
         selection.tuning.0[index] = Some(value);
-        let widgets = panel_widgets(profile, &selection, &panel, std::slice::from_ref(&line));
-        assert!(matches!(widgets[0], PanelWidget::Meter { fraction, .. } if fraction == expected));
+        let snapshot = build(profile, &selection, false, 0).unwrap();
+        assert!(matches!(snapshot.body_widgets[0], PanelWidget::Meter { fraction, .. } if fraction == expected));
     }
     assert!(build(profile, &selection, false, 0).is_ok());
 }

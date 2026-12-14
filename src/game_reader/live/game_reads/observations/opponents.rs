@@ -106,6 +106,7 @@ unsafe fn opponent_predictions(
     }
 }
 
+#[cfg(test)]
 pub(in super::super) unsafe fn spacing_opponent(
     reads: &super::super::frame::FrameReads,
     own: *mut game::Object,
@@ -324,7 +325,7 @@ pub(in super::super) unsafe fn rule_targets(
     own_id: u32,
     query: RuleTargetQuery,
 ) -> (
-    [Option<kirby_assist_core::policies::spot_dodge::roll_read::Target>; 8],
+    [Option<kirby_assist_core::shared::observations::gameplay::ObservedOpponent>; 8],
     Option<Opponent>,
 ) {
     let RuleTargetQuery {
@@ -450,7 +451,7 @@ pub(in super::super) unsafe fn rule_targets(
         }
         kirby_assist_core::shared::observations::battle_objects::insert_nearest(
             &mut targets,
-            kirby_assist_core::policies::spot_dodge::roll_read::Target {
+            kirby_assist_core::shared::observations::gameplay::ObservedOpponent {
                 id,
                 status,
                 situation,

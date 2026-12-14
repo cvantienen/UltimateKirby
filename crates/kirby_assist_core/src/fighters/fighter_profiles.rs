@@ -199,6 +199,9 @@ macro_rules! fighter_profiles {
                 }
             }
         )*
+        fn registered_kind(kind: i32) -> bool {
+            matches!(kind, $(crate::fighters::fighter_kinds::$kind)|*)
+        }
         /// Roster profile builders indexed by native fighter identity.
         const BUILDERS: &[fn() -> FighterProfile] = &[$($module::profile),*];
     };
@@ -391,16 +394,14 @@ impl FighterProfile {
     pub fn fighter_data(&self) -> Option<&'static crate::fighters::fighter_data::FighterData> {
         crate::fighters::fighter_data::fighter(self.fighter_kind)
     }
-    /// Applies this fighter's identity, grab data, and response implementation.
+    /// Applies this fighter's identity and read-only grab data.
     pub fn apply(&self, mut settings: AssistSettings) -> AssistSettings {
-        settings.implementation =
-            crate::policies::ledge_trap::ResponseImplementation::for_kind(self.fighter_kind);
         settings.fighter_kind = self.fighter_kind;
         // Identity/reference facts do not supply a ledge option fallback.
         // A startup-empty list may acquire a live menu recipe later. Keep the
         // tool available for known fighters; missing selected timelines still
         // produce no response and never fall back to compiled moves.
-        settings.enabled &= settings.implementation.is_some();
+        settings.enabled &= registered_kind(self.fighter_kind);
         settings.fighter = self.grab;
         // A fighter profile never enables a globally disabled ledge tool.
         settings
@@ -504,11 +505,6 @@ impl FighterProfiles {
                     profile.name
                 ));
             }
-            if crate::policies::ledge_trap::ResponseImplementation::for_kind(profile.fighter_kind)
-                .is_none()
-            {
-                return Err(format!("unregistered compiled fighter {}", profile.name));
-            }
             let data = profile.grab;
             if data.grab.standing_range != 0.0
                 && (!data.grab.standing_range.is_finite()
@@ -597,7 +593,6 @@ impl FighterProfiles {
             Some(profile) => profile.apply(base),
             None => AssistSettings {
                 enabled: false,
-                implementation: None,
                 response_choices: [None;
                     crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
                 sequence_overrides: [None;

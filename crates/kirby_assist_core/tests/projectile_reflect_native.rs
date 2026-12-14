@@ -22,6 +22,11 @@ mod game_reader {
         data.read()
     }
     pub use super::abi::{AttackGeometry, Vector3};
+    // Synthetic fixture capabilities are known; production ABI tails remain unknown.
+    pub fn attack_capabilities(data: &AttackGeometry) -> Option<(bool, bool)> {
+        (data.reflectable <= 1 && data.absorbable <= 1)
+            .then_some((data.reflectable != 0, data.absorbable != 0))
+    }
     use super::*;
     #[repr(C)]
     pub struct Object {
@@ -130,6 +135,10 @@ mod game_reader {
     pub unsafe fn attack_active(o: *mut Object, _: i32, _: bool) -> bool {
         read();
         (*o).attacks
+    }
+    pub unsafe fn copied_attack_geometry(o: *mut Object, slot: i32, secondary: bool) -> Option<AttackGeometry> {
+        let data = attack_geometry(o, slot, secondary);
+        (!data.is_null() && data.is_aligned()).then(|| copy_attack_geometry(data))
     }
     pub unsafe fn attack_geometry(o: *mut Object, _: i32, _: bool) -> *const AttackGeometry {
         GEOMETRY.with(|v| v.set(v.get() + 1));
@@ -310,6 +319,28 @@ fn shared_conversion_uses_native_transformed_endpoints_and_rejects_missing_facts
 }
 
 #[test]
+fn projectile_classification_reads_only_required_native_identity_fields() {
+    use kirby_assist_core::shared::observations::battle_objects as objects;
+    let mut object = reset();
+    for (id, kind, status, expected, expected_reads) in [
+        (0x40000001, 0, 0, true, 0),
+        (0x10000001, 0, 0, true, 1),
+        (0x10000001, objects::WEAPON_KIND_ROSETTA_TICO, 0, false, 1),
+        (0x10000001, objects::WEAPON_KIND_PIKMIN_PIKMIN, 0, true, 2),
+        (0x10000001, objects::WEAPON_KIND_PIKMIN_PIKMIN,
+            kirby_assist_core::fighters::native_states::status::LANDING_LIGHT, false, 2),
+        (1, 0, 0, false, 0),
+    ] {
+        object.id = id;
+        object.kind = kind;
+        object.status = status;
+        READS.with(|reads| reads.set(0));
+        assert_eq!(unsafe { hitboxes::projectile_source(&frame::FrameReads, &mut *object, id) }, expected);
+        assert_eq!(READS.with(Cell::get), expected_reads);
+    }
+}
+
+#[test]
 fn counter_pose_tracking_rearms_same_move_after_recovery_while_own_special_is_locked() {
     use kirby_assist_core::fighters::auto_counter::Counter;
     use kirby_assist_core::fighters::native_states::status;
@@ -370,7 +401,7 @@ fn counter_scales_finite_defender_sizes_and_rejects_invalid_scale() {
         assert_eq!(threat.is_some(), expected, "scale {scale}");
         assert_eq!(
             GEOMETRY.with(Cell::get),
-            if scale == 0.5 || scale == 2. { 16 } else { 0 }
+            if scale == 0.5 || scale == 2. { 8 } else { 0 }
         );
     }
 }
@@ -413,7 +444,7 @@ fn counter_movement_and_air_accept_input_fallback_but_landing_requires_native_pe
         let expected = state != status::LANDING;
         assert_eq!(context.can_special, expected);
         assert_eq!(threat.is_some(), expected);
-        assert_eq!(GEOMETRY.with(Cell::get), if expected { 16 } else { 0 });
+        assert_eq!(GEOMETRY.with(Cell::get), if expected { 8 } else { 0 });
     }
 }
 #[test]
@@ -871,7 +902,9 @@ fn actual_capability_team_situation_and_active_geometry_filter_the_incoming_shot
                 true,
             )
         };
-        if rejected == 6 {
+        if rejected == 0 {
+            assert!(observation.unwrap().2.is_some(), "unverified direct byte must not reject known fixture capabilities");
+        } else if rejected == 6 {
             assert!(observation.is_none(), "invalid geometry is not proof of safety");
         } else {
             assert!(observation.unwrap().2.is_none(), "rejected source {rejected}");

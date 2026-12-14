@@ -275,6 +275,9 @@ impl Timeline {
         anchor: Option<[f32; 2]>,
         inward: f32,
     ) -> ControllerOutput {
+        if self.done {
+            return self.output;
+        }
         // A manual jump/takeoff must not leave an automatic Grab/Up-B queued.
         // Authored aerial attacks without Grab/Up-B stay literal.
         let takeoff = self.grounded_automatic_actions
@@ -418,9 +421,6 @@ impl Timeline {
         }
         if !ctx.gameplay || !ctx.held {
             return Some(self.release("scope_end_or_damage"));
-        }
-        if self.done {
-            return Some(self.finish("scope_end_or_damage"));
         }
         // Ordinary physical input is masked throughout the tape, not treated
         // as cancellation. Only explicit until-manual holds hand back on intent.

@@ -136,23 +136,8 @@ pub(super) unsafe fn observe(
             scan_incomplete = true;
             continue;
         }
-        if id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_WEAPON {
-            // Only consider weapons that are projectiles.
-            let source_kind = reads.fighter_kind(object);
-            // Determine the status of the source based on its kind.
-            // Pikmin have a special status that needs to be checked to determine if they are projectiles.
-            let source_status =
-                if source_kind == kirby_assist_core::shared::observations::battle_objects::WEAPON_KIND_PIKMIN_PIKMIN {
-                    reads.status_kind(object)
-                } else {
-                    // For non-Pikmin weapons, the source status is set to 0.
-                    // Non-Pikmin weapons do not have a special status for projectile determination.
-                    // Using 0 is appropriate because the special status is only relevant for Pikmin weapons.
-                    0
-                };
-            if !kirby_assist_core::shared::observations::battle_objects::is_projectile(id, source_kind, source_status) {
-                continue;
-            }
+        if !super::hitboxes::projectile_source(reads, object, id) {
+            continue;
         }
         let mut scale = None;
         for slot in 0..8 {

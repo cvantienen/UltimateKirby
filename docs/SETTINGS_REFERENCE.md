@@ -83,7 +83,12 @@ promise about a user's installed SD card.
 | `enabled` | `true` | `true` | Boolean. `false` prevents startup hook installation; changing it requires restart. The outside-battle runtime gesture is a separate temporary switch |
 | `player_index` | `0` | `0` | Integer `0..7`: physical local controller identity, not fighter-manager position or Arena participant number. The old `npad_id` alias is rejected |
 | `battle_log_enabled` | `true` | `true` | Records copied mapper-callback snapshots; no extra native reads. Saves versioned binary logs to `sd:/ultimate/kirby_assist/battle_logs` after a confirmed inactive phase. Not guaranteed per-frame coverage |
-| `battle_log_max_mib` | `18` | Not reverified | Legacy integer `1..18`; accepted but does not resize capture. v5 uses a fixed 18 MiB buffer. Full capture stops with a truncated flag; pending saves skip subsequent matches rather than allocate another buffer |
+| `battle_log_max_mib` | `18` | Not reverified | Integer `1..24`; capture-size limit in MiB, including the header |
+| `diagnostic_assistance_enabled` | `false` | Not reverified | Boolean. Diagnostic-only assistance switch |
+| `diagnostic_menu_enabled` | `false` | Not reverified | Boolean. Diagnostic-only menu switch |
+| `diagnostic_master_switch_enabled` | `false` | Not reverified | Boolean. Diagnostic-only master switch |
+| `diagnostic_recording_enabled` | `false` | Not reverified | Boolean. Diagnostic-only recording switch |
+| `diagnostic_attack_tracking_enabled` | `false` | Not reverified | Boolean. Diagnostic-only attack tracking switch |
 | `control_layout` | `default` | `default` | `default` or `brother`, case-insensitive values. Selects translation of canonical assisted inputs; does not alter Smash's saved control profile |
 | `takeover` | `false` | `true` | Boolean. Allows the active raw mash/tech helper to release relevant physical controls. It does not make every feature own every input |
 | `sequence_input_delay_frames` | `0` | omitted → `0` | Integer `0..120`. Explicit sequence queue compensation; no automatic network-delay measurement or guaranteed online synchronization |
@@ -115,6 +120,7 @@ value is not evidence that every extreme is useful.
 | Key | Rust fallback | Supplied | Accepted value / meaning |
 | --- | --- | --- | --- |
 | `auto_turn_tilts_active` | `false` | omitted → `false` | Boolean for the shared physical-tilt correction path. Historical misspelling `auto_turn_tilit_active` is rejected; migrate to this key |
+| `auto_turn_tilts_c_stick_tilt_mapping` | `false` | Not reverified | Boolean. Declares that the game's C-stick mapping is Tilt Attack; does not change the saved control profile |
 | `auto_turn_tilts` | all directions OFF | omitted → all OFF | Directions separated by commas, spaces or `\|`: `down`/`d`/`dtilt`, `forward`/`side`/`f`/`ftilt`, `up`/`u`/`utilt`; `none` or `off` disables. Empty or unknown selections are errors. Distinct from fighter `tilt_turn_*` settings |
 | `down_tilt_trip_smash` | `true` | `true` | Boolean. Permits the supported confirmed-trip follow-up path, not a guaranteed trip or hit |
 | `kirby_fair1_smash` | `true` | `true` | Boolean. Permits Kirby's first-Fair-hit follow-up logic; later Fair hits are not equivalent triggers |

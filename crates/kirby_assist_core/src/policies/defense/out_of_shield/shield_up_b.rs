@@ -6,7 +6,7 @@ use crate::policies::ledge_trap::NativeAttempt;
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
 use crate::shared::native_input::MAPPER_B;
 use crate::shared::native_input::MAPPER_ZR;
-use crate::policies::spot_dodge::roll_read::Target;
+use crate::shared::observations::gameplay::ObservedOpponent as Target;
 
 /// Runtime Smash data carried by `Timing`.
 #[derive(Clone, Copy)]

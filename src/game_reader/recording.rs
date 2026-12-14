@@ -193,15 +193,22 @@ pub(crate) fn detail_range(queries: &[QueryObservation], controllers: &[Controll
     }))
 }
 
-pub(crate) fn query_value_type(query: u16) -> Option<u8> {
-    Some(match query {
-        5..=9 | 13 | 17 | 26 | 34 | 35 | 42 => 1,
-        19 | 21 | 22 | 27 | 28 | 41 | 45 | 46 | 49 | 50 => 2,
-        10 | 15 | 16 | 18 | 29 | 33 | 40 | 48 => 3,
-        1..=39 | 43 | 44 | 47 => 4,
-        _ => return None,
-    })
+macro_rules! recording_queries {
+    ($($variant:ident = $id:literal, $name:literal, $kind:literal, $version:literal,
+        [$(($arg:literal, $arg_type:literal)),*];)*) => {
+        #[allow(dead_code)]
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        #[repr(u16)]
+        pub(crate) enum Query { $($variant = $id,)* }
+
+        pub(crate) fn query_value_type(query: u16) -> Option<u8> {
+            match query { $($id => Some($kind),)* _ => None }
+        }
+    };
 }
+
+// No filesystem access or host-only parser is needed by the Switch.
+include!("../../tools/workbench_app/recording_queries.rs");
 
 /// Version 6 TLV 5: 112-byte copied detail, never a native pointer.
 /// Kinds: local attack prefix=1, joint transform=2, world cliff anchor=3,

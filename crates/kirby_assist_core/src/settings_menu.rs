@@ -52,6 +52,7 @@ use crate::shared::native_input::MAPPER_ZL;
 use crate::shared::native_input::MAPPER_ZR;
 pub use appearance::Appearance;
 pub use choices::Choice;
+pub use editor::RecipeField;
 
 /// `MENU_STICK_CLICK` is a configuration value used by the Smash runtime.
 pub const MENU_STICK_CLICK: u32 = 1 << 17; // Physical right-stick click (R3).
@@ -291,15 +292,55 @@ impl MenuRow {
         }
     }
 }
+/// Presentation semantics independent of display wording and native UI types.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PanelWidget {
+    Text,
+    Field { label: String, value: String },
+    Choice { label: String, value: String },
+    Toggle { label: String, enabled: bool },
+    Action { label: String },
+    Meter { label: String, fraction: f32, value: String },
+}
+
+/// Stable identity of an editable field, independent of its displayed row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelField {
+    Recipe(RecipeField),
+    Tuning(usize),
+    Appearance(usize),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PanelRow {
+    pub field: Option<PanelField>,
+    pub widget: PanelWidget,
+}
+
 /// Cached presentation data; no execution state or native UI dependencies.
 #[derive(Default)]
 pub struct RecipePanel {
     pub header: Vec<String>,
     pub body: Vec<String>,
+    pub rows: Vec<PanelRow>,
+    /// Preserve authored names rather than applying display-chrome substitutions.
+    pub source_owned: bool,
     pub footer: Vec<String>,
     pub focus: Option<usize>,
 }
 impl RecipePanel {
+    pub(super) fn push_body(&mut self, text: String, widget: PanelWidget) {
+        self.push_field(text, None, widget);
+    }
+
+    pub(super) fn push_field(&mut self, text: String, field: Option<PanelField>, widget: PanelWidget) {
+        while self.rows.len() < self.body.len() {
+            self.rows.push(PanelRow { field: None, widget: PanelWidget::Text });
+        }
+        self.body.push(text);
+        self.rows.push(PanelRow { field, widget });
+    }
+
     /// Converts the presentation model into display lines.
     pub fn into_lines(self) -> Vec<String> {
         self.header

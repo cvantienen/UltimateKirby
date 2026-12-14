@@ -325,7 +325,7 @@ impl Catalog {
                 "Actions: Save name or Back; then Save sequence in editor".into(),
             ],
             Mode::Delete => vec![
-                "DELETE THIS OPTION FROM sequences.txt?".into(),
+                "DELETE THIS OPTION FROM THE FIGHTER TOML FILE?".into(),
                 "R3: Confirm delete | Actions > Back: Cancel".into(),
                 "A backup is created before file replacement.".into(),
             ],

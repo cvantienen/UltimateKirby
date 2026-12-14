@@ -484,12 +484,14 @@ auto_tech = true
 | `auto_di_mode` | `survival`, `adaptive`, `escape`; current adaptive shares survival behavior |
 | `auto_di_survival_speed` | Finite 0.1–30; retained legacy threshold, no longer switches adaptive modes |
 | `player_index` | Integer 0–7; selected physical controller (`npad_id` is rejected) |
+| `diagnostic_assistance_enabled`, `diagnostic_menu_enabled`, `diagnostic_master_switch_enabled`, `diagnostic_recording_enabled`, `diagnostic_attack_tracking_enabled` | `true` / `false`; diagnostic-only switches, each defaults to `false` |
 | `battle_log_enabled` | Boolean; default `true`; records copied callback samples in RAM |
-| `battle_log_max_mib` | Integer 1–8; default `8`; fixed RAM budget, stop and mark truncated when full |
+| `battle_log_max_mib` | Integer 1–24; default `18`; capture-size limit in MiB, including the header |
 | `tech_lookahead_frames` | Finite 1–5 |
 | `tech_cooldown_frames` | Integer 0–65535 |
 | `sequence_input_delay_frames` | Integer 0–120; subtract from sequence acquisition delay without shortening input holds |
 | `auto_turn_tilts_active` | `true` / `false`; retired misspelling is rejected |
+| `auto_turn_tilts_c_stick_tilt_mapping` | `true` / `false`; default `false`; declares that the game's C-stick mapping is Tilt Attack |
 | `auto_turn_tilts` | Comma-separated `down`, `forward`, `up` (or `none`); selects active tilt directions |
 | `ledge_trap`, `ledge_drop_defense`, `ledge_distance_agnostic`, `ledge_manual_spacing`, `ledge_auto_position` | `true` / `false` |
 | `ledge_trap_range`, `ledge_trap_vertical_range` | Finite 1–20 |

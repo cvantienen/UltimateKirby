@@ -13,17 +13,6 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &DecisionSnapshot) -> O
             TechObservation { native: NativeTechFacts { clatter_remaining, native_guard, reaction_remaining, .. }, configured: TechConfig { auto_tech_enabled, .. }, derived: DerivedTechFacts { clatter, assessment, tech, .. }, .. },
         ..
     } = *p;
-    // Tech needs the last GAME-visible ZR to decide whether a release is
-    // required. The restored physical trace may differ from that last output.
-    let previous_buttons = if state.delivery.last_output_buttons
-        & config.control_layout.physical_buttons(MAPPER_ZR)
-        != 0
-    {
-        HID_ZR
-    } else {
-        0
-    };
-
     // During hitstop, publish neutral mash input. Tech retains native delivery
     // receipts and advances cooldown only from native reaction/motion progress.
     let policy_tick = state
@@ -58,21 +47,16 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &DecisionSnapshot) -> O
             .delivery
             .policy
             .get_or_insert_with(RawAutoControls::default)
-            .update_with_buttons(
+            .update(
                 kirby_assist_core::live_input::LiveSettings {
-                    auto_tech: false,
                     auto_mash,
                     ..config.controls
                 },
                 policy_tick,
                 object_id,
                 clatter,
-                false,
-                previous_buttons,
             )
-    } else {
-        0
-    };
+    }
     let guard_held = state.delivery.last_mapped_guard;
     let prepare_guard = !clatter && tech;
     state.survival.tech_output = state

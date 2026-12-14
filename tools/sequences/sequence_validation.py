@@ -37,10 +37,6 @@ def validate_sequences(data: bytes) -> None:
     validate_document(data, next(iter(owners)) if owners else None)
 
 
-def organize_sequences(data: bytes) -> bytes:
-    validate_sequences(data)
-    return data
-
 
 def main():
     import argparse

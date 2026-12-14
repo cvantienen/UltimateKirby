@@ -6,7 +6,7 @@ use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::policies::out_of_shield::Context;
 use kirby_assist_core::policies::out_of_shield::OutOfShield;
-use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 fn c(frame: f32, status: i32) -> Context {
     Context {
         object: 1,
@@ -755,17 +755,16 @@ fn frozen_shields_cannot_hold_an_unaccepted_grab_forever_and_duplicate_polls_do_
     };
     let mut ts = targets(kirby_assist_core::fighters::native_states::GUARD, 10.);
     ts[0].as_mut().unwrap().rate = 0.;
-    for tick in 0..4 {
-        for _ in 0..20 {
-            assert_ne!(
-                grab.sample_simple(true, shield, context, ts, None, 22., 35.)
-                    .requested,
-                0
-            );
-        }
-        grab.mapped_grab(tick, 999); // Unrelated/stale acknowledgment must not count.
-        grab.mapped_grab(tick, 2);
-        grab.mapped_grab(tick, 2);
+    for _ in 0..20 {
+        assert_ne!(grab.sample_simple(true, shield, context, ts, None, 22., 35.).requested, 0);
+    }
+    grab.mapped_grab(0, 999);
+    assert!(!grab.grab_delivery_pending());
+    grab.mapped_grab(0, 2);
+    grab.mapped_grab(0, 2);
+    for _ in 0..20 {
+        assert_eq!(grab.sample_simple(true, shield, context, ts, None, 22., 35.).requested, 0);
+        assert!(grab.grab_delivery_pending());
     }
     let ended = grab.sample_simple(true, shield, context, ts, None, 22., 35.);
     assert_eq!(ended.owned, 0);

@@ -41,14 +41,15 @@ fn leased_mapper_exits_capture_final_output_without_resampling_physical_packets(
         .split("// Exported ControlModule symbol").next().unwrap();
     let lease = map.split("impl Drop for RecordingLease").nth(1).unwrap()
         .split("let _recording_lease").next().unwrap();
-    assert!(map.find("controller::local_controller").unwrap() < map.find("game::sample_mapper").unwrap());
+    assert!(map.find("game::sample_mapper").unwrap() < map.find("controller::selected_controller").unwrap());
+    assert!(map.find("coordinator_capture_current").unwrap() < map.find("controller::selected_controller").unwrap());
     assert!(lease.find("game::local_packet").unwrap() < lease.find("if let Some(sample)").unwrap());
     assert!(lease.find("is_aligned()").unwrap() < lease.find("controller::mapped_inputs").unwrap());
     assert!(lease.find("queries::recording_enabled()").unwrap() < lease.find("controller::mapped_inputs").unwrap());
     assert!(lease.find("queries::final_mapped").unwrap() < lease.find("queries::finish").unwrap());
     assert!(!lease.contains("controller_from_wrapper"));
     assert!(!lease.contains("trace("));
-    assert_eq!(map.matches("mapper::restore_passthrough(saved, index)").count(), 5);
+    assert_eq!(map.matches("mapper::restore_passthrough(saved, index)").count(), 7);
     let mapper = include_str!("../../../src/live/mapper.rs");
     let restore = mapper.split("pub(super) unsafe fn restore_passthrough(").nth(1).unwrap()
         .split("unsafe fn compose_overlay").next().unwrap();
@@ -71,7 +72,7 @@ fn native_entrypoints_preserve_callback_exclusion() {
         < commands.find("original!()").unwrap());
     assert!(commands.find("MAPPING_CALLBACK.load(Ordering::Acquire)").unwrap()
         < commands.find("observe_master_presence(").unwrap());
-    assert!(commands.find("game::module_accessor(object_id) != object").unwrap()
+    assert!(commands.find("game::module_accessor(id) == object").unwrap()
         < commands.find("observe_master_presence(").unwrap());
     let observe = include_str!("../../../src/game_reader/live/observation.rs");
     let entry = observe.split("pub(super) unsafe fn observe_fighter(").nth(1).unwrap();

@@ -15,6 +15,7 @@ use adjustments::{adjust_field, direction_mut, frames, frames_mut, scalar};
 mod commands;
 #[path = "editor/presentation.rs"]
 mod presentation;
+pub use presentation::Field as RecipeField;
 use presentation::{field_slot, field_value, fields, recipe_panel, Field};
 #[cfg(test)]
 use presentation::{schedule_summary, scheduled_frames};

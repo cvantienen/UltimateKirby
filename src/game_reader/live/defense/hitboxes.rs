@@ -13,6 +13,31 @@ pub(super) fn situation_mask(value: i32) -> Option<u16> {
     }
 }
 
+/// Reads only the identity fields required by projectile classification.
+/// # Safety
+/// `object` must be a live accessor already validated against `id`.
+pub(super) unsafe fn projectile_source(
+    reads: &super::frame::FrameReads,
+    object: *mut game::Object,
+    id: u32,
+) -> bool {
+    use kirby_assist_core::shared::observations::battle_objects as objects;
+    let (kind, status) = match id >> objects::BITSHIFT_CATEGORY {
+        objects::OBJECT_CATEGORY_ITEM => (0, 0),
+        objects::OBJECT_CATEGORY_WEAPON => {
+            let kind = reads.fighter_kind(object);
+            let status = if kind == objects::WEAPON_KIND_PIKMIN_PIKMIN {
+                reads.status_kind(object)
+            } else {
+                0
+            };
+            (kind, status)
+        }
+        _ => return false,
+    };
+    objects::is_projectile(id, kind, status)
+}
+
 /// `data` must already be copied before any further native call.
 /// # Safety
 /// `object` must be a live accessor matching the copied attack's identity.

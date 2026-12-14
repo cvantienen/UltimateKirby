@@ -1,5 +1,4 @@
 use kirby_assist_core::fighters::fighter_data::self;
-use kirby_assist_core::fighters::fighter_data::FighterDataCache;
 use kirby_assist_core::fighters::fighter_data::RecoveryObservation;
 use kirby_assist_core::shared::timing::motion_hash;
 #[test]
@@ -44,11 +43,6 @@ fn roster_has_exact_kinds_stats_and_gap_preserving_move_facts() {
     assert!(fighter_data::fighter(-1).is_none());
     assert!(fighter_data::fighter(0x4d).is_none());
     assert!(fighter_data::fighter(0x77).is_none()); // Random, never Kirby fallback.
-    let mut cache = FighterDataCache::new();
-    assert_eq!(cache.bind(0, 1, 6).unwrap().kind, 6);
-    assert_eq!(cache.bind(0, 1, 5).unwrap().kind, 5); // Transformation/identity change.
-    assert!(cache.bind(0, 2, 0x77).is_none());
-    assert!(cache.bind(8, 1, 6).is_none());
 }
 
 #[test]

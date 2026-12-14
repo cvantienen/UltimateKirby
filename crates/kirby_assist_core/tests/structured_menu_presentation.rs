@@ -118,21 +118,25 @@ fn button_options_use_source_overrides_and_deduplicate_builtin_choices() {
 }
 
 #[test]
-fn editor_choices_are_known_fields_not_slash_delimited_guesses() {
-    let mut menu = MenuSelection::default();
-    menu.recipe_editing = true;
-    let panel = RecipePanel::default();
-    match presentation::form_widget(&menu, &panel, ">   [Direction: Toward opponent]") {
-        PanelWidget::Choice { label, value } => {
-            assert_eq!(label.to_str().unwrap(), "Direction");
-            assert_eq!(value.to_str().unwrap(), "Toward opponent");
-        }
-        _ => panic!("known direction field must be a choice"),
-    }
-    assert!(matches!(presentation::form_widget(&menu, &panel, "Distance / range: 12.0"), PanelWidget::Field { .. }));
-    assert!(matches!(presentation::form_widget(&menu, &panel, "Mode control: Shield pressure ON/OFF"), PanelWidget::Field { .. }));
-    assert!(matches!(presentation::form_widget(&menu, &panel, "Unknown: option/other"), PanelWidget::Text));
-    assert!(matches!(presentation::form_widget(&menu, &panel, "> [Stop if airborne: OFF]"), PanelWidget::Toggle { enabled: false, .. }));
+fn widget_semantics_do_not_depend_on_display_text_or_headers() {
+    use kirby_assist_core::settings_menu::{PanelRow, PanelWidget as Widget};
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let menu = MenuSelection::new(&profile.menu_options);
+    let panel = RecipePanel {
+        header: vec!["Changed wording".into()],
+        body: vec!["Unknown: option/other".into(), "[x] Misleading checkbox".into()],
+        rows: vec![
+            PanelRow { field: None, widget: Widget::Choice { label: "Direction".into(), value: "Toward opponent".into() } },
+            PanelRow { field: None, widget: Widget::Text },
+        ],
+        ..Default::default()
+    };
+    let widgets = view::panel_widgets(&panel, &[c"Unknown: option/other".to_owned(), c"[x] Misleading checkbox".to_owned()]).unwrap();
+    assert!(matches!(&widgets[0], PanelWidget::Choice { label, value }
+        if label.to_str().unwrap() == "Direction" && value.to_str().unwrap() == "Toward opponent"));
+    assert!(matches!(widgets[1], PanelWidget::Text));
+    assert!(view::build(profile, &menu, false, 0).is_ok());
 }
 
 #[test]
@@ -151,14 +155,14 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
     let command = |menu: &mut MenuSelection, label: &str| {
         let presets = &profile.menu_options;
         menu.input_with_editing(MAPPER_L, presets, true);
-        menu.input_with_editing(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_ZR, presets, true);
+        menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, true);
         menu.input_with_editing(MAPPER_L, presets, true);
         let index = menu.menu_actions().iter().position(|action| *action == label).unwrap();
         for _ in 0..index {
             menu.input_with_editing(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN, presets, true);
             menu.input_with_editing(MAPPER_L, presets, true);
         }
-        menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, true);
+        menu.input_with_editing(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, presets, true);
         menu.input_with_editing(MAPPER_L, presets, true);
     };
     command(&mut menu, "Manage recipe");
@@ -189,52 +193,55 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
 }
 
 #[test]
-fn numeric_and_collapsed_fields_keep_units_without_inventing_ranges() {
-    let mut menu = MenuSelection::default();
+fn recipe_producer_preserves_units_and_stable_field_identity() {
+    use kirby_assist_core::settings_menu::{PanelField, PanelWidget as Widget};
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.training_categories_active = false;
+    menu.quick_menu = false;
+    menu.row = MenuRow::Neutral;
+    menu.choices[PresetSlot::Neutral as usize] = 0;
     menu.recipe_editing = true;
-    let panel = RecipePanel::default();
-    for (source, expected_label, expected_value) in [
-        ("> [Start delay: 12 frames]", "Start delay", "12 frames"),
-        ("    Delay: 2f | Hold input: 4f | Left X: -100%", "Step fields", "Delay: 2f\nHold input: 4f\nLeft X: -100%"),
-    ] {
-        match presentation::form_widget(&menu, &panel, source) {
-            PanelWidget::Field { label, value } => {
-                assert_eq!(label.to_str().unwrap(), expected_label);
-                assert_eq!(value.to_str().unwrap(), expected_value);
-            }
-            _ => panic!("verified editor row must be a field"),
-        }
-    }
-    assert!(matches!(presentation::form_widget(&menu, &panel, "Delay: 2f | Unknown: path/a"), PanelWidget::Text));
+    let panel = menu.recipe_panel(&profile.menu_options);
+    assert!(panel.rows.iter().any(|row| matches!(&row.widget, Widget::Field { label, value }
+        if label == "Start delay" && value.ends_with(" frames"))));
+    assert!(panel.rows.iter().any(|row| matches!(row.field, Some(PanelField::Recipe(kirby_assist_core::settings_menu::RecipeField::Kind(0))))));
+    assert!(panel.rows.iter().any(|row| matches!(&row.widget, Widget::Field { label, value }
+        if label == "Step fields" && value.contains("Hold input: 1f"))));
 }
 
 #[test]
 fn copy_actions_preserve_names_and_do_not_infer_commands() {
-    let menu = MenuSelection::default();
-    let panel = RecipePanel {
-        header: vec!["COPY RECIPE / GENERIC TEMPLATE".into()],
-        focus: Some(0),
-        ..RecipePanel::default()
-    };
+    use kirby_assist_core::settings_menu::{PanelRow, PanelWidget as Widget};
     let name = "Restore defaults / Save: folder/a → b · [custom]  ";
-    match presentation::form_widget(&menu, &panel, &format!("> 01  {name}")) {
-        PanelWidget::Action { label } => assert_eq!(label.to_str().unwrap(), name),
-        _ => panic!("copy source must be an action with an intact source name"),
-    }
+    let panel = RecipePanel {
+        body: vec![format!("> 01  {name}")], source_owned: true,
+        rows: vec![PanelRow { field: None, widget: Widget::Action { label: name.into() } }],
+        ..Default::default()
+    };
+    let widgets = view::panel_widgets(&panel, &[std::ffi::CString::new(&panel.body[0][..]).unwrap()]).unwrap();
+    assert!(matches!(&widgets[0], PanelWidget::Action { label } if label.to_str().unwrap() == name));
     let fragments = presentation::details(name, false);
     assert_eq!(fragments[0].value.to_str().unwrap(), name);
     assert!(fragments[0].label.is_none());
 }
 
 #[test]
-fn button_picker_state_comes_from_its_checkbox_not_its_label() {
-    let menu = MenuSelection::default();
+fn button_picker_state_is_explicit_not_inferred_from_its_label() {
+    use kirby_assist_core::settings_menu::{PanelRow, PanelWidget as Widget};
     let panel = RecipePanel {
-        header: vec!["STEP 01 | BUTTON COMBINATION".into()],
-        ..RecipePanel::default()
+        body: vec!["[ ] Attack".into(), "[x] Shield".into()],
+        rows: vec![
+            PanelRow { field: None, widget: Widget::Toggle { label: "Attack".into(), enabled: true } },
+            PanelRow { field: None, widget: Widget::Toggle { label: "Shield".into(), enabled: false } },
+        ],
+        ..Default::default()
     };
-    assert!(matches!(presentation::form_widget(&menu, &panel, "> [x] Attack"), PanelWidget::Toggle { enabled: true, .. }));
-    assert!(matches!(presentation::form_widget(&menu, &panel, "  [ ] Shield"), PanelWidget::Toggle { enabled: false, .. }));
+    let body = panel.body.iter().map(|text| std::ffi::CString::new(text.as_str()).unwrap()).collect::<Vec<_>>();
+    let widgets = view::panel_widgets(&panel, &body).unwrap();
+    assert!(matches!(widgets[0], PanelWidget::Toggle { enabled: true, .. }));
+    assert!(matches!(widgets[1], PanelWidget::Toggle { enabled: false, .. }));
 }
 
 #[test]
@@ -249,4 +256,38 @@ fn contextual_help_uses_selected_description_and_respects_visibility() {
     assert_eq!(presentation::contextual_help(&menu, &panel).unwrap().to_str().unwrap(), "Wait longer without changing animation speed.");
     menu.appearance.show_help = false;
     assert!(presentation::contextual_help(&menu, &panel).is_none());
+}
+
+#[test]
+fn every_page_has_aligned_rows_without_changing_selection() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.menu_hidden = false;
+    for category in 0..MenuSelection::TRAINING_CATEGORIES.len() {
+        menu.set_training_category(category as u8);
+        let before = (menu.choices, menu.revision, menu.content_revision);
+        let panel = menu.recipe_panel(&profile.menu_options);
+        assert_eq!(panel.rows.len(), panel.body.len(), "category {category}");
+        let snapshot = view::build(profile, &menu, false, 0).unwrap();
+        assert_eq!(snapshot.body_widgets.len(), snapshot.body.len());
+        assert_eq!((menu.choices, menu.revision, menu.content_revision), before);
+    }
+}
+
+#[test]
+fn invalid_authored_widget_text_keeps_its_row_and_focus() {
+    use kirby_assist_core::settings_menu::{PanelRow, PanelWidget as Widget};
+    let panel = RecipePanel { source_owned: true, focus: Some(1),
+        body: vec!["invalid\0name".into(), "Valid option".into()],
+        rows: vec![
+            PanelRow { field: None, widget: Widget::Action { label: "invalid\0name".into() } },
+            PanelRow { field: None, widget: Widget::Action { label: "Valid option".into() } },
+        ], ..Default::default() };
+    let body = vec![c"Invalid menu text".to_owned(), c"Valid option".to_owned()];
+    let widgets = view::panel_widgets(&panel, &body).unwrap();
+    assert_eq!(widgets.len(), 2);
+    assert_eq!(panel.focus, Some(1));
+    assert!(matches!(&widgets[0], PanelWidget::Action { label } if label.to_str().unwrap() == "Invalid menu text (embedded NUL)"));
+    assert!(matches!(&widgets[1], PanelWidget::Action { label } if label.to_str().unwrap() == "Valid option"));
 }

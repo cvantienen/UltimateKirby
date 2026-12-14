@@ -353,6 +353,29 @@ fn recovery_rolls_preserve_crossing_and_vulnerability_checks() {
 }
 
 #[test]
+fn reaction_shield_retention_requires_a_grounded_observation() {
+    let rules = resolved(sequence("auto_roll:20:12", "up_air:3"));
+    for situation in [crate::fighters::native_states::situation::GROUND,
+        crate::fighters::native_states::situation::AIR] {
+        let mut engine = Engine::default();
+        let targets = [Some(target(0., 5.)), None, None, None, None, None, None, None];
+        let first = engine.sample_simple_ready(true, &rules, AssistSettings::default(),
+            context(0.), targets, None, [true; 3]);
+        assert_ne!(first.requested & MAPPER_A, 0);
+        let c = GameplayContext {
+            situation,
+            status: crate::fighters::native_states::status::GUARD,
+            ..context(1.)
+        };
+        let out = engine.sample_simple_ready(true, &rules, AssistSettings::default(),
+            c, targets, None, [false; 3]);
+        assert_ne!(out.requested & MAPPER_A, 0);
+        assert_eq!(out.requested & MAPPER_ZR != 0,
+            situation == crate::fighters::native_states::situation::GROUND);
+    }
+}
+
+#[test]
 fn airborne_reactions_buffer_only_compatible_fresh_tapes_and_cancel_on_new_hit() {
     use crate::fighters::native_states::situation;
     use crate::fighters::native_states::status;

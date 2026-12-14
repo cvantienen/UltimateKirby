@@ -9,7 +9,7 @@ pub(crate) use hid::selected_hid_buttons;
 pub(crate) use kirby_assist_core::shared::native_input::controller_index;
 pub(crate) use native::*;
 pub(crate) use queries::{
-    attack_active, attack_geometry, copied_attack_geometry, attack_infliction_now, cancel_enabled, cancel_frame, check_button_on,
+    attack_active, copied_attack_geometry, attack_infliction_now, cancel_enabled, cancel_frame, check_button_on,
     check_dead_area, clatter_time, cliff_position, hit_status, is_flag, joint_position,
     link_node_object_id,
     normal_hit_frame, param_float, passable_ground, ray_check, team_owner_id,
@@ -21,13 +21,6 @@ pub(crate) use queries::{
 /// `slot` must be aligned and readable for one native pointer.
 pub(crate) unsafe fn manager_pointer(slot: *const *mut Object) -> *mut Object {
     slot.read()
-}
-
-/// Copies attack data before any further native call can invalidate its address.
-/// # Safety
-/// `data` must point to a live, aligned native attack record.
-pub(crate) unsafe fn copy_attack_geometry(data: *const AttackGeometry) -> AttackGeometry {
-    native::copy_attack_geometry_prefix(data)
 }
 
 /// Borrows executable bytes for the existing startup signature check.

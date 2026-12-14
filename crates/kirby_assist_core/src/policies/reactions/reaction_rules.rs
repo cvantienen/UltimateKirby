@@ -1,9 +1,9 @@
 //! Bounded, input-only roll reaction rules. No native queries or file access.
 use crate::config::settings::AssistSettings;
 use crate::policies::ledge_trap::InputTimeline;
-use crate::policies::spot_dodge::roll_read::Target;
-use crate::policies::spot_dodge::roll_read::ESCAPE_B;
-use crate::policies::spot_dodge::roll_read::ESCAPE_F;
+use crate::shared::observations::gameplay::ObservedOpponent as Target;
+use crate::fighters::native_states::ESCAPE_B;
+use crate::fighters::native_states::ESCAPE_F;
 use crate::sequence_config::Action;
 use crate::sequence_config::Sequence;
 use crate::shared::observations::gameplay::ControllerOutput;

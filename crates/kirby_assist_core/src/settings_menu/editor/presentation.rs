@@ -4,8 +4,8 @@ use super::*;
 use std::borrow::Cow;
 
 /// Available `Field` choices for the Smash assistance menu.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Field {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
     /// `Reaction` option in the `Field` Smash policy state.
     Reaction(
         /// Carries the reaction field index in `Field`.
@@ -434,8 +434,23 @@ fn field_text(r: &Recipe, f: Field, short: bool) -> String {
         }
     }
 }
-// Nominal input time only. Conditional actions can finish early or wait on
-// observations; never present those as exact attack startup/recovery timings.
+fn field_widget(r: &Recipe, field: Field, text: &str) -> super::super::PanelWidget {
+    use super::super::PanelWidget;
+    let (label, value) = text.trim().split_once(": ").unwrap_or((text.trim(), ""));
+    let label = label.to_owned();
+    let value = value.to_owned();
+    match field {
+        Field::GroundOnly => PanelWidget::Toggle { label, enabled: r.sequence.ground_only },
+        Field::Buttons(_) => PanelWidget::Action { label: text.trim().to_owned() },
+        Field::WhileHeld | Field::Reference(_) | Field::CReference(_) | Field::TapButtons(_)
+        | Field::Direction(_) | Field::ShieldHold(_) | Field::Reaction(1 | 5) =>
+            PanelWidget::Choice { label, value },
+        Field::Kind(_) => PanelWidget::Action { label: text.trim().to_owned() },
+        _ => PanelWidget::Field { label, value },
+    }
+}
+
+// Nominal input time only; conditional actions may finish early or wait.
 /// Gets scheduled frames if it is available.
 pub(super) fn scheduled_frames(action: Action) -> Option<u32> {
     match action {
@@ -510,7 +525,7 @@ const SETTING_ROW: Row = Row {
     bracket: true,
 };
 /// Adds the row.
-fn push_row(panel: &mut RecipePanel, focused: bool, row: Row, text: impl std::fmt::Display) {
+fn push_row(panel: &mut RecipePanel, focused: bool, row: Row, text: impl std::fmt::Display, field: Field, widget: super::super::PanelWidget) {
     let text = match (focused, row.bracket) {
         (true, true) => format!("{}[{text}]", row.focused),
         (true, false) => format!("{}{text}", row.focused),
@@ -519,7 +534,7 @@ fn push_row(panel: &mut RecipePanel, focused: bool, row: Row, text: impl std::fm
     if focused {
         panel.focus = Some(panel.body.len());
     }
-    panel.body.push(text);
+    panel.push_field(text, Some(super::super::PanelField::Recipe(field)), widget);
 }
 
 /// Gets the timing summary result.
@@ -583,6 +598,8 @@ pub(super) fn recipe_panel(
         is_selected(Field::Start),
         FIELD_ROW,
         format_args!("Start delay: {} frames", r.sequence.start_delay),
+        Field::Start,
+        super::super::PanelWidget::Field { label: "Start delay".into(), value: format!("{} frames", r.sequence.start_delay) },
     );
     let mut frame_cursor = u32::from(r.sequence.start_delay);
     let mut after_check = false;
@@ -620,6 +637,8 @@ pub(super) fn recipe_panel(
                 i + 1,
                 if r.edited & (1 << i) != 0 { " *" } else { "" }
             ),
+            Field::Kind(i),
+            super::super::PanelWidget::Action { label: format!("{:02}  {name}{}{timing}", i + 1, if r.edited & (1 << i) != 0 { " *" } else { "" }) },
         );
         let expanded = selected.and_then(field_slot) == Some(i);
         let mut collapsed = String::new();
@@ -629,7 +648,8 @@ pub(super) fn recipe_panel(
             }
             let text = field_text(r, f, true);
             if expanded {
-                push_row(&mut panel, is_selected(f), SETTING_ROW, text);
+                let widget = field_widget(r, f, &text);
+                push_row(&mut panel, is_selected(f), SETTING_ROW, text, f, widget);
             } else {
                 if !collapsed.is_empty() {
                     collapsed.push_str(" | ");
@@ -638,16 +658,20 @@ pub(super) fn recipe_panel(
             }
         }
         if !collapsed.is_empty() {
-            panel.body.push(format!("    {collapsed}"));
+            panel.push_body(format!("    {collapsed}"), super::super::PanelWidget::Field { label: "Step fields".into(), value: collapsed.replace(" | ", "\n") });
         }
     }
     let simple_event = r.sequence.reaction.trigger.simple().is_some();
     for f in rest {
         if simple_event && f == Field::Reaction(3) {
             // The trigger of a simple event is fixed, so it is shown but never focused.
-            panel.body.push(field_value(r, Field::Reaction(0)));
+            let text = field_value(r, Field::Reaction(0));
+            let widget = field_widget(r, Field::Reaction(0), &text);
+            panel.push_field(text, Some(super::super::PanelField::Recipe(Field::Reaction(0))), widget);
         }
-        push_row(&mut panel, is_selected(f), FIELD_ROW, field_value(r, f));
+        let text = field_value(r, f);
+        let widget = field_widget(r, f, &text);
+        push_row(&mut panel, is_selected(f), FIELD_ROW, text, f, widget);
     }
     if r.sequence
         .actions()

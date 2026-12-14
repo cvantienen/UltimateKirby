@@ -326,6 +326,42 @@ assert any(event['type'] == 'loss' for event in parsed['events'])
     );
 }
 
+#[test]
+fn every_query_schema_entry_round_trips_through_the_portable_decoder() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let now = Instant::now();
+    let first = sample(now);
+    let mut buffer = RecordingBuffer::new(8192, 1).unwrap();
+    buffer.begin(first.generation, now).unwrap();
+    buffer.append(&first).unwrap();
+    let queries: Vec<_> = (1..=50).map(|query| recording::QueryObservation {
+        object: first.local, update: first.update, captured: now, query,
+        value_type: recording::query_value_type(query).unwrap(), args: [0; 5], value: 0,
+    }).collect();
+    buffer.attach_observations(first.generation, first.update, &queries, &[],
+        recording::Coverage { scope: 1, ..Default::default() }).unwrap();
+    buffer.finish(EndReason::Ended).unwrap();
+    let script = r#"
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]) / 'tools/workbench_app'))
+from workbench_battle import decode
+queries = decode(sys.stdin.buffer.read())['records'][0]['queries']
+assert [q['query'] for q in queries] == list(range(1, 51))
+assert queries[1]['arguments'] == {'motion_hash': '0', 'alternate': False}
+assert queries[17]['arguments'] == {'origin_x': 0., 'origin_y': 0., 'displacement_x': 0., 'displacement_y': 0., 'passable': False}
+assert queries[20]['value'] == 0 and queries[28]['value'] == '0'
+assert queries[41]['name'] == 'effective_button_on' and queries[-1]['name'] == 'attack_status_contact_mask'
+"#;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut child = Command::new("python3").arg("-B").arg("-c").arg(script).arg(root)
+        .stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(buffer.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
 fn u64_at(bytes: &[u8], offset: usize) -> u64 {
     u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
 }

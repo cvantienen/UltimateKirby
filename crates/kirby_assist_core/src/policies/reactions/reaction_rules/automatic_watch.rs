@@ -359,9 +359,7 @@ impl Engine {
         c.held = true;
         // Admission required immediate native Up-B readiness. Never reserve
         // or neutralize controls waiting for our own dodge/shield recovery.
-        let sampled = plan.sample(settings, c, enemy, None, 0.);
-        let output =
-            crate::policies::out_of_shield::direct_shield_input(c.status, sampled, plan.right_stick());
+        let output = plan.sample(settings, c, enemy, None, 0.);
         match self.up_b.after_sample(false, output.requested) {
             UpBVerdict::Wait => return ControllerOutput::default(),
             UpBVerdict::Cancel => {

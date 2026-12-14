@@ -173,7 +173,7 @@ fn automatic_attacks_buffer_after_shield_release_without_spending_their_hold() {
 #[test]
 fn every_auto_react_event_buffers_down_smash_but_keeps_up_smash_immediate() {
     use kirby_assist_core::policies::reaction_rules::Engine;
-    use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+    use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
     for (event, status) in [
         ("auto_roll", kirby_assist_core::fighters::native_states::ESCAPE_F),
         ("auto_spot_dodge", kirby_assist_core::fighters::native_states::ESCAPE),

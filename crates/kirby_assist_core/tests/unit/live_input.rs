@@ -151,14 +151,10 @@ fn analog_mash_composes_with_button_takeover_and_restores_fresh_physical_input()
     };
     let physical_stick = [0.2, -0.3];
     for tick in 0..12 {
-        let requested = controls.update(settings, tick, 7, true, false);
-        assert_eq!(
-            requested, 0,
-            "analog mash must never press an action button"
-        );
-        assert_eq!(controls.update(settings, tick, 7, true, false), requested);
+        controls.update(settings, tick, 7, true);
+        controls.update(settings, tick, 7, true);
         let stick = controls.mash_stick().unwrap();
-        let assisted = buttons.apply(human, requested, ASSIST_BUTTONS);
+        let assisted = buttons.apply(human, 0, ASSIST_BUTTONS);
         let frame = manual.apply_controls(
             assisted,
             physical_stick,
@@ -175,7 +171,7 @@ fn analog_mash_composes_with_button_takeover_and_restores_fresh_physical_input()
         assert_eq!((frame.buttons.held & LEFT_STICK_DIRECTIONS).count_ones(), 1);
         assert_ne!(frame.buttons.held & (1 << 18), 0, "menu is never owned");
     }
-    assert_eq!(controls.update(settings, 12, 7, false, false), 0);
+    controls.update(settings, 12, 7, false);
     assert_eq!(controls.mash_stick(), None);
     let assisted = buttons.apply(human, 0, 0);
     let frame = manual.apply_controls(assisted, physical_stick, TurboOutput::default(), 0, 0, 0);
@@ -258,47 +254,6 @@ fn retired_tech_debug_is_rejected_regardless_of_value() {
 }
 
 #[test]
-fn analog_mash_to_tech_keeps_the_existing_zr_release_and_cooldown() {
-    let settings = LiveSettings {
-        takeover: true,
-        ..active_settings()
-    };
-    let mut controls = RawAutoControls::default();
-    for tick in 0..8 {
-        assert_eq!(controls.update(settings, tick, 1, true, false), 0);
-        assert!(controls.mash_stick().is_some());
-    }
-    assert_eq!(
-        controls.update_with_buttons(settings, 8, 1, false, true, HID_ZR),
-        0
-    );
-    assert_eq!(controls.mash_stick(), None);
-    assert_eq!(controls.update(settings, 9, 1, false, true), HID_ZR);
-    assert_eq!(controls.update(settings, 10, 1, false, true), 0);
-}
-
-#[test]
-fn one_update_tech_opportunity_is_not_delayed_when_zr_is_released() {
-    let settings = LiveSettings {
-        takeover: true,
-        ..active_settings()
-    };
-    let mut controls = RawAutoControls::default();
-    assert_eq!(
-        controls.update_with_buttons(settings, 0, 1, false, true, 0),
-        HID_ZR
-    );
-    assert_eq!(
-        controls.update_with_buttons(settings, 1, 1, false, false, HID_ZR),
-        0
-    );
-    assert_eq!(
-        controls.update_with_buttons(settings, 2, 1, false, true, 0),
-        0
-    );
-}
-
-#[test]
 fn retired_ledge_move_and_timing_settings_are_rejected() {
     assert!(
         LiveConfig::parse("ledge_trap = true")
@@ -357,7 +312,7 @@ fn retired_button_mash_settings_are_rejected_and_analog_mash_remains_active() {
     let config = LiveConfig::parse("auto_mash = true\ntakeover = true").unwrap();
     let mut controls = RawAutoControls::default();
     for tick in 0..4 {
-        assert_eq!(controls.update(config.controls, tick, 1, true, false), 0);
+        controls.update(config.controls, tick, 1, true);
         assert!(controls.mash_stick().is_some());
     }
     assert!(!config.controls.auto_tech);
@@ -430,18 +385,18 @@ fn analog_cycle_advances_once_per_update_and_restarts_on_exit_or_reassignment() 
     let settings = active_settings();
     let expected = [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]];
     for tick in 0..12 {
-        assert_eq!(controls.update(settings, tick, 10, true, false), 0);
+        controls.update(settings, tick, 10, true);
         assert_eq!(controls.mash_stick(), Some(expected[(tick % 4) as usize]));
-        controls.update(settings, tick, 10, true, false);
+        controls.update(settings, tick, 10, true);
         assert_eq!(controls.mash_stick(), Some(expected[(tick % 4) as usize]));
     }
-    controls.update(settings, 12, 10, false, false);
+    controls.update(settings, 12, 10, false);
     assert_eq!(controls.mash_stick(), None);
-    controls.update(settings, 13, 10, true, false);
+    controls.update(settings, 13, 10, true);
     assert_eq!(controls.mash_stick(), Some(expected[0]));
-    controls.update(settings, 14, 10, true, false);
+    controls.update(settings, 14, 10, true);
     assert_eq!(controls.mash_stick(), Some(expected[1]));
-    controls.update(settings, 14, 11, true, false);
+    controls.update(settings, 14, 11, true);
     assert_eq!(controls.mash_stick(), Some(expected[0]));
 }
 
@@ -456,62 +411,30 @@ fn analog_mash_reentry_after_duplicate_exit_or_disabled_interval_restarts_cycle(
         (1, settings, false),
         (1, disabled, true),
         (2, disabled, true),
+        (1, LiveSettings { enabled: false, ..settings }, true),
+        (2, LiveSettings { enabled: false, ..settings }, true),
     ] {
         let mut controls = RawAutoControls::default();
-        controls.update(settings, 0, 1, true, false);
-        controls.update(settings, 1, 1, true, false);
+        controls.update(settings, 0, 1, true);
+        controls.update(settings, 1, 1, true);
         assert_eq!(controls.mash_stick(), Some([0.0, 1.0]));
-        controls.update(cancel_settings, cancel_tick, 1, active, false);
+        controls.update(cancel_settings, cancel_tick, 1, active);
         assert_eq!(controls.mash_stick(), None);
         // Cancellation is immediate, but another poll cannot manufacture a flick.
-        controls.update(settings, cancel_tick, 1, true, false);
+        controls.update(settings, cancel_tick, 1, true);
         assert_eq!(controls.mash_stick(), None);
-        controls.update(settings, cancel_tick + 1, 1, true, false);
+        controls.update(settings, cancel_tick + 1, 1, true);
         assert_eq!(controls.mash_stick(), Some([1.0, 0.0]));
-        controls.update(settings, cancel_tick + 2, 1, true, false);
+        controls.update(settings, cancel_tick + 2, 1, true);
         assert_eq!(controls.mash_stick(), Some([0.0, 1.0]));
     }
-}
-
-#[test]
-fn tech_is_one_press_with_cooldown_and_no_timer_bypass() {
-    let mut controls = RawAutoControls::default();
-    let settings = LiveSettings {
-        tech_cooldown: 4,
-        ..active_settings()
-    };
-    assert_eq!(controls.update(settings, 0, 1, false, true), HID_ZR);
-    assert_eq!(controls.update(settings, 1, 1, false, false), 0);
-    assert_eq!(controls.update(settings, 2, 1, false, true), 0);
-    assert_eq!(controls.update(settings, 3, 1, false, false), 0);
-    assert_eq!(controls.update(settings, 4, 1, false, true), HID_ZR);
-    assert_eq!(controls.update(settings, 5, 1, false, true), 0);
-}
-
-#[test]
-fn tech_opportunity_that_starts_during_cooldown_fires_when_ready() {
-    let settings = LiveSettings {
-        tech_cooldown: 4,
-        ..active_settings()
-    };
-    let mut controls = RawAutoControls::default();
-    assert_eq!(controls.update(settings, 0, 1, false, true), HID_ZR);
-    assert_eq!(controls.update(settings, 1, 1, false, false), 0);
-    assert_eq!(controls.update(settings, 2, 1, false, true), 0);
-    assert_eq!(controls.update(settings, 3, 1, false, true), 0);
-    assert_eq!(controls.update(settings, 4, 1, false, true), HID_ZR);
-    assert_eq!(controls.update(settings, 4, 1, false, true), HID_ZR);
-    for tick in 5..8 {
-        assert_eq!(controls.update(settings, tick, 1, false, true), 0);
-    }
-    assert_eq!(controls.update(settings, 8, 1, false, true), HID_ZR);
 }
 
 #[test]
 fn disabling_and_input_clock_reset_cancel_old_stick_output() {
     let mut controls = RawAutoControls::default();
     let settings = active_settings();
-    controls.update(settings, 20, 1, true, false);
+    controls.update(settings, 20, 1, true);
     assert_eq!(controls.mash_stick(), Some([1.0, 0.0]));
     controls.update(
         LiveSettings {
@@ -521,41 +444,14 @@ fn disabling_and_input_clock_reset_cancel_old_stick_output() {
         20,
         1,
         true,
-        false,
     );
     assert_eq!(controls.mash_stick(), None);
-    controls.update(settings, 20, 1, true, false);
-    controls.update(settings, 21, 1, true, false);
-    assert_eq!(controls.mash_stick(), Some([0.0, 1.0]));
-    controls.update(settings, 0, 1, true, false);
+    controls.update(settings, 20, 1, true);
+    assert_eq!(controls.mash_stick(), None);
+    controls.update(settings, 21, 1, true);
     assert_eq!(controls.mash_stick(), Some([1.0, 0.0]));
-}
-
-#[test]
-fn per_tool_settings_and_tech_priority_cancel_mash_stick() {
-    let mut controls = RawAutoControls::default();
-    let settings = LiveSettings {
-        auto_tech: false,
-        ..active_settings()
-    };
-    assert_eq!(controls.update(settings, 0, 1, false, true), 0);
-    assert_eq!(controls.mash_stick(), None);
-    controls.update(settings, 1, 1, true, false);
+    controls.update(settings, 0, 1, true);
     assert_eq!(controls.mash_stick(), Some([1.0, 0.0]));
-    controls.update(
-        LiveSettings {
-            auto_mash: false,
-            ..settings
-        },
-        2,
-        1,
-        true,
-        false,
-    );
-    assert_eq!(controls.mash_stick(), None);
-    let mut controls = RawAutoControls::default();
-    assert_eq!(controls.update(active_settings(), 0, 1, true, true), HID_ZR);
-    assert_eq!(controls.mash_stick(), None);
 }
 
 #[test]
@@ -782,4 +678,17 @@ fn config_choices_keep_their_original_case_rules_and_later_keys_win() {
     assert_unsupported_setting("ledge_roll_distance", "AUTO");
     let config = LiveConfig::parse("tech_cooldown_frames = 9\ntech_cooldown_frames = 12").unwrap();
     assert_eq!(config.controls.tech_cooldown, 12);
+}
+
+#[test]
+fn hitstop_releases_cached_mash_without_advancing_or_replaying_the_frozen_tick() {
+    let mut controls = RawAutoControls::default();
+    let settings = active_settings();
+    controls.update(settings, 8, 1, true);
+    controls.pause_inputs();
+    assert_eq!(controls.mash_stick(), None);
+    controls.update(settings, 8, 1, true);
+    assert_eq!(controls.mash_stick(), None);
+    controls.update(settings, 9, 1, true);
+    assert_eq!(controls.mash_stick(), Some([0.0, 1.0]));
 }

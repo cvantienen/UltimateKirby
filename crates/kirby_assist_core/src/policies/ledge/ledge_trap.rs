@@ -167,8 +167,6 @@ pub(crate) use attempt::NativeAttempt;
 #[path = "ledge_trap/file_timeline.rs"]
 mod file_timeline;
 pub use file_timeline::Timeline as InputTimeline;
-#[path = "ledge_trap/identity.rs"]
-mod identity;
 mod visits {
     //! Match-owned ledge memory, independent of temporary input owners and L releases.
     //! Only already-observed opponents are inspected; no roster/geometry queries.
@@ -366,7 +364,6 @@ use crate::config::settings::AssistSettings;
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::observations::gameplay::GameplayContext;
 use crate::shared::observations::gameplay::Opponent;
-pub use identity::ResponseImplementation;
 pub use visits::LedgeVisits;
 
 /// `DPAD_DOWN` is a configuration value used by the Smash runtime.
@@ -554,7 +551,6 @@ pub struct LedgeTrap {
     anchor: Option<[f32; 2]>,
     inward: f32,
     last_status: i32,
-    observed_velocity: [f32; 2],
     file_timeline: Option<file_timeline::Timeline>,
     complete: bool,
     completion_reason: Option<&'static str>,
@@ -636,9 +632,6 @@ impl LedgeTrap {
     pub fn owns_roll_navigation(&self) -> bool {
         self.file_timeline_active() && self.slot == Some(PresetSlot::Roll)
     }
-    pub fn observed_target_velocity(&self) -> [f32; 2] {
-        self.observed_velocity
-    }
     pub fn action_name(&self) -> &'static str {
         if self.visit_consumed {
             "await_new_ledge_visit"
@@ -698,7 +691,6 @@ impl LedgeTrap {
         let slot = response_slot(enemy, from_hang);
         if hang || slot.is_some() {
             self.target = Some(enemy.id);
-            self.observed_velocity = enemy.velocity;
             if let Some(anchor) = enemy.cliff_position.filter(|p| finite2(*p)) {
                 self.anchor = Some(anchor);
                 if (ctx.position[0] - anchor[0]).abs() > 0.5 {

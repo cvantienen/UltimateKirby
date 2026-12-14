@@ -14,7 +14,7 @@ use kirby_assist_core::policies::out_of_shield::OutOfShield;
 use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
 use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn c(frame: f32) -> Context {
@@ -142,7 +142,7 @@ fn front_grab_wins_and_close_ungrabbable_targets_receive_up_b_in_the_same_observ
         (-10., true, 0., MAPPER_B | MAPPER_ZR),
         (0., true, 0., MAPPER_B | MAPPER_ZR),
         (10., false, 0., MAPPER_B | MAPPER_ZR),
-        (20., true, 2., MAPPER_B | MAPPER_ZR),
+        (20., true, 2., 0),
     ] {
         let mut o = OutOfShield::new();
         let mut t = targets(x);
@@ -161,6 +161,10 @@ fn front_grab_wins_and_close_ungrabbable_targets_receive_up_b_in_the_same_observ
             out.requested, expected,
             "x={x},grab={grab_ready},velocity={velocity}"
         );
+        if expected == 0 {
+            assert_eq!(out, Default::default(), "projected contact outside range must not start a fallback");
+            continue;
+        }
         assert_eq!(out.owned, SEQUENCE_BUTTONS);
         assert_eq!(
             out.stick,
@@ -252,12 +256,12 @@ fn failed_or_crossed_grab_hands_to_up_b_without_mixing_inputs_or_adding_a_releas
     assert!(!o.automatic_grab_pending());
     assert!(o.shield_up_b_pending());
     let mut o = OutOfShield::new();
-    for n in 0..4 {
-        assert_ne!(
-            sample(&mut o, true, c(0.), lc(0.), targets(10.)).requested & MAPPER_R,
-            0
-        );
-        o.mapped_grab(n, 2);
+    assert_ne!(sample(&mut o, true, c(0.), lc(0.), targets(10.)).requested & MAPPER_R, 0);
+    o.mapped_grab(0, 2);
+    for n in 1..4 {
+        assert_eq!(sample(&mut o, true, c(0.), lc(0.), targets(10.)).requested, 0);
+        o.delivery_tick(n);
+        assert!(o.grab_delivery_pending());
     }
     assert_eq!(
         sample(&mut o, true, c(0.), lc(0.), targets(10.)).requested,

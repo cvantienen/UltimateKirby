@@ -97,11 +97,11 @@ fn training_assist_toggle_operates_without_changing_other_punishes() {
         menu.auto_tech,
     );
     menu.input(MAPPER_L, &presets);
-    menu.input(MAPPER_L | kirby_assist_core::settings_menu::MENU_STICK_CLICK, &presets);
+    menu.input(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, &presets);
     menu.input(MAPPER_L, &presets);
     assert!(menu.auto_reflect);
     menu.input(MAPPER_L, &presets);
-    menu.input(MAPPER_L | kirby_assist_core::settings_menu::MENU_STICK_CLICK, &presets);
+    menu.input(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, &presets);
     menu.input(MAPPER_L, &presets);
     assert!(!menu.auto_reflect);
     assert_eq!(

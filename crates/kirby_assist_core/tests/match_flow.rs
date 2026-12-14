@@ -13,7 +13,7 @@ use kirby_assist_core::shared::native_input::MAPPER_ZR;
 use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
 use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn context(frame: f32, status: i32) -> GameplayContext {

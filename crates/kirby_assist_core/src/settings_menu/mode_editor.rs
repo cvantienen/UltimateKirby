@@ -299,6 +299,14 @@ impl MenuSelection {
         } else {
             panel.body.push("+ Add rule".into());
         }
+        panel.source_owned = true;
+        let can_add = !simple || self.auto_mode_events(*row)
+            .is_some_and(|events| !self.missing_auto_events(presets, events, &entries).is_empty());
+        panel.rows = panel.body.iter().enumerate().map(|(index, label)| PanelRow { field: None,
+            widget: if index < entries.len() || can_add {
+                PanelWidget::Action { label: label.clone() }
+            } else { PanelWidget::Text },
+        }).collect();
         panel.focus = Some(self.mode_rule_cursor.min(entries.len()));
         panel
             .footer

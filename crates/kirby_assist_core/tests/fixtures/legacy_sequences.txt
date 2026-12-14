@@ -30,28 +30,6 @@ auto_di_mode = survival
 auto_di_survival_speed = 3.0
 auto_spot_dodge = true
 
-[template.shield_four_frames]
-name = Shield for 4 frames
-start_delay = 0
-actions = input:zr:0:0:4
-
-[template.grab]
-name = Grab
-start_delay = 0
-actions = input:r:0:0:4
-
-[template.up_b_chase]
-name = Up-B then opponent drift
-start_delay = 0
-timeout = 240
-actions = up_b:4, drift:opponent:1:69
-
-[template.ledge_position]
-name = Run to ledge spacing
-start_delay = 0
-timeout = 240
-actions = run_to_ledge:10:1:1:2:120
-
 [banjo_and_kazooie.neutral.nair]
 name = Nair
 start_delay = 21
@@ -9439,7 +9417,7 @@ spatial_timeout = 60
 actions = opponent_input:a:0:-1:4
 ground_only = true
 reaction = auto_roll:10:12
-name = Roll > Up B
+name = Roll > Down tilt
 default = false
 
 # Press R3 to switch L between ledge trap and spacing; hold L to run the selected assist.
@@ -9505,7 +9483,7 @@ spatial_timeout = 60
 actions = opponent_input:a:0:0.6:4
 ground_only = true
 reaction = auto_air_dodge:15:30
-name = Air dodge > Up B
+name = Air dodge > Up tilt
 default = false
 
 # Hold Y for Lucina's configured counter. Y's normal jump is suppressed.

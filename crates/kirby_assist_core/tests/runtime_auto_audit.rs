@@ -3,7 +3,7 @@ use kirby_assist_core::policies::defense_response::Response;
 use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
 use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::policies::spot_dodge::Context as DodgeContext;
 use kirby_assist_core::policies::spot_dodge::SpotDodge;
 use kirby_assist_core::policies::spot_dodge::Target as GrabTarget;

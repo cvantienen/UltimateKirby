@@ -197,8 +197,38 @@ pub(super) struct PresentationState {
     pub(super) menu_intro_object: Option<u32>,
 }
 
+impl CombatState {
+    fn cancel_trip(&mut self) {
+        if let Some(tool) = self.trip_followup.as_mut() {
+            tool.cancel_pending();
+        }
+        self.trip_output = ControllerOutput::NONE;
+    }
+
+    fn cancel_fair(&mut self) {
+        if let Some(tool) = self.fair_followup.as_mut() {
+            tool.cancel_pending();
+        }
+        self.fair_output = ControllerOutput::NONE;
+    }
+
+    fn cancel_trump(&mut self) {
+        if let Some(tool) = self.trump.as_mut() {
+            tool.cancel_pending();
+        }
+        self.trump_output = ControllerOutput::NONE;
+    }
+}
+
+impl SurvivalState {
+    pub(super) fn clear_guard(&mut self) {
+        self.autopilot_guarding = false;
+        self.guard_output = ControllerOutput::NONE;
+        self.guard_hold = None;
+    }
+}
+
 impl State {
-    /// Discards old Training captures without submitting unfinished reports.
 
     fn lifecycle_modes(&self) -> kirby_assist_core::shared::controller::mode_rules::LifecycleModes {
         let menu = self.presentation.settings_menu.as_ref();
@@ -223,14 +253,8 @@ impl State {
             self.survival.oos.suspend_automatic();
         }
         self.survival.spot_dodge.suspend_automatic(modes.retain_suspended_dodge());
-        if let Some(tool) = self.combat.trip_followup.as_mut() {
-            tool.cancel_pending();
-        }
-        if let Some(tool) = self.combat.fair_followup.as_mut() {
-            tool.cancel_pending();
-        }
-        self.combat.trip_output = ControllerOutput::default();
-        self.combat.fair_output = ControllerOutput::default();
+        self.combat.cancel_trip();
+        self.combat.cancel_fair();
     }
     /// Discards a sequence that cannot legally continue across a Grab receipt.
     pub(super) fn cancel_rejected_sequence(&mut self, owner: Owner) {
@@ -246,12 +270,10 @@ impl State {
             Owner::OutOfShield => self.survival.oos.cancel_pending(),
             Owner::OptionRead | Owner::GrabDodge => self.survival.spot_dodge.preempt(false),
             Owner::Trip => {
-                if let Some(tool) = self.combat.trip_followup.as_mut() { tool.cancel_pending(); }
-                self.combat.trip_output = ControllerOutput::default();
+                self.combat.cancel_trip();
             }
             Owner::Fair => {
-                if let Some(tool) = self.combat.fair_followup.as_mut() { tool.cancel_pending(); }
-                self.combat.fair_output = ControllerOutput::default();
+                self.combat.cancel_fair();
             }
             _ => {}
         }
@@ -275,19 +297,17 @@ impl State {
         }
         if keep != Some(Owner::Trip) {
             if self.combat.trip_output.owned != 0 {
-                if let Some(tool) = self.combat.trip_followup.as_mut() {
-                    tool.cancel_pending();
-                }
+                self.combat.cancel_trip();
+            } else {
+                self.combat.trip_output = ControllerOutput::NONE;
             }
-            self.combat.trip_output = ControllerOutput::default();
         }
         if keep != Some(Owner::Fair) {
             if self.combat.fair_output.owned != 0 {
-                if let Some(tool) = self.combat.fair_followup.as_mut() {
-                    tool.cancel_pending();
-                }
+                self.combat.cancel_fair();
+            } else {
+                self.combat.fair_output = ControllerOutput::NONE;
             }
-            self.combat.fair_output = ControllerOutput::default();
         }
         if keep != Some(Owner::RollRead)
             && !(keep == Some(Owner::Spacing) && self.lifecycle_modes().spacing_held
@@ -318,9 +338,7 @@ impl State {
                 self.combat.ledge.discard_policy();
             }
             self.combat.ledge.clear_output();
-            self.survival.autopilot_guarding = false;
-            self.survival.guard_output = ControllerOutput::default();
-            self.survival.guard_hold = None;
+            self.survival.clear_guard();
         }
         if !plan.keep_out_of_shield
             && (self.survival.oos.output().owned != 0 || self.survival.oos.policy().target().is_some())
@@ -338,10 +356,7 @@ impl State {
             }
         }
         if keep != Some(Owner::Trump) {
-            if let Some(tool) = self.combat.trump.as_mut() {
-                tool.cancel_pending();
-            }
-            self.combat.trump_output = ControllerOutput::default();
+            self.combat.cancel_trump();
         }
     }
     // `const fn` allows the global Mutex to be initialized before startup.
@@ -457,11 +472,9 @@ impl State {
         self.combat.posture_floor_safe = false;
         self.delivery.action_owner = ActionOwnership::new();
 
-        self.survival.guard_hold = None;
         self.survival.spot_dodge.reset();
         self.combat.reactions.reset();
-        self.survival.autopilot_guarding = false;
-        self.survival.guard_output = ControllerOutput::default();
+        self.survival.clear_guard();
         self.combat.ledge.discard_policy();
         self.combat.ledge.clear_output();
         self.combat.ledge_position = None;

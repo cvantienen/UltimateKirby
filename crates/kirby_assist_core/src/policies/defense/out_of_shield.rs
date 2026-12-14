@@ -1,7 +1,7 @@
 //! Confirmed shield-contact responses. Inputs only; never force native states.
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::observations::gameplay::Opponent;
-use crate::policies::spot_dodge::roll_read::Target as ObservedTarget;
+use crate::shared::observations::gameplay::ObservedOpponent as ObservedTarget;
 #[path = "out_of_shield/automatic.rs"]
 mod automatic;
 #[path = "out_of_shield/contact.rs"]
@@ -141,15 +141,6 @@ pub(super) fn target_within_range(
         && (target[1] - origin[1]).abs() <= height
 }
 
-/// Retained stationary gate for incoming-grab avoidance and legacy reactions.
-pub fn stationary_grab_state(status: i32) -> bool {
-    matches!(
-        status,
-        crate::fighters::native_states::status::WAIT
-            | crate::fighters::native_states::GUARD_ON
-            | crate::fighters::native_states::GUARD
-    )
-}
 /// Only shield states may start an automatic shield grab.
 pub fn ground_grab_state(status: i32) -> bool {
     matches!(
@@ -391,7 +382,7 @@ impl OutOfShield {
         allowed: bool,
         c: Context,
         context: crate::shared::observations::gameplay::GameplayContext,
-        targets: [Option<crate::policies::spot_dodge::roll_read::Target>; 8],
+        targets: [Option<crate::shared::observations::gameplay::ObservedOpponent>; 8],
         attacker: Option<crate::shared::observations::gameplay::Opponent>,
         range: f32,
         _legacy_far: f32,
@@ -407,7 +398,7 @@ impl OutOfShield {
         allowed: bool,
         c: Context,
         context: crate::shared::observations::gameplay::GameplayContext,
-        targets: [Option<crate::policies::spot_dodge::roll_read::Target>; 8],
+        targets: [Option<crate::shared::observations::gameplay::ObservedOpponent>; 8],
         attacker: Option<crate::shared::observations::gameplay::Opponent>,
         range: f32,
         startup: Option<f32>,
@@ -437,7 +428,7 @@ impl OutOfShield {
         allowed: bool,
         c: Context,
         context: crate::shared::observations::gameplay::GameplayContext,
-        targets: [Option<crate::policies::spot_dodge::roll_read::Target>; 8],
+        targets: [Option<crate::shared::observations::gameplay::ObservedOpponent>; 8],
         follow: Option<crate::shared::observations::gameplay::Opponent>,
         shielded: bool,
         close: f32,

@@ -132,6 +132,7 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
             invalidate();
             return None;
         }
+        #[cfg(test)]
         super::objects::publish(&sample, object_samples);
         if recording_enabled {
             super::recorder::observe(sample, &objects[..count]);

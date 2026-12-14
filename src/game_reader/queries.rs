@@ -5,68 +5,7 @@ use std::time::Instant;
 
 const CAPACITY: usize = 256;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u16)]
-enum Query {
-    MotionEndFrame = 1,
-    NormalHitFrame = 2,
-    CancelFrame = 3,
-    ParamFloat = 4,
-    IsFlag = 5,
-    TransitionEnabled = 6,
-    CheckButtonOn = 7,
-    AttackInflictionNow = 8,
-    AttackActive = 9,
-    Scale = 11,
-    PosZ = 12,
-    PassableGround = 13,
-    ClatterTime = 14,
-    LinkNodeObjectId = 15,
-    TeamOwnerId = 16,
-    CancelEnabled = 17,
-    RayCheck = 18,
-    CheckDeadArea = 19,
-    WorkFloat = 20,
-    WorkInt = 21,
-    PreviousStatus = 22,
-    DamagePercent = 23,
-    SpeedX = 24,
-    SpeedY = 25,
-    IsLink = 26,
-    StatusKind = 27,
-    SituationKind = 28,
-    MotionKind = 29,
-    MotionFrame = 30,
-    MotionRate = 31,
-    Facing = 32,
-    Team = 33,
-    IsStop = 34,
-    IsDamageStop = 35,
-    PosX = 36,
-    PosY = 37,
-    ReservedLaunchX = 38,
-    ReservedLaunchY = 39,
-    TotalHitStatus = 40,
-    AttackerEntry = 41,
-    #[cfg(test)]
-    EffectiveButtonOn = 42,
-    #[cfg(test)]
-    EffectiveStickX = 43,
-    #[cfg(test)]
-    EffectiveStickY = 44,
-    #[cfg(test)]
-    EffectiveCommandFlags = 45,
-    #[cfg(test)]
-    KineticType = 46,
-    #[cfg(test)]
-    SlowRate = 47,
-    #[cfg(test)]
-    WorldMoveSeed = 48,
-    #[cfg(test)]
-    AttackContactMask = 49,
-    #[cfg(test)]
-    AttackStatusContactMask = 50,
-}
+use super::recording::Query;
 
 impl Query {
     fn value_type(self) -> u8 {
@@ -876,51 +815,6 @@ pub unsafe fn copied_attack_geometry(
         }
     });
     copied
-}
-
-/// # Safety
-/// `object` must have readable native-object provenance. Copy the returned
-/// geometry immediately, before any further native call.
-pub unsafe fn attack_geometry(
-    object: *mut native::Object,
-    attack_slot: i32,
-    use_secondary_slot: bool,
-) -> *const native::AttackGeometry {
-    let Some(id) = admitted_object(object) else {
-        cached::unavailable();
-        return std::ptr::null();
-    };
-    let before = permit();
-    let epoch = CACHE.with(|cache| cache.borrow().epoch);
-    if !acquire_geometry(false) {
-        cached::unavailable();
-        return std::ptr::null();
-    }
-    let geometry = native::attack_geometry(object, attack_slot, use_secondary_slot);
-    // Copy the pinned prefix immediately; no identity getter or other native call first.
-    let copied = if recording_enabled() && !geometry.is_null() && geometry.is_aligned() {
-        let g = native::copy_attack_geometry_prefix(geometry);
-        Some((g.node, [g.x, g.y, g.z, g.x2, g.y2, g.z2, g.size, g.power, g.slip, g.hitlag, g.sdi],
-            [g.angle, g.kbg, g.fkb, g.bkb]))
-    } else { None };
-    let valid = before.is_some() && permit() == before
-        && CACHE.with(|cache| cache.borrow().epoch) == epoch;
-    if let Some((_, update, _, _)) = before {
-        let mut detail = geometry_detail(id, update, 1, [attack_slot as i64 as u64, u64::from(use_secondary_slot)]);
-        detail.availability = if !valid { 4 } else if copied.is_none() { 2 } else { 1 };
-        if let Some((node, floats, ints)) = copied {
-            detail.node = node; detail.floats = floats; detail.ints = ints;
-        }
-        observe_geometry(detail);
-    }
-    // Only Rust lease checks here: another native call could invalidate geometry.
-    if before.is_none() || permit() != before
-        || CACHE.with(|cache| cache.borrow().epoch) != epoch
-    {
-        cached::unavailable();
-        return std::ptr::null();
-    }
-    geometry
 }
 
 /// # Safety

@@ -123,9 +123,9 @@ fn rules(event: &str) -> Resolved {
     .unwrap();
     r
 }
-fn target(e: Opponent) -> [Option<kirby_assist_core::policies::spot_dodge::roll_read::Target>; 8] {
+fn target(e: Opponent) -> [Option<kirby_assist_core::shared::observations::gameplay::ObservedOpponent>; 8] {
     let mut ts = [None; 8];
-    ts[0] = Some(kirby_assist_core::policies::spot_dodge::roll_read::Target {
+    ts[0] = Some(kirby_assist_core::shared::observations::gameplay::ObservedOpponent {
         id: e.id,
         status: e.status,
         motion: 2,

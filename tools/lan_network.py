@@ -1,7 +1,9 @@
 """Fail-closed Switch destination checks; inspect local routes without probing peers."""
 from __future__ import annotations
 
+import ftplib
 import ipaddress
+from pathlib import PurePosixPath
 import json
 import re
 import subprocess
@@ -59,3 +61,24 @@ def require_direct_lan_route(host):
     if not direct or not physical:
         raise ValueError('Switch must be directly reachable on a physical LAN interface; gateways/VPN routes are blocked')
     return host
+
+
+def read_ftp_file(ftp, path, *, limit=None, limit_error='Remote file exceeds its size limit',
+                  existing_error='Existing destination cannot be read'):
+    """Return None only when a successful parent listing confirms absence."""
+    data = bytearray()
+    def receive(block):
+        if limit is not None and len(data) + len(block) > limit:
+            raise RuntimeError(limit_error)
+        data.extend(block)
+    try:
+        ftp.retrbinary('RETR ' + path, receive)
+    except (ftplib.error_perm, ftplib.error_temp) as error:
+        if str(error)[:3] not in ('450', '550'):
+            raise
+        parent = PurePosixPath(path).parent
+        name = PurePosixPath(path).name
+        if any(PurePosixPath(entry.rstrip('/')).name == name for entry in ftp.nlst(str(parent))):
+            raise RuntimeError(existing_error + ': ' + path) from error
+        return None
+    return bytes(data)

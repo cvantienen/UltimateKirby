@@ -217,157 +217,36 @@ pub(super) enum PanelWidget {
     },
 }
 
-fn panel_widgets(
-    profile: &FighterProfile,
-    selection: &MenuSelection,
-    panel: &RecipePanel,
-    body: &[CString],
-) -> Vec<PanelWidget> {
-    let appearance = selection.appearance.validated();
-    body.iter()
-        .enumerate()
-        .map(|(index, line)| {
-            if let Some((name, cursor, picker)) = selection.rename_presentation() {
-                match index {
-                    0 => {
-                        return PanelWidget::Field {
-                            label: c"Name".to_owned(),
-                            value: CString::new(name).unwrap_or_default(),
-                        }
-                    }
-                    1 => {
-                        return PanelWidget::Field {
-                            label: c"Character".to_owned(),
-                            value: CString::new(format!(
-                                "{} of {}: {}\n{}",
-                                name[..cursor].chars().count() + 1,
-                                name.chars().count(),
-                                name[cursor..].chars().next().unwrap_or(' '),
-                                line.to_string_lossy()
-                            ))
-                            .unwrap_or_default(),
-                        }
-                    }
-                    2 => {
-                        return PanelWidget::Choice {
-                            label: c"Name picker".to_owned(),
-                            value: CString::new(picker).unwrap_or_default(),
-                        }
-                    }
-                    _ => {}
-                }
+pub(super) fn panel_widgets(panel: &RecipePanel, body: &[CString]) -> Result<Vec<PanelWidget>, &'static str> {
+    use kirby_assist_core::settings_menu::PanelWidget as Widget;
+    let text = |value: &str| -> Result<CString, &'static str> {
+        if panel.source_owned {
+            if value.as_bytes().contains(&0) {
+                return Ok(c"Invalid menu text (embedded NUL)".to_owned());
             }
-            if index == 0 {
-                if let Some(name) = selection.delete_presentation(&profile.menu_options) {
-                    return PanelWidget::Field {
-                        label: c"Delete option".to_owned(),
-                        value: CString::new(format!(
-                            "{name}\n{}",
-                            line.to_str().unwrap_or_default()
-                        ))
-                        .unwrap_or_default(),
-                    };
-                }
-            }
-            if selection.training_tab_focus {
-                return presentation_cache::form_widget(
-                    selection,
-                    panel,
-                    line.to_str().unwrap_or_default(),
-                );
-            }
-
-            if selection.tuning_page {
-                use kirby_assist_core::fighters::fighter_tuning;
-                use kirby_assist_core::fighters::fighter_tuning::Tuning;
-                let source = line
-                    .to_str()
-                    .unwrap_or_default()
-                    .trim()
-                    .trim_start_matches("> ");
-                if let Some((label, shown)) = source.split_once(": ") {
-                    if let Some(setting) = fighter_tuning::LABELS
-                        .iter()
-                        .position(|value| *value == label)
-                    {
-                        let value =
-                            selection.tuning.0[setting].unwrap_or(selection.tuning_values[setting]);
-                        let (min, max, _) = Tuning::bounds(setting);
-                        if Tuning::is_bool(setting) {
-                            return PanelWidget::Toggle {
-                                label: CString::new(label).unwrap_or_default(),
-                                enabled: value == 1.0,
-                            };
-                        }
-                        return PanelWidget::Meter {
-                            label: CString::new(label).unwrap_or_default(),
-                            fraction: if max > min && value.is_finite() {
-                                ((value - min) / (max - min)).clamp(0.0, 1.0)
-                            } else {
-                                0.0
-                            },
-                            value: CString::new(shown).unwrap_or_default(),
-                        };
-                    }
-                }
-                return PanelWidget::Text;
-            }
-            if !selection.appearance_page() {
-                return presentation_cache::form_widget(
-                    selection,
-                    panel,
-                    line.to_str().unwrap_or_default(),
-                );
-            }
-            if index == 0 || index == 5 {
-                let value = line
-                    .to_str()
-                    .unwrap_or_default()
-                    .trim()
-                    .trim_start_matches("> ")
-                    .split_once(": ")
-                    .map_or("", |(_, value)| value);
-                return PanelWidget::Choice {
-                    label: if index == 0 {
-                        c"Accent color"
-                    } else {
-                        c"Anchor"
-                    }
-                    .to_owned(),
-                    value: CString::new(value).unwrap_or_default(),
-                };
-            }
-            if index == 12 {
-                return PanelWidget::Action {
-                    label: c"Restore defaults".to_owned(),
-                };
-            }
-            if index == 13 {
-                return PanelWidget::Action {
-                    label: c"Save appearance".to_owned(),
-                };
-            }
-            let (label, value, min, max, percent) = match index {
-                1 => (c"UI scale", appearance.scale, 50, 200, true),
-                2 => (c"Text size", appearance.text_size, 12, 24, false),
-                3 => (c"Width", appearance.width, 240, 1200, false),
-                4 => (c"Height", appearance.height, 360, 680, false),
-                6 => (c"Position X", appearance.position_x, 0, 800, false),
-                7 => (c"Position Y", appearance.position_y, 0, 360, false),
-                8 => (c"Horizontal inset", appearance.offset_x, 0, 40, true),
-                9 => (c"Vertical inset", appearance.offset_y, 0, 40, true),
-                10 => (c"Corner rounding", appearance.rounding, 0, 24, false),
-                11 => (c"Background opacity", appearance.opacity, 35, 100, true),
-                _ => return PanelWidget::Text,
-            };
-            PanelWidget::Meter {
-                label: label.to_owned(),
-                fraction: (value - min) as f32 / (max - min) as f32,
-                value: CString::new(format!("{value}{}", if percent { "%" } else { " px" }))
-                    .unwrap(),
-            }
-        })
-        .collect()
+            let mut bytes = Vec::new();
+            bytes.try_reserve_exact(value.len().checked_add(1).ok_or("Menu text is too large")?)
+                .map_err(|_| "Not enough memory for menu text")?;
+            bytes.extend_from_slice(value.as_bytes());
+            bytes.push(0);
+            CString::from_vec_with_nul(bytes).map_err(|_| "Invalid menu text")
+        } else {
+            text_cache::copy_text(value).map(|text| text.unwrap_or_else(|| c"Invalid menu text (embedded NUL)".to_owned()))
+        }
+    };
+    let mut widgets = Vec::new();
+    widgets.try_reserve_exact(body.len()).map_err(|_| "Not enough memory for menu widgets")?;
+    for index in 0..body.len() {
+        widgets.push(match panel.rows.get(index).map(|row| &row.widget) {
+            Some(Widget::Field { label, value }) => PanelWidget::Field { label: text(label)?, value: text(value)? },
+            Some(Widget::Choice { label, value }) => PanelWidget::Choice { label: text(label)?, value: text(value)? },
+            Some(Widget::Toggle { label, enabled }) => PanelWidget::Toggle { label: text(label)?, enabled: *enabled },
+            Some(Widget::Action { label }) => PanelWidget::Action { label: text(label)? },
+            Some(Widget::Meter { label, fraction, value }) => PanelWidget::Meter { label: text(label)?, fraction: *fraction, value: text(value)? },
+            _ => PanelWidget::Text,
+        });
+    }
+    Ok(widgets)
 }
 
 /// Cached row identity, enabled-state hint, and owned display text.
@@ -757,23 +636,16 @@ pub(super) fn build(
         || selection.managing()
         || selection.tuning_page
         || selection.appearance_page();
-    let source_owned_body = selection.managing()
-        || panel
-            .header
-            .iter()
-            .any(|line| line.starts_with("COPY RECIPE"));
+    let source_owned_body = panel.source_owned;
     let body = if !show_details {
         Vec::new()
-    } else if source_owned_body || selection.assist_rule_page() && !selection.recipe_editing {
-        panel
-            .body
-            .iter()
-            .filter_map(|line| CString::new(line.as_str()).ok())
-            .collect()
+    } else if source_owned_body {
+        panel.body.iter().map(|line| CString::new(line.as_str())
+            .unwrap_or_else(|_| c"Invalid menu text (embedded NUL)".to_owned())).collect()
     } else {
         text_cache::copy_lines(&panel.body)?
     };
-    let body_widgets = panel_widgets(profile, selection, &panel, &body);
+    let body_widgets = panel_widgets(&panel, &body)?;
     #[cfg(test)]
     let footer = text_cache::copy_lines(&panel.footer)?;
     #[cfg(test)]

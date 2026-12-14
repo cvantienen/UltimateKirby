@@ -154,6 +154,48 @@ impl Opponent {
     }
 }
 
+/// Copied opponent facts shared by reaction and out-of-shield policies.
+#[derive(Clone, Copy)]
+pub struct ObservedOpponent {
+    pub id: u32,
+    pub status: i32,
+    pub situation: i32,
+    pub motion: u64,
+    pub frame: f32,
+    pub rate: f32,
+    pub position: [f32; 2],
+    pub velocity_x: f32,
+    pub vulnerable_in: Option<f32>,
+    pub actionable_in: Option<f32>,
+}
+
+impl ObservedOpponent {
+    pub fn vulnerable_now(&self) -> bool {
+        self.vulnerable_in.is_some_and(|v| v.is_finite() && v <= 0.)
+    }
+
+    /// Adds the caller's situation and recovery clock to the copied facts.
+    pub(crate) fn opponent(&self, situation: i32, remaining: Option<f32>) -> Opponent {
+        Opponent {
+            id: self.id,
+            status: self.status,
+            situation,
+            position: self.position,
+            velocity: [self.velocity_x, 0.],
+            motion: Some(MotionTiming {
+                kind: self.motion,
+                frame: self.frame,
+                rate: self.rate,
+                remaining,
+            }),
+            vulnerable: self.vulnerable_now(),
+            vulnerable_in: self.vulnerable_in,
+            actionable_in: self.actionable_in,
+            ..Default::default()
+        }
+    }
+}
+
 /// Directly copied native pose fields, with no settings or policy eligibility.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct NativeFighterPose {

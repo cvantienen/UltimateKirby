@@ -55,9 +55,7 @@ pub(super) fn publish_observation(
         let ledge_active = state.combat.ledge_active;
         sample_defensive_guard(state, p, c, &context, ledge_active);
     } else {
-        state.survival.autopilot_guarding = false;
-        state.survival.guard_output = ControllerOutput::default();
-        state.survival.guard_hold = None;
+        state.survival.clear_guard();
     }
     sample_spacing(state, p, c, tick);
     sample_reflect(state, p, c);

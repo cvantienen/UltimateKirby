@@ -3,7 +3,7 @@ use crate::shared::observations::gameplay::GameplayContext;
 use crate::shared::observations::gameplay::MotionTiming;
 use crate::shared::observations::gameplay::Opponent;
 use crate::shared::native_input::MAPPER_ZR;
-use crate::policies::spot_dodge::roll_read::Target as ObservedTarget;
+use crate::shared::observations::gameplay::ObservedOpponent as ObservedTarget;
 use crate::config::settings::AssistSettings;
 
 #[test]

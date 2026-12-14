@@ -2,7 +2,7 @@ use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::native_input::MAPPER_R;
 use kirby_assist_core::policies::out_of_shield::Context;
 use kirby_assist_core::policies::out_of_shield::OutOfShield;
-use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 fn own(kind: i32, status: i32) -> Context {
     Context {
         object: 1,

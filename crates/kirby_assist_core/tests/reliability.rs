@@ -1,13 +1,8 @@
-use kirby_assist_core::live_input::{LiveSettings, RawAutoControls, HID_ZR};
+use kirby_assist_core::live_input::{LiveSettings, RawAutoControls};
 use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
 use kirby_assist_core::shared::native_input::ButtonTrace;
 use kirby_assist_core::shared::native_input::MAPPER_A;
 use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::shared::controller::input::arbitrate;
-use kirby_assist_core::shared::controller::input::ButtonSet;
-use kirby_assist_core::shared::controller::input::ControllerFrame;
-use kirby_assist_core::shared::controller::input::InputPermissions;
-use kirby_assist_core::shared::controller::input::InputRecipe;
 
 #[test]
 fn one_native_history_releases_ledge_attack_and_creates_a_fresh_tech_edge() {
@@ -47,41 +42,14 @@ fn raw_scheduler_cancellation_wins_even_on_an_identical_native_tick() {
         auto_tech: true,
         ..Default::default()
     };
-    controls.update(settings, 1, 1, true, false);
+    controls.update(settings, 1, 1, true);
     assert!(controls.mash_stick().is_some());
-    assert_eq!(controls.update(settings, 1, 1, false, false), 0);
+    controls.update(settings, 1, 1, false);
     assert!(controls.mash_stick().is_none());
-    assert_eq!(controls.update(settings, 2, 1, false, true), HID_ZR);
-    assert_eq!(controls.update(settings, 2, 1, false, false), 0);
-}
-
-#[test]
-fn arbitration_reports_only_buttons_actually_added() {
-    let human = ControllerFrame {
-        buttons: ButtonSet::ATTACK,
-        ..ControllerFrame::default()
-    };
-    let result = arbitrate(
-        human,
-        InputRecipe::buttons(ButtonSet::ATTACK),
-        InputPermissions::default(),
-    );
-    assert_eq!(result.added_buttons, ButtonSet::EMPTY);
-    assert_eq!(result.frame, human);
-}
-
-#[test]
-fn paused_scheduler_does_not_replay_a_cached_tech_press_when_the_clock_is_still_frozen() {
-    let mut controls = RawAutoControls::default();
-    let settings = LiveSettings {
-        auto_tech: true,
-        ..Default::default()
-    };
-    assert_eq!(controls.update(settings, 1, 1, false, true), HID_ZR);
-    let remaining = controls.tech_cooldown_remaining();
-    controls.pause_inputs();
-    assert_eq!(controls.update(settings, 1, 1, false, true), 0);
-    assert_eq!(controls.tech_cooldown_remaining(), remaining);
+    controls.update(settings, 1, 1, true);
+    assert!(controls.mash_stick().is_none());
+    controls.update(settings, 2, 1, true);
+    assert_eq!(controls.mash_stick(), Some([1.0, 0.0]));
 }
 
 #[test]

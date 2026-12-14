@@ -306,9 +306,7 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame) {
 
         state.combat.ledge_active = ledge_held;
         state.combat.ledge_walk_motion = None;
-        state.survival.autopilot_guarding = false;
-        state.survival.guard_output = ControllerOutput::default();
-        state.survival.guard_hold = None;
+        state.survival.clear_guard();
         state.combat.ledge.discard_policy();
         state.combat.ledge_position = None;
         state.combat.ledge_seek_tick = None;

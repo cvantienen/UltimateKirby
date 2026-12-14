@@ -522,7 +522,7 @@ fn consumed_rolls_for_all_sixteen_actors_survive_candidate_pool_changes() {
     use kirby_assist_core::policies::reaction_rules::Candidate;
     use kirby_assist_core::policies::reaction_rules::Engine;
     use kirby_assist_core::policies::reaction_rules::Resolved;
-    use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+    use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
     let sequence = Catalog::parse(
         "[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=input:a:0:0:1\n",
     )

@@ -16,42 +16,24 @@ MAX_BYTES = 24 * 1024 * 1024
 REMOTE_DIRECTORY = '/ultimate/kirby_assist/battle_logs'
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.bin\Z')
 REASONS = {0: 'Unfinished', 1: 'Ended', 2: 'Interrupted', 3: 'Shutdown', 4: 'Gap', 5: 'Truncated'}
-QUERY_NAMES = (
-    'motion_end_frame', 'normal_hit_frame', 'cancel_frame', 'param_float', 'is_flag',
-    'transition_enabled', 'check_button_on', 'attack_infliction_now', 'attack_active',
-    'hit_status', 'scale', 'pos_z', 'passable_ground', 'clatter_time', 'link_node_object_id',
-    'team_owner_id', 'cancel_enabled', 'ray_check', 'check_dead_area', 'work_float',
-    'work_int', 'previous_status', 'damage_percent', 'speed_x', 'speed_y', 'is_link',
-    'status_kind', 'situation_kind', 'motion_kind', 'motion_frame', 'motion_rate', 'facing',
-    'team', 'is_stop', 'is_damage_stop', 'pos_x', 'pos_y',
-    'reserved_launch_x', 'reserved_launch_y', 'total_hit_status', 'attacker_entry',
-    'effective_button_on', 'effective_stick_x', 'effective_stick_y', 'effective_command_flags',
-    'kinetic_type', 'slow_rate', 'world_move_seed',
-    'attack_contact_mask', 'attack_status_contact_mask',
-)
-QUERY_BOOL = {5, 6, 7, 8, 9, 13, 17, 26, 34, 35, 42}
-QUERY_I32 = {19, 21, 22, 27, 28, 41, 45, 46, 49, 50}
-QUERY_U64 = {10, 15, 16, 18, 29, 33, 40, 48}
-QUERY_ARGUMENTS = {
-    2: (('motion_hash', 'u64'), ('alternate', 'bool')),
-    3: (('motion_hash', 'u64'), ('alternate', 'bool')),
-    4: (('parameter_table_hash', 'u64'), ('parameter_hash', 'u64')),
-    5: (('flag', 'i32'),), 6: (('transition_term', 'i32'),),
-    7: (('button', 'i32'),), 8: (('collision_mask', 'i32'),),
-    9: (('attack_slot', 'i32'), ('alternate', 'bool')),
-    10: (('hit_status_index', 'i32'),), 14: (('clatter_kind', 'i32'),),
-    15: (('link_kind', 'i32'),),
-    18: (('origin_x', 'f32'), ('origin_y', 'f32'), ('displacement_x', 'f32'),
-         ('displacement_y', 'f32'), ('passable', 'bool')),
-    19: (('x', 'f32'), ('y', 'f32'), ('z', 'f32')),
-    20: (('work_id', 'i32'),), 21: (('work_id', 'i32'),),
-    22: (('history_index', 'u32'),), 23: (('damage_slot', 'i32'),),
-    24: (('reserve_type', 'i32'),), 25: (('reserve_type', 'i32'),),
-    26: (('link_kind', 'i32'),),
-    38: (('work_id', 'i32'),), 39: (('work_id', 'i32'),),
-    40: (('hit_status_index', 'i32'),), 41: (('work_id', 'i32'),),
-    42: (('button', 'i32'),), 45: (('category', 'i32'),),
-}
+
+
+def _query_schema():
+    # This Rust macro input is also the decoder's local, canonical wire schema.
+    source = Path(__file__).with_name('recording_queries.rs').read_text(encoding='utf-8')
+    rows = re.findall(r'^    \w+ = (\d+), "([^"\n]+)", ([1-4]), ([4-8]), \[(.*)\];$', source, re.MULTILINE)
+    schema = {}
+    for query, name, kind, version, arguments in rows:
+        args = tuple(re.findall(r'\("(\w+)", "(bool|i32|u32|u64|f32)"\)', arguments))
+        if ', '.join(f'("{arg}", "{typ}")' for arg, typ in args) != arguments or len(args) > 5:
+            raise ValueError('Invalid recording query schema arguments')
+        schema[int(query)] = (name, int(kind), int(version), args)
+    if not schema or len(schema) != len(rows) or list(schema) != list(range(1, len(schema) + 1)):
+        raise ValueError('Invalid recording query schema IDs')
+    return schema
+
+
+QUERY_SCHEMA = _query_schema()
 LOSS_REASONS = {1: 'Contention', 2: 'Invalid observation', 3: 'Stale generation',
                 4: 'Queue overflow', 5: 'Full buffer', 6: 'Excluded scope', 7: 'Update hole'}
 
@@ -86,8 +68,8 @@ def capture_extension(reader, row, version, recording_generation):
                 raise ValueError('Invalid query payload length or count')
             object_id, update, elapsed, query, value_type, source = payload.take('IQQHBB')
             args, raw = payload.take('5Q'), payload.take('Q')
-            expected_type = 1 if query in QUERY_BOOL else 2 if query in QUERY_I32 else 3 if query in QUERY_U64 else 4
-            if not 1 <= query <= (50 if version >= 8 else 45 if version >= 7 else 41 if version >= 5 else 37) or value_type != expected_type or source != 1:
+            metadata = QUERY_SCHEMA.get(query)
+            if metadata is None or version < metadata[2] or value_type != metadata[1] or source != 1:
                 raise ValueError('Invalid query ID, value type, or source')
             if (value_type == 1 and raw > 1
                     or value_type == 2 and typed_query_value(raw, 'i32') % (1 << 64) != raw
@@ -100,11 +82,11 @@ def capture_extension(reader, row, version, recording_generation):
             type_name = {1: 'bool', 2: 'i32', 3: 'u64', 4: 'f32'}[value_type]
             row['queries'].append({
                 'object': object_id, 'update': str(update), 'time_us': str(elapsed),
-                'query': query, 'name': QUERY_NAMES[query - 1], 'source': 'native',
+                'query': query, 'name': metadata[0], 'source': 'native',
                 'value_type': type_name, 'raw_value': str(raw), 'value': typed_query_value(raw, type_name),
                 'args': [str(arg) for arg in args],
                 'arguments': {name: typed_query_value(args[index], arg_type)
-                              for index, (name, arg_type) in enumerate(QUERY_ARGUMENTS.get(query, ()))},
+                              for index, (name, arg_type) in enumerate(metadata[3])},
                 **({'provenance': 'game_consumed_input',
                     'origin': 'unverified',
                     **({'button_name': {0: 'attack', 1: 'special', 2: 'jump', 3: 'guard',

@@ -16,6 +16,11 @@ fn validate(text: &str) {
         .add_sequence_choices(&parsed)
         .unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
 }
+fn validate_toml(text: &str) {
+    let legacy = kirby_assist_core::sequence_config::toml_format::toml_to_legacy(text)
+        .unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
+    validate(&legacy);
+}
 fn has_word(word: &str) -> bool {
     SHEET
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
@@ -34,18 +39,19 @@ fn every_copyable_action_reaction_and_ini_example_validates() {
             || snippet.starts_with("reaction = ")
                 && !snippet.contains("EVENT")
                 && snippet != "reaction = off"
+                && snippet != "reaction = \"off\""
         {
-            validate(
+            validate_toml(
                 &format!(
-                    "[bowser.neutral.reference]\nstart_delay=0\nactions=shield:4\n{snippet}\n"
+                    "[bowser.neutral.reference]\nstart_delay=0\nactions=\"shield:4\"\n{snippet}\n"
                 )
-                .replace("actions=shield:4\nactions =", "actions ="),
+                .replace("actions=\"shield:4\"\nactions =", "actions ="),
             );
             checked += 1;
         }
     }
     for block in SHEET.split("```ini\n").skip(1) {
-        validate(block.split("```").next().unwrap());
+        validate_toml(block.split("```").next().unwrap());
         checked += 1;
     }
     assert!(checked >= 65, "missing copyable examples: {checked}");
@@ -191,7 +197,9 @@ fn all_recognized_universal_keys_are_documented() {
     let mut checked = 0;
     for line in source.lines().filter(|line| {
         let line = line.trim_start();
-        line.starts_with('"') || line.starts_with("| \"")
+        (line.starts_with('"') || line.starts_with("| \""))
+            && line.contains("=>")
+            && !line.contains("=> return Err")
     }) {
         for key in line
             .split("=>")

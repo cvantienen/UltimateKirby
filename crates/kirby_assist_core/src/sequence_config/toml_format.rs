@@ -1,8 +1,20 @@
 //! Startup and explicit-save TOML adapters; execution uses only parsed catalogs.
 use super::{Catalog, MAX_ENTRIES, MAX_FILE_BYTES, MAX_TEMPLATES};
 use toml::Value;
+#[path = "toml_persist.rs"]
+pub mod persist;
 
-fn document(source: &str) -> Result<Value, String> {
+pub(super) fn string_property(key: &str) -> bool {
+    matches!(key,
+        "name" | "label" | "actions" | "reaction" | "mode" | "builtin"
+            | "activation" | "auto_tilt" | "auto_tilts" | "tilt_turn")
+}
+
+fn name_property(key: &str) -> bool {
+    matches!(key, "name" | "label")
+}
+
+pub(super) fn document(source: &str) -> Result<Value, String> {
     if source.len() as u64 > MAX_FILE_BYTES {
         return Err("TOML file exceeds 512 KiB".into());
     }
@@ -15,7 +27,7 @@ fn sections(source: &str) -> Result<Vec<(String, toml::Table)>, String> {
         path: &mut Vec<String>,
         output: &mut Vec<(String, toml::Table)>,
     ) -> Result<(), String> {
-        if (!table.is_empty() || path.len() >= 2) && table.values().all(|value| !value.is_table()) {
+        if path.len() == 3 || path.len() == 2 && (path[0] == "template" || path[1].eq_ignore_ascii_case("settings")) {
             if path.len() != 2 && path.len() != 3 {
                 return Err("Expected settings, template, or fighter.slot.id table".into());
             }
@@ -82,10 +94,8 @@ pub fn toml_to_legacy(source: &str) -> Result<String, String> {
             if !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
                 return Err(format!("Invalid property {key:?}"));
             }
-            if matches!(
-                key.as_str(),
-                "name" | "actions" | "reaction" | "mode" | "builtin" | "activation" | "auto_tilt"
-            ) && !value.is_str()
+            let key = key.to_ascii_lowercase();
+            if string_property(&key) && !value.is_str()
             {
                 return Err(format!("{header}.{key}: expected a TOML string"));
             }
@@ -96,7 +106,7 @@ pub fn toml_to_legacy(source: &str) -> Result<String, String> {
                             "{header}.{key}: unsupported line/comment character"
                         ));
                     }
-                    if key == "name" {
+                    if name_property(&key) {
                         format!("\"{text}\"")
                     } else {
                         text
@@ -141,6 +151,7 @@ pub fn legacy_to_toml(source: &str) -> Result<String, String> {
             output.push('\n');
         } else {
             let (key, raw) = line.split_once('=').ok_or("Invalid legacy property")?;
+            let key = key.trim().to_ascii_lowercase();
             if fighter_settings
                 && crate::fighters::fighter_tuning::KEYS
                     .iter()
@@ -150,11 +161,8 @@ pub fn legacy_to_toml(source: &str) -> Result<String, String> {
                 continue;
             }
             let raw = raw.trim();
-            let value = if matches!(
-                key.trim(),
-                "name" | "actions" | "reaction" | "mode" | "builtin" | "activation" | "auto_tilt"
-            ) {
-                let text = if key.trim() == "name" {
+            let value = if string_property(&key) {
+                let text = if name_property(&key) {
                     raw.strip_prefix('"')
                         .and_then(|v| v.strip_suffix('"'))
                         .unwrap_or(raw)
@@ -182,7 +190,7 @@ pub fn legacy_to_toml(source: &str) -> Result<String, String> {
 
 impl Catalog {
     pub fn parse_toml(source: &str) -> Result<Self, String> {
-        Self::parse(&toml_to_legacy(source)?)
+        Self::parse_sections(sections(source)?)
     }
 
     /// Startup-only aggregation; never writes an assembled catalog to disk.

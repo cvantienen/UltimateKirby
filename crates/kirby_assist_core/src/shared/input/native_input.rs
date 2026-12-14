@@ -196,7 +196,7 @@ pub fn sequence_flick_consumption(owned: u32, walking: bool) -> u32 {
 /// its action result: e.g. Grab can contain Guard/Attack flags and ZL is Jump in
 /// the canonical recipe layout. Only suppress an unrequested physical C-stick.
 pub fn mapped_sequence_cstick(buttons: u32, right: [f32; 2]) -> u32 {
-    if right == [0.; 2] {
+    if right.map(mapped_stick_axis) == [0; 2] {
         buttons & !MAPPED_CSTICK_BUTTON
     } else {
         buttons
@@ -506,7 +506,7 @@ pub fn mapped_spacing_input(
     right: [f32; 2],
 ) -> (u32, [f32; 2], [f32; 2]) {
     // Do not turn a physical jump into the engine's jump+attack short-hop macro.
-    let attack = attack && buttons & MAPPED_JUMP == 0;
+    let attack = attack && buttons & (MAPPED_JUMP | MAPPED_JUMP_MINI) == 0;
     let cstick =
         attack && right.iter().all(|v| v.is_finite()) && right.iter().any(|v| v.abs() > 0.5);
     // Native AttackRaw also reads the main-stick axis. Keep it aligned with
@@ -671,7 +671,6 @@ impl MapperOutputAdjustments {
             buttons = packet.0;
             left = packet.1.map(mapped_stick_axis);
             right = packet.2.map(mapped_stick_axis);
-            buttons &= !MAPPED_SPECIAL;
         }
         if self.release_guard {
             buttons = mapped_guard_release(buttons);

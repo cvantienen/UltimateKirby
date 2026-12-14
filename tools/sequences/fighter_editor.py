@@ -43,10 +43,6 @@ def fighter_sections(data: bytes, fighter: str):
             for owner, name, start, end in index(data) if owner == fighter]
 
 
-def fighter_text(data: bytes, fighter: str) -> str:
-    return ''.join(section['text'] for section in fighter_sections(data, fighter))
-
-
 def split_drafts(text: str) -> list:
     """Turn one edited block of fighter text back into per-section drafts."""
     raw = text.encode()

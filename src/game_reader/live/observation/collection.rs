@@ -5,7 +5,7 @@ use super::*;
 pub(super) fn rule_needs_ground_observation(
     ground_watch: Option<(f32, f32, bool)>,
     target_is_locked: bool,
-    targets: &[Option<kirby_assist_core::policies::spot_dodge::roll_read::Target>; 8],
+    targets: &[Option<kirby_assist_core::shared::observations::gameplay::ObservedOpponent>; 8],
     position: [f32; 2],
     follow_requested: bool,
     follow: Option<&kirby_assist_core::shared::observations::gameplay::Opponent>,
@@ -78,7 +78,7 @@ pub(super) struct Collected {
 /// Tuple containing current gameplay facts and bounded rule candidates.
 pub(super) type RuleObservation = (
     GameplayContext,
-    [Option<kirby_assist_core::policies::spot_dodge::roll_read::Target>; 8],
+    [Option<kirby_assist_core::shared::observations::gameplay::ObservedOpponent>; 8],
     Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
 );
 /// The configured reflector mode, its context and the best incoming projectile threat.

@@ -92,3 +92,30 @@ def test_malformed_route_results_fail_closed(platform, output):
          patch('lan_network.subprocess.run', return_value=Mock(stdout=output)):
         with pytest.raises(ValueError, match='no Switch traffic'):
             ORIGINAL_ROUTE_CHECK('10.0.0.2')
+
+
+@pytest.mark.parametrize('code', ['450', '550'])
+def test_ftp_absence_requires_successful_parent_listing(code):
+    peer = Mock()
+    peer.retrbinary.side_effect = lan_network.ftplib.error_perm(code + ' unavailable')
+    peer.nlst.return_value = ['/config/other.toml']
+    assert lan_network.read_ftp_file(peer, '/config/kirby.toml') is None
+    peer.nlst.assert_called_with('/config')
+    peer.nlst.return_value = ['/config/kirby.toml/']
+    with pytest.raises(RuntimeError, match='Existing destination cannot be read'):
+        lan_network.read_ftp_file(peer, '/config/kirby.toml')
+    peer.nlst.side_effect = lan_network.ftplib.error_temp('450 listing unavailable')
+    with pytest.raises(lan_network.ftplib.error_temp):
+        lan_network.read_ftp_file(peer, '/config/kirby.toml')
+
+
+def test_ftp_read_bounds_received_bytes_and_propagates_other_errors():
+    peer = Mock()
+    peer.retrbinary.side_effect = lambda command, receive: (receive(b'ab'), receive(b'cd'))
+    assert lan_network.read_ftp_file(peer, '/config/kirby.toml', limit=4) == b'abcd'
+    with pytest.raises(RuntimeError, match='size limit'):
+        lan_network.read_ftp_file(peer, '/config/kirby.toml', limit=3)
+    peer.retrbinary.side_effect = lan_network.ftplib.error_perm('530 denied')
+    with pytest.raises(lan_network.ftplib.error_perm):
+        lan_network.read_ftp_file(peer, '/config/kirby.toml')
+    peer.nlst.assert_not_called()

@@ -5,7 +5,7 @@ use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
 use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn c(n: f32) -> GameplayContext {
@@ -593,28 +593,47 @@ fn preempted_event_is_not_replayed_when_ledge_priority_ends() {
             0.,
             kirby_assist_core::fighters::native_states::ESCAPE_F,
             20.,
-            false,
+            true,
             c(0.)
         )
         .owned,
+        kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS
+    );
+    for (n, allowed) in [(1., false), (2., true)] {
+        let output = sample(
+            &mut e,
+            &r,
+            n,
+            kirby_assist_core::fighters::native_states::ESCAPE_F,
+            20.,
+            allowed,
+            c(n),
+        );
+        assert_eq!(output.owned, 0);
+        assert_eq!(output.requested, 0);
+        assert_eq!(output.stick, None);
+        assert!(!e.committed());
+    }
+    let mut fresh = Engine::default();
+    assert_eq!(
+        sample(
+            &mut fresh, &r, 0.,
+            kirby_assist_core::fighters::native_states::ESCAPE_F,
+            20., false, c(0.),
+        ).owned,
         0
     );
     assert_eq!(
         sample(
-            &mut e,
-            &r,
-            1.,
+            &mut fresh, &r, 1.,
             kirby_assist_core::fighters::native_states::ESCAPE_F,
-            20.,
-            true,
-            c(1.)
-        )
-        .owned,
-        0
+            20., true, c(1.),
+        ).owned,
+        kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS
     );
 }
 #[test]
-fn drift_keeps_exclusive_ownership_across_interior_clock_gap_and_air_transition() {
+fn drift_keeps_exclusive_ownership_in_air_but_aborts_missed_input_boundaries() {
     let r = rules();
     let mut e = Engine::default();
     for n in 0..5 {
@@ -635,23 +654,29 @@ fn drift_keeps_exclusive_ownership_across_interior_clock_gap_and_air_transition(
             },
         );
     }
-    let out = sample(
+    let airborne = GameplayContext {
+        status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
+        situation: kirby_assist_core::fighters::native_states::situation::AIR,
+        ..c(5.)
+    };
+    let out = sample(&mut e, &r, 5., 0, 20., true, airborne);
+    assert_eq!(out.owned, kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS);
+    assert_eq!(out.stick, Some([1., 0.]));
+    assert!(e.committed());
+    let gap = sample(
         &mut e,
         &r,
         7.,
         0,
         20.,
         true,
-        GameplayContext {
-            status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
-            situation: kirby_assist_core::fighters::native_states::situation::AIR,
-            ..c(7.)
-        },
+        GameplayContext { motion_frame: 7., ..airborne },
     );
-    assert_eq!(out.owned, kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS);
-    assert_eq!(out.stick, Some([1., 0.]));
-    assert!(e.committed());
-    // At a crossed B-release boundary, begin drift now without skipping its hold.
+    assert_eq!(gap.requested, 0);
+    assert_eq!(gap.stick, Some([0., 0.]));
+    assert_eq!(gap.owned, kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS);
+    assert!(!e.committed());
+    // A missed B-release boundary also aborts instead of retiming drift.
     let mut e = Engine::default();
     for n in 0..4 {
         sample(
@@ -683,9 +708,10 @@ fn drift_keeps_exclusive_ownership_across_interior_clock_gap_and_air_transition(
             ..c(5.)
         },
     );
-    assert!(e.committed());
+    assert!(!e.committed());
+    assert_eq!(resumed.owned, kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS);
     assert_eq!(resumed.requested, 0);
-    assert_eq!(resumed.stick, Some([1., 0.]));
+    assert_eq!(resumed.stick, Some([0., 0.]));
 }
 #[test]
 fn fully_owned_sequences_exclude_global_guard_jump_and_attack_requests() {

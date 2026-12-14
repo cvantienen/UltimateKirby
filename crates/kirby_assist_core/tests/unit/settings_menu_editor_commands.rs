@@ -74,6 +74,34 @@ fn full_capacity_or_expanded_limit_refuses_without_losing_original() {
     assert!(!e.structural(KEY, 1, 3));
     assert_eq!(e.compiled(KEY).unwrap(), before);
 }
+#[test]
+fn insert_before_last_empty_slot_reuses_capacity_without_losing_inputs() {
+    let mut e = editor();
+    let r = e.recipes.get_mut(&KEY).unwrap();
+    r.sequence.len = MAX_ACTIONS as u8;
+    r.sequence.actions.fill(key(MAPPER_A, 0., 0., 4));
+    r.before.fill(0);
+    r.sequence.actions[MAX_ACTIONS - 1] = Action::Empty;
+    r.kinds[MAX_ACTIONS - 1] = 0;
+    let before = e.compiled(KEY).unwrap();
+    assert!(e.structural(KEY, MAX_ACTIONS - 1, INSERT_BEFORE));
+    assert_eq!(e.compiled(KEY).unwrap(), before);
+    assert_eq!(e.recipes[&KEY].sequence.len as usize, MAX_ACTIONS);
+}
+
+#[test]
+fn moving_identical_steps_preserves_clean_state_and_existing_undo() {
+    let mut e = editor();
+    assert!(e.structural(KEY, 0, DUPLICATE));
+    e.mark_saved(KEY);
+    let before = e.compiled(KEY).unwrap();
+    assert!(!e.structural(KEY, 0, MOVE_DOWN));
+    assert!(!e.edited(KEY));
+    assert_eq!(e.compiled(KEY).unwrap(), before);
+    assert!(e.undo_edit(KEY));
+    assert_ne!(e.compiled(KEY).unwrap(), before);
+}
+
 /// Regression test for `picker_is_complete_and_cancel_or_apply_same_action_preserves_hold_and_delay`.
 #[test]
 fn picker_is_complete_and_cancel_or_apply_same_action_preserves_hold_and_delay() {

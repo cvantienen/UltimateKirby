@@ -13,7 +13,7 @@ use kirby_assist_core::shared::native_input::*;
 fn menu_action(m: &mut MenuSelection, p: &MenuPresets, label: &str) {
     m.input(0, p);
     m.input(MAPPER_L, p);
-    m.input(MAPPER_L | MAPPER_ZR, p);
+    m.input(MAPPER_L | MENU_STICK_CLICK, p);
     m.input(MAPPER_L, p);
     let index = m
         .menu_actions()
@@ -24,7 +24,7 @@ fn menu_action(m: &mut MenuSelection, p: &MenuPresets, label: &str) {
         m.input(MAPPER_L | MAPPER_DPAD_DOWN, p);
         m.input(MAPPER_L, p);
     }
-    m.input(MAPPER_L | MENU_STICK_CLICK, p);
+    m.input(MAPPER_L | MAPPER_DPAD_RIGHT, p);
 }
 fn token(slot: PresetSlot) -> &'static str {
     match slot {
@@ -250,10 +250,25 @@ fn stick_click_menu_controls_win_only_when_menu_is_visible() {
         );
         assert!(m.preview_slot.is_none());
         input(&mut m, &p, MAPPER_L, ControlLayout::Default);
-        assert!(
-            m.recipe_editing,
-            "modified R3 opens the focused recipe editor"
+        assert_eq!(
+            m.menu_action_cursor,
+            Some(0),
+            "modified R3 opens the action selector"
         );
+        assert!(
+            !m.recipe_editing,
+            "opening the selector does not edit a recipe"
+        );
+        input(
+            &mut m,
+            &p,
+            MAPPER_L | MENU_STICK_CLICK,
+            ControlLayout::Default,
+        );
+        assert_eq!(m.menu_action_cursor, None, "modified R3 closes the selector");
+        assert!(!m.recipe_editing);
+        menu_action(&mut m, &p, "Edit sequence");
+        assert!(m.recipe_editing, "explicit action selection opens the editor");
     }
 }
 #[test]

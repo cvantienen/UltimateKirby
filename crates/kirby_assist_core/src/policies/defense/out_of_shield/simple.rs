@@ -5,7 +5,7 @@ use crate::shared::observations::gameplay::Opponent;
 use crate::policies::ledge_trap::NativeAttempt;
 use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
 use crate::shared::native_input::MAPPER_R;
-use crate::policies::spot_dodge::roll_read::Target;
+use crate::shared::observations::gameplay::ObservedOpponent as Target;
 
 /// Reach and mode of one automatic grab admission.
 #[derive(Clone, Copy)]
@@ -182,7 +182,7 @@ impl Grab {
         }
         // A mapped R may still be in the game's input queue. Once delivered,
         // release control instead of switching that unresolved request to Up+B.
-        if self.delivery_pending() && self.settle_delivered(allowed, c, lc, follow) {
+        if self.delivery_pending() && self.settle_delivered(c, lc, follow) {
             return ControllerOutput::default();
         }
         if self.admission_lost(allowed, c, lc) {
@@ -216,12 +216,9 @@ impl Grab {
         }
         super::direct_shield_input(c.status, Self::output(MAPPER_R), [0.; 2])
     }
-    /// True when this sample must emit nothing: the delivered Grab ended, expired
-    /// or is still settling. Settling owns no buttons or movement; false means
-    /// the request is still retryable within its bounded budget.
+    /// A delivered Grab emits nothing while its bounded receipt awaits native confirmation.
     fn settle_delivered(
         &mut self,
-        allowed: bool,
         c: super::Context,
         lc: GameplayContext,
         follow: Option<Opponent>,
@@ -242,12 +239,7 @@ impl Grab {
             self.give_up();
             return true;
         }
-        !allowed
-            || c.stopped
-            || lc.stopped
-            || c.status == crate::fighters::native_states::GUARD_DAMAGE
-            || self.mapped >= 4
-            || self.clock.elapsed() >= 4.
+        true
     }
     /// True when no grab may be sampled now. Native incapacitation, a renewed
     /// shield hit or catch startup ends the previous tap; never queue it

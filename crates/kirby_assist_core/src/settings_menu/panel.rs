@@ -19,6 +19,14 @@ impl MenuSelection {
         } else {
             self.recipe_panel_contents(presets)
         };
+        if self.menu_action_cursor.is_some() {
+            panel.rows = panel.body.iter().map(|label| PanelRow {
+                field: None, widget: PanelWidget::Action { label: label.clone() },
+            }).collect();
+        }
+        while panel.rows.len() < panel.body.len() {
+            panel.rows.push(PanelRow { field: None, widget: PanelWidget::Text });
+        }
         panel.footer.clear();
         panel
     }
@@ -51,7 +59,7 @@ impl MenuSelection {
         };
         let index = self.choices[slot as usize];
         if let Some(catalog) = self.catalog.as_ref().filter(|c| c.active()) {
-            return self.catalog_panel(catalog);
+            return self.catalog_panel(catalog, presets);
         }
         let builtin = self
             .source(presets, slot, index)
@@ -69,7 +77,7 @@ impl MenuSelection {
     }
     fn tuning_panel(&self) -> RecipePanel {
         let row = self.tuning_visible_index(self.tuning_row);
-        RecipePanel {
+        let mut panel = RecipePanel {
             header: vec!["FIGHTER SETTINGS / Explicit save".into()],
             body: (0..fighter_tuning::COUNT)
                 .filter(|i| self.tuning_visible(*i))
@@ -77,7 +85,21 @@ impl MenuSelection {
                 .collect(),
             focus: Some((0..row).filter(|i| self.tuning_visible(*i)).count()),
             ..Default::default()
+        };
+        for i in (0..fighter_tuning::COUNT).filter(|i| self.tuning_visible(*i)) {
+            let value = self.tuning.0[i].unwrap_or(self.tuning_values[i]);
+            let (min, max, _) = Tuning::bounds(i);
+            let label = fighter_tuning::LABELS[i].to_owned();
+            let shown = self.tuning_line(i, false).split_once(": ").unwrap().1.to_owned();
+            let widget = if Tuning::is_bool(i) {
+                PanelWidget::Toggle { label, enabled: value == 1.0 }
+            } else {
+                PanelWidget::Meter { label, value: shown,
+                    fraction: if max > min && value.is_finite() { ((value - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 } }
+            };
+            panel.rows.push(PanelRow { field: Some(PanelField::Tuning(i)), widget });
         }
+        panel
     }
     /// One fighter-setting row: value plus where that value comes from.
     fn tuning_line(&self, i: usize, selected: bool) -> String {
@@ -130,19 +152,41 @@ impl MenuSelection {
             fighter_tuning::LABELS[i]
         )
     }
-    fn catalog_panel(&self, catalog: &catalog::Catalog) -> RecipePanel {
+    fn catalog_panel(&self, catalog: &catalog::Catalog, presets: &MenuPresets) -> RecipePanel {
         let mut header = catalog.lines();
         let body = if header.is_empty() {
             vec![]
         } else {
             header.split_off(1)
         };
-        RecipePanel {
-            focus: body.iter().position(|l| l.starts_with('>')),
-            header,
-            body,
-            ..Default::default()
+        let mut panel = RecipePanel { header, body, source_owned: true, ..Default::default() };
+        match &catalog.mode {
+            catalog::Mode::Actions(selected) => {
+                panel.focus = Some(*selected);
+                panel.rows = panel.body.iter().map(|text| PanelRow { field: None,
+                    widget: PanelWidget::Action { label: text[2..].to_owned() } }).collect();
+            }
+            catalog::Mode::Name { text, cursor, picker } => {
+                let name = String::from_utf8_lossy(text);
+                let position = name[..*cursor].chars().count() + 1;
+                let character = name[*cursor..].chars().next().unwrap_or(' ');
+                panel.rows = vec![
+                    PanelRow { field: None, widget: PanelWidget::Field { label: "Name".into(), value: name.to_string() } },
+                    PanelRow { field: None, widget: PanelWidget::Field { label: "Character".into(),
+                        value: format!("{position} of {}: {character}\n{}", name.chars().count(), panel.body[1]) } },
+                    PanelRow { field: None, widget: PanelWidget::Choice { label: "Name picker".into(),
+                        value: match picker { catalog::NamePicker::Alphabet => "Alphabet", catalog::NamePicker::Terms => "Predefined terms" }.into() } },
+                ];
+            }
+            catalog::Mode::Delete => {
+                if let Some(name) = self.delete_presentation(presets) {
+                    panel.rows.push(PanelRow { field: None, widget: PanelWidget::Field {
+                        label: "Delete option".into(), value: format!("{name}\n{}", panel.body[0]) } });
+                }
+            }
+            catalog::Mode::Closed => {}
         }
+        panel
     }
     /// The recipe editor (or its read-only preview) with the page hints around it.
     fn recipe_editor_panel(

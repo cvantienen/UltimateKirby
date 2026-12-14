@@ -3,7 +3,7 @@
 //! settings data away from input and render callbacks.
 //! Plain English: This module reads or saves settings only when the player asks.
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::sequence_config::persist;
+use kirby_assist_core::sequence_config::toml_format::persist;
 use kirby_assist_core::sequence_config::Sequence;
 use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
 use std::{
@@ -408,8 +408,7 @@ fn read_updated(
     let source = original.as_deref().unwrap_or("");
     let owner = path.file_stem().and_then(|name| name.to_str()).ok_or("Invalid fighter path")?;
     kirby_assist_core::sequence_config::toml_format::validate_owner(source, Some(owner))?;
-    let legacy = kirby_assist_core::sequence_config::toml_format::toml_to_legacy(source)?;
-    let updated = kirby_assist_core::sequence_config::toml_format::legacy_to_toml(&update(&legacy)?)?;
+    let updated = update(source)?;
     kirby_assist_core::sequence_config::toml_format::validate_owner(&updated, Some(owner))?;
     Ok((original, updated))
 }

@@ -21,9 +21,21 @@ fn pressure_rules_save_separately_and_roundtrip_without_becoming_ledge_choices()
     menu.show_modes();
     menu.row = MenuRow::ShieldPressure;
     menu.input(0, &presets);
-    use kirby_assist_core::shared::native_input::MAPPER_L;
+    use kirby_assist_core::shared::native_input::{MAPPER_DPAD_DOWN, MAPPER_DPAD_RIGHT, MAPPER_L};
     use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
+    menu.input(MAPPER_L, &presets);
+    assert!(!menu.assist_rule_page());
+    let action = menu
+        .menu_actions()
+        .iter()
+        .position(|action| *action == "Open rule list")
+        .expect("shield pressure exposes its rule list action");
+    for _ in 0..action {
+        menu.input(MAPPER_L | MAPPER_DPAD_DOWN, &presets);
+        menu.input(MAPPER_L, &presets);
+    }
+    menu.input(MAPPER_L | MAPPER_DPAD_RIGHT, &presets);
     menu.input(MAPPER_L, &presets);
     assert!(menu.assist_rule_page());
     assert!(menu

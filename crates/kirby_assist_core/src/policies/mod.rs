@@ -1,5 +1,3 @@
-#[path = "generic/assist.rs"]
-pub mod assist;
 #[path = "movement/auto_spacing.rs"]
 pub mod auto_spacing;
 #[path = "defense/autopilot_guard.rs"]
@@ -24,5 +22,3 @@ pub mod posture;
 pub mod reaction_rules;
 #[path = "defense/spot_dodge.rs"]
 pub mod spot_dodge;
-#[path = "generic/tools.rs"]
-pub mod tools;

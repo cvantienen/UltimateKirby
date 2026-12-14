@@ -1,5 +1,10 @@
 //! Independent, bounded attack-observed weapon/item identities; not full enumeration.
-use super::{capture_profile::OBJECT_CAPACITY, native as game, sampling::{MatchSample, ObjectSample, FRESHNESS}};
+use super::{capture_profile::OBJECT_CAPACITY, native as game, sampling::ObjectSample};
+#[cfg(test)]
+use super::sampling::MatchSample;
+#[cfg(test)]
+use super::sampling::FRESHNESS;
+#[cfg(test)]
 use std::{sync::{atomic::{AtomicU64, Ordering}, Mutex}, time::Instant};
 
 macro_rules! read {
@@ -10,6 +15,7 @@ macro_rules! read {
     }};
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy)]
 struct Snapshot {
     revision: u64,
@@ -18,9 +24,12 @@ struct Snapshot {
     captured: Instant,
     objects: [Option<ObjectSample>; OBJECT_CAPACITY],
 }
+#[cfg(test)]
 static LATEST: Mutex<Option<Snapshot>> = Mutex::new(None);
+#[cfg(test)]
 static REVISION: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(test)]
 pub(super) fn publish(sample: &MatchSample, objects: [Option<ObjectSample>; OBJECT_CAPACITY]) {
     let revision = REVISION.load(Ordering::Acquire);
     if let Ok(mut latest) = LATEST.try_lock() {
@@ -32,6 +41,7 @@ pub(super) fn publish(sample: &MatchSample, objects: [Option<ObjectSample>; OBJE
 }
 
 /// Copied observations only; a matching, fresh fighter packet is required.
+#[cfg(test)]
 pub(crate) fn latest(sample: &MatchSample) -> Option<[Option<ObjectSample>; OBJECT_CAPACITY]> {
     let revision = REVISION.load(Ordering::Acquire);
     let latest = (*LATEST.try_lock().ok()?)?;
@@ -58,9 +68,12 @@ pub unsafe fn remember(object: *mut game::Object) {
 }
 
 pub fn clear() {
-    REVISION.fetch_add(1, Ordering::AcqRel);
     SOURCES.clear();
-    if let Ok(mut latest) = LATEST.try_lock() { *latest = None; }
+    #[cfg(test)]
+    {
+        REVISION.fetch_add(1, Ordering::AcqRel);
+        if let Ok(mut latest) = LATEST.try_lock() { *latest = None; }
+    }
 }
 
 #[cfg(test)]

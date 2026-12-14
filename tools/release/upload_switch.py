@@ -68,11 +68,8 @@ def ftp_ip(value: str) -> str:
         raise argparse.ArgumentTypeError("Supply the Switch RFC1918 private IPv4, without ftp:// or a port") from error
 
 
-def upload_payloads(source: Path, *, replace_sequences=False, preserve_sequences=False,
-                    plugin_only=True):
+def upload_payloads(source: Path):
     """Freeze only the plugin; configuration is a separate explicit operation."""
-    if replace_sequences:
-        raise ValueError('Legacy sequence replacement is unsupported; choose --config-direction')
     plugin = source / 'libkirby_assist.nro'
     if plugin.is_symlink() or not plugin.is_file():
         raise RuntimeError(f'Plugin is missing or not a regular file: {plugin}')
@@ -104,63 +101,8 @@ def selected_source(version: str, *, diagnostic=False) -> Path:
     return source
 
 
-def read_existing(ftp: ftplib.FTP, remote: str) -> bytes | None:
-    data = io.BytesIO()
-    try:
-        ftp.retrbinary(f"RETR {remote}", data.write)
-    except (ftplib.error_perm, ftplib.error_temp) as error:
-        if str(error)[:3] not in ("450", "550"):
-            raise
-        # Switch servers may use 450 or 550 for missing files, but also for
-        # permission/transient errors. Only skip when a successful parent
-        # listing confirms this filename is absent; never silently skip a denial.
-        name = PurePosixPath(remote).name
-        entries = ftp.nlst(str(PurePosixPath(remote).parent))
-        if any(PurePosixPath(entry.rstrip("/")).name == name for entry in entries):
-            raise RuntimeError(f"Existing destination cannot be read for backup: {remote}") from error
-        print(f"Not installed, no backup needed: {remote}", flush=True)
-        return None
-    return data.getvalue()
-
-
-def backup_installed(ftp: ftplib.FTP, plan, backup: PurePosixPath) -> None:
-    # Fetch every original before making any backup or replacing any installed file.
-    originals = []
-    for remote, _ in plan:
-        try:
-            data = read_existing(ftp, remote)
-        except (OSError, EOFError, ftplib.Error, RuntimeError) as error:
-            raise RuntimeError(f"Reading installed file for backup failed: {remote}: {error}") from error
-        if data is not None:
-            originals.append((remote, data))
-    if not originals:
-        print("No selected files previously installed; no backup required.", flush=True)
-        return
-    base = backup
-    try:
-        ftp.cwd(str(base))
-    except (ftplib.error_perm, ftplib.error_temp) as error:
-        if str(error)[:3] not in ("450", "550"):
-            raise RuntimeError(f"Checking backup directory failed: {base}: {error}") from error
-        try:
-            ftp.mkd(str(base))
-        except ftplib.Error as mkdir_error:
-            raise RuntimeError(f"Creating backup directory failed: {base}: {mkdir_error}") from mkdir_error
-    print(f"Backing up installed files to {backup}", flush=True)
-    for remote, data in originals:
-        destination = str(backup / PurePosixPath(remote).name)
-        ftp.storbinary(f"STOR {destination}", io.BytesIO(data))
-        digest = hashlib.sha256()
-        ftp.retrbinary(f"RETR {destination}", digest.update)
-        if digest.digest() != hashlib.sha256(data).digest():
-            raise RuntimeError(f"Backup read-back verification failed: {destination}")
-        print(f"Backed up and verified {remote} -> {destination}", flush=True)
-    print("All existing selected files backed up and verified; starting replacements.", flush=True)
-
-
 def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymous',
                  password='', dry_run=False, verify_only=False, version=None,
-                 replace_sequences=False, preserve_sequences=False, plugin_only=True,
                  config_direction=None, fighter=None, include_menu=False,
                  repo_config=None, config_confirmed=False, smash_closed=False, config_parts=None, diagnostic=False):
     label, feature = tool_paths.release_mode(diagnostic=diagnostic)
@@ -181,7 +123,7 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
     print("Build: " + description, flush=True)
     host = ftp_ip(host)
     root_path = PurePosixPath(ftp_root(root))
-    payloads = upload_payloads(source, replace_sequences=replace_sequences)
+    payloads = upload_payloads(source)
     plan = tuple((str(root_path / remote), data) for remote, data in payloads)
     print('Plugin verification first; unselected configuration files remain untouched.', flush=True)
     if config_parts is not None:

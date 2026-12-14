@@ -31,8 +31,8 @@ fn legacy_tuning_parses_but_saves_omit_only_retired_fields() {
     assert_eq!(clean.0[AUTO_SPACING_MAXIMUM_DRIFT], Some(0.8));
     assert_eq!(clean.0[AUTO_SPACING_ENGAGEMENT_RANGE], Some(35.5));
     let spacing = clean.auto_spacing(crate::fighters::fighter_kinds::LUCINA);
-    assert_eq!(spacing.ground_speed, 0.7);
-    assert_eq!(spacing.air_speed, 0.8);
+    assert_eq!(spacing.ground_approach_stick, 0.7);
+    assert_eq!(spacing.air_approach_stick, 0.8);
     assert_eq!(
         update_tuning(&saved, crate::fighters::fighter_kinds::LUCINA, clean).unwrap(),
         saved

@@ -726,3 +726,31 @@ fn fresh_reader_route_rejoins_after_expired_death_session_and_rejects_old_ticket
     assert!(source.find("state.publish_reader_route(").unwrap()
         < source.find("runtime::admit_selected_route(index)").unwrap());
 }
+
+
+#[test]
+fn rejected_followup_clears_only_its_output_and_keeps_session() {
+    let mut state = callback_state::State::new();
+    let ticket = state.update_match(true).unwrap();
+    state.combat.trip_output = ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE };
+    state.combat.fair_output = ControllerOutput { requested: 2, owned: 2, ..ControllerOutput::NONE };
+    state.cancel_rejected_sequence(Owner::Trip);
+    assert_eq!(state.combat.trip_output, ControllerOutput::NONE);
+    assert_eq!(state.combat.fair_output.owned, 2);
+    state.cancel_rejected_sequence(Owner::Fair);
+    assert_eq!(state.combat.fair_output, ControllerOutput::NONE);
+    assert!(state.session_route.session.accepts(ticket));
+}
+
+#[test]
+fn guard_clear_preserves_other_survival_state() {
+    let mut state = callback_state::State::new();
+    state.survival.autopilot_guarding = true;
+    state.survival.guard_output = ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE };
+    state.survival.tech_input = Some(TechInput::default());
+    state.survival.clear_guard();
+    assert!(!state.survival.autopilot_guarding);
+    assert_eq!(state.survival.guard_output, ControllerOutput::NONE);
+    assert!(state.survival.guard_hold.is_none());
+    assert!(state.survival.tech_input.is_some());
+}

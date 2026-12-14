@@ -1,4 +1,4 @@
-//! Controller-facing contracts: logical input, action ownership and Up-B receipts.
+//! Controller-facing contracts: action ownership and Up-B receipts.
 
 pub mod action_owner {
     //! One committed action owner, independent of controller polling frequency.
@@ -358,8 +358,6 @@ pub mod fighter_capabilities {
         ));
     }
 }
-#[path = "controller/input.rs"]
-pub mod input;
 pub mod mode_rules {
     //! Admission, commitment and safety rules for controller action owners.
     use super::action_owner::Owner;

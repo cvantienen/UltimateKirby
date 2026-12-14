@@ -131,7 +131,7 @@ use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
 use kirby_assist_core::shared::controller::action_owner::Intent;
 use kirby_assist_core::shared::controller::action_owner::Owner;
 use kirby_assist_core::runtime::training_test;
-use observations::{combat_targets, fighter_ids, human_fighter, nearest_ledge_opponent};
+use observations::{combat_targets, human_fighter, nearest_ledge_opponent};
 
 use state::State;
 use tech::assess_tech;
@@ -146,11 +146,10 @@ use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::policies::ledge_position::nearest_ground_ledge;
 use kirby_assist_core::policies::ledge_position::LedgePosition;
 use kirby_assist_core::policies::ledge_trap::LedgeTrap;
-use kirby_assist_core::policies::ledge_trap::CLIFF_CATCH_MOVE;
 use kirby_assist_core::policies::ledge_trump::nearest_floor_edge;
 use kirby_assist_core::policies::ledge_trump::LedgeTrump;
 use kirby_assist_core::live_input::{
-    mapper_hook::mapper_offset, LiveConfig as Config, RawAutoControls, HID_ZR,
+    mapper_hook::mapper_offset, LiveConfig as Config, RawAutoControls,
 };
 use kirby_assist_core::manual_controls::{
     ledge_walk_stick, turbo_movement_allowed, DashPivotAssist,
@@ -163,11 +162,9 @@ use kirby_assist_core::shared::native_input::MAPPER_ZR;
 use kirby_assist_core::runtime::session::MatchSession;
 use kirby_assist_core::runtime::session::SessionTicket;
 use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::shared::survival::tech_input::TechContext;
 use kirby_assist_core::shared::survival::tech_input::TechInput;
 use kirby_assist_core::shared::survival::tech_input::TechOutput;
 use kirby_assist_core::shared::timing::AnimationClock;
-use kirby_assist_core::shared::timing::AnimationSample;
 use skyline::hooks::{getRegionAddress, Region};
 use std::{
     ffi::c_void,
@@ -301,6 +298,14 @@ unsafe fn map_controls(
     wrapper: *mut c_void,
     arg: bool,
 ) {
+    let Some(_callback_guard) = controller::CallbackGuard::acquire(&MAPPING_CALLBACK) else {
+        original!()(mappings, index, output, wrapper, arg);
+        return;
+    };
+    if COMMAND_CALLBACK.load(Ordering::Acquire) {
+        original!()(mappings, index, output, wrapper, arg);
+        return;
+    }
     {
         if passive_execution() && !game::queries::recording_enabled() {
             static FIRST_CALL: AtomicBool = AtomicBool::new(false);
@@ -319,15 +324,6 @@ unsafe fn map_controls(
         }
     }
     {
-        let Some(_callback_guard) = controller::CallbackGuard::acquire(&MAPPING_CALLBACK) else {
-            original!()(mappings, index, output, wrapper, arg);
-            return;
-        };
-        if COMMAND_CALLBACK.load(Ordering::Acquire) {
-            original!()(mappings, index, output, wrapper, arg);
-            return;
-        }
-
         let sample = game::sample_mapper(wrapper, index);
         // Copy physical input only after establishing a current battle/fighter route,
         // but before the mapper or assistance can overlay the controller packet.
@@ -488,7 +484,8 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
             if first {
                 println!("[kirby_assist] DIAGNOSTIC hook: first original call completed");
             }
-            if callback_guard.is_some() && category == 0 && game::object_pointer_aligned(object)
+            if callback_guard.is_some() && !MAPPING_CALLBACK.load(Ordering::Acquire)
+                && category == 0 && game::object_pointer_aligned(object)
                 && CONFIG.get().is_some_and(|config| {
                     let (_, menu, master_switch, recording, _) = startup_systems(config);
                     recording || menu || master_switch

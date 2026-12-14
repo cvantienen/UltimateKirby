@@ -236,7 +236,7 @@ fn consumed_grab_stays_consumed_after_a_missing_roster_sample() {
     );
     assert_eq!(
         dodge
-            .sample(true, dodge_context(4., 0), threat(0.))
+            .sample(true, dodge_context(4., 0), threat(6.))
             .requested,
         0
     );

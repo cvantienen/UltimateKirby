@@ -95,6 +95,20 @@ fn legacy_names_preserve_string_type_during_migration() {
 }
 
 #[test]
+fn legacy_name_aliases_and_case_preserve_literal_labels() {
+    for key in ["name", "NAME", "label", "LABEL"] {
+        for name in ["00123", "true", "1.250", "\"123\""] {
+            let source = format!(
+                "[kirby.neutral.test]\n{key}={name}\nstart_delay=0\nactions=wait:1\n"
+            );
+            let expected = Catalog::parse(&source).unwrap();
+            let converted = legacy_to_toml(&source).unwrap();
+            assert_eq!(Catalog::parse_toml(&converted).unwrap(), expected, "{key}={name}");
+        }
+    }
+}
+
+#[test]
 fn rejects_invalid_toml_and_semantics() {
     assert!(Catalog::parse_toml("[kirby.neutral.test]\nactions = wait:1\n").is_err());
     assert!(Catalog::parse_toml(
@@ -109,4 +123,62 @@ fn rejects_invalid_toml_and_semantics() {
         "[kirby.neutral.test]\nstart_delay = 0\nstart_delay = 1\nactions = \"wait:1\"\n"
     )
     .is_err());
+}
+
+#[test]
+fn direct_toml_semantics_preserve_literal_names_and_extensions() {
+    let source = "[kirby.neutral.first]\nname = '\"Edge #1\"'\nstart_delay = 0\nactions = 'wait:1'\nfuture = [1, 2]\nmetadata = { notes = 'keep # this' }\n";
+    let catalog = Catalog::parse_toml(source).unwrap();
+    assert_eq!(catalog.entries()[0].name.as_deref(), Some("\"Edge #1\""));
+    assert!(toml_to_legacy(source).is_err());
+    let mut sequence = catalog.entries()[0].sequence;
+    sequence.timeout = 23;
+    let saved = persist::update_named(source, catalog.entries()[0].fighter_kind, catalog.entries()[0].slot, "first", sequence, false, Some("Quoted \"# move\"")).unwrap();
+    let value = saved.parse::<Value>().unwrap();
+    let section = &value["kirby"]["neutral"]["first"];
+    assert_eq!(section["future"].as_array().unwrap().len(), 2);
+    assert_eq!(section["metadata"]["notes"].as_str(), Some("keep # this"));
+    assert_eq!(Catalog::parse_toml(&saved).unwrap().entries()[0].name.as_deref(), Some("Quoted \"# move\""));
+    assert_eq!(persist::update_named(&saved, catalog.entries()[0].fighter_kind, catalog.entries()[0].slot, "first", sequence, false, None).unwrap(), saved);
+}
+
+#[test]
+fn direct_defaults_deletion_and_tuning_keep_extension_values_and_order() {
+    use crate::fighters::fighter_kinds::KIRBY;
+    use crate::fighters::fighter_profiles::presets::PresetSlot;
+    let source = "[kirby.settings]\nauto_spacing_ground_speed = 0.5\nfuture = { value = [1, 2] }\n[kirby.neutral.second]\nlabel = 'Second'\nstart_delay = 0\ndefault = true\nactions = 'wait:1'\n[kirby.neutral.first]\nstart_delay = 0\nactions = 'wait:2'\nfuture = 1979-05-27\n";
+    let mut tuning = Catalog::parse_toml(source).unwrap().tuning[&KIRBY];
+    tuning.0[crate::fighters::fighter_tuning::AUTO_SPACING_GROUND_SPEED] = Some(0.75);
+    let saved = persist::update_tuning(source, KIRBY, tuning).unwrap();
+    let saved = persist::set_default(&saved, KIRBY, PresetSlot::Neutral, "first").unwrap();
+    let catalog = Catalog::parse_toml(&saved).unwrap();
+    assert_eq!(catalog.entries()[0].choice, "second");
+    assert!(!catalog.entries()[0].default);
+    assert!(catalog.entries()[1].default);
+    let value = saved.parse::<Value>().unwrap();
+    assert!(value["kirby"]["neutral"]["first"]["future"].is_datetime());
+    assert!(value["kirby"]["settings"]["future"].is_table());
+    let saved = persist::delete(&saved, KIRBY, PresetSlot::Neutral, "first", false).unwrap();
+    let saved = persist::delete(&saved, KIRBY, PresetSlot::Neutral, "second", false).unwrap();
+    assert!(Catalog::parse_toml(&saved).unwrap().entries().is_empty());
+    validate_owner(&saved, Some("kirby")).unwrap();
+}
+
+#[test]
+fn direct_toml_creation_validates_limits_bindings_and_owner() {
+    use crate::fighters::fighter_kinds::KIRBY;
+    use crate::fighters::fighter_profiles::presets::PresetSlot;
+    let sequence = Catalog::parse("[kirby.neutral.test]\nstart_delay=0\nactions=wait:1\n").unwrap().entries()[0].sequence;
+    assert!(persist::update_named("", KIRBY, PresetSlot::Neutral, "test", sequence, false, None).is_err());
+    let saved = persist::update_named("", KIRBY, PresetSlot::Neutral, "test", sequence, true, None).unwrap();
+    validate_owner(&saved, Some("kirby")).unwrap();
+    assert!(validate_owner(&saved, Some("mario")).is_err());
+    assert_eq!(Catalog::parse_toml(&saved).unwrap().entries()[0].name.as_deref(), Some("Custom (saved)"));
+}
+
+#[test]
+fn direct_toml_rejects_semantic_alias_duplicates_and_universal_line_injection() {
+    assert!(Catalog::parse_toml("[kirby.neutral.test]\nname = 'One'\nLABEL = 'Two'\nstart_delay = 0\nactions = 'wait:1'\n").is_err());
+    assert!(Catalog::parse_toml("[universal.settings]\nplayer_index = '0# ignored'\n").is_err());
+    assert!(Catalog::parse_toml("[kirby.neutral.test]\nstart_delay = 0\nactions = 'wait:1'\ntimeout = inf\n").is_err());
 }

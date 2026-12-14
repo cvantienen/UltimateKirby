@@ -75,10 +75,6 @@ def split_bundle(data: bytes) -> dict[str, bytes]:
     return blocks
 
 
-def is_split_source(path: Path) -> bool:
-    return Path(path).name == 'config.toml'
-
-
 def assemble(path: Path | None = None) -> bytes:
     """Compatibility read of ONE TOML file; never discovers or combines fighters."""
     path = Path(path or SOURCE)

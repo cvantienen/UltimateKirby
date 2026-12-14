@@ -9,7 +9,7 @@ use kirby_assist_core::policies::reaction_rules::simple_readiness;
 use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Engine;
 use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::policies::spot_dodge::roll_read::Target;
+use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 
@@ -519,7 +519,7 @@ fn profile_fallback_cannot_relabel_another_fighters_selected_tapes() {
         assert!(incoming.response_choices.iter().all(Option::is_none));
         assert!(incoming.sequence_overrides.iter().all(Option::is_none));
         if profiles.profile(kind.unwrap_or(-1)).is_none() {
-            assert!(!incoming.enabled && incoming.implementation.is_none());
+            assert!(!incoming.enabled);
         }
     }
 }

@@ -21,7 +21,6 @@ unsafe fn active_threat(
     config: Config,
     remaining: f32,
     budget: &mut usize,
-    exhausted: &mut bool,
     air: Option<kirby_assist_core::shared::observations::gameplay::AirPhysics>,
 ) -> Option<f32> {
     let mut scale = None;
@@ -31,17 +30,14 @@ unsafe fn active_threat(
             continue;
         }
         if *budget == 0 {
-            *exhausted = true;
             break;
         }
         *budget -= 1;
         let Some(data) = game::copied_attack_geometry(enemy, slot, false) else {
-            *exhausted = true;
             continue;
         };
         let mask = super::hitboxes::situation_mask(situation)?;
         if !data.power.is_finite() {
-            *exhausted = true;
             continue;
         }
         if data.situation & mask == 0 || data.power <= 0.0 {
@@ -52,7 +48,6 @@ unsafe fn active_threat(
         let scale = *scale.get_or_insert_with(|| game::scale(enemy));
         let Some(hitbox) = super::hitboxes::world_geometry(enemy, data, scale, enemy_velocity)
         else {
-            *exhausted = true;
             continue;
         };
         if let Some(contact) =
@@ -171,7 +166,6 @@ pub(super) unsafe fn observe(
     let mut best: Option<Threat> = None;
     // Bound expensive transforms/contact solves even in crowded multihit scenes.
     let mut geometry_budget = 64;
-    let mut exhausted = false;
     let roster = reads
         .roster()
         .unwrap_or([None; kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY]);
@@ -199,7 +193,6 @@ pub(super) unsafe fn observe(
         }
         let enemy = game::module_accessor(id);
         if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id {
-            exhausted = true;
             continue;
         }
         if reads.team(enemy) == team {
@@ -229,7 +222,6 @@ pub(super) unsafe fn observe(
             geometry_config,
             if stopped { config.horizon() } else { policy::forecast_horizon(config, remaining) },
             &mut geometry_budget,
-            &mut exhausted,
             air,
         );
         let attack = attack.map(|in_frames| Threat {
@@ -268,17 +260,12 @@ pub(super) unsafe fn observe(
         }
         let projectile = game::module_accessor(source.id);
         if !game::object_pointer_aligned(projectile) || game::battle_object_id(projectile) != source.id {
-            exhausted = true;
             continue;
         }
         if reads.team(projectile) == team {
             continue;
         }
-        if !kirby_assist_core::shared::observations::battle_objects::is_projectile(
-            source.id,
-            reads.fighter_kind(projectile),
-            reads.status_kind(projectile),
-        ) {
+        if !super::hitboxes::projectile_source(reads, projectile, source.id) {
             continue;
         }
         let stopped = reads.is_stop(projectile);
@@ -296,7 +283,6 @@ pub(super) unsafe fn observe(
             geometry_config,
             config.horizon(),
             &mut geometry_budget,
-            &mut exhausted,
             air,
         ) {
             best = policy::prefer_incoming(config, best, policy::projectile_threat(source, contact));

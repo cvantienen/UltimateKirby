@@ -28,6 +28,7 @@ thread_local! {
 }
 
 /// Counts profile-added scalar reads, not elapsed time or all lifecycle native calls.
+#[cfg(test)]
 pub(crate) fn additional_native_reads() -> u64 {
     ADDITIONAL_READS.with(std::cell::Cell::get)
 }

@@ -37,7 +37,7 @@ fn configured_down_cstick_turn_keeps_down_dominant_without_inventing_attack() {
             let (left, right) = Posture::configured_c_stick(
                 settings, 0, [0.; 2], [0., -1.], Some(target), c,
             ).unwrap();
-            assert_eq!(left, [0.0; 2]);
+            assert_eq!(left, [target * 0.5, 0.0]);
             assert_eq!(right, [target * 0.5, -0.8]);
             assert!(right[1].abs() > right[0].abs());
             let out = posture.sample_configured(
@@ -204,16 +204,19 @@ fn bare_down_flick_survives_tilt_turn_and_its_release() {
 }
 
 #[test]
-fn dtilt_hitstop_correction_stays_on_c_stick() {
+fn dtilt_hitstop_correction_preserves_physical_attack_channels() {
     use kirby_assist_core::policies::posture::TiltSettings;
     let settings = TiltSettings { down: true, ..Default::default() };
     for facing in [-1.0, 1.0] {
         let c = ManualContext { status: kirby_assist_core::fighters::native_states::status::ATTACK_LW3,
             stopped: true, facing, ..context(8.0) };
         assert_eq!(Posture::configured_c_stick(settings, 0, [0.0; 2], [0.0, -1.0],
-            Some(-facing), c), Some(([0.0; 2], [-facing * 0.5, -0.8])));
-        assert_eq!(Posture::default().sample_configured(true, false, true, settings,
-            MAPPER_A, [0.0, -1.0], [0.0; 2], Some(-facing), c), Default::default());
+            Some(-facing), c), Some(([-facing * 0.5, 0.0], [-facing * 0.5, -0.8])));
+        let out = Posture::default().sample_configured(true, false, true, settings,
+            MAPPER_A, [0.0, -1.0], [0.0; 2], Some(-facing), c);
+        assert_eq!(out.stick, Some([-facing * 0.2, -1.0]));
+        assert_eq!(out.requested, 0);
+        assert_eq!(out.owned, 0);
     }
 }
 
@@ -448,7 +451,7 @@ fn raw_down_cstick_first_poll_from_standing_and_crouch_needs_no_digital_alias() 
                 Some(-facing),
                 c,
             );
-            assert_eq!(out.stick, Some([0.0; 2]));
+            assert_eq!(out.stick, Some([-facing * 0.5, 0.0]));
             assert_eq!(out.requested, 0);
             assert_eq!(out.owned, 0);
             assert_eq!(
