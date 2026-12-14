@@ -1,0 +1,33 @@
+{
+  "kind": 90,
+  "name": "Pyra",
+  "body": "#cb4c45",
+  "accent": "#e45642",
+  "traits": [
+    "armor",
+    "hair",
+    "sword",
+    "jewel"
+  ],
+  "rig": "human",
+  "height": 25,
+  "width": 0.89,
+  "colors": {
+    "hair": "#e45642",
+    "pants": "#eee9d5",
+    "boots": "#cb4c45",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 0.97,
+    "shoulders": 1.0,
+    "legs": 1.12,
+    "hands": 0.95,
+    "shoes": 1.06,
+    "stance": -0.6,
+    "lean": 0.03
+  }
+}

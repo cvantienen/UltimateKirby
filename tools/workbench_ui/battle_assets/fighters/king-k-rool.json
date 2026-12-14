@@ -1,0 +1,31 @@
+{
+  "kind": 69,
+  "name": "King K. Rool",
+  "body": "#5e9b4b",
+  "accent": "#e7c156",
+  "traits": [
+    "dinosaur",
+    "cape",
+    "crown",
+    "belly",
+    "bulky"
+  ],
+  "rig": "creature",
+  "height": 32,
+  "width": 1.36,
+  "colors": {
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.38
+  },
+  "model": {
+    "head": 1.13,
+    "shoulders": 1.45,
+    "legs": 0.68,
+    "hands": 1.3,
+    "shoes": 1.34,
+    "stance": -0.4,
+    "lean": 0.13
+  }
+}

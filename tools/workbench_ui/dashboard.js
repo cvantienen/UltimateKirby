@@ -237,6 +237,7 @@ function navigateWorkspace(name) {
   for (const panel of document.querySelectorAll(".tab"))
     panel.classList.toggle("active", panel.id === page);
   $("workspace-title").textContent = workspaceSections[current].label;
+  $("workspace-heading").hidden = current === "home";
   const pages = $("workspace-pages");
   pages.replaceChildren();
   pages.hidden = current === "home";

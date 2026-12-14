@@ -172,6 +172,18 @@ def launch(app):
                     self.respond(200, battle_asset_file(ui_root, route.path).read_bytes(), 'image/png')
                 except (ValueError, OSError):
                     self.respond(404, {'error': 'Battle asset unavailable'})
+            elif route.path.startswith('/ui/battle_assets/'):
+                name = route.path.removeprefix('/ui/battle_assets/')
+                if name != 'manifest.json' and not re.fullmatch(r'fighters/[a-z0-9-]+\.json', name):
+                    self.respond(404, {'error': 'Unknown battle asset definition'})
+                    return
+                path = ui_root / 'workbench_ui' / 'battle_assets' / name
+                try:
+                    if path.is_symlink() or path.parent.is_symlink():
+                        raise ValueError('Symlink asset definitions are unsupported')
+                    self.respond(200, path.read_text(), 'application/json')
+                except (ValueError, OSError):
+                    self.respond(404, {'error': 'Battle asset definition unavailable'})
             elif route.path.startswith('/ui/'):
                 assets = {
                     '/ui/dashboard.css': ('dashboard.css', 'text/css'),
@@ -179,6 +191,12 @@ def launch(app):
                     '/ui/operations.js': ('operations.js', 'text/javascript'),
                     '/ui/battle.js': ('battle.js', 'text/javascript'),
                     '/ui/battle_canvas.js': ('battle_canvas.js', 'text/javascript'),
+                    '/ui/battle_assets.js': ('battle_assets.js', 'text/javascript'),
+                    '/ui/battle_animation.js': ('battle_animation.js', 'text/javascript'),
+                    '/ui/battle_fighters.js': ('battle_fighters.js', 'text/javascript'),
+                    '/ui/battle_stages.js': ('battle_stages.js', 'text/javascript'),
+                    '/ui/battle_objects.js': ('battle_objects.js', 'text/javascript'),
+                    '/ui/battle_effects.js': ('battle_effects.js', 'text/javascript'),
                     '/ui/battle.css': ('battle.css', 'text/css'),
                     '/ui/vendor/lucide.js': ('vendor/lucide.js', 'text/javascript'),
                     '/ui/vendor/chart.js': ('vendor/chart.js', 'text/javascript'),

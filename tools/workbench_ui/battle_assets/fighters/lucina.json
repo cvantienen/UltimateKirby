@@ -1,0 +1,34 @@
+{
+  "kind": 22,
+  "name": "Lucina",
+  "body": "#263a83",
+  "accent": "#3c75af",
+  "traits": [
+    "sword",
+    "cape",
+    "hair",
+    "tall",
+    "long_hair"
+  ],
+  "rig": "human",
+  "height": 25,
+  "width": 0.84,
+  "colors": {
+    "hair": "#273858",
+    "pants": "#35476d",
+    "boots": "#423544",
+    "eyes": "#406ab2"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 0.96,
+    "shoulders": 0.9,
+    "legs": 1.16,
+    "hands": 0.92,
+    "shoes": 0.95,
+    "stance": -0.65,
+    "lean": 0.02
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "kind": 58,
+  "name": "Bowser Jr.",
+  "body": "#e7c545",
+  "accent": "#73ae49",
+  "traits": [
+    "dinosaur",
+    "shell",
+    "tuft",
+    "clown"
+  ],
+  "rig": "clown",
+  "height": 21,
+  "width": 1.18,
+  "colors": {
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1.24,
+    "shoulders": 1,
+    "legs": 0.65,
+    "hands": 1.05,
+    "shoes": 1.1,
+    "stance": -0.35,
+    "lean": 0.03
+  }
+}

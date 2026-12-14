@@ -1,0 +1,33 @@
+{
+  "kind": 66,
+  "name": "Ridley",
+  "body": "#8661a5",
+  "accent": "#d3bd90",
+  "traits": [
+    "dinosaur",
+    "wings",
+    "tail",
+    "horns",
+    "tall"
+  ],
+  "rig": "creature",
+  "height": 34,
+  "width": 0.9,
+  "colors": {
+    "skin": "#8661a5",
+    "muzzle": "#d3bd90",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.38
+  },
+  "model": {
+    "head": 0.92,
+    "shoulders": 1.05,
+    "legs": 1.15,
+    "hands": 1.2,
+    "shoes": 1.2,
+    "stance": -0.75,
+    "lean": 0.23
+  }
+}

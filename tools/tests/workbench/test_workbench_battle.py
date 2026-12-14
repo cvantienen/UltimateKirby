@@ -210,6 +210,18 @@ def test_durable_import_deduplicates_and_pages(tmp_path):
         logs.perform({'operation': 'list', 'target': 'switch1'})
 
 
+def test_loss_event_filter_survives_archive_reload(tmp_path):
+    logs = BattleLogs(app(tmp_path))
+    archived = logs.archive(recording_v4(loss_tlv() + coverage_tlv(), version=5))
+    reopened = BattleLogs(app(tmp_path))
+    page = reopened.get(archived['id'], event_type='loss')
+    assert page['event_total'] > 0
+    assert all(event['type'] == 'loss' for event in page['events'])
+    assert reopened.get(archived['id'], event_type='damage')['event_total'] == 0
+    with pytest.raises(ValueError, match='Invalid battle log page'):
+        reopened.get(archived['id'], event_type='invented')
+
+
 def test_ftp_failure_reported_without_archiving(tmp_path):
     import ftplib
     logs = BattleLogs(app(tmp_path, False))

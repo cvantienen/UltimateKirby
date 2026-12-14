@@ -1,0 +1,27 @@
+{
+  "kind": 6,
+  "name": "Kirby",
+  "body": "#f598ba",
+  "accent": "#d93765",
+  "traits": [
+    "round"
+  ],
+  "rig": "round",
+  "height": 12,
+  "width": 1,
+  "colors": {
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.75
+  },
+  "model": {
+    "head": 1,
+    "shoulders": 1,
+    "legs": 1,
+    "hands": 1,
+    "shoes": 1.22,
+    "stance": -0.1,
+    "lean": 0
+  }
+}

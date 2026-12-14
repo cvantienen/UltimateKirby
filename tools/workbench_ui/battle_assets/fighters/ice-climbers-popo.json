@@ -1,0 +1,29 @@
+{
+  "kind": 75,
+  "name": "Ice Climbers' Popo",
+  "body": "#65a9dc",
+  "accent": "#e9decf",
+  "traits": [
+    "hood",
+    "hammer",
+    "small"
+  ],
+  "rig": "human",
+  "height": 15,
+  "width": 1.1,
+  "colors": {
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.75
+  },
+  "model": {
+    "head": 1.18,
+    "shoulders": 1.15,
+    "legs": 0.75,
+    "hands": 1.15,
+    "shoes": 1.2,
+    "stance": -0.3,
+    "lean": 0.03
+  }
+}

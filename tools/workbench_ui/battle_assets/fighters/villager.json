@@ -1,0 +1,33 @@
+{
+  "kind": 48,
+  "name": "Villager",
+  "body": "#dd5645",
+  "accent": "#714e37",
+  "traits": [
+    "hair",
+    "shirt",
+    "pocket",
+    "small"
+  ],
+  "rig": "human",
+  "height": 15,
+  "width": 0.96,
+  "colors": {
+    "hair": "#684434",
+    "pants": "#343b40",
+    "boots": "#4286bd",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.75
+  },
+  "model": {
+    "head": 1.3,
+    "shoulders": 0.88,
+    "legs": 0.82,
+    "hands": 1.02,
+    "shoes": 1.1,
+    "stance": -0.15,
+    "lean": 0.01
+  }
+}

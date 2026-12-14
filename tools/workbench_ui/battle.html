@@ -3,22 +3,22 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Battle Logs · Kirby Workbench</title>
+    <title>Battle Logger · Kirby Workbench</title>
     <link rel="stylesheet" href="/ui/battle.css" />
   </head>
   <body>
     <header>
       <a href="/">← Workbench</a>
-      <h1>Battle Logs</h1>
-      <p>
-        Recorded observations, decoded locally. No game simulation or device
-        changes.
-      </p>
+      <div><span class="eyebrow">KIRBY ASSIST / TELEMETRY</span><h1>Battle Logger</h1>
+      <p>Recorded observations · local analysis · input tracking preserved</p></div>
+      <nav aria-label="Battle Logger sections"><a href="#recording-overview">Overview</a><a href="#telemetry">Telemetry</a><a href="#timeline">Timeline</a></nav>
     </header>
     <main>
       <aside>
-        <section>
-          <h2>FTP · saved Switch routes</h2>
+        <details class="source-panel">
+          <summary>Switch log downloads · FTP</summary>
+          <section>
+          <h2>Saved Switch routes</h2>
           <p>
             Uses hosts and ports from Build &amp; releases → FTP destinations.
             Reads only the battle_logs folder; nothing is deleted.
@@ -36,7 +36,7 @@
               <option value="">List logs first</option>
             </select></label
           ><button id="download">Download &amp; analyze</button>
-        </section>
+        </section></details>
         <section>
           <h2>Local library</h2>
           <label
@@ -61,14 +61,18 @@
         <p id="status" role="status" aria-live="polite">
           Choose a local recording or explicitly list FTP logs.
         </p>
-        <section>
-          <h2>Recording quality &amp; match overview</h2>
+        <section id="recording-overview">
+          <h2>Match overview</h2>
           <div id="match-result" class="match-result" aria-live="polite">Load a recording to view the match outcome.</div>
           <div id="summary">No recording loaded</div>
-          <ul id="warnings"></ul>
+          <details class="recording-notes"><summary>Capture limitations &amp; warnings <span id="warning-count" class="badge">0</span></summary><ul id="warnings"></ul></details>
         </section>
-        <section class="playback-panel">
-          <h2>Observation playback</h2>
+        <section class="playback-panel" id="telemetry">
+          <h2>Sample telemetry</h2>
+          <div id="sample-stats" class="metrics" aria-label="Current sample statistics">No sample</div>
+          <p id="sample-quality" role="status"></p>
+          <div id="fighters"></div>
+          <details class="replay-settings"><summary>Replay appearance &amp; keyboard help</summary>
           <p class="shortcut-help">
             Space: play/pause · ←/→: previous/next sample · Home/End: first/last
             sample. Shortcuts do not apply while editing controls.
@@ -104,10 +108,10 @@
             <legend>Visible observations</legend>
             <label
               ><input id="show-fighters" type="checkbox" checked />
-              Fighters</label
+              Fighter markers</label
             ><label
               ><input id="show-objects" type="checkbox" checked />
-              Objects</label
+              Object markers</label
             ><label
               ><input id="show-surfaces" type="checkbox" checked /> Surface
               contacts</label
@@ -130,14 +134,17 @@
             observations and never bridges missing fighters or recording gaps.
             Time is measured in microseconds—not assumed simulation frames.
             Automatic backgrounds use native stage IDs, including Omega and
-            Battlefield variants. Stage thumbnails stay at preview size rather
-            than being stretched into scenery. The 16:9 camera, fighters, and
+            Battlefield variants. Stage artwork fills the canvas using centered
+            aspect-ratio-preserving cover scaling; edges may be cropped. Artwork
+            is decorative and is not aligned to recorded collision geometry. The 16:9 camera, fighters, and
             platforms share one world scale. Contact spans are illustrative and
             do not prove continuous ground or a calibrated collision mesh.
             Articulated poses use recorded motion
             frames and status; portraits identify fighters in the HUD. Hit effects
             do not establish attacker attribution.
           </p>
+          </details>
+          <h3>Observation playback</h3>
           <div class="controls">
             <button id="play" disabled>Play</button
             ><button id="previous" disabled>Previous sample</button
@@ -170,8 +177,7 @@
             role="img"
             aria-label="Stylized recorded fighter replay; details available in sample tables"
           >Recorded fighter details are available below.</canvas>
-          <p id="sample-quality" role="status"></p>
-          <div id="fighters"></div>
+          <div class="telemetry-grid">
           <section aria-label="Available-read coverage">
             <h3>Available-read coverage</h3>
             <div id="capture-coverage">No sample</div>
@@ -197,12 +203,13 @@
             <h3>Recorded controller data</h3>
             <div id="controller">No sample</div>
           </section>
+          </div>
           <details>
             <summary>Raw observation and controller data</summary>
             <pre id="raw">No sample</pre>
           </details>
         </section>
-        <section>
+        <section id="timeline">
           <h2>Event timeline</h2>
           <p>
             Damage and stock changes are observations, not inferred combos,
@@ -233,6 +240,12 @@
       const BATTLE_TOKEN = __TOKEN__,
         BATTLE_OFFLINE = __OFFLINE__;
     </script>
+    <script src="/ui/battle_assets.js"></script>
+    <script src="/ui/battle_animation.js"></script>
+    <script src="/ui/battle_fighters.js"></script>
+    <script src="/ui/battle_stages.js"></script>
+    <script src="/ui/battle_objects.js"></script>
+    <script src="/ui/battle_effects.js"></script>
     <script src="/ui/battle_canvas.js"></script>
     <script src="/ui/battle.js"></script>
   </body>

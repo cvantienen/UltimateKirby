@@ -1,0 +1,32 @@
+{
+  "kind": 30,
+  "name": "Pit",
+  "body": "#f4ece1",
+  "accent": "#6d4b32",
+  "traits": [
+    "wings",
+    "hair",
+    "bow"
+  ],
+  "rig": "human",
+  "height": 22,
+  "width": 0.91,
+  "colors": {
+    "hair": "#684638",
+    "pants": "#f4ece1",
+    "boots": "#7c542f",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1.03,
+    "shoulders": 0.95,
+    "legs": 1.04,
+    "hands": 1,
+    "shoes": 1.05,
+    "stance": -0.5,
+    "lean": 0.04
+  }
+}

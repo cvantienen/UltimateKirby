@@ -1,0 +1,32 @@
+{
+  "kind": 27,
+  "name": "Chrom",
+  "body": "#394768",
+  "accent": "#385ba2",
+  "traits": [
+    "sword",
+    "cape",
+    "hair",
+    "spiky"
+  ],
+  "rig": "human",
+  "height": 26,
+  "width": 1.01,
+  "colors": {
+    "hair": "#303849",
+    "pants": "#344454",
+    "eyes": "#406ab2"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 0.94,
+    "shoulders": 1.2,
+    "legs": 1.12,
+    "hands": 1.05,
+    "shoes": 1.08,
+    "stance": -0.52,
+    "lean": 0.04
+  }
+}

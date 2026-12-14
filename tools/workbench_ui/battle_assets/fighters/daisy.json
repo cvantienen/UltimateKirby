@@ -1,0 +1,32 @@
+{
+  "kind": 14,
+  "name": "Daisy",
+  "body": "#f5b52d",
+  "accent": "#f7ede0",
+  "traits": [
+    "dress",
+    "crown",
+    "hair",
+    "flower"
+  ],
+  "rig": "human",
+  "height": 24,
+  "width": 1.02,
+  "colors": {
+    "hair": "#995c30",
+    "gloves": "#fff3dd",
+    "eyes": "#358ca2"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1.05,
+    "shoulders": 0.94,
+    "legs": 1,
+    "hands": 0.95,
+    "shoes": 1.06,
+    "stance": -0.35,
+    "lean": 0.03
+  }
+}

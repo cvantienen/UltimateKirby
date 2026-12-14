@@ -1,0 +1,34 @@
+{
+  "kind": 64,
+  "name": "Bayonetta",
+  "body": "#292535",
+  "accent": "#b8b7d0",
+  "traits": [
+    "hair",
+    "glasses",
+    "blaster",
+    "tall",
+    "long_hair"
+  ],
+  "rig": "human",
+  "height": 28,
+  "width": 0.76,
+  "colors": {
+    "hair": "#24222d",
+    "gloves": "#292535",
+    "boots": "#b94749",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.38
+  },
+  "model": {
+    "head": 0.88,
+    "shoulders": 0.8,
+    "legs": 1.28,
+    "hands": 0.88,
+    "shoes": 1.16,
+    "stance": -0.72,
+    "lean": 0.02
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "kind": 13,
+  "name": "Peach",
+  "body": "#f291c0",
+  "accent": "#efc95b",
+  "traits": [
+    "dress",
+    "crown",
+    "hair"
+  ],
+  "rig": "human",
+  "height": 24,
+  "width": 0.94,
+  "colors": {
+    "hair": "#e9c25e",
+    "gloves": "#fff3dd",
+    "eyes": "#358ca2"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1,
+    "shoulders": 0.88,
+    "legs": 1.05,
+    "hands": 0.9,
+    "shoes": 1,
+    "stance": -0.55,
+    "lean": 0.01
+  }
+}

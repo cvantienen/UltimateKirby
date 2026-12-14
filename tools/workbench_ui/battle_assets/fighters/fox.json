@@ -1,0 +1,36 @@
+{
+  "kind": 7,
+  "name": "Fox",
+  "body": "#cf9656",
+  "accent": "#dadace",
+  "traits": [
+    "animal",
+    "ears",
+    "tail",
+    "jacket",
+    "blaster",
+    "muzzle"
+  ],
+  "rig": "human",
+  "height": 21,
+  "width": 0.93,
+  "colors": {
+    "skin": "#cf9656",
+    "hair": "#cf9656",
+    "pants": "#57804e",
+    "boots": "#b0b5b2",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1.12,
+    "shoulders": 1.05,
+    "legs": 1.08,
+    "hands": 1.12,
+    "shoes": 1.1,
+    "stance": -0.38,
+    "lean": 0.08
+  }
+}

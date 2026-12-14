@@ -1,0 +1,34 @@
+{
+  "kind": 46,
+  "name": "Toon Link",
+  "body": "#3caa53",
+  "accent": "#ebcc55",
+  "traits": [
+    "cap",
+    "sword",
+    "shield",
+    "small",
+    "pointed_ears"
+  ],
+  "rig": "human",
+  "height": 16,
+  "width": 0.88,
+  "colors": {
+    "hair": "#e1c16a",
+    "pants": "#e6d4b5",
+    "boots": "#745136",
+    "eyes": "#3b79b8"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1.28,
+    "shoulders": 0.9,
+    "legs": 0.85,
+    "hands": 1.02,
+    "shoes": 1.12,
+    "stance": -0.42,
+    "lean": 0.02
+  }
+}

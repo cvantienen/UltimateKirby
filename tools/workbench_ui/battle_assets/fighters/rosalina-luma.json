@@ -1,0 +1,33 @@
+{
+  "kind": 51,
+  "name": "Rosalina & Luma",
+  "body": "#76d6cc",
+  "accent": "#f2dc81",
+  "traits": [
+    "dress",
+    "hair",
+    "star",
+    "tall",
+    "long_hair"
+  ],
+  "rig": "human",
+  "height": 29,
+  "width": 0.87,
+  "colors": {
+    "hair": "#f2dc81",
+    "gloves": "#eeeada",
+    "eyes": "#358ca2"
+  },
+  "animation": {
+    "cadence": 0.38
+  },
+  "model": {
+    "head": 0.96,
+    "shoulders": 0.85,
+    "legs": 1.2,
+    "hands": 0.88,
+    "shoes": 1,
+    "stance": -0.45,
+    "lean": 0
+  }
+}

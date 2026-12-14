@@ -1,0 +1,389 @@
+{
+  "version": 1,
+  "fighters": [
+    {
+      "kind": 0,
+      "path": "fighters/mario.json"
+    },
+    {
+      "kind": 1,
+      "path": "fighters/donkey-kong.json"
+    },
+    {
+      "kind": 2,
+      "path": "fighters/link.json"
+    },
+    {
+      "kind": 3,
+      "path": "fighters/samus.json"
+    },
+    {
+      "kind": 4,
+      "path": "fighters/dark-samus.json"
+    },
+    {
+      "kind": 5,
+      "path": "fighters/yoshi.json"
+    },
+    {
+      "kind": 6,
+      "path": "fighters/kirby.json"
+    },
+    {
+      "kind": 7,
+      "path": "fighters/fox.json"
+    },
+    {
+      "kind": 8,
+      "path": "fighters/pikachu.json"
+    },
+    {
+      "kind": 9,
+      "path": "fighters/luigi.json"
+    },
+    {
+      "kind": 10,
+      "path": "fighters/ness.json"
+    },
+    {
+      "kind": 11,
+      "path": "fighters/captain-falcon.json"
+    },
+    {
+      "kind": 12,
+      "path": "fighters/jigglypuff.json"
+    },
+    {
+      "kind": 13,
+      "path": "fighters/peach.json"
+    },
+    {
+      "kind": 14,
+      "path": "fighters/daisy.json"
+    },
+    {
+      "kind": 15,
+      "path": "fighters/bowser.json"
+    },
+    {
+      "kind": 16,
+      "path": "fighters/sheik.json"
+    },
+    {
+      "kind": 17,
+      "path": "fighters/zelda.json"
+    },
+    {
+      "kind": 18,
+      "path": "fighters/dr-mario.json"
+    },
+    {
+      "kind": 19,
+      "path": "fighters/pichu.json"
+    },
+    {
+      "kind": 20,
+      "path": "fighters/falco.json"
+    },
+    {
+      "kind": 21,
+      "path": "fighters/marth.json"
+    },
+    {
+      "kind": 22,
+      "path": "fighters/lucina.json"
+    },
+    {
+      "kind": 23,
+      "path": "fighters/young-link.json"
+    },
+    {
+      "kind": 24,
+      "path": "fighters/ganondorf.json"
+    },
+    {
+      "kind": 25,
+      "path": "fighters/mewtwo.json"
+    },
+    {
+      "kind": 26,
+      "path": "fighters/roy.json"
+    },
+    {
+      "kind": 27,
+      "path": "fighters/chrom.json"
+    },
+    {
+      "kind": 28,
+      "path": "fighters/mr-game-watch.json"
+    },
+    {
+      "kind": 29,
+      "path": "fighters/meta-knight.json"
+    },
+    {
+      "kind": 30,
+      "path": "fighters/pit.json"
+    },
+    {
+      "kind": 31,
+      "path": "fighters/dark-pit.json"
+    },
+    {
+      "kind": 32,
+      "path": "fighters/zero-suit-samus.json"
+    },
+    {
+      "kind": 33,
+      "path": "fighters/wario.json"
+    },
+    {
+      "kind": 34,
+      "path": "fighters/snake.json"
+    },
+    {
+      "kind": 35,
+      "path": "fighters/ike.json"
+    },
+    {
+      "kind": 36,
+      "path": "fighters/squirtle.json"
+    },
+    {
+      "kind": 37,
+      "path": "fighters/ivysaur.json"
+    },
+    {
+      "kind": 38,
+      "path": "fighters/charizard.json"
+    },
+    {
+      "kind": 39,
+      "path": "fighters/diddy-kong.json"
+    },
+    {
+      "kind": 40,
+      "path": "fighters/lucas.json"
+    },
+    {
+      "kind": 41,
+      "path": "fighters/sonic.json"
+    },
+    {
+      "kind": 42,
+      "path": "fighters/king-dedede.json"
+    },
+    {
+      "kind": 43,
+      "path": "fighters/olimar.json"
+    },
+    {
+      "kind": 44,
+      "path": "fighters/lucario.json"
+    },
+    {
+      "kind": 45,
+      "path": "fighters/r-o-b.json"
+    },
+    {
+      "kind": 46,
+      "path": "fighters/toon-link.json"
+    },
+    {
+      "kind": 47,
+      "path": "fighters/wolf.json"
+    },
+    {
+      "kind": 48,
+      "path": "fighters/villager.json"
+    },
+    {
+      "kind": 49,
+      "path": "fighters/mega-man.json"
+    },
+    {
+      "kind": 50,
+      "path": "fighters/wii-fit-trainer.json"
+    },
+    {
+      "kind": 51,
+      "path": "fighters/rosalina-luma.json"
+    },
+    {
+      "kind": 52,
+      "path": "fighters/little-mac.json"
+    },
+    {
+      "kind": 53,
+      "path": "fighters/greninja.json"
+    },
+    {
+      "kind": 54,
+      "path": "fighters/palutena.json"
+    },
+    {
+      "kind": 55,
+      "path": "fighters/pac-man.json"
+    },
+    {
+      "kind": 56,
+      "path": "fighters/robin.json"
+    },
+    {
+      "kind": 57,
+      "path": "fighters/shulk.json"
+    },
+    {
+      "kind": 58,
+      "path": "fighters/bowser-jr.json"
+    },
+    {
+      "kind": 59,
+      "path": "fighters/duck-hunt.json"
+    },
+    {
+      "kind": 60,
+      "path": "fighters/ryu.json"
+    },
+    {
+      "kind": 61,
+      "path": "fighters/ken.json"
+    },
+    {
+      "kind": 62,
+      "path": "fighters/cloud.json"
+    },
+    {
+      "kind": 63,
+      "path": "fighters/corrin.json"
+    },
+    {
+      "kind": 64,
+      "path": "fighters/bayonetta.json"
+    },
+    {
+      "kind": 65,
+      "path": "fighters/inkling.json"
+    },
+    {
+      "kind": 66,
+      "path": "fighters/ridley.json"
+    },
+    {
+      "kind": 67,
+      "path": "fighters/simon.json"
+    },
+    {
+      "kind": 68,
+      "path": "fighters/richter.json"
+    },
+    {
+      "kind": 69,
+      "path": "fighters/king-k-rool.json"
+    },
+    {
+      "kind": 70,
+      "path": "fighters/isabelle.json"
+    },
+    {
+      "kind": 71,
+      "path": "fighters/incineroar.json"
+    },
+    {
+      "kind": 72,
+      "path": "fighters/mii-brawler.json"
+    },
+    {
+      "kind": 73,
+      "path": "fighters/mii-swordfighter.json"
+    },
+    {
+      "kind": 74,
+      "path": "fighters/mii-gunner.json"
+    },
+    {
+      "kind": 75,
+      "path": "fighters/ice-climbers-popo.json"
+    },
+    {
+      "kind": 76,
+      "path": "fighters/ice-climbers-nana.json"
+    },
+    {
+      "kind": 77,
+      "path": "fighters/giga-bowser.json"
+    },
+    {
+      "kind": 78,
+      "path": "fighters/mii-brawler-enemy.json"
+    },
+    {
+      "kind": 79,
+      "path": "fighters/mii-swordfighter-enemy.json"
+    },
+    {
+      "kind": 80,
+      "path": "fighters/mii-gunner-enemy.json"
+    },
+    {
+      "kind": 81,
+      "path": "fighters/piranha-plant.json"
+    },
+    {
+      "kind": 82,
+      "path": "fighters/joker.json"
+    },
+    {
+      "kind": 83,
+      "path": "fighters/hero.json"
+    },
+    {
+      "kind": 84,
+      "path": "fighters/banjo-kazooie.json"
+    },
+    {
+      "kind": 85,
+      "path": "fighters/terry.json"
+    },
+    {
+      "kind": 86,
+      "path": "fighters/byleth.json"
+    },
+    {
+      "kind": 87,
+      "path": "fighters/min-min.json"
+    },
+    {
+      "kind": 88,
+      "path": "fighters/steve.json"
+    },
+    {
+      "kind": 89,
+      "path": "fighters/sephiroth.json"
+    },
+    {
+      "kind": 90,
+      "path": "fighters/pyra.json"
+    },
+    {
+      "kind": 91,
+      "path": "fighters/mythra.json"
+    },
+    {
+      "kind": 92,
+      "path": "fighters/kazuya.json"
+    },
+    {
+      "kind": 93,
+      "path": "fighters/sora.json"
+    }
+  ],
+  "aliases": {
+    "111": 36,
+    "112": 37,
+    "113": 38,
+    "114": 43,
+    "115": 90,
+    "116": 91
+  }
+}

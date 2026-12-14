@@ -1,0 +1,32 @@
+{
+  "kind": 10,
+  "name": "Ness",
+  "body": "#eccc39",
+  "accent": "#dc393b",
+  "traits": [
+    "cap",
+    "stripes",
+    "backpack"
+  ],
+  "rig": "human",
+  "height": 15,
+  "width": 0.96,
+  "colors": {
+    "hair": "#382f31",
+    "pants": "#3461a7",
+    "boots": "#c63d35",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.75
+  },
+  "model": {
+    "head": 1.22,
+    "shoulders": 0.88,
+    "legs": 0.85,
+    "hands": 1.02,
+    "shoes": 1.15,
+    "stance": -0.14,
+    "lean": 0.01
+  }
+}

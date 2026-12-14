@@ -1,0 +1,32 @@
+{
+  "kind": 61,
+  "name": "Ken",
+  "body": "#e34839",
+  "accent": "#e6c266",
+  "traits": [
+    "gi",
+    "hair",
+    "fighting_stance"
+  ],
+  "rig": "human",
+  "height": 25,
+  "width": 1.1,
+  "colors": {
+    "hair": "#e6c266",
+    "gloves": "#b54031",
+    "boots": "#e7b68c",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1.02,
+    "shoulders": 1.24,
+    "legs": 1.04,
+    "hands": 1.25,
+    "shoes": 1.08,
+    "stance": -0.85,
+    "lean": 0.09
+  }
+}

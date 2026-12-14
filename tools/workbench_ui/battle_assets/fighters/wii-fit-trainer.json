@@ -1,0 +1,34 @@
+{
+  "kind": 50,
+  "name": "Wii Fit Trainer",
+  "body": "#55acc0",
+  "accent": "#494b55",
+  "traits": [
+    "hair",
+    "ponytail",
+    "pale",
+    "tall"
+  ],
+  "rig": "human",
+  "height": 26,
+  "width": 0.76,
+  "colors": {
+    "hair": "#54463e",
+    "skin": "#eceeeb",
+    "pants": "#383f49",
+    "boots": "#eceeeb",
+    "eyes": "#358ca2"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 0.89,
+    "shoulders": 0.82,
+    "legs": 1.25,
+    "hands": 0.88,
+    "shoes": 0.94,
+    "stance": -0.55,
+    "lean": 0
+  }
+}

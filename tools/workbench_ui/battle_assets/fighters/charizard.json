@@ -1,0 +1,30 @@
+{
+  "kind": 38,
+  "name": "Charizard",
+  "body": "#e99339",
+  "accent": "#4a9ea4",
+  "traits": [
+    "dinosaur",
+    "wings",
+    "flame",
+    "horns"
+  ],
+  "rig": "creature",
+  "height": 29,
+  "width": 1.03,
+  "colors": {
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.38
+  },
+  "model": {
+    "head": 1.02,
+    "shoulders": 1.1,
+    "legs": 0.82,
+    "hands": 1.05,
+    "shoes": 1.18,
+    "stance": -0.55,
+    "lean": 0.12
+  }
+}

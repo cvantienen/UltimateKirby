@@ -1,0 +1,32 @@
+{
+  "kind": 26,
+  "name": "Roy",
+  "body": "#335aac",
+  "accent": "#ed6138",
+  "traits": [
+    "sword",
+    "cape",
+    "hair",
+    "spiky"
+  ],
+  "rig": "human",
+  "height": 24,
+  "width": 0.98,
+  "colors": {
+    "hair": "#bb442d",
+    "pants": "#e5e0cf",
+    "eyes": "#406ab2"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 0.99,
+    "shoulders": 1.14,
+    "legs": 1.04,
+    "hands": 1.04,
+    "shoes": 1.1,
+    "stance": -0.55,
+    "lean": 0.06
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "kind": 71,
+  "name": "Incineroar",
+  "body": "#db4a3c",
+  "accent": "#2e303b",
+  "traits": [
+    "animal",
+    "ears",
+    "tail",
+    "flame",
+    "bulky",
+    "fighting_stance"
+  ],
+  "rig": "human",
+  "height": 28,
+  "width": 1.22,
+  "colors": {
+    "skin": "#db4a3c",
+    "muzzle": "#c8b9ad",
+    "boots": "#2e303b",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1.02,
+    "shoulders": 1.42,
+    "legs": 0.9,
+    "hands": 1.32,
+    "shoes": 1.25,
+    "stance": -1.0,
+    "lean": 0.12
+  }
+}

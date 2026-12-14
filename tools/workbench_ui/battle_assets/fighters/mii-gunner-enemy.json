@@ -1,0 +1,30 @@
+{
+  "kind": 80,
+  "name": "Mii Gunner enemy",
+  "body": "#eab343",
+  "accent": "#584637",
+  "traits": [
+    "hair",
+    "cannon"
+  ],
+  "rig": "human",
+  "height": 22,
+  "width": 1.03,
+  "colors": {
+    "hair": "#584637",
+    "pants": "#333748",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1.14,
+    "shoulders": 1.12,
+    "legs": 0.98,
+    "hands": 1.15,
+    "shoes": 1.1,
+    "stance": -0.4,
+    "lean": 0.04
+  }
+}

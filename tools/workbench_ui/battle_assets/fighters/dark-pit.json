@@ -1,0 +1,32 @@
+{
+  "kind": 31,
+  "name": "Dark Pit",
+  "body": "#3e354a",
+  "accent": "#514239",
+  "traits": [
+    "wings",
+    "hair",
+    "bow"
+  ],
+  "rig": "human",
+  "height": 22,
+  "width": 0.91,
+  "colors": {
+    "hair": "#302c34",
+    "pants": "#3e354a",
+    "boots": "#684c36",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1.03,
+    "shoulders": 0.95,
+    "legs": 1.04,
+    "hands": 1,
+    "shoes": 1.05,
+    "stance": -0.7,
+    "lean": 0.08
+  }
+}

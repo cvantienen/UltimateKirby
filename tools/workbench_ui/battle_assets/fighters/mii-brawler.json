@@ -1,0 +1,32 @@
+{
+  "kind": 72,
+  "name": "Mii Brawler",
+  "body": "#db4c3d",
+  "accent": "#584637",
+  "traits": [
+    "hair",
+    "gloves",
+    "fighting_stance"
+  ],
+  "rig": "human",
+  "height": 22,
+  "width": 1,
+  "colors": {
+    "hair": "#584637",
+    "pants": "#333748",
+    "gloves": "#e7e7dd",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1.14,
+    "shoulders": 1.12,
+    "legs": 0.98,
+    "hands": 1.2,
+    "shoes": 1.1,
+    "stance": -0.9,
+    "lean": 0.07
+  }
+}

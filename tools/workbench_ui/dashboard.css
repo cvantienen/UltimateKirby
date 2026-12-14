@@ -620,20 +620,6 @@ footer {
 .page-heading .lucide {
   color: var(--blue);
 }
-:root {
-  --bg: #101112;
-  --panel: #191b1e;
-  --panel2: #222529;
-  --line: #303439;
-  --line2: #454b52;
-  --text: #eceeed;
-  --dim: #b0b6bc;
-  --blue: #d4d4d4;
-}
-body {
-  background: var(--bg);
-  color: var(--text);
-}
 nav a {
   color: var(--dim);
   padding: 10px;
@@ -759,6 +745,15 @@ legend {
 #projectRoot {
   display: block;
   overflow-wrap: anywhere;
+}
+.home-workflows > *:hover { border-color: var(--blue); background: var(--panel2); }
+.endpoint, .chart-layout > *, .dashboard-overview > * { min-width: 0; }
+@media (max-width: 650px) {
+  .chart-layout { grid-template-columns: 1fr; }
+  .field, .endpoint { min-width: min(140px, 100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none; }
 }
 header > * {
   min-width: 0;

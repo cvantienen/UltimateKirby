@@ -1,0 +1,35 @@
+{
+  "kind": 33,
+  "name": "Wario",
+  "body": "#f3d42e",
+  "accent": "#8851bc",
+  "traits": [
+    "cap",
+    "moustache",
+    "overalls",
+    "bulky",
+    "big_nose"
+  ],
+  "rig": "human",
+  "height": 20,
+  "width": 1.4,
+  "colors": {
+    "hair": "#513b29",
+    "pants": "#8851bc",
+    "gloves": "#fff4dc",
+    "boots": "#52a534",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1.08,
+    "shoulders": 1.4,
+    "legs": 0.65,
+    "hands": 1.32,
+    "shoes": 1.35,
+    "stance": -0.3,
+    "lean": 0.12
+  }
+}

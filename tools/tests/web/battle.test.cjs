@@ -12,10 +12,13 @@ async function setup(offline=false, logSummary=summary, logRows=rows) {
   const calls=[],downloads=[]; let frame;
   dom.window.URL.createObjectURL=blob=>{downloads.push(blob);return 'blob:test';};dom.window.URL.revokeObjectURL=()=>{};
   dom.window.HTMLAnchorElement.prototype.click=function(){downloads.push(this.download);};
-  dom.window.requestAnimationFrame = callback => {frame=callback;}; dom.window.setInterval=()=>0;
+  let poll;
+  dom.window.requestAnimationFrame = callback => {frame=callback;}; dom.window.setInterval=callback=>{poll=callback;return 0;};
   dom.window.fetch=async (url,options)=>{
     calls.push({url,options});let result;
-    if(url==='/ui/smash-ultimate-assets/catalog.json')result={fighters:[{kind:6,path:'portraits/full/kirby.png'}],stages:[{name:'Battlefield',path:'stages/BattlefieldIconSSBU.png'},{name:'Jungle Japes',path:'stages/JungleJapesIconSSBU.png'}]};
+    if(url==='/ui/battle_assets/manifest.json')result=require('../../workbench_ui/battle_assets/manifest.json');
+    else if(url.startsWith('/ui/battle_assets/fighters/'))result=require('../../workbench_ui/battle_assets/'+url.split('/ui/battle_assets/')[1]);
+    else if(url==='/ui/smash-ultimate-assets/catalog.json')result={fighters:[{kind:6,path:'portraits/full/kirby.png'}],stages:[{name:'Battlefield',path:'stages/BattlefieldIconSSBU.png'},{name:'Jungle Japes',path:'stages/JungleJapesIconSSBU.png'}]};
     else if(url==='/api/battle/library')result={logs:[{id:'abc',bytes:1000}]};
     else if(url==='/api/battle')result=JSON.parse(options.body).operation==='list'?{files:['match_1.bin'],directory:'/battle_logs'}:{id:'abc'};
     else {const query=new URL(url,dom.window.location).searchParams;const start=query.has('time_us')?Math.min(2,Math.floor(Number(query.get('time_us'))/250000)):Number(query.get('start')||0);result={summary:logSummary,start,records:logRows.slice(start),event_start:0,event_total:1,events:[{index:1,time_us:250000,type:'damage',text:'Observed damage increase'}]};}
@@ -27,13 +30,26 @@ async function setup(offline=false, logSummary=summary, logRows=rows) {
   });
   dom.window.HTMLCanvasElement.prototype.getContext=()=>context;
   dom.window.Path2D=class {constructor(path){this.path=path;}};
-  dom.window.eval(fs.readFileSync(path.join(root,'battle_canvas.js'),'utf8')+'\nwindow.BattleCanvas=BattleCanvas;');
+  for(const [file,symbol] of Object.entries({battle_assets:'BattleAssets',battle_animation:'BattleAnimation',battle_fighters:'BattleFighters',battle_stages:'BattleStages',battle_objects:'BattleObjects',battle_effects:'BattleEffects',battle_canvas:'BattleCanvas'}))
+    dom.window.eval(fs.readFileSync(path.join(root,file+'.js'),'utf8')+`\nwindow.${symbol}=${symbol};`);
+  const manifest=require('../../workbench_ui/battle_assets/manifest.json');
+  for(const entry of manifest.fighters)dom.window.BattleAssets.register(require('../../workbench_ui/battle_assets/'+entry.path));
   dom.window.eval(fs.readFileSync(path.join(root,'battle.js'),'utf8') + '\nwindow.__battleTestEval = expression => eval(expression);');
   dom.window.__paintCalls=[];dom.window.__fighterCalls=[];
   dom.window.__battleTestEval('const originalPaint=paint; paint=(tag,a,text)=>{window.__paintCalls.push({tag,a,text});originalPaint(tag,a,text);}; const originalFighter=BattleCanvas.drawFighter; BattleCanvas.drawFighter=(ctx,f,...rest)=>{window.__fighterCalls.push({...f});originalFighter(ctx,f,...rest);};');
   const flush=()=>new Promise(resolve=>setImmediate(resolve)); await flush();
-  return {dom,calls,downloads,draws,flush,tick:()=>frame(dom.window.performance.now()+300),$:id=>dom.window.document.getElementById(id)};
+  return {dom,calls,downloads,draws,flush,poll:()=>poll(),tick:()=>frame(dom.window.performance.now()+300),$:id=>dom.window.document.getElementById(id)};
 }
+
+test('capture losses prevent trails, smoothing and inferred damage sparks',async t=>{
+  const logRows=rows.map((row,index)=>({...row,time_us:index*16000,stage:0,losses:index===1?[{reason:2,name:'Invalid observation'}]:[],fighters:row.fighters.map(f=>({...f,situation:0,kind:0,stocks:'3'}))}));
+  const h=await setup(false,summary,logRows);t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  h.$('next').click();await h.flush();
+  h.dom.window.__paintCalls.length=0;h.dom.window.__battleTestEval('renderArena(currentRow)');
+  assert.ok(!h.dom.window.__paintCalls.some(call=>['inferred-damage-spark','observed-trail'].includes(call.a['data-cue'])));
+  assert.equal(h.dom.window.__battleTestEval('continuousSamples(records[0],records[1])'),false);
+});
 
 test('library selection decodes safely, seeks events, steps and plays',async t=>{
   const h=await setup();t.after(()=>h.dom.window.close());
@@ -72,6 +88,86 @@ test('match outcome distinguishes authoritative ties from interrupted unknown re
   assert.ok(!unknown.$('match-result').classList.contains('confirmed'));
 });
 
+test('sample cards preserve zero and unavailable values while map layers are hidden',async t=>{
+  const logRows=rows.map(row=>({...row,fighters:row.fighters.map(f=>({...f,situation:0,damage:0,stocks:'0',shield:[0,50]}))}));
+  const h=await setup(false,summary,logRows);t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.match(h.$('sample-stats').textContent,/Sample: 1\/3/);
+  assert.match(h.$('sample-stats').textContent,/Stage: unavailable/);
+  const cards=h.$('fighters').textContent;
+  assert.match(cards,/Damage: 0.0%/);assert.match(cards,/Stocks: 0/);
+  h.$('show-fighters').checked=false;h.$('show-fighters').dispatchEvent(new h.dom.window.Event('change'));
+  assert.equal(h.$('fighters').textContent,cards);
+  const checkbox=h.$('fighter-filters').querySelector('input');checkbox.checked=false;checkbox.dispatchEvent(new h.dom.window.Event('change'));
+  assert.equal(h.$('fighters').textContent,cards);
+});
+
+test('clearing or failing a recording removes stale winner, telemetry and canvas',async t=>{
+  const h=await setup(false,{...summary,winner_entries:[0]});t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.ok(h.$('match-result').classList.contains('confirmed'));
+  h.$('library').value='';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.equal(h.$('sample-stats').textContent,'No sample');
+  assert.equal(h.$('seek').value,'0');assert.equal(h.$('seek').max,'0');
+  assert.ok(!h.$('match-result').classList.contains('confirmed'));
+  assert.doesNotMatch(h.$('match-result').textContent,/Recorded winner/);
+  h.dom.window.fetch=async()=>{throw new Error('Broken recording');};
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.match(h.$('status').textContent,/Broken recording/);
+  assert.equal(h.$('export-json').disabled,true);
+  assert.equal(h.$('fighters').children.length,0);
+});
+
+test('query table updates typed readings and raw precision on sample navigation',async t=>{
+  const logRows=rows.map(row=>({...row,queries:[{name:'flag',query:5,source:'native',value_type:'bool',value:row.index===0?false:true,raw_value:'18446744073709551615',args:['0'],time_us:'0',object:42,update:'0'}]}));
+  const h=await setup(false,summary,logRows);t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.equal(h.$('queries').querySelectorAll('tbody tr').length,1);
+  assert.match(h.$('queries').textContent,/Typed value \(bool\): false/);
+  assert.match(h.$('queries').textContent,/18446744073709551615/);
+  h.$('next').click();await h.flush();
+  assert.match(h.$('queries').textContent,/Typed value \(bool\): true/);
+  assert.equal(h.$('queries').querySelectorAll('tbody tr').length,1);
+});
+
+test('failed non-JSON requests retain actionable HTTP context',async t=>{
+  const h=await setup();t.after(()=>h.dom.window.close());
+  h.dom.window.fetch=async()=>({ok:false,status:503,json:async()=>{throw new SyntaxError('Unexpected token');}});
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.match(h.$('status').textContent,/HTTP 503/);
+  assert.equal(h.$('export-json').disabled,true);
+});
+
+test('unknown capture-loss timestamps are never displayed as zero seconds',async t=>{
+  const h=await setup();t.after(()=>h.dom.window.close());
+  h.dom.window.__battleTestEval('renderEvents({event_total:1,event_start:0,events:[{index:0,time_us:null,text:"Unknown loss range"}]})');
+  assert.match(h.$('events').textContent,/Time unavailable/);
+  assert.doesNotMatch(h.$('events').textContent,/0.000s/);
+});
+
+test('library polling shows new archives without changing the loaded recording',async t=>{
+  const h=await setup();t.after(()=>h.dom.window.close());
+  h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  const raw=h.$('raw').textContent;
+  h.dom.window.fetch=async()=>({ok:true,json:async()=>({logs:[{id:'new',bytes:512}]})});
+  h.poll();await h.flush();
+  assert.equal(h.$('library').value,'abc');
+  assert.ok([...h.$('library').options].some(option=>option.value==='new'));
+  assert.equal(h.$('raw').textContent,raw);
+});
+
+test('local import accepts the backend 24 MiB budget and rejects larger files',async t=>{
+  const h=await setup();t.after(()=>h.dom.window.close());
+  let size=19*1024*1024;
+  Object.defineProperty(h.$('import'),'files',{get:()=>[{size}]});
+  h.dom.window.FileReader=class {readAsDataURL(){this.result='data:application/octet-stream;base64,AAAA';this.onload();}};
+  h.$('import').dispatchEvent(new h.dom.window.Event('change'));await h.flush();await h.flush();
+  assert.ok(h.calls.some(call=>call.url==='/api/battle'&&JSON.parse(call.options.body).operation==='import'));
+  const before=h.calls.length;size=24*1024*1024+1;
+  h.$('import').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  assert.equal(h.calls.length,before);assert.match(h.$('status').textContent,/24 MiB/);
+});
+
 test('FTP grouped flow is explicit and invalidates files when target changes',async t=>{
   const h=await setup();t.after(()=>h.dom.window.close());
   assert.equal(h.calls.some(call=>call.url==='/api/battle'),false);
@@ -100,7 +196,7 @@ test('current recording coverage, objects, contacts and lifecycle placeholders a
   assert.match(h.$('fighters').textContent,/Attack-observed object/);
   assert.match(h.$('fighters').textContent,/Surface down/);
   assert.match(h.$('fighters').textContent,/Lifecycle packet/);
-  assert.ok(h.draws.some(call=>call.method==='rect' && call.args[2]===8));
+  assert.ok(h.draws.some(call=>call.method==='ellipse' && call.args[2]===6 && call.args[3]===4));
   assert.ok(h.draws.some(call=>call.method==='arc' && call.args[2]===4));
   assert.match(h.$('clock').textContent,/Interval 16.67 ms/);
 });
@@ -218,7 +314,8 @@ test('v4 missing values and coverage remain unavailable, not fabricated zeros',a
   logRows[0].capture_coverage=null;logRows[1].queries=[];logRows[1].controllers=[];
   const h=await setup(false,logSummary,logRows);t.after(()=>h.dom.window.close());
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
-  assert.match(h.$('queries').textContent,/Typed value \(f32\): unavailable · raw value bits 18446744073709551615/);
+  assert.match(h.$('queries').querySelector('.query-value').textContent,/Typed value \(f32\): unavailable/);
+  assert.match(h.$('queries').textContent,/raw value bits 18446744073709551615/);
   assert.match(h.$('controller').textContent,/verified-current unavailable/);
   assert.match(h.$('controller').textContent,/Physical: not recorded in this sample/);
   assert.match(h.$('capture-coverage').textContent,/counts were not recorded/);
@@ -311,7 +408,7 @@ test('local fighter portraits and selected stage backdrops render with fallback'
   const visualRows=rows.map(row=>({...row,fighters:row.fighters.map(f=>({...f,kind:6,situation:0}))}));
   const h=await setup(false,summary,visualRows);t.after(()=>h.dom.window.close());
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
-  assert.match(h.$('asset-status').textContent,/world-scaled fighter profiles/);
+  assert.match(h.$('asset-status').textContent,/individually editable character definitions/);
   assert.ok(h.draws.some(call=>call.method==='ellipse'));
   h.$('stage-art').selectedIndex=1;h.$('stage-art').dispatchEvent(new h.dom.window.Event('change'));
   assert.match(h.dom.window.__battleTestEval('recordedStageArt(currentRow)'),/BattlefieldIconSSBU.png$/);
@@ -398,7 +495,7 @@ test('arena smoothing moves only visual positions and pause restores the recorde
   }
 });
 
-test('match framing preserves stage scale and never enlarges thumbnail scenery',async t=>{
+test('match framing preserves world scale while stage artwork covers the canvas',async t=>{
   const h=await setup();t.after(()=>h.dom.window.close());
   const c=h.dom.window.BattleCanvas;
   const view=c.camera([{x:-60,y:0,height:24},{x:60,y:0,height:24}],c.stageInfo(0));
@@ -412,7 +509,11 @@ test('match framing preserves stage scale and never enlarges thumbnail scenery',
   const thumbnail={naturalWidth:108,naturalHeight:90};
   c.drawStage(ctx,c.stageInfo(0),thumbnail,view.x,view.y);
   const image=h.draws.find(d=>d.method==='drawImage');
-  assert.equal(image.args[3],108);assert.equal(image.args[4],90);
+  assert.equal(image.args[3],800);
+  assert.ok(image.args[4]>=450);
+  assert.equal(image.args[1],0);
+  assert.ok(image.args[2]<=0);
+  assert.ok(h.draws.some(d=>d.method==='clip'));
   assert.ok(Math.abs(image.args[3]/image.args[4]-108/90)<1e-8);
   assert.equal(c.viewport.width/c.viewport.height,16/9);
 });
@@ -421,7 +522,7 @@ test('roster body rigs and native scale render consistently through recorded pos
   const h=await setup();t.after(()=>h.dom.window.close());
   const c=h.dom.window.BattleCanvas,ctx=h.$('arena').getContext('2d');
   assert.ok(c.fighterMetrics({kind:6}).height<c.fighterMetrics({kind:22}).height);
-  assert.equal(c.fighterMetrics({kind:22,battle:{scale:2}}).height,48);
+  assert.equal(c.fighterMetrics({kind:22,battle:{scale:2}}).height,2*c.fighterMetrics({kind:22}).height);
   assert.equal(c.appearance(37).rig,'quadruped');assert.equal(c.appearance(45).rig,'robot');
   for(let kind=0;kind<c.profiles.length;kind++) for(const status_name of ['Wait','Run','Jump','Attack Air','Guard','Damage','Cliff Wait']) {
     h.draws.length=0;c.drawFighter(ctx,{kind,status_name,frame:12,vx:2,facing:-1,battle:{scale:1,motion_end:30}},0,0,0);

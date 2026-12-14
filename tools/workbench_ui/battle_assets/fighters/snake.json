@@ -1,0 +1,33 @@
+{
+  "kind": 34,
+  "name": "Snake",
+  "body": "#596961",
+  "accent": "#34433d",
+  "traits": [
+    "headband",
+    "beard",
+    "blaster"
+  ],
+  "rig": "human",
+  "height": 26,
+  "width": 0.98,
+  "colors": {
+    "hair": "#4d392d",
+    "pants": "#4b5b53",
+    "gloves": "#303b34",
+    "boots": "#303b34",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 0.94,
+    "shoulders": 1.18,
+    "legs": 1.14,
+    "hands": 1,
+    "shoes": 1.05,
+    "stance": -0.6,
+    "lean": 0.09
+  }
+}

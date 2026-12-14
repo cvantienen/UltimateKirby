@@ -1,0 +1,32 @@
+{
+  "kind": 40,
+  "name": "Lucas",
+  "body": "#e65134",
+  "accent": "#f4d553",
+  "traits": [
+    "stripes",
+    "hair",
+    "spiky"
+  ],
+  "rig": "human",
+  "height": 15,
+  "width": 0.91,
+  "colors": {
+    "hair": "#f2d453",
+    "pants": "#3e67b3",
+    "boots": "#b14b35",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.75
+  },
+  "model": {
+    "head": 1.2,
+    "shoulders": 0.88,
+    "legs": 0.87,
+    "hands": 1,
+    "shoes": 1.1,
+    "stance": -0.12,
+    "lean": 0.01
+  }
+}

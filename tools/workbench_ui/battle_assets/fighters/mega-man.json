@@ -1,0 +1,34 @@
+{
+  "kind": 49,
+  "name": "Mega Man",
+  "body": "#40b7ee",
+  "accent": "#2464b5",
+  "traits": [
+    "helmet",
+    "cannon",
+    "armor",
+    "small"
+  ],
+  "rig": "human",
+  "height": 18,
+  "width": 1.1,
+  "colors": {
+    "hair": "#37333a",
+    "skin": "#edc9aa",
+    "boots": "#2464b5",
+    "gloves": "#2464b5",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1.05,
+    "shoulders": 1.08,
+    "legs": 0.87,
+    "hands": 1.1,
+    "shoes": 1.26,
+    "stance": -0.4,
+    "lean": 0.03
+  }
+}

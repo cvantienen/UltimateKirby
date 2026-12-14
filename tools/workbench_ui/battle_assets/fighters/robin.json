@@ -1,0 +1,32 @@
+{
+  "kind": 56,
+  "name": "Robin",
+  "body": "#4b3656",
+  "accent": "#e8e7de",
+  "traits": [
+    "coat",
+    "hair",
+    "sword",
+    "book"
+  ],
+  "rig": "human",
+  "height": 24,
+  "width": 0.98,
+  "colors": {
+    "hair": "#e8e7de",
+    "pants": "#34313d",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1,
+    "shoulders": 1.02,
+    "legs": 1.06,
+    "hands": 1,
+    "shoes": 1,
+    "stance": -0.55,
+    "lean": 0.02
+  }
+}

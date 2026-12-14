@@ -1,0 +1,28 @@
+{
+  "kind": 28,
+  "name": "Mr. Game & Watch",
+  "body": "#151d26",
+  "accent": "#151d26",
+  "traits": [
+    "flat",
+    "cap"
+  ],
+  "rig": "human",
+  "height": 18,
+  "width": 1,
+  "colors": {
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1,
+    "shoulders": 1,
+    "legs": 1,
+    "hands": 1,
+    "shoes": 1,
+    "stance": -0.2,
+    "lean": 0
+  }
+}

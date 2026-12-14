@@ -1,0 +1,33 @@
+{
+  "kind": 18,
+  "name": "Dr. Mario",
+  "body": "#f4f4ed",
+  "accent": "#776b71",
+  "traits": [
+    "moustache",
+    "coat",
+    "doctor",
+    "big_nose"
+  ],
+  "rig": "human",
+  "height": 18,
+  "width": 1.08,
+  "colors": {
+    "hair": "#593c28",
+    "pants": "#dddde4",
+    "gloves": "#fff8e9",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1.12,
+    "shoulders": 1.08,
+    "legs": 0.85,
+    "hands": 1.2,
+    "shoes": 1.12,
+    "stance": -0.12,
+    "lean": 0.01
+  }
+}

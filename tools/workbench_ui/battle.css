@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }
 fieldset {
   border: 1px solid #39414d;
   border-radius: 8px;
@@ -213,17 +214,79 @@ output {
   display: block;
   margin-top: 8px;
 }
-@media (max-width: 800px) {
-  main {
-    grid-template-columns: 1fr;
-    padding: 12px;
-  }
-  header {
-    padding: 18px;
-  }
-  aside {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 12px;
-  }
+:root {
+  font: 14px/1.45 system-ui, sans-serif;
+  --panel: #111a2a;
+  --line: #25334b;
+  --accent: #77b7ff;
+}
+body { background: radial-gradient(ellipse at top right, #18304b55, transparent 55%), #090e19; }
+header { display: flex; align-items: center; flex-wrap: wrap; gap: 16px 28px; padding: 18px 24px; background: #0d1524; border-color: var(--line); }
+header h1 { margin: 2px 0; font-size: 24px; letter-spacing: -0.6px; }
+header p { margin: 0; font-size: 12px; }
+header nav { display: flex; flex-wrap: wrap; gap: 16px; margin-left: auto; }
+header a { text-decoration: none; }
+.eyebrow { color: var(--accent); font-size: 10px; letter-spacing: 1.5px; font-weight: 700; }
+main { grid-template-columns: 260px minmax(0, 1fr); max-width: 1760px; padding: 20px; gap: 20px; }
+main > *, .telemetry-grid > * { min-width: 0; }
+section { background: var(--panel); border-color: var(--line); padding: 16px; border-radius: 12px; }
+section[id] { scroll-margin-top: 16px; }
+aside { display: flex; flex-direction: column; gap: 14px; }
+aside > section { order: -1; margin: 0; }
+aside button { width: 100%; }
+.source-panel { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.source-panel > summary { padding: 16px; }
+.source-panel section { border: 0; margin: 0; padding-top: 0; }
+summary { cursor: pointer; color: #c8d8f0; font-weight: 600; }
+details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.recording-notes, .replay-settings { margin: 14px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.badge { padding: 2px 8px; margin-left: 6px; border-radius: 20px; background: #293b55; font-variant-numeric: tabular-nums; }
+button, select, .controls input[type="number"] { background: #172338; border-color: #354663; }
+button:hover:not(:disabled) { background: #243651; border-color: var(--accent); }
+#play { background: #255eae; border-color: #457dcd; min-width: 90px; }
+input[type="range"], input[type="checkbox"] { accent-color: var(--accent); }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.metric { padding: 10px 12px; background: #0c1423; border: 1px solid var(--line); border-radius: 8px; font-variant-numeric: tabular-nums; }
+.metric-label { display: block; color: #a1aec6; font-size: 11px; font-weight: 500; }
+.metric-value { display: block; margin-top: 4px; font-size: 17px; color: #e8eef9; }
+#summary .metric-value { font-size: 14px; }
+#sample-stats { margin: 12px 0; }
+#sample-quality { font-size: 12px; background: #0c1423; }
+#fighters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); margin: 14px 0; }
+.fighter { min-width: 0; border-radius: 10px; background: #172338; padding: 14px; }
+.fighter h3 { margin: 0 0 12px; color: #d9e8ff; }
+.fighter p { margin: 7px 0; font-size: 12px; overflow-wrap: anywhere; }
+.fighter-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.fighter-stats .metric { padding: 8px; }
+.fighter-stats .metric-value { font-size: 16px; }
+.telemetry-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.telemetry-grid section { margin: 0; overflow-wrap: anywhere; }
+.telemetry-grid section > p { font-size: 12px; }
+.telemetry-grid section:nth-child(3) { grid-column: 1 / -1; }
+#controller, #losses { display: grid; gap: 10px; }
+#controller > div, #losses > div, #queries > div { padding: 10px; background: #0c1423; border: 1px solid var(--line); border-radius: 8px; }
+#queries { max-height: 560px; overflow: auto; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
+caption { text-align: left; padding: 8px 0; color: #a1aec6; }
+th { text-align: left; color: #bcd4f8; background: #172338; position: sticky; top: 0; }
+th, td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+td p { margin: 0 0 5px; }
+.query-value { font-weight: 650; color: #9be0b2; }
+#events { display: grid; gap: 5px; max-height: 500px; overflow: auto; }
+#events button { border-color: var(--line); margin: 0; font-variant-numeric: tabular-nums; }
+#clock { font-variant-numeric: tabular-nums; }
+@media (max-width: 1050px) {
+  main { grid-template-columns: 1fr; }
+  aside { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
+}
+@media (max-width: 650px) {
+  main { padding: 10px; gap: 10px; }
+  header { padding: 16px; }
+  header nav { margin-left: 0; width: 100%; }
+  aside, .telemetry-grid { grid-template-columns: 1fr; }
+  .telemetry-grid section:nth-child(3) { grid-column: auto; }
+  section { padding: 12px; }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fighter-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  th, td { padding: 6px; }
 }

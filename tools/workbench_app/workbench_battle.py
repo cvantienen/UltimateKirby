@@ -584,7 +584,7 @@ class BattleLogs:
             parsed = self.cached[1]
             if time_us is not None:
                 start = max(0, bisect.bisect_right(parsed['records'], time_us, key=lambda row: row['time_us']) - 1)
-            if start < 0 or event_start < 0 or event_type not in ('all', 'status', 'damage', 'stock', 'gap'):
+            if start < 0 or event_start < 0 or event_type not in ('all', 'status', 'damage', 'stock', 'gap', 'loss'):
                 raise ValueError('Invalid battle log page')
             events = parsed['events'] if event_type == 'all' else [event for event in parsed['events'] if event['type'] == event_type]
             return {'id': identity, 'summary': parsed['summary'], 'start': start,

@@ -1,0 +1,33 @@
+{
+  "kind": 20,
+  "name": "Falco",
+  "body": "#4676c0",
+  "accent": "#eee7db",
+  "traits": [
+    "bird",
+    "jacket",
+    "blaster",
+    "muzzle"
+  ],
+  "rig": "human",
+  "height": 23,
+  "width": 0.93,
+  "colors": {
+    "skin": "#4676c0",
+    "pants": "#52566c",
+    "boots": "#b1b7be",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1.02,
+    "shoulders": 1.03,
+    "legs": 1.14,
+    "hands": 1.08,
+    "shoes": 1.08,
+    "stance": -0.5,
+    "lean": 0.1
+  }
+}

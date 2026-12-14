@@ -1,0 +1,30 @@
+{
+  "kind": 16,
+  "name": "Sheik",
+  "body": "#4e619a",
+  "accent": "#eee8de",
+  "traits": [
+    "ninja",
+    "scarf"
+  ],
+  "rig": "human",
+  "height": 24,
+  "width": 0.84,
+  "colors": {
+    "hair": "#dbcaa1",
+    "pants": "#4c5675",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 0.9,
+    "shoulders": 0.88,
+    "legs": 1.16,
+    "hands": 0.92,
+    "shoes": 0.98,
+    "stance": -0.85,
+    "lean": 0.1
+  }
+}

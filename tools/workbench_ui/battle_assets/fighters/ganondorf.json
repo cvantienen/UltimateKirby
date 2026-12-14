@@ -1,0 +1,34 @@
+{
+  "kind": 24,
+  "name": "Ganondorf",
+  "body": "#554773",
+  "accent": "#cd733b",
+  "traits": [
+    "cape",
+    "armor",
+    "hair",
+    "jewel"
+  ],
+  "rig": "human",
+  "height": 29,
+  "width": 1.18,
+  "colors": {
+    "hair": "#b65332",
+    "skin": "#849172",
+    "pants": "#3b3542",
+    "boots": "#5e5668",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.38
+  },
+  "model": {
+    "head": 0.94,
+    "shoulders": 1.35,
+    "legs": 1.06,
+    "hands": 1.12,
+    "shoes": 1.16,
+    "stance": -0.35,
+    "lean": 0.09
+  }
+}

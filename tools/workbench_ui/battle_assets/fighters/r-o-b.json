@@ -1,0 +1,28 @@
+{
+  "kind": 45,
+  "name": "R.O.B.",
+  "body": "#dad8ce",
+  "accent": "#b35953",
+  "traits": [
+    "robot",
+    "visor"
+  ],
+  "rig": "robot",
+  "height": 24,
+  "width": 1.05,
+  "colors": {
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1,
+    "shoulders": 1,
+    "legs": 1,
+    "hands": 1,
+    "shoes": 1,
+    "stance": -0.35,
+    "lean": 0
+  }
+}

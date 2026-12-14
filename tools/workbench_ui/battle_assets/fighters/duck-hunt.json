@@ -1,0 +1,29 @@
+{
+  "kind": 59,
+  "name": "Duck Hunt",
+  "body": "#a8784a",
+  "accent": "#4694ba",
+  "traits": [
+    "quadruped",
+    "ears",
+    "bird"
+  ],
+  "rig": "quadruped",
+  "height": 16,
+  "width": 1.05,
+  "colors": {
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.7
+  },
+  "model": {
+    "head": 1,
+    "shoulders": 1,
+    "legs": 1,
+    "hands": 1,
+    "shoes": 1,
+    "stance": -0.1,
+    "lean": 0.04
+  }
+}

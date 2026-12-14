@@ -1,0 +1,33 @@
+{
+  "kind": 67,
+  "name": "Simon",
+  "body": "#a9824b",
+  "accent": "#c7ad69",
+  "traits": [
+    "hair",
+    "headband",
+    "whip",
+    "bulky"
+  ],
+  "rig": "human",
+  "height": 27,
+  "width": 1.14,
+  "colors": {
+    "hair": "#c09a63",
+    "pants": "#5c4235",
+    "boots": "#70543b",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 0.96,
+    "shoulders": 1.28,
+    "legs": 1.04,
+    "hands": 1.1,
+    "shoes": 1.15,
+    "stance": -0.6,
+    "lean": 0.05
+  }
+}

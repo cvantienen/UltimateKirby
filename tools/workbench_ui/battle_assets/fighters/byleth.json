@@ -1,0 +1,32 @@
+{
+  "kind": 86,
+  "name": "Byleth",
+  "body": "#383c53",
+  "accent": "#669d94",
+  "traits": [
+    "coat",
+    "hair",
+    "sword",
+    "long_hair"
+  ],
+  "rig": "human",
+  "height": 26,
+  "width": 0.89,
+  "colors": {
+    "hair": "#547f74",
+    "pants": "#252d3b",
+    "eyes": "#406ab2"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 0.97,
+    "shoulders": 1.02,
+    "legs": 1.16,
+    "hands": 0.96,
+    "shoes": 1.02,
+    "stance": -0.55,
+    "lean": 0.02
+  }
+}

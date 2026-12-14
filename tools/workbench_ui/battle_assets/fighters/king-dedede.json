@@ -1,0 +1,31 @@
+{
+  "kind": 42,
+  "name": "King Dedede",
+  "body": "#dd4745",
+  "accent": "#e3bc42",
+  "traits": [
+    "round",
+    "robe",
+    "cap",
+    "hammer",
+    "bird"
+  ],
+  "rig": "round",
+  "height": 25,
+  "width": 1.2,
+  "colors": {
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 1,
+    "shoulders": 1.2,
+    "legs": 0.8,
+    "hands": 1.1,
+    "shoes": 1.28,
+    "stance": -0.45,
+    "lean": 0.08
+  }
+}

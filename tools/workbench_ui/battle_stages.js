@@ -1,0 +1,140 @@
+"use strict";
+const BattleStages = (() => {
+  const viewport = {width:800, height:450};
+  const stageGroups = [
+    [0, "Battlefield", "battle", 1], [2, "Big Battlefield", "battle", 0],
+    [3, "Final Destination", "space", 1], [5, "Peachs Castle", "castle"],
+    [8, "Kongo Jungle", "jungle"], [11, "Hyrule Castle", "castle"],
+    [14, "Super Happy Tree", "dream"], [17, "Dream Land", "dream"],
+    [20, "Saffron City", "city"], [23, "Mushroom Kingdom", "castle"],
+    [26, "Princess Peachs Castle", "castle"], [29, "Rainbow Cruise", "dream"],
+    [32, "Kongo Falls", "jungle"], [35, "Jungle Japes", "jungle"],
+    [38, "Great Bay", "sea"], [41, "Temple", "castle"],
+    [44, "Yoshis Story", "dream"], [47, "Yoshis Island Melee", "dream"],
+    [50, "Fountainof Dreams", "dream"], [53, "Green Greens", "dream"],
+    [56, "Corneria", "space"], [59, "Venom", "space"],
+    [62, "Brinstar", "space"], [65, "Onett", "city"],
+    [68, "Pokemon Stadium", "stadium"], [71, "BrinstarDepths", "space"],
+    [74, "Fourside", "city"], [77, "BigBlue", "city"], [80, "MushroomKingdomII", "castle"],
+    [83, "DelfinoPlaza", "sea"], [86, "YoshisIsland", "dream"], [89, "LylatCruise", "space"],
+    [92, "BridgeofEldin", "castle"], [95, "Smashville", "city"], [98, "Skyworld", "dream"],
+    [101, "CastleSiege", "castle"], [104, "WarioWareInc", "city"],
+    [107, "Pokemon Stadium2", "stadium"], [110, "Halberd", "space"],
+    [113, "ShadowMosesIsland", "castle"], [116, "NewPorkCity", "city"],
+    [119, "Summit", "sea"], [122, "Norfair", "space"], [125, "Figure-8Circuit", "city"],
+    [128, "FrigateOrpheon", "space"], [131, "DistantPlanet", "jungle"],
+    [134, "MushroomyKingdom", "castle"], [137, "PortTownAeroDive", "city"],
+    [140, "LuigisMansion", "castle"], [143, "PirateShip", "sea"],
+    [146, "SpearPillar", "castle"], [149, "75m", "city"], [152, "MarioBros", "castle"],
+    [155, "Hanenbow", "jungle"], [158, "GreenHillZone", "dream"],
+    [161, "3DLand", "castle"], [164, "GoldenPlains", "dream"], [167, "PaperMario", "castle"],
+    [170, "GerudoValley", "castle"], [173, "SpiritTrain", "city"],
+    [176, "UnovaPokemonLeague", "stadium"], [179, "PrismTower", "city"],
+    [182, "ArenaFerox", "castle"], [185, "ResetBombForest", "jungle"],
+    [188, "TortimerIsland", "sea"], [191, "BoxingRing", "stadium"], [194, "BoxingRing", "stadium"],
+    [197, "GaurPlain", "jungle"], [200, "LivingRoom", "city"], [203, "FindMii", "castle"],
+    [206, "TomodachiLife", "city"], [209, "PictoChat2", "training"], [212, "WilyCastle", "castle"],
+    [215, "Magicant", "dream"], [218, "DreamLandGB", "dream"], [221, "BalloonFight", "dream"],
+    [224, "MuteCitySNES", "city"], [227, "MushroomKingdomU", "castle"], [230, "MarioGalaxy", "space"],
+    [233, "MarioCircuit", "city"], [236, "Skyloft", "castle"], [239, "TheGreatCaveOffensive", "dream"],
+    [242, "KalosPokemonLeague", "stadium"], [245, "Coliseum", "castle"], [248, "PalutenasTemple", "castle"],
+    [251, "Gamer", "city"], [254, "GardenofHope", "jungle"], [257, "TownandCity", "city"],
+    [260, "WiiFitStudio", "training"], [263, "WreckingCrew", "city"], [266, "Pilotwings", "sea"],
+    [269, "WuhuIsland", "sea"], [272, "WindyHillZone", "dream"], [275, "Pac-Land", "dream"],
+    [278, "FlatZoneX", "training"], [281, "DuckHunt", "jungle"], [284, "SuzakuCastle", "castle"],
+    [287, "SuperMarioMaker", "castle"], [290, "Midgar", "city"], [293, "UmbraClockTower", "castle"],
+    [296, "MorayTowers", "city"], [299, "DraculasCastle", "castle"], [302, "GreatPlateauTower", "castle"],
+    [305, "NewDonkCityHall", "city"], [308, "Training", "training", 0],
+    [311, "ShamFight", "training", 0], [328, "Mementos", "city"],
+    [332, "YggdrasilsAltar", "castle"], [335, "SpiralMountain", "jungle"],
+    [338, "KingofFightersStadium", "stadium"], [341, "GarregMachMonastery", "castle"],
+    [344, "SpringStadium", "stadium"], [347, "Small Battlefield", "battle", 0],
+    [348, "MinecraftWorld", "jungle"], [351, "NorthernCave", "space"],
+    [355, "CloudSeaofAlrest", "sea"], [358, "MishimaDojo", "castle"], [361, "HollowBastion", "castle"],
+  ];
+  function stageInfo(id) {
+    if (!Number.isInteger(id) || id < 0) return {name: "Unknown stage", theme: "space", form: "unknown"};
+    for (const [base, name, theme, variants = 2] of stageGroups) {
+      if (id >= base && id <= base + variants) {
+        const form = id === base ? "normal" : id === base + 1 ? "omega" : "battlefield";
+        return {name, theme, form};
+      }
+    }
+    return {name: id == null ? "Unknown stage" : `Stage ${id}`, theme: "space", form: "unknown"};
+  }
+  function camera(points, info = stageInfo(null)) {
+    const valid = points.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y));
+    const wide = info.name === "Big Battlefield";
+    const half = wide ? 115 : 90;
+    const left = Math.min(-half, ...valid.map(p => p.x - 18));
+    const right = Math.max(half, ...valid.map(p => p.x + 18));
+    const bottom = Math.min(-20, ...valid.map(p => p.y - 12));
+    const top = Math.max(wide ? 105 : 70, ...valid.map(p => p.y + (p.height || 24) + 12));
+    const scale = Math.min(3.7, 720 / (right - left), 320 / (top - bottom));
+    return {scale, centerX:(left+right)/2, centerY:(top+bottom)/2,
+      x: value => 400 + (value - (left + right) / 2) * scale,
+      y: value => 208 - (value - (top + bottom) / 2) * scale};
+  }
+  function drawStage(ctx, info, backdrop, x, y) {
+    const palettes = {jungle:["#142b36", "#568363", "#b6b97a"], sea:["#263c68", "#75aeb9", "#ded4a1"],
+      dream:["#524783", "#d69ec7", "#c1e3bc"], castle:["#35465b", "#a6b4bd", "#c8ad83"],
+      city:["#323b65", "#af8b85", "#a4c5b2"], stadium:["#10243c", "#346c82", "#8fccbd"],
+      battle:["#283853", "#887b9c", "#c5b5ae"], training:["#233545", "#536d80", "#a5c4d4"],
+      space:["#111a33", "#484469", "#b0a6ca"]};
+    const [sky, horizon, ground] = palettes[info.theme] || palettes.space;
+    const gradient = ctx.createLinearGradient(0, 0, 0, viewport.height);
+    gradient.addColorStop(0, sky); gradient.addColorStop(1, horizon);
+    ctx.fillStyle = gradient; ctx.fillRect(0,0,800,viewport.height);
+    const hasBackdrop = backdrop && Number.isFinite(backdrop.naturalWidth) && backdrop.naturalWidth > 0 &&
+      Number.isFinite(backdrop.naturalHeight) && backdrop.naturalHeight > 0;
+    if (hasBackdrop) {
+      ctx.save();
+      ctx.beginPath();ctx.rect(0,0,viewport.width,viewport.height);ctx.clip();
+      drawImageCover(ctx,backdrop,viewport.width,viewport.height);
+      ctx.restore();
+    }
+    if (!hasBackdrop && info.theme === "training") {
+      ctx.strokeStyle="rgba(210,235,255,0.12)"; ctx.lineWidth=1;
+      for(let i=-240;i<=240;i+=20) {ctx.beginPath();ctx.moveTo(x(i),35);ctx.lineTo(x(i),330);ctx.stroke();}
+      for(let i=-40;i<=140;i+=20) {ctx.beginPath();ctx.moveTo(20,y(i));ctx.lineTo(780,y(i));ctx.stroke();}
+    } else if (!hasBackdrop) {
+      for(let i=0;i<9;i++) {
+        const px=x((i-4)*45), base=y(-25), peak=y(45+(i%3)*14);
+        ctx.fillStyle = i%2 ? "rgba(10,25,45,0.24)" : "rgba(200,225,220,0.08)";
+        ctx.beginPath();ctx.moveTo(px-90,base);ctx.lineTo(px,peak);ctx.lineTo(px+110,base);ctx.fill();
+        if(info.theme === "jungle") {
+          ctx.fillStyle="#274737";ctx.fillRect(px-6,peak,12,base-peak);
+          ctx.beginPath();ctx.ellipse(px,peak,55,25,0,0,Math.PI*2);ctx.fill();
+        }
+      }
+      if(info.theme === "sea") {ctx.fillStyle="rgba(82,173,204,0.5)";ctx.fillRect(0,y(-30),800,viewport.height-y(-30));}
+      if(info.theme === "stadium") {ctx.strokeStyle="#82c4cf";ctx.lineWidth=2;ctx.strokeRect(200,75,400,90);}
+    }
+    // Only known competitive forms get illustrative platforms; other layouts stay unknown.
+    const battle = info.form === "battlefield" || /Battlefield/.test(info.name);
+    const flat = info.form === "omega" || info.name === "Final Destination" || battle;
+    if (flat || info.theme === "training") {
+      const half = info.name === "Big Battlefield" ? 110 : 85;
+      const scale=Math.abs(x(1)-x(0));
+      const floor = y(0), left = info.theme === "training" ? 20 : x(-half), right = info.theme === "training" ? 780 : x(half);
+      ctx.fillStyle=ground;ctx.beginPath();ctx.moveTo(left,floor);ctx.lineTo(right,floor);
+      ctx.lineTo(right-6*scale,floor+8*scale);ctx.lineTo(left+6*scale,floor+8*scale);ctx.closePath();ctx.fill();
+      ctx.strokeStyle="#eef3de";ctx.lineWidth=Math.max(1,scale);ctx.beginPath();ctx.moveTo(left,floor);ctx.lineTo(right,floor);ctx.stroke();
+      const platforms = info.name === "Small Battlefield" ? [[-58,-22,27],[22,58,27]] :
+        info.name === "Big Battlefield" ? [[-78,-42,27],[42,78,27],[-52,-16,54],[16,52,54],[-18,18,81]] :
+        [[-58,-22,27],[22,58,27],[-18,18,54]];
+      if (battle) for(const [a,b,h] of platforms) {
+        ctx.strokeStyle=ground;ctx.lineWidth=2*scale;ctx.beginPath();ctx.moveTo(x(a),y(h));ctx.lineTo(x(b),y(h));ctx.stroke();
+      }
+    }
+    const shade=ctx.createLinearGradient(0,0,0,viewport.height);shade.addColorStop(0,"rgba(0,0,0,0.25)");shade.addColorStop(0.6,"transparent");shade.addColorStop(1,"rgba(0,0,0,0.55)");
+    ctx.fillStyle=shade;ctx.fillRect(0,0,800,viewport.height);
+  }
+  function drawImageCover(ctx, image, width, height) {
+    const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+    ctx.drawImage(image, (width-image.naturalWidth*scale)/2, (height-image.naturalHeight*scale)/2,
+      image.naturalWidth*scale, image.naturalHeight*scale);
+  }
+  return {viewport, stageInfo, camera, drawStage, drawImageCover};
+})();
+if (typeof module !== "undefined") module.exports = BattleStages;

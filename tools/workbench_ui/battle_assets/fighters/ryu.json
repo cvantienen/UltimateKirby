@@ -1,0 +1,33 @@
+{
+  "kind": 60,
+  "name": "Ryu",
+  "body": "#eee9da",
+  "accent": "#db413a",
+  "traits": [
+    "gi",
+    "headband",
+    "hair",
+    "fighting_stance"
+  ],
+  "rig": "human",
+  "height": 25,
+  "width": 1.08,
+  "colors": {
+    "hair": "#3e2c27",
+    "gloves": "#bc352d",
+    "boots": "#e7b68c",
+    "eyes": "#27344b"
+  },
+  "animation": {
+    "cadence": 0.5
+  },
+  "model": {
+    "head": 0.98,
+    "shoulders": 1.25,
+    "legs": 1,
+    "hands": 1.3,
+    "shoes": 1.08,
+    "stance": -1.05,
+    "lean": 0.08
+  }
+}

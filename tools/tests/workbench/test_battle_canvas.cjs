@@ -7,7 +7,7 @@ const path = require("node:path");
 const renderer = require("../../workbench_ui/battle_canvas.js");
 function context() {
   const calls = [];
-  const ctx = new Proxy({calls}, {get(target, name) {
+  const ctx = new Proxy({calls,globalAlpha:1,createLinearGradient:()=>({addColorStop(){}})}, {get(target, name) {
     if (name in target) return target[name];
     return (...args) => { assert.ok(args.filter((a) => typeof a === "number").every(Number.isFinite)); calls.push([name, ...args]); };
   }});
@@ -17,7 +17,8 @@ test("roster renders layered silhouettes, flips, and responds to recorded action
   for (let kind = 0; kind <= 0x5d; kind++) {
     const ctx = context();
     renderer.drawFighter(ctx, {kind, facing:-1, status_name:"RUN", vx:3}, 80, 90, 4);
-    assert.ok(ctx.calls.filter(([op]) => op === "fill").length > 8);
+    assert.ok(ctx.calls.some(([op]) => op === "fill"));
+    assert.ok(ctx.calls.some(([op]) => op === "restore"));
     assert.ok(ctx.calls.some(([op, x]) => op === "scale" && x < 0));
   }
   assert.equal(renderer.profile(0x73)[0], "Pyra");
@@ -31,11 +32,90 @@ test("roster renders layered silhouettes, flips, and responds to recorded action
   assert.deepEqual(renderer.pose({status_name:"RUN", frame:6}, 4), renderer.pose({status_name:"RUN", frame:6}, 20));
   renderer.drawFighter(context(), {kind:999}, 0, 0, 0);
 });
+test('full cast renders distinct deterministic silhouettes in every core pose',()=>{
+  const signatures=new Set();
+  for(let kind=0;kind<94;kind++){
+    for(const status_name of ['WAIT','RUN','JUMP','GUARD','ATTACK','DAMAGE']){
+      const f={kind,status_name,frame:8,vx:2,facing:1};const snapshot=JSON.stringify(f);
+      const first=context();renderer.drawFighter(first,f,0,0,8);
+      const second=context();renderer.drawFighter(second,f,0,0,8);
+      assert.deepEqual(first.calls,second.calls);assert.equal(JSON.stringify(f),snapshot);
+      assert.equal(first.calls.filter(([op])=>op==='save').length,first.calls.filter(([op])=>op==='restore').length);
+      if(status_name==='WAIT')signatures.add(JSON.stringify(first.calls));
+    }
+  }
+  assert.ok(signatures.size>=88,'Only intentional alternate/enemy models may share silhouettes');
+});
+test('individual proportions and stance overrides are validated and used',()=>{
+  const assets=require('../../workbench_ui/battle_assets.js');
+  const original=require('../../workbench_ui/battle_assets/fighters/mario.json');
+  const before=context();renderer.drawFighter(before,{kind:0,status_name:'WAIT'},0,0,0);
+  assets.register({...original,model:{...original.model,head:1.5,shoulders:1.5,stance:-1}});
+  const after=context();renderer.drawFighter(after,{kind:0,status_name:'WAIT'},0,0,0);
+  assert.notDeepEqual(after.calls,before.calls);assert.equal(renderer.pose({kind:0,status_name:'WAIT'},0).arm,-1);
+  assets.register({...original,model:{head:NaN,legs:-4}});
+  assert.equal(assets.appearance(0).model.head,1);assert.equal(assets.appearance(0).model.legs,1);
+  assets.register(original);
+});
+test('hitstop and missing motion frames keep poses deterministic',()=>{
+  const stopped={kind:0,status_name:'RUN',stopped:true,vx:3};
+  assert.equal(renderer.pose(stopped,4).stride,0);
+  assert.equal(renderer.pose(stopped,4).bob,0);
+  assert.deepEqual(renderer.pose(stopped,4),renderer.pose(stopped,200));
+  const run={kind:0,status_name:'RUN',vx:3};
+  assert.notEqual(renderer.pose(run,4).stride,renderer.pose(run,10).stride);
+});
+test('visual transitions blend poses without modifying telemetry or crossing hitstop',()=>{
+  const before={kind:0,status:0,status_name:'Wait',motion:'0x1',frame:3,x:0,y:0};
+  const after={...before,status:1,status_name:'Run',motion:'0x2',vx:3,x:10};
+  const snapshot=JSON.stringify([before,after]);
+  const mixed=renderer.visualFighter(before,after,0.5,12);
+  assert.equal(mixed.x,5);assert.equal(mixed.status,0);assert.equal(mixed.frame,3);
+  assert.ok(mixed.visualPose);assert.equal(JSON.stringify([before,after]),snapshot);
+  assert.equal(renderer.visualFighter({...before,stopped:true},after,0.5,12).visualPose,undefined);
+});
+test('character asset overrides invalidate only their own cached appearance',()=>{
+  const assets=require('../../workbench_ui/battle_assets.js');
+  const kirby=require('../../workbench_ui/battle_assets/fighters/kirby.json');
+  const mario=assets.appearance(0);
+  assets.register({...kirby,body:'#123456',height:15});
+  assert.equal(assets.appearance(6).body,'#123456');assert.equal(assets.appearance(0),mario);
+  assert.equal(assets.fighterMetrics({kind:6,battle:{scale:2}}).height,30);
+  assert.throws(()=>assets.register({...kirby,height:NaN}),/Invalid fighter/);
+  assets.register(kirby);
+});
+test('object smoothing retains identity and raw coordinates',()=>{
+  const objects=require('../../workbench_ui/battle_objects.js');
+  const before={id:0x10000001,kind:1,owner:'0',position:[0,0,3]};
+  const after={...before,position:[10,20,3]};
+  assert.deepEqual(objects.interpolate(before,after,0.5).position,[5,10,3]);
+  assert.equal(objects.interpolate(before,{...after,owner:'2'},0.5),before);
+  assert.deepEqual(before.position,[0,0,3]);
+  assert.deepEqual(objects.interpolate(before,after,NaN).position,[0,0,3]);
+  assert.deepEqual(objects.interpolate(before,after,2).position,[10,20,3]);
+});
 test("stage cover crop fills the canvas without distorting image aspect ratio", () => {
   const ctx = context();
   renderer.drawImageCover(ctx, {naturalWidth:400, naturalHeight:400}, 800, 360);
   const [, , x, y, width, height] = ctx.calls[0];
   assert.deepEqual([x,y,width,height], [0,-220,800,800]);
+});
+test('stage backdrops cover every viewport shape and invalid images use fallback',()=>{
+  for(const [naturalWidth,naturalHeight] of [[108,90],[1920,1080],[2000,400],[400,2000]]){
+    const ctx=context(),info=renderer.stageInfo(0),view=renderer.camera([],info);
+    renderer.drawStage(ctx,info,{naturalWidth,naturalHeight},view.x,view.y);
+    const [,image,x,y,width,height]=ctx.calls.find(([op])=>op==='drawImage');
+    assert.ok(width>=800 && height>=450);
+    assert.ok(x<=0 && y<=0 && x+width>=800 && y+height>=450);
+    assert.ok(Math.abs(width/height-image.naturalWidth/image.naturalHeight)<1e-9);
+    assert.ok(ctx.calls.some(([op])=>op==='clip'));
+  }
+  for(const image of [null,{naturalWidth:0,naturalHeight:90},{naturalWidth:108,naturalHeight:NaN}]){
+    const ctx=context(),info=renderer.stageInfo(0),view=renderer.camera([],info);
+    renderer.drawStage(ctx,info,image,view.x,view.y);
+    assert.ok(!ctx.calls.some(([op])=>op==='drawImage'));
+    assert.ok(ctx.calls.some(([op])=>op==='fillRect'));
+  }
 });
 function battleHarness() {
   const ctx = context();
@@ -46,7 +126,7 @@ function battleHarness() {
     return elements.get(id);
   };
   const storage = new Map();
-  const sandbox = {BattleCanvas:renderer, document:{getElementById:element, addEventListener(){}},
+  const sandbox = {BattleCanvas:renderer, BattleObjects:require('../../workbench_ui/battle_objects.js'),BattleEffects:require('../../workbench_ui/battle_effects.js'), document:{getElementById:element, addEventListener(){}},
     window:{devicePixelRatio:1}, localStorage:{getItem:(key) => storage.get(key)},
     Path2D:class {}, Image:class {constructor(){this.complete=true;this.naturalWidth=800;this.naturalHeight=360;}},
     requestAnimationFrame(){}, fetch:async () => {throw Error("offline fixture");}, URLSearchParams,
@@ -58,16 +138,20 @@ function battleHarness() {
 test("arena redraw clears canvas, draws stage before fighters, and scales recorded shields", () => {
   const h = battleHarness();
   h.run(`stageAssets.set('battlefield', '/stage.png');
-    globalThis.fixture = {index:4,time_us:100000,stage:'Battlefield',fighters:[
+    globalThis.fixture = {index:4,time_us:100000,stage:0,fighters:[
       {id:1,kind:0,slot:0,x:0,y:0,facing:1,status_name:'GUARD',shield:[25,50],situation:0}]};
     renderArena(fixture);`);
   const ops = h.ctx.calls;
   assert.ok(ops.findIndex(([op]) => op === "clearRect") < ops.findIndex(([op]) => op === "drawImage"));
   assert.ok(ops.findIndex(([op]) => op === "drawImage") < ops.findIndex(([op]) => op === "roundRect"));
-  assert.ok(ops.some(([op, , , rx, ry]) => op === "ellipse" && Math.abs(rx - 19.5) < 1e-9 && Math.abs(ry - 22.1) < 1e-9));
+  const shield = ops.find(([op, , , rx, ry]) => op === 'ellipse' && rx > 10 && ry > rx);
+  assert.ok(shield);
+  const partialRadius = shield[3];
   h.ctx.calls.length = 0;
   h.run("fixture.fighters[0].shield=[50,50]; renderArena(fixture);");
-  assert.ok(h.ctx.calls.some(([op, , , rx, ry]) => op === "ellipse" && rx === 30 && ry === 34));
+  const full = h.ctx.calls.find(([op, , , rx, ry]) => op === 'ellipse' && rx > 10 && ry > rx);
+  assert.ok(full[3] > partialRadius);
+  assert.ok(Math.abs(partialRadius / full[3] - 0.65) < 1e-9);
   h.storage.set("battle-stage:2", "/stage.png");
   assert.equal(h.run("recordedStageArt({stage:2})"), "/stage.png");
   h.storage.set("battle-stage:3", "https://invalid.example/image.png");

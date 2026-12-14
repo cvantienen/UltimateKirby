@@ -1,0 +1,34 @@
+{
+  "kind": 54,
+  "name": "Palutena",
+  "body": "#f4edd4",
+  "accent": "#57bd83",
+  "traits": [
+    "dress",
+    "hair",
+    "crown",
+    "staff",
+    "tall",
+    "long_hair"
+  ],
+  "rig": "human",
+  "height": 28,
+  "width": 0.86,
+  "colors": {
+    "hair": "#57bd83",
+    "boots": "#a78c37",
+    "eyes": "#358ca2"
+  },
+  "animation": {
+    "cadence": 0.38
+  },
+  "model": {
+    "head": 0.94,
+    "shoulders": 0.85,
+    "legs": 1.18,
+    "hands": 0.9,
+    "shoes": 1,
+    "stance": -0.45,
+    "lean": 0
+  }
+}

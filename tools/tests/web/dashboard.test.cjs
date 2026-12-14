@@ -63,6 +63,14 @@ function dashboard({ fetch, offlineSmoke = false } = {}) {
   );
   return window;
 }
+test("home hides redundant workspace heading and restores tool navigation", () => {
+  const w=dashboard();
+  w.tab('home');assert.equal(w.document.getElementById('workspace-heading').hidden,true);
+  w.tab('workshop');assert.equal(w.document.getElementById('workspace-heading').hidden,false);
+  assert.equal(w.document.querySelector('.tab.active').id,'editor');
+  w.close();
+});
+
 test("grouped editing, transfer and release controls preserve preview and confirmation gates", async () => {
   const w = dashboard(),
     d = w.document,

@@ -100,6 +100,16 @@ class GuiTests(unittest.TestCase):
                 self.assertIn('cdn.jsdelivr.net', headers['Content-Security-Policy'])
                 self.assertEqual(request('GET', '/ui/operations.js')[0], 200)
                 self.assertEqual(request('GET', '/battle/')[0], 200)
+                for module in ('assets', 'animation', 'fighters', 'stages', 'objects', 'effects'):
+                    self.assertEqual(request('GET', f'/ui/battle_{module}.js')[0], 200)
+                code, manifest, headers = request('GET', '/ui/battle_assets/manifest.json')
+                self.assertEqual(code, 200)
+                self.assertIn('application/json', headers['Content-Type'])
+                definition = json.loads(request('GET', '/ui/battle_assets/fighters/kirby.json')[1])
+                self.assertEqual(definition['kind'], 6)
+                self.assertTrue(any(entry['path'] == 'fighters/kirby.json' for entry in json.loads(manifest)['fighters']))
+                for invalid in ('../battle.js', 'fighters/missing.json', 'fighters/kirby.js', 'fighters/sub/kirby.json'):
+                    self.assertEqual(request('GET', '/ui/battle_assets/' + invalid)[0], 404)
                 self.assertEqual(request('GET', '/api/state')[0], 403)
                 self.assertEqual(request('GET', '/api/state', token=token, origin='https://example.com')[0], 403)
                 state = json.loads(request('GET', '/api/state', token=token)[1])
