@@ -319,6 +319,13 @@ fn derived_attack_radius_scales_native_size_without_changing_world_endpoints() {
     assert_eq!(hitbox.radius, 3.);
     assert_eq!((hitbox.start, hitbox.end, hitbox.velocity), (facts.start, facts.end, facts.velocity));
     assert!(NativeAttackWorldFacts { scale: 0., ..facts }.derived_hitbox().is_none());
+    assert!(NativeAttackWorldFacts { unscaled_radius: -2., scale: -1.5, ..facts }.derived_hitbox().is_none());
+    for scale in [-1., f32::NAN, f32::INFINITY, 10.01] {
+        assert!(NativeAttackWorldFacts { scale, ..facts }.derived_hitbox().is_none());
+    }
+    for velocity in [[f32::NAN, 0.], [0., f32::INFINITY]] {
+        assert!(NativeAttackWorldFacts { velocity, ..facts }.derived_hitbox().is_none());
+    }
     assert!(NativeAttackWorldFacts { unscaled_radius: 101., scale: 1., ..facts }.derived_hitbox().is_none());
 }
 

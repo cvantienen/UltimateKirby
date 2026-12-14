@@ -144,6 +144,7 @@ pub(crate) struct LedgeFacts {
     pub(crate) observation: Option<LedgeObservation>,
     pub(crate) guard_ready: bool,
     pub(crate) guard_threat: bool,
+    pub(crate) guard_assessment: kirby_assist_core::policies::autopilot_guard::IncomingAssessment,
     pub(crate) guard_context: Option<GameplayContext>,
 }
 type LedgeObservation = (
@@ -157,6 +158,7 @@ pub(crate) struct DamageFacts {
     pub(crate) sdi_context: SdiContext,
     pub(crate) di_context: Option<kirby_assist_core::shared::survival::auto_di::Context>,
     pub(crate) geometry: Option<damage::GeometryCache>,
+    pub(crate) safety: Option<([f32; 2], kirby_assist_core::shared::survival::auto_di::BlastZone)>,
     pub(crate) trajectory: Option<kirby_assist_core::shared::survival::auto_di::Trajectory>,
 }
 #[derive(Clone, Copy)]
@@ -241,6 +243,10 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
         facing: 1.,
     };
     decisions::BattleSnapshot {
+        provenance: decisions::SnapshotProvenance {
+            baseline_captured: Instant::now(), completed: Instant::now(),
+            input_tick: 5, observation_sequence: 11,
+        },
         context: decisions::DecisionSnapshot {
             config,
             object_id,
@@ -313,6 +319,7 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
                 observation: None,
                 guard_ready: false,
                 guard_threat: false,
+                guard_assessment: kirby_assist_core::policies::autopilot_guard::IncomingAssessment::Clear,
                 guard_context: None,
             },
             combat: CombatFacts {
@@ -351,6 +358,7 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
                 },
                 di_context: None,
                 geometry: None,
+                safety: None,
                 trajectory: None,
             },
             oos_context: None,
@@ -385,6 +393,64 @@ fn ready_state() -> (State, ObservationPublication) {
             setup_sequence: 11,
         },
     )
+}
+
+#[test]
+fn provenance_rejects_aged_future_or_mismatched_capture_before_policy_work() {
+    let config = Config::default();
+    for case in 0..4 {
+        let (mut state, publication) = ready_state();
+        let mut captured = snapshot(&config);
+        match case {
+            0 => captured.provenance.baseline_captured = Instant::now() - Duration::from_millis(36),
+            1 => captured.provenance.completed = Instant::now() + Duration::from_secs(1),
+            2 => captured.provenance.input_tick += 1,
+            _ => captured.provenance.observation_sequence += 1,
+        }
+        decisions::evaluate(&mut state, &captured, &publication, 11);
+        assert!(state.delivery.evaluated_tick.is_none());
+        assert!(state.delivery.request_seen.is_none());
+    }
+}
+
+#[test]
+fn incoming_grab_request_respects_tech_and_committed_owners_and_retains_hitstop() {
+    use kirby_assist_core::policies::spot_dodge::{Context, Target};
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::shared::native_input::MAPPER_ZR;
+    let config = Config::default();
+    for blocked in 0..3 {
+        let (mut state, mut publication) = ready_state();
+        let mut captured = snapshot(&config);
+        captured.context.policy.grab_dodge_enabled = true;
+        captured.context.policy.dodge_lookahead = 6.;
+        captured.context.tech_obs.derived.tech = blocked == 1;
+        let own = Context {
+            object: 7, status: 0, situation: 0, motion: 1, frame: 4., rate: 1.,
+            stopped: false, can_spot_dodge: true, position: [0.; 2], velocity: [0.; 2],
+        };
+        let mut targets = [None; 8];
+        targets[0] = Some(Target {
+            id: 2, status: kirby_assist_core::fighters::native_states::CATCH,
+            motion: 2, frame: 2., rate: 1., position: [10., 0.], velocity: [0.; 2],
+            facing: -1., first: 6, last: 7, reach: 12.,
+        });
+        captured.facts.spot_observation = Some((own, targets));
+        if blocked == 2 {
+            state.delivery.action_owner.select(true, &[Intent {
+                owner: Owner::OptionRead, present: true, committed: true,
+            }]);
+        }
+        decisions::evaluate(&mut state, &captured, &publication, 11);
+        assert_eq!(state.survival.spot_dodge.output().requested, if blocked == 0 { MAPPER_ZR } else { 0 });
+        if blocked == 0 {
+            captured.facts.spot_observation = Some((Context { stopped: true, can_spot_dodge: false, ..own }, targets));
+            state.delivery.raw_tick += 1;
+            publication.tick = state.delivery.raw_tick;
+            decisions::evaluate(&mut state, &captured, &publication, 11);
+            assert_eq!(state.survival.spot_dodge.output().requested, MAPPER_ZR);
+        }
+    }
 }
 
 #[test]
@@ -481,6 +547,7 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
     snapshot.context.guard_clock.as_mut().unwrap().1.frame = 2.;
     publication.tick += 1;
     state.delivery.raw_tick = publication.tick;
+    snapshot.provenance.input_tick = publication.tick;
     decisions::evaluate(&mut state, &snapshot, &publication, 11);
     assert!(
         state.survival.autopilot_guarding,
@@ -489,6 +556,7 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
     snapshot.context.guard_clock.as_mut().unwrap().1.frame = 7.;
     publication.tick += 1;
     state.delivery.raw_tick = publication.tick;
+    snapshot.provenance.input_tick = publication.tick;
     decisions::evaluate(&mut state, &snapshot, &publication, 11);
     assert!(
         !state.survival.autopilot_guarding,

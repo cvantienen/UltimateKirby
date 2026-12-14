@@ -237,6 +237,9 @@ mod game_reader {
     pub unsafe fn attack_geometry(o: *mut Object, _: i32, _: bool) -> *const AttackGeometry {
         &actor(o).geometry
     }
+    pub unsafe fn copied_attack_geometry(o: *mut Object, slot: i32, secondary: bool) -> Option<AttackGeometry> {
+        Some(copy_attack_geometry(attack_geometry(o, slot, secondary)))
+    }
     pub unsafe fn joint_position(
         o: *mut Object,
         _: u64,
@@ -452,6 +455,24 @@ fn spacing_observer_supplies_timing_and_ranks_full_spatial_distance() {
     assert_eq!(target.actionable_in, Some(0.));
     assert_eq!(target.motion.unwrap().remaining, Some(29.));
     assert_eq!(target.attack_active, Some(true));
+    SOURCES.with(|sources| sources.borrow_mut().clear());
+}
+
+#[test]
+fn spacing_ranks_imminent_crossing_over_nearer_separating_target() {
+    let mut own = Actor::new(1);
+    for side in [-1., 1.] {
+        let mut leaving = Box::new(Actor::new(2));
+        leaving.position = [side * 25., 0., 0.];
+        leaving.velocity = [side * 4., 0.];
+        let mut incoming = Box::new(Actor::new(3));
+        incoming.position = [-side * 30., 0., 0.];
+        incoming.velocity = [side * 5., 0.];
+        SOURCES.with(|sources| *sources.borrow_mut() = vec![leaving, incoming]);
+        let target = unsafe { observations::spacing_opponent_ranked(
+            &source_reads(), own.object(), 1, 4., 20., 12.) }.unwrap();
+        assert_eq!(target.id, 3);
+    }
     SOURCES.with(|sources| sources.borrow_mut().clear());
 }
 

@@ -15,6 +15,7 @@ thread_local! {
     static READS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
     static INVALID_RESOURCES: Cell<bool> = const { Cell::new(false) };
     static POSITION_OVERRIDE: Cell<Option<[f32; 2]>> = const { Cell::new(None) };
+    static ATTACK_MODE: Cell<u8> = const { Cell::new(0) };
 }
 mod native {
     use super::*;
@@ -73,9 +74,24 @@ mod native {
     }
     pub unsafe fn grab_node(_: *mut Object, _: i32) -> u64 { 0x1234 }
     pub unsafe fn indexed_hit_status(_: *mut Object, _: i32, _: i32) -> i32 { 2 }
+    static ATTACK: AttackGeometry = AttackGeometry {
+        x: 1., y: 2., z: 3., x2: 4., y2: 5., z2: 6., size: 2., power: 7.,
+        slip: 0., hitlag: 1., sdi: 1., node: 9, angle: 45, kbg: 100, fkb: 0, bkb: 20,
+    };
     pub unsafe fn attack_geometry(_: *mut Object, _: i32, _: bool) -> *const AttackGeometry {
         READS.with(|r| r.borrow_mut().push("attack_geometry"));
-        std::ptr::null()
+        match ATTACK_MODE.with(Cell::get) {
+            0 => std::ptr::null(),
+            2 => {
+                let _nested = game_reader::cached::SampleLease::install(game_reader::cached::current());
+                &ATTACK
+            }
+            3 => {
+                WORLD.with(|w| w.borrow_mut()[0].active = false);
+                &ATTACK
+            }
+            _ => &ATTACK,
+        }
     }
     pub unsafe fn joint_position(
         _: *mut Object, _: u64, offset: *const Vector3, output: *mut Vector3, _: bool,
@@ -244,6 +260,9 @@ mod game_reader {
     pub mod capture_profile;
     #[path = "../../../src/game_reader/objects.rs"]
     pub mod objects;
+    pub fn publish_objects(sample: &sampling::MatchSample, captured: [Option<sampling::ObjectSample>; 32]) {
+        objects::publish(sample, captured);
+    }
     #[path = "../../../src/game_reader/recording.rs"]
     pub mod recording;
     #[path = "../../../src/game_reader/baseline.rs"]
@@ -329,6 +348,7 @@ fn reset() {
     READY.with(|r| r.set(true));
     INVALID_RESOURCES.with(|invalid| invalid.set(false));
     POSITION_OVERRIDE.with(|position| position.set(None));
+    ATTACK_MODE.with(|mode| mode.set(0));
     game_reader::coordinator::invalidate();
 }
 #[test]
@@ -830,6 +850,36 @@ fn spatial_queries_are_copied_deduplicated_and_invalidated_without_native_reads(
 }
 
 #[test]
+fn optional_edge_probe_exhaustion_preserves_combat_and_reserves_required_probes() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut controller = live::controller::Controller { connected: 1 };
+    let sample = unsafe { game_reader::coordinator::sample_mapper(
+        (&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let object = unsafe { native::module_accessor(1) };
+    let _sample = game_reader::cached::SampleLease::install(Some(sample));
+    let _capture = game_reader::queries::CaptureLease::acquire();
+    let delta = native::Vector2 { x: 0., y: -6. };
+    {
+        let optional = game_reader::queries::OptionalProbeLease::acquire();
+        for x in 0..96 {
+            let origin = native::Vector2 { x: x as f32, y: 2. };
+            unsafe { game_reader::queries::ray_check(object, &origin, &delta, true); }
+        }
+        let before = READS.with(|r| r.borrow().len());
+        let origin = native::Vector2 { x: 97., y: 2. };
+        assert_eq!(unsafe { game_reader::queries::ray_check(object, &origin, &delta, true) }, 0);
+        assert_eq!(READS.with(|r| r.borrow().len()), before);
+        assert!(!optional.complete());
+        assert!(game_reader::cached::complete());
+    }
+    let origin = native::Vector2 { x: 98., y: 2. };
+    unsafe { game_reader::queries::ray_check(object, &origin, &delta, true); }
+    assert!(game_reader::cached::complete());
+    assert!(unsafe { game_reader::queries::param_float(object, 1, 0) }.is_finite());
+}
+
+#[test]
 fn capture_budget_reuses_exact_queries_and_rejects_exhausted_probes_without_native_reads() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
@@ -903,6 +953,87 @@ fn geometry_queries_require_a_reader_lease_and_write_only_caller_scratch() {
     assert!([world.x, world.y, world.z].iter().all(|v| v.is_nan()));
     assert_eq!(READS.with(|r| r.borrow().len()), before);
     assert_eq!(WORLD.with(|w| w.borrow()[0].damage), 10.);
+}
+
+#[test]
+fn copied_geometry_and_world_transforms_share_exact_keys_only_within_callback() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    CAPTURE_ENABLED.with(|enabled| enabled.set(false));
+    let mut controller = live::controller::Controller { connected: 1 };
+    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let object = unsafe { native::module_accessor(1) };
+    ATTACK_MODE.with(|mode| mode.set(1));
+    for callback in 0..2 {
+        let mut current = sample;
+        current.generation += callback;
+        current.update += callback;
+        let _lease = game_reader::cached::SampleLease::install(Some(current));
+        let _budget = game_reader::queries::CaptureLease::acquire();
+        READS.with(|reads| reads.borrow_mut().clear());
+        for _consumer in 0..3 {
+            let data = unsafe { game_reader::queries::copied_attack_geometry(object, 0, false) }.unwrap();
+            assert_eq!((data.node, data.size, data.power), (9, 2., 7.));
+            let local = native::Vector3 { x: data.x, y: data.y, z: data.z };
+            let mut world = native::Vector3 { x: 0., y: 0., z: 0. };
+            unsafe { game_reader::queries::joint_position(object, data.node, &local, &mut world, true); }
+            assert_eq!([world.x, world.y, world.z], [1., 2., 3.]);
+        }
+        assert_eq!(READS.with(|r| r.borrow().iter().filter(|&&name| name == "attack_geometry").count()), 1);
+        assert_eq!(READS.with(|r| r.borrow().iter().filter(|&&name| name == "joint_position").count()), 1);
+        for (slot, secondary, id) in [(1, false, 1), (0, true, 1), (0, false, 2)] {
+            let other = unsafe { native::module_accessor(id) };
+            assert!(unsafe { game_reader::queries::copied_attack_geometry(other, slot, secondary) }.is_some());
+        }
+        for (node, x, transform) in [(10, 1., true), (9, -0., true), (9, 0., true), (9, 1., false)] {
+            let local = native::Vector3 { x, y: 2., z: 3. };
+            let mut world = native::Vector3 { x: 0., y: 0., z: 0. };
+            unsafe { game_reader::queries::joint_position(object, node, &local, &mut world, transform); }
+        }
+        let metrics = game_reader::queries::capture_metrics();
+        assert_eq!((metrics.geometry, metrics.joints, metrics.reads, metrics.exhausted), (4, 5, 9, 0));
+        assert!(game_reader::cached::complete());
+    }
+    {
+        let _lease = game_reader::cached::SampleLease::install(Some(sample));
+        assert!(unsafe { game_reader::queries::copied_attack_geometry(object, 0, false) }.is_some());
+        WORLD.with(|world| world.borrow_mut()[0].active = false);
+        READS.with(|reads| reads.borrow_mut().clear());
+        assert!(unsafe { game_reader::queries::copied_attack_geometry(object, 0, false) }.is_none());
+        assert!(READS.with(|reads| reads.borrow().is_empty()));
+    }
+    let _lease = game_reader::cached::SampleLease::install(None);
+    READS.with(|reads| reads.borrow_mut().clear());
+    assert!(unsafe { game_reader::queries::copied_attack_geometry(object, 0, false) }.is_none());
+    assert!(READS.with(|reads| reads.borrow().is_empty()));
+}
+
+#[test]
+fn copied_geometry_rejects_reentry_identity_loss_and_snapshot_phase_before_reuse() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut controller = live::controller::Controller { connected: 1 };
+    let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let object = unsafe { native::module_accessor(1) };
+    for mode in [0, 1, 2, 3] {
+        WORLD.with(|w| w.borrow_mut()[0].active = true);
+        let _lease = game_reader::cached::SampleLease::install(Some(sample));
+        ATTACK_MODE.with(|value| value.set(mode));
+        let result = unsafe { game_reader::queries::copied_attack_geometry(object, 0, false) };
+        assert_eq!(result.is_some(), mode == 1);
+        let before = READS.with(|reads| reads.borrow().len());
+        if mode == 0 {
+            assert!(unsafe { game_reader::queries::copied_attack_geometry(object, 0, false) }.is_none());
+            assert_eq!(READS.with(|reads| reads.borrow().len()), before);
+        }
+        if mode <= 1 {
+            let phase = game_reader::queries::SnapshotOnlyLease::acquire();
+            assert!(unsafe { game_reader::queries::copied_attack_geometry(object, 0, false) }.is_none());
+            drop(phase);
+        }
+        assert!(unsafe { game_reader::queries::copied_attack_geometry(object, 0, false) }.is_none());
+        assert_eq!(READS.with(|reads| reads.borrow().len()), before);
+    }
 }
 
 fn copied_status_test_sample() -> game_reader::sampling::FighterSample {
@@ -1006,7 +1137,7 @@ fn baseline_captures_resources_contact_permissions_stocks_and_stage_without_repe
     let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let fighter = sample.fighter(1, Instant::now()).unwrap();
     assert_eq!(sample.stage_id, Some(7));
-    assert_eq!(fighter.stocks, Some(1));
+    assert_eq!(fighter.stocks, None);
     let shield = fighter.additional.shield.unwrap();
     assert_eq!((shield.current, shield.maximum), (40., 50.));
     let jumps = fighter.additional.jumps.unwrap();
@@ -1040,16 +1171,17 @@ fn coordinator_capture_survives_unavailable_recording_storage() {
     let wrapper = (&mut controller as *mut live::controller::Controller).cast();
     let cost_before = game_reader::capture_profile::additional_native_reads();
     let sample = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
-    assert_eq!(game_reader::capture_profile::additional_native_reads() - cost_before, 8);
-    assert_eq!(sample.fighter(1, Instant::now()).unwrap().stocks, Some(1));
+    assert_eq!(game_reader::capture_profile::additional_native_reads() - cost_before, 0);
+    assert_eq!(sample.fighter(1, Instant::now()).unwrap().stocks, None);
     assert_eq!(sample.fighter(2, Instant::now()).unwrap().damage, 20.);
     assert!(sample.fighters.iter().flatten().all(|fighter|
-        fighter.additional.surfaces[0].is_some()));
+        fighter.additional.surfaces.iter().all(Option::is_none)));
     READS.with(|reads| {
         let reads = reads.borrow();
-        for name in ["ground_touch_position", "ground_touch_normal", "ground_touch_material", "stock_count"] {
-            assert_eq!(reads.iter().filter(|read| **read == name).count(), 2);
+        for name in ["ground_touch_position", "ground_touch_normal", "ground_touch_material"] {
+            assert_eq!(reads.iter().filter(|read| **read == name).count(), 0);
         }
+        assert_eq!(reads.iter().filter(|read| **read == "stock_count").count(), 0);
     });
     assert!(unsafe { game_reader::coordinator::capture_current(&sample, 0) });
     assert_eq!(RECORDED_SAMPLES.with(|samples| samples.get()), 0);
@@ -1098,6 +1230,8 @@ fn object_capture_requires_demand_and_keeps_remembered_identities_without_storag
     let mut controller = live::controller::Controller { connected: 1 };
     let wrapper = (&mut controller as *mut live::controller::Controller).cast();
     let sample = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    assert!(game_reader::objects::latest(&sample).unwrap().iter().all(Option::is_none));
+    game_reader::publish_objects(&sample, objects);
     assert_eq!(game_reader::objects::latest(&sample).unwrap().iter().flatten()
         .map(|object| object.id).collect::<Vec<_>>(), [id]);
     assert_eq!(RECORDED_SAMPLES.with(|samples| samples.get()), 0);
@@ -1118,18 +1252,18 @@ fn object_capture_requires_demand_and_keeps_remembered_identities_without_storag
 }
 
 #[test]
-fn baseline_surface_reads_follow_fixed_profile_not_recording_storage() {
+fn baseline_surface_prefetch_is_suspended_but_explicit_recording_capture_remains() {
     use game_reader::sampling::Source;
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     CAPTURE_ENABLED.with(|enabled| enabled.set(false));
     let fighter = game_reader::baseline::NativeSource.fighter(1).unwrap();
     assert_eq!(fighter.additional.ground_contact, [true, false, false, false]);
-    assert!(fighter.additional.surfaces[0].is_some());
+    assert!(fighter.additional.surfaces.iter().all(Option::is_none));
     READS.with(|reads| {
         let reads = reads.borrow();
         for name in ["ground_touch_position", "ground_touch_normal", "ground_touch_material"] {
-            assert_eq!(reads.iter().filter(|read| **read == name).count(), 1);
+            assert_eq!(reads.iter().filter(|read| **read == name).count(), 0);
         }
     });
     let fighter = game_reader::baseline::NativeSource::with_surfaces(false).fighter(1).unwrap();

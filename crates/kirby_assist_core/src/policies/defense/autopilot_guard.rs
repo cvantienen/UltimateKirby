@@ -1,6 +1,47 @@
 //! Small geometric warning envelope, not native hitbox/hurtbox collision data.
 //! Only use this for a fighter with an active or verified imminent attack.
 
+/// Incoming evidence is not proof of native collision. Observed hitboxes still
+/// use an estimated defender body; warnings never supply contact timing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum IncomingAssessment {
+    Clear,
+    ObservedGeometry { source: Option<u32>, time: Option<f32>, hit: bool },
+    CatalogEstimate { source: Option<u32>, time: Option<f32> },
+    WarningOnly { source: Option<u32>, requires_guard: bool },
+}
+
+impl IncomingAssessment {
+    pub const fn requires_guard(self) -> bool {
+        match self {
+            Self::Clear => false,
+            Self::ObservedGeometry { hit, .. } => hit,
+            Self::CatalogEstimate { .. } => true,
+            Self::WarningOnly { requires_guard, .. } => requires_guard,
+        }
+    }
+
+    pub const fn source(self) -> Option<u32> {
+        match self {
+            Self::Clear => None,
+            Self::ObservedGeometry { source, .. }
+            | Self::CatalogEstimate { source, .. }
+            | Self::WarningOnly { source, .. } => source,
+        }
+    }
+
+    pub fn contact(self) -> Option<crate::shared::observations::gameplay::ContactEstimate> {
+        use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
+        match self {
+            Self::ObservedGeometry { time: Some(time), hit: true, .. } =>
+                ContactEstimate::new(time, ContactConfidence::ObservedGeometry),
+            Self::CatalogEstimate { time: Some(time), .. } =>
+                ContactEstimate::new(time, ContactConfidence::Estimated),
+            _ => None,
+        }
+    }
+}
+
 /// World-space hitbox geometry shared by attack and projectile threat checks.
 #[derive(Clone, Copy, Debug)]
 pub struct Hitbox {

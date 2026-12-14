@@ -124,8 +124,7 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
     let simple_readiness = collect_simple_readiness(p, rule_observation);
     let oos_readiness = collect_oos_readiness(p, rule_observation);
     let mut ledge = collect_ledge(p);
-    let shield_threat = ledge.guard_threat
-        || !ledge.guard_ready
+    if !ledge.guard_threat && !ledge.guard_ready
             && !own.native.stopped
             && matches!(
                 own.native.status,
@@ -134,14 +133,17 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
                     | kirby_assist_core::fighters::native_states::GUARD_DAMAGE
             )
             && (rule_observation.is_some() || ledge.observation.is_some())
-            && observations::incoming_fighter_attack(
-                reads,
-                object,
-                object_id,
-                [reads.pos_x(object), reads.pos_y(object)],
-                [reads.speed_x(object), reads.speed_y(object)],
-                p.policy.analysis_settings.shield(),
-            );
+    {
+        ledge.guard_assessment = observations::incoming_fighter_assessment(
+            reads,
+            object,
+            object_id,
+            [reads.pos_x(object), reads.pos_y(object)],
+            [reads.speed_x(object), reads.speed_y(object)],
+            p.policy.analysis_settings.shield(),
+        );
+    }
+    let shield_threat = ledge.guard_threat || ledge.guard_assessment.requires_guard();
     if let Some((context, _, _)) = rule_observation.as_mut() {
         context.shield_threat = shield_threat;
     }
@@ -219,7 +221,11 @@ pub(super) unsafe fn collect_spacing(
     if !p.policy.spacing_held {
         return None;
     }
-    let target = observations::spacing_opponent(p.reads, p.object, p.object_id);
+    let spacing_config = p.policy.analysis_settings.auto_spacing(p.fighter_kind);
+    let target = observations::spacing_opponent_ranked(p.reads, p.object, p.object_id,
+        spacing_config.escape_frames + p.own.configured.sequence_input_delay,
+        spacing_config.engagement_range.max(spacing_config.minimum_distance),
+        spacing_config.engagement_height);
     let position = [p.reads.pos_x(p.object), p.reads.pos_y(p.object)];
     let recovery_remaining = (p.own.native.situation
         == kirby_assist_core::fighters::native_states::situation::AIR

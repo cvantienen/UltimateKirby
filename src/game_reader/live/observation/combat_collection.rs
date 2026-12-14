@@ -170,13 +170,13 @@ pub(super) unsafe fn collect_spot_dodge(
                 grab_dodge_enabled,
                 spacing_held,
                 counter_held,
+                automatic_suspended,
                 dodge_follow,
                 ..
             },
         flags:
             AutomaticFlags {
                 capture_link: own_capture_link,
-                scope: automatic_scope,
                 ..
             },
         own:
@@ -185,27 +185,15 @@ pub(super) unsafe fn collect_spot_dodge(
             TechObservation { derived: DerivedTechFacts { clatter, assessment, .. }, .. },
         ..
     } = *p;
-    let automatic_scope = if (spacing_held || counter_held) && grab_dodge_enabled {
-        kirby_assist_core::policies::reaction_rules::AutomaticObservationScope::new(
-            false,
-            assessment.status,
-            assessment.situation,
-            stopped,
-            own_capture_link,
-            dodge_follow.is_some(),
-            false,
-        )
-    } else {
-        automatic_scope
-    };
+    // Defensive observation includes grounded jump startup and stopped samples.
+    // Acquisition still requires native readiness; hitstop only retains a request.
     if grab_dodge_enabled
+        && (!automatic_suspended || spacing_held || counter_held)
         && !own_capture_link
         && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
-        && (automatic_scope.acquire
-            || automatic_scope.follow && assessment.status == kirby_assist_core::policies::spot_dodge::ESCAPE)
-        && (automatic_scope.acquire
-            && kirby_assist_core::policies::spot_dodge::ground_status(assessment.status)
-            || assessment.status == kirby_assist_core::policies::spot_dodge::ESCAPE && dodge_follow.is_some())
+        && kirby_assist_core::policies::spot_dodge::observation_status(
+            assessment.status, dodge_follow.is_some(),
+        )
     {
         // Detect a real grab before querying our dodge transition. Keep the
         // ordinary sample even with no target so pending requests can release.
@@ -222,17 +210,24 @@ pub(super) unsafe fn collect_spot_dodge(
                 can_spot_dodge: targets.iter().any(Option::is_some)
                     && !clatter
                     && !stopped
-                    && (matches!(assessment.status,
-                        kirby_assist_core::fighters::native_states::GUARD_ON
-                            | kirby_assist_core::fighters::native_states::GUARD)
-                        || game::transition_enabled(
-                        object,
-                        kirby_assist_core::fighters::native_states::transition_terms::CONT_ESCAPE,
-                    ) || kirby_assist_core::policies::spot_dodge::ground_status(assessment.status)
-                        && game::transition_enabled(
+                    && {
+                        let escape = game::transition_enabled(
                             object,
-                            kirby_assist_core::fighters::native_states::transition_terms::CONT_GUARD_ON,
-                        )),
+                            kirby_assist_core::fighters::native_states::transition_terms::CONT_ESCAPE,
+                        );
+                        kirby_assist_core::policies::spot_dodge::native_ready(
+                            assessment.status,
+                            escape,
+                            !escape
+                                && !matches!(assessment.status,
+                                    kirby_assist_core::fighters::native_states::GUARD_ON
+                                        | kirby_assist_core::fighters::native_states::GUARD)
+                                && game::transition_enabled(
+                                    object,
+                                    kirby_assist_core::fighters::native_states::transition_terms::CONT_GUARD_ON,
+                                ),
+                        )
+                    },
                 position: [reads.pos_x(object), reads.pos_y(object)],
                 velocity: [reads.speed_x(object), reads.speed_y(object)],
             },

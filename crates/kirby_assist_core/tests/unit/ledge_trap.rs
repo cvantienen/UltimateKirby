@@ -134,6 +134,41 @@ fn every_recognized_getup_selects_only_its_file_timeline() {
     }
 }
 #[test]
+fn stationary_wait_advances_each_getup_recipe_from_the_tracked_native_clock() {
+    use crate::shared::observations::gameplay::MotionTiming;
+    for (status, slot, button) in [
+        (CLIFF_CLIMB, PresetSlot::Neutral, MAPPER_A),
+        (CLIFF_ESCAPE, PresetSlot::Roll, MAPPER_X),
+        (CLIFF_ATTACK, PresetSlot::Attack, MAPPER_Y),
+        (CLIFF_JUMP1, PresetSlot::Jump, MAPPER_B),
+    ] {
+        let mut settings = input_settings();
+        settings.sequence_overrides[slot as usize].as_mut().unwrap().start_delay = 2;
+        let mut trap = LedgeTrap::default();
+        let mut visits = LedgeVisits::default();
+        let own = frame(20.0);
+        for n in 0..=3 {
+            let target = Opponent {
+                previous_status: CLIFF_WAIT,
+                motion: Some(MotionTiming { kind: 456, frame: n as f32, rate: 1.0, remaining: None }),
+                ..enemy(status, false)
+            };
+            let expected = if n == 2 { button } else { 0 };
+            let out = trap.sample_with_visits(&mut visits, settings, n, own, Some(target));
+            assert_eq!(out.requested, expected, "status {status:#x}, frame {n}");
+            for _ in 0..5 {
+                let repeated = trap.sample_with_visits(&mut visits, settings, n, own, Some(target));
+                assert_eq!(repeated.requested, expected);
+                if n < 3 {
+                    assert_eq!(repeated, out);
+                }
+            }
+        }
+        assert!(trap.manual_after_response(), "status {status:#x}");
+    }
+}
+
+#[test]
 fn current_hang_blocks_every_previous_option_recipe() {
     for status in [CLIFF_CATCH_MOVE, CLIFF_WAIT] {
         for previous_status in [
@@ -210,6 +245,7 @@ fn missing_selected_row_has_no_fallback_input_or_move_window() {
     }
     assert!(!trap.needs_response_observation());
     assert!(!trap.reserves_response(Some(enemy(CLIFF_CLIMB, true))));
+    assert_eq!(trap.action_name(), "missing_sequence");
 }
 #[test]
 fn disabling_releasing_or_leaving_gameplay_resets_the_timeline() {

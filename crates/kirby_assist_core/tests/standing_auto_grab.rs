@@ -1132,8 +1132,7 @@ fn priority_handoff_never_cancels_native_grabs_or_bypasses_other_modes_and_readi
             }
             _ => {} // Disabled or delayed reaction mode.
         }
-        assert!(
-            !engine.preempt_automatic_grab(
+        let preempted = engine.preempt_automatic_grab(
                 case != 11,
                 &rules,
                 context,
@@ -1141,12 +1140,12 @@ fn priority_handoff_never_cancels_native_grabs_or_bypasses_other_modes_and_readi
                 None,
                 &mut grab,
                 &mut owner
-            ),
-            "case {case}"
-        );
-        assert!(
+            );
+        assert_eq!(preempted, case == 4, "case {case}");
+        assert_eq!(
             grab.target().is_some(),
-            "rejected priority proposal does not mutate the grab"
+            case != 4,
+            "only an admitted priority proposal may cancel the pending grab"
         );
         if case == 2 {
             assert_eq!(

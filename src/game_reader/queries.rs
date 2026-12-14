@@ -310,6 +310,7 @@ struct CaptureBudget {
     exhausted: usize,
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, Default)]
 pub(crate) struct CaptureMetrics {
     pub reads: usize,
@@ -319,13 +320,30 @@ pub(crate) struct CaptureMetrics {
     pub exhausted: usize,
 }
 
+#[cfg(test)]
 pub(crate) fn capture_metrics() -> CaptureMetrics {
     CAPTURE_BUDGET.with(|budget| budget.get().map_or(CaptureMetrics::default(), |b| CaptureMetrics {
         reads: b.reads, rays: b.rays, geometry: b.geometry, joints: b.joints,
         exhausted: b.exhausted,
     }))
 }
+#[derive(Clone, Copy)]
+struct CopiedAttackEntry {
+    id: u32,
+    slot: i32,
+    secondary: bool,
+    value: Option<native::AttackGeometry>,
+}
+#[derive(Clone, Copy)]
+struct JointEntry {
+    id: u32,
+    args: [u64; 5],
+    value: [f32; 3],
+}
 thread_local! {
+    static COPIED_ATTACKS: RefCell<[Option<CopiedAttackEntry>; 32]> = const { RefCell::new([None; 32]) };
+    static JOINTS: RefCell<[Option<JointEntry>; 64]> = const { RefCell::new([None; 64]) };
+    static OPTIONAL_PROBE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static CAPTURE_BUDGET: std::cell::Cell<Option<CaptureBudget>> = const { std::cell::Cell::new(None) };
     static SNAPSHOT_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static CACHE: RefCell<Cache> = const { RefCell::new(Cache {
@@ -333,6 +351,22 @@ thread_local! {
         len: 0,
         epoch: 0,
     }) };
+}
+
+/// Optional edge searches may exhaust their ray allowance without invalidating
+/// unrelated combat facts. The caller must discard their partial result.
+pub(crate) struct OptionalProbeLease(bool, usize);
+impl OptionalProbeLease {
+    pub(crate) fn acquire() -> Self {
+        Self(OPTIONAL_PROBE.with(|probe| probe.replace(true)),
+            CAPTURE_BUDGET.with(|budget| budget.get().map_or(0, |b| b.exhausted)))
+    }
+    pub(crate) fn complete(&self) -> bool {
+        CAPTURE_BUDGET.with(|budget| budget.get().is_none_or(|b| b.exhausted == self.1))
+    }
+}
+impl Drop for OptionalProbeLease {
+    fn drop(&mut self) { OPTIONAL_PROBE.with(|probe| probe.set(self.0)); }
 }
 
 /// One bounded acquisition window on the game thread. Native identity checks
@@ -352,9 +386,13 @@ impl Drop for CaptureLease {
 fn acquire_read(query: Option<Query>) -> bool {
     CAPTURE_BUDGET.with(|budget| {
         let Some(mut current) = budget.get() else { return true; };
-        let exhausted = current.reads >= super::capture_profile::AUXILIARY_READ_LIMIT as usize
-            || query == Some(Query::RayCheck)
-                && current.rays >= super::capture_profile::RAY_PROBE_LIMIT as usize;
+        let optional = query == Some(Query::RayCheck) && OPTIONAL_PROBE.with(std::cell::Cell::get);
+        let read_limit = super::capture_profile::AUXILIARY_READ_LIMIT as usize
+            - if optional { super::capture_profile::REQUIRED_READ_RESERVE as usize } else { 0 };
+        let ray_limit = super::capture_profile::RAY_PROBE_LIMIT as usize
+            - if optional { super::capture_profile::REQUIRED_RAY_RESERVE as usize } else { 0 };
+        let exhausted = current.reads >= read_limit
+            || query == Some(Query::RayCheck) && current.rays >= ray_limit;
         if exhausted {
             current.exhausted += 1;
             budget.set(Some(current));
@@ -402,6 +440,8 @@ impl Drop for SnapshotOnlyLease {
 }
 
 pub(super) fn clear() {
+    COPIED_ATTACKS.with(|entries| *entries.borrow_mut() = [None; 32]);
+    JOINTS.with(|entries| *entries.borrow_mut() = [None; 64]);
     if super::recorder::enabled() {
         OBSERVATIONS.with(|o| {
             let mut o = o.borrow_mut();
@@ -509,7 +549,9 @@ unsafe fn spatial_or_scalar(
     }
     if !acquire_read(Some(query)) {
         unavailable_observation();
-        cached::unavailable();
+        if query != Query::RayCheck || !OPTIONAL_PROBE.with(std::cell::Cell::get) {
+            cached::unavailable();
+        }
         return missing;
     }
     let value = read();
@@ -788,6 +830,54 @@ fn invalid_vector() -> native::Vector3 {
     native::Vector3 { x: f32::NAN, y: f32::NAN, z: f32::NAN }
 }
 
+/// Copies the pinned current attack prefix once per validated callback lease.
+/// No native address is retained; misses are reusable only in the same lease.
+/// # Safety
+/// `object` must have readable native-object provenance and the selected attack
+/// slot must satisfy the same prerequisites as `attack_geometry`.
+pub unsafe fn copied_attack_geometry(
+    object: *mut native::Object,
+    attack_slot: i32,
+    use_secondary_slot: bool,
+) -> Option<native::AttackGeometry> {
+    let Some(before) = permit() else { cached::unavailable(); return None; };
+    let epoch = CACHE.with(|cache| cache.borrow().epoch);
+    let Some(id) = admitted_object(object) else { cached::unavailable(); return None; };
+    if permit() != Some(before) || CACHE.with(|cache| cache.borrow().epoch) != epoch {
+        cached::unavailable();
+        return None;
+    }
+    let found = COPIED_ATTACKS.with(|entries| entries.borrow().iter().flatten()
+        .find(|entry| entry.id == id && entry.slot == attack_slot
+            && entry.secondary == use_secondary_slot).map(|entry| entry.value));
+    if let Some(value) = found { return value; }
+    if !acquire_geometry(false) { cached::unavailable(); return None; }
+    let pointer = native::attack_geometry(object, attack_slot, use_secondary_slot);
+    // Copy before even an identity getter: native calls may invalidate the address.
+    let copied = if !pointer.is_null() && pointer.is_aligned() {
+        Some(native::copy_attack_geometry_prefix(pointer))
+    } else { None };
+    let valid = admitted_object(object) == Some(id) && permit() == Some(before)
+        && CACHE.with(|cache| cache.borrow().epoch) == epoch;
+    let mut detail = geometry_detail(id, before.1, 1,
+        [attack_slot as i64 as u64, u64::from(use_secondary_slot)]);
+    detail.availability = if !valid { 4 } else if copied.is_none() { 2 } else { 1 };
+    if let Some(g) = copied {
+        detail.node = g.node;
+        detail.floats = [g.x, g.y, g.z, g.x2, g.y2, g.z2, g.size, g.power, g.slip, g.hitlag, g.sdi];
+        detail.ints = [g.angle, g.kbg, g.fkb, g.bkb];
+    }
+    observe_geometry(detail);
+    if !valid { cached::unavailable(); return None; }
+    COPIED_ATTACKS.with(|entries| {
+        if let Some(entry) = entries.borrow_mut().iter_mut().find(|entry| entry.is_none()) {
+            *entry = Some(CopiedAttackEntry { id, slot: attack_slot,
+                secondary: use_secondary_slot, value: copied });
+        }
+    });
+    copied
+}
+
 /// # Safety
 /// `object` must have readable native-object provenance. Copy the returned
 /// geometry immediately, before any further native call.
@@ -870,6 +960,14 @@ pub unsafe fn joint_position(
         world_position.write(invalid_vector());
         return;
     }
+    let args = [joint_hash, u64::from(offset.x.to_bits()), u64::from(offset.y.to_bits()),
+        u64::from(offset.z.to_bits()), u64::from(apply_transform)];
+    let found = JOINTS.with(|entries| entries.borrow().iter().flatten()
+        .find(|entry| Some(entry.id) == id && entry.args == args).map(|entry| entry.value));
+    if let Some([x, y, z]) = found {
+        world_position.write(native::Vector3 { x, y, z });
+        return;
+    }
     if !acquire_geometry(true) {
         cached::unavailable();
         world_position.write(invalid_vector());
@@ -889,6 +987,13 @@ pub unsafe fn joint_position(
         detail.node = joint_hash;
         detail.floats[..6].copy_from_slice(&[offset.x, offset.y, offset.z, result.x, result.y, result.z]);
         observe_geometry(detail);
+        if permit() == before && CACHE.with(|cache| cache.borrow().epoch) == epoch {
+            JOINTS.with(|entries| {
+                if let Some(entry) = entries.borrow_mut().iter_mut().find(|entry| entry.is_none()) {
+                    *entry = Some(JointEntry { id, args, value: [result.x, result.y, result.z] });
+                }
+            });
+        }
     }
     world_position.write(result);
 }

@@ -64,7 +64,7 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
     let generation = SAMPLER.try_lock().ok()?.generation();
     let mut collected = [None; CAPACITY];
     let profile = super::capture_profile::INDEPENDENT;
-    let mut source = NativeSource::with_surfaces(profile.surfaces);
+    let mut source = NativeSource::with_surfaces(profile.surfaces || recording_enabled);
     for (slot, id) in ids.into_iter().enumerate() {
         let Some(id) = id else { continue };
         if controller::connected(controller) == 0
@@ -75,7 +75,7 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         }
         if !ids[..slot].contains(&Some(id)) {
             collected[slot] = source.fighter(id).map(|mut fighter| {
-                if profile.stocks {
+                if profile.stocks || config.battle_log_enabled {
                     record_stocks(&mut fighter, || observations::fighter_stock_count(id));
                 }
                 fighter
@@ -122,7 +122,7 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
     if let Some(sample) = sample {
         let mut objects = [super::sampling::ObjectSample::default(); super::capture_profile::OBJECT_CAPACITY];
         let mut count = 0;
-        let object_samples = super::objects::collect_if_requested(profile.objects);
+        let object_samples = super::objects::collect_if_requested(profile.objects || config.battle_log_enabled);
         for object in object_samples.into_iter().flatten() {
             objects[count] = object;
             count += 1;

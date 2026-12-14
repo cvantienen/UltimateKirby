@@ -113,12 +113,16 @@ pub(super) fn record_mapped_grabs(
 pub(super) fn record_mapped_dodges(
     state: &mut State,
     mapped: &MappedInputs,
-    guard: bool,
     punish_grab: Option<(i64, u32)>,
     auto_dodge: Option<(i64, u32)>,
 ) {
     state.survival.spot_dodge.acknowledge_dodge(
-        state.delivery.raw_tick, guard && mapped.left_y < 0, punish_grab, auto_dodge,
+        state.delivery.raw_tick,
+        kirby_assist_core::shared::native_input::mapped_spot_dodge_delivered(
+            mapped.buttons, mapped.left_x, mapped.left_y,
+        ),
+        punish_grab,
+        auto_dodge,
     );
 }
 
@@ -203,7 +207,6 @@ pub(super) unsafe fn record_mapped_delivery(
     record_mapped_dodges(
         &mut state,
         &mapped,
-        guard,
         feedback.dodge_punish_grab,
         feedback.auto_dodge,
     );

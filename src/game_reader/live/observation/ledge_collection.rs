@@ -13,6 +13,7 @@ pub(super) struct LedgeFacts {
     pub(super) guard_ready: bool,
     /// Whether an incoming threat requires defensive guard.
     pub(super) guard_threat: bool,
+    pub(super) guard_assessment: kirby_assist_core::policies::autopilot_guard::IncomingAssessment,
     pub(super) guard_context: Option<GameplayContext>,
 }
 /// Own context, the ledge opponent, the trump edge and the locked ground spot.
@@ -66,6 +67,7 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
         ..
     } = *p;
     let mut guard_threat = false;
+    let mut guard_assessment = kirby_assist_core::policies::autopilot_guard::IncomingAssessment::Clear;
     let mut guard_ready = false;
     // Status-gated opponent acquisition comes first. Unrelated enemies stop at
     // their status checks; a ledge grab/getup gets full facts in this same pass.
@@ -114,7 +116,7 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
                 )));
             guard_ready &= !kirby_assist_core::shared::controller::action_owner::native_grab_active(assessment.status)
                 && !reads.capture_link(object);
-            guard_threat = observations::incoming_fighter_attack(
+            guard_assessment = observations::incoming_fighter_assessment(
                 reads,
                 object,
                 object_id,
@@ -122,6 +124,7 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
                 velocity,
                 analysis_settings.shield(),
             );
+            guard_threat = guard_assessment.requires_guard();
         }
         // File actions are literal inputs; do not query move startup/readiness.
         let context = GameplayContext {
@@ -155,14 +158,16 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
             && turbo_movement_allowed(context.status, context.situation, stopped)
             && !clatter
         {
-            nearest_floor_edge(position, context.facing, |probe| {
+            let budget = game::queries::OptionalProbeLease::acquire();
+            let edge = nearest_floor_edge(position, context.facing, |probe| {
                 let origin = game::Vector2 {
                     x: probe[0],
                     y: probe[1] + 2.0,
                 };
                 let delta = game::Vector2 { x: 0.0, y: -6.0 };
                 game::ray_check(object, &origin, &delta, true) != 0
-            })
+            });
+            edge.filter(|_| budget.complete())
         } else {
             None
         };
@@ -170,7 +175,8 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
             && turbo_movement_allowed(context.status, context.situation, stopped)
             && !clatter
         {
-            nearest_ground_ledge(
+            let budget = game::queries::OptionalProbeLease::acquire();
+            let spot = nearest_ground_ledge(
                 position,
                 context.facing,
                 |probe| {
@@ -182,7 +188,8 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
                     game::ray_check(object, &origin, &delta, true) != 0
                 },
                 config.assist.stand_distance,
-            )
+            );
+            spot.filter(|_| budget.complete())
         } else {
             None
         };
@@ -195,6 +202,7 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
         observation: ledge_observation.filter(|_| observe_ledge || observe_trump),
         guard_ready,
         guard_threat,
+        guard_assessment,
         guard_context: ledge_observation.map(|(context, _, _, _)| context),
     }
 }

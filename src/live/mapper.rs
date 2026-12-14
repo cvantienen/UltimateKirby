@@ -140,6 +140,11 @@ pub(super) unsafe fn prepare_mapper_overlay(
     // scan: only resolve a recently observed human fighter ID.
     // Revalidate identity on every refresh; never retain a pointer.
     physical_menu::refresh_selected_fighter(index);
+    if !game::complete() {
+        // No overlay has been written yet: keep this poll's native physical
+        // mapping intact rather than suppressing buttons from an invalid capture.
+        return Some(prep);
+    }
     if let Ok(mut state) = STATE.try_lock() {
         if state.session_route.session.accepts(session_ticket)
             && state.session_route.mapping_index == Some(index)

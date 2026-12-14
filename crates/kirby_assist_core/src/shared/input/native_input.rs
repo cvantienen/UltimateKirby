@@ -259,6 +259,15 @@ pub fn mapped_up_special_delivered(buttons: u32, left_y: i8) -> bool {
     buttons & MAPPED_SPECIAL != 0 && left_y > 63
 }
 
+/// A spot-dodge receipt needs Guard and a full Down request, without roll,
+/// jump or grab input competing in the final native packet.
+pub fn mapped_spot_dodge_delivered(buttons: u32, left_x: i8, left_y: i8) -> bool {
+    buttons & (MAPPED_GUARD | MAPPED_GUARD_HOLD) != 0
+        && buttons & (MAPPED_CATCH | MAPPED_JUMP | MAPPED_JUMP_MINI) == 0
+        && (-63..=63).contains(&left_x)
+        && left_y < -63
+}
+
 /// Serialize a normalized simulated stick axis into the native mapped-input packet.
 /// Matches the controller packet's signed-byte scale; native deadzones still apply.
 pub fn mapped_stick_axis(axis: f32) -> i8 {

@@ -9,9 +9,10 @@ use kirby_assist_core::shared::survival::auto_di::BlastZone;
 use kirby_assist_core::shared::survival::auto_di::Trajectory;
 /// Cache key containing the object id, damage-stop countdown, and copied blast-zone geometry.
 pub(super) type GeometryCache = (u32, u64, Option<BlastZone>);
-/// Observes the damage environment for a given object, caching geometry and computing trajectory if applicable.
-/// Reuses matching cached blast-zone bounds and computes trajectory data
-/// only during the bounded damage-stop observation window.
+/// Copied position and blast bounds for SDI safety, independent of launch physics.
+pub(super) type SafetyContext = ([f32; 2], BlastZone);
+/// Reuses per-hit blast bounds and optionally computes DI trajectory data
+/// during the bounded damage-stop observation window.
 /// # Safety
 /// The object pointer must be valid for the duration of the native reads.
 pub(super) unsafe fn observe(
@@ -21,9 +22,10 @@ pub(super) unsafe fn observe(
     damage_stop: bool,
     remaining: u64,
     cached: Option<GeometryCache>,
-) -> (Option<GeometryCache>, Option<Trajectory>) {
+    with_trajectory: bool,
+) -> (Option<GeometryCache>, Option<SafetyContext>, Option<Trajectory>) {
     if !damage_stop || remaining > 120 {
-        return (None, None);
+        return (None, None, None);
     }
     let position = [reads.pos_x(object), reads.pos_y(object)];
     let previous = cached.filter(|(id, last, _)| {
@@ -46,6 +48,10 @@ pub(super) unsafe fn observe(
         }
     };
     let geometry = Some((object_id, remaining, blast));
+    let safety = blast.filter(|blast| blast.contains(position)).map(|blast| (position, blast));
+    if !with_trajectory {
+        return (geometry, safety, None);
+    }
     let trajectory = blast.and_then(|blast| {
         let launch = reads.damage_launch(object);
         let angle = launch[1].atan2(launch[0]).to_degrees();
@@ -83,5 +89,5 @@ pub(super) unsafe fn observe(
             fall_speed: physics.terminal_speed,
         }).filter(|t| t.valid())
     });
-    (geometry, trajectory)
+    (geometry, safety, trajectory)
 }

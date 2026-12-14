@@ -164,6 +164,7 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Col
         let allowed = grab_dodge_enabled
             && (!automatic_suspended || spacing_held || counter_held)
             && !clatter
+            && !tech
             && !own_capture_link
             && state.delivery.action_owner.allows(Owner::GrabDodge);
         let action_owner = &mut state.delivery.action_owner;

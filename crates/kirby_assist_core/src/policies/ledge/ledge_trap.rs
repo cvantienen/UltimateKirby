@@ -81,7 +81,7 @@ mod attempt {
                 .unwrap_or(0.0);
             // Prefer our clock; never add the two actors' elapsed times. After a
             // missing opponent sample or hitstop, rebase instead of charging a gap.
-            // Shield/edge balancing may hold a pose at a positive reported rate;
+            // Idle wait/shield/edge balancing may hold a pose at a positive rate;
             // only these known static states opt into opponent-clock fallback.
             let delta = if own > 0.0 {
                 own
@@ -387,13 +387,14 @@ pub const CLIFF_ESCAPE: i32 = crate::fighters::native_states::status::CLIFF_ESCA
 pub const CLIFF_JUMP1: i32 = crate::fighters::native_states::status::CLIFF_JUMP1;
 /// `CLIFF_JUMP3` is a configuration value used by the Smash runtime.
 pub const CLIFF_JUMP3: i32 = crate::fighters::native_states::status::CLIFF_JUMP3;
-/// Held shield/edge balancing can freeze a pose at a positive reported rate.
+/// Idle wait, held shield and edge balancing can hold a pose at a positive rate.
 /// Keep a read-only clock sample of the locked opponent in those states too.
 pub fn needs_opponent_clock(status: i32, motion_rate: f32) -> bool {
     motion_rate == 0.0
         || matches!(
             status,
-            crate::fighters::native_states::GUARD_ON
+            crate::fighters::native_states::status::WAIT
+                | crate::fighters::native_states::GUARD_ON
                 | crate::fighters::native_states::GUARD
                 | crate::fighters::native_states::status::OTTOTTO
                 | crate::fighters::native_states::status::OTTOTTO_WAIT
@@ -744,6 +745,7 @@ impl LedgeTrap {
         // An explicitly empty row is a completed no-response choice; it must
         // not reserve other input helpers for the rest of this visit.
         let Some(sequence) = settings.sequence_overrides[slot as usize] else {
+            self.completion_reason = Some("missing_sequence");
             return self.end_visit();
         };
         let timeline = file_timeline::Timeline::new(sequence, enemy);

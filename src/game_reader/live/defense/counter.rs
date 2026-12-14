@@ -35,12 +35,10 @@ unsafe fn active_threat(
             break;
         }
         *budget -= 1;
-        let data = game::attack_geometry(enemy, slot, false);
-        if data.is_null() || !data.is_aligned() {
+        let Some(data) = game::copied_attack_geometry(enemy, slot, false) else {
             *exhausted = true;
             continue;
-        }
-        let data = game::copy_attack_geometry(data);
+        };
         let mask = super::hitboxes::situation_mask(situation)?;
         if !data.power.is_finite() {
             *exhausted = true;

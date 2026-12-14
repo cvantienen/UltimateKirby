@@ -1,5 +1,6 @@
 //! Incoming attack geometry and threat assessment.
 use super::*;
+use kirby_assist_core::policies::autopilot_guard::IncomingAssessment;
 
 /// Rejects self, unsupported object categories, and inactive attack sources.
 /// # Safety
@@ -83,64 +84,58 @@ unsafe fn object_has_active_hitbox_threat(
     enemy: *mut game::Object,
     target_velocity: [f32; 2],
     scan: &mut HitboxScan<'_>,
-) -> bool {
+) -> IncomingAssessment {
     let mut scale = None;
+    let mut result = IncomingAssessment::Clear;
+    let warning = |requires_guard| IncomingAssessment::WarningOnly { source: None, requires_guard };
     for slot in 0..8 {
-        // Skip inactive attack slots early to save computation.
         if !game::attack_active(enemy, slot, false) {
             continue;
         }
         *scan.observed_active = true;
-        // Unknown geometry warrants a nearby warning, not a stage-wide shield.
         if *scan.geometry_budget == 0 {
-            return scan.nearby_warning;
+            return warning(scan.nearby_warning);
         }
-        // Consume one unit of the geometry budget for this attack slot.
         *scan.geometry_budget -= 1;
-        let data = game::attack_geometry(enemy, slot, false);
-        // Missing active geometry is uncertainty, not proof of a safe gap.
-        if data.is_null() || !data.is_aligned() {
-            if scan.nearby_warning { return true; }
+        let Some(data) = game::copied_attack_geometry(enemy, slot, false) else {
+            result = warning(scan.nearby_warning);
+            if result.requires_guard() { return result; }
             continue;
-        }
-        let data = game::copy_attack_geometry(data);
+        };
         let Some(mask) = super::super::hitboxes::situation_mask(scan.situation) else {
-            return scan.nearby_warning;
+            return warning(scan.nearby_warning);
         };
         if data.situation & mask == 0 {
+            if matches!(result, IncomingAssessment::Clear) {
+                result = IncomingAssessment::ObservedGeometry { source: None, time: None, hit: false };
+            }
             continue;
         }
         let own_scale = *scan.own_scale.get_or_insert_with(|| game::scale(scan.own));
         let Some(envelope) = scan.envelope.scaled_body(own_scale) else {
-            return true;
+            return warning(true);
         };
         let scale = *scale.get_or_insert_with(|| game::scale(enemy));
         let Some(hitbox) = super::super::hitboxes::world_geometry(enemy, data, scale, target_velocity)
         else {
-            if scan.nearby_warning { return true; }
+            result = warning(scan.nearby_warning);
+            if result.requires_guard() { return result; }
             continue;
         };
         let z = *scan.own_z.get_or_insert_with(|| game::pos_z(scan.own));
-        if !z.is_finite()
-            || !scan
-                .position
-                .iter()
-                .chain(scan.velocity.iter())
-                .all(|v| v.is_finite())
-        {
-            return true;
+        if !z.is_finite() || !scan.position.iter().chain(scan.velocity.iter()).all(|v| v.is_finite()) {
+            return warning(true);
         }
-        // Early exit if the active hitbox poses a threat.
-        if kirby_assist_core::policies::autopilot_guard::active_hitbox_threat_with(
-            [scan.position[0], scan.position[1], z],
-            scan.velocity,
-            hitbox,
-            envelope,
+        if let Some(contact) = kirby_assist_core::policies::autopilot_guard::active_hitbox_contact(
+            [scan.position[0], scan.position[1], z], scan.velocity, hitbox, envelope,
         ) {
-            return true;
+            return IncomingAssessment::ObservedGeometry { source: None, time: Some(contact.in_frames), hit: true };
+        }
+        if matches!(result, IncomingAssessment::Clear) {
+            result = IncomingAssessment::ObservedGeometry { source: None, time: None, hit: false };
         }
     }
-    false
+    result
 }
 
 /// L shield defense uses the cached roster and bounded remembered weapon/item sources.
@@ -152,7 +147,19 @@ pub(in super::super) unsafe fn incoming_fighter_attack(
     velocity: [f32; 2],
     envelope: kirby_assist_core::policies::autopilot_guard::Envelope,
 ) -> bool {
-    reads.guard_threat(own_id, position, velocity, envelope, || unsafe {
+    incoming_fighter_assessment(reads, own, own_id, position, velocity, envelope).requires_guard()
+}
+
+/// Copied evidence shares the same demand-driven scan as the boolean guard facade.
+pub(in super::super) unsafe fn incoming_fighter_assessment(
+    reads: &super::super::frame::FrameReads,
+    own: *mut game::Object,
+    own_id: u32,
+    position: [f32; 2],
+    velocity: [f32; 2],
+    envelope: kirby_assist_core::policies::autopilot_guard::Envelope,
+) -> IncomingAssessment {
+    reads.guard_assessment(own_id, position, velocity, envelope, || unsafe {
         scan_incoming_fighter_attack(reads, own, own_id, position, velocity, envelope)
     })
 }
@@ -164,7 +171,7 @@ unsafe fn scan_incoming_fighter_attack(
     position: [f32; 2],
     velocity: [f32; 2],
     envelope: kirby_assist_core::policies::autopilot_guard::Envelope,
-) -> bool {
+) -> IncomingAssessment {
     let roster = reads.roster();
     let roster = roster.unwrap_or([None; kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY]);
     let team = reads.team(own);
@@ -177,6 +184,7 @@ unsafe fn scan_incoming_fighter_attack(
     let mut own_z = None;
     let mut own_scale = None;
 
+    let mut result = IncomingAssessment::Clear;
     // Iterate over all potential attack sources.
     for id in roster
         .into_iter()
@@ -208,7 +216,7 @@ unsafe fn scan_incoming_fighter_attack(
         }
         // Active geometry may be far from its owner's root (disjoints/articles).
         let mut observed_active = false;
-        if object_has_active_hitbox_threat(
+        let observed = object_has_active_hitbox_threat(
             enemy,
             target_velocity,
             &mut HitboxScan {
@@ -225,11 +233,16 @@ unsafe fn scan_incoming_fighter_attack(
                     position, velocity, target, target_velocity, active_envelope,
                 ),
             },
-        ) {
-            return true;
-        }
+        );
+        let observed = match observed {
+            IncomingAssessment::ObservedGeometry { time, hit, .. } => IncomingAssessment::ObservedGeometry { source: Some(id), time, hit },
+            IncomingAssessment::WarningOnly { requires_guard, .. } => IncomingAssessment::WarningOnly { source: Some(id), requires_guard },
+            other => other,
+        };
+        if observed.requires_guard() { return observed; }
         // Do not replace a measured active miss with a root-only startup guess.
         if observed_active {
+            if matches!(result, IncomingAssessment::Clear) { result = observed; }
             continue;
         }
         // Root cutoffs apply only to estimated startup/recovery warnings.
@@ -265,7 +278,7 @@ unsafe fn scan_incoming_fighter_attack(
                     target_velocity,
                     envelope,
                 ) {
-                    return true;
+                    return IncomingAssessment::WarningOnly { source: Some(id), requires_guard: true };
                 }
             }
         }
@@ -289,12 +302,12 @@ unsafe fn scan_incoming_fighter_attack(
             position, velocity, target, target_velocity,
             kind, motion, frame, rate, envelope,
         );
-        if imminent || near && reads.status_kind(enemy)
-            == kirby_assist_core::fighters::native_states::status::SPECIAL_S
-        {
-            return true;
+        if imminent {
+            return IncomingAssessment::CatalogEstimate { source: Some(id), time: None };
+        }
+        if near && reads.status_kind(enemy) == kirby_assist_core::fighters::native_states::status::SPECIAL_S {
+            return IncomingAssessment::WarningOnly { source: Some(id), requires_guard: true };
         }
     }
-    false
+    result
 }
-

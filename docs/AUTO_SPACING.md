@@ -22,14 +22,28 @@ Zero engagement range disables attacks; zero stick cannot stop existing momentum
 Retired move selectors and minimum-drift/braking fields remain compatibility-only.
 Ground speed and maximum drift now control approach, independently of retreat. See [Settings reference](SETTINGS_REFERENCE.md).
 
+## Target selection
+
+The bounded roster pass ranks candidates by entry into the configured interaction
+rectangle over a short relative-motion horizon, then projected closest distance.
+An incoming or crossing opponent can outrank a nearer separating opponent.
+The rank uses existing copied position/velocity values; it is not a hit forecast,
+does not add a roster scan, and does not prove the selected move can connect.
+Final directional readiness, continuous contact and floor checks remain separate.
+
 ## Attack and rearm
 
 - The current target offset selects one axis: horizontal on ties, otherwise
   up/down. Overlapping roots use native facing, not jab/neutral-air fallback.
 - Known directional move data projects relative motion at each active frame
   plus input delay before checking the inclusive X/Y box. A closing target can
-  qualify later in the same active window instead of only at startup. Missing move data uses
-  current roots; invalid required motion data abstains. This is not hitbox reach.
+  qualify later in the same active window instead of only at startup. Contact is
+  evaluated continuously within `[first, last + 1)` active intervals, including
+  input delay and known vulnerability/actionability deadlines. Bounded analytic
+  range crossings handle fast targets that enter and leave between whole frames;
+  relative gravity and terminal-speed transitions remain represented. Missing move
+  data uses current roots; invalid required motion data abstains. This is an
+  estimated root-range envelope, not native hitbox reach or guaranteed contact.
 - Ground requests use half-strength main stick, a delivered direction/Attack
   release preparation, then A. Horizontal ground attacks wait for native facing.
   Air requests use full-strength main stick; facing determines forward/back air.
@@ -45,6 +59,12 @@ Ground speed and maximum drift now control approach, independently of retreat. S
 
 When physical inputs are idle, spacing approaches out-of-range targets with its
 approach cap and retreats after acknowledged attacks with its separate retreat cap.
+Ground approach is never requested at or inside the configured minimum horizontal
+gap, including vertical attack-range misses. It also checks the projected gap
+using intended approach speed, current momentum and opponent closing velocity;
+if that approach would enter the minimum gap, it holds or retreats instead.
+Duplicate polls apply the same restriction. This is input-only spacing, not a
+physical barrier: existing momentum or a faster opponent can still close the gap.
 Fresh physical movement/actions take priority; attack/release history survives
 manual takeover. Only observed incoming contact or an unsafe intended/swept floor
 direction permits emergency retreat over physical input. An unavailable floor on

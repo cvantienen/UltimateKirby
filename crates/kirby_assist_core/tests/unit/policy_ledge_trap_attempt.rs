@@ -1,10 +1,10 @@
 mod tests {
     use super::*;
 
-    /// Regression test for `held_guard_and_teeter_poses_use_opponent_frames_without_counting_duplicates_or_hitstop`.
     #[test]
-    fn held_guard_and_teeter_poses_use_opponent_frames_without_counting_duplicates_or_hitstop() {
+    fn stationary_poses_use_opponent_frames_without_counting_duplicates_or_hitstop() {
         for status in [
+            crate::fighters::native_states::status::WAIT,
             crate::fighters::native_states::GUARD_ON,
             crate::fighters::native_states::GUARD,
             crate::fighters::native_states::status::OTTOTTO,
@@ -61,7 +61,7 @@ mod tests {
             assert!(!clock.expired);
         }
         assert!(super::super::needs_opponent_clock(0, 0.0));
-        assert!(!super::super::needs_opponent_clock(0, 1.0));
+        assert!(super::super::needs_opponent_clock(0, 1.0));
         assert!(!super::super::needs_opponent_clock(
             crate::fighters::native_states::status::FALL,
             1.0

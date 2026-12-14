@@ -462,6 +462,7 @@ pub(super) unsafe fn derive_automatic_flags(
             || oos_target.is_some()
             || dodge_follow.is_some())
         && (kirby_assist_core::policies::reaction_rules::automatic_start_status(native_status)
+            || grab_dodge_enabled && kirby_assist_core::policies::spot_dodge::ground_status(native_status)
             || automatic_sequence_committed
             || native_status == kirby_assist_core::fighters::native_states::ESCAPE && dodge_follow.is_some())
     {

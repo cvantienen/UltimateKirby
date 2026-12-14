@@ -232,6 +232,7 @@ impl Spacing {
                     || c.can_control
                         && (retreat_needed(config, c, enemy, self.retreating || self.air_retreating)
                             || !self.retreating && config.engagement_range > 0.
+                                && approach_safe(config, c, enemy)
                                 && self.output.controller.stick.is_some_and(|stick| stick[0] * side > 0.))
                         && (c.situation == situation::AIR || c.safe_ground[usize::from(
                             self.output.controller.stick.is_some_and(|stick| stick[0] > 0.))]))
@@ -253,7 +254,8 @@ impl Spacing {
                         1.
                     };
                     let toward = !self.retreating
-                        && !retreat_needed(config, c, enemy, self.air_retreating);
+                        && !retreat_needed(config, c, enemy, self.air_retreating)
+                        && approach_safe(config, c, enemy);
                     let strength = movement_strength(config, c.situation == situation::AIR, toward);
                     let movement = if c.can_control {
                         side * strength * if toward { 1. } else { -1. }
@@ -359,6 +361,7 @@ impl Spacing {
                     || retreat_needed(config, c, enemy, self.air_retreating) {
                     if safe { -side * strength } else { 0. }
                 } else if !self.retreating && config.engagement_range > 0. && !attack_range
+                    && approach_safe(config, c, enemy)
                     && (airborne || c.safe_ground[usize::from(side > 0.)]) {
                     side * movement_strength(config, airborne, true)
                 } else {
@@ -432,6 +435,20 @@ fn emergency_output(
 fn attack_safe(_config: Config, _c: GameplayContext, enemy: Opponent) -> bool {
     !matches!(enemy.status, status::GUARD_ON..=status::GUARD_DAMAGE
         | status::ESCAPE..=status::ESCAPE_AIR_SLIDE)
+}
+
+fn approach_safe(config: Config, c: GameplayContext, enemy: Opponent) -> bool {
+    if c.situation != situation::GROUND {
+        return true;
+    }
+    let dx = enemy.position[0] - c.position[0];
+    let side = if dx < 0. { -1. } else { 1. };
+    let intended_speed = config.ground_speed * config.ground_approach_stick;
+    let closing = (intended_speed - side * enemy.velocity[0])
+        .max(side * (c.velocity[0] - enemy.velocity[0])).max(0.);
+    let horizon = config.escape_frames + c.input_delay;
+    dx.abs() > config.minimum_distance
+        && dx.abs() - closing * horizon > config.minimum_distance
 }
 
 fn retreat_needed(config: Config, c: GameplayContext, enemy: Opponent, after_attack: bool) -> bool {
@@ -546,8 +563,8 @@ fn attack_contact(
         crate::fighters::fighter_data::named_move(config.fighter_kind, move_name(c, direction));
     if (enemy.motion.is_some() || enemy.attack_active.is_some())
         && !enemy.vulnerable && enemy.vulnerable_in.is_none() { return None; }
-    let eligible = |frame: f32| {
-        let contact = ContactEstimate::new(frame + c.input_delay, ContactConfidence::Estimated)?;
+    let eligible = |time: f32| {
+        let contact = ContactEstimate::new(time, ContactConfidence::Estimated)?;
         if !contact.within_vulnerability_window(enemy.vulnerable_in, None) { return None; }
         if enemy.attack_active == Some(true) && (data.is_none() || enemy.actionable_in.is_none()
             || !contact.within_vulnerability_window(None, enemy.actionable_in)) { return None; }
@@ -556,12 +573,127 @@ fn attack_contact(
         offset_in_range(config, c, direction, offset, data.is_some()).then_some(contact)
     };
     match data {
-        Some(data) if !data.active.is_empty() => data.active.iter().find_map(|span| {
-            (span.first..=span.last).find_map(|frame| eligible(f32::from(frame)))
-        }),
-        _ => eligible(0.),
+        Some(data) if !data.active.is_empty() => data.active.iter().filter_map(|span| {
+            // Inclusive integer active frames occupy [first, last + 1).
+            let first = f32::from(span.first) + c.input_delay;
+            let end = f32::from(span.last) + 1. + c.input_delay;
+            let start = first.max(enemy.vulnerable_in.unwrap_or(0.));
+            let stop = end.min(120.).min(if enemy.attack_active == Some(true) {
+                enemy.actionable_in?
+            } else { 120. });
+            continuous_range_contact(config, c, enemy, direction, start, stop, |time| {
+                if time < first || time >= end { return None; }
+                eligible(time)
+            })
+        }).min_by(|a, b| a.in_frames.total_cmp(&b.in_frames)),
+        _ => eligible(c.input_delay),
     }
+}
 
+/// Partition the forecast at terminal-speed changes and configured range crossings.
+/// Within each partition membership is constant; these are not native hitboxes.
+fn continuous_range_contact(
+    config: Config, c: GameplayContext, enemy: Opponent, direction: [f32; 2],
+    start: f32, stop: f32,
+    eligible: impl Fn(f32) -> Option<crate::shared::observations::gameplay::ContactEstimate>,
+) -> Option<crate::shared::observations::gameplay::ContactEstimate> {
+    if !start.is_finite() || !stop.is_finite() || start < 0. || start > stop
+        || !direction.iter().all(|v| v.is_finite())
+        || ![config.engagement_range, config.engagement_height].iter().all(|v| v.is_finite() && *v >= 0.) {
+        return None;
+    }
+    projected_offset(c, enemy, start)?;
+    let physics = |situation, air: Option<crate::shared::observations::gameplay::AirPhysics>| {
+        (situation == situation::AIR).then_some(air).flatten()
+            .and_then(|a| crate::shared::observations::gameplay::AirPhysics::new(a.gravity, a.terminal_speed))
+    };
+    let own_air = physics(c.situation, c.air_physics);
+    let target_air = physics(enemy.situation, enemy.air_physics);
+    let terminal_time = |v: f32, air: crate::shared::observations::gameplay::AirPhysics| {
+        ((f64::from(v) + f64::from(air.terminal_speed).max(-f64::from(v))) / f64::from(air.gravity)).max(0.)
+    };
+    let mut phases = [f64::from(start), f64::from(stop), 0., 0.];
+    let mut phase_count = 2;
+    for (v, air) in [(c.velocity[1], own_air), (enemy.velocity[1], target_air)] {
+        if let Some(air) = air {
+            let time = terminal_time(v, air);
+            if time > f64::from(start) && time < f64::from(stop) {
+                phases[phase_count] = time;
+                phase_count += 1;
+            }
+        }
+    }
+    phases[..phase_count].sort_unstable_by(f64::total_cmp);
+    let vertical = direction[1] > 0. || c.situation == situation::AIR && direction[1] < 0.;
+    let reach = if vertical { [config.engagement_height, config.engagement_range] }
+        else { [config.engagement_range, config.engagement_height] };
+    let bounds: [[f64; 2]; 2] = std::array::from_fn(|axis| {
+        [if direction[axis] > 0. { 0. } else { -f64::from(reach[axis]) },
+         if direction[axis] < 0. { 0. } else { f64::from(reach[axis]) }]
+    });
+    let displacement = |v: f32, air: Option<crate::shared::observations::gameplay::AirPhysics>, time: f64| {
+        let v = f64::from(v);
+        match air {
+            Some(air) if time >= terminal_time(v as f32, air) => {
+                let terminal = f64::from(air.terminal_speed).max(-v);
+                let t = terminal_time(v as f32, air);
+                [v * t - 0.5 * f64::from(air.gravity) * t * t + terminal * t, -terminal, 0.]
+            }
+            Some(air) => [0., v, -0.5 * f64::from(air.gravity)],
+            None => [0., v, 0.],
+        }
+    };
+    for phase in phases[..phase_count].windows(2) {
+        let middle = (phase[0] + phase[1]) * 0.5;
+        let own = displacement(c.velocity[1], own_air, middle);
+        let target = displacement(enemy.velocity[1], target_air, middle);
+        let curves = [
+            [f64::from(enemy.position[0]) - f64::from(c.position[0]),
+             f64::from(enemy.velocity[0]) - f64::from(c.velocity[0]), 0.],
+            [f64::from(enemy.position[1]) - f64::from(c.position[1]) + target[0] - own[0],
+             target[1] - own[1], target[2] - own[2]],
+        ];
+        // Two endpoints plus at most two roots for each of four slab boundaries.
+        let mut cuts = [0.; 10];
+        cuts[..2].copy_from_slice(phase);
+        let mut count = 2;
+        for axis in 0..2 {
+            for bound in bounds[axis] {
+                let [constant, linear, quadratic] = curves[axis];
+                let constant = constant - bound;
+                let mut roots = [f64::NAN; 2];
+                if quadratic == 0. {
+                    if linear != 0. { roots[0] = -constant / linear; }
+                } else {
+                    let discriminant = linear * linear - 4. * quadratic * constant;
+                    if discriminant >= 0. {
+                        let q = -0.5 * (linear + discriminant.sqrt().copysign(linear));
+                        if q == 0. { roots[0] = -linear / (2. * quadratic); }
+                        else { roots = [q / quadratic, constant / q]; }
+                    }
+                }
+                for root in roots {
+                    if root.is_finite() && root > phase[0] && root < phase[1] {
+                        cuts[count] = root;
+                        count += 1;
+                    }
+                }
+            }
+        }
+        cuts[..count].sort_unstable_by(f64::total_cmp);
+        for interval in cuts[..count].windows(2) {
+            // Round entry inward. A midpoint is a fallback for f32 projection
+            // cancellation at a boundary, not a sub-frame sampling grid.
+            let mut entry = interval[0] as f32;
+            if f64::from(entry) < interval[0] { entry = entry.next_up(); }
+            for time in [entry, ((interval[0] + interval[1]) * 0.5) as f32] {
+                if f64::from(time) >= interval[0] && f64::from(time) <= interval[1] {
+                    if let Some(contact) = eligible(time) { return Some(contact); }
+                }
+            }
+        }
+    }
+    eligible(stop)
 }
 
 fn attack_offset(

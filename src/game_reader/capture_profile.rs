@@ -8,9 +8,9 @@ pub(crate) struct CaptureProfile {
 }
 
 pub(crate) const INDEPENDENT: CaptureProfile = CaptureProfile {
-    surfaces: true,
-    stocks: true,
-    objects: true,
+    surfaces: false,
+    stocks: false,
+    objects: false,
     attack_sources: true,
 };
 
@@ -20,6 +20,8 @@ pub(crate) const AUXILIARY_READ_LIMIT: u32 = 512;
 pub(crate) const RAY_PROBE_LIMIT: u32 = 128;
 pub(crate) const ATTACK_GEOMETRY_LIMIT: u32 = 32;
 pub(crate) const JOINT_PROBE_LIMIT: u32 = 64;
+pub(crate) const REQUIRED_READ_RESERVE: u32 = 64;
+pub(crate) const REQUIRED_RAY_RESERVE: u32 = 32;
 
 thread_local! {
     static ADDITIONAL_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };

@@ -22,6 +22,8 @@ mod damage_collection {
         pub(super) di_context: Option<kirby_assist_core::shared::survival::auto_di::Context>,
         /// Cached blast-zone bounds used for trajectory analysis.
         pub(super) geometry: Option<damage::GeometryCache>,
+        /// Copied position and blast bounds for SDI safety.
+        pub(super) safety: Option<damage::SafetyContext>,
         /// Optional predicted launch trajectory.
         pub(super) trajectory: Option<kirby_assist_core::shared::survival::auto_di::Trajectory>,
     }
@@ -70,7 +72,12 @@ mod damage_collection {
             launch: reads.damage_launch(object),
             outward,
         });
-        let (damage_geometry, damage_trajectory) = if di_context.is_some() {
+        let sdi_enabled = kirby_assist_core::config::AUTO_DAMAGE_STICK_ENABLED
+            && config.auto_sdi
+            && damage_stop
+            && sdi_context.damage_percent.is_finite()
+            && (0.0..=60.0).contains(&sdi_context.damage_percent);
+        let (damage_geometry, damage_safety, damage_trajectory) = if di_context.is_some() || sdi_enabled {
             let cached_geometry = p.policy.damage_geometry;
             damage::observe(
                 reads,
@@ -79,14 +86,16 @@ mod damage_collection {
                 damage_stop,
                 sdi_context.remaining,
                 cached_geometry,
+                di_context.is_some(),
             )
         } else {
-            (None, None)
+            (None, None, None)
         };
         DamageFacts {
             sdi_context,
             di_context,
             geometry: damage_geometry,
+            safety: damage_safety,
             trajectory: damage_trajectory,
         }
     }
@@ -389,7 +398,14 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         known_statuses: reads.known_statuses(),
         guard_clock: reads.known_guard_clock(object_id),
     };
+    let Some(baseline) = game::current() else { return; };
     let snapshot = decisions::BattleSnapshot {
+        provenance: decisions::SnapshotProvenance {
+            baseline_captured: baseline.captured,
+            completed: Instant::now(),
+            input_tick: tick,
+            observation_sequence,
+        },
         context: snapshot,
         facts: collected,
     };

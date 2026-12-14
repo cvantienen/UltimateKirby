@@ -918,8 +918,7 @@ fn one_delivered_dodge_releases_down_guard_and_waits_for_native_success_without_
         assert_eq!(punish.requested, 0);
     }
     assert_eq!(
-        tool.sample(true, context(9.), roster(Target { frame: 0., ..t }))
-            .requested,
+        tool.sample(true, context(9.), roster(t)).requested,
         0
     );
 }
@@ -1104,6 +1103,96 @@ fn rejected_guard_packets_are_bounded_without_falsely_confirming_a_dodge_or_a_pu
     );
     assert_eq!(p.owned, 0);
     assert!(!tool.punish_committed());
+}
+
+#[test]
+fn native_collection_admits_jump_startup_but_never_assumes_guard_is_ready() {
+    use kirby_assist_core::policies::spot_dodge::{native_ready, observation_status};
+    use kirby_assist_core::fighters::native_states::{status, GUARD, GUARD_ON};
+    assert!(observation_status(status::JUMP_SQUAT, false));
+    assert!(!observation_status(ESCAPE, false));
+    assert!(observation_status(ESCAPE, true));
+    assert!(!observation_status(status::DAMAGE, true));
+    for shield in [GUARD_ON, GUARD] {
+        assert!(!native_ready(shield, false, true));
+        assert!(!native_ready(shield, false, false));
+        assert!(native_ready(shield, true, false));
+    }
+    assert!(native_ready(status::WAIT, false, true));
+    assert!(native_ready(status::JUMP_SQUAT, true, false));
+    assert!(!native_ready(status::WAIT, false, false));
+}
+
+#[test]
+fn close_active_grabs_request_defense_without_claiming_dodge_startup() {
+    for frame in [6., 7., 7.5] {
+        let active = Target { frame, ..target() };
+        assert_eq!(contact(context(0.), active), Some(0.));
+        let mut policy = SpotDodge::default();
+        assert_eq!(policy.sample_with_lookahead(true, context(0.), roster(active), 1.).requested, MAPPER_ZR);
+        assert!(!policy.punish_pending());
+    }
+    assert!(contact(context(0.), Target { frame: 8., ..target() }).is_none());
+}
+
+#[test]
+fn weak_down_roll_and_physical_jump_or_grab_packets_do_not_consume_the_warning() {
+    use kirby_assist_core::shared::native_input::{
+        mapped_spot_dodge_delivered, MAPPED_CATCH, MAPPED_GUARD, MAPPED_GUARD_HOLD,
+        MAPPED_JUMP, MAPPED_JUMP_MINI,
+    };
+    for (buttons, x, y, delivered) in [
+        (MAPPED_GUARD, 0, -127, true),
+        (MAPPED_GUARD_HOLD, 0, -127, true),
+        (MAPPED_GUARD, 0, -1, false),
+        (MAPPED_GUARD, 127, -127, false),
+        (MAPPED_GUARD, -127, -127, false),
+        (MAPPED_GUARD | MAPPED_CATCH, 0, -127, false),
+        (MAPPED_GUARD | MAPPED_JUMP, 0, -127, false),
+        (MAPPED_GUARD | MAPPED_JUMP_MINI, 0, -127, false),
+        (0, 0, -127, false),
+    ] {
+        let mut runtime = kirby_assist_core::policies::spot_dodge::Runtime::new();
+        runtime.evaluate(|spot| spot.sample(true, context(0.), roster(target())));
+        runtime.acknowledge_dodge(
+            0, mapped_spot_dodge_delivered(buttons, x, y), None, Some((0, target().id)),
+        );
+        runtime.evaluate(|spot| spot.sample(true, context(1.), roster(target())));
+        assert_eq!(runtime.output().requested == 0, delivered);
+        runtime.evaluate(|spot| spot.sample(true, Context { status: ESCAPE, ..context(2.) }, roster(target())));
+        assert_eq!(runtime.policy().unwrap().punish_pending(), delivered);
+    }
+}
+
+#[test]
+fn a_known_grab_end_releases_the_old_receipt_before_a_late_first_sample() {
+    let mut policy = SpotDodge::default();
+    policy.sample(true, context(0.), roster(target()));
+    policy.mapped_dodge(0, target().id);
+    policy.observe_statuses(&[Some((target().id, 0))]);
+    assert!(policy.target().is_none());
+    let next = Target { frame: 5., ..target() };
+    assert_eq!(policy.sample(true, context(1.), roster(next)).requested, MAPPER_ZR);
+    policy.sample(true, Context { status: ESCAPE, ..context(2.) }, roster(next));
+    assert!(!policy.punish_pending());
+}
+
+#[test]
+fn a_new_grab_rearms_even_while_the_previous_delivery_is_waiting() {
+    for next in [
+        Target { frame: 0., ..target() },
+        Target { motion: 3, frame: 3., ..target() },
+        Target { status: kirby_assist_core::fighters::native_states::CATCH_DASH, frame: 3., ..target() },
+    ] {
+        let mut tool = SpotDodge::default();
+        assert_eq!(tool.sample(true, context(0.), roster(target())).requested, MAPPER_ZR);
+        tool.mapped_dodge(0, target().id);
+        let output = tool.sample(true, context(1.), roster(next));
+        assert_eq!(output.requested, MAPPER_ZR, "a new native grab needs its own request");
+        assert_eq!(output.stick, Some([0., -1.]));
+        tool.sample(true, Context { status: ESCAPE, ..context(2.) }, roster(next));
+        assert!(!tool.punish_pending(), "the old packet cannot confirm the new grab response");
+    }
 }
 
 #[test]

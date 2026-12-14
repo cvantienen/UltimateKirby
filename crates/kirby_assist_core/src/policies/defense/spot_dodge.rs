@@ -4,9 +4,8 @@ use crate::fighters::fighter_tuning;
 use crate::shared::native_input::MAPPER_ZR;
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::timing::motion_elapsed;
-// Spot dodge becomes intangible after startup; six native frames gives the
-// mapper/online queue margin without firing so early that normal dodge duration
-// ends before an ordinary grab's active window.
+// This is a contact forecast horizon, not dodge startup or intangibility data.
+// A late/active grab can request defense, but input delivery cannot guarantee escape.
 /// `LOOKAHEAD` is a configuration value used by the Smash runtime.
 pub const LOOKAHEAD: f32 = 6.0;
 /// `ESCAPE` is a configuration value used by the Smash runtime.
@@ -36,6 +35,20 @@ pub fn ground_status(status: i32) -> bool {
     crate::policies::reaction_rules::automatic_start_status(status)
         || status == crate::fighters::native_states::status::JUMP_SQUAT
 }
+/// Spot defense observes its own grounded startup states independently of
+/// offensive reaction admission, and only follows an already pending ESCAPE.
+pub fn observation_status(status: i32, following: bool) -> bool {
+    ground_status(status) || status == ESCAPE && following
+}
+
+/// Held shield is not proof of escape readiness. Grounded movement may first
+/// enter guard, but an already guarding fighter needs the native escape term.
+pub fn native_ready(status: i32, escape: bool, guard: bool) -> bool {
+    escape || ground_status(status)
+        && !matches!(status, crate::fighters::native_states::GUARD_ON | crate::fighters::native_states::GUARD)
+        && guard
+}
+
 // Held shields may have a stationary animation. Only these guard states may
 // use a zero motion rate; native escape readiness still gates every new request.
 /// Checks whether stationary guard.
@@ -498,6 +511,14 @@ impl SpotDodge {
     /// Missing samples retain consumption; a positively observed end rearms the
     /// next native grab even when its first observed animation frame is later.
     pub fn observe_statuses<const N: usize>(&mut self, known: &[Option<(u32, i32)>; N]) {
+        if let Some(id) = self.target {
+            if self.tracks.iter().flatten().find(|track| track.id == id).is_some_and(|track| {
+                known.iter().flatten().any(|&(object, status)| object == id && status != track.status)
+            }) {
+                self.cancel_pending();
+                self.previous = None;
+            }
+        }
         crate::policies::reaction_rules::forget_ended(&mut self.tracks, known);
     }
     /// Cancels the response.
@@ -756,6 +777,21 @@ impl SpotDodge {
             *self = Self::default();
             self.object = Some(c.object);
         }
+        if let Some(id) = self.target {
+            if let (Some(previous), Some(current)) = (
+                self.tracks.iter().flatten().find(|track| track.id == id),
+                targets.iter().flatten().find(|target| target.id == id),
+            ) {
+                if previous.status != current.status
+                    || previous.motion != current.motion
+                    || current.frame < previous.frame
+                {
+                    // A receipt belongs to one observed grab, not the fighter ID.
+                    self.cancel_pending();
+                    self.previous = None;
+                }
+            }
+        }
         // Frozen native progress must not bypass the real delivery budget.
         // An observed ESCAPE still takes the acceptance path below.
         if c.status != ESCAPE && self.mapped >= 24 {
@@ -818,11 +854,16 @@ impl SpotDodge {
         let stamp = (c.status, c.motion, c.frame, rate);
         let mut elapsed = motion_elapsed(self.previous, stamp, 0.0);
         if elapsed == 0.0 {
-            if let Some(t) = targets.iter().flatten().find(|t| Some(t.id) == self.target) {
+            if let Some(t) = targets.iter().flatten().find(|t| {
+                Some(t.id) == self.target && t.rate.is_finite() && t.rate > 0.
+            }) {
                 if let Some(p) = old
                     .iter()
                     .flatten()
-                    .find(|p| p.id == t.id && p.status == t.status && p.motion == t.motion)
+                    .find(|p| {
+                        p.id == t.id && p.status == t.status && p.motion == t.motion
+                            && p.rate.is_finite() && p.rate > 0.
+                    })
                 {
                     elapsed = motion_elapsed(
                         Some((p.status, p.motion, p.frame, p.rate)),

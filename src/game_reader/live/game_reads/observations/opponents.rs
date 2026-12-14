@@ -111,10 +111,22 @@ pub(in super::super) unsafe fn spacing_opponent(
     own: *mut game::Object,
     own_id: u32,
 ) -> Option<Opponent> {
+    spacing_opponent_ranked(reads, own, own_id, 4., 20., 12.)
+}
+
+pub(in super::super) unsafe fn spacing_opponent_ranked(
+    reads: &super::super::frame::FrameReads,
+    own: *mut game::Object,
+    own_id: u32,
+    horizon: f32,
+    range: f32,
+    height: f32,
+) -> Option<Opponent> {
     let roster = reads.roster()?;
     let position = [reads.pos_x(own), reads.pos_y(own)];
+    let velocity = if reads.is_stop(own) { [0.; 2] } else { [reads.speed_x(own), reads.speed_y(own)] };
     let team = reads.team(own);
-    let mut nearest: Option<(f32, Opponent)> = None;
+    let mut nearest: Option<((bool, f32, f32), Opponent)> = None;
     for id in roster.into_iter().flatten() {
         let Some(enemy) = roster_opponent(reads, id, own_id, team) else {
             continue;
@@ -173,12 +185,51 @@ pub(in super::super) unsafe fn spacing_opponent(
                 .iter()
                 .chain(target.velocity.iter())
                 .all(|v| v.is_finite())
-            && nearest.is_none_or(|(old, _)| distance < old)
         {
-            nearest = Some((distance, target));
+            let Some(rank) = interaction_rank(position, velocity, target, horizon, range, height) else {
+                continue;
+            };
+            if nearest.is_none_or(|(old, _)| rank.0 < old.0
+                || rank.0 == old.0 && (rank.1 < old.1 || rank.1 == old.1 && rank.2 < old.2)) {
+                nearest = Some((rank, target));
+            }
         }
     }
     nearest.map(|(_, target)| target)
+}
+
+fn interaction_rank(
+    position: [f32; 2], velocity: [f32; 2], target: Opponent,
+    horizon: f32, range: f32, height: f32,
+) -> Option<(bool, f32, f32)> {
+    if ![horizon, range, height].iter().all(|v| v.is_finite() && *v >= 0.)
+        || !velocity.iter().chain(position.iter()).all(|v| v.is_finite()) {
+        return None;
+    }
+    let offset = [target.position[0] - position[0], target.position[1] - position[1]];
+    let relative = [target.velocity[0] - velocity[0], target.velocity[1] - velocity[1]];
+    let mut interval = [0_f32, horizon.min(120.)];
+    let mut intersects = true;
+    for axis in 0..2 {
+        let radius = if axis == 0 { range } else { height };
+        if relative[axis] == 0. {
+            intersects &= offset[axis].abs() <= radius;
+        } else {
+            let a = (-radius - offset[axis]) / relative[axis];
+            let b = (radius - offset[axis]) / relative[axis];
+            interval[0] = interval[0].max(a.min(b));
+            interval[1] = interval[1].min(a.max(b));
+        }
+    }
+    intersects &= interval[0] <= interval[1];
+    let speed_squared = relative[0] * relative[0] + relative[1] * relative[1];
+    let closest = if speed_squared > 0. {
+        (-(offset[0] * relative[0] + offset[1] * relative[1]) / speed_squared)
+            .clamp(0., horizon.min(120.))
+    } else { 0. };
+    let separation = [offset[0] + relative[0] * closest, offset[1] + relative[1] * closest];
+    let distance = separation[0] * separation[0] + separation[1] * separation[1];
+    distance.is_finite().then_some((!intersects, if intersects { interval[0] } else { closest }, distance))
 }
 
 /// Builds the bounded target snapshot used by combat policies.
@@ -742,8 +793,7 @@ pub(in super::super) unsafe fn grab_targets(
             kirby_assist_core::fighters::native_states::CATCH
                 | kirby_assist_core::fighters::native_states::CATCH_DASH
                 | kirby_assist_core::fighters::native_states::CATCH_TURN
-        ) || reads.is_stop(enemy)
-            || reads.capture_link(enemy)
+        ) || reads.capture_link(enemy)
         {
             continue;
         }
@@ -777,7 +827,8 @@ pub(in super::super) unsafe fn grab_targets(
                 status,
                 motion: reads.motion_kind(enemy),
                 frame: reads.motion_frame(enemy),
-                rate: reads.motion_rate(enemy),
+                // Retain grab identity during hitstop without forecasting progress.
+                rate: if reads.is_stop(enemy) { 0. } else { reads.motion_rate(enemy) },
                 position: [reads.pos_x(enemy), reads.pos_y(enemy)],
                 velocity: [reads.speed_x(enemy), reads.speed_y(enemy)],
                 facing: reads.facing(enemy),

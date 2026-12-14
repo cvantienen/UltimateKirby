@@ -165,6 +165,8 @@ pub(super) struct SurvivalState {
     pub(super) di: Option<kirby_assist_core::shared::survival::auto_di::AutoDi>,
     /// Copied blast-zone and launch context for DI prediction.
     pub(super) di_context: Option<kirby_assist_core::shared::survival::auto_di::Context>,
+    /// Copied position and blast bounds for SDI safety without launch physics.
+    pub(super) damage_safety: Option<([f32; 2], kirby_assist_core::shared::survival::auto_di::BlastZone)>,
     /// Last calculated damage trajectory for the active hit.
     pub(super) damage_trajectory: Option<kirby_assist_core::shared::survival::auto_di::Trajectory>,
     /// Cached object ID, hitstop time, and copied blast-zone geometry.
@@ -417,6 +419,7 @@ impl State {
                 sdi_context: None,
                 di: None,
                 di_context: None,
+                damage_safety: None,
                 damage_trajectory: None,
                 damage_geometry: None,
                 oos: kirby_assist_core::policies::out_of_shield::Runtime::new(),
@@ -562,6 +565,7 @@ impl State {
         self.survival.sdi_context = None;
         self.survival.di = None;
         self.survival.di_context = None;
+        self.survival.damage_safety = None;
         self.survival.damage_trajectory = None;
         self.survival.damage_geometry = None;
         self.combat.ledge_walk_ready = false;

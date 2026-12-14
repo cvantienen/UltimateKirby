@@ -218,6 +218,10 @@ mod game_reader {
     pub unsafe fn attack_active(o: *mut Object, slot: i32, _: bool) -> bool {
         actor(o).active && slot == 0
     }
+    pub unsafe fn copied_attack_geometry(o: *mut Object, slot: i32, secondary: bool) -> Option<AttackGeometry> {
+        let data = attack_geometry(o, slot, secondary);
+        (!data.is_null() && data.is_aligned()).then(|| copy_attack_geometry(data))
+    }
     pub unsafe fn attack_geometry(o: *mut Object, _: i32, _: bool) -> *const AttackGeometry {
         let geometry = &actor(o).geometry as *const AttackGeometry;
         if super::MISALIGNED_GEOMETRY.with(|flag| flag.get()) {
@@ -404,6 +408,43 @@ fn source_reads() -> frame::FrameReads {
         STATE.lock().unwrap().session_route.ledge_roster = None;
     }
     reads
+}
+
+#[test]
+fn ordinary_grab_collector_retains_stopped_identity_without_predicting_a_contact() {
+    use kirby_assist_core::policies::spot_dodge::{contact, Context, SpotDodge};
+    let mut own = Actor::new(1);
+    let mut enemy = Box::new(Actor::new(2));
+    enemy.status = kirby_assist_core::fighters::native_states::CATCH;
+    enemy.frame = 5.;
+    enemy.position[0] = -5.;
+    SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+    let context = Context {
+        object: 1, status: own.status, situation: own.situation, motion: 1, frame: 0.,
+        rate: 1., stopped: false, can_spot_dodge: true, position: [0.; 2], velocity: [0.; 2],
+    };
+    let mut policy = SpotDodge::default();
+    let reads = source_reads();
+    let targets = unsafe { observations::grab_targets(&reads, own.object(), 1) };
+    let observed = targets[0].expect("ordinary grab should be collected");
+    assert!(contact(context, observed).is_some(), "first={} last={} frame={} rate={} reach={} motion={} pos={:?}", observed.first, observed.last, observed.frame, observed.rate, observed.reach, observed.motion, observed.position);
+    assert_ne!(policy.sample(true, context, targets).requested, 0);
+    policy.mapped_dodge(0, 2);
+    SOURCES.with(|sources| sources.borrow_mut()[0].stopped = true);
+    let reads = source_reads();
+    let frozen = unsafe { observations::grab_targets(&reads, own.object(), 1) };
+    let target = frozen[0].expect("stopped grabs retain identity");
+    assert_eq!(target.rate, 0.);
+    assert!(contact(context, target).is_none());
+    assert_ne!(policy.sample(true, context, frozen).owned, 0);
+    SOURCES.with(|sources| {
+        let mut sources = sources.borrow_mut();
+        sources[0].stopped = false;
+        sources[0].status = kirby_assist_core::fighters::native_states::status::SPECIAL_LW;
+    });
+    let reads = source_reads();
+    assert!(unsafe { observations::grab_targets(&reads, own.object(), 1) }.iter().all(Option::is_none));
+    SOURCES.with(|sources| sources.borrow_mut().clear());
 }
 
 fn counter_scan(own: &mut Actor) -> Option<kirby_assist_core::fighters::auto_counter::Threat> {
@@ -883,6 +924,63 @@ fn distant_roots_do_not_hide_disjoint_fighter_weapon_or_item_hitboxes() {
         });
     }
     SOURCES.with(|s| s.borrow_mut().clear());
+}
+
+#[test]
+fn incoming_assessment_retains_source_geometry_and_warning_provenance() {
+    use kirby_assist_core::policies::autopilot_guard::{Envelope, IncomingAssessment};
+    use kirby_assist_core::fighters::native_states::status;
+    let mut own = Actor::new(1);
+    for (active, offset, motion, status, expected) in [
+        (true, 0., 0, status::WAIT, 0),
+        // A catalog/side-special root warning cannot overwrite an observed miss.
+        (true, 80., kirby_assist_core::shared::timing::motion_hash("attack_lw3"), status::SPECIAL_S, 1),
+        (true, f32::NAN, 0, status::WAIT, 2),
+        (false, 0., kirby_assist_core::shared::timing::motion_hash("attack_lw3"), status::WAIT, 3),
+        (false, 0., 0, status::SPECIAL_S, 2),
+    ] {
+        let mut enemy = Box::new(Actor::new(2));
+        enemy.active = active;
+        enemy.geometry.y = offset + 8.;
+        enemy.motion = motion;
+        enemy.status = status;
+        SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
+        let reads = frame::FrameReads::default();
+        let assessment = unsafe {
+            observations::incoming_fighter_assessment(
+                &reads, own.object(), 1, [0.; 2], [0.; 2], Envelope::default(),
+            )
+        };
+        assert_eq!(assessment.source(), Some(2));
+        match expected {
+            0 => {
+                assert!(matches!(assessment, IncomingAssessment::ObservedGeometry { hit: true, time: Some(0.), .. }));
+                assert!(assessment.contact().is_some());
+            }
+            1 => assert!(matches!(assessment, IncomingAssessment::ObservedGeometry { hit: false, time: None, .. })),
+            2 => {
+                assert!(matches!(assessment, IncomingAssessment::WarningOnly { requires_guard: true, .. }));
+                assert!(assessment.contact().is_none());
+            }
+            _ => assert!(matches!(assessment, IncomingAssessment::CatalogEstimate { .. })),
+        }
+        assert_eq!(unsafe {
+            observations::incoming_fighter_attack(
+                &reads, own.object(), 1, [0.; 2], [0.; 2], Envelope::default(),
+            )
+        }, assessment.requires_guard());
+    }
+    SOURCES.with(|s| s.borrow_mut().clear());
+}
+
+#[test]
+fn typed_guard_cache_preserves_evidence_for_boolean_consumers_without_rescanning() {
+    use kirby_assist_core::policies::autopilot_guard::{Envelope, IncomingAssessment};
+    let reads = frame::FrameReads::default();
+    let evidence = IncomingAssessment::ObservedGeometry { source: Some(2), time: Some(3.), hit: true };
+    assert_eq!(reads.guard_assessment(1, [0.; 2], [0.; 2], Envelope::default(), || evidence), evidence);
+    assert!(reads.guard_threat(1, [0.; 2], [0.; 2], Envelope::default(), || panic!("cached boolean must not rescan")));
+    assert_eq!(reads.guard_assessment(1, [0.; 2], [0.; 2], Envelope::default(), || panic!("cached evidence must not rescan")), evidence);
 }
 
 #[test]

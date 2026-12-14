@@ -17,6 +17,31 @@ fn enemy(x: f32, y: f32) -> Option<Opponent> {
 }
 
 #[test]
+fn ground_spacing_never_approaches_inside_minimum_gap_even_with_vertical_miss() {
+    for side in [-1., 1.] {
+        let cfg = Config { minimum_distance: 15., engagement_range: 20., engagement_height: 4., ..config() };
+        let c = context(false);
+        let target = enemy(side * 10., 12.);
+        let mut spacing = Spacing::default();
+        let out = spacing.sample(1, true, cfg, c, target);
+        assert!(out.controller.stick.is_none_or(|s| s[0] * side <= 0.));
+        let repeated = spacing.sample(1, true, cfg, c, target);
+        assert!(repeated.controller.stick.is_none_or(|s| s[0] * side <= 0.));
+    }
+}
+
+#[test]
+fn ground_approach_accounts_for_its_requested_speed_and_incoming_opponent() {
+    let cfg = Config { minimum_distance: 15., escape_frames: 4., ground_speed: 2., ..config() };
+    let c = context(false);
+    for side in [-1., 1.] {
+        assert!(!approach_safe(cfg, c, Opponent { position: [side * 17., 20.], ..Default::default() }));
+        assert!(!approach_safe(cfg, c, Opponent { position: [side * 22., 20.], velocity: [-side * 2., 0.], ..Default::default() }));
+        assert!(approach_safe(cfg, c, Opponent { position: [side * 40., 20.], ..Default::default() }));
+    }
+}
+
+#[test]
 fn shared_contact_estimates_validate_deadlines_and_geometry_time() {
     use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
     let contact = ContactEstimate::new(4., ContactConfidence::Estimated).unwrap();
@@ -335,6 +360,135 @@ fn moving_target_enters_later_active_frame_without_waiting_for_current_range() {
 }
 
 #[test]
+fn spacing_fast_crossings_between_frames_are_continuous_on_both_sides() {
+    use crate::shared::observations::gameplay::ContactConfidence;
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA,
+        engagement_range: 20., engagement_height: 0., ..config() };
+    let first = crate::fighters::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap()
+        .active[0].first as f32;
+    for side in [-1., 1.] {
+        let c = GameplayContext { facing: side, input_delay: 0.25, ..context(true) };
+        let crossing = first + c.input_delay + 0.5;
+        let target = Opponent { position: [side * 400. * crossing, 0.],
+            velocity: [-side * 400., 0.], ..Default::default() };
+        for frame in [first, first + 1.] {
+            assert!(!offset_in_range(cfg, c, [side, 0.],
+                projected_offset(c, target, frame + c.input_delay).unwrap(), true));
+        }
+        let contact = attack_contact(cfg, c, target, [side, 0.]).unwrap();
+        assert!(contact.in_frames >= crossing - 0.051 && contact.in_frames <= crossing);
+        assert_eq!(contact.confidence, ContactConfidence::Estimated);
+        assert!(Spacing::default().sample(1, true, cfg, c, Some(target)).attack);
+    }
+}
+
+#[test]
+fn spacing_continuous_contact_obeys_inclusive_start_and_exclusive_deadlines() {
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA,
+        engagement_range: 20., engagement_height: 0., ..config() };
+    let c = context(true);
+    let data = crate::fighters::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap();
+    let first = data.active[0].first as f32;
+    let end = data.active.iter().map(|s| s.last).max().unwrap() as f32 + 1.;
+    let target = Opponent { position: [10., 0.], vulnerable: true,
+        attack_active: Some(true), actionable_in: Some(end + 2.), ..Default::default() };
+    assert_eq!(attack_contact(cfg, c, target, [1., 0.]).unwrap().in_frames, first);
+    let late = end - 0.25;
+    assert_eq!(attack_contact(cfg, c, Opponent { vulnerable_in: Some(late), ..target },
+        [1., 0.]).unwrap().in_frames, late);
+    assert!(attack_contact(cfg, c, Opponent { vulnerable_in: Some(end), ..target }, [1., 0.]).is_none());
+    assert!(attack_contact(cfg, c, Opponent { vulnerable_in: Some(late),
+        actionable_in: Some(late), ..target }, [1., 0.]).is_none());
+    let crossing = Opponent { position: [400. * (end + 0.5), 0.], velocity: [-400., 0.], ..target };
+    assert!(attack_contact(cfg, c, crossing, [1., 0.]).is_none());
+}
+
+#[test]
+fn spacing_narrow_realistic_speed_crossing_respects_vulnerability_window_end() {
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA,
+        engagement_range: 0.125, engagement_height: 0.1, ..config() };
+    let first = crate::fighters::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap()
+        .active[0].first as f32;
+    for side in [-1., 1.] {
+        let c = GameplayContext { facing: side, input_delay: 0.25, ..context(true) };
+        let crossing = first + c.input_delay + 0.5;
+        let entry = crossing - cfg.engagement_range / 4.;
+        let target = Opponent { position: [side * 4. * crossing, 0.],
+            velocity: [-side * 4., 0.], vulnerable: true, attack_active: Some(true),
+            vulnerable_in: Some(entry), actionable_in: Some(crossing), ..Default::default() };
+        for frame in [first, first + 1.] {
+            assert!(!offset_in_range(cfg, c, [side, 0.],
+                projected_offset(c, target, frame + c.input_delay).unwrap(), true));
+        }
+        assert_eq!(attack_contact(cfg, c, target, [side, 0.]).unwrap().in_frames, entry);
+        assert!(attack_contact(cfg, c, Opponent { actionable_in: Some(entry), ..target },
+            [side, 0.]).is_none());
+        assert!(attack_contact(cfg, c, Opponent { actionable_in: Some(entry - 0.01), ..target },
+            [side, 0.]).is_none());
+        assert_eq!(attack_contact(cfg, c, Opponent { actionable_in: Some(entry.next_up()), ..target },
+            [side, 0.]).unwrap().in_frames, entry);
+        assert!(attack_contact(cfg, c, Opponent { vulnerable_in: Some(crossing.next_up()),
+            actionable_in: Some(crossing + 0.25), ..target }, [side, 0.]).is_none());
+    }
+}
+
+#[test]
+fn spacing_continuous_contact_requires_simultaneous_axes_and_attack_direction() {
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA,
+        engagement_range: 20., engagement_height: 0.1, ..config() };
+    let c = context(true);
+    let first = crate::fighters::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap()
+        .active[0].first as f32;
+    let crossing = first + 0.5;
+    let target = Opponent { position: [400. * crossing, -10. * (crossing + 0.2)],
+        velocity: [-400., 10.], ..Default::default() };
+    assert!(attack_contact(cfg, c, target, [1., 0.]).is_none());
+    let behind = Opponent { position: [-10., 0.], ..Default::default() };
+    assert!(attack_contact(cfg, c, behind, [1., 0.]).is_none());
+}
+
+#[test]
+fn spacing_continuous_contact_rejects_nonfinite_and_preserves_unknown_fallback() {
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA, ..config() };
+    let c = context(true);
+    let target = Opponent { position: [10., 0.], vulnerable: true,
+        attack_active: Some(true), actionable_in: Some(60.), ..Default::default() };
+    for value in [f32::NAN, f32::INFINITY, -1.] {
+        assert!(attack_contact(cfg, c, Opponent { vulnerable_in: Some(value), ..target }, [1., 0.]).is_none());
+        assert!(attack_contact(cfg, c, Opponent { actionable_in: Some(value), ..target }, [1., 0.]).is_none());
+        assert!(attack_contact(cfg, GameplayContext { input_delay: value, ..c }, target, [1., 0.]).is_none());
+    }
+    assert!(attack_contact(cfg, c, Opponent { velocity: [f32::NAN, 0.], ..target }, [1., 0.]).is_none());
+    assert!(attack_contact(cfg, c, Opponent { actionable_in: None, ..target }, [1., 0.]).is_none());
+    assert!(attack_contact(cfg, c, Opponent { vulnerable: false, vulnerable_in: None, ..target }, [1., 0.]).is_none());
+    let unknown = Config { fighter_kind: -1, ..cfg };
+    let distant = Opponent { position: [100., 0.], velocity: [-400., 0.], ..Default::default() };
+    assert!(attack_contact(unknown, c, distant, [1., 0.]).is_none());
+    assert_eq!(attack_contact(unknown, c, Opponent { position: [10., 0.], ..distant },
+        [1., 0.]).unwrap().in_frames, 0.);
+}
+
+#[test]
+fn spacing_continuous_gravity_contact_crosses_terminal_speed_and_range_roots() {
+    use crate::shared::observations::gameplay::AirPhysics;
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA,
+        engagement_range: 20., engagement_height: 0.1, ..config() };
+    let c = context(true);
+    let first = crate::fighters::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap()
+        .active[0].first as f32;
+    for air in [AirPhysics::new(0.1, 10.).unwrap(), AirPhysics::new(1., 2.).unwrap(),
+        AirPhysics::new(1., first + 0.3).unwrap()] {
+        let crossing = first + 0.5;
+        let mut target = Opponent { position: [400. * crossing, 0.], velocity: [-400., 0.],
+            situation: situation::AIR, air_physics: Some(air), ..Default::default() };
+        target.position[1] = -projected_offset(c, target, crossing).unwrap()[1];
+        assert!(attack_contact(cfg, c, target, [1., 0.]).is_some());
+        assert!(attack_contact(cfg, c, Opponent { air_physics: None, ..target }, [1., 0.]).is_none());
+        assert!(Spacing::default().sample(1, true, cfg, c, Some(target)).attack);
+    }
+}
+
+#[test]
 fn incoming_geometry_warning_prevents_approach_even_with_projected_attack_range() {
     let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA, ..config() };
     let c = context(true);
@@ -381,7 +535,7 @@ fn retreat_uses_direct_percentage_with_air_only_exit_deadband() {
                 assert_eq!(out.controller.stick, Some([-side * strength, 0.]));
                 assert_eq!(out.controller.requested, 0);
                 assert_eq!(spacing.sample(2, true, cfg, c, enemy(side * 30., 0.)).controller.stick,
-                    if airborne { Some([-side * strength, 0.]) } else { Some([side * cfg.ground_approach_stick, 0.]) });
+                    if airborne { Some([-side * strength, 0.]) } else { Some([0., 0.]) });
                 assert_eq!(spacing.sample(3, true, cfg, c, enemy(-side * 25., 0.)).controller.stick,
                     Some([side * strength, 0.]));
                 assert_eq!(spacing.sample(4, true, cfg, c, None), Output::default());

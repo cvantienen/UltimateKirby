@@ -269,9 +269,7 @@ pub(super) fn sample_damage_sticks(
                 .sample_exclusive_with_previous(
                     sdi_enabled,
                     context,
-                    damage_trajectory
-                        .filter(|t| t.valid())
-                        .map(|t| (t.position, t.blast)),
+                    state.survival.damage_safety,
                     previous,
                 )
         })

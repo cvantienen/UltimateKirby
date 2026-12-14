@@ -9,7 +9,7 @@ pub(crate) use hid::selected_hid_buttons;
 pub(crate) use kirby_assist_core::shared::native_input::controller_index;
 pub(crate) use native::*;
 pub(crate) use queries::{
-    attack_active, attack_geometry, attack_infliction_now, cancel_enabled, cancel_frame, check_button_on,
+    attack_active, attack_geometry, copied_attack_geometry, attack_infliction_now, cancel_enabled, cancel_frame, check_button_on,
     check_dead_area, clatter_time, cliff_position, hit_status, is_flag, joint_position,
     link_node_object_id,
     normal_hit_frame, param_float, passable_ground, ray_check, team_owner_id,
@@ -44,6 +44,7 @@ pub(crate) use objects::remember as remember_battle_object;
 pub mod recording;
 mod recorder;
 mod cached;
+#[cfg(test)]
 pub(crate) mod capture;
 mod coordinator;
 mod local_packets;

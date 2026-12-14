@@ -347,9 +347,8 @@ unsafe fn map_controls(
             .map(|(generation, revision, _)| (generation, revision));
         let _sample_lease = game::SampleLease::install(sample);
         let _capture_lease = game::queries::CaptureLease::acquire();
-        if let Some(sample) = sample {
-            game::capture::common(sample);
-        }
+        // Independent prefetch is suspended: native mapping must not wait for
+        // an extra full-roster pass. Active collectors still share this lease.
         struct RecordingLease(Option<game::sampling::MatchSample>, i32, *mut c_void,
             Option<(Instant, game::recording::ControllerState)>, Option<(u64, u64)>);
         impl Drop for RecordingLease {

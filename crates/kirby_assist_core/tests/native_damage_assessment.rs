@@ -12,7 +12,10 @@ mod game_reader {
         pub y: f32,
         pub z: f32,
     }
-    thread_local! {pub static QUERIES:Cell<usize>=const{Cell::new(0)};}
+    thread_local! {
+        pub static QUERIES: Cell<usize> = const { Cell::new(0) };
+        pub static PHYSICS_READS: Cell<usize> = const { Cell::new(0) };
+    }
     pub unsafe fn pos_z(_: *mut Object) -> f32 {
         0.
     }
@@ -31,6 +34,7 @@ mod game_reader {
         }
     }
     pub unsafe fn param_float(_: *mut Object, parent: u64, child: u64) -> f32 {
+        PHYSICS_READS.with(|n| n.set(n.get() + 1));
         assert_eq!(child, 0);
         match parent {
             0xba18057d9 => 0.08,
@@ -41,6 +45,7 @@ mod game_reader {
         }
     }
     pub unsafe fn work_float(o: *mut Object, key: i32) -> f32 {
+        PHYSICS_READS.with(|n| n.set(n.get() + 1));
         assert_eq!(key, 0x13);
         (*o).hitstun
     }
@@ -64,6 +69,7 @@ mod live {
                 (*o).position[1]
             }
             pub unsafe fn damage_launch(&self, o: *mut Object) -> [f32; 2] {
+                crate::game_reader::PHYSICS_READS.with(|n| n.set(n.get() + 1));
                 (*o).launch
             }
         }
@@ -84,66 +90,115 @@ mod live {
     #[test]
     fn hit_bounds_are_reused_for_polls_and_refreshed_after_sdi_before_final_di() {
         let mut o = object();
-        let (mut cache, t) =
-            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 12, None) };
+        let (mut cache, _, t) =
+            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 12, None, true) };
         let first_queries = count();
         assert!(first_queries > 0 && first_queries <= 90);
         assert!(t.unwrap().valid());
         for remaining in [12, 12, 11, 10, 8, 4] {
-            let result =
-                unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, remaining, cache) };
+            let result = unsafe {
+                damage::observe(&frame::FrameReads, &mut o, 1, true, remaining, cache, true)
+            };
             cache = result.0;
             assert_eq!(count(), first_queries);
         }
         o.position = [10., 5.];
-        let (cache, t) = unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, cache) };
+        let (cache, _, t) =
+            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, cache, true) };
         assert_eq!(t.unwrap().position, [10., 5.]);
         assert!(count() > first_queries);
         let final_queries = count();
-        let (cache, _) = unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 0, cache) };
+        let (cache, _, _) =
+            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 0, cache, true) };
         assert_eq!(count(), final_queries);
         assert_eq!(
-            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, false, 0, cache) },
-            (None, None)
+            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, false, 0, cache, true) },
+            (None, None, None)
         );
+    }
+    #[test]
+    fn sdi_only_context_reuses_bounds_without_launch_or_physics_reads() {
+        let mut o = object();
+        o.hitstun = f32::NAN;
+        o.launch = [f32::NAN; 2];
+        let (cache, safety, trajectory) =
+            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 12, None, false) };
+        assert!(trajectory.is_none());
+        assert!(safety.is_some());
+        let mut sdi = kirby_assist_core::shared::survival::combat_assist::SdiState::default();
+        let context = kirby_assist_core::shared::survival::combat_assist::SdiContext {
+            object: 1,
+            damage_stop: true,
+            damage_percent: 60.0,
+            remaining: 12,
+            input_delay: 0.0,
+            outward: 1.0,
+        };
+        assert!(sdi
+            .sample_exclusive_with_previous(true, context, safety, [0.; 2])
+            .is_some());
+        assert!(sdi
+            .sample_exclusive_with_previous(
+                true,
+                kirby_assist_core::shared::survival::combat_assist::SdiContext {
+                    damage_percent: 60.01,
+                    ..context
+                },
+                safety,
+                [0.; 2]
+            )
+            .is_none());
+        let queries = count();
+        o.position = [10., 5.];
+        let (_, safety, trajectory) =
+            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 11, cache, false) };
+        assert_eq!(safety.unwrap().0, o.position);
+        assert!(trajectory.is_none());
+        assert_eq!(count(), queries);
+        crate::game_reader::PHYSICS_READS.with(|n| assert_eq!(n.get(), 0));
     }
     #[test]
     fn invalid_reaction_window_cannot_publish_a_live_damage_trajectory() {
         let mut o = object();
         for hitstun in [f32::NAN, f32::INFINITY, 0., -1., 241.] {
             o.hitstun = hitstun;
-            let (_, trajectory) = unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, None) };
+            let (_, _, trajectory) =
+                unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, None, true) };
             assert!(trajectory.is_none());
         }
     }
     #[test]
     fn new_victims_and_increased_hitstop_cannot_inherit_an_earlier_hits_geometry() {
         let mut o = object();
-        let (cache, _) = unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 8, None) };
+        let (cache, _, _) =
+            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 8, None, true) };
         let initial = count();
-        let (cache, _) = unsafe { damage::observe(&frame::FrameReads, &mut o, 2, true, 8, cache) };
+        let (cache, _, _) =
+            unsafe { damage::observe(&frame::FrameReads, &mut o, 2, true, 8, cache, true) };
         assert!(count() > initial);
         let next = count();
-        unsafe { damage::observe(&frame::FrameReads, &mut o, 2, true, 12, cache) };
+        unsafe { damage::observe(&frame::FrameReads, &mut o, 2, true, 12, cache, true) };
         assert!(count() > next);
     }
     #[test]
     fn upward_top_launch_uses_native_damage_fly_top_physics_and_unknown_geometry_fails_closed() {
         let mut o = object();
         o.launch = [0., 5.];
-        let (_, t) = unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, None) };
+        let (_, _, t) =
+            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, None, true) };
         let t = t.unwrap();
         assert_eq!(t.gravity, 0.06);
         assert_eq!(t.fall_speed, 1.2);
         o.launch = [4., 1.];
-        let (_, t) = unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, None) };
+        let (_, _, t) =
+            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, None, true) };
         let t = t.unwrap();
         assert_eq!(t.gravity, 0.08);
         assert_eq!(t.fall_speed, 1.6);
         o.position = [f32::NAN, 0.];
         assert!(
-            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, None) }
-                .1
+            unsafe { damage::observe(&frame::FrameReads, &mut o, 1, true, 3, None, true) }
+                .2
                 .is_none()
         );
     }

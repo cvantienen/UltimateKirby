@@ -29,6 +29,12 @@ accessor or `FrameReads`; status and guard-clock consumers cannot initiate reads
 The native query layer rejects auxiliary acquisition while the scoped
 `SnapshotOnlyLease` is active, including nested evaluation and unwind.
 
+Each battle snapshot carries baseline capture time, collection completion time,
+mapper input tick and observation sequence. Evaluation rejects aged (over 35 ms),
+future or mismatched provenance before sampling any policy. The baseline time and
+collection completion time remain distinct: sequential capture is not atomic and
+freshness is not proof of zero observation skew.
+
 Publication still checks the session ticket, settings/observation sequence,
 selected object and exact mapper tick before changing policy state. Capture and
 mapped delivery are separate phases; mapped receipts are not native acceptance.
@@ -50,6 +56,19 @@ values; publication fences still reject settings/session changes afterward.
 
 ## Independent bounded capture profile
 
+**Latency rollback:** the full-roster common prefetch is currently suspended in
+production after reported delayed controls. Independent surface/stock/object
+capture is also disabled; existing recording settings retain their prior detail
+capture. Active feature collectors still share the snapshot/query boundary and
+acquisition budget. An incomplete capture is rejected before writing an input
+overlay, so physical controls go through native mapping unchanged. The profile
+and host tests below describe available infrastructure, not an enabled full
+independent capture deployment. Re-enable only after game-thread timing is
+measured on-device. Suspended full-roster prefetch is compiled only for host
+tests, not into the production plugin. ATTACK callbacks share one Lua-object
+resolution between active tracking and recording; disabled recording does not
+perform recording-only object discovery or scene reads.
+
 `src/game_reader/capture_profile.rs` defines fixed acquisition scope.
 `src/game_reader/capture.rs` prefetches common facts inside the selected mapper's
 sample lease, before assistance admission: clatter, hit status, motion metadata,
@@ -64,8 +83,12 @@ is a verified simulation-frame clock or a background timer.
 most 128 ray queries, 32 attack-geometry getters and 64 joint probes. Exact cached
 scalar/ray queries do not spend another acquisition slot. Identity/lifecycle
 validation and baseline reads are outside these auxiliary counts. Exhaustion
-marks the capture incomplete and prevents fresh assistance publication; it is
-not evidence of a safe floor or an absent attack. Scoped metrics expose actual
+marks required capture incomplete and prevents fresh assistance publication; it
+is not evidence of a safe floor or an absent attack. Optional ledge/trump edge
+searches reserve 64 acquisition slots and 32 ray slots for required work. Their
+budget exhaustion discards the entire optional search result without invalidating
+unrelated copied combat facts. Native identity/lease failures still revoke the
+capture even inside optional searches. Scoped metrics expose actual
 acquisition counts and exhaustion; profile-added baseline/object reads have a
 separate counter. These are read counts, not measured CPU timings.
 
@@ -81,12 +104,36 @@ state. Those remaining paths share the acquisition budget and never run during
 decision evaluation. Do not claim a fully mode-independent raw geometry snapshot,
 complete object enumeration, dirty-frame optimization or device-certified timing.
 
+## SDI and DI capture independence
+
+SDI uses a copied position/blast-bound safety context, not a DI trajectory.
+SDI-only hitstop observations reuse per-hit bounds without reading launch physics
+or computing a DI trajectory. DI still captures its launch/physics only in its
+supported status window. Both disabled means neither safety nor trajectory
+collection is requested. The SDI 60% cutoff, delivery-based flick history and
+tech/mash/DI ownership priorities are unchanged.
+
 ## Facts versus estimates
 
 Native pose, configuration, derived pose and tech values have distinct structures;
 `NativeFighterPose` and `OpponentPredictions` make provenance explicit. Retained
 compatibility contexts still contain mixed fields. A prediction is not an
 observed future pose, exact hurtbox or successful action.
+
+Shield, counter and reflection use the same callback-scoped copied-attack API.
+The key includes object ID, primary/secondary selector and attack slot; missing
+records are cached too. Native geometry is copied before another native call and
+no native address is retained. Identity and lease checks run before cache reuse.
+Exact joint-transform arguments share copied world results inside that lease;
+changed arguments or the next callback reacquire them. The bounded cache does
+not add eager scans or preserve geometry across frames.
+
+Incoming assessments distinguish observed geometry hit/miss, catalog estimates,
+warning-only uncertainty and clear observations. Source and contact time are
+optional; warnings do not fabricate timing. A measured active miss is not
+replaced by a root-only startup guess. The compatible guard boolean retains its
+existing behavior while snapshots preserve the richer evidence. Observed attack
+geometry still intersects an estimated defender body—not verified hurtboxes.
 
 Current indexed attack records are copied immediately and transformed by the
 shared native `defense/hitboxes.rs` adapter. Existing endpoint-sentinel, radius
@@ -98,8 +145,19 @@ The bounded ATTACK source tracker sees observed weapon/item attacks, not every
 object allocation. Its software generation cannot identify all same-ID reuse or
 ownership transfers. Counter, reflection and guard retain distinct admission and
 scan budgets; sharing conversion does not make their scans atomic or equivalent.
-No verified per-part hurtbox enumeration or read-only future-pose evaluator is
-claimed. Never advance native motion to predict geometry.
+Local native bindings do not establish a readable per-part hurtbox/catch layout
+or allocated-slot enumeration contract. Catalog ordinary-grab reach is not
+native catch geometry, and whole-body hit status supplies no hurtbox dimensions.
+Do not introduce guessed offsets or scan indexed slots to reduce approximation.
+Joint positions are transforms, not collision volumes. No verified per-part
+hurtbox enumeration or read-only future-pose evaluator is claimed. Never advance
+native motion to predict geometry.
+
+Shared world-attack conversion validates the native radius, scale and source
+velocity independently before accepting a derived capsule. A positive multiplied
+radius alone cannot validate negative inputs or nonfinite movement. Invalid data
+remains unavailable; existing body estimates and endpoint-sentinel assumptions
+are unchanged.
 
 ## Clock reference
 

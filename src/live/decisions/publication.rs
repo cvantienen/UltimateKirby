@@ -158,11 +158,13 @@ pub(super) fn publish_damage_contexts(state: &mut State, p: &DecisionSnapshot, c
         sdi_context,
         di_context,
         geometry: damage_geometry,
+        safety: damage_safety,
         trajectory: damage_trajectory,
     } = c.damage;
     state.survival.sdi_context = Some(sdi_context);
     state.survival.di_context = di_context;
     state.survival.damage_geometry = damage_geometry;
+    state.survival.damage_safety = damage_safety;
     state.survival.damage_trajectory = damage_trajectory;
     state.session_route.observed_object = Some(object_id);
     state.delivery.evaluated_tick = Some(tick);

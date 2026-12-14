@@ -15,7 +15,9 @@ impl NativeAttackWorldFacts {
     /// Applies the existing radius scaling and validation; performs no game reads.
     pub fn derived_hitbox(self) -> Option<Hitbox> {
         let radius = self.unscaled_radius * self.scale;
-        (self.start.iter().chain(self.end.iter()).all(|v| v.is_finite())
+        (self.start.iter().chain(self.end.iter()).chain(self.velocity.iter()).all(|v| v.is_finite())
+            && self.unscaled_radius.is_finite() && self.unscaled_radius > 0.
+            && self.scale.is_finite() && (0.01..=10.).contains(&self.scale)
             && radius.is_finite() && radius > 0. && radius <= 100.)
             .then_some(Hitbox { start: self.start, end: self.end, radius, velocity: self.velocity })
     }

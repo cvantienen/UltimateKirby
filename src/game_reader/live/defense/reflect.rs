@@ -165,12 +165,10 @@ pub(super) unsafe fn observe(
                 break 'sources;
             }
             geometry_reads += 1;
-            let data = game::attack_geometry(object, slot, false);
-            if data.is_null() || !data.is_aligned() {
+            let Some(data) = game::copied_attack_geometry(object, slot, false) else {
                 scan_incomplete = true;
                 continue;
-            }
-            let data = game::copy_attack_geometry(data);
+            };
             let Some(mask) = super::hitboxes::situation_mask(situation) else {
                 continue;
             };

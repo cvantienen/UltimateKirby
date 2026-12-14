@@ -53,7 +53,16 @@ use reaction_sampling::*;
 use survival_sampling::*;
 
 #[derive(Clone, Copy)]
+pub(super) struct SnapshotProvenance {
+    pub(super) baseline_captured: Instant,
+    pub(super) completed: Instant,
+    pub(super) input_tick: i64,
+    pub(super) observation_sequence: u64,
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct BattleSnapshot<'a> {
+    pub(super) provenance: SnapshotProvenance,
     pub(super) context: DecisionSnapshot<'a>,
     pub(super) facts: Collected,
 }
@@ -64,6 +73,16 @@ pub(super) fn evaluate(
     publication: &ObservationPublication,
     observation_sequence: u64,
 ) {
+    let now = Instant::now();
+    if snapshot.provenance.input_tick != publication.tick
+        || snapshot.provenance.observation_sequence != observation_sequence
+        || snapshot.provenance.completed < snapshot.provenance.baseline_captured
+        || now.checked_duration_since(snapshot.provenance.baseline_captured)
+            .is_none_or(|age| age > std::time::Duration::from_millis(35))
+        || snapshot.provenance.completed > now
+    {
+        return;
+    }
     publish_observation(
         state,
         &snapshot.context,

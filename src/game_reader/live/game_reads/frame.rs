@@ -49,7 +49,7 @@ pub(super) struct FrameReads {
     damage_launch: std::cell::Cell<Option<(u32, [f32; 2])>>,
     /// Lazily cached validated ground-brake parameter for one object.
     ground_brake: std::cell::Cell<Option<(u32, Option<f32>)>>,
-    guard_threat: std::cell::Cell<Option<([u32; 13], bool)>>,
+    guard_threat: std::cell::Cell<Option<([u32; 13], kirby_assist_core::policies::autopilot_guard::IncomingAssessment)>>,
 }
 impl FrameReads {
     /// Reuse the entire bounded attack scan only inside this observation.
@@ -61,6 +61,21 @@ impl FrameReads {
         e: kirby_assist_core::policies::autopilot_guard::Envelope,
         scan: impl FnOnce() -> bool,
     ) -> bool {
+        use kirby_assist_core::policies::autopilot_guard::IncomingAssessment;
+        self.guard_assessment(own, position, velocity, e, || {
+            if scan() { IncomingAssessment::WarningOnly { source: None, requires_guard: true } }
+            else { IncomingAssessment::Clear }
+        }).requires_guard()
+    }
+
+    pub fn guard_assessment(
+        &self,
+        own: u32,
+        position: [f32; 2],
+        velocity: [f32; 2],
+        e: kirby_assist_core::policies::autopilot_guard::Envelope,
+        scan: impl FnOnce() -> kirby_assist_core::policies::autopilot_guard::IncomingAssessment,
+    ) -> kirby_assist_core::policies::autopilot_guard::IncomingAssessment {
         let key = [own, position[0].to_bits(), position[1].to_bits(),
             velocity[0].to_bits(), velocity[1].to_bits(), e.scan_x.to_bits(),
             e.scan_y.to_bits(), e.warning_x.to_bits(), e.warning_y.to_bits(),

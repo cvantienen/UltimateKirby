@@ -37,6 +37,9 @@ attack inputs and checks. Choosing Attack does not add wait-for-block; choosing
 Roll does not add a braking/grab routine; Drop has no hidden drift/attack tail.
 
 Timeline progress comes from rate-normalized native motion, not mapper polls.
+Stationary WAIT, like stationary guard/ledge poses, uses the tracked opponent's
+native progress clock so delayed getup responses do not stall while you stand
+still. Duplicate observations and hitstop do not advance that clock.
 Hitstop pauses duration. Unsafe gaps cancel rather than burst missed taps;
 already-held inputs/explicit predicates have bounded exceptions. Shared input
 delay shifts acquisition delay only, not every hold or learned online latency.

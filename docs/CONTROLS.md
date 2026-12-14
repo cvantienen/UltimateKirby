@@ -159,7 +159,13 @@ nearby enemy (fallback X45/Y20); Tilt face changes physical C-stick direction,
 not Attack edges. [Posture](INPUT_RECIPES.md).
 
 Onstage rolls use saved Auto react tapes, separate from ledge Roll. Grab avoidance
-models ordinary standing/dash/pivot grabs, not command grabs. Automatic grabs use
+models ordinary standing/dash/pivot grabs, not command grabs. Repeated grabs
+rearm on observed motion/status changes, rewinds or a confirmed grab end. Hitstop
+preserves an admitted request without predicting frozen motion. Held-shield and
+grounded jump-startup responses require native spot-dodge readiness; tech and
+committed owners remain protected. A mapped receipt requires Down+Guard without
+roll, jump or grab contamination; it is not proof that native dodge succeeded.
+Automatic grabs use
 shielded front-target admission and `auto_shield_grab`/`auto_shield_backup`;
 `auto_grab_dodged` follows confirmed assisted dodge. Active Spacing is distinct
 from held-L walking; Counter is Lucina-only. No retained metadata restores

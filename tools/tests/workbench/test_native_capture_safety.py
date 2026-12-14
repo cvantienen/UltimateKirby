@@ -3,8 +3,20 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import shutil
+from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+@contextmanager
+def project_harness_directory(name):
+    directory = ROOT / ('.native-' + name + '-harness')
+    directory.mkdir()
+    try:
+        yield directory
+    finally:
+        shutil.rmtree(directory)
 
 
 def section(path, start, end):
@@ -75,17 +87,72 @@ fn observe(observation_sequence:u64){let pass=();let publication=Publication; BL
             subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
             subprocess.run([str(binary)],check=True)
 
+    def test_attack_hook_resolves_lua_object_once_and_skips_disabled_sources(self):
+        body = section('src/game_reader/live/defense/attack_sources.rs', '    let record =', '    if !game::object_pointer_aligned(object)')
+        body = body.replace('super::observations', 'observations').replace('super::feature_activity_allowed', 'feature_activity_allowed')
+        harness = r'''
+use std::sync::atomic::{AtomicBool,Ordering};
+static TRACKING:AtomicBool=AtomicBool::new(false);
+thread_local!{static RECORD:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
+static READS:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
+static SAVED:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};}
+mod game{pub mod queries{pub fn recording_enabled()->bool{crate::RECORD.with(std::cell::Cell::get)}}
+pub fn lua_object(_:u64)->u32{crate::READS.with(|r|r.set(r.get()+1));1}
+pub fn remember_battle_object(_:u32){crate::SAVED.with(|r|r.set(r.get()+1));}}
+mod observations{pub fn recording_active()->Option<bool>{Some(true)}}
+fn feature_activity_allowed()->bool{true}
+fn observe(){let lua_state=0;BODY let _=object;}
+#[test]fn independent_consumers_share_one_resolution(){for record in [false,true]{for track in [false,true]{
+RECORD.with(|r|r.set(record));TRACKING.store(track,Ordering::Relaxed);
+READS.with(|r|r.set(0));SAVED.with(|r|r.set(0));observe();
+READS.with(|r|assert_eq!(r.get(),u32::from(record||track)));
+SAVED.with(|r|assert_eq!(r.get(),u32::from(record)));}}}
+'''.replace('BODY',body)
+        with tempfile.TemporaryDirectory(prefix='kirby-attack-gate-') as directory:
+            source=Path(directory)/'gate.rs';binary=Path(directory)/'gate-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
+            subprocess.run([str(binary)],check=True)
+
+    def test_incomplete_capture_preserves_physical_mapping_before_overlay(self):
+        block = section('src/live/mapper.rs', '    if !game::complete() {', '    if let Ok(mut state) = STATE.try_lock() {')
+        harness = r'''
+#[derive(Default)]struct Prep{overlaid:bool}
+thread_local!{static COMPLETE:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
+mod game{pub fn complete()->bool{super::COMPLETE.with(std::cell::Cell::get)}}
+fn prepare()->Option<Prep>{let mut prep=Prep::default();BLOCK prep.overlaid=true;Some(prep)}
+#[test]fn invalid_capture_never_writes_an_overlay(){
+ COMPLETE.with(|n|n.set(false));assert!(!prepare().unwrap().overlaid);
+ COMPLETE.with(|n|n.set(true));assert!(prepare().unwrap().overlaid);
+}
+'''.replace('BLOCK',block)
+        with tempfile.TemporaryDirectory(prefix='kirby-physical-passthrough-') as directory:
+            source=Path(directory)/'physical.rs';binary=Path(directory)/'physical-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
+            subprocess.run([str(binary)],check=True)
+
     def test_capture_budget_bounds_reads_and_preserves_nested_windows(self):
-        budget = section('src/game_reader/queries.rs', '#[derive(Clone, Copy, Default)]\nstruct CaptureBudget', 'thread_local! {')
-        lease = section('src/game_reader/queries.rs', 'pub(crate) struct CaptureLease', '/// Prevents auxiliary native acquisition')
+        budget = section('src/game_reader/queries.rs', '#[derive(Clone, Copy, Default)]\nstruct CaptureBudget', '#[derive(Clone, Copy)]\nstruct CopiedAttackEntry')
+        lease = section('src/game_reader/queries.rs', 'pub(crate) struct OptionalProbeLease', '/// Prevents auxiliary native acquisition')
         limits = section('src/game_reader/capture_profile.rs', 'pub(crate) const AUXILIARY_READ_LIMIT', 'thread_local! {')
         harness = r'''
 use std::cell::Cell;
 mod capture_profile { LIMITS_BLOCK }
 #[derive(Clone,Copy,PartialEq)] enum Query { RayCheck, Other }
 BUDGET_BLOCK
-thread_local! {static CAPTURE_BUDGET:Cell<Option<CaptureBudget>>=const{Cell::new(None)};}
+thread_local! {static CAPTURE_BUDGET:Cell<Option<CaptureBudget>>=const{Cell::new(None)};
+static OPTIONAL_PROBE:Cell<bool>=const{Cell::new(false)};}
 LEASE_BLOCK
+#[test] fn optional_windows_preserve_capacity_and_report_incomplete_searches() {
+ let _capture=CaptureLease::acquire();
+ { let search=OptionalProbeLease::acquire();
+   for _ in 0..96 {assert!(acquire_read(Some(Query::RayCheck)));}
+   assert!(!acquire_read(Some(Query::RayCheck)));assert!(!search.complete()); }
+ assert!(acquire_read(Some(Query::RayCheck)));
+ assert!(acquire_read(Some(Query::Other)));
+ assert!(!OPTIONAL_PROBE.with(Cell::get));
+}
 #[test] fn bounded_scalar_and_ray_windows() {
  let _lease=CaptureLease::acquire();
  for _ in 0..128 {assert!(acquire_read(Some(Query::RayCheck)));}
@@ -301,7 +368,7 @@ fn guard(spacing_held: bool, threat: bool) -> bool {
         armed = section('src/game_reader/live/observation/ledge_collection.rs',
                         '        let guard_armed =', '        if guard_armed {')
         ready = section('src/game_reader/live/observation/ledge_collection.rs',
-                        '            guard_ready =', '            guard_threat =')
+                        '            guard_ready =', '            guard_assessment =')
         harness = r'''
 mod kirby_assist_core { pub mod fighters { pub mod native_states {
  pub const GUARD_ON: i32 = 1; pub const GUARD: i32 = 2; pub const GUARD_DAMAGE: i32 = 3;
@@ -343,7 +410,7 @@ fn collect(observe_spacing: bool, observe_guard: bool) -> (bool, bool) {
         poses = collection[start:end].replace('counter_attacker_poses: ', 'let poses = ', 1)
         poses = poses.rstrip().removesuffix(',') + ';'
         damage = section('src/game_reader/live/observation.rs',
-                         '        let (damage_geometry, damage_trajectory) =', '        DamageFacts {')
+                         '        let sdi_enabled =', '        DamageFacts {')
         harness = r'''
 use std::cell::Cell;
 use std::sync::Mutex;
@@ -356,34 +423,84 @@ mod counter { pub fn attacker_poses(_: (), _: (), _: u32) -> [Option<()>; 16] {
 struct Survival { damage_geometry: Option<()> }
 struct State { survival: Survival }
 static STATE: Mutex<State> = Mutex::new(State { survival: Survival { damage_geometry: None } });
-struct Sdi { remaining: u64 }
-mod damage { pub fn observe(_: (), _: (), _: u32, _: bool, _: u64, _: Option<()>)
- -> (Option<()>, Option<()>) {
- super::GEOMETRY.with(|n| n.set(n.get() + 1)); (Some(()), Some(())) } }
-fn collect(held: bool, observed: bool, di: bool) {
+struct Sdi { remaining: u64, damage_percent: f32 }
+struct Di { enabled: bool } struct Config { auto_sdi: bool }
+mod kirby_assist_core { pub mod config { pub const AUTO_DAMAGE_STICK_ENABLED: bool = true; } }
+mod damage { pub fn observe(_: (), _: (), _: u32, _: bool, _: u64, _: Option<()>, di: bool)
+ -> (Option<()>, Option<()>, Option<()>) {
+ super::GEOMETRY.with(|n| n.set(n.get() + 1)); (Some(()), Some(()), di.then_some(())) } }
+fn collect(held: bool, observed: bool, di: bool, sdi: bool, percent: f32) {
  let p = Pass { policy: Policy { counter_held: held, damage_geometry: None }, reads: (), object: (), object_id: 1 };
  let counter_observation = observed.then_some(());
  POSES_BLOCK
  let _ = poses;
  let di_context = di.then_some(());
  let (reads, object, object_id, damage_stop) = ((), (), 1, true);
- let sdi_context = Sdi { remaining: 4 };
+ let sdi_context = Sdi { remaining: 4, damage_percent: percent };
+ let config = Config { auto_sdi: sdi };
  DAMAGE_BLOCK
- assert_eq!(damage_geometry.is_some(), di);
+ assert_eq!(damage_geometry.is_some(), di || sdi_enabled);
+ assert_eq!(damage_safety.is_some(), di || sdi_enabled);
  assert_eq!(damage_trajectory.is_some(), di);
 }
 #[test] fn inactive_modes_skip_scans_but_active_modes_keep_them() {
  for held in [false, true] { for observed in [false, true] { for di in [false, true] {
+ for sdi in [false, true] { for percent in [0., 60., 60.01, f32::NAN] {
   POSES.with(|n| n.set(0)); GEOMETRY.with(|n| n.set(0));
-  collect(held, observed, di);
+  collect(held, observed, di, sdi, percent);
   POSES.with(|n| assert_eq!(n.get(), usize::from(held && observed)));
-  GEOMETRY.with(|n| assert_eq!(n.get(), usize::from(di)));
- } } }
+  GEOMETRY.with(|n| assert_eq!(n.get(), usize::from(di || (sdi && (0.0..=60.0).contains(&percent)))));
+ } } } } }
 }
 '''.replace('POSES_BLOCK', poses).replace('DAMAGE_BLOCK', damage)
-        with tempfile.TemporaryDirectory(prefix='kirby-defense-demand-') as directory:
+        with project_harness_directory('defense-demand') as directory:
             source = Path(directory) / 'demand.rs'
             binary = Path(directory) / 'demand-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_sdi_mapper_uses_safety_without_di_trajectory(self):
+        body = section('src/live/mapper/manual_tools.rs',
+                       'pub(super) fn sample_damage_sticks(',
+                       '/// Samples the Turbo t-bag')
+        harness = r'''
+#[derive(Clone,Copy)]struct Settings{enabled:bool}
+struct Config{auto_di:Settings,auto_sdi:bool}
+#[derive(Clone,Copy)]struct Context;
+#[derive(Clone,Copy)]struct Trajectory{position:[f32;2],blast:()}
+impl Trajectory{fn valid(&self)->bool{true}}
+mod kirby_assist_core{pub mod config{pub const AUTO_DAMAGE_STICK_ENABLED:bool=true;}
+ pub mod shared{pub mod survival{pub mod auto_di{pub(crate) use crate::Settings;}}}}
+#[derive(Default)]struct Di;
+impl Di{fn sample_exclusive_with_trajectory(&mut self,_:Settings,_:Context,_:Option<Trajectory>)->Option<[f32;2]>{None}}
+#[derive(Default)]struct SdiState;
+impl SdiState{fn sample_exclusive_with_previous(&mut self,_:bool,_:Context,safety:Option<([f32;2],())>,_: [f32;2])->Option<[f32;2]>{safety.map(|_|[1.,0.])}}
+struct Menu;impl Menu{fn damage_sticks(&self,_:i32,defaults:[bool;2])->[bool;2]{defaults}}
+struct Presentation{settings_menu:Option<Menu>}
+struct Route{fighter_kind:Option<i32>}
+#[derive(Default)]struct Tech{press:bool,owns_guard:bool}
+#[derive(Default)]struct Survival{sdi_context:Option<Context>,di_context:Option<Context>,damage_trajectory:Option<Trajectory>,damage_safety:Option<([f32;2],())>,di:Option<Di>,sdi:Option<SdiState>,tech_output:Tech}
+struct Delivery{last_mapped_stick:Option<[f32;2]>}
+struct State{presentation:Presentation,session_route:Route,survival:Survival,delivery:Delivery}
+struct DamageStickSample{di_stick:Option<[f32;2]>,sdi_stick:Option<[f32;2]>,damage_stick:Option<[f32;2]>}
+BODY
+#[test]fn sdi_without_di_and_disabled_or_losing_modes(){
+ let mut state=State{presentation:Presentation{settings_menu:None},session_route:Route{fighter_kind:None},survival:Survival{sdi_context:Some(Context),damage_safety:Some(([0.;2],())),..Default::default()},delivery:Delivery{last_mapped_stick:None}};
+ let mut config=Config{auto_di:Settings{enabled:false},auto_sdi:true};
+ assert_eq!(sample_damage_sticks(&mut state,&config,true,true,None,[0.;2]).damage_stick,Some([1.,0.]));
+ for (manual,fresh,mash,tech) in [(false,true,None,false),(true,false,None,false),(true,true,Some([0.;2]),false),(true,true,None,true)]{
+ state.survival.tech_output.press=tech;
+ assert!(sample_damage_sticks(&mut state,&config,manual,fresh,mash,[0.;2]).sdi_stick.is_none());}
+ state.survival.tech_output.press=false;config.auto_sdi=false;
+ assert!(sample_damage_sticks(&mut state,&config,true,true,None,[0.;2]).damage_stick.is_none());
+ config.auto_sdi=true;state.survival.damage_safety=None;
+ assert!(sample_damage_sticks(&mut state,&config,true,true,None,[0.;2]).damage_stick.is_none());
+}
+'''.replace('BODY', body.replace('pub(super) fn', 'fn'))
+        with project_harness_directory('sdi-mapper') as directory:
+            source = directory / 'mapper.rs'
+            binary = directory / 'mapper-tests'
             source.write_text(harness)
             subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
@@ -404,7 +521,7 @@ fn collect(held: bool, observed: bool, di: bool) {
         self.assertLess(capture.index('selected_controller'), capture.index('trace(controller)'))
         self.assertNotIn('local_controller(', capture)
         reflection = section('src/game_reader/live/defense/reflect.rs',
-                             '            let data = game::copy_attack_geometry(data);',
+                             '            let Some(data) = game::copied_attack_geometry(',
                              '            let scale = *scale.get_or_insert_with')
         self.assertIn('game::attack_capabilities(&data)', reflection)
         self.assertIn('scan_incomplete = true;', reflection)
