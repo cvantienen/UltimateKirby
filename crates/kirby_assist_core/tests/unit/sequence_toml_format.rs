@@ -149,7 +149,7 @@ fn direct_toml_semantics_preserve_literal_names_and_extensions() {
 fn direct_defaults_deletion_and_tuning_keep_extension_values_and_order() {
     use crate::fighters::fighter_kinds::KIRBY;
     use crate::fighters::fighter_profiles::presets::PresetSlot;
-    let source = "[kirby.settings]\nauto_spacing_ground_speed = 0.5\nfuture = { value = [1, 2] }\n[kirby.neutral.second]\nlabel = 'Second'\nstart_delay = 0\ndefault = true\nactions = 'wait:1'\n[kirby.neutral.first]\nstart_delay = 0\nactions = 'wait:2'\nfuture = 1979-05-27\n";
+    let source = "[kirby.settings]\nauto_walk_ledge_percent = 50\nfuture = { value = [1, 2] }\n[kirby.neutral.second]\nlabel = 'Second'\nstart_delay = 0\ndefault = true\nactions = 'wait:1'\n[kirby.neutral.first]\nstart_delay = 0\nactions = 'wait:2'\nfuture = 1979-05-27\n";
     let mut tuning = Catalog::parse_toml(source).unwrap().tuning[&KIRBY];
     tuning.0[crate::fighters::fighter_tuning::AUTO_WALK_LEDGE_PERCENT] = Some(0.75);
     let saved = persist::update_tuning(source, KIRBY, tuning).unwrap();

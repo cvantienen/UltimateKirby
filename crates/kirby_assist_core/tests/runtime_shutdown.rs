@@ -697,7 +697,7 @@ fn rejected_sequence_discards_playback_without_resetting_session() {
     let ticket = state.update_match(true).unwrap();
     state.combat.ledge.preview(kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot::Neutral);
     assert!(state.combat.ledge.policy().is_some());
-    state.combat.ledge.override_positioning(ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE });
+    state.combat.ledge.evaluate(|_| ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE });
     state.cancel_rejected_sequence(Owner::Ledge);
     assert!(state.combat.ledge.policy().is_none());
     assert_eq!(state.combat.ledge.output().owned, 0);

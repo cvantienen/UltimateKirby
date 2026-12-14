@@ -499,11 +499,6 @@ impl Runtime {
     pub fn evaluate(&mut self, sample: impl FnOnce(&mut LedgeTrap) -> ControllerOutput) {
         self.output = sample(self.policy.get_or_insert_with(Default::default));
     }
-    pub fn override_positioning(&mut self, output: ControllerOutput) {
-        if output.owned != 0 {
-            self.output = output;
-        }
-    }
     pub fn preview(&mut self, slot: PresetSlot) {
         let mut policy = LedgeTrap::default();
         policy.request_preview(slot);
@@ -592,15 +587,6 @@ impl LedgeTrap {
     }
     pub fn owns_jump_state(&self, status: i32) -> bool {
         self.file_timeline_active() && !sequence_interrupted(status)
-    }
-    pub fn prepare_stance(&mut self, anchor: [f32; 2], inward: f32) {
-        if finite2(anchor) && inward.is_finite() {
-            self.anchor = Some(anchor);
-            self.inward = inward.signum();
-        }
-    }
-    pub fn owns_roll_navigation(&self) -> bool {
-        self.file_timeline_active() && self.slot == Some(PresetSlot::Roll)
     }
     pub fn action_name(&self) -> &'static str {
         if self.visit_consumed {

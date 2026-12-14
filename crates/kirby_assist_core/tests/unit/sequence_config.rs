@@ -19,23 +19,12 @@ fn parse(actions: &str) -> Sequence {
     .entries()[0]
         .sequence
 }
-/// Regression test for sequence-declared auto-tilt directions.
 #[test]
-fn sequence_auto_tilt_parses_and_round_trips() {
-    let sequence = Catalog::parse(
-        "[lucina.neutral.custom]\nstart_delay=0\nactions=down_tilt\nauto_tilt=down,side,up",
-    )
-    .unwrap()
-    .entries()[0]
-        .sequence;
-    assert_eq!(
-        sequence.auto_tilt,
-        Some(crate::policies::posture::TiltSettings {
-            down: true,
-            forward: true,
-            up: true
-        })
-    );
+fn retired_recipe_tilt_metadata_is_rejected() {
+    for key in ["auto_tilt", "auto_tilts", "tilt_turn"] {
+        assert!(Catalog::parse_toml(&format!("[lucina.neutral.custom]\nstart_delay=0\nactions='down_tilt'\n{key}='down'\n")).is_err(), "{key}");
+        assert!(Catalog::parse(&format!("[lucina.neutral.custom]\nstart_delay=0\nactions=down_tilt\n{key}=down\n")).is_err(), "{key}");
+    }
 }
 
 /// Regression test for `direction_spellings_are_unique_and_the_canonical_one_round_trips`.

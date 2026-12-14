@@ -421,8 +421,6 @@ pub struct MenuSelection {
     pub rule_toggles: u8,
     pub rule_button_mask: u32,
     rule_binding_stamp: Option<u64>,
-    pub rule_feedback: crate::policies::reaction_rules::Feedback,
-    pub rule_last_priority: Option<u8>,
     pub y_fighter_kind: i32,
     pub revision: u64,
     /// Displayed values/page changed; cursor-only navigation leaves this stable.
@@ -697,16 +695,6 @@ impl MenuSelection {
             && !self.cancel_pending
             && (buttons & MAPPER_DPAD_BUTTONS == 0 || self.menu_navigation())
     }
-    /// Telemetry is not selector content; updating it must not rebuild menu text.
-    pub fn record_rule_feedback(
-        &mut self,
-        feedback: crate::policies::reaction_rules::Feedback,
-        last: Option<u8>,
-    ) {
-        self.rule_feedback = feedback;
-        self.rule_last_priority = last;
-    }
-
     /// Cursor/page moved; displayed values did not.
     fn view_changed(&mut self) {
         self.revision = self.revision.wrapping_add(1);

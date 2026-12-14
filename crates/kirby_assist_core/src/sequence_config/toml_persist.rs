@@ -137,14 +137,12 @@ pub fn update_named(
         for key in keys {
             let lower = key.to_ascii_lowercase();
             let canonical = match lower.as_str() {
-                "auto_tilts" | "tilt_turn" => "auto_tilt",
                 _ => lower.as_str(),
             };
             if matches!(
                 canonical,
                 "while_held"
                     | "ground_only"
-                    | "auto_tilt"
                     | "reaction"
                     | "actions"
                     | "start_delay"
@@ -190,7 +188,6 @@ pub fn update_named(
         || saved.start_delay != sequence.start_delay
         || saved.timeout != sequence.timeout
         || saved.spatial_timeout != sequence.spatial_timeout
-        || saved.auto_tilt != sequence.auto_tilt
     {
         return Err("Saved recipe did not round-trip exactly".into());
     }

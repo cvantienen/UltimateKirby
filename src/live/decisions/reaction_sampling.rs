@@ -81,7 +81,7 @@ pub(super) fn admit_automatic(state: &mut State, p: &DecisionSnapshot, c: &Colle
 pub(super) fn sample_reactions(state: &mut State, p: &DecisionSnapshot, c: &Collected, a: &Admission) {
     sample_fair(state, p, c, a);
     sample_spot_dodge(state, p, c, a);
-    sample_spot_punish(state, p, c, a);
+    sample_grab_dodge_followup(state, p, c, a);
     preempt_grab(state, p, c, a);
     // Sample remaining pending grabs once so accepted/failed attempts
     // release before fallback. New reactions precede NEW grabs.
@@ -207,7 +207,7 @@ pub(super) fn sample_spot_dodge(state: &mut State, p: &DecisionSnapshot, c: &Col
 }
 
 /// Advances the spot-dodge punish policy from current target and action facts.
-pub(super) fn sample_spot_punish(state: &mut State, p: &DecisionSnapshot, c: &Collected, a: &Admission) {
+pub(super) fn sample_grab_dodge_followup(state: &mut State, p: &DecisionSnapshot, c: &Collected, a: &Admission) {
     let DecisionSnapshot {
         config,
         policy:
@@ -346,7 +346,7 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
                 scope: automatic_scope,
                 limits:
                     AutoGrabLimits {
-                        legacy_close: legacy_grab_close,
+                        fallback_grab_range,
                         ..
                     },
                 ..
@@ -404,7 +404,7 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
             targets,
             oos_follow,
             self_shielded,
-            legacy_grab_close,
+            fallback_grab_range,
             Some(f32::from(config.assist.fighter.grab.shield_startup)),
             config.assist,
             sequences,

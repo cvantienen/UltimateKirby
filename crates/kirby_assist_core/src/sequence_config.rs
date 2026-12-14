@@ -36,7 +36,6 @@ mod library {
         builtin: Option<Builtin>,
         while_held: bool,
         ground_only: bool,
-        auto_tilt: Option<crate::policies::posture::TiltSettings>,
         reaction: Rule,
     }
     impl PackedSequence {
@@ -51,7 +50,6 @@ mod library {
                 builtin: sequence.builtin,
                 while_held: sequence.while_held,
                 ground_only: sequence.ground_only,
-                auto_tilt: sequence.auto_tilt,
                 reaction: sequence.reaction,
             }
         }
@@ -66,7 +64,6 @@ mod library {
                 builtin: self.builtin,
                 while_held: self.while_held,
                 ground_only: self.ground_only,
-                auto_tilt: self.auto_tilt,
                 reaction: self.reaction,
                 ..Sequence::default()
             };
@@ -576,8 +573,6 @@ pub struct Sequence {
     pub while_held: bool,
     /// Opt-in: stop this tape if the fighter becomes airborne.
     pub ground_only: bool,
-    /// Retired recipe field accepted for compatibility; fighter tilt directions use `[fighter.settings]`.
-    pub auto_tilt: Option<crate::policies::posture::TiltSettings>,
     pub reaction: crate::policies::reaction_rules::Rule,
 }
 impl Default for Sequence {
@@ -593,7 +588,6 @@ impl Default for Sequence {
             builtin: None,
             while_held: false,
             ground_only: false,
-            auto_tilt: None,
             reaction: crate::policies::reaction_rules::Rule::default(),
         }
     }

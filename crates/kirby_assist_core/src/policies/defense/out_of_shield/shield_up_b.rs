@@ -17,7 +17,7 @@ pub(super) struct Timing {
     pub startup: Option<f32>,
 }
 impl Timing {
-    pub fn legacy() -> Self {
+    pub fn fallback() -> Self {
         Self {
             delivery: 4,
             timeout: 120,

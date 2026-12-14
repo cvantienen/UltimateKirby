@@ -386,8 +386,8 @@ pub(super) fn snapshot_observation_policy(
 /// Resolved distance and vertical bounds for automatic grab policies.
 #[derive(Clone, Copy)]
 pub(super) struct AutoGrabLimits {
-    /// Legacy close-grab distance threshold.
-    pub(super) legacy_close: f32,
+    /// Range used when no configured shield-grab recipe supplies one.
+    pub(super) fallback_grab_range: f32,
     /// Primary grab target distance.
     pub(super) range: f32,
     /// Maximum vertical difference for shield-based grabs.
@@ -476,7 +476,7 @@ pub(super) unsafe fn derive_automatic_flags(
         config.down_tilt_trip_smash,
         fighter_kind,
     );
-    let legacy_grab_close = if oos_enabled && automatic_limits[1].is_none() {
+    let fallback_grab_range = if oos_enabled && automatic_limits[1].is_none() {
         let standing = if config.assist.fighter_kind == fighter_kind {
             config.assist.fighter.grab.standing_range
         } else {
@@ -486,7 +486,7 @@ pub(super) unsafe fn derive_automatic_flags(
     } else {
         0.
     };
-    let auto_grab_range = automatic_limits[1].map_or(legacy_grab_close, |v| v.0);
+    let auto_grab_range = automatic_limits[1].map_or(fallback_grab_range, |v| v.0);
     let auto_shield_height = automatic_limits[1].map_or(24., |v| v.1);
     let auto_backup_range = automatic_limits[2].map_or(auto_grab_range, |v| v.0);
     let auto_backup_height = automatic_limits[2].map_or(24., |v| v.1);
@@ -497,7 +497,7 @@ pub(super) unsafe fn derive_automatic_flags(
         trip_kirby,
         trip_watch,
         limits: AutoGrabLimits {
-            legacy_close: legacy_grab_close,
+            fallback_grab_range,
             range: auto_grab_range,
             shield_height: auto_shield_height,
             backup_range: auto_backup_range,

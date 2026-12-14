@@ -856,7 +856,7 @@ fn runtime_dodge_handoff_preserves_delivered_attack_history_but_reset_rearms() {
     runtime.evaluate(1, config(), c, target);
     assert!(runtime.output().attack);
     runtime.acknowledge(1, crate::shared::native_input::MAPPED_ATTACK);
-    runtime.suspend_for_dodge();
+    runtime.suspend_for_manual();
     assert_eq!(runtime.output(), Output::default());
     runtime.evaluate(2, config(), c, target);
     assert!(!runtime.output().attack);

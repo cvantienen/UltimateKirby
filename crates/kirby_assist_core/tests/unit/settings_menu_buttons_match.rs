@@ -298,7 +298,7 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
     assert!(m.editor.is_none() && m.catalog.is_none());
 }
 #[test]
-fn idle_match_polls_and_live_feedback_never_invalidate_selector_contents() {
+fn idle_match_polls_never_invalidate_selector_contents() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
@@ -306,15 +306,7 @@ fn idle_match_polls_and_live_feedback_never_invalidate_selector_contents() {
     m.input_with_editing(0, &p, false);
     m.input_with_editing(0, &p, false);
     let stamp = (m.revision, m.content_revision, m.recipe_revision);
-    for n in 0..240 {
-        m.record_rule_feedback(
-            if n % 2 == 0 {
-                crate::policies::reaction_rules::Feedback::Range
-            } else {
-                crate::policies::reaction_rules::Feedback::Watching
-            },
-            Some(1),
-        );
+    for _ in 0..240 {
         m.input_with_editing(0, &p, false);
         assert_eq!((m.revision, m.content_revision, m.recipe_revision), stamp);
     }

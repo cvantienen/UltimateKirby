@@ -427,7 +427,7 @@ fn ledge_runtime_missing_observation_clears_output_without_discarding_preview_hi
     use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
     let mut runtime = Runtime::new();
     runtime.preview(PresetSlot::X);
-    runtime.override_positioning(ControllerOutput { stick: Some([0.5, 0.]), owned: MAPPER_A, ..Default::default() });
+    runtime.evaluate(|_| ControllerOutput { stick: Some([0.5, 0.]), owned: MAPPER_A, ..Default::default() });
     runtime.clear_output();
     assert_eq!(runtime.output(), ControllerOutput::NONE);
     assert!(runtime.policy().is_some());

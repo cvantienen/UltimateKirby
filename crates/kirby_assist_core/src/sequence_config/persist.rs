@@ -261,9 +261,7 @@ pub fn update(
                     key,
                     "while_held"
                         | "ground_only"
-                        | "auto_tilt"
-                        | "auto_tilts"
-                        | "tilt_turn"
+                            | "tilt_turn"
                         | "reaction"
                         | "actions"
                         | "start_delay"
@@ -306,7 +304,6 @@ pub fn update(
         || saved.sequence.start_delay != sequence.start_delay
         || saved.sequence.timeout != sequence.timeout
         || saved.sequence.spatial_timeout != sequence.spatial_timeout
-        || saved.sequence.auto_tilt != sequence.auto_tilt
     {
         return Err("Saved recipe did not round-trip exactly".into());
     }
@@ -320,8 +317,7 @@ pub(super) fn recipe_properties(kind: i32, slot: PresetSlot, sequence: &Sequence
         || sequence.start_delay != 0
         || sequence.reaction.active()
         || sequence.while_held
-        || sequence.ground_only
-        || sequence.auto_tilt.is_some();
+        || sequence.ground_only;
     let mut properties = if let Some(builtin) = sequence.builtin {
         if matches!(builtin, crate::config::button_bindings::Builtin::Normal) {
             String::from("builtin = normal\n")
@@ -359,20 +355,6 @@ pub(super) fn recipe_properties(kind: i32, slot: PresetSlot, sequence: &Sequence
     };
     if sequence.ground_only {
         properties.push_str("ground_only = true\n");
-    }
-    if let Some(tilts) = sequence.auto_tilt {
-        let mut directions = String::new();
-        if tilts.down {
-            directions.push_str("down,");
-        }
-        if tilts.forward {
-            directions.push_str("forward,");
-        }
-        if tilts.up {
-            directions.push_str("up,");
-        }
-        directions.pop();
-        properties.push_str(&format!("auto_tilt = {directions}\n"));
     }
     if sequence.reaction != crate::policies::reaction_rules::Rule::default() {
         properties.push_str(&format!("reaction = {}\n", sequence.reaction.token()));

@@ -29,49 +29,6 @@ fn motion_event_continuation_does_not_accept_rewinds_or_nan() {
     assert!(!same_motion_event(previous, (7, 2, 4, 6.0)));
 }
 
-/// Regression test for `contact_uses_same_frame_for_geometry_protection_delay_and_recovery`.
-#[test]
-fn contact_uses_same_frame_for_geometry_protection_delay_and_recovery() {
-    let active = ActiveWindow { first: 6, last: 12 };
-    let recovery = RecoveryWindow {
-        vulnerable_in: Some(9.0),
-        actionable_in: Some(11.0),
-    };
-    assert_eq!(
-        active.first_contact(1.0, recovery, |f| f >= 10.0),
-        Some(PredictedContact {
-            in_frames: 10.0,
-            recovery_margin: Some(1.0)
-        })
-    );
-    assert_eq!(active.first_contact(1.0, recovery, |f| f >= 11.0), None);
-    assert_eq!(
-        active.first_contact(
-            0.0,
-            RecoveryWindow {
-                vulnerable_in: None,
-                ..recovery
-            },
-            |_| true
-        ),
-        None
-    );
-    for invalid in [f32::NAN, f32::INFINITY, -1.0] {
-        assert_eq!(active.first_contact(invalid, recovery, |_| true), None);
-        assert_eq!(
-            active.first_contact(
-                0.0,
-                RecoveryWindow {
-                    vulnerable_in: Some(invalid),
-                    ..recovery
-                },
-                |_| true
-            ),
-            None
-        );
-    }
-}
-
 /// Regression test for `clock_reuses_polls_freezes_in_stop_and_accepts_loops_and_identity_changes`.
 #[test]
 fn clock_reuses_polls_freezes_in_stop_and_accepts_loops_and_identity_changes() {

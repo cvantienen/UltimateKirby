@@ -269,7 +269,7 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
                 trip_kirby: false,
                 trip_watch: false,
                 limits: AutoGrabLimits {
-                    legacy_close: 10.,
+                    fallback_grab_range: 10.,
                     range: 10.,
                     shield_height: 10.,
                     backup_range: 10.,

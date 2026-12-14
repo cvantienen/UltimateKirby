@@ -119,7 +119,6 @@ enum RecipeKey {
     /// `Actions` option in the `RecipeKey` Smash policy state.
     Actions,
     /// `Auto tilt directions` option in the `RecipeKey` Smash policy state.
-    AutoTilt,
     /// `Default` option in the `RecipeKey` Smash policy state.
     Default,
     /// `StartDelay` option in the `RecipeKey` Smash policy state.
@@ -142,7 +141,6 @@ impl RecipeKey {
             "while_held" => Self::WhileHeld,
             "reaction" => Self::Reaction,
             "actions" => Self::Actions,
-            "auto_tilt" | "auto_tilts" | "tilt_turn" => Self::AutoTilt,
             "default" => Self::Default,
             "start_delay" => Self::StartDelay,
             "timeout" => Self::Timeout,
@@ -162,7 +160,6 @@ impl RecipeKey {
             Self::WhileHeld => "while_held",
             Self::Reaction => "reaction",
             Self::Actions => "actions",
-            Self::AutoTilt => "auto_tilt",
             Self::Default => "default",
             Self::StartDelay => "start_delay",
             Self::Timeout => "timeout",
@@ -370,7 +367,7 @@ impl Parser {
                 };
                 let Some(key) = RecipeKey::parse(&key.trim().to_ascii_lowercase()) else {
                     return Err(format!(
-                        "line {line_number}: supported keys are name, actions, builtin, default, start_delay, timeout, spatial_timeout, while_held, ground_only, auto_tilt and reaction"
+                        "line {line_number}: supported keys are name, actions, builtin, default, start_delay, timeout, spatial_timeout, while_held, ground_only and reaction"
                     ));
                 };
                 let bit = 1 << key as u16;
@@ -478,22 +475,6 @@ fn apply_recipe_key(
             let parsed = parse_actions(value, line_number)?;
             sequence.actions = parsed.actions;
             sequence.len = parsed.len;
-        }
-        RecipeKey::AutoTilt => {
-            if !matches!(
-                entry.fighter_kind,
-                crate::fighters::fighter_kinds::KIRBY
-                    | crate::fighters::fighter_kinds::YOSHI
-                    | crate::fighters::fighter_kinds::LUCINA
-                    | crate::fighters::fighter_kinds::LUIGI
-                    | -1
-            ) {
-                return Err(format!(
-                    "line {line_number}: auto_tilt compatibility key is supported only for Kirby, Yoshi, Lucina, and Luigi"
-                ));
-            }
-            sequence.auto_tilt = crate::policies::posture::TiltSettings::parse(value)
-                .map_err(|e| format!("line {line_number}: {e}"))?;
         }
         RecipeKey::StartDelay | RecipeKey::Timeout | RecipeKey::SpatialTimeout => {
             let frames = parse_frame_count(key, value, line_number)?;
@@ -603,6 +584,10 @@ impl Catalog {
                     Body::Universal => true,
                 };
                 if !known {
+                    if matches!(parser.body, Body::Tuning(_)) && !value.is_table() && !value.is_array()
+                        || matches!(key.as_str(), "auto_tilt" | "auto_tilts" | "tilt_turn") {
+                        return Err(format!("{header}.{key}: unknown property"));
+                    }
                     continue;
                 }
                 if super::toml_format::string_property(&key) && !value.is_str() {
@@ -760,8 +745,7 @@ fn check_entry(entry: &Entry, line: usize) -> Result<(), String> {
         || sequence.start_delay != 0
         || sequence.reaction.active()
         || sequence.while_held
-        || sequence.ground_only
-        || sequence.auto_tilt.is_some();
+        || sequence.ground_only;
     if let Some(binding) = sequence.mode {
         if !entry.slot.is_button() || !binding.mode.supports(entry.fighter_kind) {
             return Err(format!(

@@ -227,8 +227,7 @@ pub mod button_bindings {
                 _ => Self::Normal,
             }
         }
-        /// Returns the legacy template offset used by saved startup defaults.
-        pub fn template_offset(self) -> usize {
+            pub fn template_offset(self) -> usize {
             match self {
                 Self::Normal => 0,
                 Self::LedgeAssist => 2,

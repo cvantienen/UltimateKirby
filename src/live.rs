@@ -150,7 +150,7 @@ use kirby_assist_core::live_input::{
     mapper_hook::mapper_offset, LiveConfig as Config, RawAutoControls,
 };
 use kirby_assist_core::manual_controls::{
-    ledge_walk_stick, turbo_movement_allowed, DashPivotAssist,
+    turbo_movement_allowed, DashPivotAssist,
     ManualContext, ManualOverlay, TurboOutput, TurboState, TURBO_TRIGGER,
 };
 use crate::game_reader::controller_index;

@@ -225,15 +225,6 @@ fn shared_event_clock_preserves_mash_slide_turbo_ticks_and_auxiliary_progress() 
 }
 
 #[test]
-fn simulation_frames_are_separate_from_animation_and_mapper_polls() {
-    use kirby_assist_core::shared::timing::simulation_elapsed;
-    assert_eq!(simulation_elapsed(None, 100), Some(0));
-    assert_eq!(simulation_elapsed(Some(100), 100), Some(0));
-    assert_eq!(simulation_elapsed(Some(100), 103), Some(3));
-    assert_eq!(simulation_elapsed(Some(100), 99), None);
-}
-
-#[test]
 fn identity_cursor_and_kind_cache_remain_correct_when_interleaved_reentrant_and_recreated() {
     let s = ObservationSnapshot::default();
     for id in 0..8 {

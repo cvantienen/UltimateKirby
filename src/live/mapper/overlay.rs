@@ -30,7 +30,6 @@ pub(super) fn compose_native_request(
 ) -> NativeRequest {
     let PollGate { fresh, .. } = *gate;
     let ToolSamples {
-        turbo_output,
         manual_walk_stick,
         menu_consumed,
         posture: PostureSample { tilt_aiming, .. },

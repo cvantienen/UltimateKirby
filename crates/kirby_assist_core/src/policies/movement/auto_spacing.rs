@@ -143,10 +143,6 @@ impl Runtime {
         self.output = Output::default();
     }
 
-    /// A grab-dodge handoff clears input while retaining attack/release history.
-    pub fn suspend_for_dodge(&mut self) {
-        self.output = Output::default();
-    }
 
     pub fn reset(&mut self) {
         *self = Self::default();

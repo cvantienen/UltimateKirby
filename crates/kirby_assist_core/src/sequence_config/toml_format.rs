@@ -7,7 +7,7 @@ pub mod persist;
 pub(super) fn string_property(key: &str) -> bool {
     matches!(key,
         "name" | "label" | "actions" | "reaction" | "mode" | "builtin"
-            | "activation" | "auto_tilt" | "auto_tilts" | "tilt_turn")
+            | "activation")
 }
 
 fn name_property(key: &str) -> bool {

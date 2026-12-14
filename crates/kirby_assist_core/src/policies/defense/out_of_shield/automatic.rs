@@ -398,7 +398,7 @@ impl OutOfShield {
         } else { f };
         let mut timing = f
             .backup_timing()
-            .unwrap_or_else(super::shield_up_b::Timing::legacy);
+            .unwrap_or_else(super::shield_up_b::Timing::fallback);
         timing.startup = if let Some(sequence) = f.config.backup {
             let contact = super::contact::Contact::recipe(
                 sequence, c.kind, f.startup, f.context.sequence_input_delay,
