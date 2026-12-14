@@ -40,8 +40,14 @@ transport is implemented in the current Rust source; see [networking status](UNI
 
 ## Diagnostic: same-binary passive/live test
 
-Only **Standard** and **Diagnostic** are current build choices. Diagnostic preserves
-the working retained-live startup path; earlier numbered stages are retired.
+Only **Standard** and **Diagnostic** are current build choices. Both now use the
+same retained runtime gate and deferred startup function: initialize configuration,
+resolve native bindings, wait for `common`, install the command hook, then enable
+selected systems. Mapper/ATTACK hooks remain deferred until a validated fighter
+callback. Standard forces all five system gates ON; Diagnostic reads its switches.
+Normal feature preferences and recording enablement remain effective in both.
+Earlier numbered stages and the separate Standard startup callback are retired.
+Shared source behavior does not guarantee identical binary layout or device stability.
 Existing generated packages remain on disk, but must not be mistaken for current builds.
 
 ```sh
@@ -75,7 +81,8 @@ Remove the old `diagnostic_live_execution` and `diagnostic_additional_systems` k
 they now produce migration errors. Their replacements are assistance and the
 three independent menu/master/recording switches respectively. Do not duplicate
 the settings table. Startup prints all five flags. Standard ignores these new
-switches and follows its normal configuration. Tests are not device certification.
+switches, selects all five systems, and follows its normal feature configuration
+through the shared startup path. Tests are not device certification.
 
 Enable `diagnostic_menu_enabled` and press Minus on the configured controller to
 open the menu. Late registration retains the normal host setup callback and uses

@@ -279,10 +279,8 @@ unsafe fn live_match_ticket() -> Option<SessionTicket> {
     }
     state.update_match(true)
 }
-#[cfg(feature = "diagnostic")]
 static DIAGNOSTIC_LIVE_EXECUTION: AtomicBool = AtomicBool::new(false);
 
-#[cfg(feature = "diagnostic")]
 #[inline(never)]
 fn passive_execution() -> bool {
     !std::hint::black_box(&DIAGNOSTIC_LIVE_EXECUTION).load(Ordering::Acquire)
@@ -303,7 +301,6 @@ unsafe fn map_controls(
     wrapper: *mut c_void,
     arg: bool,
 ) {
-    #[cfg(feature = "diagnostic")]
     {
         if passive_execution() && !game::queries::recording_enabled() {
             static FIRST_CALL: AtomicBool = AtomicBool::new(false);
@@ -311,7 +308,7 @@ unsafe fn map_controls(
             if first {
                 println!("[kirby_assist] DIAGNOSTIC mapper: first invocation; calling original");
             }
-            let restore = CONFIG.get().filter(|config| config.diagnostic_menu_enabled)
+            let restore = CONFIG.get().filter(|config| startup_systems(config).1)
                 .and_then(|_| mapper::prepare_standalone_menu(wrapper, index));
             original!()(mappings, index, output, wrapper, arg);
             if let Some(saved) = restore { mapper::restore_passthrough(saved, index); }
@@ -391,9 +388,8 @@ unsafe fn map_controls(
             }
         }
         let _recording_lease = RecordingLease(sample, index, output, physical, fence);
-        #[cfg(feature = "diagnostic")]
         if passive_execution() {
-            let restore = CONFIG.get().filter(|config| config.diagnostic_menu_enabled)
+            let restore = CONFIG.get().filter(|config| startup_systems(config).1)
                 .and_then(|_| mapper::prepare_standalone_menu(wrapper, index));
             original!()(mappings, index, output, wrapper, arg);
             if let Some(saved) = restore { mapper::restore_passthrough(saved, index); }
@@ -477,7 +473,6 @@ unsafe fn map_controls(
 /// # Safety
 /// `object` must follow the native command callback ABI; the trampoline must be valid.
 unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
-    #[cfg(feature = "diagnostic")]
     {
         if passive_execution() {
             let callback_guard = controller::CallbackGuard::acquire(&COMMAND_CALLBACK);
@@ -491,7 +486,10 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
                 println!("[kirby_assist] DIAGNOSTIC hook: first original call completed");
             }
             if callback_guard.is_some() && category == 0 && game::object_pointer_aligned(object)
-                && CONFIG.get().is_some_and(|config| config.diagnostic_recording_enabled || config.diagnostic_menu_enabled || config.diagnostic_master_switch_enabled)
+                && CONFIG.get().is_some_and(|config| {
+                    let (_, menu, master_switch, recording, _) = startup_systems(config);
+                    recording || menu || master_switch
+                })
             {
                 let id = game::battle_object_id(object);
                 if id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
@@ -595,8 +593,7 @@ unsafe fn install_mapper_if_ready() {
     }
 }
 unsafe fn install_attack_tracking_if_enabled() {
-    #[cfg(feature = "diagnostic")]
-    if !CONFIG.get().is_some_and(|config| config.diagnostic_attack_tracking_enabled) {
+    if !CONFIG.get().is_some_and(|config| startup_systems(config).4) {
         return;
     }
     static INSTALLED: AtomicBool = AtomicBool::new(false);
@@ -664,9 +661,11 @@ unsafe fn resolve_native_startup() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(feature = "diagnostic")]
-pub fn diagnose_passive_hook() {
+pub fn install() {
+    #[cfg(feature = "diagnostic")]
     println!("[kirby_assist] DIAGNOSTIC: same-binary independent feature switches; all default off");
+    #[cfg(not(feature = "diagnostic"))]
+    println!("[kirby_assist] STANDARD: shared diagnostic startup; all system gates enabled");
     println!("[kirby_assist] DIAGNOSTIC hook: configuration begin");
     if let Err(error) = initialize_configuration() {
         println!("[kirby_assist] DIAGNOSTIC hook FAILED: {error}");
@@ -686,7 +685,6 @@ pub fn diagnose_passive_hook() {
     }
 }
 
-#[cfg(feature = "diagnostic")]
 fn diagnose_passive_hook_on_nro(info: &skyline::nro::NroInfo<'_>) {
     static INSTALLED: AtomicBool = AtomicBool::new(false);
     if info.name != "common" || INSTALLED.swap(true, Ordering::AcqRel) {
@@ -696,49 +694,29 @@ fn diagnose_passive_hook_on_nro(info: &skyline::nro::NroInfo<'_>) {
     skyline::install_hook!(observe_commands);
     println!("[kirby_assist] DIAGNOSTIC hook: installation completed after common; passive original-call only");
     {
-        let live = CONFIG.get().is_some_and(|config| config.diagnostic_assistance_enabled);
-        DIAGNOSTIC_LIVE_EXECUTION.store(live, Ordering::Release);
         if let Some(config) = CONFIG.get() {
-            install_selected_systems(config.diagnostic_menu_enabled, config.diagnostic_master_switch_enabled, config.diagnostic_recording_enabled);
-            println!("[kirby_assist] DIAGNOSTIC flags: assistance={} menu={} master_switch={} recording={} attack_tracking={}", live, config.diagnostic_menu_enabled, config.diagnostic_master_switch_enabled, config.diagnostic_recording_enabled, config.diagnostic_attack_tracking_enabled);
+            let (live, menu, master_switch, recording, attack_tracking) = startup_systems(config);
+            DIAGNOSTIC_LIVE_EXECUTION.store(live, Ordering::Release);
+            install_selected_systems(menu, master_switch, recording);
+            println!("[kirby_assist] startup flags: assistance={} menu={} master_switch={} recording={} attack_tracking={}", live, menu, master_switch, recording, attack_tracking);
         }
     }
 }
 
-// exactly one supported mapper, resolve the manager, THEN install hooks. A failed
-// prerequisite exits without installing a partially configured set of hooks.
-/// Loads catalogs, validates executable bindings, resolves managers,
-/// then installs required hooks in dependency order.
-pub fn install() {
-    if let Err(error) = initialize_configuration() {
-        println!("[kirby_assist] startup FAILED: {error}");
-        return;
+// Standard uses the same runtime gate and deferred callback as Diagnostic.
+// Configuration preferences still control the behavior of each installed system.
+fn startup_systems(config: &Config) -> (bool, bool, bool, bool, bool) {
+    #[cfg(feature = "diagnostic")]
+    {
+        (config.diagnostic_assistance_enabled, config.diagnostic_menu_enabled,
+            config.diagnostic_master_switch_enabled, config.diagnostic_recording_enabled,
+            config.diagnostic_attack_tracking_enabled)
     }
-    if let Err(error) = unsafe { resolve_native_startup() } {
-        println!("[kirby_assist] startup FAILED: {error}");
-        return;
-    }
-    match skyline::nro::add_hook(install_live_on_nro) {
-        Ok(()) => println!("[kirby_assist] startup: waiting for common; live hooks and workers not installed yet"),
-        Err(error) => println!("[kirby_assist] startup FAILED: {error}"),
-    }
-}
-
-fn install_live_on_nro(info: &skyline::nro::NroInfo<'_>) {
-    static INSTALLED: AtomicBool = AtomicBool::new(false);
-    if info.name != "common" || INSTALLED.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    println!("[kirby_assist] startup: common loaded; live command hook installation begin");
-    skyline::install_hook!(observe_commands);
-    println!("[kirby_assist] startup: live command hook installed after common");
     #[cfg(not(feature = "diagnostic"))]
-    install_additional_systems();
-    println!("[kirby_assist] startup: deferred initialization completed");
-}
-
-fn install_additional_systems() {
-    install_selected_systems(true, true, true);
+    {
+        let _ = config;
+        (true, true, true, true, true)
+    }
 }
 
 fn install_selected_systems(menu: bool, master_switch: bool, recording: bool) {

@@ -106,10 +106,54 @@ BODY
             subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
+    def test_shared_startup_registers_only_after_configuration_and_resolution(self):
+        startup = section('src/live.rs', 'pub fn install() {', 'fn diagnose_passive_hook_on_nro(')
+        harness = r'''
+use std::sync::atomic::{AtomicUsize, Ordering};
+static PHASE: AtomicUsize = AtomicUsize::new(0);
+static FAILURE: AtomicUsize = AtomicUsize::new(0);
+fn initialize_configuration() -> Result<(), String> {
+ assert_eq!(PHASE.swap(1, Ordering::Relaxed), 0);
+ if FAILURE.load(Ordering::Relaxed) == 1 { Err("config".into()) } else { Ok(()) }
+}
+unsafe fn resolve_native_startup() -> Result<(), String> {
+ assert_eq!(PHASE.swap(2, Ordering::Relaxed), 1);
+ if FAILURE.load(Ordering::Relaxed) == 2 { Err("resolution".into()) } else { Ok(()) }
+}
+fn diagnose_passive_hook_on_nro(_: ()) {}
+mod skyline { pub mod nro { pub fn add_hook(_: fn(())) -> Result<(), String> {
+ assert_eq!(super::super::PHASE.swap(3, super::super::Ordering::Relaxed), 2); Ok(())
+} } }
+STARTUP
+fn main() {
+ let failure = std::env::args().nth(1).unwrap().parse().unwrap();
+ FAILURE.store(failure, Ordering::Relaxed); install();
+ assert_eq!(PHASE.load(Ordering::Relaxed), if failure == 0 { 3 } else { failure });
+}
+'''.replace('STARTUP', startup)
+        with tempfile.TemporaryDirectory(prefix='kirby-shared-startup-') as directory:
+            source = Path(directory) / 'startup.rs'
+            binary = Path(directory) / 'startup-tests'
+            source.write_text(harness)
+            for diagnostic in [False, True]:
+                command = ['rustc', '--edition=2021']
+                if diagnostic:
+                    command += ['--cfg', 'feature="diagnostic"']
+                subprocess.run(command + [str(source), '-o', str(binary)], check=True)
+                for failure in range(3):
+                    subprocess.run([str(binary), str(failure)], check=True, capture_output=True)
+
     def test_diagnostic_flags_install_independently_after_common(self):
+        self.check_startup_systems(True)
+
+    def test_standard_uses_shared_startup_with_all_systems_enabled(self):
+        self.check_startup_systems(False)
+
+    def check_startup_systems(self, diagnostic):
         gate = section('src/live.rs', 'fn passive_execution()', '// Overlay physical')
-        callback = section('src/live.rs', 'fn diagnose_passive_hook_on_nro(', '// exactly one supported mapper')
+        callback = section('src/live.rs', 'fn diagnose_passive_hook_on_nro(', '// Standard uses the same runtime gate')
         callback = callback.replace('skyline::install_hook!(observe_commands);', 'assert!(passive_execution()); HOOKS.fetch_add(1, Ordering::Relaxed);')
+        systems = section('src/live.rs', 'fn startup_systems(', 'fn install_selected_systems(')
         installers = 'fn install_selected_systems(' + (ROOT / 'src/live.rs').read_text().split('fn install_selected_systems(', 1)[1]
         attack = section('src/live.rs', 'unsafe fn install_attack_tracking_if_enabled()', 'use game::game_command_flags;')
         harness = r"""
@@ -128,27 +172,32 @@ mod master_switch {pub fn install(){super::MASTER.fetch_add(1,super::Ordering::R
 mod attack_sources {pub unsafe fn install(){super::ATTACK.fetch_add(1,super::Ordering::Relaxed);}}
 mod game {pub fn install_recorder(enabled:bool,max:u32){assert!(enabled);assert_eq!(max,7);super::RECORD.fetch_add(1,super::Ordering::Relaxed);}}
 GATE
+SYSTEMS
 INSTALLERS
 ATTACK_INSTALLER
 CALLBACK
 fn main(){
  let bits:usize=std::env::args().nth(1).unwrap().parse().unwrap();
  let flag=|n:usize|bits&(1usize<<n)!=0;
+ let enabled=|n:usize|!cfg!(feature="diagnostic") || flag(n);
  CONFIG.set(Config{diagnostic_assistance_enabled:flag(0),diagnostic_menu_enabled:flag(1),diagnostic_master_switch_enabled:flag(2),diagnostic_recording_enabled:flag(3),diagnostic_attack_tracking_enabled:flag(4),battle_log_enabled:true,battle_log_max_mib:7}).ok();
  assert!(passive_execution());
  diagnose_passive_hook_on_nro(&skyline::nro::NroInfo{name:"item"});assert_eq!(HOOKS.load(Ordering::Relaxed),0);
- diagnose_passive_hook_on_nro(&skyline::nro::NroInfo{name:"common"});assert_eq!(passive_execution(),!flag(0));
+ diagnose_passive_hook_on_nro(&skyline::nro::NroInfo{name:"common"});assert_eq!(passive_execution(),!enabled(0));
  diagnose_passive_hook_on_nro(&skyline::nro::NroInfo{name:"common"});assert_eq!(HOOKS.load(Ordering::Relaxed),1);
  assert_eq!(ATTACK.load(Ordering::Relaxed),0);
  unsafe { install_attack_tracking_if_enabled(); install_attack_tracking_if_enabled(); }
- for (i,counter) in [(1,&MENU),(2,&MASTER),(3,&RECORD),(4,&ATTACK)]{assert_eq!(counter.load(Ordering::Relaxed),usize::from(flag(i)));}
+ for (i,counter) in [(1,&MENU),(2,&MASTER),(3,&RECORD),(4,&ATTACK)]{assert_eq!(counter.load(Ordering::Relaxed),usize::from(enabled(i)));}
 }
-""".replace('GATE', gate).replace('INSTALLERS', installers).replace('ATTACK_INSTALLER', attack).replace('CALLBACK', callback)
+""".replace('GATE', gate).replace('SYSTEMS', systems).replace('INSTALLERS', installers).replace('ATTACK_INSTALLER', attack).replace('CALLBACK', callback)
         with tempfile.TemporaryDirectory(prefix='kirby-diagnostic-flags-') as directory:
             source = Path(directory) / 'flags.rs'
             binary = Path(directory) / 'flags'
             source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--cfg', 'feature="diagnostic"', str(source), '-o', str(binary)], check=True)
+            command = ['rustc', '--edition=2021']
+            if diagnostic:
+                command += ['--cfg', 'feature="diagnostic"']
+            subprocess.run(command + [str(source), '-o', str(binary)], check=True)
             for bits in range(32):
                 subprocess.run([str(binary), str(bits)], check=True, capture_output=True)
 
