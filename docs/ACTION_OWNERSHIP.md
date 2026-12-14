@@ -33,8 +33,12 @@ and stale outputs, not queue them for later replay.
 ## Important exceptions
 
 - Ledge reservation protects setup and its tape; ordinary reactions cannot
-  steal it. Current binding/scope gates can continue suppressing work after
-  tape completion. Safety/passive admission remains explicitly classified.
+  steal it. A neutral completed ledge tape releases its reservation before the
+  same observation's reaction pass; a final owned input remains protected.
+  Safety/passive admission remains explicitly classified.
+- An already admitted Auto-react tape survives held spacing until completion or
+  a real interruption/preemption; spacing resumes afterward. Holding spacing alone
+  does not admit a new reaction behind another committed owner.
 - Native-ready GrabDodge may preempt held Counter/Spacing, not arbitrary
   committed ledge/OOS/roll work. Counter-only hold restricts admission to
   Counter/GrabDodge rather than the ordinary Safety-first view.

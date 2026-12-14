@@ -71,15 +71,19 @@ mod damage_collection {
             launch: reads.damage_launch(object),
             outward,
         });
-        let cached_geometry = STATE.try_lock().ok().and_then(|s| s.survival.damage_geometry);
-        let (damage_geometry, damage_trajectory) = damage::observe(
-            reads,
-            object,
-            object_id,
-            damage_stop,
-            sdi_context.remaining,
-            cached_geometry,
-        );
+        let (damage_geometry, damage_trajectory) = if di_context.is_some() {
+            let cached_geometry = STATE.try_lock().ok().and_then(|s| s.survival.damage_geometry);
+            damage::observe(
+                reads,
+                object,
+                object_id,
+                damage_stop,
+                sdi_context.remaining,
+                cached_geometry,
+            )
+        } else {
+            (None, None)
+        };
         DamageFacts {
             sdi_context,
             di_context,

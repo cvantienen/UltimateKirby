@@ -4,6 +4,8 @@ use crate::shared::observations::gameplay::Opponent;
 use crate::policies::spot_dodge::roll_read::Target as ObservedTarget;
 #[path = "out_of_shield/automatic.rs"]
 mod automatic;
+#[path = "out_of_shield/contact.rs"]
+mod contact;
 #[path = "out_of_shield/simple.rs"]
 mod simple;
 pub use automatic::{AutomaticConfig, AutomaticLimits};
@@ -271,6 +273,8 @@ pub struct OutOfShield {
     configured_shielded: bool,
     configured_grab_wait: bool,
     configured_settling: bool,
+    configured_contact: Option<contact::Contact>,
+    configured_clock: crate::policies::ledge_trap::NativeAttempt,
     guard_hold: crate::policies::autopilot_guard::GuardHold,
     guard_tail_armed: bool,
     guard_unknown_polls: u8,
@@ -293,6 +297,8 @@ impl OutOfShield {
             configured_shielded: false,
             configured_grab_wait: false,
             configured_settling: false,
+            configured_contact: None,
+            configured_clock: crate::policies::ledge_trap::NativeAttempt::new(),
             guard_hold: crate::policies::autopilot_guard::GuardHold::new(),
             guard_tail_armed: false,
             guard_unknown_polls: 0,
@@ -327,6 +333,8 @@ impl OutOfShield {
         self.configured_shielded = false;
         self.configured_grab_wait = false;
         self.configured_settling = false;
+        self.configured_contact = None;
+        self.configured_clock = crate::policies::ledge_trap::NativeAttempt::new();
         self.guard_hold = crate::policies::autopilot_guard::GuardHold::new();
         self.simple.cancel();
         self.shield_up_b.cancel();

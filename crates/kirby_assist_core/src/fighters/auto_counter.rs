@@ -138,6 +138,9 @@ pub fn ready(status: i32, situation: i32) -> bool {
 pub struct Context {
     pub kind: i32,
     pub situation: i32,
+    /// Verified native airborne damage countdown eligibility, independent of stop.
+    pub recovery_input: bool,
+    /// Permission for a fresh press; false during native stop.
     pub can_special: bool,
     pub stopped: bool,
     pub animation: AnimationSample,
@@ -466,7 +469,7 @@ impl Counter {
             return ControllerOutput::NONE;
         }
         self.confirmed_target = None;
-        let recovery_input = c.can_special
+        let recovery_input = c.recovery_input
             && crate::fighters::native_states::airborne_damage_input(
                 c.animation.status,
                 c.situation,
@@ -490,7 +493,7 @@ impl Counter {
             }
             return ControllerOutput::NONE;
         }
-        if recovery_input && !self.recovery_input {
+        if recovery_input && !self.recovery_input && !self.receipt && !self.release_pending {
             self.cancel();
             // Getting hit starts a fresh recovery opportunity, even when the
             // attacker is still in the motion consumed by our previous counter.

@@ -13,6 +13,48 @@ def section(path, start, end):
 
 
 class NativeCaptureSafetyTests(unittest.TestCase):
+    def test_neutral_ledge_completion_and_spacing_reaction_admission(self):
+        body = section('src/live/decisions/reaction_sampling.rs', 'pub(super) fn admit_automatic(', '/// The reaction policies')
+        harness = r'''
+#[derive(Clone,Copy)]struct ObservationPolicySnapshot{automatic_suspended:bool}
+#[derive(Clone,Copy)]struct Policy{automatic_suspended:bool,spacing_held:bool,counter_held:bool}
+#[derive(Clone,Copy)]struct ObservationNeeds{observe_ledge:bool}
+#[derive(Clone,Copy)]struct TechObservation;
+#[derive(Clone,Copy)]struct Pass{policy:Policy,needs:ObservationNeeds,tech_obs:TechObservation}
+struct Collected{ledge:CollectedLedge}struct CollectedLedge{opponent:Option<()>}
+struct LedgeTrap{complete:bool}impl LedgeTrap{fn manual_after_response(&self)->bool{self.complete}fn reserves_response(&self,_:Option<()>)->bool{!self.complete}}
+struct Output{owned:u32,requested:u32,stick:Option<[f32;2]>}
+struct Ledge{trap:Option<LedgeTrap>,output:Output}impl Ledge{fn policy(&self)->Option<&LedgeTrap>{self.trap.as_ref()}fn output(&self)->&Output{&self.output}}
+struct Engine;impl Engine{fn committed(&self)->bool{true}}
+struct Reactions{engine:Option<Engine>}impl Reactions{fn policy(&self)->Option<&Engine>{self.engine.as_ref()}}
+struct Combat{ledge_active:bool,ledge:Ledge,reactions:Reactions,grab_handoff:Grab}
+struct Grab;impl Grab{fn pending(&self)->bool{false}}
+#[derive(PartialEq,Eq,Clone,Copy)]enum Owner{RollRead}
+struct Ownership{owner:Option<Owner>,suspended:bool,ledge:bool}impl Ownership{fn current_owner(&self)->Option<Owner>{self.owner}fn set_automatic_suspended(&mut self,v:bool){self.suspended=v}fn set_ledge_priority(&mut self,v:bool){self.ledge=v}}
+struct Delivery{action_owner:Ownership}struct Menu;impl Menu{fn reserves_automatic_modes(&self)->bool{true}}
+struct Presentation{settings_menu:Option<Menu>}struct State{combat:Combat,delivery:Delivery,presentation:Presentation}
+struct Admission{automatic_suspended:bool,ledge_priority:bool}
+BODY
+#[test]fn neutral_completion_allows_reactions_but_final_input_keeps_priority(){
+ let p=Pass{policy:Policy{automatic_suspended:true,spacing_held:false,counter_held:false},needs:ObservationNeeds{observe_ledge:true},tech_obs:TechObservation};
+ let c=Collected{ledge:CollectedLedge{opponent:Some(())}};
+ let mut state=State{combat:Combat{ledge_active:true,ledge:Ledge{trap:Some(LedgeTrap{complete:true}),output:Output{owned:0,requested:0,stick:None}},reactions:Reactions{engine:None},grab_handoff:Grab},delivery:Delivery{action_owner:Ownership{owner:None,suspended:false,ledge:false}},presentation:Presentation{settings_menu:Some(Menu)}};
+ assert!(!admit_automatic(&mut state,&p,&c).automatic_suspended);
+ state.combat.ledge.output.owned=1;assert!(admit_automatic(&mut state,&p,&c).automatic_suspended);
+ state.combat.ledge_active=false;state.combat.ledge.output.owned=0;state.combat.reactions.engine=Some(Engine);state.delivery.action_owner.owner=Some(Owner::RollRead);
+ let p=Pass{policy:Policy{spacing_held:true,..p.policy},..p};assert!(!admit_automatic(&mut state,&p,&c).automatic_suspended);
+ state.delivery.action_owner.owner=None;assert!(admit_automatic(&mut state,&p,&c).automatic_suspended);
+}
+'''.replace('BODY', body.replace('pub(super) fn', 'fn')).replace('ObservationPolicySnapshot {\n                automatic_suspended,\n                ..\n            }', 'Policy { automatic_suspended, .. }')
+        with tempfile.TemporaryDirectory(prefix='kirby-admission-') as directory:
+            source=Path(directory)/'admission.rs';binary=Path(directory)/'admission-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
+            subprocess.run([str(binary)],check=True)
+        publication = section('src/live/decisions/publication.rs', '    release_completed_owners(state, p);', '    sample_spacing(state, p, c, tick);')
+        self.assertLess(publication.index('sample_ledge('), publication.index('admit_automatic('))
+        self.assertLess(publication.index('admit_automatic('), publication.index('sample_reactions('))
+
     def test_unavailable_observation_cannot_cancel_newer_publication(self):
         block = section('src/game_reader/live/observation.rs', '    let collected = collect_observations(&pass);', '    if let Ok(mut state) = STATE.try_lock() {\n        publish_observation')
         harness = r'''
@@ -135,6 +177,97 @@ fn guard(spacing_held: bool, threat: bool) -> bool {
         with tempfile.TemporaryDirectory(prefix='kirby-spacing-guard-') as directory:
             source = Path(directory) / 'guard.rs'
             binary = Path(directory) / 'guard-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_spacing_keeps_threat_scan_without_enabling_guard_readiness(self):
+        armed = section('src/game_reader/live/observation/ledge_collection.rs',
+                        '        let guard_armed =', '        if guard_armed {')
+        ready = section('src/game_reader/live/observation/ledge_collection.rs',
+                        '            guard_ready =', '            guard_threat =')
+        harness = r'''
+mod kirby_assist_core { pub mod fighters { pub mod native_states {
+ pub const GUARD_ON: i32 = 1; pub const GUARD: i32 = 2; pub const GUARD_DAMAGE: i32 = 3;
+ pub mod situation { pub const GROUND: i32 = 0; }
+ pub mod transition_terms { pub const CONT_GUARD_ON: i32 = 0; }
+ pub fn fighter_sequence_interrupted(_: i32, _: i32) -> bool { false }
+} } pub mod shared { pub mod controller { pub mod action_owner {
+ pub fn native_grab_active(_: i32) -> bool { false }
+} } } }
+mod game { pub fn transition_enabled(_: (), _: i32) -> bool { true } }
+struct Reads; impl Reads { fn capture_link(&self, _: ()) -> bool { false } }
+struct Assessment { situation: i32, status: i32 }
+fn collect(observe_spacing: bool, observe_guard: bool) -> (bool, bool) {
+ let (file_ledge_timeline, clatter, stopped) = (false, false, false);
+ let fighter_kind = 0; let assessment = Assessment { situation: 0, status: 0 };
+ let object = (); let reads = Reads; let mut guard_ready;
+ ARMED
+ READY
+ (guard_armed, guard_ready)
+}
+#[test] fn spacing_and_shield_demands_are_independent() {
+ assert_eq!(collect(false, false), (false, false));
+ assert_eq!(collect(true, false), (true, false));
+ assert_eq!(collect(false, true), (true, true));
+ assert_eq!(collect(true, true), (true, true));
+}
+'''.replace('ARMED', armed).replace('READY', ready)
+        with tempfile.TemporaryDirectory(prefix='kirby-spacing-demand-') as directory:
+            source = Path(directory) / 'demand.rs'
+            binary = Path(directory) / 'demand-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_inactive_defense_skips_counter_pose_and_di_geometry_reads(self):
+        collection = (ROOT / 'src/game_reader/live/observation/collection.rs').read_text()
+        start = collection.index('counter_attacker_poses: if ')
+        end = collection.index('        spacing_observation,', start)
+        poses = collection[start:end].replace('counter_attacker_poses: ', 'let poses = ', 1)
+        poses = poses.rstrip().removesuffix(',') + ';'
+        damage = section('src/game_reader/live/observation.rs',
+                         '        let (damage_geometry, damage_trajectory) =', '        DamageFacts {')
+        harness = r'''
+use std::cell::Cell;
+use std::sync::Mutex;
+thread_local! { static POSES: Cell<usize> = const { Cell::new(0) };
+ static GEOMETRY: Cell<usize> = const { Cell::new(0) }; }
+struct Policy { counter_held: bool }
+struct Pass { policy: Policy, reads: (), object: (), object_id: u32 }
+mod counter { pub fn attacker_poses(_: (), _: (), _: u32) -> [Option<()>; 16] {
+ super::POSES.with(|n| n.set(n.get() + 1)); [None; 16] } }
+struct Survival { damage_geometry: Option<()> }
+struct State { survival: Survival }
+static STATE: Mutex<State> = Mutex::new(State { survival: Survival { damage_geometry: None } });
+struct Sdi { remaining: u64 }
+mod damage { pub fn observe(_: (), _: (), _: u32, _: bool, _: u64, _: Option<()>)
+ -> (Option<()>, Option<()>) {
+ super::GEOMETRY.with(|n| n.set(n.get() + 1)); (Some(()), Some(())) } }
+fn collect(held: bool, observed: bool, di: bool) {
+ let p = Pass { policy: Policy { counter_held: held }, reads: (), object: (), object_id: 1 };
+ let counter_observation = observed.then_some(());
+ POSES_BLOCK
+ let _ = poses;
+ let di_context = di.then_some(());
+ let (reads, object, object_id, damage_stop) = ((), (), 1, true);
+ let sdi_context = Sdi { remaining: 4 };
+ DAMAGE_BLOCK
+ assert_eq!(damage_geometry.is_some(), di);
+ assert_eq!(damage_trajectory.is_some(), di);
+}
+#[test] fn inactive_modes_skip_scans_but_active_modes_keep_them() {
+ for held in [false, true] { for observed in [false, true] { for di in [false, true] {
+  POSES.with(|n| n.set(0)); GEOMETRY.with(|n| n.set(0));
+  collect(held, observed, di);
+  POSES.with(|n| assert_eq!(n.get(), usize::from(held && observed)));
+  GEOMETRY.with(|n| assert_eq!(n.get(), usize::from(di)));
+ } } }
+}
+'''.replace('POSES_BLOCK', poses).replace('DAMAGE_BLOCK', damage)
+        with tempfile.TemporaryDirectory(prefix='kirby-defense-demand-') as directory:
+            source = Path(directory) / 'demand.rs'
+            binary = Path(directory) / 'demand-tests'
             source.write_text(harness)
             subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)

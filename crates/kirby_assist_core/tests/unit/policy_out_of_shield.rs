@@ -49,6 +49,27 @@ fn punish_feasibility_uses_contact_deadline_and_vertical_projection() {
 }
 
 #[test]
+fn catch_opportunities_do_not_rewrite_recovery_punish_deadlines() {
+    use crate::fighters::native_states::status;
+    for status in [status::WAIT, status::WALK, status::RUN, status::GUARD] {
+        let enemy = Opponent { status, vulnerable: true, vulnerable_in: Some(0.),
+            actionable_in: Some(0.), ..Default::default() };
+        assert!(super::simple::timing_feasible(enemy, Some(9.)));
+        assert!(super::simple::timing_feasible(enemy, None));
+        for invalid in [Some(-1.), Some(f32::NAN), Some(f32::INFINITY)] {
+            assert!(!super::simple::timing_feasible(Opponent { actionable_in: invalid, ..enemy }, Some(9.)));
+        }
+        assert!(!super::simple::timing_feasible(Opponent { actionable_in: Some(9.), ..enemy }, Some(9.)));
+        assert!(!super::simple::timing_feasible(Opponent { vulnerable_in: Some(10.), ..enemy }, Some(9.)));
+    }
+    for status in [status::ATTACK, status::ESCAPE, status::ESCAPE_F, status::ESCAPE_AIR] {
+        let enemy = Opponent { status, actionable_in: Some(0.), ..Default::default() };
+        assert!(!super::simple::timing_feasible(enemy, Some(9.)));
+        assert!(!super::simple::timing_feasible(enemy, None));
+    }
+}
+
+#[test]
 fn backup_rejects_known_actionable_and_projected_miss_without_losing_receipt() {
     use crate::shared::native_input::MAPPER_B;
     let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
@@ -419,4 +440,134 @@ fn copied_targets_reject_punishes_after_known_actionable_deadlines() {
         let copied = copied_target(&ObservedTarget { actionable_in: deadline, ..target });
         assert!(super::simple::target_valid(c, lc, copied, reach));
     }
+}
+
+fn configured_recipe(actions: &str, delay: u16) -> crate::sequence_config::Sequence {
+    let text = format!("[lucina.x.response]\nstart_delay={delay}\ndefault=false\nreaction=shield_hit:any:0:10:10:any:1\nactions={actions}\n");
+    crate::sequence_config::Catalog::parse(&text).unwrap().entries()[0].sequence
+}
+
+#[test]
+fn configured_contact_counts_wait_setup_and_queue_compensation() {
+    let kind = crate::fighters::fighter_kinds::LUCINA;
+    let sequence = configured_recipe("wait:3,short_hop:2,up_b:4", 4);
+    let contact = super::contact::Contact::recipe(&sequence, kind, Some(7.), 2.);
+    assert_eq!(contact.horizon(), 7.);
+    let sequence = configured_recipe("wait:3,input:R:0:0:4", 4);
+    assert_eq!(super::contact::Contact::recipe(&sequence, kind, Some(7.), 2.).horizon(), 12.);
+}
+
+#[test]
+fn configured_grab_admission_and_live_wait_use_authored_contact_not_placeholder() {
+    let sequence = configured_recipe("wait:3,input:R:0:0:4", 0);
+    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+        grounded: true, status: crate::fighters::native_states::GUARD,
+        shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
+        threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
+        position: [0.; 2], facing: 1. };
+    let lc = GameplayContext { gameplay: true, can_act: true, status: c.status,
+        motion_kind: 1, motion_rate: 1., facing: 1.,
+        situation: crate::fighters::native_states::situation::GROUND, ..Default::default() };
+    let e = Opponent { id: 2, vulnerable: true, position: [5., 0.],
+        status: crate::fighters::native_states::status::ATTACK, actionable_in: Some(10.),
+        ..Default::default() };
+    let sample = |oos: &mut OutOfShield, lc, e| oos.sample_automatic_configured(true,
+        c, lc, [None; 8], Some(e), true, 10., Some(7.), AssistSettings::default(),
+        AutomaticConfig { shield_grab: Some(&sequence), backup: None });
+    let mut oos = OutOfShield::new();
+    assert_eq!(sample(&mut oos, lc, e).owned, 0);
+    assert!(!oos.configured_committed());
+    let e = Opponent { actionable_in: Some(11.), ..e };
+    assert_ne!(sample(&mut oos, lc, e).owned, 0);
+    assert!(oos.configured_committed());
+    let advanced = GameplayContext { motion_frame: 1., ..lc };
+    assert_eq!(sample(&mut oos, advanced, Opponent { actionable_in: Some(9.), ..e }).owned, 0);
+    assert!(!oos.configured_committed());
+    let idle = Opponent { status: crate::fighters::native_states::status::WAIT,
+        actionable_in: Some(0.), ..e };
+    assert_ne!(sample(&mut oos, lc, idle).owned, 0);
+    assert_eq!(sample(&mut oos, GameplayContext { motion_frame: 1., ..lc }, idle).requested, 0);
+    assert_eq!(sample(&mut oos, GameplayContext { motion_frame: 2., ..lc }, idle).requested, 0);
+    assert_ne!(sample(&mut oos, GameplayContext { motion_frame: 3., ..lc }, idle).requested
+        & crate::shared::native_input::MAPPER_R, 0);
+}
+
+#[test]
+fn configured_backup_validates_its_attack_and_rechecks_moving_target() {
+    let sequence = configured_recipe("wait:3,up_b:4", 0);
+    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+        grounded: true, status: crate::fighters::native_states::GUARD,
+        shield_ready: true, can_grab: false, can_jump: true, can_up_special: true,
+        threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
+        position: [0.; 2], facing: 1. };
+    let lc = GameplayContext { gameplay: true, can_act: true, status: c.status,
+        motion_kind: 1, motion_rate: 1., facing: 1.,
+        situation: crate::fighters::native_states::situation::GROUND, ..Default::default() };
+    let startup = OutOfShield::up_b_startup(c.kind).unwrap();
+    let e = Opponent { id: 2, vulnerable: true, position: [5., 0.],
+        status: crate::fighters::native_states::status::ATTACK,
+        actionable_in: Some(startup + 3.), ..Default::default() };
+    let sample = |oos: &mut OutOfShield, lc, e| oos.sample_automatic_configured(true,
+        c, lc, [None; 8], Some(e), true, 10., None, AssistSettings::default(),
+        AutomaticConfig { shield_grab: None, backup: Some(&sequence) });
+    let mut oos = OutOfShield::new();
+    assert_eq!(sample(&mut oos, lc, e).owned, 0);
+    let e = Opponent { actionable_in: Some(startup + 4.), ..e };
+    assert_ne!(sample(&mut oos, lc, e).owned, 0);
+    let moved = Opponent { velocity: [3., 0.], ..e };
+    assert_eq!(sample(&mut oos, GameplayContext { motion_frame: 1., ..lc }, moved).owned, 0);
+    assert!(!oos.configured_committed());
+}
+
+#[test]
+fn configured_unknown_contact_keeps_best_effort_and_rejects_known_prefix_miss() {
+    let sequence = configured_recipe("wait:3,cstick:1:0:4", 0);
+    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+        grounded: true, status: crate::fighters::native_states::GUARD,
+        shield_ready: true, can_grab: false, can_jump: true, can_up_special: true,
+        threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
+        position: [0.; 2], facing: 1. };
+    let lc = GameplayContext { gameplay: true, ..Default::default() };
+    let e = Opponent { id: 2, vulnerable: true, position: [5., 0.],
+        status: crate::fighters::native_states::status::ATTACK, ..Default::default() };
+    let contact = super::contact::Contact::recipe(&sequence, c.kind, None, 0.);
+    assert!(contact.valid(c, lc, e, 10., 10., 0., false));
+    assert!(!contact.valid(c, lc, Opponent { actionable_in: Some(3.), ..e }, 10., 10., 0., false));
+    assert!(!contact.valid(c, lc, Opponent { velocity: [2., 0.], ..e }, 10., 10., 0., false));
+}
+
+#[test]
+fn configured_relative_setup_is_conservative_and_unknown_long_wait_is_not_blanket_rejected() {
+    let kind = crate::fighters::fighter_kinds::LUCINA;
+    let sequence = configured_recipe("input:ZR:0:0:2,opponent_input:0:0.5:0:3,input:R:0:0:4", 0);
+    assert_eq!(super::contact::Contact::recipe(&sequence, kind, Some(7.), 0.).horizon(), 12.);
+    let sequence = configured_recipe("wait:150,cstick:1:0:4", 0);
+    let contact = super::contact::Contact::recipe(&sequence, kind, None, 0.);
+    let c = Context { object: 1, kind, grounded: true,
+        status: crate::fighters::native_states::GUARD,
+        shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
+        threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
+        position: [0.; 2], facing: 1. };
+    let lc = GameplayContext { gameplay: true, ..Default::default() };
+    let e = Opponent { id: 2, vulnerable: true, position: [5., 0.],
+        status: crate::fighters::native_states::status::ATTACK, ..Default::default() };
+    assert!(contact.valid(c, lc, e, 10., 10., 0., false));
+    assert!(!contact.valid(c, lc, Opponent { actionable_in: Some(150.), ..e }, 10., 10., 0., false));
+}
+
+#[test]
+fn configured_raw_attack_and_mixed_inputs_do_not_invent_move_startup() {
+    let kind = crate::fighters::fighter_kinds::LUCINA;
+    for action in ["input:A:1:0:4", "input:A:0.6:0:4", "input:A:0:1:4",
+        "input:A:0:0:4", "input:A+B:0:1:4", "input:R+B:0:1:4",
+        "input:X+B:0:1:4", "input:R+A:0:0:4", "input:B:1:0:4",
+        "short_hop:2,up_b:4"] {
+        let sequence = configured_recipe(&format!("wait:3,{action}"), 0);
+        let contact = super::contact::Contact::recipe(&sequence, kind, Some(7.), 0.);
+        let setup = if action.starts_with("short_hop") { 5. } else { 3. };
+        assert_eq!(contact.horizon(), setup, "{action}");
+    }
+    let sequence = configured_recipe("wait:3,up_b:4", 0);
+    assert_eq!(super::contact::Contact::recipe(&sequence, kind, None, 0.).horizon(),
+        3. + OutOfShield::up_b_startup(kind).unwrap());
 }

@@ -258,9 +258,10 @@ pub(super) fn apply_menu_modes(state: &mut State, frame: &OverlayFrame, kind: Op
     );
     let ledge_held = modes.ledge_active;
     attack_sources::tracking(
-        menu.is_some_and(|m| m.auto_shield_active(ledge_held, config.autopilot_shield))
+        spacing_held
+            || menu.is_some_and(|m| m.auto_shield_active(ledge_held, config.autopilot_shield))
             || menu.is_some_and(|m| {
-                m.counter_config(kind.unwrap_or(-1)).is_some()
+                m.counter_held() && m.counter_config(kind.unwrap_or(-1)).is_some()
                     || !ledge_held && m.reflect_config(kind.unwrap_or(-1)).is_some()
             }),
     );

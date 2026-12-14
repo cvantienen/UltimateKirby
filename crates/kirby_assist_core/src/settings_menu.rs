@@ -468,7 +468,7 @@ impl MenuSelection {
         })
     }
     pub fn auto_shield_active(&self, ledge_active: bool, ledge_shield: bool) -> bool {
-        self.auto_spacing_held() || self.auto_shield || ledge_active && ledge_shield
+        self.auto_shield || ledge_active && ledge_shield
     }
 
     /// Uses the same persisted preference for both menu rendering and live input.

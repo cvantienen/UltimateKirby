@@ -479,6 +479,86 @@ fn counter_observer_admits_only_final_airborne_hitstun_and_actionable_tumble() {
 }
 
 #[test]
+fn counter_adapter_damage_stop_preserves_receipts_and_releases_without_fresh_press() {
+    use kirby_assist_core::fighters::auto_counter::{Config, Counter};
+    use kirby_assist_core::fighters::{fighter_kinds::LUCINA, native_states::{situation, status}};
+    use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
+    use kirby_assist_core::shared::native_input::MAPPER_B;
+    let mut own = Actor::new(1);
+    own.situation = situation::AIR;
+    own.special_enabled = false;
+    let mut enemy = Box::new(Actor::new(2));
+    enemy.status = status::ATTACK_LW3;
+    enemy.active = false;
+    SOURCES.with(|s| *s.borrow_mut() = vec![enemy]);
+    let config = Config::for_fighter(LUCINA, Default::default()).unwrap();
+    for state in [status::DAMAGE_AIR, status::DAMAGE_FLY, status::DAMAGE_FALL] {
+        for releasing in [false, true] {
+            own.status = state;
+            own.reaction = 9.;
+            own.stopped = false;
+            let observe = |own: &mut Actor| unsafe {
+                counter::observe(&source_reads(), own.object(), 1, LUCINA, Some(config), true)
+            };
+            let (config, context, threat) = observe(&mut own).unwrap();
+            assert!(context.recovery_input && context.can_special);
+            let mut policy = Counter::new();
+            assert_eq!(policy.sample(true, Some(config), context, threat).requested, MAPPER_B);
+            policy.mapped();
+            if releasing {
+                for tick in 0..64 {
+                    policy.poll_receipt(tick);
+                }
+                assert!(!policy.awaiting_receipt());
+            }
+            own.stopped = true;
+            for _ in 0..3 {
+                let (config, context, threat) = observe(&mut own).unwrap();
+                assert!(context.recovery_input);
+                assert!(!context.can_special);
+                assert!(threat.is_none());
+                assert_eq!(policy.sample(true, Some(config), context, threat), ControllerOutput::NONE);
+                assert!(policy.active());
+                assert_eq!(policy.awaiting_receipt(), !releasing);
+                let mut fresh = Counter::new();
+                assert_eq!(fresh.sample(true, Some(config), context, threat), ControllerOutput::NONE);
+                assert!(!fresh.active());
+            }
+            own.stopped = false;
+            let (config, context, threat) = observe(&mut own).unwrap();
+            let resumed = policy.sample(true, Some(config), context, threat);
+            assert_eq!(resumed.requested, 0);
+            assert!(policy.active());
+            if releasing {
+                assert_ne!(resumed.owned, 0);
+                policy.mapped_release();
+                assert!(!policy.active());
+            } else {
+                own.status = status::SPECIAL_LW;
+                own.frame = 0.;
+                own.stopped = true;
+                let (config, context, threat) = observe(&mut own).unwrap();
+                assert_eq!(policy.sample(true, Some(config), context, threat), ControllerOutput::NONE);
+                assert_eq!(policy.confirmed_target(), Some(2));
+            }
+            own.status = state;
+            own.stopped = true;
+            for remaining in [10., f32::NAN, f32::INFINITY] {
+                own.reaction = remaining;
+                assert!(observe(&mut own).is_none());
+            }
+            own.reaction = 0.;
+            LINKS.with(|links| links.set(1));
+            assert!(observe(&mut own).is_none());
+            LINKS.with(|links| links.set(0));
+            own.status = status::CAPTURE_WAIT;
+            assert!(observe(&mut own).is_none());
+        }
+    }
+    SOURCES.with(|s| s.borrow_mut().clear());
+}
+
+#[test]
 fn counter_observer_sees_close_startup_but_not_frozen_animation() {
     let mut own = Actor::new(1);
     own.special_enabled = true;

@@ -208,7 +208,9 @@ pub(super) fn snapshot_observation_policy(
             let automatic_suspended = state.session_route.fighter_kind != Some(fighter_kind)
                 || state.combat.ledge_active
                 || menu.is_some_and(|menu| menu.reserves_automatic_modes());
-            let rules = (!automatic_suspended)
+            let reaction_watch = state.session_route.fighter_kind == Some(fighter_kind)
+                && !counter_held;
+            let rules = reaction_watch
                 .then(|| menu.and_then(|menu| menu.rule_config()))
                 .flatten();
             let dodge_enabled = menu.is_some_and(|menu| menu.grab_dodge_enabled())
@@ -226,7 +228,7 @@ pub(super) fn snapshot_observation_policy(
                 grabs_enabled,
                 dodge_enabled,
             );
-            let cached_rules = (!automatic_suspended)
+            let cached_rules = reaction_watch
                 .then(|| menu.and_then(|menu| menu.automatic_rules()))
                 .flatten();
             let ground_watch =
@@ -245,8 +247,11 @@ pub(super) fn snapshot_observation_policy(
                                 .index(),
                         )
                 });
+            let continuing_reaction = spacing_held
+                && state.delivery.action_owner.current_owner() == Some(Owner::RollRead)
+                && !state.combat.ledge_active && !counter_held;
             let (rule_target, dodge_follow, automatic_sequence_committed, up_b_receipt) =
-                if automatic_suspended {
+                if automatic_suspended && !continuing_reaction {
                     (
                         None,
                         if dodge_enabled {
@@ -334,7 +339,7 @@ pub(super) fn snapshot_observation_policy(
                     .ledge_roster
                     .is_none_or(|(_, observed_tick)| observed_tick != state.delivery.raw_tick),
                 counter_config,
-                counter_enabled: counter_config.is_some(),
+                counter_enabled: counter_config.is_some() && counter_held,
                 counter_held,
                 spacing_held,
                 oos_enabled: grabs_enabled,
@@ -427,7 +432,7 @@ pub(super) unsafe fn derive_automatic_flags(
         automatic_limits,
         ..
     } = *policy;
-    let own_capture_link = if (!automatic_suspended || grab_dodge_enabled || oos_enabled)
+    let own_capture_link = if (!automatic_suspended || grab_dodge_enabled || oos_enabled || rules_on)
         && (rules_on
             || oos_enabled
             || grab_dodge_enabled
@@ -443,7 +448,7 @@ pub(super) unsafe fn derive_automatic_flags(
         false
     };
     let automatic_scope = kirby_assist_core::policies::reaction_rules::AutomaticObservationScope::new(
-        automatic_suspended && !oos_enabled,
+        automatic_suspended && !oos_enabled && !rules_on,
         native_status,
         native_auto_ground,
         native_auto_stopped,
@@ -452,7 +457,7 @@ pub(super) unsafe fn derive_automatic_flags(
         automatic_sequence_committed,
     )
     .with_up_b_receipt(
-        automatic_suspended,
+        automatic_suspended && !automatic_sequence_committed,
         own_capture_link,
         up_b_receipt,
         native_status,

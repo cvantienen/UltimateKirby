@@ -242,6 +242,7 @@ fn counter_literal_delivery_survives_raw_mapping_loss_in_both_layouts() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let mut counter = Counter::new();
         let c = Context { kind: fighter_kinds::LUCINA, situation: situation::AIR,
+            recovery_input: false,
             can_special: true, stopped: false, animation: AnimationSample {
                 object: 1, status: status::FALL, kind: 1, frame: 1., auxiliary: 0. } };
         let config = Config::for_fighter(fighter_kinds::LUCINA, Default::default()).unwrap();
@@ -353,6 +354,7 @@ fn counter_down_special_and_retry_release_survive_held_physical_inputs() {
     let config = Config { startup: 5., input_delay: 0., margin: 2.,
         half_width: 5., height: 16., half_depth: 5. };
     let mut ctx = Context { kind: LUCINA, situation: situation::GROUND,
+        recovery_input: false,
         can_special: true, stopped: false, animation: AnimationSample {
             object: 1, status: status::RUN, kind: 1, frame: 1., auxiliary: 0.,
         }};

@@ -446,9 +446,13 @@ fn option_slot(status: i32) -> Option<PresetSlot> {
         _ => None,
     }
 }
-/// The response slot for an observed opponent: a ledge option it is taking (or
-/// just took, as its sticky previous status shows), or a drop from the hang.
+/// The response slot for a nonhanging opponent: a ledge option it is taking
+/// (or just took, as its sticky previous status shows), or a drop from the hang.
 fn response_slot(enemy: Opponent, from_hang: bool) -> Option<PresetSlot> {
+    // A fresh grab can still carry the previous visit's option status.
+    if is_hanging(enemy.status) {
+        return None;
+    }
     option_slot(enemy.status)
         .or_else(|| option_slot(enemy.previous_status))
         .or_else(|| {

@@ -251,6 +251,10 @@ impl OutOfShield {
             self.guard_tail_armed = false;
             self.guard_unknown_polls = 0;
         }
+        // A safe ordinary catch does not need the expired attack's tail clock.
+        if holding && self.immediate_catch_opportunity(f) {
+            return Some(self.sample_response_or_grab(f));
+        }
         if holding && self.immediate_tail_punish(f) {
             let mut punish = *f;
             punish.tail_punish = true;
@@ -284,7 +288,7 @@ impl OutOfShield {
         None
     }
 
-    fn up_b_startup(kind: i32) -> Option<f32> {
+    pub(super) fn up_b_startup(kind: i32) -> Option<f32> {
         let fighter = crate::fighters::fighter_data::fighter(kind)?;
         let motion = fighter.move_for_motion(crate::shared::timing::motion_hash("special_hi"))
             .and_then(|data| data.active.iter().map(|span| span.first).min())
@@ -312,6 +316,40 @@ impl OutOfShield {
                 _ => false,
             })
         })
+    }
+
+    fn immediate_catch_opportunity(&self, f: &Sample) -> bool {
+        if !f.allowed || !f.context.gameplay || !f.c.grounded
+            || f.context.situation != crate::fighters::native_states::situation::GROUND
+            || !super::ground_grab_state(f.c.status) || !f.c.shield_ready
+            || f.c.stopped || f.context.stopped || f.c.threatened
+            || self.configured_response || self.simple.active() || self.shield_up_b.active()
+        {
+            return false;
+        }
+        if f.c.can_grab && nearest_enemy(f.c.position[0], &f.targets, f.follow, |e| {
+            simple::catch_opportunity(e)
+                && simple::target_valid(f.c, f.context, e, f.limits.reach(f.shielded, f.startup))
+        }).is_some() {
+            return true;
+        }
+        let Some(backup) = f.config.backup else { return false; };
+        let direct = crate::policies::reaction_rules::starts_direct_up_b(backup);
+        let ready = if direct { f.c.can_up_special }
+            else { f.c.can_grab || f.c.can_jump || f.c.can_up_special };
+        let startup = direct.then(|| Self::up_b_startup(f.c.kind)).flatten()
+            .map(|frames| frames + f.context.input_delay);
+        ready && f.context.input_delay.is_finite()
+            && (0.0..=120.0).contains(&f.context.input_delay)
+            && nearest_enemy(f.c.position[0], &f.targets, f.follow, |e| {
+                simple::catch_opportunity(e) && e.vulnerable
+                    && super::automatic_shield_target_status(e.status)
+                    && simple::timing_feasible(e, startup)
+                    && super::target_within_range(f.c.position, e.position,
+                        f.limits.backup, f.limits.backup_height)
+                    && startup.is_none_or(|frames| simple::projected_within_range(
+                        f.c, f.context, e, f.limits.backup, f.limits.backup_height, frames))
+            }).is_some()
     }
 
     fn immediate_tail_punish(&self, f: &Sample) -> bool {
@@ -376,20 +414,47 @@ impl OutOfShield {
         self.sample_backup(f)
     }
 
+    fn recipe_sample<'a>(f: &Sample<'a>, sequence: &Sequence, range: f32, height: f32) -> Sample<'a> {
+        let contact = super::contact::Contact::recipe(sequence, f.c.kind, f.startup, f.context.sequence_input_delay);
+        let valid = |e| contact.valid(f.c, f.context, e, range, height, 0., false);
+        let mut filtered = *f;
+        filtered.targets = f.targets.map(|target| target.filter(|e| {
+            valid(super::locked_enemy(Some(e.id), f.follow, &f.targets).unwrap_or_else(|| super::copied_target(e)))
+        }));
+        filtered.follow = f.follow.filter(|e| valid(*e));
+        filtered
+    }
+
     /// Samples the configured grab.
     fn sample_configured_grab(&mut self, f: &Sample) -> ControllerOutput {
+        let filtered;
+        let f = if !self.simple.delivery_pending() {
+            if let Some(sequence) = f.config.shield_grab {
+                filtered = Self::recipe_sample(f, sequence, f.limits.close, f.limits.shield_height);
+                &filtered
+            } else { f }
+        } else { f };
         self.simple.sample(
             f.allowed,
             f.c,
             f.context,
             f.targets,
             f.follow,
-            f.limits.reach(f.shielded, f.startup),
+            f.limits.reach(f.shielded, f.config.shield_grab.map(|s| {
+                super::contact::Contact::recipe(s, f.c.kind, f.startup, f.context.sequence_input_delay).horizon().min((120. - f.context.input_delay).max(0.001))
+            }).or(f.startup)),
         )
     }
 
     /// Runs the backup.
     fn run_backup(&mut self, f: &Sample, allowed: bool, c: Context) -> ControllerOutput {
+        let filtered;
+        let f = if !self.shield_up_b.receipt_pending() {
+            if let Some(sequence) = f.config.backup {
+                filtered = Self::recipe_sample(f, sequence, f.limits.backup, f.limits.backup_height);
+                &filtered
+            } else { f }
+        } else { f };
         let mut timing = f
             .backup_timing()
             .unwrap_or_else(super::shield_up_b::Timing::legacy);
@@ -432,7 +497,8 @@ impl OutOfShield {
             && f.context.situation == crate::fighters::native_states::situation::GROUND
             && super::ground_grab_state(f.c.status)
             && super::locked_enemy(self.response.target(), f.follow, &f.targets).is_some_and(|e| {
-                simple::target_valid(f.c, f.context, e, f.limits.reach(f.shielded, f.startup))
+                self.configured_contact.is_some()
+                    || simple::target_valid(f.c, f.context, e, f.limits.reach(f.shielded, f.startup))
             });
         if !valid {
             self.cancel_pending();
@@ -441,6 +507,7 @@ impl OutOfShield {
 
     /// The configured tape is over; a Grab already delivered keeps settling.
     fn end_response(&mut self) {
+        self.configured_contact = None;
         self.configured_response = false;
         self.configured_settling = self.simple.delivery_pending();
     }
@@ -457,6 +524,20 @@ impl OutOfShield {
     }
 
     fn continue_response(&mut self, f: &Sample) -> ControllerOutput {
+        let enemy = super::locked_enemy(self.response.target(), f.follow, &f.targets);
+        if let Some(contact) = self.configured_contact {
+            self.configured_clock.advance_pause(f.context, enemy, 3600);
+            let (range, height) = if self.configured_backup {
+                (f.limits.backup, f.limits.backup_height)
+            } else { (f.limits.close, f.limits.shield_height) };
+            if !f.allowed || f.c.threatened
+                || self.configured_clock.expired
+                || !enemy.is_some_and(|e| contact.valid(f.c, f.context, e, range, height,
+                    self.configured_clock.elapsed(), false)) {
+                self.cancel_pending();
+                return ControllerOutput::default();
+            }
+        }
         let delivered = self.simple.delivery_pending();
         if delivered {
             let receipt = self.sample_configured_grab(f);
@@ -468,7 +549,11 @@ impl OutOfShield {
         }
         let output = self
             .response
-            .sample(f.allowed, f.settings, f.context, f.follow);
+            .sample(f.allowed, f.settings, f.context, enemy);
+        if !self.validate_attack_output(f, enemy, output) {
+            self.cancel_pending();
+            return ControllerOutput::default();
+        }
         if delivered && output.requested & MAPPER_R == 0 {
             // A queued Grab must never become a throw-producing B/Up input.
             self.response.cancel();
@@ -548,6 +633,13 @@ impl OutOfShield {
             self.cancel_pending();
             return ControllerOutput::default();
         };
+        let contact = super::contact::Contact::recipe(&sequence, f.c.kind, f.startup, f.context.sequence_input_delay);
+        let (range, height) = if backup { (f.limits.backup, f.limits.backup_height) }
+            else { (f.limits.close, f.limits.shield_height) };
+        if !contact.valid(f.c, f.context, enemy, range, height, 0., false) {
+            self.cancel_pending();
+            return ControllerOutput::default();
+        }
         // Grab readiness already authorized an ordinary configured response;
         // direct Up-B additionally keeps its specific native readiness gate.
         let mut context = f.context;
@@ -561,6 +653,9 @@ impl OutOfShield {
         if backup {
             self.shield_up_b.cancel();
         }
+        self.configured_contact = Some(contact);
+        self.configured_clock = crate::policies::ledge_trap::NativeAttempt::new();
+        self.configured_clock.advance_pause(context, Some(enemy), sequence.timeout);
         self.configured_response = true;
         self.configured_backup = backup;
         self.configured_shielded = f.shielded;
@@ -574,9 +669,30 @@ impl OutOfShield {
         let output = self
             .response
             .sample(f.allowed, f.settings, context, Some(enemy));
+        if !self.validate_attack_output(f, Some(enemy), output) {
+            self.cancel_pending();
+            return ControllerOutput::default();
+        }
         if output.requested & MAPPER_R != 0 {
             self.simple.rebase_custom_delivery();
         }
         output
+    }
+
+    fn validate_attack_output(&mut self, f: &Sample, enemy: Option<Opponent>, output: ControllerOutput) -> bool {
+        if output.requested & (crate::shared::native_input::MAPPER_A | MAPPER_B | MAPPER_R) == 0
+            && self.response.right_stick().is_none_or(|stick| stick == [0.; 2]) {
+            return true;
+        }
+        let Some(contact) = self.configured_contact else { return true; };
+        let (range, height) = if self.configured_backup { (f.limits.backup, f.limits.backup_height) }
+            else { (f.limits.close, f.limits.shield_height) };
+        if !enemy.is_some_and(|e| contact.valid(f.c, f.context, e, range, height, 0., true)) {
+            return false;
+        }
+        // Input emission is not native confirmation. Subsequent delivery and
+        // receipt handling remain with their existing bounded owners.
+        self.configured_contact = None;
+        true
     }
 }

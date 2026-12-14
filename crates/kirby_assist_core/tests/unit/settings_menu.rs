@@ -760,7 +760,7 @@ fn direct_controls_keep_training_permissions_and_release_quarantine() {
         menu.input_with_editing(MAPPER_L | MAPPER_ZL, &presets, false);
         assert!(
             !menu.tuning_save_requested,
-            "fighter saving stays Training-only"
+            "page navigation must not start a fighter save"
         );
     }
 }

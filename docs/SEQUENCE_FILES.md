@@ -495,7 +495,9 @@ restart because gameplay uses the loaded in-memory catalog.
 ### In-game save safety
 
 
-Editing, saving, renaming, adding and deleting are Training-only in the Standard build.
+Recipe editing, saving, renaming, adding and deleting are Training-only in the Standard build.
+Fighter-tuning values and explicit fighter-setting saves are available wherever the
+local menu is usable; they use the same serialized, verified save worker.
 **L + Y Save** immediately starts one short-lived background worker. There is no
 pending-save queue and no need to exit Training. Until the result is consumed,
 a second Save/Delete returns a busy/retry message rather than storing another

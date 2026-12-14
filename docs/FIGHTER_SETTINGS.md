@@ -34,7 +34,8 @@ list; Left/Right changes numbers and booleans. The panel scrolls to the selected
 row. There are no subgroup menus or Actions required to reach settings.
 Value changes are available outside Training and last for the current session.
 L+R3 opens Actions for Restore selected setting or Save fighter settings;
-Up/Down selects and Right activates. Permanent saves still require Training.
+Up/Down selects and Right activates. Fighter-setting saves work wherever the local menu is available. Recipe saves/tests
+retain Training permissions.
 Reset restores the resolved configured baseline, not necessarily Rust defaults.
 External file edits require restarting Smash. Battle logs uses a compact,
 content-sized read-only page rather than a full-height empty panel.
@@ -161,9 +162,9 @@ The min/max columns are inclusive; the menu increment does not constrain file de
 | `reflect_half_width` | Reflect: body half-width; Game & Watch only | 5 | 1–30; 0.5 | world units | current |
 | `reflect_height` | Reflect: body height; Game & Watch only | 16 | 1–60; 0.5 | world units | current |
 | `reflect_half_depth` | Reflect: body half-depth; Game & Watch only | 5 | 1–30; 0.5 | world units | current |
-| `tilt_turn_down` | Tilt face: down; Kirby/Yoshi/Lucina only | true for Kirby/Yoshi/Lucina; false otherwise | true / false; toggle | boolean | current |
-| `tilt_turn_forward` | Tilt face: forward; Kirby/Yoshi/Lucina only | false | true / false; toggle | boolean | current |
-| `tilt_turn_up` | Tilt face: up; Kirby/Yoshi/Lucina only | false | true / false; toggle | boolean | current |
+| `tilt_turn_down` | Tilt face: down; all fighters | true for Kirby/Yoshi/Lucina; false otherwise | true / false; toggle | boolean | current |
+| `tilt_turn_forward` | Tilt face: forward; all fighters | false | true / false; toggle | boolean | current |
+| `tilt_turn_up` | Tilt face: up; all fighters | false | true / false; toggle | boolean | current |
 | `counter_default` | Auto-counter at startup; Lucina only | false | true / false; toggle | boolean | startup |
 | `counter_startup` | Counter: startup frames; Lucina only | 6 | 1–30; 1 | frames | current |
 | `counter_margin` | Counter: early margin; Lucina only | 2 | 0–10; 1 | frames | current |

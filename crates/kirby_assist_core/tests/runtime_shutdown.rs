@@ -50,7 +50,7 @@ impl Menu {
         false
     }
     fn auto_spacing_held(&self) -> bool {
-        false
+        self.selection_state == usize::MAX
     }
     fn grab_dodge_enabled(&self) -> bool {
         false
@@ -676,6 +676,20 @@ fn route_checks_reject_missing_inactive_recycled_cpu_and_other_controller_fighte
         ACCESSOR.store(std::ptr::null_mut(), Ordering::Relaxed);
         assert!(!local_fighter::valid_local_route(7, 0));
     }
+}
+
+#[test]
+fn held_spacing_keeps_admitted_reaction_until_a_real_preemption() {
+    use kirby_assist_core::shared::controller::action_owner::Intent;
+    let mut state = callback_state::State::new();
+    state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX });
+    state.delivery.action_owner.select(true, &[Intent { owner: Owner::RollRead, present: true, committed: true }]);
+    state.combat.reactions.evaluate(|_| ControllerOutput { requested: 1, owned: 1, ..ControllerOutput::NONE });
+    state.cancel_non_owner(Some(Owner::Spacing));
+    state.suspend_automatic_punishes();
+    assert_eq!(state.combat.reactions.output().owned, 1);
+    state.cancel_non_owner(Some(Owner::Safety));
+    assert_eq!(state.combat.reactions.output().owned, 0);
 }
 
 #[test]

@@ -446,6 +446,34 @@ fn analog_cycle_advances_once_per_update_and_restarts_on_exit_or_reassignment() 
 }
 
 #[test]
+fn analog_mash_reentry_after_duplicate_exit_or_disabled_interval_restarts_cycle() {
+    let settings = active_settings();
+    let disabled = LiveSettings {
+        auto_mash: false,
+        ..settings
+    };
+    for (cancel_tick, cancel_settings, active) in [
+        (1, settings, false),
+        (1, disabled, true),
+        (2, disabled, true),
+    ] {
+        let mut controls = RawAutoControls::default();
+        controls.update(settings, 0, 1, true, false);
+        controls.update(settings, 1, 1, true, false);
+        assert_eq!(controls.mash_stick(), Some([0.0, 1.0]));
+        controls.update(cancel_settings, cancel_tick, 1, active, false);
+        assert_eq!(controls.mash_stick(), None);
+        // Cancellation is immediate, but another poll cannot manufacture a flick.
+        controls.update(settings, cancel_tick, 1, true, false);
+        assert_eq!(controls.mash_stick(), None);
+        controls.update(settings, cancel_tick + 1, 1, true, false);
+        assert_eq!(controls.mash_stick(), Some([1.0, 0.0]));
+        controls.update(settings, cancel_tick + 2, 1, true, false);
+        assert_eq!(controls.mash_stick(), Some([0.0, 1.0]));
+    }
+}
+
+#[test]
 fn tech_is_one_press_with_cooldown_and_no_timer_bypass() {
     let mut controls = RawAutoControls::default();
     let settings = LiveSettings {
@@ -648,10 +676,11 @@ fn standalone_turn_tilts_parse_selected_directions_without_a_recipe() {
         ("f,u,d", [true, true, true]),
     ] {
         let config = LiveConfig::parse(&format!(
-            "auto_turn_tilts_active = true\nauto_turn_tilts = {directions}"
+            "auto_turn_tilts_active = true\nauto_turn_tilts = {directions}\nauto_turn_tilts_c_stick_tilt_mapping = true"
         ))
         .unwrap();
         assert!(config.auto_turn_tilts_active);
+        assert!(config.auto_turn_tilts_c_stick_tilt_mapping);
         assert_eq!(
             [
                 config.auto_turn_tilts.down,

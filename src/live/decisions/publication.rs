@@ -43,13 +43,13 @@ pub(super) fn publish_observation(
         return;
     }
     release_completed_owners(state, p);
-    let admission = admit_automatic(state, p, c);
-    sample_reactions(state, p, c, &admission);
-    sample_trip(state, p, c);
     publish_damage_contexts(state, p, c, tick);
     let policy_tick = sample_tech_and_mash(state, p);
     publish_manual_context(state, p, c);
     sample_ledge(state, p, c, tick);
+    let admission = admit_automatic(state, p, c);
+    sample_reactions(state, p, c, &admission);
+    sample_trip(state, p, c);
     if let Some(context) = c.ledge.guard_context {
         let ledge_active = state.combat.ledge_active;
         sample_defensive_guard(state, p, c, &context, ledge_active);

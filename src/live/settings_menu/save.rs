@@ -294,7 +294,7 @@ fn request_with(job: Job, training: bool, operation: fn(&Job) -> Result<bool, St
             return "Save failed: add an action or delay before saving".into();
         }
     }
-    if let Err(message) = claim_worker(training) {
+    if let Err(message) = claim_worker(training || job.tuning.is_some()) {
         return message.into();
     }
     // Keep native thread ownership through completion. Detaching immediately

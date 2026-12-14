@@ -140,6 +140,7 @@ pub(super) unsafe fn observe(
     let context = Context {
         kind,
         situation,
+        recovery_input,
         can_special,
         stopped,
         animation: AnimationSample {

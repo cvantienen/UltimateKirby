@@ -89,6 +89,18 @@ behavior. `simulation_elapsed` requires a supplied real simulation counter.
 Use the existing `shared::survival::tech_input::TechInput` scheduler, not an
 educational Guard-deadline helper as live tech.
 
+Automatic SDI is input-only and limited to finite victim damage in **0–60% inclusive**;
+above 60% (or unknown damage), it releases the stick. Its four-hitstop-frame
+flick spacing and nominal eight-unit clearance score are heuristics, not a
+measurement of SDI displacement: per-hit/fighter SDI multipliers remain unknown.
+DI forecasts omit stage collisions and do not prove survival. Tech floor sweeps
+use recent copied acceleration; slopes and moving platforms are not calibrated.
+`RawAutoControls` rotates one cardinal mash proposal per distinct eligible policy
+tick, never per mapper poll. Exit or disabling mash restarts the cycle, including
+same-tick cancellation. Proposals and animation/clatter-clock progress do not
+prove delivered mash cadence or quantify native clatter reduction; those require
+matched delivery and native countdown evidence. Do not infer a reduction rate.
+
 Combat forecasts must use verified live reads, not assume recording-only fields
 or unverified ABI candidates are available to policies. Shield startup warnings
 intersect relative movement with the catalog's active windows at the observed
@@ -111,6 +123,37 @@ facts without advancing input pulses. Ledge positioning rechecks floor support;
 out-of-shield acquisition prefers current same-ID target facts; unrelated actors
 cannot cancel a locked reaction; Kirby Fair includes vertical velocity in its
 cached decision.
+
+Out-of-shield grabs and configured backups do not require an opponent attack or shield contact. A
+currently vulnerable, grabbable idle/moving opponent with a known actionable
+zero deadline is a catch opportunity, not an expired recovery punish. Native
+shield/catch or special readiness, grab-facing range/height and projected contact still
+apply; catch opportunities may bypass an old shield-hit tail only when no
+current threat or shieldstun prevents the input. Configured response timing is
+unchanged; this is not a guarantee against an opponent's next action. Attack/dodge recovery punishes
+retain their contact deadlines. No unshielded grab is admitted, and mapped
+inputs still settle through the existing native receipts.
+
+Configured out-of-shield admission accounts for the shared timeline's compensated
+start delay, authored waits and setup pulses, then the identifiable attack's
+catalog startup (not the duration of its input hold). Timed movement contributes
+its authored bound; observation-dependent movement uses its spatial budget as a
+conservative estimate, not a prediction of future controller-induced movement.
+The locked target's current vulnerability deadline and relative horizontal and
+vertical motion are rechecked during setup and at first attack emission. Copied
+same-ID target facts remain usable when no live follow sample is supplied.
+After emission, existing mapped-input/native receipts own delivery; emission
+alone does not confirm contact. Neither recipe timing nor native physics changes.
+
+Unidentified attacks, raw A inputs (stick amplitude does not establish a
+smash/tilt flick), mixed attack/special/grab/jump buttons, horizontal specials,
+jump-prefixed attacks, conditional branches, C-stick mode-dependent moves and
+missing catalog startup remain best-effort: known setup time can reject an
+already impossible window, but unknown startup does not prove a punish. Shield
+release, jump setup, controller-induced acceleration, and actual hitbox/hurtbox
+intersection are not calibrated here; catalog startup plus linear motion is an
+estimate, never an exact future contact or guaranteed combo. No new native
+queries or scans are introduced.
 
 These remain predictions against estimated bodies, not exact hurtbox collision
 or guaranteed online reactions. No forecast changes native physics or status.

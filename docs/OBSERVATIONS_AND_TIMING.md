@@ -13,6 +13,11 @@ identities read through rather than silently replacing cached fighters.
 stage,threats}.rs` and `fighter_roster.rs`. Readiness, contact, transition and
 hit-confirmation queries remain demand-driven; do not cache permissions across
 callbacks. Resolve active objects and validate identity/team before native reads.
+Reaction metadata can remain demanded during a held-mode boundary so a neutral
+ledge completion or an admitted spacing reaction can use the same observation's
+copied facts. Collection does not grant attack admission: publication still checks
+ownership, capture, stop and session fences. No second native scan is added for
+handoff, and unknown contact/terrain/multiplier evidence stays unknown.
 
 ## Facts versus estimates
 

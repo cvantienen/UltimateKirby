@@ -71,8 +71,8 @@ fn vertical_c_stick_tilts_stay_vertical_and_clear_side_aliases() {
                         c,
                     )
                     .unwrap();
-                    assert_eq!(movement, left);
                     let horizontal = if y < 0.0 { 0.5 } else { 0.2 };
+                    assert_eq!(movement, [toward * horizontal, left[1]]);
                     assert_eq!(right, [toward * horizontal, y * 0.8]);
                     assert!(mapped_stick_axis(right[0]).abs() < 64);
                     assert!(mapped_stick_axis(right[1]).abs() > 63);
@@ -92,7 +92,7 @@ fn vertical_c_stick_tilts_stay_vertical_and_clear_side_aliases() {
                         Some(toward),
                         c,
                     );
-                    assert_eq!(out.stick, Some(left));
+                    assert_eq!(out.stick, Some(movement));
                     assert_eq!((out.owned, out.requested), (0, 0));
                 }
             }
@@ -172,7 +172,7 @@ fn forward_c_stick_correction_keeps_requested_tilt_height() {
         for y in [-0.4, 0.0, 0.4] {
             assert_eq!(
                 Posture::configured_c_stick(settings, 0, left, [1.0, y], Some(-1.0), context()),
-                Some((left, [-1.0, y]))
+                Some(([-0.5, left[1]], [-1.0, y]))
             );
         }
     }
@@ -198,15 +198,7 @@ fn defaults_and_settings_round_trip_for_each_fighter() {
         });
         assert_eq!(values[TILT_TURN_DOWN] == 1.0, defaults.down);
         for i in [TILT_TURN_DOWN, TILT_TURN_FORWARD, TILT_TURN_UP] {
-            assert_eq!(
-                Tuning::visible(kind, i),
-                matches!(
-                    kind,
-                    kirby_assist_core::fighters::fighter_kinds::KIRBY
-                        | kirby_assist_core::fighters::fighter_kinds::YOSHI
-                        | kirby_assist_core::fighters::fighter_kinds::LUCINA
-                )
-            );
+            assert!(Tuning::visible(kind, i));
             assert!(Tuning::is_bool(i));
         }
     }
@@ -301,7 +293,7 @@ fn selected_c_stick_tilts_aim_without_creating_attack_buttons() {
                 Some(-facing),
                 c,
             );
-            assert_eq!(out.stick, Some([0.0; 2]));
+            assert_eq!(out.stick, Some([-facing * if settings.up { 0.2 } else { 0.5 }, 0.0]));
             assert_eq!((out.requested, out.owned), (0, 0));
             assert_eq!(
                 Posture::configured_c_stick(settings, 0, [0.0; 2], right, Some(-facing), c)

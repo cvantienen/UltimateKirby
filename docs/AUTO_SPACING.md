@@ -26,8 +26,9 @@ Ground speed and maximum drift now control approach, independently of retreat. S
 
 - The current target offset selects one axis: horizontal on ties, otherwise
   up/down. Overlapping roots use native facing, not jab/neutral-air fallback.
-- Known directional move startup projects relative root motion through startup
-  plus input delay before checking the inclusive X/Y box. Missing move data uses
+- Known directional move data projects relative motion at each active frame
+  plus input delay before checking the inclusive X/Y box. A closing target can
+  qualify later in the same active window instead of only at startup. Missing move data uses
   current roots; invalid required motion data abstains. This is not hitbox reach.
 - Ground requests use half-strength main stick, a delivered direction/Attack
   release preparation, then A. Horizontal ground attacks wait for native facing.
@@ -48,7 +49,11 @@ Fresh physical movement/actions take priority; attack/release history survives
 manual takeover. Only observed incoming contact or an unsafe intended/swept floor
 direction permits emergency retreat over physical input. An unavailable floor on
 the opposite side alone does not override safe inward movement or neutral input.
-Root distance is not emergency evidence.
+Root distance is not emergency evidence. A native incoming-geometry warning
+prevents automatic approach and takes precedence over estimated interception;
+without threat attribution, an attack against one target cannot prove another
+source is safe. Duplicate polls revalidate the newly computed movement direction
+against current floor support.
 
 Retreat is away from the target. Before an attack it uses
 `max(minimum_distance, engagement_range)`. Horizontal proximity alone does not create a retreat warning
@@ -56,9 +61,13 @@ when vertical separation remains outside the configured tolerance. Ground retrea
 direction; otherwise it owns neutral input. Air retreat has no floor gate.
 Native control and nonstopped play still apply.
 
-Held spacing preserves admitted **ledge shield defense, OOS and grab avoidance**
-rather than resetting them indiscriminately. A copied shield threat remains eligible
-while spacing is held; holding spacing does not erase the threat. Grab avoidance can suspend spacing
+Spacing and **Auto-shield are independent**. Holding spacing does not enable
+shielding when Auto-shield is OFF. When both are active, an admitted shield response
+pauses spacing; spacing resumes after the threat/guard tail ends. Configured ledge
+shielding remains separate. Incoming-threat tracking stays active for spacing's
+emergency retreat even when Auto-shield is OFF; it does not issue shield input.
+Held spacing preserves admitted **OOS and grab avoidance** rather than resetting
+them indiscriminately. Grab avoidance can suspend spacing
 output while preserving attack/release history. Physical mapped Jump is retained;
 if Jump and spacing Attack coincide, Attack is suppressed to avoid the native
 jump+attack short-hop macro. Manual walking outside ownership is unchanged.

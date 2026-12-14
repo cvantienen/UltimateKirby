@@ -50,6 +50,7 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
                 ground_ledge_timeline,
                 observe_trump,
                 observe_guard,
+                observe_spacing,
                 ..
             },
         policy:
@@ -87,10 +88,10 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
         && config.assist.auto_position
         && !config.assist.manual_spacing
         && !config.assist.distance_agnostic;
-    let ledge_observation = if observe_ledge || observe_trump || observe_guard {
+    let ledge_observation = if observe_ledge || observe_trump || observe_guard || observe_spacing {
         let position = [reads.pos_x(object), reads.pos_y(object)];
         let velocity = [reads.speed_x(object), reads.speed_y(object)];
-        let guard_armed = observe_guard
+        let guard_armed = (observe_guard || observe_spacing)
             && !file_ledge_timeline
             && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
             && !kirby_assist_core::fighters::native_states::fighter_sequence_interrupted(
@@ -101,7 +102,7 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
         if guard_armed {
             // CONT_GUARD_ON, verified in pinned skyline-smash lua_const.rs.
             // Existing guard/shieldstun can retain ZR even during hitstop.
-            guard_ready = matches!(
+            guard_ready = observe_guard && (matches!(
                 assessment.status,
                 kirby_assist_core::fighters::native_states::GUARD_ON
                     | kirby_assist_core::fighters::native_states::GUARD
@@ -110,7 +111,7 @@ pub(super) unsafe fn collect_ledge(p: &Pass) -> LedgeFacts {
                 && game::transition_enabled(
                     object,
                     kirby_assist_core::fighters::native_states::transition_terms::CONT_GUARD_ON,
-                ));
+                )));
             guard_ready &= !kirby_assist_core::shared::controller::action_owner::native_grab_active(assessment.status)
                 && !reads.capture_link(object);
             guard_threat = observations::incoming_fighter_attack(

@@ -181,6 +181,103 @@ fn shielded_front_grabs_do_not_require_enemy_shield_and_use_their_own_recipe() {
     }
 }
 #[test]
+fn actionable_idle_and_moving_targets_are_catch_opportunities_with_native_receipts() {
+    use kirby_assist_core::fighters::native_states::status;
+    for enemy_status in [status::WAIT, status::WALK, status::DASH, status::RUN] {
+        for velocity in [-0.2, 0., 0.2] {
+            let mut tool = OutOfShield::new();
+            let mut ts = target(enemy_status, 5., 0.);
+            let enemy = ts[0].as_mut().unwrap();
+            enemy.actionable_in = Some(0.);
+            enemy.velocity_x = velocity;
+            let c = own(status::GUARD, 0.);
+            assert_eq!(sample(&mut tool, c, ts, true, false).requested, MAPPER_R | MAPPER_ZR);
+            tool.mapped_grab(0, 2);
+            assert!(tool.grab_delivery_pending());
+            assert_eq!(sample(&mut tool, own(status::CATCH, 1.), ts, true, false).owned, 0);
+            assert!(!tool.grab_delivery_pending());
+            assert!(!tool.shield_up_b_pending());
+        }
+    }
+}
+
+#[test]
+fn actionable_catch_opportunities_keep_safety_and_contact_gates() {
+    use kirby_assist_core::fighters::native_states::status;
+    let shield = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
+    for case in 0..9 {
+        let mut c = own(status::GUARD, 0.);
+        let mut enemy = Opponent {
+            id: 2, status: status::WAIT, vulnerable: true, position: [5., 0.],
+            vulnerable_in: Some(0.), actionable_in: Some(0.), ..Default::default()
+        };
+        match case {
+            0 => enemy.vulnerable = false,
+            1 => enemy.position[0] = 11.,
+            2 => enemy.position[1] = 5.,
+            3 => enemy.position[0] = -5.,
+            4 => enemy.velocity[0] = 1.,
+            5 => enemy.status = status::ESCAPE,
+            6 => enemy.status = status::CAPTURE_PULLED,
+            7 => c.can_grab = false,
+            _ => c.status = status::WAIT,
+        }
+        let output = OutOfShield::new().sample_automatic_configured(
+            true, c, lc(c), [None; 8], Some(enemy), true, 10., Some(12.),
+            AssistSettings::default(), AutomaticConfig { shield_grab: Some(&shield), backup: None },
+        );
+        assert_eq!(output.owned, 0, "unsafe catch case {case}");
+    }
+}
+
+#[test]
+fn actionable_idle_backup_uses_native_readiness_without_waiting_for_old_tail() {
+    use kirby_assist_core::fighters::native_states::status;
+    for tail in [false, true] {
+        for custom in [false, true] {
+            let backup = recipe("auto_shield_backup", 20., 12.,
+                if custom { "input:x:0:0:2" } else { "up_b:4" });
+            for ready in [false, true] {
+                let mut tool = OutOfShield::new();
+                let c = Context { can_grab: false, can_jump: ready, can_up_special: ready,
+                    ..own(status::GUARD, 0.) };
+                let config = AutomaticConfig { shield_grab: None, backup: Some(&backup) };
+                if tail {
+                    let threatened = Context { threatened: true, ..c };
+                    assert_eq!(tool.sample_automatic_configured(true, threatened, lc(threatened),
+                        [None; 8], None, true, 10., Some(12.), AssistSettings::default(), config)
+                        .requested, MAPPER_ZR);
+                }
+                let mut ts = target(status::WAIT, -5., 0.);
+                ts[0].as_mut().unwrap().actionable_in = Some(0.);
+                let output = tool.sample_automatic_configured(true, c, lc(c), ts, None,
+                    true, 10., Some(12.), AssistSettings::default(), config);
+                if ready {
+                    assert_eq!(output.requested, (if custom { MAPPER_X } else { MAPPER_B }) | MAPPER_ZR);
+                } else {
+                    assert_eq!(output.requested & (MAPPER_B | MAPPER_X), 0);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn old_shield_hit_tail_does_not_delay_an_immediate_actionable_catch() {
+    use kirby_assist_core::fighters::native_states::status;
+    for custom in [false, true] {
+        let mut tool = OutOfShield::new();
+        let c = Context { threatened: true, ..own(status::GUARD, 0.) };
+        assert_eq!(sample(&mut tool, c, [None; 8], true, custom).requested, MAPPER_ZR);
+        let mut ts = target(status::WAIT, 5., 0.);
+        ts[0].as_mut().unwrap().actionable_in = Some(0.);
+        assert_eq!(sample(&mut tool, c, ts, true, custom).requested, MAPPER_ZR);
+        assert_eq!(sample(&mut tool, own(status::GUARD, 1.), ts, true, custom).requested,
+            (if custom { MAPPER_X } else { MAPPER_R }) | MAPPER_ZR);
+    }
+}
+
+#[test]
 fn unshielded_movement_never_starts_an_automatic_shield_grab() {
     for status in [
         kirby_assist_core::fighters::native_states::status::WALK,

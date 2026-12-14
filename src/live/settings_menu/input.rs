@@ -33,7 +33,7 @@ pub(super) fn route_input(
     selection.preserve_safety_jump(safety_jump);
     selection.set_binding_input(physical, layout);
     let choices_before = (selection.choices, selection.recipe_revision);
-    let consumed = if selection.waits_for_training_save(training, save::busy()) {
+    let consumed = if selection.waits_for_training_save(training || selection.tuning_page, save::busy()) {
         selection.wait_for_save(buttons)
     } else {
         selection.input_with_editing(buttons, options, training)
@@ -83,13 +83,15 @@ pub(super) fn request_saves(
 ) {
     let tuning_save = std::mem::take(&mut selection.tuning_save_requested);
     let recipe_save = selection.save_requested || selection.delete_requested;
-    if !training && (tuning_save || recipe_save) {
+    if !training && recipe_save {
         selection.save_requested = false;
         selection.delete_requested = false;
         selection.default_requested = false;
         selection.save_status = Some("Saving is available only in Training Mode".into());
         bump_content(selection);
-        return;
+        if !tuning_save {
+            return;
+        }
     }
     if tuning_save {
         let job = save::Job {
@@ -106,6 +108,7 @@ pub(super) fn request_saves(
             tuning: Some(selection.tuning),
         };
         selection.save_status = Some(save::request(job, training));
+        selection.default_requested = false;
         bump_revision(selection);
     }
     if !(selection.save_requested || selection.delete_requested) {

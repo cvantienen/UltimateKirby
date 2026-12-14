@@ -255,9 +255,12 @@ impl Spacing {
                     let toward = !self.retreating
                         && !retreat_needed(config, c, enemy, self.air_retreating);
                     let strength = movement_strength(config, c.situation == situation::AIR, toward);
-                    self.output.controller.stick = Some([
-                        if c.can_control { side * strength * if toward { 1. } else { -1. } } else { 0. }, 0.
-                    ]);
+                    let movement = if c.can_control {
+                        side * strength * if toward { 1. } else { -1. }
+                    } else { 0. };
+                    let supported = c.situation == situation::AIR || movement == 0.
+                        || c.safe_ground[usize::from(movement > 0.)];
+                    self.output.controller.stick = Some([if supported { movement } else { 0. }, 0.]);
                 }
             }
             self.stopped = c.stopped;
@@ -499,32 +502,17 @@ fn retreat_distance(config: Config, after_attack: bool) -> f32 {
     }
 }
 
-fn attack_in_range(
-    config: Config,
-    c: GameplayContext,
-    enemy: Opponent,
-    direction: [f32; 2],
-) -> bool {
-    config.engagement_range > 0.
-        && attack_contact(config, c, enemy, direction).is_some()
-        && attack_offset(config, c, enemy, direction).is_some_and(|[x, y]| {
-            let vertical_move = (direction[1] > 0.0
-                || c.situation == situation::AIR && direction[1] < 0.0)
-                && crate::fighters::fighter_data::named_move(
-                    config.fighter_kind,
-                    move_name(c, direction),
-                )
-                .is_some();
-            let (horizontal, vertical) = if vertical_move {
-                (config.engagement_height, config.engagement_range)
-            } else {
-                (config.engagement_range, config.engagement_height)
-            };
-            x.abs() <= horizontal
-                && y.abs() <= vertical
-                && (direction[0] == 0. || x * direction[0] >= 0.)
-                && (direction[1] == 0. || y * direction[1] >= 0.)
-        })
+fn attack_in_range(config: Config, c: GameplayContext, enemy: Opponent, direction: [f32; 2]) -> bool {
+    config.engagement_range > 0. && attack_contact(config, c, enemy, direction).is_some()
+}
+
+fn offset_in_range(config: Config, c: GameplayContext, direction: [f32; 2], offset: [f32; 2], known_move: bool) -> bool {
+    let vertical_move = (direction[1] > 0. || c.situation == situation::AIR && direction[1] < 0.) && known_move;
+    let (horizontal, vertical) = if vertical_move { (config.engagement_height, config.engagement_range) }
+        else { (config.engagement_range, config.engagement_height) };
+    offset[0].abs() <= horizontal && offset[1].abs() <= vertical
+        && (direction[0] == 0. || offset[0] * direction[0] >= 0.)
+        && (direction[1] == 0. || offset[1] * direction[1] >= 0.)
 }
 
 fn move_name(c: GameplayContext, direction: [f32; 2]) -> &'static str {
@@ -556,29 +544,24 @@ fn attack_contact(
     use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
     let data =
         crate::fighters::fighter_data::named_move(config.fighter_kind, move_name(c, direction));
-    let startup = data
-        .and_then(|m| m.active.iter().map(|w| w.first).min())
-        .map_or(0.0, f32::from);
-    let contact = ContactEstimate::new(startup + c.input_delay, ContactConfidence::Estimated)?;
-    // Live targets carry vulnerability evidence; legacy callers without motion
-    // retain their position-only fallback rather than inventing a hit status.
     if (enemy.motion.is_some() || enemy.attack_active.is_some())
-        && !enemy.vulnerable
-        && enemy.vulnerable_in.is_none()
-    {
-        return None;
+        && !enemy.vulnerable && enemy.vulnerable_in.is_none() { return None; }
+    let eligible = |frame: f32| {
+        let contact = ContactEstimate::new(frame + c.input_delay, ContactConfidence::Estimated)?;
+        if !contact.within_vulnerability_window(enemy.vulnerable_in, None) { return None; }
+        if enemy.attack_active == Some(true) && (data.is_none() || enemy.actionable_in.is_none()
+            || !contact.within_vulnerability_window(None, enemy.actionable_in)) { return None; }
+        let offset = if data.is_some() { projected_offset(c, enemy, contact.in_frames)? }
+            else { [enemy.position[0] - c.position[0], enemy.position[1] - c.position[1]] };
+        offset_in_range(config, c, direction, offset, data.is_some()).then_some(contact)
+    };
+    match data {
+        Some(data) if !data.active.is_empty() => data.active.iter().find_map(|span| {
+            (span.first..=span.last).find_map(|frame| eligible(f32::from(frame)))
+        }),
+        _ => eligible(0.),
     }
-    if !contact.within_vulnerability_window(enemy.vulnerable_in, None) {
-        return None;
-    }
-    if enemy.attack_active == Some(true)
-        && (data.is_none()
-            || enemy.actionable_in.is_none()
-            || !contact.within_vulnerability_window(None, enemy.actionable_in))
-    {
-        return None;
-    }
-    Some(contact)
+
 }
 
 fn attack_offset(
@@ -597,17 +580,13 @@ fn attack_offset(
     else {
         return Some(current);
     };
-    if !c.input_delay.is_finite()
-        || c.input_delay < 0.
-        || !c
-            .velocity
-            .iter()
-            .chain(enemy.velocity.iter())
-            .all(|v| v.is_finite())
-    {
-        return None;
-    }
-    let horizon = f32::from(startup) + c.input_delay;
+    projected_offset(c, enemy, f32::from(startup) + c.input_delay)
+}
+
+fn projected_offset(c: GameplayContext, enemy: Opponent, horizon: f32) -> Option<[f32; 2]> {
+    if !c.input_delay.is_finite() || c.input_delay < 0. || !horizon.is_finite() || !(0.0..=240.).contains(&horizon)
+        || !c.velocity.iter().chain(enemy.velocity.iter()).all(|v| v.is_finite()) { return None; }
+    let current = [enemy.position[0] - c.position[0], enemy.position[1] - c.position[1]];
     let displacement =
         |velocity: [f32; 2], air: Option<crate::shared::observations::gameplay::AirPhysics>| {
             let y = if let Some(air) = air.and_then(|a| {

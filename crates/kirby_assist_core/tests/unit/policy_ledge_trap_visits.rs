@@ -109,6 +109,63 @@ fn interrupting_an_active_response_does_not_restart_it_and_new_grab_rearms() {
     );
 }
 #[test]
+fn completed_getup_regrab_ignores_previous_option_until_a_fresh_option() {
+    for hang_status in [super::super::CLIFF_CATCH_MOVE, CLIFF_WAIT] {
+        let mut visits = LedgeVisits::default();
+        let mut trap = LedgeTrap::default();
+        let getup = Opponent {
+            previous_status: CLIFF_WAIT,
+            ..enemy(CLIFF_CLIMB, true)
+        };
+        assert_eq!(
+            trap.sample_with_visits(&mut visits, settings(), 0, ctx(0.0), Some(getup)).requested,
+            MAPPER_A
+        );
+        trap.sample_with_visits(&mut visits, settings(), 1, ctx(1.0), Some(getup));
+        assert!(trap.complete);
+        let previous_epoch = visits.visit_epoch();
+        let regrab = Opponent {
+            previous_status: CLIFF_CLIMB,
+            situation: crate::fighters::native_states::situation::AIR,
+            cliff_position: Some([5.0, 0.0]),
+            ..enemy(hang_status, false)
+        };
+        for tick in 2..5 {
+            let out = trap.sample_with_visits(
+                &mut visits, settings(), tick, ctx(tick as f32), Some(regrab),
+            );
+            assert_eq!(out, ControllerOutput::default());
+            assert!(!trap.file_timeline_active());
+            assert_eq!(trap.slot, None);
+            assert!(!trap.complete);
+            assert_eq!(trap.target(), Some(regrab.id));
+            assert_eq!(visits.visit_epoch(), previous_epoch + 1);
+        }
+        assert_eq!(
+            trap.sample_with_visits(&mut visits, settings(), 5, ctx(5.0), Some(getup)).requested,
+            MAPPER_A
+        );
+    }
+}
+
+#[test]
+fn observed_hang_preserves_nonhanging_previous_option_catchup() {
+    let mut visits = LedgeVisits::default();
+    let mut trap = LedgeTrap::default();
+    trap.sample_with_visits(
+        &mut visits, settings(), 0, ctx(0.0), Some(enemy(CLIFF_WAIT, false)),
+    );
+    let standing = Opponent {
+        previous_status: CLIFF_CLIMB,
+        ..enemy(0, true)
+    };
+    assert_eq!(
+        trap.sample_with_visits(&mut visits, settings(), 1, ctx(1.0), Some(standing)).requested,
+        MAPPER_A
+    );
+}
+
+#[test]
 fn reliability_preempted_start_delay_is_one_attempt_per_visit() {
     let mut visits = LedgeVisits::default();
     let mut trap = LedgeTrap::default();

@@ -117,6 +117,56 @@ fn retained_presentation_dispatches_training_tuning_saves_without_gameplay_scope
 }
 
 #[test]
+fn retained_presentation_dispatches_tuning_saves_outside_training() {
+    let _guard = save_test_guard();
+    PROFILES.get_or_init(FighterProfiles::default);
+    let kind = kirby_assist_core::fighters::fighter_kinds::KIRBY;
+    let profile = PROFILES.get().unwrap().profile(kind).unwrap();
+    let mut selection = MenuSelection::new(&profile.menu_options);
+    selection.set_training_category(3);
+    selection.menu_hidden = false;
+    let mut menu = SettingsMenu::default();
+    menu.kind = Some(kind);
+    menu.selections.insert(kind, selection);
+    let mut input = MenuInput {
+        available: true, gameplay: false, bindings_blocked: true, safety_jump: false,
+        fighter_kind: Some(kind), buttons: 0, physical: 0,
+        layout: kirby_assist_core::shared::native_input::ControlLayout::Default,
+        base: AssistSettings::default(), mash_default: false, grab_default: false,
+        tech_default: false, damage_defaults: [false; 2], training: false,
+    };
+    menu.input_retained_presentation(input);
+    input.buttons = MAPPER_L;
+    input.physical = input.buttons;
+    menu.input_retained_presentation(input);
+    let selection = menu.current_mut().unwrap();
+    selection.menu_action_cursor = selection.menu_actions().iter().position(|action| *action == "Save fighter settings");
+    assert!(selection.menu_action_cursor.is_some());
+    struct ResetOperation;
+    impl Drop for ResetOperation {
+        fn drop(&mut self) {
+            *save::TEST_OPERATION.lock().unwrap() = None;
+        }
+    }
+    let _reset = ResetOperation;
+    *save::TEST_OPERATION.lock().unwrap() = Some(|_| Ok(false));
+    input.buttons |= kirby_assist_core::manual_controls::DPAD_RIGHT;
+    input.physical = input.buttons;
+    menu.input_retained_presentation(input);
+    *save::TEST_OPERATION.lock().unwrap() = None;
+    assert!(!menu.scope);
+    let selection = menu.current().unwrap();
+    assert!(!selection.tuning_save_requested);
+    assert!(selection.save_status.as_deref().is_some_and(|status| status.starts_with("Saving")), "{:?}", selection.save_status);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while save::busy() {
+        let _ = save::poll();
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+}
+
+#[test]
 fn copied_scene_permission_expires_and_defers_contended_publication() {
     let _guard = save_test_guard();
     observe_scene(Some(true), true);
@@ -232,12 +282,11 @@ fn main_menu_save_requests_are_rejected_before_capturing_recipe_jobs() {
     let _guard = save_test_guard();
     let profiles = FighterProfiles::default();
     let presets = &profiles.profile(15).unwrap().menu_options;
-    for tuning in [false, true] {
+    {
         let mut selection = MenuSelection::new(presets);
         selection.row = MenuRow::Roll;
         selection.choices[PresetSlot::Roll as usize] = usize::MAX;
-        selection.tuning_save_requested = tuning;
-        selection.save_requested = !tuning;
+        selection.save_requested = true;
         selection.default_requested = true;
         request_saves(&mut selection, 15, presets, false);
         assert_eq!(

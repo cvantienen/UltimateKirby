@@ -24,6 +24,17 @@ pub(super) fn admit_automatic(state: &mut State, p: &Pass, c: &Collected) -> Adm
         ..
     } = *p;
     let ledge_opponent = c.ledge.opponent;
+    let neutral_ledge_completion = state.combat.ledge_active && !p.policy.counter_held
+        && state.combat.ledge.policy().is_some_and(LedgeTrap::manual_after_response)
+        && state.combat.ledge.output().owned == 0
+        && state.combat.ledge.output().requested == 0
+        && state.combat.ledge.output().stick.is_none_or(|stick| stick == [0.; 2]);
+    let spacing_continuation = p.policy.spacing_held && !p.policy.counter_held
+        && !state.combat.ledge_active
+        && state.delivery.action_owner.current_owner() == Some(Owner::RollRead)
+        && state.combat.reactions.policy().is_some_and(|engine| engine.committed());
+    let automatic_suspended = automatic_suspended
+        && !neutral_ledge_completion && !spacing_continuation;
     // Establish priority before sampling policies: a previously committed
     // general read must not prevent same-observation ledge acquisition.
     // Keep watches fresh so static guard can acknowledge elapsed native
@@ -33,8 +44,8 @@ pub(super) fn admit_automatic(state: &mut State, p: &Pass, c: &Collected) -> Adm
     // Continuation uses the committed snapshot. Once a completed owner is
     // released above, new admission must see the current physical intent.
     let admission_suspended = automatic_suspended
-        || state.combat.ledge_active
-        || state
+        || state.combat.ledge_active && !neutral_ledge_completion
+        || !neutral_ledge_completion && !spacing_continuation && state
             .presentation
             .settings_menu
             .as_ref()
@@ -113,6 +124,7 @@ pub(super) fn sample_fair(state: &mut State, p: &Pass, c: &Collected, a: &Admiss
         automatic_suspended,
         ..
     } = *a;
+    let automatic_suspended = automatic_suspended || p.policy.automatic_suspended;
     let fair_allowed = state.delivery.action_owner.allows(Owner::Fair);
     state.combat.fair_output = kirby_followups::fair(
         &mut state.combat.fair_followup,
@@ -392,11 +404,7 @@ pub(super) fn sample_grab(state: &mut State, p: &Pass, c: &Collected, a: &Admiss
             oos_follow,
             self_shielded,
             legacy_grab_close,
-            Some(f32::from(if self_shielded {
-                config.assist.fighter.grab.shield_startup
-            } else {
-                config.assist.fighter.grab.dash_startup
-            })),
+            Some(f32::from(config.assist.fighter.grab.shield_startup)),
             config.assist,
             sequences,
         ));
@@ -449,7 +457,7 @@ pub(super) fn sample_roll_read(state: &mut State, p: &Pass, c: &Collected, a: &A
             && !own_capture_link
             && !clatter
             && (state.delivery.action_owner.current_owner() == Some(Owner::RollRead)
-                || !file_ledge_timeline && !ledge_priority)
+                || !state.combat.ledge.policy().is_some_and(LedgeTrap::file_timeline_active) && !ledge_priority)
             && state.survival.spot_dodge.output().owned == 0
             && !state.survival.oos.policy().grab_delivery_pending()
             && state.delivery.action_owner.allows(Owner::RollRead);

@@ -306,6 +306,47 @@ fn same_tick_retreat_revalidates_target_direction_and_floor_support() {
 }
 
 #[test]
+fn duplicate_blocked_neutral_retreat_never_enters_unsupported_ground() {
+    for (x, support) in [(-10., [true, false]), (10., [false, true])] {
+        let mut spacing = Spacing::default();
+        let cfg = Config { engagement_range: 0., ..config() };
+        let c = GameplayContext { safe_ground: support, ..context(false) };
+        assert_eq!(spacing.sample(1, true, cfg, c, enemy(x, 0.)).controller.stick, Some([0.; 2]));
+        let repeated = spacing.sample(1, true, cfg, c, enemy(x, 0.));
+        assert!(repeated.controller.stick.is_none_or(|stick| stick[0] == 0.));
+        let changed = spacing.sample(1, true, cfg, GameplayContext { safe_ground: [true; 2], ..c }, enemy(x, 0.));
+        assert!(changed.controller.stick.is_none_or(|stick| stick[0] * x <= 0.));
+    }
+}
+
+#[test]
+fn moving_target_enters_later_active_frame_without_waiting_for_current_range() {
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA, ..config() };
+    let c = context(true);
+    let data = crate::fighters::fighter_data::named_move(cfg.fighter_kind, "Forward Air").unwrap();
+    let first = data.active.iter().map(|span| span.first).min().unwrap();
+    let last = data.active.iter().map(|span| span.last).max().unwrap();
+    assert!(last > first);
+    let target = Opponent { position: [cfg.engagement_range + f32::from(first) + 0.5, 0.], velocity: [-1., 0.], ..Default::default() };
+    assert!(!offset_in_range(cfg, c, [1., 0.], projected_offset(c, target, f32::from(first)).unwrap(), true));
+    assert!(attack_in_range(cfg, c, target, [1., 0.]));
+    assert!(Spacing::default().sample(1, true, cfg, c, Some(target)).attack);
+    assert!(!attack_in_range(cfg, c, Opponent { velocity: [1., 0.], ..target }, [1., 0.]));
+}
+
+#[test]
+fn incoming_geometry_warning_prevents_approach_even_with_projected_attack_range() {
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA, ..config() };
+    let c = context(true);
+    let target = Opponent { position: [10., 0.], vulnerable: true, attack_active: Some(true), actionable_in: Some(60.), ..Default::default() };
+    let mut runtime = Runtime::default();
+    runtime.evaluate_emergency(1, cfg, c, Some(target), true);
+    assert!(runtime.output().emergency_retreat);
+    assert!(!runtime.output().attack);
+    assert!(runtime.output().controller.stick.unwrap()[0] < 0.);
+}
+
+#[test]
 fn same_tick_retreat_uses_current_cap_without_rearming_an_attack() {
     for airborne in [false, true] {
         let mut spacing = Spacing::default();

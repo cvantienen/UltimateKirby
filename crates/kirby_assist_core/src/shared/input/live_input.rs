@@ -177,6 +177,7 @@ impl RawAutoControls {
             // Cancellation/readiness changes outrank cached timed output.
             if !clatter_active || !settings.auto_mash {
                 self.mash_stick = None;
+                self.clatter.update(false);
             }
             if !tech_opportunity || !settings.auto_tech {
                 self.proposed = 0;
@@ -185,7 +186,7 @@ impl RawAutoControls {
         }
         self.last_tick = Some(input_tick);
         self.cooldown = self.cooldown.saturating_sub(1);
-        let mash_frame = self.clatter.update(clatter_active);
+        let mash_frame = self.clatter.update(clatter_active && settings.auto_mash);
         // Arm from the first READY opportunity, not the first collision seen
         // during cooldown. Otherwise an opportunity that starts while blocked
         // can never fire, because its once-only frame has already passed.
@@ -487,6 +488,8 @@ pub struct LiveConfig {
     pub auto_turn_tilts_active: bool,
     /// Physical tilt directions eligible for facing correction.
     pub auto_turn_tilts: crate::policies::posture::TiltSettings,
+    /// Explicit confirmation that the physical C-stick is mapped to Tilt Attack.
+    pub auto_turn_tilts_c_stick_tilt_mapping: bool,
     pub kirby_fair1_smash: bool,
     pub auto_sdi: bool,
     pub auto_di: crate::shared::survival::auto_di::Settings,
@@ -519,6 +522,7 @@ impl Default for LiveConfig {
             down_tilt_trip_smash: true,
             auto_turn_tilts_active: false,
             auto_turn_tilts: crate::policies::posture::TiltSettings::default(),
+            auto_turn_tilts_c_stick_tilt_mapping: false,
             kirby_fair1_smash: true,
             auto_sdi: false,
             auto_di: crate::shared::survival::auto_di::Settings {
@@ -648,6 +652,9 @@ impl LiveConfig {
             "sequence_input_delay_frames" => setting.set(&mut self.sequence_input_delay_frames)?,
             "down_tilt_trip_smash" => setting.set(&mut self.down_tilt_trip_smash)?,
             "auto_turn_tilts_active" => setting.set(&mut self.auto_turn_tilts_active)?,
+            "auto_turn_tilts_c_stick_tilt_mapping" => {
+                setting.set(&mut self.auto_turn_tilts_c_stick_tilt_mapping)?
+            }
             "auto_turn_tilts" => {
                 self.auto_turn_tilts = crate::policies::posture::TiltSettings::parse(setting.value)
                     .map_err(|e| format!("line {}: {e}", setting.line_number))?

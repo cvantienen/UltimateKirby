@@ -167,14 +167,80 @@ impl Posture {
         let toward = target.filter(|v| v.is_finite() && v.abs() > 0.5)?.signum();
         let x = toward * 0.2;
         if settings.up && right[1] > 0.5 && right[1].abs() > right[0].abs() {
-            Some((left, [x, 0.8]))
+            Some(([x, left[1]], [x, 0.8]))
         } else if settings.down && right[1] < -0.5 && right[1].abs() > right[0].abs() {
-            Some((left, [toward * 0.5, -0.8]))
+            Some(([toward * 0.5, left[1]], [toward * 0.5, -0.8]))
         } else if settings.forward && right[0].abs() > 0.5 && right[0].abs() > right[1].abs() {
-            Some((left, [toward * right[0].abs(), right[1]]))
+            Some(([toward * 0.5, left[1]], [toward * right[0].abs(), right[1]]))
         } else {
             None
         }
+    }
+    pub fn physical_tilt_allowed(
+        c_stick_tilt_mapping: bool,
+        trace: ButtonTrace,
+        right: [f32; 2],
+        c: ManualContext,
+    ) -> bool {
+        (c_stick_tilt_mapping
+            || right.iter().all(|v| v.is_finite() && v.abs() <= 0.08)
+                && trace.held & RIGHT_STICK_DIRECTIONS == 0)
+            && (trace.held & MAPPER_A == 0
+                || matches!(c.status, crate::fighters::native_states::status::ATTACK_S3
+                    | crate::fighters::native_states::status::ATTACK_HI3
+                    | crate::fighters::native_states::status::ATTACK_LW3)
+                || Self::stable_a_direction(trace))
+    }
+    pub fn stable_a_direction(trace: ButtonTrace) -> bool {
+        let direction = trace.held & LEFT_STICK_DIRECTIONS;
+        direction != 0
+            && trace.previous & LEFT_STICK_DIRECTIONS == direction
+            && (trace.pressed | trace.released) & LEFT_STICK_DIRECTIONS == 0
+    }
+    pub fn configured_a_stick(
+        settings: TiltSettings,
+        buttons: u32,
+        stick: [f32; 2],
+        right: [f32; 2],
+        target: Option<f32>,
+        c: ManualContext,
+    ) -> Option<[f32; 2]> {
+        if !Self::needs_configured_target(c.status, c.situation, c.stopped)
+            || buttons & MAPPER_A == 0
+            || buttons & !(MAPPER_A | LEFT_STICK_DIRECTIONS) != 0
+            || !stick.iter().all(|v| v.is_finite())
+            || !right.iter().all(|v| v.is_finite() && v.abs() <= 0.08)
+            || !c.facing.is_finite() || c.facing.abs() < 0.5
+        {
+            return None;
+        }
+        let toward = target.filter(|v| v.is_finite() && v.abs() > 0.5)?.signum();
+        let vertical = stick[1].abs() > stick[0].abs();
+        let (enabled, tilt_status) = if vertical && stick[1] < -0.5 {
+            (settings.down, crate::fighters::native_states::status::ATTACK_LW3)
+        } else if vertical && stick[1] > 0.5 {
+            (settings.up, crate::fighters::native_states::status::ATTACK_HI3)
+        } else if !vertical && stick[0].abs() > 0.5 {
+            (settings.forward, crate::fighters::native_states::status::ATTACK_S3)
+        } else {
+            return None;
+        };
+        if !enabled {
+            return None;
+        }
+        let confirmed = c.status == tilt_status;
+        let attacking = matches!(c.status,
+            crate::fighters::native_states::status::ATTACK_LW3
+                | crate::fighters::native_states::status::ATTACK_HI3
+                | crate::fighters::native_states::status::ATTACK_S3);
+        // Full deflection may be a smash; without native flick history only
+        // moderate analog input is eligible before a matching tilt is observed.
+        if attacking && !confirmed
+            || !confirmed && stick.iter().any(|v| v.abs() > 0.65)
+        {
+            return None;
+        }
+        Some([toward * if vertical { 0.2 } else { stick[0].abs() }, stick[1]])
     }
     /// Samples the configured.
     pub fn sample_configured(
@@ -198,11 +264,14 @@ impl Posture {
                     ..ControllerOutput::default()
                 };
             }
+            if let Some(stick) = Self::configured_a_stick(settings, buttons, stick, right, target, c) {
+                return ControllerOutput { stick: Some(stick), ..ControllerOutput::default() };
+            }
         }
         self.sample_controls(
             enabled,
             crouch,
-            turn && settings.down,
+            false,
             buttons,
             stick,
             right,

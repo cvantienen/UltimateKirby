@@ -214,7 +214,9 @@ impl State {
         if !modes.retain_suspended_counter(self.combat.counter.policy().awaiting_receipt()) {
             self.combat.counter.cancel();
         }
-        self.combat.reactions.suspend();
+        if !(modes.spacing_held && self.delivery.action_owner.current_owner() == Some(Owner::RollRead)) {
+            self.combat.reactions.suspend();
+        }
         if !modes.retain_suspended_out_of_shield() {
             self.survival.oos.suspend_automatic();
         }
@@ -285,7 +287,10 @@ impl State {
             }
             self.combat.fair_output = ControllerOutput::default();
         }
-        if keep != Some(Owner::RollRead) {
+        if keep != Some(Owner::RollRead)
+            && !(keep == Some(Owner::Spacing) && self.lifecycle_modes().spacing_held
+                && self.delivery.action_owner.current_owner() == Some(Owner::RollRead))
+        {
             self.combat.reactions.suspend();
         }
         if !plan.keep_ledge_defense {

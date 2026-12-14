@@ -87,12 +87,15 @@ pub(super) fn sample_mapper_posture(
                     })
             })
     };
-    let tilt_settings = kirby_assist_core::policies::posture::TiltSettings {
-        down: tilt_settings.down && matches!(state.session_route.fighter_kind,
-            Some(kirby_assist_core::fighters::fighter_kinds::KIRBY
-                | kirby_assist_core::fighters::fighter_kinds::LUCINA)),
-        ..Default::default()
-    };
+    let tilt_turn = tilt_turn
+        && manual_context.is_some_and(|context| {
+            kirby_assist_core::policies::posture::Posture::physical_tilt_allowed(
+                frame.config.auto_turn_tilts_c_stick_tilt_mapping,
+                physical,
+                physical_right_stick,
+                context,
+            )
+        });
     let posture_target = state.combat.posture_target;
     let posture_floor_safe = state.combat.posture_floor_safe;
     let configured_c_stick = manual_context.and_then(|context| {
@@ -131,7 +134,7 @@ pub(super) fn sample_mapper_posture(
     let tilt_aiming = tilt_turn
         && posture.stick.is_some()
         && (configured_c_stick.is_some()
-            || kirby_assist_core::policies::posture::Posture::down_tilt_intent(
+            || kirby_assist_core::policies::posture::Posture::any_tilt_intent(
                 policy_buttons,
                 physical_stick,
                 physical_right_stick,

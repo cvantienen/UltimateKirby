@@ -1,5 +1,6 @@
 //! Host fixtures and regressions for file-only ledge recognition.
 use super::*;
+use crate::fighters::native_states::status::CLIFF_JUMP2;
 use crate::shared::native_input::MAPPER_A;
 use crate::shared::native_input::MAPPER_B;
 use crate::shared::native_input::MAPPER_R;
@@ -132,6 +133,50 @@ fn every_recognized_getup_selects_only_its_file_timeline() {
         assert_eq!(output.requested, expected, "status {status:#x}");
     }
 }
+#[test]
+fn current_hang_blocks_every_previous_option_recipe() {
+    for status in [CLIFF_CATCH_MOVE, CLIFF_WAIT] {
+        for previous_status in [
+            CLIFF_CLIMB, CLIFF_ESCAPE, CLIFF_ATTACK, CLIFF_JUMP1, CLIFF_JUMP2, CLIFF_JUMP3,
+        ] {
+            let mut trap = LedgeTrap::default();
+            let out = trap.sample(
+                input_settings(), 0, frame(0.0),
+                Some(Opponent {
+                    previous_status,
+                    situation: crate::fighters::native_states::situation::AIR,
+                    cliff_position: Some([5.0, 0.0]),
+                    ..enemy(status, false)
+                }),
+            );
+            assert_eq!(out, ControllerOutput::default(), "hang {status:#x}, previous {previous_status:#x}");
+            assert!(!trap.file_timeline_active());
+            assert_eq!(trap.slot, None);
+        }
+    }
+}
+
+#[test]
+fn nonhanging_previous_options_still_select_their_recipes() {
+    for (previous_status, expected) in [
+        (CLIFF_CLIMB, MAPPER_A), (CLIFF_ESCAPE, MAPPER_X), (CLIFF_ATTACK, MAPPER_Y),
+        (CLIFF_JUMP1, MAPPER_B), (CLIFF_JUMP2, MAPPER_B), (CLIFF_JUMP3, MAPPER_B),
+    ] {
+        let mut trap = LedgeTrap::default();
+        let out = trap.sample(
+            input_settings(), 0, frame(0.0),
+            Some(Opponent { previous_status, ..enemy(0, true) }),
+        );
+        assert_eq!(out.requested, expected, "previous {previous_status:#x}");
+    }
+    let mut trap = LedgeTrap::default();
+    let out = trap.sample(
+        input_settings(), 0, frame(0.0),
+        Some(Opponent { previous_status: CLIFF_CLIMB, ..enemy(CLIFF_ATTACK, true) }),
+    );
+    assert_eq!(out.requested, MAPPER_Y);
+}
+
 #[test]
 fn hanging_and_ordinary_airborne_movement_do_not_start_an_option() {
     for target in [

@@ -25,7 +25,7 @@ Installed TOML, fighter overrides and current match choices can differ.
 | Fighter settings + L + Up/Down | Traverse the entire visible setting list; no subgroup menus |
 | Fighter settings + L + Left/Right | Change the selected value, including booleans, in any scene with a usable menu |
 | Actions → Restore selected setting | Clear the selected fighter override |
-| Actions → Save fighter settings | Save overrides in Training; wait for completion |
+| Actions → Save fighter settings | Save overrides wherever the local menu is available; wait for completion |
 | Actions → Back | Return without saving |
 | X/Y, D-pad, L3/R3 without navigation | Current fighter's saved recipe/helper; empty R3 uses L mode swap, others Default |
 | Plus+Minus outside battle (~0.35 seconds) | Runtime master ON/OFF; release both before repeating |
@@ -36,8 +36,7 @@ bare-D-pad or bare-Y editing instructions. L+R3 opens Actions. ZL/ZR only change
 Categories are **Ledge, Buttons, Reactions & Assists, Fighter settings,
 Appearance, Battle logs**. Appearance is saved separately in `menu.json`;
 Battle logs is read-only status, not the retired Perf control.
-Fighter values can be adjusted outside Training; permanent recipe/tuning saves
-and recipe tests retain Training permissions.
+Fighter values can be adjusted outside Training; permanent recipe saves and recipe tests retain Training permissions.
 No editor is available on title, Arena results or character select.
 
 Navigation owns its controls through release; release directions before hidden-menu
@@ -50,7 +49,26 @@ at confirmed match end. Saving a recipe is distinct from Save as startup default
 
 Default layout: map **A Attack, B Special, R Grab, ZR Shield, X and ZL Jump**.
 Set **C-stick Tilt Attack** for Kirby's forward-facing attack-cancel bair and
-physical side/up tilt correction; keep Tap Jump OFF for directional recipes.
+physical tilt correction; keep Tap Jump OFF for directional recipes.
+For C-stick facing correction, explicitly confirm its mapping in
+`[universal.settings]` of `config.toml`:
+
+```toml
+auto_turn_tilts_c_stick_tilt_mapping = true
+```
+
+This defaults OFF so Smash Attack C-stick profiles remain untouched. Enable
+individual fighter `tilt_turn_down`, `tilt_turn_forward`, and `tilt_turn_up`
+settings, or use `auto_turn_tilts_active = true` with
+`auto_turn_tilts = "down,forward,up"` for the standalone override. The settings
+are available for every fighter; existing startup defaults are unchanged.
+Correction angles the existing sticks toward a fresh tracked opponent in the
+same mapper call, without creating an attack button or changing the tilt axis.
+A-button correction requires a stable physical direction and moderate analog
+input (dominant axis above 0.5, neither axis above 0.65), or a matching native
+tilt status. Fresh/full-stick A flicks remain physical to avoid converting
+smashes. Native startup can lock facing before a later correction; this is
+input assistance, not a guaranteed mid-animation reversal.
 Raw sequence buttons pass through the game's mapping: different mappings can
 change or prevent a move. The built-in jump delivery path also marks mapped Jump.
 
@@ -75,6 +93,10 @@ its saved creep setting controls stick strength, not native speed.
 
 Explicit saved defaults/manual choices precede supported empty-slot fallbacks.
 Old spacing/Defense helper names are rejected; use L mode swap for Spacing.
+Spacing does not enable Auto-shield: its toggle is independent. With both enabled,
+an admitted shield response temporarily pauses spacing, which resumes after the
+threat/guard tail ends. Spacing still observes incoming attacks for emergency
+retreat when Auto-shield is OFF.
 Universal Auto Defense is dormant, distinct from ledge shielding and OOS.
 [Migration](SETTINGS_REFERENCE.md#retired-saved-names-require-migration) distinguishes
 rejected names from retained compatibility grammar.

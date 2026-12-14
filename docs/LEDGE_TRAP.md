@@ -71,3 +71,7 @@ Source: `policies/ledge/ledge_trap.rs` and its `file_timeline.rs` child;
 Native input acceptance, protection expiry and hit coverage remain unverified
 on device; see [Mode rules](MODE_RULES.md#verification) and
 [retired two-frame behavior](LEGACY_FEATURES.md#two-frame-and-regrab-punish).
+
+Fresh ledge catches/hangs do not reuse the previous getup option to start a new
+response. Previous-status catch-up remains available after the opponent leaves
+the hang; committed responses and explicit previews keep their own lifecycle.

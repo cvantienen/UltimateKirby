@@ -199,7 +199,7 @@ pub(super) unsafe fn collect_observations(p: &Pass) -> Collected {
         oos_follow,
         reflect_observation,
         counter_observation,
-        counter_attacker_poses: if p.policy.counter_enabled {
+        counter_attacker_poses: if p.policy.counter_held && counter_observation.is_some() {
             counter::attacker_poses(p.reads, p.object, p.object_id)
         } else {
             [None; 16]
@@ -348,7 +348,9 @@ pub(super) unsafe fn collect_rule_observation(p: &Pass) -> Option<RuleObservatio
         backup_height: auto_backup_height,
         ..
     } = limits;
-    let airborne_reaction = rules_on && !p.policy.automatic_suspended && !stopped && !clatter
+    let airborne_reaction = rules_on
+        && (!p.policy.automatic_suspended || automatic_sequence_committed)
+        && !stopped && !clatter
         && assessment.situation == kirby_assist_core::fighters::native_states::situation::AIR
         && !reads.capture_link(object)
         && (kirby_assist_core::fighters::native_states::jump_or_fall(assessment.status)
@@ -498,11 +500,12 @@ pub(super) unsafe fn collect_oos_readiness(
         && assessment.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && kirby_assist_core::policies::out_of_shield::ground_grab_state(assessment.status)
         && (oos_target.is_some()
-            || rule_observation.as_ref().is_some_and(|(_, targets, _)| {
-                targets
-                    .iter()
-                    .flatten()
-                    .any(|t| t.vulnerable_in == Some(0.))
+            || rule_observation.as_ref().is_some_and(|(_, targets, follow)| {
+                follow.is_some_and(|enemy| enemy.vulnerable)
+                    || targets
+                        .iter()
+                        .flatten()
+                        .any(|t| t.vulnerable_in == Some(0.))
             }))
     {
         let ready = !stopped

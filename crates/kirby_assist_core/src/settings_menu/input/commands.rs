@@ -8,13 +8,10 @@ impl MenuSelection {
         }
         if self.appearance_page() {
             actions.extend(["Restore appearance defaults", "Save appearance"]);
+        } else if self.tuning_page {
+            actions.extend(["Restore selected setting", "Save fighter settings"]);
         } else if self.editing_allowed() {
-            if self.tuning_page {
-                actions.extend([
-                    "Restore selected setting",
-                    "Save fighter settings",
-                ]);
-            } else if self.managing() {
+            if self.managing() {
                 actions.extend([
                     "Confirm selected item / erase character",
                     "Insert character",

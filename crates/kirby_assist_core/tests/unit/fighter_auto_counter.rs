@@ -82,6 +82,7 @@ fn stop_preserves_unconfirmed_receipt_and_pending_clean_release_without_input() 
             assert!(counter.release_pending);
         }
         c.stopped = true;
+        c.can_special = false;
         for _ in 0..3 {
             assert_eq!(counter.sample(true, Some(config()), c, None), ControllerOutput::NONE);
             assert!(counter.active());
@@ -93,6 +94,88 @@ fn stop_preserves_unconfirmed_receipt_and_pending_clean_release_without_input() 
         assert_eq!(counter.sample(true, Some(config()), c, None), ControllerOutput::NONE);
         assert!(!counter.active());
         assert_eq!(counter.confirmed_target(), Some(7));
+    }
+}
+
+#[test]
+fn verified_damage_stop_preserves_only_delivered_counter_work() {
+    use crate::fighters::native_states::{situation, status};
+    for state in [status::DAMAGE_AIR, status::DAMAGE_FLY, status::DAMAGE_FALL] {
+        for releasing in [false, true] {
+            let mut counter = Counter::new();
+            let mut c = context();
+            assert_eq!(counter.sample(true, Some(config()), c, Some(threat(7))).requested, MAPPER_B);
+            counter.mapped();
+            if releasing {
+                for tick in 0..24 {
+                    counter.poll_receipt(tick);
+                }
+            }
+            c.situation = situation::AIR;
+            c.animation.status = state;
+            c.recovery_input = true;
+            c.can_special = false;
+            c.stopped = true;
+            for _ in 0..3 {
+                assert_eq!(counter.sample(true, Some(config()), c, Some(threat(7))), ControllerOutput::NONE);
+                assert!(counter.active());
+                assert_eq!(counter.awaiting_receipt(), !releasing);
+                assert_eq!(counter.release_pending, releasing);
+            }
+            c.stopped = false;
+            c.can_special = true;
+            let resumed = counter.sample(true, Some(config()), c, None);
+            assert_eq!(resumed.requested, 0);
+            assert!(counter.active(), "recovery entry must not erase delivered work on thaw");
+            if releasing {
+                assert_eq!(resumed, Counter::release_output());
+                counter.mapped_release();
+                assert!(!counter.active());
+            } else {
+                assert!(counter.awaiting_receipt());
+                c.animation.status = status::SPECIAL_LW;
+                c.animation.frame = 0.;
+                assert_eq!(counter.sample(true, Some(config()), c, None), ControllerOutput::NONE);
+                assert_eq!(counter.confirmed_target(), Some(7));
+            }
+        }
+        for proposed in [false, true] {
+            let mut counter = Counter::new();
+            let mut c = context();
+            if proposed {
+                counter.sample(true, Some(config()), c, Some(threat(7)));
+            }
+            c.situation = situation::AIR;
+            c.animation.status = state;
+            c.recovery_input = true;
+            c.can_special = true; // Even an inconsistent caller cannot press during stop.
+            c.stopped = true;
+            assert_eq!(counter.sample(true, Some(config()), c, Some(threat(7))), ControllerOutput::NONE);
+            assert!(!counter.active());
+        }
+    }
+}
+
+#[test]
+fn recovery_claim_cannot_bypass_invalid_states_or_unverified_damage() {
+    use crate::fighters::native_states::{situation, status};
+    for (state, place, verified) in [
+        (status::DAMAGE_AIR, situation::AIR, false),
+        (status::DAMAGE_AIR, situation::GROUND, true),
+        (status::CAPTURE_WAIT, situation::AIR, true),
+        (status::REBIRTH, situation::AIR, true),
+        (status::FINAL, situation::AIR, true),
+    ] {
+        let mut counter = Counter::new();
+        let mut c = context();
+        counter.sample(true, Some(config()), c, Some(threat(7)));
+        counter.mapped();
+        c.animation.status = state;
+        c.situation = place;
+        c.recovery_input = verified;
+        c.stopped = true;
+        assert_eq!(counter.sample(true, Some(config()), c, Some(threat(7))), ControllerOutput::NONE);
+        assert!(!counter.active());
     }
 }
 
@@ -426,6 +509,7 @@ fn imminent_contact_requests_best_effort_counter_on_ground_or_in_air() {
                 Context {
                     kind: crate::fighters::fighter_kinds::LUCINA,
                     situation,
+                    recovery_input: false,
                     can_special: true,
                     stopped: false,
                     animation: AnimationSample {
@@ -472,6 +556,7 @@ fn moving_with_direction_requests_down_special_and_releases_on_receipt() {
             Context {
                 kind: crate::fighters::fighter_kinds::LUCINA,
                 situation: crate::fighters::native_states::situation::GROUND,
+                recovery_input: false,
                 can_special: crate::fighters::native_states::moving_down_special_input(
                     status,
                     crate::fighters::native_states::situation::GROUND,
@@ -515,6 +600,7 @@ fn air_jump_and_fall_request_counter_but_guard_does_not() {
             Context {
                 kind: crate::fighters::fighter_kinds::LUCINA,
                 situation: crate::fighters::native_states::situation::AIR,
+                recovery_input: false,
                 can_special: true,
                 stopped: false,
                 animation: AnimationSample {
@@ -552,6 +638,7 @@ fn retries_once_after_mapped_input_fails_to_start_counter() {
     let mut context = Context {
         kind: crate::fighters::fighter_kinds::LUCINA,
         situation: crate::fighters::native_states::situation::GROUND,
+        recovery_input: false,
         can_special: true,
         stopped: false,
         animation: AnimationSample {
@@ -631,6 +718,7 @@ fn a_temporarily_missing_hitbox_does_not_rearm_the_same_counter_attempt() {
     let mut context = Context {
         kind: crate::fighters::fighter_kinds::LUCINA,
         situation: crate::fighters::native_states::situation::GROUND,
+        recovery_input: false,
         can_special: true,
         stopped: false,
         animation: AnimationSample {
@@ -704,6 +792,7 @@ fn never_retries_when_native_counter_has_started() {
     let mut context = Context {
         kind: crate::fighters::fighter_kinds::LUCINA,
         situation: crate::fighters::native_states::situation::GROUND,
+        recovery_input: false,
         can_special: true,
         stopped: false,
         animation: AnimationSample {
@@ -1216,6 +1305,7 @@ fn contact_before_activation_still_requests_best_effort_down_b() {
         Context {
             kind: crate::fighters::fighter_kinds::LUCINA,
             situation: crate::fighters::native_states::situation::AIR,
+            recovery_input: false,
             can_special: true,
             stopped: false,
             animation: AnimationSample {
@@ -1241,6 +1331,7 @@ fn fresh_counter_can_buffer_from_airborne_damage_but_not_unavailable_or_captured
         let mut c = context();
         c.situation = situation::AIR;
         c.animation.status = state;
+        c.recovery_input = true;
         c.can_special = false;
         assert_eq!(
             counter.sample(true, Some(config()), c, Some(threat(7))),
@@ -1308,6 +1399,7 @@ fn context() -> Context {
     Context {
         kind: crate::fighters::fighter_kinds::LUCINA,
         situation: crate::fighters::native_states::situation::GROUND,
+        recovery_input: false,
         can_special: true,
         stopped: false,
         animation: AnimationSample {
@@ -1673,6 +1765,7 @@ fn airborne_recovery_rearms_a_threat_consumed_by_a_confirmed_counter() {
     assert_eq!(counter.sample(true, Some(config()), c, Some(t)), ControllerOutput::NONE);
     c.situation = situation::AIR;
     c.animation.status = status::DAMAGE_AIR;
+    c.recovery_input = true;
     c.animation.frame += 2.;
     let recovery = counter.sample(true, Some(config()), c, Some(t));
     assert_eq!(recovery.requested, MAPPER_B);
@@ -1694,6 +1787,7 @@ fn recovery_rearms_prior_attacker_history_without_bypassing_native_readiness() {
     });
     c.situation = situation::AIR;
     c.animation.status = status::DAMAGE_FLY;
+    c.recovery_input = true;
     c.can_special = false;
     assert_eq!(counter.sample(true, Some(config()), c, Some(t)), ControllerOutput::NONE);
     c.can_special = true;
