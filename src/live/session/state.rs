@@ -214,7 +214,7 @@ impl State {
         if !modes.retain_suspended_counter(self.combat.counter.policy().awaiting_receipt()) {
             self.combat.counter.cancel();
         }
-        self.combat.reactions.cancel();
+        self.combat.reactions.suspend();
         if !modes.retain_suspended_out_of_shield() {
             self.survival.oos.suspend_automatic();
         }
@@ -228,6 +228,32 @@ impl State {
         self.combat.trip_output = ControllerOutput::default();
         self.combat.fair_output = ControllerOutput::default();
     }
+    /// Discards a sequence that cannot legally continue across a Grab receipt.
+    pub(super) fn cancel_rejected_sequence(&mut self, owner: Owner) {
+        match owner {
+            Owner::Ledge => {
+                self.combat.ledge.discard_policy();
+                self.combat.ledge.clear_output();
+                if let Some(menu) = self.presentation.settings_menu.as_mut() {
+                    menu.finish_preview();
+                }
+            }
+            Owner::RollRead => self.combat.reactions.cancel(),
+            Owner::OutOfShield => self.survival.oos.cancel_pending(),
+            Owner::OptionRead | Owner::GrabDodge => self.survival.spot_dodge.preempt(false),
+            Owner::Trip => {
+                if let Some(tool) = self.combat.trip_followup.as_mut() { tool.cancel_pending(); }
+                self.combat.trip_output = ControllerOutput::default();
+            }
+            Owner::Fair => {
+                if let Some(tool) = self.combat.fair_followup.as_mut() { tool.cancel_pending(); }
+                self.combat.fair_output = ControllerOutput::default();
+            }
+            _ => {}
+        }
+        self.delivery.action_owner.release(owner);
+    }
+
     /// Cancels pending actions except those owned by the selected priority owner.
     pub(super) fn cancel_non_owner(&mut self, keep: Option<Owner>) {
         let plan = self.lifecycle_modes().preemption(keep);
@@ -260,7 +286,7 @@ impl State {
             self.combat.fair_output = ControllerOutput::default();
         }
         if keep != Some(Owner::RollRead) {
-            self.combat.reactions.cancel();
+            self.combat.reactions.suspend();
         }
         if !plan.keep_ledge_defense {
             // A preempted test is cancelled, never rearmed on the next mapper poll.
@@ -298,7 +324,11 @@ impl State {
             self.survival.spot_dodge.preempt(plan.keep_dodge_defense);
         }
         if !plan.keep_spacing {
-            self.combat.spacing.reset();
+            if keep.is_none() && self.lifecycle_modes().spacing_held {
+                self.combat.spacing.suspend_for_manual();
+            } else {
+                self.combat.spacing.reset();
+            }
         }
         if keep != Some(Owner::Trump) {
             if let Some(tool) = self.combat.trump.as_mut() {

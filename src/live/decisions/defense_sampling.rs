@@ -12,7 +12,16 @@ pub(super) fn sample_spacing(state: &mut State, p: &Pass, c: &Collected, tick: i
         && state.delivery.action_owner.allows(Owner::Spacing);
     if let Some((context, target)) = c.spacing_observation.filter(|_| held) {
         let config = p.policy.analysis_settings.auto_spacing(p.fighter_kind);
-        state.combat.spacing.evaluate(tick, config, context, target);
+        let physical = state.delivery.action_owner.physical_inputs();
+        if !physical.stationary_assist(context.status) || physical.shield_held() {
+            state.combat.spacing.evaluate_manual(
+                tick, config, context, target, c.spacing_requires_guard, physical.stick(),
+            );
+        } else {
+            state.combat.spacing.evaluate_emergency(
+                tick, config, context, target, c.spacing_requires_guard,
+            );
+        }
     } else {
         let dodge_interrupt = state
             .presentation

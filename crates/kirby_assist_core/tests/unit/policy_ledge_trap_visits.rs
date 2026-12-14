@@ -108,6 +108,26 @@ fn interrupting_an_active_response_does_not_restart_it_and_new_grab_rearms() {
         MAPPER_A
     );
 }
+#[test]
+fn reliability_preempted_start_delay_is_one_attempt_per_visit() {
+    let mut visits = LedgeVisits::default();
+    let mut trap = LedgeTrap::default();
+    let mut settings = settings();
+    settings.sequence_overrides[PresetSlot::Neutral as usize].as_mut().unwrap().start_delay = 5;
+    let getup = Opponent { previous_status: CLIFF_WAIT, ..enemy(CLIFF_CLIMB, true) };
+    let out = trap.sample_with_visits(&mut visits, settings, 0, ctx(0.), Some(getup));
+    assert_eq!(out.requested, 0);
+    assert!(trap.file_timeline.is_some());
+    trap = LedgeTrap::default();
+    for frame in 1..10 {
+        assert_eq!(trap.sample_with_visits(&mut visits, settings, frame, ctx(frame as f32), Some(getup)).owned, 0);
+        assert!(!trap.file_timeline_active());
+    }
+    trap.sample_with_visits(&mut visits, settings, 10, ctx(10.), Some(enemy(CLIFF_WAIT, false)));
+    trap.sample_with_visits(&mut visits, settings, 11, ctx(11.), Some(getup));
+    assert!(trap.file_timeline_active());
+}
+
 /// Regression test for `standing_previous_getup_alone_cannot_create_a_visit`.
 #[test]
 fn standing_previous_getup_alone_cannot_create_a_visit() {

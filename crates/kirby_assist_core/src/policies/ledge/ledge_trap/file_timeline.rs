@@ -45,6 +45,7 @@ pub struct Timeline {
     origin: f32,
     enemy: Opponent,
     done: bool,
+    completion_reason: Option<&'static str>,
     /// controller input output.
     output: ControllerOutput,
     spatial_steps: u32,
@@ -184,6 +185,7 @@ impl Timeline {
             origin: 0.0,
             enemy,
             done: crate::sequence_config::validate_facing_blocks(actions).is_err(),
+            completion_reason: None,
             output: ControllerOutput::default(),
         }
     }
@@ -237,8 +239,12 @@ impl Timeline {
             .copied()
     }
     /// Completes the active operation and records its final state.
-    fn finish(&mut self, _reason: &'static str) -> ControllerOutput {
+    pub fn completion_reason(&self) -> Option<&'static str> {
+        self.completion_reason
+    }
+    fn finish(&mut self, reason: &'static str) -> ControllerOutput {
         self.done = true;
+        self.completion_reason = Some(reason);
         self.right_stick = [0.0; 2];
         self.output = neutral();
         self.output

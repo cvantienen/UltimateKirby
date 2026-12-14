@@ -788,12 +788,6 @@ impl MenuSelection {
         if !(s.editing && s.navigation && self.tuning_page) || self.training_tab_focus {
             return None;
         }
-        if !s.allow_editing {
-            return Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS));
-        }
-        if !(0..crate::fighters::fighter_tuning::COUNT).any(|i| self.tuning_group_visible(i)) {
-            self.change_tuning_group(true);
-        }
         self.tuning_row = self.tuning_visible_index(self.tuning_row);
         let repeat = self
             .hold
@@ -840,7 +834,7 @@ impl MenuSelection {
         let count = crate::fighters::fighter_tuning::COUNT;
         for _ in 0..count {
             row = cycle(row, count, forward);
-            if self.tuning_group_visible(row) {
+            if self.tuning_visible(row) {
                 return row;
             }
         }

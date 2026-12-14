@@ -15,6 +15,9 @@ pub struct Config {
     pub fighter_kind: i32,
     pub engagement_range: f32,
     pub engagement_height: f32,
+    /// Approach caps are independent of post-attack retreat strength.
+    pub ground_approach_stick: f32,
+    pub air_approach_stick: f32,
     /// Horizontal automatic-retreat stick caps; attack selection remains uncapped.
     pub ground_retreat_stick: f32,
     pub air_retreat_stick: f32,
@@ -29,6 +32,8 @@ impl Default for Config {
             fighter_kind: -1,
             engagement_range: 20.,
             engagement_height: 12.,
+            ground_approach_stick: 0.49,
+            air_approach_stick: 1.,
             ground_retreat_stick: 1.,
             air_retreat_stick: 1.,
             ground_speed: 0.49,
@@ -43,6 +48,8 @@ pub struct Output {
     pub controller: ControllerOutput,
     pub right_stick: [f32; 2],
     pub attack: bool,
+    /// Native incoming contact or unsafe swept ground support, never root distance.
+    pub emergency_retreat: bool,
 }
 
 #[derive(Default)]
@@ -73,6 +80,7 @@ impl Runtime {
                 controller: ControllerOutput::NONE,
                 right_stick: [0.; 2],
                 attack: false,
+                emergency_retreat: false,
             },
         }
     }
@@ -92,6 +100,52 @@ impl Runtime {
             .policy
             .get_or_insert_with(Default::default)
             .sample(tick, true, config, context, target);
+    }
+
+    /// Native geometry/floor evidence may override ordinary manual takeover.
+    pub fn evaluate_emergency(
+        &mut self,
+        tick: i64,
+        config: Config,
+        context: GameplayContext,
+        target: Option<Opponent>,
+        incoming_contact: bool,
+    ) {
+        self.evaluate(tick, config, context, target);
+        if let Some(output) = emergency_output(config, context, target, incoming_contact,
+            self.output.controller.stick.unwrap_or([0.; 2])) {
+            self.output = output;
+            if let Some(policy) = self.policy.as_mut() {
+                policy.output = output;
+                policy.output_retreat = true;
+            }
+        }
+    }
+
+    /// Physical intent only yields to observed contact or its unsafe floor direction.
+    pub fn evaluate_manual(
+        &mut self,
+        tick: i64,
+        config: Config,
+        context: GameplayContext,
+        target: Option<Opponent>,
+        incoming_contact: bool,
+        physical_stick: [f32; 2],
+    ) {
+        self.output = emergency_output(config, context, target, incoming_contact, physical_stick)
+            .unwrap_or_default();
+        if self.output.emergency_retreat {
+            let policy = self.policy.get_or_insert_with(Default::default);
+            policy.tick = Some(tick);
+            policy.output = self.output;
+            policy.output_retreat = true;
+            policy.stopped = context.stopped;
+        }
+    }
+
+    /// Clears proposals without forgetting a delivered attack's release obligation.
+    pub fn suspend_for_manual(&mut self) {
+        self.output = Output::default();
     }
 
     /// A grab-dodge handoff clears input while retaining attack/release history.
@@ -198,13 +252,9 @@ impl Spacing {
                     } else {
                         1.
                     };
-                    let strength = if c.situation == situation::AIR {
-                        config.air_retreat_stick
-                    } else {
-                        config.ground_retreat_stick
-                    };
                     let toward = !self.retreating
                         && !retreat_needed(config, c, enemy, self.air_retreating);
+                    let strength = movement_strength(config, c.situation == situation::AIR, toward);
                     self.output.controller.stick = Some([
                         if c.can_control { side * strength * if toward { 1. } else { -1. } } else { 0. }, 0.
                     ]);
@@ -302,11 +352,12 @@ impl Spacing {
                 let safe = airborne || c.safe_ground[usize::from(side < 0.)];
                 let movement = if !c.can_control {
                     0.
-                } else if retreat_needed(config, c, enemy, self.retreating || self.air_retreating) {
+                } else if self.retreating
+                    || retreat_needed(config, c, enemy, self.air_retreating) {
                     if safe { -side * strength } else { 0. }
                 } else if !self.retreating && config.engagement_range > 0. && !attack_range
                     && (airborne || c.safe_ground[usize::from(side > 0.)]) {
-                    side * strength
+                    side * movement_strength(config, airborne, true)
                 } else {
                     0.
                 };
@@ -316,6 +367,63 @@ impl Spacing {
         self.output = out;
         out
     }
+}
+
+fn movement_strength(config: Config, airborne: bool, toward: bool) -> f32 {
+    match (airborne, toward) {
+        (false, true) => config.ground_approach_stick,
+        (true, true) => config.air_approach_stick,
+        (false, false) => config.ground_retreat_stick,
+        (true, false) => config.air_retreat_stick,
+    }
+}
+
+fn emergency_output(
+    config: Config,
+    c: GameplayContext,
+    target: Option<Opponent>,
+    incoming_contact: bool,
+    intended_stick: [f32; 2],
+) -> Option<Output> {
+    if !valid_context(config, c) || c.stopped || !c.can_control {
+        return None;
+    }
+    let ground = c.situation == situation::GROUND;
+    let moving = if intended_stick[0].abs() > 0.2 { intended_stick[0] } else { c.velocity[0] };
+    let unsafe_floor = ground && moving.abs() > 0.2
+        && !c.safe_ground[usize::from(moving > 0.)];
+    if !incoming_contact && !unsafe_floor {
+        return None;
+    }
+    let away = target.filter(valid_target).map(|enemy| {
+        if enemy.position[0] < c.position[0] { 1. } else { -1. }
+    });
+    let direction = if unsafe_floor {
+        match c.safe_ground {
+            [true, false] => -1.,
+            [false, true] => 1.,
+            _ => 0.,
+        }
+    } else {
+        away?
+    };
+    let direction = if ground && direction != 0.
+        && !c.safe_ground[usize::from(direction > 0.)]
+    {
+        if c.safe_ground[usize::from(direction < 0.)] { -direction } else { 0. }
+    } else {
+        direction
+    };
+    Some(Output {
+        controller: ControllerOutput {
+            owned: crate::shared::native_input::MAPPER_LEFT_STICK_DIRECTIONS
+                | MAPPER_A | crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS,
+            stick: Some([direction * movement_strength(config, !ground, false), 0.]),
+            ..ControllerOutput::NONE
+        },
+        emergency_retreat: true,
+        ..Output::default()
+    })
 }
 
 fn attack_safe(_config: Config, _c: GameplayContext, enemy: Opponent) -> bool {
@@ -337,8 +445,9 @@ fn retreat_needed(config: Config, c: GameplayContext, enemy: Opponent, after_att
         vertical_gap.abs().min(vertical_end.abs())
     };
     let near_height = closest_height <= config.engagement_height;
-    dx.abs() < retreat_distance(config, after_attack)
-        || near_height && closing > 0.0 && projected_gap < retreat_distance(config, after_attack)
+    near_height
+        && (dx.abs() < retreat_distance(config, after_attack)
+            || closing > 0.0 && projected_gap < retreat_distance(config, after_attack))
 
 }
 
@@ -554,8 +663,10 @@ fn ready(c: GameplayContext, direction: [f32; 2]) -> bool {
             c.can_air_attack
         } else if direction[1] < 0. {
             c.can_down_tilt
+        } else if direction[1] > 0. {
+            c.can_up_tilt.unwrap_or(c.can_tilt)
         } else {
-            c.can_tilt
+            c.can_forward_tilt.unwrap_or(c.can_tilt)
         }
 }
 
@@ -612,7 +723,8 @@ fn valid_context(config: Config, c: GameplayContext) -> bool {
         ]
         .into_iter()
         .all(|v| v.is_finite() && v >= 0.)
-        && [config.ground_retreat_stick, config.air_retreat_stick]
+        && [config.ground_retreat_stick, config.air_retreat_stick,
+            config.ground_approach_stick, config.air_approach_stick]
             .into_iter()
             .all(|v| v.is_finite() && (0. ..=1.).contains(&v))
         && c.position

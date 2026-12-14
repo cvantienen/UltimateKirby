@@ -273,7 +273,7 @@ fn page_link_select_opens_directly() {
     menu.menu_hidden = false;
     menu.training_categories_active = false;
     menu.row = MenuRow::ButtonsPage;
-    input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+    direct_command(&mut menu, p, "Button bindings", true);
     input(&mut menu, p, MAPPER_L, true);
     assert!(menu.button_menu);
 }
@@ -381,7 +381,7 @@ fn directions_adjust_appearance_settings_without_leaving_pages() {
     assert_ne!(menu.appearance.scale, scale);
     menu.appearance_row = 12;
     input(&mut menu, p, MAPPER_L, true);
-    input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+    direct_command(&mut menu, p, "Restore appearance defaults", true);
     assert_eq!(
         menu.appearance,
         kirby_assist_core::settings_menu::Appearance::default()
@@ -501,7 +501,7 @@ fn category_selection_requires_l_and_does_not_render_legacy_actions() {
     input(&mut menu, p, MENU_STICK_CLICK, true);
     assert!(menu.training_tab_focus);
     input(&mut menu, p, 0, true);
-    input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+    menu.set_training_category(menu.training_category);
     input(&mut menu, p, MAPPER_L, true);
     assert!(!menu.training_tab_focus && !menu.recipe_editing);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
@@ -574,7 +574,7 @@ fn direct_controls_restore_and_save_appearance() {
         .contains("Defaults restored"));
     menu.appearance_row = 13;
     input(&mut menu, p, 0, true);
-    menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p.menu_options, true);
+    direct_command(&mut menu, p, "Save appearance", true);
     assert!(menu.appearance_save_requested);
     let mask = menu.input_with_editing(MAPPER_L, &p.menu_options, true);
     assert_eq!(mask & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y), 0);

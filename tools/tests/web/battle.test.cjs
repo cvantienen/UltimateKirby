@@ -15,15 +15,24 @@ async function setup(offline=false, logSummary=summary, logRows=rows) {
   dom.window.requestAnimationFrame = callback => {frame=callback;}; dom.window.setInterval=()=>0;
   dom.window.fetch=async (url,options)=>{
     calls.push({url,options});let result;
-    if(url==='/ui/smash-ultimate-assets/catalog.json')result={fighters:[{kind:6,path:'portraits/full/kirby.png'}],stages:[{name:'Battlefield',path:'stages/BattlefieldIconSSBU.png'}]};
+    if(url==='/ui/smash-ultimate-assets/catalog.json')result={fighters:[{kind:6,path:'portraits/full/kirby.png'}],stages:[{name:'Battlefield',path:'stages/BattlefieldIconSSBU.png'},{name:'Jungle Japes',path:'stages/JungleJapesIconSSBU.png'}]};
     else if(url==='/api/battle/library')result={logs:[{id:'abc',bytes:1000}]};
     else if(url==='/api/battle')result=JSON.parse(options.body).operation==='list'?{files:['match_1.bin'],directory:'/battle_logs'}:{id:'abc'};
     else {const query=new URL(url,dom.window.location).searchParams;const start=query.has('time_us')?Math.min(2,Math.floor(Number(query.get('time_us'))/250000)):Number(query.get('start')||0);result={summary:logSummary,start,records:logRows.slice(start),event_start:0,event_total:1,events:[{index:1,time_us:250000,type:'damage',text:'Observed damage increase'}]};}
     return {ok:true,json:async()=>result,blob:async()=>new dom.window.Blob(['raw binary'])};
   };
+  const draws=[];
+  const context=new Proxy({globalAlpha:1,createLinearGradient:()=>({addColorStop(){}})}, {
+    get(target,key){return key in target ? target[key] : (...args)=>{draws.push({method:key,args});};}
+  });
+  dom.window.HTMLCanvasElement.prototype.getContext=()=>context;
+  dom.window.Path2D=class {constructor(path){this.path=path;}};
+  dom.window.eval(fs.readFileSync(path.join(root,'battle_canvas.js'),'utf8')+'\nwindow.BattleCanvas=BattleCanvas;');
   dom.window.eval(fs.readFileSync(path.join(root,'battle.js'),'utf8') + '\nwindow.__battleTestEval = expression => eval(expression);');
+  dom.window.__paintCalls=[];dom.window.__fighterCalls=[];
+  dom.window.__battleTestEval('const originalPaint=paint; paint=(tag,a,text)=>{window.__paintCalls.push({tag,a,text});originalPaint(tag,a,text);}; const originalFighter=BattleCanvas.drawFighter; BattleCanvas.drawFighter=(ctx,f,...rest)=>{window.__fighterCalls.push({...f});originalFighter(ctx,f,...rest);};');
   const flush=()=>new Promise(resolve=>setImmediate(resolve)); await flush();
-  return {dom,calls,downloads,flush,tick:()=>frame(dom.window.performance.now()+300),$:id=>dom.window.document.getElementById(id)};
+  return {dom,calls,downloads,draws,flush,tick:()=>frame(dom.window.performance.now()+300),$:id=>dom.window.document.getElementById(id)};
 }
 
 test('library selection decodes safely, seeks events, steps and plays',async t=>{
@@ -91,8 +100,8 @@ test('current recording coverage, objects, contacts and lifecycle placeholders a
   assert.match(h.$('fighters').textContent,/Attack-observed object/);
   assert.match(h.$('fighters').textContent,/Surface down/);
   assert.match(h.$('fighters').textContent,/Lifecycle packet/);
-  assert.equal(h.$('arena').querySelectorAll('rect').length,1);
-  assert.equal(h.$('arena').querySelectorAll('circle').length,1);
+  assert.ok(h.draws.some(call=>call.method==='rect' && call.args[2]===8));
+  assert.ok(h.draws.some(call=>call.method==='arc' && call.args[2]===4));
   assert.match(h.$('clock').textContent,/Interval 16.67 ms/);
 });
 
@@ -248,28 +257,68 @@ test('surface layer remains visible independently of fighter markers',async t=>{
   const contactRows=rows.map(row=>({...row,fighters:row.fighters.map(f=>({...f,situation:0,surfaces:[{side:'down',position:[0,0],normal:[0,1],material:'0'}]}))}));
   const h=await setup(false,summary,contactRows);t.after(()=>h.dom.window.close());
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
+  h.draws.length=0;
   h.$('show-fighters').checked=false;h.$('show-fighters').dispatchEvent(new h.dom.window.Event('change'));
-  assert.equal(h.$('arena').querySelectorAll('circle').length,1);
+  assert.equal(h.draws.filter(call=>call.method==='arc' && call.args[2]===4).length,1);
+  h.draws.length=0;
   h.$('show-surfaces').checked=false;h.$('show-surfaces').dispatchEvent(new h.dom.window.Event('change'));
-  assert.equal(h.$('arena').querySelectorAll('circle').length,0);
+  assert.equal(h.draws.filter(call=>call.method==='arc' && call.args[2]===4).length,0);
+});
+
+test('native stages, motion interpolation and proportional camera preserve telemetry', async t=>{
+  const h=await setup();t.after(()=>h.dom.window.close());
+  const canvas=h.dom.window.BattleCanvas;
+  assert.equal(canvas.stageInfo(35).name,'Jungle Japes');
+  assert.equal(canvas.stageInfo(40).name,'Great Bay');
+  assert.equal(canvas.stageInfo(40).form,'battlefield');
+  assert.equal(canvas.stageInfo(311).name,'ShamFight');
+  assert.equal(canvas.stageInfo(null).name,'Unknown stage');
+  assert.equal(canvas.stageInfo(269).name,'WuhuIsland');
+  assert.equal(canvas.pose({status:116,frame:0,situation:1},0).sy>1,true);
+  const c=canvas.camera([{x:-90,y:12},{x:90,y:12}]);
+  assert.ok(Math.abs((c.x(10)-c.x(0))-(c.y(0)-c.y(10)))<1e-8);
+  const before={x:0,y:2,frame:4,motion:'jab',status:1}, after={...before,x:20,y:8,frame:12};
+  assert.equal(canvas.interpolateFighter(before,after,0.5).frame,8);
+  assert.equal(before.frame,4);
+  for(const changed of [{motion:'other'},{frame:1},{stopped:true},{status:2}]) {
+    const a={...before,...(changed.stopped ? changed : {})};
+    assert.equal(canvas.interpolateFighter(a,{...after,...changed},0.5).frame,4);
+  }
+  const hit={status_name:'AttackHi3',frame:8,battle:{motion_end:30}};
+  assert.notEqual(canvas.pose(hit,0).arm,canvas.pose({...hit,frame:20},0).arm);
+  const hash=name=>{let crc=0xffffffff;for(const char of name){crc^=char.charCodeAt(0);for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return '0x'+(BigInt(name.length)<<32n|BigInt((crc^0xffffffff)>>>0)).toString(16);};
+  const air={status_name:'Attack Air',frame:15,battle:{motion_end:30}};
+  assert.notEqual(canvas.pose({...air,motion:hash('attack_air_hi')},0).arm,canvas.pose({...air,motion:hash('attack_air_lw')},0).arm);
+  assert.equal(canvas.pose({...hit,stopped:true},0).arm,canvas.pose({...hit,stopped:true},100).arm);
+});
+
+test('canvas stage associations override automatic IDs and paint observed damage across samples',async t=>{
+  const logRows=choreographyRows();
+  logRows.forEach(row=>row.stage=35);
+  const h=await setup(false,{...summary,duration_us:200000},logRows);t.after(()=>h.dom.window.close());
+  await openFixture(h);
+  assert.match(h.dom.window.__battleTestEval('recordedStageArt(currentRow)'),/JungleJapes/);
+  h.dom.window.localStorage.setItem('battle-stage:35','/ui/smash-ultimate-assets/stages/BattlefieldIconSSBU.png');
+  assert.match(h.dom.window.__battleTestEval('recordedStageArt(currentRow)'),/Battlefield/);
+  h.draws.length=0;
+  h.dom.window.__battleTestEval('renderArena(records[2],150000);');
+  assert.ok(h.draws.some(call=>call.method==='fillRect'));
+  assert.ok(h.draws.some(call=>call.method==='ellipse'));
+  assert.ok(h.draws.every(call=>call.args.filter(arg=>typeof arg==='number').every(Number.isFinite)));
 });
 
 test('local fighter portraits and selected stage backdrops render with fallback',async t=>{
   const visualRows=rows.map(row=>({...row,fighters:row.fighters.map(f=>({...f,kind:6,situation:0}))}));
   const h=await setup(false,summary,visualRows);t.after(()=>h.dom.window.close());
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
-  assert.match(h.$('asset-status').textContent,/1 fighter portraits/);
-  let portrait=h.$('arena').querySelector('image');
-  assert.match(portrait.getAttribute('href'),/portraits\/full\/kirby.png$/);
+  assert.match(h.$('asset-status').textContent,/world-scaled fighter profiles/);
+  assert.ok(h.draws.some(call=>call.method==='ellipse'));
   h.$('stage-art').selectedIndex=1;h.$('stage-art').dispatchEvent(new h.dom.window.Event('change'));
-  assert.equal(h.$('arena').querySelectorAll('image').length,2);
-  assert.match(h.$('arena').querySelector('image').getAttribute('href'),/BattlefieldIconSSBU.png$/);
-  portrait=[...h.$('arena').querySelectorAll('image')].find(image=>image.getAttribute('href').includes('portraits'));
-  portrait.dispatchEvent(new h.dom.window.Event('error'));
-  assert.equal(h.$('arena').querySelectorAll('image').length,1);
-  assert.equal(h.$('arena').querySelector('circle').getAttribute('r'),'12');
+  assert.match(h.dom.window.__battleTestEval('recordedStageArt(currentRow)'),/BattlefieldIconSSBU.png$/);
+  h.dom.window.__battleTestEval('imageAssets.get(recordedStageArt(currentRow)).onerror();');
+  assert.equal(h.dom.window.__battleTestEval('cachedImage(recordedStageArt(currentRow))'),null);
   h.$('show-fighters').checked=false;h.$('show-fighters').dispatchEvent(new h.dom.window.Event('change'));
-  assert.equal(h.$('arena').querySelectorAll('circle').length,0);
+  assert.match(h.$('status').textContent,/Recording loaded/);
 });
 
 test('v5 losses retain unknown ranges, evidence values and export data', async t => {
@@ -332,21 +381,78 @@ test('arena smoothing moves only visual positions and pause restores the recorde
   await openFixture(h);
   const raw=h.$('raw').textContent;
   h.dom.window.__battleTestEval('playing = true; playOrigin = performance.now(); playTime = 0; tick(playOrigin + 50);');
-  const marker=h.$('arena').querySelector('[data-fighter="42"]');
-  assert.equal(marker.getAttribute('data-world-x'),'10');
-  assert.equal(marker.getAttribute('data-world-y'),'5');
+  const visual=h.dom.window.__battleTestEval('BattleCanvas.interpolateFighter(records[0].fighters[0],records[1].fighters[0],0.5)');
+  assert.equal(visual.x,10);
+  assert.equal(visual.y,5);
+  assert.ok(h.draws.some(call=>call.method==='translate'));
   assert.equal(h.$('raw').textContent,raw);
   assert.match(h.$('clock').textContent,/Sample 1\/3/);
   assert.match(h.$('fighters').textContent,/Position 0.00, 0.00/);
-  assert.equal(marker.getAttribute('href'),'/ui/smash-ultimate-assets/portraits/full/kirby.png');
   h.dom.window.__battleTestEval('pause();');
-  assert.equal(h.$('arena').querySelector('[data-fighter="42"]').getAttribute('data-world-x'),'0');
+  assert.equal(h.dom.window.__battleTestEval('visualTime'),0);
   const smoothing=h.$('smooth-playback');
   if(smoothing) {
     smoothing.checked=false;
     h.dom.window.__battleTestEval('playing = true; renderArena(records[0], 50000, records[1]);');
-    assert.equal(h.$('arena').querySelector('[data-fighter="42"]').getAttribute('data-world-x'),'0');
+    assert.equal(h.dom.window.__battleTestEval('records[0].fighters[0].x'),0);
   }
+});
+
+test('match framing preserves stage scale and never enlarges thumbnail scenery',async t=>{
+  const h=await setup();t.after(()=>h.dom.window.close());
+  const c=h.dom.window.BattleCanvas;
+  const view=c.camera([{x:-60,y:0,height:24},{x:60,y:0,height:24}],c.stageInfo(0));
+  assert.ok(view.x(85)-view.x(-85)>550);
+  assert.ok(view.y(0)>250 && view.y(0)<350);
+  assert.ok(Math.abs((view.x(10)-view.x(0))-(view.y(0)-view.y(10)))<1e-8);
+  const far=c.camera([{x:-200,y:-80,height:24},{x:180,y:120,height:24}],c.stageInfo(0));
+  assert.ok(far.scale<view.scale);
+  h.draws.length=0;
+  const ctx=h.$('arena').getContext('2d');
+  const thumbnail={naturalWidth:108,naturalHeight:90};
+  c.drawStage(ctx,c.stageInfo(0),thumbnail,view.x,view.y);
+  const image=h.draws.find(d=>d.method==='drawImage');
+  assert.equal(image.args[3],108);assert.equal(image.args[4],90);
+  assert.ok(Math.abs(image.args[3]/image.args[4]-108/90)<1e-8);
+  assert.equal(c.viewport.width/c.viewport.height,16/9);
+});
+
+test('roster body rigs and native scale render consistently through recorded poses',async t=>{
+  const h=await setup();t.after(()=>h.dom.window.close());
+  const c=h.dom.window.BattleCanvas,ctx=h.$('arena').getContext('2d');
+  assert.ok(c.fighterMetrics({kind:6}).height<c.fighterMetrics({kind:22}).height);
+  assert.equal(c.fighterMetrics({kind:22,battle:{scale:2}}).height,48);
+  assert.equal(c.appearance(37).rig,'quadruped');assert.equal(c.appearance(45).rig,'robot');
+  for(let kind=0;kind<c.profiles.length;kind++) for(const status_name of ['Wait','Run','Jump','Attack Air','Guard','Damage','Cliff Wait']) {
+    h.draws.length=0;c.drawFighter(ctx,{kind,status_name,frame:12,vx:2,facing:-1,battle:{scale:1,motion_end:30}},0,0,0);
+    assert.ok(h.draws.length,`${kind} ${status_name}`);
+    assert.ok(h.draws.every(d=>d.args.filter(a=>typeof a==='number').every(Number.isFinite)),`${kind} ${status_name}`);
+  }
+});
+
+test('character-specific parts replace generic silhouettes without changing observations',async t=>{
+  const h=await setup();t.after(()=>h.dom.window.close());
+  const c=h.dom.window.BattleCanvas,ctx=h.$('arena').getContext('2d');
+  const render=kind=>{h.draws.length=0;const f={kind,status_name:'Attack Air',frame:8,facing:1,battle:{scale:1,motion_end:30}};const original=JSON.stringify(f);c.drawFighter(ctx,f,0,0,0);assert.equal(JSON.stringify(f),original);return [...h.draws];};
+  const samus=render(3);
+  assert.ok(samus.some(d=>d.method==='ellipse' && Math.abs(d.args[0])===13 && d.args[2]===10));
+  assert.ok(render(25).some(d=>d.method==='bezierCurveTo'));
+  assert.ok(render(28).some(d=>d.method==='roundRect' && d.args[1]===-65));
+  assert.ok(render(69).some(d=>d.method==='ellipse' && d.args[2]===22 && d.args[3]===24));
+  const minmin=render(87);
+  assert.ok(minmin.some(d=>d.method==='ellipse' && d.args[0]===41 && d.args[2]===9));
+  assert.notEqual(c.appearance(17).hair,c.appearance(17).accent);
+  assert.notEqual(c.appearance(85).pants,c.appearance(85).body);
+  assert.notEqual(c.appearance(52).gloves,c.appearance(52).skin);
+});
+
+test('page seek keeps playback time instead of rewinding to the returned sample',async t=>{
+  const h=await setup(false,{...summary,duration_us:200000},choreographyRows());t.after(()=>h.dom.window.close());
+  await openFixture(h);
+  h.dom.window.__battleTestEval('playing=true;');
+  await h.dom.window.__battleTestEval('seek(50000,0,true)');
+  assert.equal(h.dom.window.__battleTestEval('playTime'),50000);
+  assert.equal(h.dom.window.__battleTestEval('records[0].time_us'),0);
 });
 
 test('telemetry continuity prevents smoothing, trails and damage inference across discontinuities',async t=>{
@@ -366,51 +472,60 @@ test('telemetry continuity prevents smoothing, trails and damage inference acros
       ${mutation}; records=[a,b]; playing=true; renderArena(a,50000,b);
       records=original;
     }`);
-    const marker=h.$('arena').querySelector('[data-fighter="42"]');
-    assert.equal(marker.getAttribute('data-world-x'),'0',mutation);
+    assert.equal(h.dom.window.__fighterCalls.at(-1).x,0,mutation);
+    h.dom.window.__paintCalls.length=0;
     h.dom.window.__battleTestEval(`{
       const original=records;
       const a=JSON.parse(JSON.stringify(original[0]));
       const b=JSON.parse(JSON.stringify(original[1]));
       ${mutation}; records=[a,b]; renderArena(b); records=original;
     }`);
-    assert.equal(h.$('arena').querySelector('[data-cue="observed-trail"]'),null,mutation);
-    assert.equal(h.$('arena').querySelector('[data-cue="inferred-damage-spark"]'),null,mutation);
+    assert.equal(h.dom.window.__paintCalls.some(call=>call.a['data-cue']==='observed-trail'),false,mutation);
+    assert.equal(h.dom.window.__paintCalls.some(call=>call.a['data-cue']==='inferred-damage-spark'),false,mutation);
   }
 });
 
 test('procedural combat cues use known telemetry and remain explicitly illustrative',async t=>{
   const h=await setup(false,{...summary,duration_us:200000},choreographyRows());t.after(()=>h.dom.window.close());
   await openFixture(h);
-  assert.ok(h.$('arena').querySelector('[data-cue="inferred-shield"]'));
-  assert.match(h.$('arena').querySelector('[data-cue="shield-health"]').getAttribute('d'),/h 22$/);
+  const cues=name=>h.dom.window.__paintCalls.filter(call=>call.a['data-cue']===name);
+  assert.ok(cues('inferred-shield').length);
+  assert.match(cues('shield-health').at(-1).a.d,/h 22$/);
+  h.dom.window.__paintCalls.length=0;
   h.dom.window.__battleTestEval('renderSample(records[1]);');
-  assert.ok(h.$('arena').querySelector('[data-cue="observed-trail"]'));
-  assert.equal(h.$('arena').querySelectorAll('[data-cue="inferred-damage-spark"]').length,8);
-  assert.ok(h.$('arena').querySelector('[data-cue="inferred-knockback"]'));
-  assert.ok(h.$('arena').querySelector('[data-cue="inferred-attack-activity"]'));
-  assert.match(h.$('arena').textContent,/not confirmed animation, geometry or collision/);
+  assert.ok(cues('observed-trail').length);
+  assert.equal(cues('inferred-damage-spark').length,8);
+  assert.ok(cues('inferred-knockback').length);
+  assert.ok(cues('inferred-attack-activity').length);
+  assert.ok(h.dom.window.__paintCalls.some(call=>/not confirmed animation/.test(call.text)));
   const effects=h.$('show-effects'), trails=h.$('show-trails');
   assert.ok(effects);assert.ok(trails);
   const raw=h.$('raw').textContent;
+  h.dom.window.__paintCalls.length=0;
   effects.checked=false;effects.dispatchEvent(new h.dom.window.Event('change'));
-  assert.equal(h.$('arena').querySelector('[data-cue="inferred-damage-spark"]'),null);
-  assert.equal(h.$('arena').querySelector('[data-cue="inferred-knockback"]'),null);
-  assert.ok(h.$('arena').querySelector('[data-cue="observed-trail"]'));
+  assert.equal(cues('inferred-damage-spark').length,0);
+  assert.equal(cues('inferred-knockback').length,0);
+  assert.ok(cues('observed-trail').length);
+  h.dom.window.__paintCalls.length=0;
   trails.checked=false;trails.dispatchEvent(new h.dom.window.Event('change'));
-  assert.equal(h.$('arena').querySelector('[data-cue="observed-trail"]'),null);
-  assert.ok(h.$('arena').querySelector('[data-fighter="42"]'));
+  assert.equal(cues('observed-trail').length,0);
+  assert.ok(h.dom.window.__fighterCalls.length);
   assert.equal(h.$('raw').textContent,raw);
   effects.checked=true;trails.checked=true;
+  h.dom.window.__paintCalls.length=0;
+  h.dom.window.__battleTestEval('renderArena(records[2], 150000);');
+  assert.equal(cues('inferred-damage-spark').length,8);
+  h.dom.window.__paintCalls.length=0;
   h.dom.window.__battleTestEval('renderArena(records[1], records[1].time_us + 180000);');
-  assert.equal(h.$('arena').querySelector('[data-cue="inferred-damage-spark"]'),null);
+  assert.equal(cues('inferred-damage-spark').length,0);
+  h.dom.window.__paintCalls.length=0;h.dom.window.__fighterCalls.length=0;
   h.dom.window.__battleTestEval(`{
     const row=JSON.parse(JSON.stringify(records[0]));
     Object.assign(row.fighters[0],{x:null,y:null,damage:null,vx:null,vy:null,frame:null,shield:[null,null],facing:null});
     renderSample(row);
   }`);
-  assert.equal(h.$('arena').querySelector('[data-fighter]'),null);
-  assert.equal(h.$('arena').querySelector('[data-cue]'),null);
+  assert.equal(h.dom.window.__fighterCalls.length,0);
+  assert.equal(h.dom.window.__paintCalls.some(call=>call.a['data-cue']),false);
   assert.match(h.$('fighters').textContent,/Position unknown, unknown/);
   assert.doesNotMatch(h.$('arena').innerHTML,/NaN|Infinity/);
 });

@@ -13,8 +13,11 @@ and `reflect_max_hold` estimates are documented in
 [Fighter settings](FIGHTER_SETTINGS.md); they do not change native Oil Panic.
 
 The live adapter uses bounded hostile ATTACK-source snapshots. Only classified
-indirect reflectable/absorbable geometry qualifies. Invalid/incomplete evidence
-abstains. The fighter must be eligible, not shielding/captured, at normal scale;
+indirect reflectable/absorbable geometry qualifies. The current native capability
+reader returns unknown because those flag offsets are not verified; consequently
+automatic Oil Panic threat acquisition remains unavailable, even with ATTACK
+tracking enabled. Shield and counter geometry scans are separate and still work.
+Invalid/incomplete evidence abstains; no projectile is assumed absorbable. The fighter must be eligible, not shielding/captured, at normal scale;
 bucket gauge must be finite in **[0, 3)**. Full or invalid gauge disables requests.
 Forecasting is bounded to 40 frames. Ground turning may precede Special but
 cannot force facing or erase momentum.

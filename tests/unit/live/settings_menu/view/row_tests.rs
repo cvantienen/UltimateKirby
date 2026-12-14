@@ -153,7 +153,6 @@ fn tuning_widgets_bound_invalid_and_out_of_range_meter_values() {
     let mut selection = MenuSelection::new(&profile.menu_options);
     selection.menu_hidden = false;
     selection.tuning_page = true;
-    selection.tuning_group = usize::MAX;
     let index = 0;
     let panel = RecipePanel::default();
     let line = CString::new(format!("{}: invalid", kirby_assist_core::fighters::fighter_tuning::LABELS[index])).unwrap();

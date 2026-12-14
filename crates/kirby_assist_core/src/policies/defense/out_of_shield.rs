@@ -272,6 +272,9 @@ pub struct OutOfShield {
     configured_grab_wait: bool,
     configured_settling: bool,
     guard_hold: crate::policies::autopilot_guard::GuardHold,
+    guard_tail_armed: bool,
+    guard_unknown_polls: u8,
+    guard_previous_pose: Option<(i32, u64, f32)>,
 }
 
 impl OutOfShield {
@@ -291,6 +294,9 @@ impl OutOfShield {
             configured_grab_wait: false,
             configured_settling: false,
             guard_hold: crate::policies::autopilot_guard::GuardHold::new(),
+            guard_tail_armed: false,
+            guard_unknown_polls: 0,
+            guard_previous_pose: None,
         }
     }
 
@@ -312,6 +318,9 @@ impl OutOfShield {
     }
     /// Cancels the pending.
     pub fn cancel_pending(&mut self) {
+        self.guard_previous_pose = None;
+        self.guard_tail_armed = false;
+        self.guard_unknown_polls = 0;
         self.response.cancel();
         self.configured_response = false;
         self.configured_backup = false;
@@ -326,6 +335,9 @@ impl OutOfShield {
     /// Ledge/manual takeover releases inputs immediately. Delivered R retains
     /// only its bounded receipt so a competing script cannot turn it into Up-B.
     pub fn suspend_automatic(&mut self) {
+        self.guard_previous_pose = None;
+        self.guard_tail_armed = false;
+        self.guard_unknown_polls = 0;
         self.guard_hold = crate::policies::autopilot_guard::GuardHold::new();
         self.shield_up_b.cancel();
         self.response.suspend();

@@ -14,6 +14,12 @@ mod recorder;
 mod recording;
 #[path = "../../../src/game_reader/sampling.rs"]
 mod sampling;
+#[path = "../../../src/game_reader/local_packets.rs"]
+mod local_packets;
+mod objects { pub(crate) fn clear() {} }
+mod coordinator {
+    pub(crate) fn packet_fence() -> Option<(u64, u64, std::time::Instant)> { None }
+}
 mod game_reader {
     pub use crate::recorder::status as recording_status;
 }
@@ -183,49 +189,19 @@ fn input(m: &mut MenuSelection, p: &FighterProfile, buttons: u32, training: bool
 }
 
 fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, training: bool) {
-    let command = match label {
-        "Back" | "Categories" => MAPPER_B,
-        "Edit sequence" | "Confirm selected item / erase character" => MENU_STICK_CLICK,
-        "Manage recipe" => MAPPER_A,
-        "Step tools" => MAPPER_ZL | MAPPER_ZR,
-        "Restore appearance defaults" => MAPPER_X,
-        "Save appearance" => MAPPER_Y,
-        "Button bindings" => {
-            m.row = MenuRow::ButtonsPage;
-            MENU_STICK_CLICK
-        }
-        "Assist settings" => {
-            m.row = MenuRow::ModesPage;
-            MENU_STICK_CLICK
-        }
-        _ => panic!("direct command unavailable: {label}"),
+    if label == "Button bindings" { m.row = MenuRow::ButtonsPage; }
+    if label == "Assist settings" { m.row = MenuRow::ModesPage; }
+    let label = match label {
+        "Categories" => "Back",
+        "Button bindings" | "Assist settings" => "Open selected page",
+        other => other,
     };
     input(m, p, 0, training);
-    if command != MENU_STICK_CLICK {
-        input(m, p, MAPPER_L | MAPPER_ZR, training);
-        input(m, p, MAPPER_L, training);
-        let label = if label == "Categories" { "Back" } else { label };
-        let cursor = m
-            .menu_actions()
-            .iter()
-            .position(|action| *action == label)
-            .unwrap();
-        for _ in 0..cursor {
-            input(
-                m,
-                p,
-                MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN,
-                training,
-            );
-            input(m, p, MAPPER_L, training);
-        }
-        input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
-    } else {
-        input(m, p, MAPPER_L | command, training);
-        {
-            input(m, p, MAPPER_L, training);
-        }
-    }
+    input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
+    input(m, p, MAPPER_L, training);
+    let cursor = m.menu_actions().iter().position(|action| *action == label).unwrap();
+    m.menu_action_cursor = Some(cursor);
+    input(m, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT, training);
 }
 
 fn is_context(snapshot: &Snapshot, text: &str) -> bool {

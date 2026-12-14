@@ -70,17 +70,12 @@ impl MenuSelection {
     fn tuning_panel(&self) -> RecipePanel {
         let row = self.tuning_visible_index(self.tuning_row);
         RecipePanel {
-            header: vec![
-                format!(
-                    "FIGHTER SETTINGS / {} / Training only",
-                    Self::TUNING_GROUPS[self.tuning_group.min(Self::TUNING_GROUPS.len() - 1)]
-                ),
-            ],
+            header: vec!["FIGHTER SETTINGS / Save in Training".into()],
             body: (0..fighter_tuning::COUNT)
-                .filter(|i| self.tuning_group_visible(*i))
+                .filter(|i| self.tuning_visible(*i))
                 .map(|i| self.tuning_line(i, i == row))
                 .collect(),
-            focus: Some((0..row).filter(|i| self.tuning_group_visible(*i)).count()),
+            focus: Some((0..row).filter(|i| self.tuning_visible(*i)).count()),
             ..Default::default()
         }
     }

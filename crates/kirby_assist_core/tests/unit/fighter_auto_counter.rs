@@ -69,6 +69,34 @@ fn native_startup_at_frame_zero_is_acknowledged_even_during_hitstop() {
 }
 
 #[test]
+fn stop_preserves_unconfirmed_receipt_and_pending_clean_release_without_input() {
+    for releasing in [false, true] {
+        let mut counter = Counter::new();
+        let mut c = context();
+        counter.sample(true, Some(config()), c, Some(threat(7)));
+        counter.mapped();
+        if releasing {
+            for tick in 0..24 {
+                counter.poll_receipt(tick);
+            }
+            assert!(counter.release_pending);
+        }
+        c.stopped = true;
+        for _ in 0..3 {
+            assert_eq!(counter.sample(true, Some(config()), c, None), ControllerOutput::NONE);
+            assert!(counter.active());
+            assert_eq!(counter.awaiting_receipt(), !releasing);
+            assert_eq!(counter.release_pending, releasing);
+        }
+        c.animation.status = crate::fighters::native_states::status::SPECIAL_LW;
+        c.animation.frame = 0.;
+        assert_eq!(counter.sample(true, Some(config()), c, None), ControllerOutput::NONE);
+        assert!(!counter.active());
+        assert_eq!(counter.confirmed_target(), Some(7));
+    }
+}
+
+#[test]
 fn delayed_mapping_starts_receipt_deadline_at_delivery_not_proposal() {
     let mut counter = Counter::new();
     let mut c = context();

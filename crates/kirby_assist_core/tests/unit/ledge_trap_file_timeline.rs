@@ -39,6 +39,18 @@ fn moving_enemy(frame: f32) -> Opponent {
     }
 }
 #[test]
+fn reliability_gap_cancellation_is_visible_in_existing_ledge_status() {
+    let mut settings = AssistSettings { enabled: true, ..Default::default() };
+    settings.sequence_overrides[crate::fighters::fighter_profiles::presets::PresetSlot::Neutral as usize] = Some(sequence("a:2,b:1"));
+    let mut trap = LedgeTrap::default();
+    let opponent = enemy(CLIFF_CLIMB, false);
+    assert_eq!(trap.sample(settings, 0, ctx(0.), Some(opponent)).requested, MAPPER_A);
+    assert_eq!(trap.sample(settings, 3, ctx(3.), Some(opponent)).requested, 0);
+    assert!(trap.complete);
+    assert_eq!(trap.action_name(), "native_clock_gap");
+}
+
+#[test]
 fn reliability_ledge_position_step_refreshes_support_before_cached_output() {
     let mut sequence = sequence("a:1");
     sequence.actions[0] = Action::LedgePosition {

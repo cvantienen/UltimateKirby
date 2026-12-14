@@ -478,10 +478,17 @@ impl Counter {
                     c.kind,
                     c.animation.status,
                 )
-            || c.stopped
         {
             self.cancel();
             return ControllerOutput::default();
+        }
+        if c.stopped {
+            // Stop pauses a mapped receipt or its clean release, not ownership
+            // of an undelivered proposal.
+            if !self.receipt && !self.release_pending {
+                self.cancel();
+            }
+            return ControllerOutput::NONE;
         }
         if recovery_input && !self.recovery_input {
             self.cancel();

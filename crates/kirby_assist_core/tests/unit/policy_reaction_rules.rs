@@ -430,8 +430,76 @@ fn reliability_unrelated_noncombat_follow_does_not_consume_available_reaction() 
     assert_ne!(output.requested & MAPPER_A, 0);
     assert_eq!(engine.target, Some(t.id));
     let locked_dead = Opponent { id: t.id, ..unrelated };
-    assert_eq!(engine.sample_simple_ready(true, &rules, AssistSettings::default(), context(1.0), targets, Some(locked_dead), [true; 3]).owned, 0);
-    assert!(engine.plan.is_none());
+    assert_ne!(engine.sample_simple_ready(true, &rules, AssistSettings::default(), context(1.0), targets, Some(locked_dead), [true; 3]).requested & MAPPER_A, 0);
+    assert!(engine.plan.is_some());
+}
+
+#[test]
+fn reliability_suppressed_unattempted_event_can_start_but_cancelled_tape_cannot_restart() {
+    let rules = resolved(sequence("auto_roll:20:12", "jab:4"));
+    let mut engine = Engine::default();
+    let t = target(0., 5.);
+    let targets = [Some(t), None, None, None, None, None, None, None];
+    let settings = AssistSettings::default();
+    assert_eq!(engine.sample_simple_ready(false, &rules, settings, context(0.), targets, None, [true; 3]).owned, 0);
+    assert!(!engine.tracks[0].unwrap().used);
+    engine.suspend();
+    assert_ne!(engine.sample_simple_ready(true, &rules, settings, context(1.), targets, None, [true; 3]).requested & MAPPER_A, 0);
+    engine.suspend();
+    assert_eq!(engine.sample_simple_ready(true, &rules, settings, context(2.), targets, None, [true; 3]).owned, 0);
+    assert!(engine.tracks[0].unwrap().used);
+}
+
+#[test]
+fn reliability_unattempted_event_expires_when_observed_missing_or_ended() {
+    let rules = resolved(sequence("auto_roll:20:12", "jab:4"));
+    for next in [None, Some(Target { status: 0, ..target(1., 5.) })] {
+        let mut engine = Engine::default();
+        let targets = [Some(target(0., 5.)), None, None, None, None, None, None, None];
+        engine.sample_simple_ready(false, &rules, AssistSettings::default(), context(0.), targets, None, [true; 3]);
+        engine.sample_simple_ready(false, &rules, AssistSettings::default(), context(1.), [next, None, None, None, None, None, None, None], None, [true; 3]);
+        assert!(engine.tracks.iter().all(Option::is_none));
+    }
+}
+
+#[test]
+fn reliability_literal_reaction_tail_survives_missing_follow_and_does_not_retime_gap() {
+    let rules = resolved(sequence("auto_roll:20:12", "jab:4,b:1"));
+    let mut engine = Engine::default();
+    let targets = [Some(target(0., 5.)), None, None, None, None, None, None, None];
+    let settings = AssistSettings::default();
+    assert_ne!(engine.sample_simple_ready(true, &rules, settings, context(0.), targets, None, [true; 3]).requested & MAPPER_A, 0);
+    assert_ne!(engine.sample_simple_ready(true, &rules, settings, context(2.), [None; 8], None, [false; 3]).requested & MAPPER_A, 0);
+    let out = engine.sample_simple_ready(true, &rules, settings, context(5.), [None; 8], None, [false; 3]);
+    assert_eq!(out.requested & MAPPER_B, 0);
+    assert!(!engine.committed());
+}
+
+#[test]
+fn reliability_pending_up_b_receipt_still_requires_locked_follow() {
+    let rules = resolved(sequence("auto_roll:20:12", "up_b:1,jab:4"));
+    let mut engine = Engine::default();
+    let targets = [Some(target(0., 5.)), None, None, None, None, None, None, None];
+    let c = GameplayContext { can_act: true, ..context(0.) };
+    assert_ne!(engine.sample_simple_ready(true, &rules, AssistSettings::default(), c, targets, None, [true; 3]).requested & MAPPER_B, 0);
+    engine.attempted_up_special(0, 7);
+    engine.mapped_up_special(0, 7);
+    assert!(engine.up_b_receipt_pending());
+    let out = engine.sample_simple_ready(true, &rules, AssistSettings::default(), GameplayContext { motion_frame: 1., ..c }, [None; 8], None, [false; 3]);
+    assert_eq!(out.owned, 0);
+    assert!(!engine.committed());
+}
+
+#[test]
+fn reliability_spatial_reaction_still_requires_locked_follow() {
+    let rules = resolved(sequence("auto_roll:20:12", "opponent_input:a:1:0:4"));
+    let mut engine = Engine::default();
+    let targets = [Some(target(0., 5.)), None, None, None, None, None, None, None];
+    engine.sample_simple_ready(true, &rules, AssistSettings::default(), context(0.), targets, None, [true; 3]);
+    let out = engine.sample_simple_ready(true, &rules, AssistSettings::default(), context(1.), [None; 8], None, [false; 3]);
+    assert_eq!(out.owned, 0);
+    assert_eq!(engine.feedback, Feedback::MissingTarget);
+    assert!(!engine.committed());
 }
 
 #[test]

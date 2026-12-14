@@ -67,7 +67,7 @@ article {
 .match-result p { margin: 8px 0; }
 .metric { overflow-wrap: anywhere; max-width: 100%; }
 #clock { overflow-wrap: anywhere; font-size: 0.85rem; }
-#arena { min-height: 260px; }
+#arena { min-height: 0; }
 .playback-panel > section { background: #131b29; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; }
@@ -165,7 +165,9 @@ input[type="range"] {
 }
 #arena {
   width: 100%;
-  aspect-ratio: 20 / 9;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  display: block;
   background: #101319;
   border: 1px solid #39414d;
   border-radius: 8px;

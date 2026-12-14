@@ -26,7 +26,10 @@ handling; new attacker motion/generation can rearm. Missing geometry alone does
 not erase an already remembered attempt.
 
 Hold/toggle loss, invalid scope/clock, capture/damage, unavailable readiness,
-stop and bounded expiry prevent fresh input. Native confirmation is not proof
+stop and bounded expiry prevent fresh input. Stop preserves an unconfirmed
+mapped receipt and pending clean release without emitting fresh input; existing
+mapper watchdog budgets and native startup confirmation remain authoritative.
+Native confirmation is not proof
 that retaliation hit. Counter-held admission has special safety/GrabDodge rules;
 do not describe it as universally subordinate to Safety.
 

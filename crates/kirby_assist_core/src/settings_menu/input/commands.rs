@@ -13,8 +13,6 @@ impl MenuSelection {
                 actions.extend([
                     "Restore selected setting",
                     "Save fighter settings",
-                    "Previous setting group",
-                    "Next setting group",
                 ]);
             } else if self.managing() {
                 actions.extend([
@@ -145,9 +143,6 @@ impl MenuSelection {
                 None
             }
         } else if self.tuning_page {
-            if !s.allow_editing {
-                return Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS));
-            }
             if command & MAPPER_Y != 0 {
                 Some("Save fighter settings")
             } else if command & MAPPER_X != 0 {
@@ -322,9 +317,6 @@ impl MenuSelection {
                 self.appearance_status = Some("Defaults restored - select Save appearance".into());
             }
             "Save appearance" => self.appearance_save_requested = true,
-            "Previous setting group" | "Next setting group" => {
-                self.change_tuning_group(action == "Next setting group")
-            }
             "Restore selected setting" | "Save fighter settings" => {
                 self.tuning_input(&command);
             }

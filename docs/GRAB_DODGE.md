@@ -26,7 +26,9 @@ Before delivery it is bounded/revalidated. After one delivered packet it release
 input while waiting for native `ESCAPE`, rather than queueing repeated dodges.
 Duplicates do not spend the budget; native progress and a 24-update watchdog
 bound unanswered attempts. Stop pauses progression. Event identity prevents
-answering the same already handled grab repeatedly.
+answering the same already handled grab repeatedly. A new grab with the same
+object/status/motion must rearm on observed motion-frame rewind, not just a change
+of object or motion ID.
 
 Only the assisted dodge's observed native startup arms
 `auto_grab_dodged:MAX_X:MAX_Y` against the original grabber. At the first native

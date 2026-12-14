@@ -195,13 +195,8 @@ fn r3_toggles_actions_and_right_confirms_without_changing_page() {
     assert_ne!(consumed & DPAD_RIGHT, 0);
     menu.input(MAPPER_L | DPAD_RIGHT, &presets);
     assert!(!menu.tuning_save_requested, "holding confirmation must not save again");
-    let group = menu.tuning_group;
-    tap_menu(&mut menu, &presets, MAPPER_L | MENU_STICK_CLICK);
-    let actions = menu.menu_actions();
-    menu.menu_action_cursor = actions.iter().position(|action| *action == "Next setting group");
-    tap_menu(&mut menu, &presets, MAPPER_L | DPAD_RIGHT);
-    assert_ne!(menu.tuning_group, group);
-    assert_eq!(menu.training_category, 3);
+    assert!(!menu.menu_actions().contains(&"Next setting group"));
+    assert!(!menu.menu_actions().contains(&"Previous setting group"));
 }
 
 #[test]
@@ -648,7 +643,7 @@ fn fighter_settings_edit_reset_save_and_training_gate() {
         crate::fighters::fighter_tuning::Tuning::values(profile.apply(AssistSettings::default()));
     m.input(0, &profile.menu_options);
     m.open_page(MenuRow::FighterSettings);
-    assert!(m.tuning_page && m.recipe_editing);
+    assert!(m.tuning_page && !m.recipe_editing);
     assert!(!m.ledge_held(MAPPER_L));
     m.input(
         MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT,
@@ -669,8 +664,7 @@ fn fighter_settings_edit_reset_save_and_training_gate() {
     run_menu_action(&mut m, &profile.menu_options, "Restore selected setting");
     assert_eq!(m.tuning.0[0], None);
     m.input_with_editing(0, &profile.menu_options, false);
-    assert!(!m.tuning_page);
-    assert!(m.row_visible(MenuRow::FighterSettings));
+    assert!(m.tuning_page);
     m.input_with_editing(MAPPER_Y, &profile.menu_options, false);
     assert!(!m.tuning_save_requested);
 }
@@ -879,7 +873,6 @@ fn fighter_boolean_settings_toggle_both_directions_in_category_and_link_pages() 
                 menu.open_page(MenuRow::FighterSettings);
                 menu.quick_menu = false;
             }
-            menu.tuning_group = MenuSelection::tuning_row_group(row);
             menu.tuning_values[row] = f32::from(initially_enabled);
             menu.tuning_row = row;
             for expected in [!initially_enabled, initially_enabled] {
@@ -910,7 +903,6 @@ fn fighter_settings_display_precision_matches_fine_adjustment_steps() {
     menu.y_fighter_kind = crate::fighters::fighter_kinds::KIRBY;
     menu.input(0, &presets);
     menu.open_page(MenuRow::FighterSettings);
-    menu.tuning_group = 7;
     menu.tuning_row = crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE;
     let (_, _, step) = crate::fighters::fighter_tuning::Tuning::bounds(
         crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE,
@@ -953,21 +945,20 @@ fn fighter_settings_direct_save_preserves_fresh_gameplay_face_buttons() {
 }
 
 #[test]
-fn fighter_settings_navigation_stays_within_sparse_group_rows() {
+fn fighter_settings_navigation_wraps_visible_rows() {
     let presets = MenuPresets::EMPTY;
     let mut menu = MenuSelection::new(&presets);
     menu.y_fighter_kind = crate::fighters::fighter_kinds::KIRBY;
     menu.input(0, &presets);
     menu.open_page(MenuRow::FighterSettings);
-    menu.tuning_group = 0;
     let visible = (0..crate::fighters::fighter_tuning::COUNT)
-        .filter(|row| menu.tuning_group_visible(*row))
+        .filter(|row| menu.tuning_visible(*row))
         .collect::<Vec<_>>();
     let first = visible[0];
     let last = *visible.last().unwrap();
     menu.tuning_row = last;
     menu.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets);
-    assert!(menu.tuning_group_visible(menu.tuning_row));
+    assert!(menu.tuning_visible(menu.tuning_row));
     assert!(menu.tuning_page && !menu.training_tab_focus);
 
     menu.tuning_row = first;
@@ -978,7 +969,7 @@ fn fighter_settings_navigation_stays_within_sparse_group_rows() {
 }
 
 #[test]
-fn fighter_groups_cover_available_settings_once_and_skip_empty_groups() {
+fn fighter_page_covers_all_available_settings_once() {
     let presets = MenuPresets::EMPTY;
     for kind in [
         crate::fighters::fighter_kinds::KIRBY,
@@ -991,21 +982,12 @@ fn fighter_groups_cover_available_settings_once_and_skip_empty_groups() {
         let expected = (0..crate::fighters::fighter_tuning::COUNT + 2)
             .filter(|i| m.tuning_visible(*i))
             .collect::<Vec<_>>();
+        let panel = m.recipe_panel(&presets);
+        assert_eq!(panel.body.len(), expected.len());
         let mut seen = Vec::new();
-        loop {
-            let rows = (0..crate::fighters::fighter_tuning::COUNT + 2)
-                .filter(|i| m.tuning_group_visible(*i))
-                .collect::<Vec<_>>();
-            assert!(!rows.is_empty());
-            let panel = m.recipe_panel(&presets);
-            assert_eq!(panel.body.len(), rows.len());
-            assert_eq!(panel.focus, Some(0));
-            assert!(panel.header[0].contains(MenuSelection::TUNING_GROUPS[m.tuning_group]));
-            seen.extend(rows);
-            m.change_tuning_group(true);
-            if m.tuning_group == 0 {
-                break;
-            }
+        for _ in 0..expected.len() {
+            seen.push(m.tuning_row);
+            m.tuning_row = m.next_tuning_row(true);
         }
         seen.sort_unstable();
         assert_eq!(
@@ -1016,42 +998,21 @@ fn fighter_groups_cover_available_settings_once_and_skip_empty_groups() {
 }
 
 #[test]
-fn fighter_group_switch_does_not_edit_on_hold_or_modifier_release_and_back_is_owned() {
+fn fighter_settings_are_continuous_and_editable_outside_training() {
     let presets = MenuPresets::EMPTY;
     let mut m = MenuSelection::new(&presets);
-    m.input(0, &presets);
     m.open_page(MenuRow::FighterSettings);
-    let tuning = m.tuning;
-    run_menu_action(&mut m, &presets, "Next setting group");
-    let consumed = m.input(MAPPER_L | MAPPER_R, &presets);
-    assert_eq!(m.tuning_group, 1);
-    assert_ne!(consumed & MAPPER_L, 0);
-    for _ in 0..80 {
-        m.input(MAPPER_L | MAPPER_R, &presets);
-    }
-    for _ in 0..80 {
-        m.input(DPAD_RIGHT, &presets);
-    }
-    assert_eq!(m.tuning_group, 1);
-    assert_eq!(m.tuning, tuning);
-    m.input(0, &presets);
-    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_UP, &presets);
-    assert_eq!(
-        m.tuning_group, 1,
-        "navigation must retain the settings group"
-    );
-    tap_menu(&mut m, &presets, MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN);
-    tap_menu(&mut m, &presets, MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN);
-    tap_menu(&mut m, &presets, MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN);
-    m.input(0, &presets);
-    m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &presets);
+    m.menu_hidden = false;
+    m.y_fighter_kind = crate::fighters::fighter_kinds::KIRBY;
+    m.input_with_editing(0, &presets, false);
+    let original = m.tuning_row;
+    m.input_with_editing(MAPPER_L | DPAD_DOWN, &presets, false);
+    assert_ne!(m.tuning_row, original);
+    m.input_with_editing(MAPPER_L, &presets, false);
+    m.input_with_editing(MAPPER_L | DPAD_RIGHT, &presets, false);
     assert!(m.tuning.0[m.tuning_row].is_some());
-    m.input(0, &presets);
-    assert_eq!(m.input(MAPPER_B, &presets) & MAPPER_B, 0);
-    assert!(m.tuning_page);
-    run_menu_action(&mut m, &presets, "Back");
-    assert!(!m.tuning_page);
-    assert_eq!(tap_menu(&mut m, &presets, MAPPER_B) & MAPPER_B, 0);
+    assert!(!m.menu_actions().contains(&"Next setting group"));
+    assert!(!m.tuning_save_requested);
 }
 
 #[test]

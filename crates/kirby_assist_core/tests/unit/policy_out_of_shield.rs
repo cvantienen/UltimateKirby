@@ -177,7 +177,7 @@ fn scoped_regression_shield_tail_requires_native_progress() {
 }
 
 #[test]
-fn stationary_shield_releases_when_threat_and_opponent_clock_disappear() {
+fn stationary_shield_bounds_conservative_hold_when_opponent_clock_disappears() {
     for rate in [0., 1.] {
         let mut oos = OutOfShield::new();
         let mut c = Context {
@@ -223,13 +223,16 @@ fn stationary_shield_releases_when_threat_and_opponent_clock_disappear() {
         lc.stopped = true;
         assert_eq!(sample(&mut oos, c, lc).requested, MAPPER_ZR);
         lc.stopped = false;
-        for _ in 0..8 {
-            assert_eq!(sample(&mut oos, c, lc).owned, 0);
+        for poll in 1..=24 {
+            assert_eq!(sample(&mut oos, c, lc).requested & MAPPER_ZR != 0, poll < 24);
         }
+        assert_eq!(sample(&mut oos, c, lc).owned, 0);
         c.status = crate::fighters::native_states::GUARD_DAMAGE;
         assert_eq!(sample(&mut oos, c, lc).requested, MAPPER_ZR);
         c.status = crate::fighters::native_states::GUARD;
-        let _ = sample(&mut oos, c, lc);
+        for poll in 1..=24 {
+            assert_eq!(sample(&mut oos, c, lc).requested & MAPPER_ZR != 0, poll < 24);
+        }
         assert_eq!(sample(&mut oos, c, lc).owned, 0);
     }
 }

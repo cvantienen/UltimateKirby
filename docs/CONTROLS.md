@@ -17,28 +17,27 @@ Installed TOML, fighter overrides and current match choices can differ.
 | R3 without menu navigation | Default Ledge/Spacing swap; explicit saved R3 choices win |
 | Minus | Open/close the battle menu; does not run turbo |
 | Hold L + D-pad, visible menu | Up/Down selects; Left/Right changes recipe/numeric/mode values (toggles once per press) |
-| L + R3, visible menu | Select/open the focused page, recipe or rule; toggle a focused boolean |
-| L + ZL | Next category; on Fighter settings, advances available setting groups before leaving |
-| L + ZR | Open/close contextual Actions; L + Up/Down chooses, L + R3 confirms |
+| L + R3, visible menu | Open/close contextual Actions; Up/Down selects and Right activates |
+| L + ZL | Previous top-level page only |
+| L + ZR | Next top-level page only |
 | L + R + D-pad, selector | Jump eight rows/choices; normal direction holds accelerate |
-| L + X/Y, Training editor | Test/Save; release other command buttons before Save |
-| L + A, Training editor | Manage recipe; use Actions → Step tools for action operations |
-| L + ZL+ZR, Training editor | Step tools |
-| L + ZL/ZR, Training editor | Previous/next step (ZL's page-cycle precedence also applies; Actions offers explicit step commands) |
-| L + R + Up/Down, Training editor | Reorder selected step with its delay/settings |
-| L + X, Fighter settings | Clear the selected override; restore resolved startup value |
-| L + Y, Fighter settings | Save overrides; wait for completion |
-| L + B / contextual Back | Return without saving |
+| Actions → Edit/Manage/Step tools | Existing recipe editing operations; Test/Save permissions still require Training |
+| Fighter settings + L + Up/Down | Traverse the entire visible setting list; no subgroup menus |
+| Fighter settings + L + Left/Right | Change the selected value, including booleans, in any scene with a usable menu |
+| Actions → Restore selected setting | Clear the selected fighter override |
+| Actions → Save fighter settings | Save overrides in Training; wait for completion |
+| Actions → Back | Return without saving |
 | X/Y, D-pad, L3/R3 without navigation | Current fighter's saved recipe/helper; empty R3 uses L mode swap, others Default |
 | Plus+Minus outside battle (~0.35 seconds) | Runtime master ON/OFF; release both before repeating |
 
 **Physical L is the navigation modifier on every visible page, including
 Training.** Without L, gameplay assignments remain effective. Do not use old
-bare-D-pad or bare-Y editing instructions. L+ZR, not holding R3, opens Actions.
+bare-D-pad or bare-Y editing instructions. L+R3 opens Actions. ZL/ZR only change top-level pages.
 Categories are **Ledge, Buttons, Reactions & Assists, Fighter settings,
 Appearance, Battle logs**. Appearance is saved separately in `menu.json`;
 Battle logs is read-only status, not the retired Perf control.
-Training permits edit/test/save; other battles permit saved choices and modes.
+Fighter values can be adjusted outside Training; permanent recipe/tuning saves
+and recipe tests retain Training permissions.
 No editor is available on title, Arena results or character select.
 
 Navigation owns its controls through release; release directions before hidden-menu

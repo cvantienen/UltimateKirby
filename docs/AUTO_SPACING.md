@@ -12,13 +12,15 @@ for defensive handoffs. All output is controller input, never physics edits.
 | `auto_spacing_minimum_distance` | 15 | Minimum retreat distance |
 | `auto_spacing_engagement_range` | 20 | Horizontal attack-admission bound |
 | `auto_spacing_engagement_height` | 12 | Vertical attack-admission bound |
+| `auto_spacing_ground_speed` | 0.49 | Ground approach stick cap |
+| `auto_spacing_maximum_drift` | 1.0 | Air approach stick cap |
 | `auto_spacing_ground_retreat_stick` | 1.0 | Ground retreat stick cap |
 | `auto_spacing_air_retreat_stick` | 1.0 | Air retreat stick cap |
 
 Fighter overrides may differ. Stick caps are normalized 0–1 (menu: 0–100%).
 Zero engagement range disables attacks; zero stick cannot stop existing momentum.
-Retired move selectors and old speed/drift/braking saved names are not restored
-by reserved schema fields. See [Settings reference](SETTINGS_REFERENCE.md).
+Retired move selectors and minimum-drift/braking fields remain compatibility-only.
+Ground speed and maximum drift now control approach, independently of retreat. See [Settings reference](SETTINGS_REFERENCE.md).
 
 ## Attack and rearm
 
@@ -31,18 +33,26 @@ by reserved schema fields. See [Settings reference](SETTINGS_REFERENCE.md).
   release preparation, then A. Horizontal ground attacks wait for native facing.
   Air requests use full-strength main stick; facing determines forward/back air.
   Attack ownership neutralizes C-stick.
-- Native tilt/aerial readiness and nonstopped play are required. No jumpsquat
+- Native readiness for the final selected tilt direction/aerial and nonstopped play are required. No jumpsquat
   attack, generated jump, fast-fall or spacing-owned OOS attack is added.
-- After a delivered attack, a later delivered release and retreat beyond
-  `max(minimum_distance, engagement_range + 2)` are needed to rearm. Duplicate
-  polls cannot spend that release. Target/axis/situation changes reprepare ground
-  attacks; lost readiness or target clears preparation.
+- After a delivered attack, a later delivered release is needed to rearm.
+  Retreat continues until `max(minimum_distance, engagement_range) + 2`, or a
+  safe in-range attack becomes natively ready after that release. Duplicate
+  polls cannot spend the release. Lost readiness or target clears the proposal.
 
 ## Retreat and preserved controls
 
-Retreat is away from the target, not an inward chase. Before an attack it uses
-`max(minimum_distance, engagement_range)`; an observed shield threat can extend
-retreat admission. Ground retreat needs safe copied floor support in that
+When physical inputs are idle, spacing approaches out-of-range targets with its
+approach cap and retreats after acknowledged attacks with its separate retreat cap.
+Fresh physical movement/actions take priority; attack/release history survives
+manual takeover. Only observed incoming contact or an unsafe intended/swept floor
+direction permits emergency retreat over physical input. An unavailable floor on
+the opposite side alone does not override safe inward movement or neutral input.
+Root distance is not emergency evidence.
+
+Retreat is away from the target. Before an attack it uses
+`max(minimum_distance, engagement_range)`. Horizontal proximity alone does not create a retreat warning
+when vertical separation remains outside the configured tolerance. Ground retreat needs safe copied floor support in that
 direction; otherwise it owns neutral input. Air retreat has no floor gate.
 Native control and nonstopped play still apply.
 

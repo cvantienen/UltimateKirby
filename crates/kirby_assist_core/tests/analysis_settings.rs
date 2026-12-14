@@ -254,7 +254,6 @@ fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
         fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         ..Default::default()
     });
-    m.tuning_group = 3; // Shield defense.
     m.tuning_row = SHIELD_SCAN_Y;
     let panel = m.recipe_panel(&p);
     assert!(
@@ -263,7 +262,6 @@ fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
         panel.body,
         panel.focus
     );
-    m.tuning_group = 7; // Only supported auto-spacing settings remain visible.
     m.tuning_row = AUTO_GRAB_FAR;
     let panel = m.recipe_panel(&p);
     assert!(panel.focus.unwrap() < panel.body.len());
@@ -277,7 +275,6 @@ fn filtered_settings_navigation_and_focus_match_the_visible_rows() {
         panel.focus.unwrap() < panel.body.len(),
         "retired/invalid focus cannot address past the visible rows"
     );
-    m.tuning_group = 3;
     m.tuning_row = PUNISH_HEIGHT;
     m.input(kirby_assist_core::shared::native_input::MAPPER_L, &p);
     assert_eq!(m.tuning_row, SHIELD_SCAN_X);

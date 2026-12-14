@@ -45,7 +45,7 @@ fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
     );
     m.row = MenuRow::AutoSdi;
     input(&mut m, p, 0, false);
-    input(&mut m, p, MAPPER_L | MENU_STICK_CLICK, false);
+    input(&mut m, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT, false);
     input(&mut m, p, MAPPER_L, false);
     assert_eq!(m.damage_sticks(), [true, true]);
     m.tuning.0[AUTO_DI_DEFAULT] = Some(0.);
@@ -377,8 +377,6 @@ fn fighter_numeric_settings_use_cached_typed_rails_without_mutating_defaults() {
     );
     let mut numeric = 0;
     let mut toggles = 0;
-    for group in 0..MenuSelection::TUNING_GROUPS.len() {
-        menu.tuning_group = group;
         let snapshot = view::build(p, &menu, false, 0).unwrap();
         for (line, widget) in snapshot.body.iter().zip(&snapshot.body_widgets) {
             let source = line.to_str().unwrap().trim().trim_start_matches("> ");
@@ -426,7 +424,6 @@ fn fighter_numeric_settings_use_cached_typed_rails_without_mutating_defaults() {
                 _ => panic!("unconverted fighter setting: {label}"),
             }
         }
-    }
     assert!(numeric > 0 && toggles > 0);
     assert_eq!(
         original,
@@ -456,8 +453,8 @@ fn combined_reactions_and_assists_render_section_headers_and_compact_controls() 
     assert!(text.iter().any(|line| line == "ASSISTS"));
     let controls = snapshot.direct_controls.as_ref().unwrap().to_str().unwrap();
     assert!(controls.contains("Hold L: D-pad"));
-    assert!(controls.contains("R3 select"));
-    assert!(controls.contains("ZR actions"));
+    assert!(controls.contains("R3 actions"));
+    assert!(controls.contains("ZR next page"));
 }
 
 #[test]
@@ -483,6 +480,26 @@ fn short_pages_shrink_without_changing_saved_height_or_width() {
         let t = t.borrow();
         assert_eq!(t.window_size[0], appearance.width as f32);
         assert!(t.window_size[1] < appearance.height as f32);
+    });
+    assert_eq!(snapshot.appearance, appearance);
+}
+
+#[test]
+fn battle_log_page_shrinks_without_mutating_saved_geometry() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.menu_hidden = false;
+    menu.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
+    let snapshot = view::build(p, &menu, false, 0).unwrap();
+    let appearance = snapshot.appearance;
+    TRACE.with(|t| *t.borrow_mut() = Trace::default());
+    unsafe { full::render(&snapshot, 1280.0, 720.0); }
+    TRACE.with(|t| {
+        let t = t.borrow();
+        assert_eq!(t.window_size[0], appearance.width as f32);
+        assert!(t.window_size[1] < appearance.height as f32);
+        assert!(t.window_size[1] > 0.);
     });
     assert_eq!(snapshot.appearance, appearance);
 }

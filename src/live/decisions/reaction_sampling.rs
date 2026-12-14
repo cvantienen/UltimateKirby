@@ -437,7 +437,7 @@ pub(super) fn sample_roll_read(state: &mut State, p: &Pass, c: &Collected, a: &A
     if !rules_on {
         if automatic_suspended {
             if let Some(e) = state.combat.reactions.policy_mut() {
-                e.cancel();
+                e.suspend();
             }
         } else {
             state.combat.reactions.reset();

@@ -29,6 +29,8 @@ fn context() -> GameplayContext {
         previous_status: crate::fighters::native_states::status::WAIT,
         can_grab: true,
         can_tilt: true,
+        can_forward_tilt: None,
+        can_up_tilt: None,
         can_down_tilt: true,
         can_down_special: true,
         can_dash_attack: true,

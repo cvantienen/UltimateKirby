@@ -45,6 +45,14 @@ Native state determines jab/aerial/other interpretation. Adjacent
 four-world-unit range gate then one R frame, **not** a four-frame Grab hold.
 Use `press:r:4` for that hold.
 
+Authored hold/release durations are not automatically retimed. Native gaps
+entirely inside a delivered button hold can continue it; crossing an unseen
+input boundary cancels instead of replaying skipped taps. Missing opponent
+observations do not end literal-only tails, but opponent-relative/spatial checks
+still require fresh facts. Explicit checks already supported by the parser may
+be authored in a tape; selection does not silently insert vulnerability or
+contact waits.
+
 ## Four different kinds of defaults
 
 | Default kind | What it means |

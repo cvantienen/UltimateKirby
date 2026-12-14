@@ -118,10 +118,7 @@ impl MenuSelection {
 
     pub fn page_title(&self) -> String {
         if self.tuning_page {
-            format!(
-                "Fighter / {}",
-                Self::TUNING_GROUPS[self.tuning_group.min(Self::TUNING_GROUPS.len() - 1)]
-            )
+            "Fighter settings".to_owned()
         } else {
             Self::TRAINING_CATEGORIES
                 .get(self.training_category as usize)
@@ -243,12 +240,6 @@ impl MenuSelection {
             _ => MenuRow::Neutral,
         };
         if self.tuning_page {
-            self.tuning_group = (0..Self::TUNING_GROUPS.len())
-                .find(|group| {
-                    (0..crate::fighters::fighter_tuning::COUNT)
-                        .any(|i| self.tuning_visible(i) && Self::tuning_row_group(i) == *group)
-                })
-                .unwrap_or(0);
             self.tuning_row = self.tuning_visible_index(0);
         } else if let Some(row) = self
             .display_rows()
@@ -275,7 +266,7 @@ impl MenuSelection {
         self.hold.reset();
         self.menu_hidden = false;
         self.tuning_page = row == MenuRow::FighterSettings;
-        self.recipe_editing = self.tuning_page;
+        self.recipe_editing = false;
         self.modes_menu = row == MenuRow::ModesPage;
         self.button_menu = row == MenuRow::ButtonsPage;
         self.training_category = u8::MAX;

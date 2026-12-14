@@ -234,7 +234,7 @@ fn fighter_setting_navigation_repeats_and_jumps_only_visible_rows() {
     m.input(0, &p);
     m.set_training_category(3);
     let visible = (0..crate::fighters::fighter_tuning::COUNT)
-        .filter(|i| m.tuning_group_visible(*i))
+        .filter(|i| m.tuning_visible(*i))
         .collect::<Vec<_>>();
     m.tuning_row = visible[0];
     assert_eq!(m.input(MAPPER_L | MAPPER_R | DPAD_DOWN, &p) & MAPPER_R, 0);

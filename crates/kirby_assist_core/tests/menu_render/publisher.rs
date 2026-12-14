@@ -147,7 +147,7 @@ mod publisher {
         );
         input(&mut m, p, 0, false);
         m.row = MenuRow::ButtonsPage;
-        input(&mut m, p, MAPPER_L | MENU_STICK_CLICK, false);
+        direct_command(&mut m, p, "Button bindings", false);
         input(&mut m, p, MAPPER_L, false);
         input(&mut m, p, MAPPER_L, false);
         assert!(m.button_menu);

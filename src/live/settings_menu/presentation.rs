@@ -219,7 +219,18 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     let compact_controls = c"Hold L: D-pad adjust | R3 actions | ZL previous page | ZR next page | Minus close";
     let footer = view.direct_controls.as_deref().unwrap_or(compact_controls);
     let content_width = (width - 8.0 * scale).max(1.0);
-    let height = if view.battle_logs || view.mode == 1 {
+    let height = if view.battle_logs {
+        let log_lines = [
+            c"Battle log: SD error and retry pending",
+            c"Saved: 999999   Failed: 999999",
+            c"Records: 999999   Samples observed: 999999",
+            c"Skipped callbacks: 999999",
+            c"SD: /ultimate/kirby_assist/battle_logs/",
+        ];
+        let rows: f32 = log_lines.iter().map(|line| measure_text(line, content_width).y
+            + igGetTextLineHeightWithSpacing()).sum();
+        (rows + measure_text(footer, content_width).y + 72.0 * scale).min(max_height)
+    } else if view.mode == 1 {
         max_height
     } else {
         let rows: f32 = if view.focus.is_some() || !view.body.is_empty() {

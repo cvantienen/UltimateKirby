@@ -50,7 +50,12 @@ Native confirmation resumes only remaining authored steps with their full budget
 no fighter-specific spin/drift tail is appended. Invalid target/scope/status,
 interruption or expiry cancels. A separate six-native-progress-frame neutral
 Shield tail bridges observed threat/block gaps while shield admission remains
-valid; stop pauses it. It does not authorize an attack during shieldstun.
+valid; stop pauses it. A native-ready direct grab/Up-B may replace that tail only
+when known startup (including input delay), projected reach and a known target
+actionable deadline establish legal contact. Unknown timing retains Shield;
+authored delays/actions are never shortened. Missing clocks are not safe-release
+evidence: an armed tail waits conservatively for at most 24 non-stopped samples.
+It does not authorize an attack during shieldstun.
 
 Source: `policies/defense/out_of_shield.rs` and its `automatic.rs`, `simple.rs`
 and `shield_up_b.rs` children. `Runtime` owns policy/output and acknowledgments;

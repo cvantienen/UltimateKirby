@@ -408,7 +408,11 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     };
     let collected = collect_observations(&pass);
     if !game::complete() {
-        if let Ok(mut state) = STATE.try_lock() { state.cancel(); }
+        if let Ok(mut state) = STATE.try_lock() {
+            if publication.accepts_at(&state, observation_sequence) {
+                state.cancel();
+            }
+        }
         return;
     }
     if let Ok(mut state) = STATE.try_lock() {

@@ -21,9 +21,10 @@ automatic roll/dodge/grab searches, while committed receipts and safety retain
 | Air release after witnessed hang, excluding damage/capture | Drop |
 | Still hanging | Watch only |
 
-Tracking locks the target and optional copied cliff anchor. One completed tape
-answers that attempt; hanging does not repeatedly launch attacks. New visits/
-activation rearm normally. Native catch/pull/hold/pummel/throw hands controls back
+Tracking locks the target and optional copied cliff anchor. Acquiring a tape
+claims one response per observed visit, even before its start delay ends. A
+preempted pending tape is not retried by releasing/re-enabling activation; a
+fresh observed hang/ledge visit rearms. Hanging does not repeatedly launch attacks. Native catch/pull/hold/pummel/throw hands controls back
 for manual pummels/throws. A preview plays an explicit slot without forging an
 opponent status. Distance-agnostic tracking still requires finite positions;
 otherwise acquisition/follow bounds apply to copied anchor/root geometry.
@@ -40,7 +41,10 @@ Hitstop pauses duration. Unsafe gaps cancel rather than burst missed taps;
 already-held inputs/explicit predicates have bounded exceptions. Shared input
 delay shifts acquisition delay only, not every hold or learned online latency.
 Damage/capture, activation/scope/clock loss, timeout, ground-only takeoff or lost
-target-dependent facts cancel. Ordinary manual input is masked during owned
+target-dependent facts cancel. Literal-only tails can continue without a fresh
+opponent; spatial/opponent-relative steps cannot. Existing action status retains
+timeline cancellation reasons (for example `native_clock_gap`) rather than
+reporting every aborted tape as complete. Ordinary manual input is masked during owned
 tapes; explicit until-manual actions instead hand back on fresh intent.
 
 ## Position preparation

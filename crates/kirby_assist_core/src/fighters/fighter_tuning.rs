@@ -245,11 +245,11 @@ impl Tuning {
             minimum_distance: self.get(AUTO_SPACING_MINIMUM_DISTANCE),
             engagement_range: self.get(AUTO_SPACING_ENGAGEMENT_RANGE),
             engagement_height: self.get(AUTO_SPACING_ENGAGEMENT_HEIGHT),
+            ground_approach_stick: self.get(AUTO_SPACING_GROUND_SPEED),
+            air_approach_stick: self.get(AUTO_SPACING_MAXIMUM_DRIFT),
             ground_retreat_stick: self.get(AUTO_SPACING_GROUND_RETREAT_STICK),
             air_retreat_stick: self.get(AUTO_SPACING_AIR_RETREAT_STICK),
             fighter_kind: kind,
-            ground_speed: self.get(AUTO_SPACING_GROUND_SPEED),
-            air_speed: self.get(AUTO_SPACING_MAXIMUM_DRIFT),
             ..Config::default()
         }
     }

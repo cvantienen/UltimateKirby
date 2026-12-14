@@ -340,7 +340,7 @@ fn retreat_uses_direct_percentage_with_air_only_exit_deadband() {
                 assert_eq!(out.controller.stick, Some([-side * strength, 0.]));
                 assert_eq!(out.controller.requested, 0);
                 assert_eq!(spacing.sample(2, true, cfg, c, enemy(side * 30., 0.)).controller.stick,
-                    if airborne { Some([-side * strength, 0.]) } else { Some([side * strength, 0.]) });
+                    if airborne { Some([-side * strength, 0.]) } else { Some([side * cfg.ground_approach_stick, 0.]) });
                 assert_eq!(spacing.sample(3, true, cfg, c, enemy(-side * 25., 0.)).controller.stick,
                     Some([side * strength, 0.]));
                 assert_eq!(spacing.sample(4, true, cfg, c, None), Output::default());
@@ -398,7 +398,7 @@ fn grounded_cstick_attack_rearms_in_range_without_turning() {
     spacing.mapped(2);
     assert_eq!(spacing.sample(2, true, config(), c, enemy(-18., 0.)), release);
     assert!(spacing.sample(3, true, config(), c, enemy(-18., 0.)).attack);
-    assert_eq!(spacing.sample(4, true, config(), c, enemy(-22., 0.)).controller.stick, Some([-1., 0.]));
+    assert_eq!(spacing.sample(4, true, config(), c, enemy(-22., 0.)).controller.stick, Some([-config().ground_approach_stick, 0.]));
     assert!(spacing.sample(5, true, config(), c, enemy(-18., 0.)).attack);
 }
 
@@ -667,7 +667,7 @@ fn spacing_approaches_out_of_range_targets_without_a_defensive_shield_veto() {
         let c = GameplayContext { shield_threat: true, ..context(airborne) };
         let out = Spacing::default().sample(1, true, config(), c, enemy(30., 0.));
         assert!(!out.attack);
-        assert_eq!(out.controller.stick, Some([1., 0.]));
+        assert_eq!(out.controller.stick, Some([movement_strength(config(), airborne, true), 0.]));
     }
 }
 
@@ -787,4 +787,90 @@ fn shielded_and_rolling_enemies_trigger_retreat_not_spacing_attacks() {
         assert_eq!(out.right_stick, [0.; 2]);
         assert_eq!(out.controller.stick, Some([-1., 0.]));
     }
+}
+
+#[test]
+fn reliability_final_direction_checks_its_own_transition() {
+    let cfg = Config { fighter_kind: crate::fighters::fighter_kinds::LUCINA,
+        engagement_range: 20., engagement_height: 8., ..config() };
+    let c = GameplayContext { can_tilt: true, can_forward_tilt: Some(false),
+        can_up_tilt: Some(true), ..context(false) };
+    let out = Spacing::default().sample(1, true, cfg, c, enemy(7., 9.));
+    assert!(out.attack);
+    assert_eq!(out.right_stick, [0., 1.]);
+    let blocked = GameplayContext { can_up_tilt: Some(false), ..c };
+    assert!(!Spacing::default().sample(1, true, cfg, blocked, enemy(7., 9.)).attack);
+    let forward = GameplayContext { can_forward_tilt: Some(true), ..blocked };
+    assert!(Spacing::default().sample(1, true, cfg, forward, enemy(10., 0.)).attack);
+}
+
+#[test]
+fn reliability_close_horizontal_gap_requires_relevant_height() {
+    let cfg = Config { engagement_range: 0., ..config() };
+    assert_eq!(Spacing::default().sample(1, true, cfg, context(true), enemy(2., 100.)), Output::default());
+}
+
+#[test]
+fn reliability_approach_caps_do_not_limit_retreat() {
+    let cfg = Config { ground_approach_stick: 0.2, air_approach_stick: 0.3,
+        ground_retreat_stick: 0.8, air_retreat_stick: 0.9, ..config() };
+    for (air, approach, retreat) in [(false, 0.2, 0.8), (true, 0.3, 0.9)] {
+        assert_eq!(Spacing::default().sample(1, true, cfg, context(air), enemy(40., 0.)).controller.stick, Some([approach, 0.]));
+        let mut spacing = Spacing::default();
+        spacing.sample(1, true, cfg, context(air), enemy(10., 0.));
+        spacing.mapped(1);
+        assert_eq!(spacing.sample(2, true, cfg, context(air), enemy(10., 0.)).controller.stick, Some([-retreat, 0.]));
+    }
+}
+
+#[test]
+fn reliability_emergency_requires_contact_or_native_floor_evidence() {
+    let mut runtime = Runtime::new();
+    runtime.evaluate_emergency(1, config(), context(false), enemy(1., 0.), false);
+    assert!(!runtime.output().emergency_retreat);
+    runtime.evaluate_emergency(2, config(), context(false), enemy(1., 0.), true);
+    assert!(runtime.output().emergency_retreat);
+    assert!(!runtime.output().attack);
+    assert_eq!(runtime.output().controller.stick, Some([-1., 0.]));
+    runtime.evaluate_manual(3, config(), GameplayContext { safe_ground: [false, true], ..context(false) }, enemy(10., 0.), false, [-1., 0.]);
+    assert_eq!(runtime.output().controller.stick, Some([1., 0.]));
+    assert!(runtime.output().emergency_retreat);
+}
+
+#[test]
+fn reliability_manual_suspend_keeps_attack_release_obligation() {
+    let mut runtime = Runtime::new();
+    runtime.evaluate(1, config(), context(false), enemy(10., 0.));
+    runtime.acknowledge(1, crate::shared::native_input::MAPPED_ATTACK);
+    runtime.suspend_for_manual();
+    assert_eq!(runtime.output(), Output::default());
+    runtime.evaluate(2, config(), context(false), enemy(10., 0.));
+    assert!(!runtime.output().attack);
+    runtime.acknowledge(2, 0);
+    runtime.evaluate(3, config(), context(false), enemy(10., 0.));
+    assert!(runtime.output().attack);
+}
+
+#[test]
+fn reliability_emergency_contact_never_retreats_into_unsupported_ground() {
+    let mut runtime = Runtime::default();
+    let c = GameplayContext { safe_ground: [false, true], ..context(false) };
+    runtime.evaluate_manual(1, config(), c, enemy(10., 0.), true, [1., 0.]);
+    assert!(runtime.output().emergency_retreat);
+    assert!(runtime.output().controller.stick.unwrap()[0] > 0.);
+    runtime.evaluate_manual(2, config(), GameplayContext { safe_ground: [false; 2], ..c }, enemy(10., 0.), true, [1., 0.]);
+    assert_eq!(runtime.output().controller.stick, Some([0.; 2]));
+}
+
+#[test]
+fn reliability_manual_safe_inward_movement_is_not_overridden_near_edge() {
+    let mut runtime = Runtime::new();
+    let c = GameplayContext { safe_ground: [false, true], ..context(false) };
+    runtime.evaluate_manual(1, config(), c, enemy(1., 0.), false, [1., 0.]);
+    assert_eq!(runtime.output(), Output::default());
+    runtime.evaluate_manual(2, config(), c, enemy(1., 0.), false, [0., 0.]);
+    assert_eq!(runtime.output(), Output::default());
+    runtime.evaluate_manual(3, config(), c, enemy(1., 0.), false, [-1., 0.]);
+    assert!(runtime.output().emergency_retreat);
+    assert_eq!(runtime.output().controller.stick, Some([1., 0.]));
 }

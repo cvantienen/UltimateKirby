@@ -294,12 +294,9 @@ impl Engine {
         self.sample_simple_ready(allowed, rules, settings, c, targets, follow, [c.can_act; 3])
     }
 
-    /// Drop any tape and treat every remembered event as answered.
-    fn consume_and_cancel(&mut self) -> ControllerOutput {
-        self.cancel();
-        for track in self.tracks.iter_mut().flatten() {
-            track.used = true;
-        }
+    /// Preemption ends committed playback, not fresh events that never acquired it.
+    fn cancel_output(&mut self) -> ControllerOutput {
+        self.suspend();
         ControllerOutput::default()
     }
 
@@ -317,9 +314,13 @@ impl Engine {
         if follow.is_some_and(|enemy| {
             Some(enemy.id) == self.target
                 && !automatic_target_available(enemy.status)
-                && !(self.plan.is_some() && automatic_follow_target_available(enemy.status))
+                && !automatic_follow_target_available(enemy.status)
+                && (self.up_b.receipt_pending()
+                    || self.plan.as_ref().is_some_and(|plan| !plan.inputs_only()))
         }) {
-            return self.consume_and_cancel();
+            self.cancel_output();
+            self.feedback = Feedback::MissingTarget;
+            return ControllerOutput::default();
         }
         if !c.gameplay {
             self.cancel();
@@ -331,7 +332,7 @@ impl Engine {
             self.observe_simple_events(&targets);
         }
         if !allowed {
-            return self.consume_and_cancel();
+            return self.cancel_output();
         }
         if self.plan.is_none() {
             if let Some(enemy) = self.admit_simple(rules, c, &targets, readiness) {
@@ -344,11 +345,17 @@ impl Engine {
         if self.up_b.armed() && !self.advance_up_b(settings, c, follow) {
             return ControllerOutput::default();
         }
-        let enemy = follow.filter(|e| Some(e.id) == self.target);
-        let Some(plan) = self.plan.as_mut().filter(|_| enemy.is_some()) else {
-            self.cancel();
+        let enemy = follow.filter(|e| {
+            Some(e.id) == self.target && automatic_follow_target_available(e.status)
+        });
+        let Some(plan) = self.plan.as_mut() else {
             return ControllerOutput::default();
         };
+        if enemy.is_none() && !plan.inputs_only() {
+            self.cancel();
+            self.feedback = Feedback::MissingTarget;
+            return ControllerOutput::default();
+        }
         c.held = true;
         // Admission required immediate native Up-B readiness. Never reserve
         // or neutralize controls waiting for our own dodge/shield recovery.
@@ -364,6 +371,11 @@ impl Engine {
             UpBVerdict::Continue | UpBVerdict::Confirm => {}
         }
         if plan.finished() {
+            self.feedback = if plan.completion_reason() == Some("completed") {
+                Feedback::Finished
+            } else {
+                Feedback::Cancelled
+            };
             self.up_b.disarm();
             self.plan = None;
             self.target = None;

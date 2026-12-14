@@ -13,6 +13,26 @@ def section(path, start, end):
 
 
 class NativeCaptureSafetyTests(unittest.TestCase):
+    def test_unavailable_observation_cannot_cancel_newer_publication(self):
+        block = section('src/game_reader/live/observation.rs', '    let collected = collect_observations(&pass);', '    if let Ok(mut state) = STATE.try_lock() {\n        publish_observation')
+        harness = r'''
+use std::sync::Mutex;
+struct State { sequence:u64, cancelled:bool }
+impl State { fn cancel(&mut self){self.cancelled=true;} }
+struct Publication;
+impl Publication {fn accepts_at(&self,state:&State,seq:u64)->bool{state.sequence==seq}}
+static STATE:Mutex<State>=Mutex::new(State{sequence:2,cancelled:false});
+mod game{pub fn complete()->bool{false}}
+fn collect_observations(_: &())->(){}
+fn observe(observation_sequence:u64){let pass=();let publication=Publication; BLOCK }
+#[test] fn stale_failure_preserves_newer_work(){observe(1);assert!(!STATE.lock().unwrap().cancelled);observe(2);assert!(STATE.lock().unwrap().cancelled);}
+'''.replace('BLOCK', block)
+        with tempfile.TemporaryDirectory(prefix='kirby-observation-fence-') as directory:
+            source=Path(directory)/'fence.rs'; binary=Path(directory)/'fence-tests'
+            source.write_text(harness)
+            subprocess.run(['rustc','--edition=2021','--test',str(source),'-o',str(binary)],check=True)
+            subprocess.run([str(binary)],check=True)
+
     def test_late_menu_registration_recovers_optional_host_context(self):
         body = section('src/live/settings_menu/menu.rs', 'unsafe fn refresh_context()', 'pub(super) fn set_battle_active')
         harness = r'''

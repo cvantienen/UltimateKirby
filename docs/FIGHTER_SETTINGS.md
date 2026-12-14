@@ -28,15 +28,17 @@ also differ. Per-fighter pages list their actual repository overrides.
 
 ## Edit, apply, save and recover
 
-Open Minus in Training, hold physical L, then select **Fighter settings**.
-With L held: Up/Down chooses a row, Left/Right adjusts numbers, R3 toggles
-booleans, X clears the selected override, and Y saves (release other command
-buttons). L+ZL advances available setting groups before cycling category; L+ZR
-opens Actions, including Save fighter settings and Back. Reset restores the
-resolved configured baseline, not necessarily Rust fallback. Save is explicit;
-wait for completion. Numeric edits can affect live decisions, but **at startup**
-rows set future preferences, not current mode switches. External edits require
-restart. [Menu commands](LEDGE_MENU.md) / [Save safety](SEQUENCE_FILES.md#in-game-save-safety).
+Open Minus on the configured controller, hold L, and use ZL/ZR to select
+**Fighter settings**. Up/Down traverses every visible setting in one continuous
+list; Left/Right changes numbers and booleans. The panel scrolls to the selected
+row. There are no subgroup menus or Actions required to reach settings.
+Value changes are available outside Training and last for the current session.
+L+R3 opens Actions for Restore selected setting or Save fighter settings;
+Up/Down selects and Right activates. Permanent saves still require Training.
+Reset restores the resolved configured baseline, not necessarily Rust defaults.
+External file edits require restarting Smash. Battle logs uses a compact,
+content-sized read-only page rather than a full-height empty panel.
+[Menu commands](CONTROLS.md) / [Save safety](SEQUENCE_FILES.md#in-game-save-safety).
 
 In the text file use the registered profile name, e.g.:
 

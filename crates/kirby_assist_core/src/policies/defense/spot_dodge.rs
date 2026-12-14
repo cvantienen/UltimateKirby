@@ -154,6 +154,7 @@ fn track_grabs(
             previous.id == target.id
                 && previous.status == target.status
                 && previous.motion == target.motion
+                && previous.frame <= target.frame
                 && previous.used
         });
         tracks[slot] = Some(Track {

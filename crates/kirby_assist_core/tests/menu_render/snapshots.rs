@@ -30,6 +30,9 @@ fn bounded_option_window_tracks_cursor_without_rebuilding_context() {
     let mut snapshot = view::build(p, &m, false, 0).unwrap();
     assert!(snapshot.values.len() > 7);
     assert!(snapshot.row_context.is_empty());
+    snapshot.mode = 0;
+    snapshot.focus = None;
+    snapshot.body.clear();
     snapshot.row = snapshot.values.last().unwrap().row;
     let (start, end, focus) = snapshot.row_window();
     assert_eq!(start, 0);

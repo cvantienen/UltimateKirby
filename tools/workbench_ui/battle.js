@@ -24,6 +24,10 @@ let playing = false,
   eventGeneration = 0,
   seekGeneration = 0;
 let currentRow = null;
+let visualTime = null, visualNext = null;
+function repaintArena() {
+  if (currentRow) renderArena(currentRow, visualTime ?? currentRow.time_us, visualNext);
+}
 const portraitAssets = new Map();
 const brokenAssets = new Set();
 const stageAssets = new Map();
@@ -33,8 +37,8 @@ function cachedImage(url) {
   if (!url || brokenAssets.has(url)) return null;
   if (!imageAssets.has(url)) {
     const image = new Image();
-    image.onload = () => { if (currentRow) renderArena(currentRow); };
-    image.onerror = () => { brokenAssets.add(url); if (currentRow) renderArena(currentRow); };
+    image.onload = repaintArena;
+    image.onerror = () => { brokenAssets.add(url); repaintArena(); };
     image.src = url;
     imageAssets.set(url, image);
   }
@@ -45,8 +49,9 @@ function recordedStageArt(row) {
   if ($("stage-art").value) return $("stage-art").value;
   let mapped = null;
   try { mapped = localStorage.getItem(`battle-stage:${row.stage}`); } catch (_) {}
-  return stageAssets.get(stageKey(row.stage_name ?? row.stage)) ||
-    ([...stageAssets.values()].includes(mapped) ? mapped : null);
+  return ([...stageAssets.values()].includes(mapped) ? mapped : null) ||
+    stageAssets.get(stageKey(row.stage_name ?? row.stage)) ||
+    stageAssets.get(stageKey(BattleCanvas.stageInfo(row.stage).name));
 }
 function assetURL(path) {
   if (
@@ -76,7 +81,7 @@ async function loadAssets() {
       }
     }
     $("asset-status").textContent =
-      `${BattleCanvas.profiles.length} procedural fighter profiles. Stage names/mapped IDs select cached art automatically; choose art and associate an unmapped numeric ID below. Poses are stylized; stage art is not calibrated collision geometry.`;
+      `${BattleCanvas.profiles.length} world-scaled fighter profiles with local portrait HUD. Native stage IDs select themes and thumbnail previews automatically; manual associations override previews. Stage variants, contact spans and poses are illustrative, not calibrated collision geometry.`;
     if (currentRow) renderSample(currentRow);
   } catch (_) {
     $("asset-status").textContent =
@@ -283,14 +288,14 @@ function renderEvents(result) {
 function clearArena() {
   const canvas = $("arena");
   const ratio = Math.min(3, window.devicePixelRatio || 1);
-  const width = Math.round(800 * ratio), height = Math.round(360 * ratio);
+  const width = Math.round(800 * ratio), height = Math.round(BattleCanvas.viewport.height * ratio);
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width; canvas.height = height;
   }
   const ctx = canvas.getContext("2d");
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.clearRect(0, 0, 800, 360);
-  ctx.fillStyle = "#101319"; ctx.fillRect(0, 0, 800, 360);
+  ctx.clearRect(0, 0, 800, BattleCanvas.viewport.height);
+  ctx.fillStyle = "#101319"; ctx.fillRect(0, 0, 800, BattleCanvas.viewport.height);
   return ctx;
 }
 function paint(tag, a, text) {
@@ -365,22 +370,24 @@ function fighterTrail(row, fighter) {
   return points;
 }
 function renderArena(row, time = row.time_us, next = null) {
+  visualTime = time; visualNext = next;
   const ctx = clearArena();
   const visible = row.fighters.filter((f) => !hiddenFighters.has(f.id));
   const fighters = $("show-fighters").checked ? visible.filter(observedPosition) : [];
   const objects = $("show-objects").checked ? (row.objects || []).filter((o) =>
     Array.isArray(o.position) && finite(o.position[0]) && finite(o.position[1])) : [];
-  const surfaces = $("show-surfaces").checked ? visible.flatMap((f) => f.surfaces || [])
-    .filter((s) => Array.isArray(s.position) && finite(s.position[0]) && finite(s.position[1])) : [];
+  const contacts = visible.flatMap(f=>f.surfaces || []).filter(s=>Array.isArray(s.position) && finite(s.position[0]) && finite(s.position[1]));
+  const surfaces = $("show-surfaces").checked ? contacts : [];
   const smooth = playing && layerEnabled("smooth-playback") && continuousSamples(row, next);
   const amount = smooth ? Math.max(0, Math.min(1, (time - row.time_us) / (next.time_us - row.time_us))) : 0;
   const positions = new Map();
+  const animated = new Map();
   const traces = new Map();
   for (const f of fighters) {
     const following = smooth && next.fighters.find((item) => item.id === f.id);
-    positions.set(f.id, continuousFighter(f, following)
-      ? {x: f.x + (following.x - f.x) * amount, y: f.y + (following.y - f.y) * amount}
-      : {x: f.x, y: f.y});
+    const visual = continuousFighter(f, following) ? BattleCanvas.interpolateFighter(f, following, amount) : f;
+    animated.set(f.id, visual);
+    positions.set(f.id, {x: visual.x, y: visual.y});
     traces.set(f.id, layerEnabled("show-trails") ? fighterTrail(row, f) : [f]);
   }
   // Include both endpoints in the viewport so camera fitting cannot counteract smoothing.
@@ -388,18 +395,25 @@ function renderArena(row, time = row.time_us, next = null) {
     const following = smooth && next.fighters.find((item) => item.id === f.id);
     return [...traces.get(f.id), ...(continuousFighter(f, following) ? [following] : [])];
   });
-  const xs = [...bounds.map((f) => f.x), ...objects.map((o) => o.position[0]), ...surfaces.map((s) => s.position[0])];
-  const ys = [...bounds.map((f) => f.y), ...objects.map((o) => o.position[1]), ...surfaces.map((s) => s.position[1])];
-  const left = Math.min(-120, ...xs) - 20, right = Math.max(120, ...xs) + 20;
-  const bottom = Math.min(-60, ...ys) - 20, top = Math.max(120, ...ys) + 20;
-  const x = (value) => 30 + ((value - left) / (right - left)) * 740;
-  const y = (value) => 330 - ((value - bottom) / (top - bottom)) * 300;
+  const stage = BattleCanvas.stageInfo(row.stage);
+  const cameraPoints = bounds.length ? bounds.map(f=>({...f,height:BattleCanvas.fighterMetrics(f).height})) :
+    objects.map(o=>({x:o.position[0],y:o.position[1]}));
+  const {x, y, scale: worldScale} = BattleCanvas.camera(cameraPoints, stage);
   const backdrop = cachedImage(recordedStageArt(row));
-  if (backdrop) BattleCanvas.drawImageCover(ctx, backdrop, 800, 360);
+  BattleCanvas.drawStage(ctx, stage, backdrop, x, y);
+  if (stage.form === "normal" && !/Battlefield|Final Destination|Training|ShamFight/.test(stage.name)) {
+    const floors = contacts.filter(s=>s.side === "down").sort((a,b)=>a.position[0]-b.position[0]);
+    for(let i=1;i<floors.length;i++) {
+      const a=floors[i-1].position,b=floors[i].position;
+      if(b[0]-a[0] >= 10 && b[0]-a[0] <= 220 && Math.abs(b[1]-a[1])<1) {
+        paint("line",{x1:x(a[0]),y1:y(a[1]),x2:x(b[0]),y2:y(b[1]),stroke:"#d5c4a0","stroke-width":8,opacity:0.65,"data-cue":"inferred-contact-span"});
+      }
+    }
+  }
   paint("line", {x1: 30, y1: y(0), x2: 770, y2: y(0), stroke: "#67758c", "stroke-dasharray": "5 5"});
   paint("text", {x: 36, y: 24, fill: "#d5deec", "font-size": 12},
-    "Telemetry map · auto-fit world XY · y=0 is not a platform");
-  paint("text", {x: 36, y: 344, fill: "#c1ccdc", "font-size": 11},
+    `${stage.name} · ${stage.form} · proportional world XY · illustrative stage`);
+  paint("text", {x: 36, y: 438, fill: "#c1ccdc", "font-size": 11},
     "Art / combat cues are illustrative · not confirmed animation, geometry or collision");
   for (const s of surfaces) {
     paint("circle", {cx: x(s.position[0]), cy: y(s.position[1]), r: 4, fill: "#9be0b2"});
@@ -417,6 +431,8 @@ function renderArena(row, time = row.time_us, next = null) {
   for (const f of fighters) {
     const color = colors[Number.isInteger(f.slot) && f.slot >= 0 ? f.slot % colors.length : 0];
     const position = positions.get(f.id), px = x(position.x), py = y(position.y);
+    const height = BattleCanvas.fighterMetrics(f).height * worldScale;
+    const centerY = py - height * 0.5;
     const trace = traces.get(f.id);
     if (trace.length > 1)
       paint("polyline", {points: trace.map((point) => `${x(point.x)},${y(point.y)}`).join(" "),
@@ -426,24 +442,32 @@ function renderArena(row, time = row.time_us, next = null) {
       const shield = Array.isArray(f.shield) && finite(f.shield[0]) && finite(f.shield[1]) && f.shield[1] > 0
         ? Math.max(0, Math.min(1, f.shield[0] / f.shield[1])) : null;
       if (/guard|shield/i.test(f.status_name || ""))
-        paint("ellipse", {cx: px, cy: py - 24, rx: 30 * (shield == null ? 1 : 0.3 + 0.7 * shield), ry: 34 * (shield == null ? 1 : 0.3 + 0.7 * shield), fill: color, "fill-opacity": 0.22,
+        paint("ellipse", {cx: px, cy: centerY, rx: height * 0.6 * (shield == null ? 1 : 0.3 + 0.7 * shield), ry: height * 0.65 * (shield == null ? 1 : 0.3 + 0.7 * shield), fill: color, "fill-opacity": 0.22,
           stroke: color, "stroke-width": 2, "stroke-dasharray": shield == null ? "4 4" : "none", "data-cue": "inferred-shield"});
       if (shield != null) {
         paint("path", {d: `M ${px - 22} ${py + 13} h 44`, stroke: "#273448", "stroke-width": 4});
         paint("path", {d: `M ${px - 22} ${py + 13} h ${44 * shield}`, stroke: color, "stroke-width": 4,
           "data-cue": "shield-health"});
       }
-      const previousRow = records.find((sample) => sample.index === row.index - 1);
-      const previous = previousRow?.fighters.find((item) => item.id === f.id);
-      const damageRise = continuousSamples(previousRow, row) && continuousFighter(previous, f) &&
-        finite(f.damage) && finite(previous.damage) && f.damage > previous.damage;
-      const age = Math.max(0, time - row.time_us);
+      let damageTime = null;
+      let newer = row, current = f;
+      let offset = records.findIndex(sample => sample.index === row.index);
+      while (offset > 0 && time - newer.time_us < 180000) {
+        const older = records[--offset], previous = older.fighters.find(item => item.id === f.id);
+        if (!continuousSamples(older, newer) || !continuousFighter(previous, current)) break;
+        if (finite(current.damage) && finite(previous.damage) && current.damage > previous.damage) {
+          damageTime = newer.time_us; break;
+        }
+        newer = older; current = previous;
+      }
+      const damageRise = damageTime !== null;
+      const age = damageRise ? Math.max(0, time - damageTime) : 180000;
       if (damageRise && age < 180000) {
         const progress = age / 180000;
         for (let i = 0; i < 8; i++) {
-          const angle = i * Math.PI / 4, inner = 20 + progress * 12, outer = inner + 10;
-          paint("line", {x1: px + Math.cos(angle) * inner, y1: py - 16 + Math.sin(angle) * inner,
-            x2: px + Math.cos(angle) * outer, y2: py - 16 + Math.sin(angle) * outer,
+          const angle = i * Math.PI / 4, inner = height * (0.35 + progress * 0.2), outer = inner + height * 0.2;
+          paint("line", {x1: px + Math.cos(angle) * inner, y1: centerY + Math.sin(angle) * inner,
+            x2: px + Math.cos(angle) * outer, y2: centerY + Math.sin(angle) * outer,
             stroke: "#ffe0a1", "stroke-width": 3, opacity: 1 - progress, "data-cue": "inferred-damage-spark"});
         }
       }
@@ -455,15 +479,20 @@ function renderArena(row, time = row.time_us, next = null) {
           fill: "none", stroke: "#ffd18a", "stroke-width": 2, "data-cue": "inferred-knockback"});
       }
       if (finite(f.battle?.active_attacks) && f.battle.active_attacks > 0)
-        paint("ellipse", {cx: px, cy: py - 16, rx: 28, ry: 25, fill: "none", stroke: "#ffb36b",
+        paint("ellipse", {cx: px, cy: centerY, rx: height * 0.55, ry: height * 0.5, fill: "none", stroke: "#ffb36b",
           "stroke-width": 2, "stroke-dasharray": "3 6", "data-cue": "inferred-attack-activity"});
       if (f.stopped === true || f.damage_stop === true)
         paint("path", {d: `M ${px - 8} ${py - 48} v 9 m 6 -9 v 9`, stroke: "#ffe0a1", "stroke-width": 3,
           "data-cue": "observed-stop"});
     }
-    if ($("show-portraits").checked)
-      BattleCanvas.drawFighter(ctx, f, px, py, row.index);
-    else paint("circle", {cx: px, cy: py, r: 12, fill: color});
+    if ($("show-portraits").checked) {
+      paint("ellipse", {cx: px, cy: py + 3, rx: height * 0.28, ry: height * 0.06, fill: "#080d19", opacity: f.situation === 0 ? 0.3 : 0.08});
+      ctx.save(); ctx.translate(px, py);
+      const fighterScale = worldScale;
+      ctx.scale(fighterScale, fighterScale);
+      BattleCanvas.drawFighter(ctx, animated.get(f.id), 0, 0, row.index);
+      ctx.restore();
+    } else paint("circle", {cx: px, cy: py, r: 12, fill: color});
     if ($("show-labels").checked) {
       paint("text", {x: px + 18, y: py - 30, fill: color, "font-size": 13, "font-weight": 700},
         `${f.name} · ${finite(f.damage) ? scalarText(f.damage, 1) + "%" : "damage unknown"}`);
@@ -473,6 +502,16 @@ function renderArena(row, time = row.time_us, next = null) {
     if (finite(f.facing) && f.facing !== 0)
       paint("line", {x1: px, y1: py, x2: px + Math.sign(f.facing) * 20, y2: py, stroke: color, "stroke-width": 3});
   }
+  if ($("show-labels").checked) visible.slice(0, 8).forEach((f, index) => {
+    const width = Math.min(170, 760 / Math.max(1, visible.length)), hx = 20 + index * width;
+    const color = colors[(f.slot >= 0 ? f.slot : index) % colors.length];
+    paint("rect", {x: hx, y: 385, width: width - 5, height: 35, fill: "#101827", opacity: 0.85});
+    const portrait = cachedImage(portraitAssets.get(f.kind));
+    if (portrait) { ctx.save(); ctx.beginPath(); ctx.rect(hx,385,32,35); ctx.clip(); ctx.drawImage(portrait,hx,385,32,35); ctx.restore(); }
+    paint("text", {x: hx + 36, y: 398, fill: color, "font-size": 10}, f.name);
+    paint("text", {x: hx + 36, y: 415, fill: "#fff1dd", "font-size": 16, "font-weight": 700},
+      `${finite(f.damage) ? f.damage.toFixed(1) + "%" : "?"} · ${f.stocks ?? "?"}`);
+  });
 }
 function renderRecordedGeometry(row, x, y) {
   const details = (row.geometry || []).filter((d) => d.availability === "available" && d.values &&
@@ -729,7 +768,7 @@ async function seek(time = null, start = 0, resume = false) {
     renderSample(records[0]);
     if (resume && playing) {
       playOrigin = performance.now();
-      playTime = records[0]?.time_us || 0;
+      playTime = time == null ? records[0]?.time_us || 0 : Math.max(records[0]?.time_us || 0, time);
     }
   } catch (error) {
     if (current === generation && request === seekGeneration) {

@@ -376,6 +376,7 @@ fn dodged() -> SpotDodge {
         reach: 12.,
     });
     assert_eq!(d.sample(true, c, ts).requested, MAPPER_ZR);
+    d.mapped_dodge(0, 2);
     assert_eq!(
         d.sample(
             true,
@@ -778,5 +779,85 @@ fn configured_shield_recipes_cannot_enable_unshielded_native_automatic_inputs() 
             assert!(!tool.configured_committed());
             assert!(tool.target().is_none());
         }
+    }
+}
+
+#[test]
+fn shield_tail_allows_known_immediate_punish_but_not_unknown_or_late_contact() {
+    use kirby_assist_core::fighters::native_states::status;
+    let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
+    let sequence = recipe("auto_shield_grab", 20., 24., "input:r:0:0:4");
+    for (startup, deadline, ready, expected) in [
+        (Some(6.), Some(7.), true, MAPPER_R),
+        (Some(6.), Some(6.), true, MAPPER_ZR),
+        (None, Some(7.), true, MAPPER_ZR),
+        (Some(6.), None, true, MAPPER_ZR),
+        (Some(6.), Some(7.), false, MAPPER_ZR),
+    ] {
+        let mut tool = OutOfShield::new();
+        let mut c = own(kind, status::GUARD_DAMAGE, 0.);
+        let config = AutomaticConfig { shield_grab: Some(&sequence), backup: None };
+        tool.sample_automatic_configured(true, c, lc(c), [None; 8], None, true,
+            20., startup, settings(kind), config);
+        c.status = status::GUARD;
+        c.frame = 1.;
+        c.can_grab = ready;
+        let mut enemy = opponent(status::ATTACK, 8., 0., 1.);
+        enemy.actionable_in = deadline;
+        enemy.vulnerable_in = Some(0.);
+        let out = tool.sample_automatic_configured(true, c, lc(c), [None; 8], Some(enemy),
+            true, 20., startup, settings(kind), config);
+        assert_ne!(out.requested & expected, 0, "startup {startup:?}, deadline {deadline:?}, ready {ready}");
+    }
+}
+
+#[test]
+fn missing_guard_clocks_hold_conservatively_then_release_with_bounded_wait() {
+    use kirby_assist_core::fighters::native_states::status;
+    let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
+    let mut tool = OutOfShield::new();
+    let mut c = own(kind, status::GUARD_DAMAGE, 0.);
+    c.motion = kirby_assist_core::shared::timing::NO_MOTION_KIND;
+    let config = AutomaticConfig::default();
+    tool.sample_automatic_configured(true, c, lc(c), [None; 8], None, true,
+        20., Some(6.), settings(kind), config);
+    c.status = status::GUARD;
+    for poll in 1..=24 {
+        let out = tool.sample_automatic_configured(true, c, lc(c), [None; 8], None, true,
+            20., Some(6.), settings(kind), config);
+        assert_eq!(out.requested & MAPPER_ZR != 0, poll < 24);
+    }
+}
+
+#[test]
+fn shield_tail_direct_up_b_uses_catalog_contact_and_never_retimes_delayed_recipe() {
+    use kirby_assist_core::fighters::native_states::status;
+    let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
+    let startup = kirby_assist_core::fighters::fighter_data::fighter(kind).unwrap()
+        .numeric_stat("outofshield.1").unwrap();
+    for (delay, deadline, ready, expected) in [
+        (0, startup + 1., true, MAPPER_B),
+        (0, startup, true, MAPPER_ZR),
+        (0, startup + 1., false, MAPPER_ZR),
+        (1, startup + 1., true, MAPPER_ZR),
+    ] {
+        let mut sequence = recipe("auto_shield_backup", 20., 24., "up_b:4");
+        sequence.start_delay = delay;
+        let config = AutomaticConfig { shield_grab: None, backup: Some(&sequence) };
+        let mut tool = OutOfShield::new();
+        let mut c = own(kind, status::GUARD_DAMAGE, 0.);
+        c.can_grab = false;
+        tool.sample_automatic_configured(true, c, lc(c), [None; 8], None, true,
+            20., None, settings(kind), config);
+        c.status = status::GUARD;
+        c.frame = 1.;
+        c.can_up_special = ready;
+        let mut enemy = opponent(status::ATTACK, -8., 0., 1.);
+        enemy.actionable_in = Some(deadline);
+        enemy.vulnerable_in = Some(0.);
+        let out = tool.sample_automatic_configured(true, c, lc(c), [None; 8], Some(enemy),
+            true, 20., None, settings(kind), config);
+        assert_ne!(out.requested & expected, 0, "delay {delay}, deadline {deadline}, ready {ready}");
+        if expected == MAPPER_ZR { assert_eq!(out.requested & MAPPER_B, 0); }
     }
 }

@@ -133,6 +133,8 @@ pub(super) fn mapper_action_intents(state: &mut State, inputs: MapperIntentInput
             Owner::Spacing,
             state.presentation.settings_menu.as_ref().is_some_and(|m| {
                 m.auto_spacing_held()
+                    && (state.combat.spacing.output().controller.owned != 0
+                        || state.combat.spacing.output().controller.stick.is_some())
                     && !state.survival.autopilot_guarding
                     && state.survival.oos.output().owned == 0
                     && !m.preview_slot().is_some_and(|slot| slot.is_button())
@@ -465,7 +467,7 @@ pub(super) fn arbitrate_owner(
         // Stop the old script, not just this packet; otherwise its
         // delayed B/Up step could resume after receipt expiry.
         if let Some(owner) = winner {
-            state.delivery.action_owner.release(owner);
+            state.cancel_rejected_sequence(owner);
         }
         winner = None;
         selected = ControllerOutput::default();

@@ -369,13 +369,14 @@ fn native_acceptance_releases_and_the_same_grab_cannot_retrigger_after_roster_re
     let mut moved = [None; 8];
     moved[5] = Some(Target { frame: 4.0, ..t });
     assert_eq!(tool.sample(true, context(1.0), moved).requested, 0);
-    // A rewind alone (including rollback) cannot authorize a second dodge.
+    // A same-id/status/motion rewind starts a fresh observed grab event.
     tool.cancel_response();
     assert_eq!(
         tool.sample(true, context(2.0), roster(Target { frame: 0., ..t }))
             .requested,
-        0
+        MAPPER_ZR
     );
+    tool.cancel_pending();
     // A positively observed end rearms the next real grab.
     tool.observe_statuses(&[Some((t.id, 0)), None, None, None, None, None, None, None]);
     assert_eq!(

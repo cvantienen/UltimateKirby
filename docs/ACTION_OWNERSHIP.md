@@ -52,8 +52,10 @@ and stale outputs, not queue them for later replay.
 
 Cancellation preserves physical edge history so a held trigger cannot silently
 restart a cancelled recipe. Missing scope, stale publication, route loss and
-reset invalidate work. A still-current event may qualify after handoff; ended
-or consumed events are not deferred attacks.
+reset invalidate work. A still-current, unattempted event may qualify after temporary handoff; ended
+or consumed events are not deferred attacks. Grab-receipt rejection discards the
+rejected sequence itself rather than leaving delayed non-grab actions queued.
+An unavailable old observation cannot cancel a newer accepted publication.
 
 ## Delivery and extension
 

@@ -161,11 +161,10 @@ pub use scope::{
     automatic_start_status, automatic_target_available, automatic_up_b_receipt_status,
     automatic_up_b_status, AutomaticObservationScope,
 };
-/// An automatic reaction tape: delivered holds survive observation gaps and a
-/// pending Grab/Up-B is rejected after manual takeoff.
+/// An automatic reaction tape: gaps inside delivered holds are safe, but missed
+/// boundaries abort without replaying or retiming authored inputs.
 pub(crate) fn automatic_plan(sequence: Sequence, enemy: Opponent) -> InputTimeline {
     let mut plan = InputTimeline::new(sequence, enemy);
-    plan.allow_continuous_progress();
     plan.guard_automatic_ground_actions();
     plan
 }
@@ -484,6 +483,14 @@ impl Runtime {
         }
         self.clear_output();
     }
+    /// Temporary owners cancel playback, not untouched observed events.
+    /// This preserves event eligibility, never playback continuity or queued inputs.
+    pub fn suspend(&mut self) {
+        if let Some(engine) = self.engine.as_mut() {
+            engine.suspend();
+        }
+        self.clear_output();
+    }
     pub fn reset(&mut self) {
         *self = Self::new();
     }
@@ -577,6 +584,11 @@ impl Engine {
         self.up_b.disarm();
         self.feedback = Feedback::Cancelled;
     }
+    /// Untouched events remain eligible only while fresh native observations
+    /// continue the same event; cancelled committed events stay consumed.
+    pub fn suspend(&mut self) {
+        self.cancel();
+    }
     /// Rebuild the per-slot event memory from this poll. A consumed event whose
     /// actor is missing stays consumed until a different status is observed.
     /// `origin_x` additionally follows each target's side and roll crossing.
@@ -664,10 +676,14 @@ impl Engine {
         }
         let out = plan.sample(settings, c, follow, None, 0.);
         if plan.finished() {
+            self.feedback = if plan.completion_reason() == Some("completed") {
+                Feedback::Finished
+            } else {
+                Feedback::Cancelled
+            };
             self.plan = None;
             self.target = None;
             self.active_control = None;
-            self.feedback = Feedback::Finished
         }
         out
     }

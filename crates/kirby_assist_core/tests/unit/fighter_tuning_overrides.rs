@@ -24,7 +24,6 @@ fn retreat_stick_settings_round_trip_and_display_as_percentages() {
     let mut menu = crate::settings_menu::MenuSelection::new(&p);
     menu.tuning = loaded;
     menu.set_training_category(3);
-    menu.tuning_group = 7;
     let body = menu.recipe_panel(&p).body.join("\n");
     assert!(body.contains("Spacing: max ground retreat stick %: 35%"), "{body}");
     assert!(body.contains("Spacing: max air retreat stick %: 0%"), "{body}");

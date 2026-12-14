@@ -228,6 +228,9 @@ pub struct GameplayContext {
     pub can_grab: bool,
     /// Whether the controlled fighter can currently perform a tilt.
     pub can_tilt: bool,
+    /// Direction-specific native readiness; None preserves legacy can_tilt callers.
+    pub can_forward_tilt: Option<bool>,
+    pub can_up_tilt: Option<bool>,
     /// Whether the controlled fighter can currently perform a down tilt.
     pub can_down_tilt: bool,
     /// Whether the controlled fighter can currently perform a down special.

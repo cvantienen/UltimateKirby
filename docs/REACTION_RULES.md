@@ -71,7 +71,15 @@ current unconsumed event may qualify when readiness returns.
 A committed response locks its target and consumes the event; later targets do
 not steal it and cancellation does not replay it. Tapes own their scheduled
 inputs, including neutral waits. Native progress spends duration; stop and
-duplicate observations do not. Unsafe gaps cancel rather than burst missed taps.
+duplicate observations do not. Unsafe gaps cancel rather than burst missed taps;
+no crossed input boundary is rebased to replay the next tap later. Temporary
+ownership suppression cancels committed playback without consuming fresh events
+that never acquired playback. Those events remain eligible only while current
+native event observations continue; missing/ended events expire.
+
+A missing locked follow observation does not cancel a remaining literal-only
+tail. Spatial/opponent-relative steps still need the current locked target,
+and pending Up-B delivery receipts still require fresh finite target facts.
 `ground_only` constrains playback separately from starting admission.
 
 A usable immediate Auto-react Up-B can replace an **undelivered** automatic grab.

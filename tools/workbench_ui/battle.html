@@ -129,7 +129,13 @@
             not original game animations. Optional smoothing stays between valid
             observations and never bridges missing fighters or recording gaps.
             Time is measured in microseconds—not assumed simulation frames.
-            Stage art is illustrative, not a calibrated collision mesh; hit effects
+            Automatic backgrounds use native stage IDs, including Omega and
+            Battlefield variants. Stage thumbnails stay at preview size rather
+            than being stretched into scenery. The 16:9 camera, fighters, and
+            platforms share one world scale. Contact spans are illustrative and
+            do not prove continuous ground or a calibrated collision mesh.
+            Articulated poses use recorded motion
+            frames and status; portraits identify fighters in the HUD. Hit effects
             do not establish attacker attribution.
           </p>
           <div class="controls">
@@ -160,7 +166,7 @@
           ><output id="clock">0.000s</output
           ><canvas
             id="arena"
-            width="800" height="360"
+            width="800" height="450"
             role="img"
             aria-label="Stylized recorded fighter replay; details available in sample tables"
           >Recorded fighter details are available below.</canvas>

@@ -239,9 +239,6 @@ pub(super) unsafe fn collect_spacing(
         && kirby_assist_core::policies::auto_spacing::input_available(
             p.fighter_kind, p.own.native.status, p.own.native.situation, recovery_remaining,
         );
-    let vertical = target.is_some_and(|enemy| {
-        (enemy.position[1] - position[1]).abs() > (enemy.position[0] - position[0]).abs()
-    });
     let ground_ready = available
         && p.own.native.situation == kirby_assist_core::fighters::native_states::situation::GROUND
         && (matches!(
@@ -286,15 +283,16 @@ pub(super) unsafe fn collect_spacing(
         } else {
             [false; 2]
         },
-        can_tilt: ground_ready
+        can_forward_tilt: Some(ground_ready
             && game::transition_enabled(
                 p.object,
-                if vertical {
-                    kirby_assist_core::fighters::native_states::transition_terms::CONT_ATTACK_HI3
-                } else {
-                    kirby_assist_core::fighters::native_states::transition_terms::CONT_ATTACK_S3
-                },
-            ),
+                kirby_assist_core::fighters::native_states::transition_terms::CONT_ATTACK_S3,
+            )),
+        can_up_tilt: Some(ground_ready
+            && game::transition_enabled(
+                p.object,
+                kirby_assist_core::fighters::native_states::transition_terms::CONT_ATTACK_HI3,
+            )),
         can_down_tilt: ground_ready
             && game::transition_enabled(
                 p.object,
