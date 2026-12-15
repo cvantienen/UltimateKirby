@@ -369,3 +369,17 @@ fn report_writes_stay_in_bounds_and_invalid_sticks_preserve_all_bytes() {
         }
     }
 }
+
+#[test]
+fn idle_render_returns_before_clock_locks_or_imgui() {
+    let menu = include_str!("../../../src/live/settings_menu/menu.rs");
+    let draw = menu.split("unsafe extern \"C\" fn draw()").nth(1).unwrap()
+        .split("include!(\"presentation.rs\")").next().unwrap();
+    let idle = draw.find("if !toast_requested && hud.is_none() && !menu_visible").unwrap();
+    let early = draw[idle..].find("return;").unwrap() + idle;
+    for marker in ["Instant::now()", ".try_lock()", "display_size()"] {
+        assert!(early < draw.find(marker).unwrap());
+    }
+    assert!(!menu.contains("thread_local!"));
+    assert!(!draw.contains("println!"));
+}

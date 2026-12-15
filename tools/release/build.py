@@ -156,23 +156,23 @@ def build_standard(env: dict[str, str], *, diagnostic=False) -> Path:
     else:
         summary = standard_release_summary()
     command = [cargo, "skyline", "build", "--release"]
-    target_dir = ROOT / "target"
+    target_dir = ROOT / Path(env.get("CARGO_TARGET_DIR") or "target").expanduser()
     if feature:
         target_dir /= feature
         command += ["--features", feature]
-        env = {**env, "CARGO_TARGET_DIR": str(target_dir)}
+    target_dir = target_dir.resolve()
+    env["CARGO_TARGET_DIR"] = str(target_dir)
     # Stage 1: Cargo/Skyline compiles Rust and produces the NRO. check=True
     # stops this script on any build failure; it does not package an older NRO
     # as if the current build succeeded. Cargo itself does not create our ZIP.
     subprocess.run(command, cwd=ROOT, env=env, check=True)
     binary = (target_dir / "aarch64-skyline-switch/release/libkirby_assist.nro").read_bytes()
-    if binary[0x10:0x14] != b"NRO0":
-        raise RuntimeError("Build did not produce the expected NRO format")
+    tool_paths.validate_nro(binary)
 
     install = f"""Kirby Assist {RELEASE_VERSION} - Standard BUILD
 
-Close Smash fully. Copy atmosphere/ and ultimate/ to the SD-card root,
-replacing only this mod's plugin. Configuration is not included or read.
+Close Smash fully. Copy atmosphere/ to the SD-card root, replacing only this
+mod's plugin. Configuration is not included.
 Standard defers its live command hook until common loads, then restores
 the GUI/master workers and configuration-controlled battle recorder. Requires NRO
 Hook and ONE matching libimgui_smash.nro host; neither host is bundled here.
@@ -218,11 +218,11 @@ Restore Standard afterwards using the uploader without that flag.
         "persistent_workers_available": True,
         "command_hook_deferred_until_common": True,
         "attack_source_tracking_enabled": not diagnostic,
-        "passive_mapper_hook_enabled": diagnostic,
+        "passive_mapper_hook_enabled": False,
         "configuration_startup_enabled": True,
-        "native_signature_resolution_enabled": True,
-        "passive_observe_commands_hook_enabled": diagnostic,
-        "passive_hook_deferred_until_common": diagnostic,
+        "native_signature_resolution_enabled": not diagnostic,
+        "passive_observe_commands_hook_enabled": False,
+        "passive_hook_deferred_until_common": False,
         "passive_hook_invocation_logging_enabled": diagnostic,
         "controller_assistance_enabled": not diagnostic,
         "input_mapper_enabled": not diagnostic,
@@ -234,9 +234,8 @@ Restore Standard afterwards using the uploader without that flag.
         "requires_imgui_smash_host": True,
         "explicit_plugin_logging": True,
         "training_live_analysis": True,
-        "continuous_udp_stream": True,
+        "continuous_udp_stream": False,
         "continuous_udp_startup_enabled": False,
-        "continuous_udp_port": 4244,
         "plugin_sha256": hashlib.sha256(binary).hexdigest(),
         "hardware_logging_check_performed": False,
         "system_runtime_telemetry_audited": False,
@@ -290,9 +289,7 @@ def copy_release_output(source: Path, destination: Path) -> None:
     obsolete = destination / "fighter_configs.json"
     if obsolete.is_file() or obsolete.is_symlink():
         obsolete.unlink()
-    files = (PLUGIN, Path(RELEASE_SUMMARY_NAME))
-    if source.name == "Diagnostic":
-        files += (Path("VALIDATION.json"),)
+    files = (PLUGIN, Path(RELEASE_SUMMARY_NAME), Path("VALIDATION.json"))
     for file in files:
         target = destination / file.name
         target.write_bytes((source / file).read_bytes())

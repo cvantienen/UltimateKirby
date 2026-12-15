@@ -87,3 +87,19 @@ fn startup_settings_use_only_central_section_or_rust_defaults() {
     assert!(config.controls.auto_tech);
     assert!(kirby_assist_core::central_config::parse("[universal.settings]\nauto_tech=true").is_err());
 }
+
+#[test]
+fn bad_fighter_files_keep_the_admitted_catalog_and_allow_later_files() {
+    let profiles = FighterProfiles::default();
+    let mut catalog = Catalog::parse_toml("").unwrap();
+    let kirby = "[kirby.neutral.first]\nstart_delay=0\nactions='wait:1'\n";
+    merge_fighter_file(&mut catalog, &profiles, "kirby", kirby).unwrap();
+    let admitted = catalog.clone();
+    assert!(merge_fighter_file(&mut catalog, &profiles, "kirby", "invalid TOML").is_err());
+    assert!(merge_fighter_file(&mut catalog, &profiles, "lucina", kirby).is_err());
+    assert!(merge_fighter_file(&mut catalog, &profiles, "kirby", kirby).is_err());
+    assert_eq!(catalog, admitted);
+    let lucina = "[lucina.neutral.second]\nstart_delay=0\nactions='wait:1'\n";
+    merge_fighter_file(&mut catalog, &profiles, "lucina", lucina).unwrap();
+    assert_eq!(catalog.len(), 2);
+}

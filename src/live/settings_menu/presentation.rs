@@ -208,6 +208,81 @@ unsafe fn section(label: &CStr, tint: ImVec4_c) {
     igPopStyleColor(1);
 }
 
+// Keep the controller legend pinned even at the smallest saved panel width.
+fn legend(view: &Snapshot, width: f32, line: f32) -> &CStr {
+    if width < line * 22.0 || view.focus.is_some() {
+        if view.actions_open {
+            c"Hold L: Up/Down select | Right activate | R3 close actions | ZL/ZR pages | Minus close"
+        } else if view.battle_logs {
+            c"Hold L: ZL/ZR pages | Minus close"
+        } else if view.focus.is_some() {
+            c"Hold L: Up/Down select | Left/Right adjust | R3 actions | ZL/ZR pages | Minus close"
+        } else {
+            c"Hold L: D-pad adjust | R3 actions | ZL/ZR pages | Minus close"
+        }
+    } else {
+        view.direct_controls.as_deref().unwrap_or(c"Hold L: D-pad adjust | R3 actions | ZL/ZR pages | Minus close")
+    }
+}
+
+unsafe fn page_strip(view: &Snapshot, scale: f32) {
+    let width = igGetContentRegionAvail().x.max(1.0);
+    let line = igGetTextLineHeight();
+    let count = view.categories.len();
+    if count == 0 { return; }
+    let active = (view.training_category as usize).min(count - 1);
+    let gap = 12.0 * scale;
+    let labels: f32 = view.categories.iter().map(|s| measure_text(s, f32::MAX).x).sum();
+    let p = igGetCursorScreenPos();
+    let draw = igGetWindowDrawList();
+    let tint = accent(view);
+    let full = labels + gap * count as f32 <= width && !view.training_tab_focus;
+    if full {
+        let space = (width - labels) / count as f32;
+        let mut offset = 0.0;
+        for (i, label) in view.categories.iter().enumerate() {
+            let span = measure_text(label, f32::MAX).x + space;
+            if i == active {
+                ImDrawList_AddRectFilled(draw, ImVec2_c { x: p.x + offset, y: p.y },
+                    ImVec2_c { x: p.x + offset + span, y: p.y + line },
+                    igGetColorU32_Vec4(color(tint.x, tint.y, tint.z, 0.16)), 3.0 * scale, 0 as _);
+            }
+            if i == 0 { igSetCursorPosX(igGetCursorPosX() + space * 0.5); }
+            else { igSameLine(0.0, space); }
+            section(label, if i == active { tint } else { palette::muted() });
+            offset += span;
+        }
+    } else {
+        icon_label(&view.categories[active], category_icon(active), scale, tint);
+    }
+    // A six-segment page index survives even when only the active title fits.
+    let p = igGetCursorScreenPos();
+    let span = width / count as f32;
+    for i in 0..count {
+        ImDrawList_AddRectFilled(draw,
+            ImVec2_c { x: p.x + i as f32 * span, y: p.y },
+            ImVec2_c { x: p.x + (i + 1) as f32 * span - (2.0 * scale).min(span * 0.2), y: p.y + 2.0 * scale },
+            igGetColorU32_Vec4(if i == active { tint } else { color(0.45, 0.55, 0.68, 0.28) }),
+            scale, 0 as _);
+    }
+    igDummy(ImVec2_c { x: width, y: 2.0 * scale });
+    let position = measure_text(&view.position, f32::MAX).x;
+    let location = measure_text(&view.location, f32::MAX).x;
+    if location + position + gap + line * 1.2 <= width {
+        icon_label(&view.location, category_icon(active), scale, palette::text());
+        igSameLine(igGetCursorPosX() + width - position, 0.0);
+        section(&view.position, tint);
+    } else if view.actions_open {
+        section(c"Actions", palette::action());
+        if measure_text(c"Actions", f32::MAX).x + gap + position <= width {
+            igSameLine(igGetCursorPosX() + width - position, 0.0);
+            section(&view.position, tint);
+        }
+    } else if position <= width {
+        section(&view.position, tint);
+    }
+}
+
 /// Draws the cached panel frame, heading, content, and status within display bounds.
 unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     // Keep padding and controls proportional to the selected font, not just the display.
@@ -216,20 +291,15 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     let gap = 6.0 * scale;
     let [width, max_height] = view.appearance.panel_size(display.x, display.y);
     igPushFont(std::ptr::null_mut(), text_size);
-    let compact_controls = c"Hold L: D-pad edit | R3 actions | ZL/ZR pages | Minus close";
-    let footer = view.direct_controls.as_deref().unwrap_or(compact_controls);
-    let content_width = (width - 8.0 * scale).max(1.0);
-    let height = if view.battle_logs {
-        let log_lines = [
-            c"Battle log: SD error and retry pending",
-            c"Saved: 999999   Failed: 999999",
-            c"Records: 999999   Samples observed: 999999",
-            c"Skipped callbacks: 999999",
-            c"SD: /ultimate/kirby_assist/battle_logs/",
-        ];
-        let rows: f32 = log_lines.iter().map(|line| measure_text(line, content_width).y
-            + igGetTextLineHeightWithSpacing()).sum();
-        (rows + measure_text(footer, content_width).y + 72.0 * scale).min(max_height)
+    let content_width = (width - (12.0 * scale).max(32.0)).max(1.0);
+    let footer = legend(view, content_width, text_size);
+    let log = (view.battle_logs && !view.actions_open).then(recording_lines);
+    let status_height = view.status.as_ref().map_or(0.0, |text| {
+        measure_text(text, (content_width - text_size * 1.2).max(1.0)).y + 4.0 * scale
+    });
+    let height = if let Some(rows) = &log {
+        let body: f32 = rows.iter().map(|(text, _)| measure_text(text, content_width).y + 3.0 * scale).sum();
+        (body + status_height + measure_text(footer, content_width).y + 2.0 * text_size + 34.0 * scale + 26.0).min(max_height)
     } else if view.mode == 1 {
         max_height
     } else {
@@ -238,15 +308,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
                 .iter()
                 .enumerate()
                 .map(|(index, _)| {
-                    let action = matches!(
-                        view.body_widgets.get(index),
-                        Some(view::PanelWidget::Action { .. })
-                    );
-                    let inset = if action {
-                        igGetTextLineHeightWithSpacing() * 0.9
-                    } else {
-                        0.0
-                    };
+                    let inset = widget_inset(view, index, scale);
                     body_row_height(view, index, (content_width - inset).max(1.0), scale)
                         + igGetTextLineHeightWithSpacing()
                         - igGetTextLineHeight()
@@ -256,17 +318,15 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
         } else {
             view.values
                 .iter()
-                .map(|value| value_row_height(value, content_width, scale) + 3.0 * scale)
+                .map(|value| value_row_height(value, content_width, scale) + 3.0 * scale
+                    + if row_break(value.row) { 1.0 + 3.0 * scale } else { 0.0 })
                 .sum()
         };
-        let status = view.status.as_ref().map_or(0.0, |text| {
-            measure_text(text, content_width).y + 4.0 * scale
-        });
         (rows
-            + status
+            + status_height
             + igGetTextLineHeightWithSpacing()
             + measure_text(footer, content_width).y
-            + 30.0 * scale)
+            + 45.0 * scale + 16.0)
             .min(max_height)
     };
     for (slot, value) in [
@@ -274,8 +334,8 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
             let (r, g, b) = view.appearance.surface();
             color(r, g, b, view.appearance.opacity as f32 / 100.0)
         }),
-        (ImGuiCol_Border, color(0.18, 0.19, 0.23, 0.65)),
-        (ImGuiCol_Separator, color(0.18, 0.19, 0.23, 0.65)),
+        (ImGuiCol_Border, color(0.40, 0.51, 0.65, 0.48)),
+        (ImGuiCol_Separator, color(0.40, 0.51, 0.65, 0.28)),
         (ImGuiCol_Text, color(0.91, 0.94, 0.98, 1.0)),
         (ImGuiCol_FrameBg, color(0.09, 0.10, 0.12, 1.0)),
         (ImGuiCol_ChildBg, color(0.0, 0.0, 0.0, 0.0)),
@@ -289,7 +349,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
         ImGuiStyleVar_WindowRounding as _,
         view.appearance.rounding as f32 * scale,
     );
-    push_style_spacing(ImGuiStyleVar_WindowPadding as _, 4.0 * scale, 3.0 * scale);
+    push_style_spacing(ImGuiStyleVar_WindowPadding as _, 6.0 * scale, 5.0 * scale);
     push_style_spacing(ImGuiStyleVar_ItemSpacing as _, gap, 3.0 * scale);
     push_style_spacing(ImGuiStyleVar_FramePadding as _, 4.0 * scale, 2.0 * scale);
     style::design::push_theme(accent(view), scale);
@@ -319,7 +379,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
         std::ptr::null_mut(),
         OVERLAY_FLAGS & !(ImGuiWindowFlags_AlwaysAutoResize as i32),
     ) {
-        draw_card_contents(view, display, scale);
+        draw_card_contents(view, display, scale, log.as_deref());
     }
     igEnd();
     style::design::pop_theme();
@@ -336,27 +396,8 @@ unsafe fn value_row_height(value: &view::SavedChoice, width: f32, scale: f32) ->
 }
 
 /// The compact heading and navigation leave the controller-focused list room to scroll.
-unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
-    let current = view.categories.get(view.training_category as usize);
-    let header_start = igGetCursorScreenPos();
-    let header_width = igGetContentRegionAvail().x.max(1.0);
-    ImDrawList_AddRectFilled(
-        igGetWindowDrawList(),
-        header_start,
-        ImVec2_c {
-            x: header_start.x + header_width,
-            y: header_start.y + 2.0 * scale,
-        },
-        igGetColorU32_Vec4(accent(view)),
-        1.0,
-        0 as _,
-    );
-    icon_label(
-        current.map_or(c"KIRBY ASSIST", |label| label.as_c_str()),
-        category_icon(view.training_category as usize),
-        scale,
-        accent(view),
-    );
+unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32, log: Option<&[LogLine]>) {
+    page_strip(view, scale);
     if view.training_category == 2 && view.mode == 0 && view.appearance.show_help {
         use kirby_assist_core::settings_menu::MenuRow::*;
         let hint = match view.row {
@@ -380,21 +421,15 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
             ManualAssist => c"Enables movement and posture tools",
             _ => c"",
         };
-        let hint_width = measure_text(hint, f32::MAX).x;
-        let title_width = current.map_or(0., |title| measure_text(title, f32::MAX).x);
-        if hint_width > 0. && title_width + hint_width + 3. * igGetTextLineHeight() < header_width {
-            igSameLine(0., 10. * scale);
+        if !view.actions_open && !hint.to_bytes().is_empty()
+            && igGetContentRegionAvail().y > igGetTextLineHeightWithSpacing() * 7.0 {
             section(hint, palette::muted());
         }
     }
     igSeparator();
     let line = igGetTextLineHeightWithSpacing();
     let available = igGetContentRegionAvail();
-    let footer = if let Some(controls) = &view.direct_controls {
-        controls.as_c_str()
-    } else {
-        c"Hold L: D-pad edit | R3 actions | ZL/ZR pages | Minus close"
-    };
+    let footer = legend(view, available.x, igGetTextLineHeight());
     let footer_height = measure_text(footer, available.x.max(1.0)).y;
     let status = view.status.as_ref();
     let status_height = status.map_or(0.0, |status| {
@@ -407,14 +442,25 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let height = (available.y - footer_height - status_height - 12.0 * scale).max(1.0);
     let shown = begin_child(c"##workspace", ImVec2_c { x: 0.0, y: height }, true);
     if shown {
-        if view.battle_logs && view.focus.is_none() {
-            draw_recording_status(scale);
+        if let Some(rows) = log {
+            let inner = (height - (line - igGetTextLineHeight())).max(1.0);
+            if begin_child(c"##log_metrics", ImVec2_c { x: 0.0, y: inner }, true) {
+                for (index, (text, tint)) in rows.iter().enumerate() {
+                    if index == 0 || (index == 3 && rows.len() > 4) {
+                        style::design::surface(measure_text(text, igGetContentRegionAvail().x.max(1.)).y, scale, *tint, false);
+                    }
+                    section(text, *tint);
+                }
+                follow_log_overflow(inner);
+            }
+            igEndChild();
         } else if view.focus.is_some()
             || view.values.is_empty()
             || view.mode != 0
             || view.row.slot().is_some() && !view.body.is_empty()
         {
             if view.mode == 0
+                && view.focus.is_none()
                 && view.row.slot().is_some()
                 && igGetContentRegionAvail().y >= line * 8.0
             {
@@ -447,7 +493,7 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 igSeparator();
                 section(c"SEQUENCE PREVIEW", palette::muted());
             }
-            draw_timing_preview(view, scale);
+            if !view.actions_open { draw_timing_preview(view, scale); }
             draw_recipe_body(view, display, scale);
         } else {
             draw_value_rows(view, scale);
@@ -495,7 +541,7 @@ unsafe fn draw_timing_preview(view: &Snapshot, scale: f32) {
                 y: p.y,
             },
             ImVec2_c {
-                x: p.x + offset + segment,
+                x: p.x + offset + segment - scale.min(segment * 0.15),
                 y: p.y + height,
             },
             igGetColorU32_Vec4(tint),
@@ -625,7 +671,12 @@ pub(super) fn footer_tint(line: &CStr) -> ImVec4_c {
     }
 }
 
-/// Draws cached selectable rows and updates focus only when its identity changes.
+// These dividers have no cursor index or input behavior.
+fn row_break(row: kirby_assist_core::settings_menu::MenuRow) -> bool {
+    use kirby_assist_core::settings_menu::MenuRow::*;
+    matches!(row, DpadUp | L3Sequence | GrabDodge | AutoLedge | AutoTech | ComboAssist | TiltTurn)
+}
+
 unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
     let (start, end, _) = view.row_window();
     if view.values.is_empty() {
@@ -642,11 +693,14 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             true,
         );
     if visible {
-        // Editors retain the focused option; navigation uses the available height.
+        // Slight breaks mark related bindings without introducing selectable headers.
         for value in view.values[start..end]
             .iter()
             .filter(|v| view.mode == 0 || v.row == view.row)
         {
+            if view.mode == 0 && !view.training_tab_focus && row_break(value.row) {
+                igSeparator();
+            }
             let selected = value.row == view.row
                 && view.focus.is_none()
                 && !view.training_tab_focus
@@ -670,6 +724,14 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
     }
     if scroll_rows {
         igEndChild();
+    }
+}
+
+unsafe fn widget_inset(view: &Snapshot, index: usize, scale: f32) -> f32 {
+    match view.body_widgets.get(index) {
+        Some(view::PanelWidget::Action { .. }) => igGetTextLineHeightWithSpacing() * 0.9 + 6.0 * scale,
+        Some(view::PanelWidget::Choice { .. } | view::PanelWidget::Field { .. }) => 0.0,
+        _ => 6.0 * scale,
     }
 }
 
@@ -729,8 +791,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
         0.0
     };
     let spacing = igGetTextLineHeightWithSpacing() - igGetTextLineHeight();
-    let height =
-        (igGetContentRegionAvail().y - spacing * 2.0 - 12.0 * scale - notice_height).max(1.0);
+    let height = (igGetContentRegionAvail().y - spacing * 2.0 - notice_height).max(1.0);
     let mut overflow = false;
     let shown = begin_child(c"##recipe_actions", ImVec2_c { x: 0.0, y: height }, true);
     if shown {
@@ -757,11 +818,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                 view.body_widgets.get(index),
                 Some(view::PanelWidget::Action { .. })
             );
-            let inset = if action {
-                igGetTextLineHeightWithSpacing() * 0.9
-            } else {
-                0.0
-            };
+            let inset = widget_inset(view, index, scale);
             let width = (igGetContentRegionAvail().x - inset).max(1.0);
             let row_height = body_row_height(view, index, width, scale);
             if !matches!(
@@ -779,6 +836,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                     focused,
                 );
             }
+            if inset > 0.0 { igIndent(6.0 * scale); }
             if action {
                 draw_icon(
                     action_icon(line),
@@ -789,7 +847,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                         palette::action()
                     },
                 );
-                igIndent(inset);
+                igIndent(inset - 6.0 * scale);
             }
             match view.body_widgets.get(index) {
                 Some(
@@ -826,9 +884,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                     }
                 }
             }
-            if action {
-                igUnindent(inset);
-            }
+            if inset > 0.0 { igUnindent(inset); }
             igPopStyleColor(1);
             if focused {
                 keep_focus_visible(row_start);
@@ -891,45 +947,82 @@ unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec2_c) {
     igPopFont();
 }
 
-unsafe fn draw_recording_status(scale: f32) {
+// The diagnostics page has no input cursor. At extreme font sizes show
+// successive, slightly overlapping sections without claiming another button.
+unsafe fn follow_log_overflow(height: f32) {
+    use std::time::Instant;
+    std::thread_local! {
+        static CLOCK: std::cell::Cell<Option<(Instant, Instant)>> = const { std::cell::Cell::new(None) };
+    }
+    let content = igGetCursorPosY();
+    let step = (height - igGetTextLineHeightWithSpacing()).max(height * 0.5);
+    let overflow = (content - height).max(0.0);
+    if overflow < 1.0 {
+        igSetScrollY(0.0);
+        CLOCK.with(|clock| clock.set(None));
+        return;
+    }
+    let now = Instant::now();
+    let page = CLOCK.with(|clock| {
+        let start = clock.get().filter(|(_, previous)| now.duration_since(*previous).as_millis() < 500)
+            .map_or(now, |(start, _)| start);
+        clock.set(Some((start, now)));
+        now.duration_since(start).as_secs() / 6
+    });
+    let count = (overflow / step).ceil() as u64 + 1;
+    igSetScrollY(((page % count) as f32 * step).min(overflow));
+}
+
+type LogLine = (std::ffi::CString, ImVec4_c);
+
+// Take one coherent recorder snapshot for measurement and drawing.
+fn recording_lines() -> Vec<LogLine> {
+    use crate::game_reader::recording::EndReason;
     let status = crate::game_reader::recording_status();
-    let message = if let Some(error) = status.startup_error {
-        format!("Battle log: {error}")
-    } else if !status.enabled {
-        "Battle log: disabled".to_owned()
-    } else if let Some(error) = status.last_error {
-        format!(
-            "Battle log: SD error {error:?} ({:?}); retry pending",
-            status.last_os_error
-        )
-    } else if let Some(error) = status.capture_error {
-        format!("Battle log: {error}; {} records", status.records)
-    } else if status.waiting_for_idle {
-        format!("Battle log: waiting for idle; {} records", status.records)
-    } else if status.pending {
-        "Battle log: save pending".to_owned()
-    } else if status.recording {
-        format!("Battle log: recording {} samples", status.records)
-    } else {
-        format!(
-            "Battle log: {} saved; {} samples observed",
-            status.saved, status.samples
-        )
+    let mut rows = Vec::with_capacity(10);
+    let mut push = |text: String, tint| {
+        if let Ok(text) = std::ffi::CString::new(text) { rows.push((text, tint)); }
     };
-    if let Ok(message) = std::ffi::CString::new(message) {
-        icon_label(&message, MenuIcon::Save, scale, palette::muted());
+    let (message, tint) = if let Some(error) = status.startup_error {
+        (error.to_owned(), palette::error())
+    } else if !status.enabled {
+        ("Recording disabled".to_owned(), palette::muted())
+    } else if let Some(error) = status.last_error {
+        (format!("SD error {error:?} ({:?}) / Retry pending", status.last_os_error), palette::error())
+    } else if let Some(error) = status.capture_error {
+        (error.to_owned(), palette::warning())
+    } else if status.waiting_for_idle {
+        ("Waiting for idle to save".to_owned(), palette::warning())
+    } else if status.pending {
+        ("Save pending".to_owned(), palette::action())
+    } else if status.recording {
+        ("Recording".to_owned(), palette::success())
+    } else {
+        ("Ready".to_owned(), palette::success())
+    };
+    push(message, tint);
+    let records = status.quality.map_or(status.records, |q| q.metrics.records);
+    push(format!("Saved: {}    Failed: {}    Skipped callbacks: {}", status.saved, status.failed, status.skipped), palette::text());
+    push(format!("Records: {records}    Samples observed: {}", status.samples), palette::text());
+    if let Some(q) = status.quality {
+        let m = q.metrics;
+        let (phase, tint) = match q.end_reason {
+            Some(EndReason::Ended) => ("Match ended", palette::success()),
+            Some(EndReason::Truncated) => ("Buffer full", palette::error()),
+            Some(_) => ("Interrupted", palette::warning()),
+            None => ("Current match", palette::action()),
+        };
+        let health = |bad| if bad { palette::warning() } else { palette::text() };
+        push(format!("{phase}    Gaps {}    Longest interval {:.1} ms", m.gaps, q.longest_interval_us as f64 / 1000.0), tint);
+        push(format!("Fighter samples missing {}    Incomplete {}", m.missing_fighters, q.incomplete_fighters),
+            health(m.missing_fighters > 0 || q.incomplete_fighters > 0));
+        push(format!("Stale {}    Duplicate {}    Out of order {}", q.stale, q.duplicate_updates, q.out_of_order),
+            health(q.stale > 0 || q.duplicate_updates > 0 || q.out_of_order > 0));
+        push(format!("Omitted callbacks {}    Inputs {}    Queries {}", m.omitted_callbacks, m.omitted_controllers, m.omitted_queries),
+            health(m.omitted_callbacks > 0 || m.omitted_controllers > 0 || m.omitted_queries > 0));
+        push(format!("Unavailable queries {}    Full buffer drops {}", m.omitted_unavailable_queries, m.dropped_on_full),
+            health(m.omitted_unavailable_queries > 0 || m.dropped_on_full > 0));
     }
-    for text in [
-        format!("Saved: {}   Failed: {}", status.saved, status.failed),
-        format!(
-            "Records: {}   Samples observed: {}",
-            status.records, status.samples
-        ),
-        format!("Skipped callbacks: {}", status.skipped),
-        "SD: /ultimate/kirby_assist/battle_logs/".to_owned(),
-    ] {
-        if let Ok(text) = std::ffi::CString::new(text) {
-            card_text(&text);
-        }
-    }
+    push("SD: /ultimate/kirby_assist/battle_logs/".to_owned(), palette::muted());
+    rows
 }

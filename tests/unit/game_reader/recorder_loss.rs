@@ -6,7 +6,7 @@ fn sample(now: Instant, generation: u64, update: u64) -> MatchSample {
 #[test]
 fn atomic_contention_retains_update_once_and_never_crosses_generation() {
     let now = Instant::now();
-    let service = Service { state: Mutex::new(State::new(Recording::new(4096).unwrap(), now)),
+    let service = Service { lifecycle: AtomicU64::new(ACTIVE), state: Mutex::new(State::new(Recording::new(4096).unwrap(), now)),
         losses: std::array::from_fn(|_| LossSlot::new()), unlocated: AtomicU64::new(0) };
     let mut state = service.state.lock().unwrap();
     state.observe(sample(now, 1, 1), now);
@@ -47,7 +47,7 @@ fn rejected_and_missing_updates_have_distinct_ranges_without_inferred_times() {
 #[test]
 fn atomic_queue_exhaustion_reports_unlocated_lower_bound() {
     let now = Instant::now();
-    let service = Service { state: Mutex::new(State::new(Recording::new(4096).unwrap(), now)),
+    let service = Service { lifecycle: AtomicU64::new(ACTIVE), state: Mutex::new(State::new(Recording::new(4096).unwrap(), now)),
         losses: std::array::from_fn(|_| LossSlot::new()), unlocated: AtomicU64::new(0) };
     for update in 1..=9 { service.contend(&sample(now, 2, update), 0, 0, 1); }
     let mut state = service.state.lock().unwrap();
@@ -127,7 +127,7 @@ fn rejected_geometry_reports_count_time_and_coverage_without_wrong_update() {
 #[test]
 fn contended_geometry_preserves_detail_and_overflow_counts() {
     let now = Instant::now();
-    let service = Service { state: Mutex::new(State::new(Recording::new(4096).unwrap(), now)),
+    let service = Service { lifecycle: AtomicU64::new(ACTIVE), state: Mutex::new(State::new(Recording::new(4096).unwrap(), now)),
         losses: std::array::from_fn(|_| LossSlot::new()), unlocated: AtomicU64::new(0) };
     let mut state = service.state.lock().unwrap();
     state.observe(sample(now, 1, 1), now);
@@ -162,4 +162,30 @@ fn contended_end_discards_old_packets_and_losses_before_new_match() {
     assert_eq!(state.buffer.as_ref().unwrap().metrics().omitted_controllers, 0);
     assert!(LOCAL_PACKETS.lock().unwrap().drain(None, now).0.iter().all(Option::is_none));
     assert_eq!(PACKET_CONTENTION.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn contended_result_survives_idle_and_a_new_active_callback() {
+    let now = Instant::now();
+    let service = Service { lifecycle: AtomicU64::new(ACTIVE),
+        state: Mutex::new(State::new(Recording::new(4096).unwrap(), now)),
+        losses: std::array::from_fn(|_| LossSlot::new()), unlocated: AtomicU64::new(0) };
+    let mut state = service.state.lock().unwrap();
+    state.observe(sample(now, 7, 1), now);
+    service.signal(5);
+    service.signal(ENDED | IDLE);
+    service.signal(INTERRUPTED);
+    service.signal(ACTIVE);
+    service.apply_events(&mut state);
+    assert!(service.active());
+    assert_eq!(state.buffer.as_ref().unwrap().bytes()[120], 5);
+    assert_eq!(state.status().quality.unwrap().end_reason, Some(EndReason::Ended));
+    assert!(state.take_job(now + SAVE_GRACE * 2, service.active()).is_none());
+    drop(state);
+    service.signal(IDLE);
+    assert!(!service.active());
+    let mut state = service.state.lock().unwrap();
+    let job = state.take_job(now + SAVE_GRACE * 2, false).unwrap();
+    state.complete(job, Ok(()));
+    assert_eq!(state.status().quality.unwrap().metrics.records, 1);
 }

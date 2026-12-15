@@ -9,6 +9,7 @@ from unittest.mock import patch
 import zipfile
 
 import build as builder
+from nro_fixture import nro_fixture
 
 
 class BuildTests(unittest.TestCase):
@@ -89,7 +90,7 @@ class BuildTests(unittest.TestCase):
             standard.write_bytes(b"standard")
             binary = root / "target/diagnostic/aarch64-skyline-switch/release/libkirby_assist.nro"
             binary.parent.mkdir(parents=True)
-            binary.write_bytes(bytes(16) + b"NRO0diagnostic")
+            binary.write_bytes(nro_fixture(b"diagnostic"))
             with patch.object(builder, "ROOT", root), patch.object(builder, "cargo_command", return_value=("cargo", {})), \
                     patch.object(builder, "read_release_summary", return_value=b"description"), \
                     patch.object(builder, "documentation_files", return_value={}), \
@@ -227,13 +228,13 @@ class BuildTests(unittest.TestCase):
             root = Path(directory)
             binary = root / "target/aarch64-skyline-switch/release/libkirby_assist.nro"
             binary.parent.mkdir(parents=True)
-            binary.write_bytes(b"\0" * 16 + b"NRO0" + b"fixture")
+            binary.write_bytes(nro_fixture())
             with patch.object(builder, "ROOT", root), patch.object(builder, "cargo_command", return_value=("cargo", {})), \
                     patch.object(builder, "standard_release_summary", return_value=b"fixture"), \
                     patch.object(builder, "documentation_files", return_value={}), \
                     patch.object(builder.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
                 output = builder.build_standard({})
-            run.assert_called_once_with(["cargo", "skyline", "build", "--release"], cwd=root, env={}, check=True)
+            run.assert_called_once_with(["cargo", "skyline", "build", "--release"], cwd=root, env={"CARGO_TARGET_DIR": str(root / "target")}, check=True)
             self.assertEqual(output.name, f"kirby_assist-{builder.RELEASE_VERSION}-Standard.zip")
             self.assertFalse((root / "releases/Standard/ultimate").exists())
             with zipfile.ZipFile(output) as archive:
@@ -295,7 +296,7 @@ class BuildTests(unittest.TestCase):
             previous.mkdir()
             (previous / "keep.zip").write_bytes(b"preserve")
             def fake_build(env):
-                for file in (builder.PLUGIN, Path(builder.RELEASE_SUMMARY_NAME)):
+                for file in (builder.PLUGIN, Path(builder.RELEASE_SUMMARY_NAME), Path("VALIDATION.json")):
                     target = stage / file
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(b"fixture")
@@ -325,3 +326,25 @@ class BuildTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_standard_uses_configured_target_directory_and_never_packages_default_artifact(tmp_path):
+    default = tmp_path / "target/aarch64-skyline-switch/release/libkirby_assist.nro"
+    default.parent.mkdir(parents=True)
+    default.write_bytes(nro_fixture(b"stale"))
+
+    def cargo(command, *, cwd, env, check):
+        assert check and cwd == tmp_path
+        assert Path(env["CARGO_TARGET_DIR"]) == tmp_path / "alternate"
+        binary = Path(env["CARGO_TARGET_DIR"]) / "aarch64-skyline-switch/release/libkirby_assist.nro"
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(nro_fixture(b"current"))
+
+    with patch.object(builder, "ROOT", tmp_path), \
+         patch.object(builder, "cargo_command", return_value=("cargo", {"CARGO_TARGET_DIR": "alternate"})), \
+         patch.object(builder, "standard_release_summary", return_value=b"fixture"), \
+         patch.object(builder, "documentation_files", return_value={}), \
+         patch.object(builder.subprocess, "run", side_effect=cargo):
+        output = builder.build_standard({})
+    with zipfile.ZipFile(output) as archive:
+        assert archive.read(str(builder.PLUGIN)) == nro_fixture(b"current")

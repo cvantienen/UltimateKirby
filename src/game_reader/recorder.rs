@@ -11,7 +11,12 @@ const OBSERVATION_TIMEOUT: Duration = Duration::from_millis(250);
 const SAVE_GRACE: Duration = Duration::from_millis(500);
 static SERVICE: OnceLock<Service> = OnceLock::new();
 // Unknown/silent observations never clear activity; only phase() authorizes saving.
-static ACTIVE: AtomicBool = AtomicBool::new(true);
+const ACTIVE: u64 = 1 << 8;
+const IDLE: u64 = 1 << 9;
+const ENDED: u64 = 1 << 10;
+const INTERRUPTED: u64 = 1 << 11;
+const WAS_ACTIVE: u64 = 1 << 12;
+const WINNERS: u64 = 0xff;
 static STARTUP_FAILURE: AtomicU64 = AtomicU64::new(0);
 static CONTENDED_SAMPLES: AtomicU64 = AtomicU64::new(0);
 static LOCAL_PACKETS: Mutex<super::local_packets::Packets> = Mutex::new(super::local_packets::Packets::new());
@@ -43,7 +48,23 @@ fn loss_reason(error: &RecordingError, truncated: bool) -> LossReason {
     }
 }
 
+/// Quality of the retained match, including while the writer owns its bytes.
+/// Update IDs count sampler observations. They are not simulation frame IDs.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct MatchQuality {
+    pub generation: u64,
+    pub metrics: super::recording::RecordingMetrics,
+    pub end_reason: Option<EndReason>,
+    pub stale: u64,
+    pub duplicate_updates: u64,
+    pub out_of_order: u64,
+    pub incomplete_fighters: u64,
+    pub longest_interval_us: u64,
+}
+
 pub(super) struct State {
+    quality: Option<MatchQuality>,
+    last_capture: Option<Instant>,
     buffer: Option<Recording>,
     last_observed_update: Option<u64>,
     pending: bool,
@@ -66,6 +87,7 @@ pub(super) struct State {
 impl State {
     pub(super) fn new(buffer: Recording, now: Instant) -> Self {
         Self {
+            quality: None, last_capture: None,
             buffer: Some(buffer), last_observed_update: None,
             pending: false, generation: None, skipped_generation: None, writing: false,
             last_sample: None, inactive_since: now, phase_active: true,
@@ -112,6 +134,8 @@ impl State {
                 self.skipped = self.skipped.saturating_add(1);
                 return;
             }
+            self.quality = Some(MatchQuality { generation: sample.generation, ..Default::default() });
+            self.last_capture = None;
             self.generation = Some(sample.generation);
             self.last_observed_update = None;
             self.counted_contention = [None; 8];
@@ -133,7 +157,26 @@ impl State {
         // A finalized full buffer retains its session until an actual end; it
         // must not be recycled by subsequent callbacks from that same match.
         match buffer.append_with_objects(&sample, objects) {
-            Ok(_) => {
+            Ok(super::recording::AppendOutcome::Truncated) => {
+                self.capture_error = Some("recording full");
+                self.skipped = self.skipped.saturating_add(1);
+            }
+            Ok(super::recording::AppendOutcome::Recorded) => {
+                if let Some(q) = self.quality.as_mut() {
+                    if let Some(last) = self.last_capture.replace(sample.captured) {
+                        let interval = sample.captured.saturating_duration_since(last);
+                        q.longest_interval_us = q.longest_interval_us.max(interval.as_micros().min(u64::MAX as u128) as u64);
+                    }
+                    for fighter in sample.fighters.iter().flatten() {
+                        if fighter.situation != kirby_assist_core::fighters::native_states::situation::UNAVAILABLE
+                            && (fighter.additional.battle.is_none() || fighter.additional.jumps.is_none()
+                                || fighter.additional.shield.is_none() || fighter.additional.hit_status.is_none()
+                                || fighter.stocks.is_none())
+                        {
+                            q.incomplete_fighters = q.incomplete_fighters.saturating_add(1);
+                        }
+                    }
+                }
                 self.capture_error = None;
                 if let Some(previous) = previous_update {
                     if sample.update > previous.saturating_add(1) {
@@ -143,6 +186,16 @@ impl State {
                 }
             },
             Err(error) => {
+                if let Some(q) = self.quality.as_mut() {
+                    match error {
+                        RecordingError::StaleSample => q.stale = q.stale.saturating_add(1),
+                        RecordingError::UpdateOutOfOrder if previous_update == Some(sample.update) =>
+                            q.duplicate_updates = q.duplicate_updates.saturating_add(1),
+                        RecordingError::TimestampOutOfOrder | RecordingError::UpdateOutOfOrder =>
+                            q.out_of_order = q.out_of_order.saturating_add(1),
+                        _ => {}
+                    }
+                }
                 self.capture_error = Some(match error {
                     super::recording::RecordingError::StaleSample => "stale sample",
                     super::recording::RecordingError::GenerationChanged => "match generation changed",
@@ -226,6 +279,7 @@ impl State {
             || self.retry_after.is_some_and(|deadline| now < deadline) {
             return None;
         }
+        self.quality = self.match_quality();
         let buffer = self.buffer.take()?;
         self.pending = false;
         self.writing = true;
@@ -255,8 +309,17 @@ impl State {
         self.buffer = Some(buffer);
     }
 
+    fn match_quality(&self) -> Option<MatchQuality> {
+        let mut quality = self.quality?;
+        if let Some(buffer) = self.buffer.as_ref().filter(|b| b.generation() == Some(quality.generation)) {
+            quality.metrics = buffer.metrics();
+            quality.end_reason = buffer.finish_reason();
+        }
+        Some(quality)
+    }
+
     pub(super) fn status(&self) -> Status {
-        Status { enabled: self.buffer.is_some() || self.writing,
+        Status { quality: self.match_quality(), enabled: self.buffer.is_some() || self.writing,
             recording: self.buffer.as_ref().is_some_and(|buffer| buffer.is_active()),
             pending: self.pending || self.writing, saved: self.saved,
             failed: self.failed, skipped: self.skipped,
@@ -269,19 +332,10 @@ impl State {
 }
 
 pub fn phase(active: bool) {
-    // Publish activity before taking the lock to block a worker immediately.
-    // Publish idle only after updating the grace deadline under the lock.
-    if active { ACTIVE.store(true, Ordering::Release); }
-    else { super::objects::clear(); }
-    let Some(service) = SERVICE.get() else { return; };
-    let Ok(mut state) = service.state.try_lock() else { return; };
-    if !active && ACTIVE.load(Ordering::Acquire) {
-        // A previous active callback may have missed this lock. Its atomic
-        // publication still requires a fresh idle grace period.
-        state.phase_active = true;
+    if !active { super::objects::clear(); }
+    if let Some(service) = SERVICE.get() {
+        service.signal(if active { ACTIVE } else { IDLE });
     }
-    state.phase(active, Instant::now());
-    if !active { ACTIVE.store(false, Ordering::Release); }
 }
 
 struct LossSlot {
@@ -306,8 +360,58 @@ impl LossSlot {
             geometry: AtomicU64::new(0), geometry_dropped: AtomicU64::new(0), geometry_unavailable: AtomicU64::new(0) }
     }
 }
-struct Service { state: Mutex<State>, losses: [LossSlot; 8], unlocated: AtomicU64 }
+struct Service { lifecycle: AtomicU64, state: Mutex<State>, losses: [LossSlot; 8], unlocated: AtomicU64 }
 impl Service {
+    // Keep terminal facts until a lock holder consumes them. A newer active
+    // phase blocks saving immediately, even when an older end is still queued.
+    fn signal(&self, event: u64) {
+        if event == ACTIVE {
+            self.lifecycle.fetch_or(ACTIVE, Ordering::AcqRel);
+        } else {
+            let mut old = self.lifecycle.load(Ordering::Acquire);
+            loop {
+                let next = if event & IDLE != 0 {
+                    let grace = if old & ACTIVE != 0 { WAS_ACTIVE } else { 0 };
+                    (old & !ACTIVE) | event | grace
+                } else if event & WINNERS != 0 {
+                    // Each verified mask already includes ties. Never combine results.
+                    (old & !WINNERS) | event
+                } else {
+                    old | event
+                };
+                match self.lifecycle.compare_exchange_weak(old, next, Ordering::AcqRel, Ordering::Acquire) {
+                    Ok(_) => break,
+                    Err(current) => old = current,
+                }
+            }
+        }
+        if let Ok(mut state) = self.state.try_lock() {
+            self.apply_events(&mut state);
+        }
+    }
+
+    fn active(&self) -> bool {
+        self.lifecycle.load(Ordering::Acquire) & (ACTIVE | WAS_ACTIVE) != 0
+    }
+
+    fn apply_events(&self, state: &mut State) {
+        let events = self.lifecycle.fetch_and(ACTIVE, Ordering::AcqRel);
+        let now = Instant::now();
+        if events & !ACTIVE != 0 { self.drain(state); }
+        if events & WINNERS != 0 {
+            state.result(super::recording::MatchResult { winners: (events & WINNERS) as u8 });
+        }
+        if events & WAS_ACTIVE != 0 { state.phase_active = true; }
+        if events & ENDED != 0 {
+            state.ended(now);
+        } else if events & IDLE != 0 {
+            state.phase(false, now);
+        } else if events & INTERRUPTED != 0 {
+            state.end(now, EndReason::Interrupted);
+        }
+        if events & ACTIVE != 0 { state.phase(true, now); }
+    }
+
     fn contend(&self, sample: &MatchSample, queries: usize, controllers: usize, domain: u8) {
         self.contend_coverage(sample, queries, controllers, domain, Default::default());
     }
@@ -391,6 +495,7 @@ impl Service {
 
 #[derive(Clone, Copy, Default)]
 pub struct Status {
+    pub quality: Option<MatchQuality>,
     pub enabled: bool,
     pub recording: bool,
     pub pending: bool,
@@ -418,7 +523,7 @@ pub fn install(enabled: bool, max_mib: u32) {
         return;
     };
     let state = State::new(buffer, Instant::now());
-    let service = Service { state: Mutex::new(state), losses: std::array::from_fn(|_| LossSlot::new()), unlocated: AtomicU64::new(0) };
+    let service = Service { lifecycle: AtomicU64::new(ACTIVE), state: Mutex::new(state), losses: std::array::from_fn(|_| LossSlot::new()), unlocated: AtomicU64::new(0) };
     if SERVICE.set(service).is_err() { return; }
     if std::thread::Builder::new().name("kirby-battle-save".into())
         .stack_size(512 * 1024).spawn(writer).is_err()
@@ -433,12 +538,13 @@ pub fn install(enabled: bool, max_mib: u32) {
 pub(crate) fn enabled() -> bool { SERVICE.get().is_some() && STARTUP_FAILURE.load(Ordering::Relaxed) == 0 }
 
 pub fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample]) {
-    ACTIVE.store(true, Ordering::Release);
     let Some(service) = SERVICE.get() else { return; };
+    service.lifecycle.fetch_or(ACTIVE, Ordering::AcqRel);
     let Ok(mut state) = service.state.try_lock() else {
         service.contend(&sample, 0, 0, 1);
         return;
     };
+    service.apply_events(&mut state);
     service.drain(&mut state);
     state.observe_objects(sample, Instant::now(), objects);
     service.drain(&mut state);
@@ -518,30 +624,16 @@ fn enrich_state(state: &mut State, sample: MatchSample, queries: &[super::record
 }
 
 pub fn end() {
-    finish(EndReason::Interrupted);
+    if let Some(service) = SERVICE.get() { service.signal(INTERRUPTED); }
 }
 
 pub fn result(result: super::recording::MatchResult) {
-    let Some(service) = SERVICE.get() else { return; };
-    let Ok(mut state) = service.state.try_lock() else { return; };
-    state.result(result);
+    if let Some(service) = SERVICE.get() { service.signal(u64::from(result.winners)); }
 }
 
 pub fn ended() {
     super::objects::clear();
-    let Some(service) = SERVICE.get() else { return; };
-    let Ok(mut state) = service.state.try_lock() else { return; };
-    service.drain(&mut state);
-    state.ended(Instant::now());
-    // A verified result authorizes idle even if subsequent scene callbacks stop.
-    ACTIVE.store(false, Ordering::Release);
-}
-
-fn finish(reason: EndReason) {
-    let Some(service) = SERVICE.get() else { return; };
-    let Ok(mut state) = service.state.try_lock() else { return; };
-    service.drain(&mut state);
-    state.end(Instant::now(), reason);
+    if let Some(service) = SERVICE.get() { service.signal(ENDED | IDLE); }
 }
 
 pub fn status() -> Status {
@@ -564,10 +656,11 @@ fn writer() {
         let Some(service) = SERVICE.get() else { return; };
         let job = {
             let Ok(mut state) = service.state.try_lock() else { continue; };
+            service.apply_events(&mut state);
             let now = Instant::now();
             service.drain(&mut state);
             state.timeout(now);
-            state.take_job(now, ACTIVE.load(Ordering::Acquire))
+            state.take_job(now, service.active())
         };
         let Some(buffer) = job else { continue; };
         let outcome = save(buffer.bytes());
@@ -583,7 +676,7 @@ mod loss_tests;
 
 pub(super) enum SaveError { Active, Io(std::io::Error) }
 fn save(bytes: &[u8]) -> Result<(), SaveError> {
-    save_to(LOG_DIRECTORY, bytes, || ACTIVE.load(Ordering::Acquire))
+    save_to(LOG_DIRECTORY, bytes, || SERVICE.get().is_none_or(Service::active))
 }
 
 pub(super) fn filename(stamp: Duration, precise: bool) -> String {

@@ -15,7 +15,8 @@
   "colors": {
     "skin": "#e0bd88",
     "pants": "#eec841",
-    "eyes": "#27344b"
+    "eyes": "#27344b",
+    "boots": "#a87342"
   },
   "animation": {
     "cadence": 0.5

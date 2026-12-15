@@ -11,7 +11,7 @@ extern crate self as imgui_api;
 #[path = "../../../src/game_reader/recorder.rs"]
 mod recorder;
 #[path = "../../../src/game_reader/recording.rs"]
-mod recording;
+pub mod recording;
 #[path = "../../../src/game_reader/sampling.rs"]
 mod sampling;
 #[path = "../../../src/game_reader/local_packets.rs"]
@@ -21,6 +21,7 @@ mod coordinator {
     pub(crate) fn packet_fence() -> Option<(u64, u64, std::time::Instant)> { None }
 }
 mod game_reader {
+    pub use crate::recording;
     pub const PROJECTILE_CAPABILITIES_AVAILABLE: bool = false;
     pub use crate::recorder::status as recording_status;
 }

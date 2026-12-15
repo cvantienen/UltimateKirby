@@ -1,6 +1,20 @@
 use super::*;
 
 #[test]
+fn startup_recovery_retains_settings_and_valid_templates() {
+    let valid = "[settings]\nauto_tech=true\n[template.valid]\nstart_delay=0\nactions='wait:1'\n";
+    let source = format!("{valid}[template.invalid]\nactions='wait:1, unsupported_move'\n");
+    assert!(parse(&source).is_err());
+    let (config, catalog, warnings) = parse_for_startup(&source).unwrap();
+    assert!(config.controls.auto_tech);
+    assert_eq!(catalog, parse(valid).unwrap().1);
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("[template.invalid]"));
+    assert!(parse_for_startup("[settings]\nauto_tech='true'\n").is_err());
+    assert!(parse_for_startup("[menu]\nscale='large'\n").is_err());
+}
+
+#[test]
 fn shared_settings_templates_and_menu_use_structured_sections() {
     let source = "[settings]\nauto_tech=true\ncontrol_layout='brother'\n[menu]\ntheme=3\n[template.defend]\nname='Shared shield'\nstart_delay=0\nactions='shield:4'\n";
     let (config, catalog) = parse(source).unwrap();
@@ -33,8 +47,8 @@ fn menu_save_preserves_settings_templates_and_structured_extensions() {
 }
 
 #[test]
-fn shipped_configuration_uses_only_central_schema() {
-    let source = include_str!("../../../../deployment/ultimate/kirby_assist/configs.toml");
+fn central_configuration_loads_settings_appearance_and_templates_together() {
+    let source = "[settings]\nauto_tech=true\n[menu]\ntheme=2\n[template.defend]\nstart_delay=0\nactions='shield:4'\n";
     parse(source).unwrap();
     appearance(source).unwrap();
 }

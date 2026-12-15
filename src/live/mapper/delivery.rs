@@ -410,6 +410,11 @@ impl Drop for RecordingLease {
             }
         }
         if let Some(sample) = self.sample {
+            // Timestamp mapped output before optional reads. This lease ends
+            // inside the synchronous mapper while the sample is still installed.
+            if game::queries::recording_enabled() && !std::thread::panicking() {
+                unsafe { game::queries::capture_recording_details(self.index); }
+            }
             game::queries::finish(sample);
         }
     }

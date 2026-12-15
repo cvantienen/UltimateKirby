@@ -18,13 +18,14 @@
     "skin": "#9b95ad",
     "pants": "#403943",
     "boots": "#8a8499",
-    "eyes": "#27344b"
+    "eyes": "#ec4c55",
+    "muzzle": "#d9d5e1"
   },
   "animation": {
     "cadence": 0.5
   },
   "model": {
-    "head": 1.08,
+    "head": 1.12,
     "shoulders": 1.17,
     "legs": 1.06,
     "hands": 1.12,

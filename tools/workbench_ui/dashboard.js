@@ -59,7 +59,7 @@ async function copyLog(id, selected = false) {
       : ""
     : target.textContent;
   if (!value) {
-    error(
+    showError(
       selected
         ? "Select text inside this log first."
         : "No visible log text to copy.",
@@ -72,7 +72,7 @@ async function copyLog(id, selected = false) {
       ? "Selected log text copied"
       : "Visible log copied";
   } catch (_) {
-    error(
+    showError(
       "Clipboard unavailable. Select the log text and use your system Copy shortcut.",
     );
   }
@@ -80,7 +80,7 @@ async function copyLog(id, selected = false) {
 function downloadLog(id) {
   const value = $(id).textContent;
   if (!value) {
-    error("No visible log text to export.");
+    showError("No visible log text to export.");
     return;
   }
   const url = URL.createObjectURL(
@@ -198,6 +198,7 @@ const workspaceSections = {
       ["editor", "Fighter editor"],
       ["sequences", "TOML transfers"],
       ["lanEditor", "Training connection"],
+      ["breakdown", "Recipe import"],
     ],
   },
   releases: {
@@ -205,6 +206,7 @@ const workspaceSections = {
     pages: [
       ["ship", "Build & upload"],
       ["history", "Release activity"],
+      ["helpers", "Script tools"],
     ],
   },
 };
@@ -213,8 +215,6 @@ const sectionPages = new Map(
     info.pages.map(([page]) => [page, section]),
   ),
 );
-sectionPages.set("breakdown", "workshop");
-sectionPages.set("helpers", "releases");
 const lastWorkspacePages = { workshop: "editor", releases: "ship" };
 function navigateWorkspace(name) {
   const section = Object.hasOwn(workspaceSections, name)
@@ -230,9 +230,12 @@ function navigateWorkspace(name) {
   if (current !== "home") lastWorkspacePages[current] = page;
   document.body.dataset.workspace = current;
   for (const button of document.querySelectorAll("#workbenchNav button")) {
-    const active = button.dataset.section === current;
+    const active = button.dataset.page
+      ? button.dataset.page === page
+      : button.dataset.section === current;
     button.classList.toggle("active", active);
-    button.setAttribute("aria-current", active ? "page" : "false");
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
   }
   for (const panel of document.querySelectorAll(".tab"))
     panel.classList.toggle("active", panel.id === page);
@@ -249,22 +252,31 @@ function navigateWorkspace(name) {
     button.onclick = () => tab(id);
     pages.append(button);
   }
-  $("workspace-advanced").hidden = !["workshop", "releases"].includes(current);
-  $("workspace-advanced").open = ["breakdown", "helpers"].includes(page);
-  $("workspace-advanced-button").textContent =
-    current === "workshop"
-      ? "Split combined source files…"
-      : "Run advanced helper…";
-  $("workspace-advanced-button").onclick = () =>
-    tab(current === "workshop" ? "breakdown" : "helpers");
   try {
     localStorage.setItem("wb-tab", page);
   } catch (_) {}
 }
 function openFtpSettings() {
   tab("ship");
-  $("ftp-settings").open = true;
+  $("switch1Host").focus();
   $("ftp-operations").scrollIntoView?.({ block: "nearest" });
+}
+function buildSidebar() {
+  for (const [section, info] of Object.entries(workspaceSections)) {
+    if (!info.pages.length) continue;
+    const group = document.createElement("div");
+    group.className = "nav-tools";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", info.label + " tools");
+    for (const [page, label] of info.pages) {
+      const button = document.createElement("button");
+      button.dataset.page = page;
+      button.textContent = label;
+      button.onclick = () => tab(page);
+      group.append(button);
+    }
+    document.querySelector(`#workbenchNav [data-section="${section}"]`).after(group);
+  }
 }
 function setSidebar(hidden) {
   document.body.classList.toggle("sidebar-hidden", hidden);
@@ -293,13 +305,33 @@ function updateHome(state) {
   $("home-training").textContent = state.lan_editor?.connected
     ? "Training connection: connected"
     : "Training connection: disconnected";
+  const rows = state.history || [];
+  const failed = rows.filter((row) => row.status === "failed").length;
+  $("home-activity-summary").textContent = rows.length
+    ? `${rows.length.toLocaleString()} recorded operations · ${failed.toLocaleString()} failed`
+    : "No recorded operations yet. Start with a workflow above.";
+  const recent = $("home-recent");
+  const signature = JSON.stringify(rows.slice(-3));
+  if (recent.dataset.signature === signature) return;
+  recent.dataset.signature = signature;
+  recent.replaceChildren();
+  for (const row of rows.slice(-3).reverse()) {
+    const item = document.createElement("li");
+    const title = document.createElement("strong");
+    title.textContent = [row.action, row.details?.version].filter(Boolean).join(" · ");
+    const outcome = document.createElement("span");
+    outcome.textContent = `${row.status} · ${new Date(row.time).toLocaleString()}`;
+    item.append(title, outcome);
+    recent.append(item);
+  }
 }
 function initDashboard() {
   for (const button of document.querySelectorAll(
     '[onclick="openFtpSettings()"]',
   ))
     button.onclick = openFtpSettings;
-  for (const button of document.querySelectorAll("#workbenchNav button"))
+  buildSidebar();
+  for (const button of document.querySelectorAll("#workbenchNav [data-section]"))
     button.onclick = () => tab(button.dataset.section);
   let saved = "home";
   try {

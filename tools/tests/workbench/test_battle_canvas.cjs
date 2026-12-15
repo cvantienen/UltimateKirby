@@ -126,7 +126,7 @@ function battleHarness() {
     return elements.get(id);
   };
   const storage = new Map();
-  const sandbox = {BattleCanvas:renderer, BattleObjects:require('../../workbench_ui/battle_objects.js'),BattleEffects:require('../../workbench_ui/battle_effects.js'), document:{getElementById:element, addEventListener(){}},
+  const sandbox = {BattleCanvas:renderer, BattleObjects:require('../../workbench_ui/battle_objects.js'),BattleEffects:require('../../workbench_ui/battle_effects.js'), performance:{now:()=>500}, document:{querySelectorAll:()=>[],getElementById:element, addEventListener(){}},
     window:{devicePixelRatio:1}, localStorage:{getItem:(key) => storage.get(key)},
     Path2D:class {}, Image:class {constructor(){this.complete=true;this.naturalWidth=800;this.naturalHeight=360;}},
     requestAnimationFrame(){}, fetch:async () => {throw Error("offline fixture");}, URLSearchParams,
@@ -165,4 +165,44 @@ test("local attack geometry remains a labeled inset; unavailable hurt status is 
   ]}, value => value+400, value => 300-value);`);
   assert.equal(h.ctx.calls.filter(([op]) => op === "stroke").length, 1);
   assert.ok(h.ctx.calls.some(([op,text]) => op === "fillText" && text.includes("not world aligned")));
+});
+
+test("recorded hitstop holds the running pose and prevents frame blending at entry",()=>{
+  const run={kind:0,status_name:"RUN",frame:5,vx:3,x:0,y:0};
+  const stopped={...run,damage_stop:true};
+  assert.deepEqual(renderer.pose(run,1),renderer.pose(stopped,99));
+  assert.equal(renderer.visualFighter(run,{...stopped,frame:9},0.5,1).frame,5);
+  assert.equal(renderer.pose({status_name:"CLIFF_CATCH"},1).attack,false);
+  const before={...run,status_name:"WAIT"};
+  assert.ok(renderer.visualFighter(before,run,0.5,2).visualPose);
+  assert.deepEqual(renderer.visualFighter(before,run,NaN,2).visualPose,renderer.pose(before,2));
+});
+test("directional poses use recorded motion and avoid unwinding completed spins",()=>{
+  const f={kind:6,frame:36,status_name:"ATTACK_AIR",battle:{motion_end:36,active_attacks:1}};
+  assert.ok(renderer.pose({...f,motion:"attack_air_hi"},0).arm < renderer.pose({...f,motion:"attack_air_lw"},0).arm);
+  const spin={...f,motion:"attack_air_n"};
+  const mixed=renderer.visualFighter(spin,{...f,motion:"wait",frame:0},0.5,20);
+  assert.ok(Math.abs(mixed.visualPose.rotation-2*Math.PI)<1e-8);
+});
+test("platform lips align with stage coordinates and omega stays flat",()=>{
+  for(const [id,count] of [[0,3],[1,0],[2,5],[3,0],[347,2],[7,3]]) {
+    const ctx=context(), info=renderer.stageInfo(id), view=renderer.camera([],info);
+    renderer.drawStage(ctx,info,null,view.x,view.y);
+    const lips=ctx.calls.filter(([op,x,y,w,h])=>op==="fillRect" && Math.abs(h-view.scale*0.52)<1e-8);
+    assert.equal(lips.length,count+1);
+    assert.equal(lips[0][2],view.y(0));
+    if(count) assert.equal(lips[1][2],view.y(27));
+  }
+});
+test("roster animates across a step and holds the recorded frame during stops",()=>{
+  const draw=f=>{const ctx=context();renderer.drawFighter(ctx,f,0,0,0);return ctx.calls;};
+  for(let kind=0;kind<94;kind++){
+    const f={kind,status_name:"RUN",frame:1,vx:3};
+    assert.notDeepEqual(draw(f),draw({...f,frame:5}),String(kind));
+    assert.deepEqual(draw(f),draw({...f,stopped:true}),String(kind));
+  }
+});
+test("speed changes keep playback at the displayed timestamp",()=>{
+  const h=battleHarness();
+  assert.equal(h.run('playing=true; visualTime=23456; $("speed").onchange(); playing && playTime===23456 && playOrigin===500'),true);
 });

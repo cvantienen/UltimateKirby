@@ -562,6 +562,41 @@ impl Catalog {
         parser.finish()
     }
 
+    pub(super) fn recover_sections(
+        sections: Vec<(String, toml::Table)>,
+    ) -> Result<(Self, Vec<String>), String> {
+        let mut retained = Vec::new();
+        let mut warnings = Vec::new();
+        for (header, mut table) in sections {
+            let line = format!("[{header}]");
+            if matches!(classify_section_header(&line), Some(SectionHeader::Entry | SectionHeader::Template { .. })) {
+                let invalid_action = table.iter().find_map(|(key, value)| {
+                    let key = key.to_ascii_lowercase();
+                    let invalid = match key.as_str() {
+                        "actions" => value.as_str().is_none_or(|text| parse_actions(text, 0).is_err()),
+                        "builtin" => value.as_str().is_none_or(|text| Builtin::parse(text).is_none()),
+                        _ => false,
+                    };
+                    invalid.then_some(key)
+                });
+                if let Some(key) = invalid_action {
+                    warnings.push(format!("[{header}]: invalid {key}; entire recipe disabled"));
+                    continue;
+                }
+                for (key, value) in table.iter_mut() {
+                    if key.eq_ignore_ascii_case("reaction")
+                        && value.as_str().is_none_or(|text| Rule::parse(text).is_err())
+                    {
+                        *value = toml::Value::String(Rule::default().token());
+                        warnings.push(format!("[{header}]: invalid reaction; automatic activation disabled"));
+                    }
+                }
+            }
+            retained.push((header, table));
+        }
+        Ok((Self::parse_sections(retained)?, warnings))
+    }
+
     pub(super) fn parse_sections(sections: Vec<(String, toml::Table)>) -> Result<Self, String> {
         let headers = sections
             .iter()

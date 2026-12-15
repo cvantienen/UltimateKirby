@@ -8,6 +8,7 @@ import json
 import math
 from pathlib import Path
 import re
+import stat
 import struct
 import threading
 from types import SimpleNamespace
@@ -412,6 +413,7 @@ def decode(data, vocabulary=None):
             events.append({'index': row['index'], 'time_us': loss['from_time_us'], 'type': 'loss',
                            'text': f"{loss['name']} · {loss['count']} (loss and omission counters may overlap)",
                            'loss': loss})
+    events.sort(key=lambda event: event['index'])
     intervals = sorted(row['interval_us'] for row in records[1:])
     participant_coverage = []
     for identity in sorted({entry['id'] for row in records for entry in row['roster']}):
@@ -531,10 +533,18 @@ class BattleLogs:
         with self.lock:
             if not self.directory.exists():
                 return {'logs': []}
-            files = sorted(self.directory.glob('*.bin'), key=lambda path: path.stat().st_mtime, reverse=True)
-            return {'logs': [{'id': path.stem, 'bytes': path.stat().st_size,
-                              'saved_at': path.stat().st_mtime} for path in files[:500] if not path.is_symlink() and re.fullmatch(r'[0-9a-f]{64}', path.stem)],
-                    'total': len(files), 'limited': len(files) > 500}
+            files = []
+            for path in self.directory.glob('*.bin'):
+                if not re.fullmatch(r'[0-9a-f]{64}', path.stem) or path.is_symlink():
+                    continue
+                try:
+                    info = path.stat()
+                except FileNotFoundError:
+                    continue
+                if stat.S_ISREG(info.st_mode):
+                    files.append({'id': path.stem, 'bytes': info.st_size, 'saved_at': info.st_mtime})
+            files.sort(key=lambda entry: (entry['saved_at'], entry['id']), reverse=True)
+            return {'logs': files[:500], 'total': len(files), 'limited': len(files) > 500}
 
     def archive(self, data):
         parsed = decode(data, self.words)
@@ -556,78 +566,97 @@ class BattleLogs:
         self.cached = (identity, parsed)
         return {'id': identity, 'summary': parsed['summary']}
 
-    def get(self, identity, start=0, time_us=None, event_start=0, event_type='all'):
+    def get(self, identity, start=0, time_us=None, event_start=0, event_type='all',
+            part='all', event_index=None):
+        event_types = ('all', 'status', 'damage', 'stock', 'gap', 'loss')
+        if (start < 0 or event_start < 0 or event_type not in event_types
+                or part not in ('all', 'records', 'events')
+                or (event_index is not None and event_index < 0)):
+            raise ValueError('Invalid battle log page')
         with self.lock:
             path = self.path(identity)
             if not self.cached or self.cached[0] != identity:
                 with path.open('rb') as stream:
                     data = stream.read(MAX_BYTES + 1)
+                if hashlib.sha256(data).hexdigest() != identity:
+                    raise ValueError('Battle log does not match its archive ID')
                 self.cached = (identity, decode(data, self.words))
             parsed = self.cached[1]
+        result = {'id': identity}
+        if part != 'events':
+            records = parsed['records']
             if time_us is not None:
-                start = max(0, bisect.bisect_right(parsed['records'], time_us, key=lambda row: row['time_us']) - 1)
-            if start < 0 or event_start < 0 or event_type not in ('all', 'status', 'damage', 'stock', 'gap', 'loss'):
-                raise ValueError('Invalid battle log page')
-            events = parsed['events'] if event_type == 'all' else [event for event in parsed['events'] if event['type'] == event_type]
-            return {'id': identity, 'summary': parsed['summary'], 'start': start,
-                    'records': parsed['records'][start:start + 250], 'event_start': event_start,
-                    'event_total': len(events), 'events': events[event_start:event_start + 100]}
+                start = max(0, bisect.bisect_right(records, time_us, key=lambda row: row['time_us']) - 1)
+            result.update(start=start, records=records[start:start + 250])
+        if part != 'records':
+            events = parsed['events']
+            if event_type != 'all':
+                events = [event for event in events if event['type'] == event_type]
+            if event_index is not None:
+                index = bisect.bisect_left(events, event_index, key=lambda event: event['index'])
+                event_start = min(index, max(0, len(events) - 1)) // 100 * 100
+            result.update(event_start=event_start, event_total=len(events),
+                          events=events[event_start:event_start + 100])
+        if part == 'all':
+            result['summary'] = parsed['summary']
+        return result
 
     def perform(self, data):
         if not isinstance(data, dict):
             raise ValueError('Invalid battle log request')
-        with self.lock:
-            operation = data.get('operation')
-            if operation == 'import':
-                content = data.get('content')
-                if not isinstance(content, str) or len(content) > (MAX_BYTES + 2) // 3 * 4:
-                    raise ValueError('Battle log import exceeds 24 MiB')
-                try:
-                    raw = base64.b64decode(content, validate=True)
-                except ValueError as error:
-                    raise ValueError('Invalid base64 battle log') from error
+        operation = data.get('operation')
+        if operation == 'import':
+            content = data.get('content')
+            if not isinstance(content, str) or len(content) > (MAX_BYTES + 2) // 3 * 4:
+                raise ValueError('Battle log import exceeds 24 MiB')
+            try:
+                raw = base64.b64decode(content, validate=True)
+            except ValueError as error:
+                raise ValueError('Invalid base64 battle log') from error
+            with self.lock:
                 return self.archive(raw)
-            if operation not in ('list', 'download'):
-                raise ValueError('Unknown battle log operation')
-            if self.app.offline_smoke:
-                raise RuntimeError('Offline smoke mode blocks FTP')
-            target = data.get('target')
-            if target not in ('switch1', 'switch2'):
-                raise ValueError('Choose a saved Switch FTP target')
-            name = data.get('name')
-            if operation == 'download' and (not isinstance(name, str) or not NAME.fullmatch(name)):
-                raise ValueError('Choose a .bin filename from the battle log folder')
-            import sequence_transfer as transfer
-            endpoint = SimpleNamespace(host=self.app.host(target), port=self.app.port(target))
-            import ftplib
-            from contextlib import contextmanager
-            @contextmanager
-            def connection():
-                try:
-                    with transfer.connect(endpoint) as ftp:
-                        yield ftp
-                except ftplib.Error as error:
-                    raise RuntimeError('Battle log FTP failed: ' + str(error)) from error
-            with connection() as ftp:
-                ftp.cwd(REMOTE_DIRECTORY)
-                if operation == 'list':
-                    names = []
-                    lines = 0
-                    def receive(line):
-                        nonlocal lines
-                        lines += 1
-                        if lines > 2000:
-                            raise ValueError('Too many remote battle logs; narrow the folder on the device')
-                        candidate = line.removeprefix(REMOTE_DIRECTORY + '/')
-                        if NAME.fullmatch(candidate):
-                            names.append(candidate)
-                    ftp.retrlines('NLST', receive)
-                    return {'target': target, 'directory': REMOTE_DIRECTORY, 'files': sorted(set(names), reverse=True)}
-                raw = bytearray()
-                def receive(block):
-                    if len(raw) + len(block) > MAX_BYTES:
-                        raise ValueError('Remote battle log exceeds 24 MiB')
-                    raw.extend(block)
-                ftp.retrbinary('RETR ' + name, receive)
+        if operation not in ('list', 'download'):
+            raise ValueError('Unknown battle log operation')
+        if self.app.offline_smoke:
+            raise RuntimeError('Offline smoke mode blocks FTP')
+        target = data.get('target')
+        if target not in ('switch1', 'switch2'):
+            raise ValueError('Choose a saved Switch FTP target')
+        name = data.get('name')
+        if operation == 'download' and (not isinstance(name, str) or not NAME.fullmatch(name)):
+            raise ValueError('Choose a .bin filename from the battle log folder')
+        import sequence_transfer as transfer
+        endpoint = SimpleNamespace(host=self.app.host(target), port=self.app.port(target))
+        import ftplib
+        from contextlib import contextmanager
+        @contextmanager
+        def connection():
+            try:
+                with transfer.connect(endpoint) as ftp:
+                    yield ftp
+            except ftplib.Error as error:
+                raise RuntimeError('Battle log FTP failed: ' + str(error)) from error
+        with connection() as ftp:
+            ftp.cwd(REMOTE_DIRECTORY)
+            if operation == 'list':
+                names = []
+                lines = 0
+                def receive(line):
+                    nonlocal lines
+                    lines += 1
+                    if lines > 2000:
+                        raise ValueError('Too many remote battle logs; narrow the folder on the device')
+                    candidate = line.removeprefix(REMOTE_DIRECTORY + '/')
+                    if NAME.fullmatch(candidate):
+                        names.append(candidate)
+                ftp.retrlines('NLST', receive)
+                return {'target': target, 'directory': REMOTE_DIRECTORY, 'files': sorted(set(names), reverse=True)}
+            raw = bytearray()
+            def receive(block):
+                if len(raw) + len(block) > MAX_BYTES:
+                    raise ValueError('Remote battle log exceeds 24 MiB')
+                raw.extend(block)
+            ftp.retrbinary('RETR ' + name, receive)
+            with self.lock:
                 result = self.archive(bytes(raw))
-                return {**result, 'name': name, 'target': target}
+            return {**result, 'name': name, 'target': target}

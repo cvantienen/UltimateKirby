@@ -17,15 +17,17 @@
   "colors": {
     "skin": "#cf9656",
     "hair": "#cf9656",
-    "pants": "#57804e",
+    "pants": "#465843",
     "boots": "#b0b5b2",
-    "eyes": "#27344b"
+    "eyes": "#27344b",
+    "muzzle": "#fff1d7",
+    "gloves": "#454651"
   },
   "animation": {
     "cadence": 0.5
   },
   "model": {
-    "head": 1.12,
+    "head": 1.15,
     "shoulders": 1.05,
     "legs": 1.08,
     "hands": 1.12,

@@ -241,12 +241,12 @@ fn consumed_grab_stays_consumed_after_a_missing_roster_sample() {
         0
     );
     dodge.observe_statuses(&[Some((2, 0)), None, None, None, None, None, None, None]);
-    assert_eq!(
-        dodge
-            .sample(true, dodge_context(5., 0), threat(0.))
-            .requested,
-        MAPPER_ZR
-    );
+    // The post-dodge lookahead is three frames. The new grab is eligible
+    // when it reaches that window, even after the previous roster gap.
+    for (local, opponent) in [(5., 0.), (6., 1.), (7., 2.)] {
+        assert_eq!(dodge.sample(true, dodge_context(local, 0), threat(opponent)).requested, 0);
+    }
+    assert_eq!(dodge.sample(true, dodge_context(8., 0), threat(3.)).requested, MAPPER_ZR);
 }
 
 #[test]

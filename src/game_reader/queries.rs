@@ -130,7 +130,73 @@ pub(crate) unsafe fn capture_battle_facts(index: i32) {
     }
 }
 
-#[cfg(test)]
+/// Read only after controller delivery. Reuse the lease cache and the existing
+/// query format so older readers still understand every additional value.
+pub(crate) unsafe fn capture_recording_details(index: i32) {
+    use kirby_assist_core::fighters::{fighter_kinds as kinds, native_states::{status, transition_terms as t, work_ids as w}};
+    if !recording_enabled() { return; }
+    let Some(sample) = cached::current().filter(|_| cached::complete()) else {
+        unavailable_observation();
+        return;
+    };
+    let live = || sample.fighters.iter().flatten()
+        .filter(|f| !matches!(f.status, status::DEAD | status::REBIRTH));
+    let count = live().count();
+    if count == 0 { return; }
+    let limit = super::capture_profile::DETAIL_FIGHTERS;
+    let first = (sample.update as usize % count) * limit % count;
+    let terms = [t::CONT_ATTACK, t::CONT_SPECIAL_N, t::CONT_SQUAT,
+        t::CONT_ATTACK_LW4_START, t::CONT_CATCH_DASH, t::CONT_CATCH_TURN];
+    // Advance the term independently of roster rotation, including even rosters.
+    let rotation = count.div_ceil(limit);
+    let term = terms[(sample.update as usize / rotation) % terms.len()];
+    for fighter in live().cycle().skip(first).take(count.min(limit)) {
+        if !capture_admitted(&sample, index, Some(fighter), None) {
+            unavailable_observation();
+            return;
+        }
+        let object = native::module_accessor(fighter.id);
+        if admitted_object(object) != Some(fighter.id) || native::fighter_kind(fighter.id) != fighter.kind {
+            unavailable_observation();
+            return;
+        }
+        let epoch = CACHE.with(|cache| cache.borrow().epoch);
+        let start = OBSERVATIONS.with(|o| o.borrow().len);
+        transition_enabled(object, term);
+        if fighter.additional.battle.is_some_and(|b| b.active_attacks != 0) {
+            attack_infliction_now(object, 0x4); // COLLISION_KIND_MASK_SHIELD
+        }
+        if (status::DAMAGE..=status::DAMAGE_FALL).contains(&fighter.status) {
+            work_float(object, w::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X);
+            work_float(object, w::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y);
+            work_int(object, w::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID);
+            if fighter.status == status::DAMAGE_FLY {
+                is_flag(object, w::FIGHTER_STATUS_DAMAGE_FLAG_FLY_DISABLE_PASSIVE);
+            }
+        } else if (status::CLIFF_ATTACK..=status::CLIFF_ESCAPE).contains(&fighter.status) {
+            work_float(object, w::FIGHTER_STATUS_CLIFF_WORK_FLOAT_HIT_NORMAL_FRAME);
+        } else if fighter.motion != 0 && fighter.additional.battle.is_some_and(|b| b.active_attacks != 0) {
+            cancel_frame(object, fighter.motion, false);
+        }
+        match fighter.kind {
+            kinds::MR_GAME_AND_WATCH => { work_float(object, w::FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLOAT_SPECIAL_LW_GAUGE); }
+            kinds::ICE_CLIMBERS_POPO | kinds::ICE_CLIMBERS_NANA => {
+                work_int(object, w::FIGHTER_POPO_INSTANCE_WORK_ID_INT_PARTNER_OBJECT_ID);
+            }
+            _ => {}
+        }
+        if !capture_admitted(&sample, index, Some(fighter), Some(object))
+            || CACHE.with(|cache| cache.borrow().epoch) != epoch
+        {
+            if CACHE.with(|cache| cache.borrow().epoch) == epoch {
+                OBSERVATIONS.with(|o| o.borrow_mut().len = start);
+                unavailable_observation();
+            }
+            return;
+        }
+    }
+}
+
 unsafe fn capture_admitted(sample: &super::sampling::MatchSample, index: i32,
     fighter: Option<&super::sampling::FighterSample>, expected_object: Option<*mut native::Object>) -> bool {
     if !cached::complete() || !super::coordinator::capture_current(sample, index) {
@@ -179,9 +245,12 @@ pub(crate) fn controller(index: i32, physical: Option<super::recording::Controll
         if let Some(slot) = slot {
             let previous = (slot < observations.controller_len).then_some(observations.controllers[slot]);
             if slot == observations.controller_len { observations.controller_len += 1; }
+            let now = Instant::now();
+            let captured = previous.filter(|c| physical.is_none() && c.physical.is_some())
+                .map_or(now, |c| c.captured);
             observations.controllers[slot] = super::recording::ControllerObservation {
-                detached: false, mapped_captured: None,
-                index, object: if current { sample.local } else { 0 }, update: sample.update, captured: Instant::now(), current,
+                detached: false, mapped_captured: mapped.map(|_| now),
+                index, object: if current { sample.local } else { 0 }, update: sample.update, captured, current,
                 physical: physical.or(previous.and_then(|c| c.physical)), mapped,
             };
         } else { observations.coverage.controller_dropped = observations.coverage.controller_dropped.saturating_add(1); }

@@ -1,9 +1,12 @@
 """Plugin-first FTP tests use an in-memory peer, never a Switch."""
+import hashlib
+import json
 from unittest.mock import patch
 from pathlib import Path
 import pytest
 import upload_switch as upload
 import sequence_transfer as transfer
+from nro_fixture import nro_fixture
 
 
 class FTP:
@@ -24,8 +27,18 @@ class FTP:
 def plugin(tmp_path):
     source = tmp_path / 'Standard'
     source.mkdir()
-    (source / 'libkirby_assist.nro').write_bytes(bytes(16) + b'NRO0plugin')
+    (source / 'libkirby_assist.nro').write_bytes(nro_fixture(b'plugin'))
     return source
+
+
+def diagnostic_metadata(payload=nro_fixture(b"plugin"), version="1.7.6"):
+    return json.dumps({
+        "build": "Diagnostic",
+        "build_id": version,
+        "diagnostic_mode": "retained-live",
+        "same_binary_execution_toggle": True,
+        "plugin_sha256": hashlib.sha256(payload).hexdigest(),
+    })
 
 
 def test_default_reads_only_plugin_and_no_backup_or_config(tmp_path):
@@ -146,7 +159,7 @@ def test_source_identity_rejects_cross_mode_without_network(tmp_path):
         folder.mkdir(parents=True)
         (folder / f'RELEASE_SUMMARY-{version}.txt').write_text(f'Build: {label}\n')
         if label == 'Diagnostic':
-            (folder / 'VALIDATION.json').write_text('{"build":"Diagnostic","diagnostic_mode":"retained-live","same_binary_execution_toggle":true}')
+            (folder / 'VALIDATION.json').write_text(diagnostic_metadata())
     with patch.object(upload, 'DEFAULT_RELEASE_ROOT', tmp_path), patch.object(upload.ftplib, 'FTP') as ftp:
         assert upload.selected_source(version).name == 'Standard'
         assert upload.selected_source(version, diagnostic=True).name == 'Diagnostic'
@@ -161,9 +174,9 @@ def test_source_identity_rejects_cross_mode_without_network(tmp_path):
 def test_explicit_diagnostic_dry_run_is_labeled(tmp_path, capsys):
     source = tmp_path / 'Diagnostic'
     source.mkdir()
-    (source / 'libkirby_assist.nro').write_bytes(bytes(16) + b'NRO0plugin')
+    (source / 'libkirby_assist.nro').write_bytes(nro_fixture(b'plugin'))
     (source / 'RELEASE_SUMMARY-1.7.6.txt').write_text('Build: Diagnostic\n')
-    (source / 'VALIDATION.json').write_text('{"build":"Diagnostic","diagnostic_mode":"retained-live","same_binary_execution_toggle":true}')
+    (source / 'VALIDATION.json').write_text(diagnostic_metadata())
     with patch.object(upload.ftplib, 'FTP') as ftp:
         upload.upload_files(source, '192.168.1.142', version='1.7.6', diagnostic=True, dry_run=True)
         ftp.assert_not_called()
@@ -202,3 +215,29 @@ def test_diagnostic_cannot_upload_other_build_folder(tmp_path, label):
 def test_separate_menu_options_are_rejected(option):
     with pytest.raises(SystemExit):
         upload.parse_options(['192.168.1.142', '-v', '1.7.6', *option])
+
+
+@pytest.mark.parametrize("label", ["Standard", "Diagnostic"])
+def test_manifest_mismatch_fails_before_connecting(tmp_path, label):
+    source = tmp_path / label
+    source.mkdir()
+    plugin = source / "libkirby_assist.nro"
+    plugin.write_bytes(nro_fixture(b"wrong"))
+    (source / "RELEASE_SUMMARY-1.7.6.txt").write_text(f"Build: {label}\n")
+    metadata = json.loads(diagnostic_metadata())
+    metadata["build"] = label
+    (source / "VALIDATION.json").write_text(json.dumps(metadata))
+    with patch.object(upload.ftplib, "FTP") as ftp:
+        with pytest.raises(RuntimeError, match="SHA-256"):
+            upload.upload_files(source, "192.168.1.142", version="1.7.6", diagnostic=label == "Diagnostic")
+        ftp.assert_not_called()
+
+
+def test_truncated_nro_fails_before_connecting(tmp_path):
+    source = plugin(tmp_path)
+    binary = source / "libkirby_assist.nro"
+    binary.write_bytes(binary.read_bytes()[:-1])
+    with patch.object(upload.ftplib, "FTP") as ftp:
+        with pytest.raises(RuntimeError, match="truncated"):
+            upload.upload_files(source, "192.168.1.142")
+        ftp.assert_not_called()

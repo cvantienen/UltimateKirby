@@ -1,6 +1,37 @@
 use super::*;
 
 #[test]
+fn startup_recovery_disables_invalid_reactions_without_changing_actions() {
+    let source = "[yoshi.attack.saved]\nstart_delay=0\nreaction='shield_hit:grounded:0:23:19:front:1'\nactions='input:r:0:0:4'\n";
+    assert!(Catalog::parse_toml(source).is_err());
+    let (catalog, warnings) = Catalog::parse_toml_for_startup(source).unwrap();
+    let expected = Catalog::parse_toml(&source.replace(
+        "shield_hit:grounded:0:23:19:front:1", "off:25:12"
+    )).unwrap();
+    assert_eq!(catalog, expected);
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("[yoshi.attack.saved]"));
+}
+
+#[test]
+fn startup_recovery_excludes_whole_invalid_action_recipes_and_keeps_valid_entries() {
+    let valid = "[kirby.neutral.valid]\nstart_delay=0\nactions='wait:1'\n";
+    for property in ["actions='wait:1, unsupported_move, wait:1'", "builtin='unsupported_move'"] {
+        let source = format!("{valid}\n[kirby.jump.invalid]\n{property}\n");
+        assert!(Catalog::parse_toml(&source).is_err());
+        let (catalog, warnings) = Catalog::parse_toml_for_startup(&source).unwrap();
+        assert_eq!(catalog, Catalog::parse_toml(valid).unwrap());
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("entire recipe disabled"));
+    }
+    let (catalog, warnings) = Catalog::parse_toml_for_startup(valid).unwrap();
+    assert_eq!(catalog, Catalog::parse_toml(valid).unwrap());
+    assert!(warnings.is_empty());
+    assert!(Catalog::parse_toml_for_startup("not valid TOML").is_err());
+    assert!(Catalog::parse_toml_for_startup("[lucina.settings]\nauto_position=1\n").is_err());
+}
+
+#[test]
 fn removed_tuning_keys_are_rejected_in_toml() {
     for key in ["auto_spacing_ground_move", "punish_down_reach", "horizontal_range", "auto_position", "auto_grab_dash_range", "counter_default"] {
         assert!(Catalog::parse_toml(&format!("[lucina.settings]\n{key}=1\n")).is_err(), "{key}");
@@ -9,7 +40,18 @@ fn removed_tuning_keys_are_rejected_in_toml() {
 
 #[test]
 fn lucina_reaction_labels_match_preserved_authored_tilts() {
-    let source = include_str!("../../../../deployment/ultimate/kirby_assist/fighters/lucina.toml");
+    let source = "
+[lucina.roll.auto_roll]
+name = 'Roll > Down tilt'
+start_delay = 0
+reaction = 'auto_roll:30:12'
+actions = 'opponent_input:a:0:-1:4'
+[lucina.roll.auto_air_dodge]
+name = 'Air dodge > Up tilt'
+start_delay = 0
+reaction = 'auto_air_dodge:30:12'
+actions = 'opponent_input:a:0:0.6:4'
+";
     let catalog = Catalog::parse_toml(source).unwrap();
     for (choice, name, action) in [
         ("auto_roll", "Roll > Down tilt", "opponent_input:a:0:-1:4"),

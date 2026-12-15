@@ -182,6 +182,11 @@ impl Catalog {
         Self::parse_sections(sections(source)?)
     }
 
+    /// Startup-only recovery; explicit saves must use strict `parse_toml` validation.
+    pub fn parse_toml_for_startup(source: &str) -> Result<(Self, Vec<String>), String> {
+        Self::recover_sections(sections(source)?)
+    }
+
     /// Startup-only aggregation; never writes an assembled catalog to disk.
     pub fn merge(&mut self, other: Self) -> Result<(), String> {
         if self.entries.len() + other.entries.len() > MAX_ENTRIES

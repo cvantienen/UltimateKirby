@@ -154,12 +154,14 @@ def launch(app):
                     elif route.path == '/api/battle/log':
                         time_us = int(query['time_us'][0]) if 'time_us' in query else None
                         self.respond(200, battle.get(identity, int(query.get('start', ['0'])[0]), time_us,
-                                                    int(query.get('event_start', ['0'])[0]), query.get('event_type', ['all'])[0]))
+                                                    int(query.get('event_start', ['0'])[0]), query.get('event_type', ['all'])[0],
+                                                    query.get('part', ['all'])[0],
+                                                    int(query['event_index'][0]) if 'event_index' in query else None))
                     elif route.path == '/api/battle/raw':
                         with battle.path(identity).open('rb') as stream:
                             raw = stream.read(MAX_BYTES + 1)
                         if len(raw) > MAX_BYTES:
-                            raise ValueError('Battle log exceeds 8 MiB')
+                            raise ValueError('Battle log exceeds 24 MiB')
                         self.respond(200, raw, 'application/octet-stream')
                     else:
                         self.respond(404, {'error': 'Unknown battle log route'})

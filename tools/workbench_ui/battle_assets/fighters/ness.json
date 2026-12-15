@@ -13,15 +13,15 @@
   "width": 0.96,
   "colors": {
     "hair": "#382f31",
-    "pants": "#3461a7",
-    "boots": "#c63d35",
+    "pants": "#365583",
+    "boots": "#d13837",
     "eyes": "#27344b"
   },
   "animation": {
     "cadence": 0.75
   },
   "model": {
-    "head": 1.22,
+    "head": 1.48,
     "shoulders": 0.88,
     "legs": 0.85,
     "hands": 1.02,

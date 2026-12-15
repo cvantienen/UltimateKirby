@@ -21,14 +21,16 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
             }
             super::recorder::ended();
         }
-        super::recorder::phase(observations::recording_active() == Some(true));
+        if let Some(active) = observations::recording_active() {
+            super::recorder::phase(active);
+        }
     }
     let Some(controller) = controller::selected_controller(wrapper, index, config.player_index)
     else {
         return None;
     };
     let ready_go = observations::battle_menu_ready_go();
-    if controller::connected(controller) == 0 || ready_go != Some(true)
+    if (!recording_enabled && controller::connected(controller) == 0) || ready_go != Some(true)
     {
         invalidate();
         return None;
@@ -50,14 +52,18 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
     let revision = REVISION.load(Ordering::Acquire);
     let generation = SAMPLER.try_lock().ok()?.generation();
     let mut collected = [None; CAPACITY];
-    let profile = super::capture_profile::INDEPENDENT;
-    let mut source = NativeSource::with_surfaces(profile.surfaces || recording_enabled);
+    let profile = if recording_enabled {
+        super::capture_profile::BATTLE_LOG
+    } else {
+        super::capture_profile::INDEPENDENT
+    };
+    let mut source = NativeSource::with_surfaces(profile.surfaces);
     // Read the selected fighter first so an invalid local route avoids an opponent scan.
     let slots = (0..CAPACITY).filter(|&slot| ids[slot] == Some(local))
         .chain((0..CAPACITY).filter(|&slot| ids[slot] != Some(local)));
     for slot in slots {
         let Some(id) = ids[slot] else { continue };
-        if controller::connected(controller) == 0
+        if (!recording_enabled && controller::connected(controller) == 0)
             || observations::battle_menu_ready_go() != Some(true)
         {
             invalidate();
@@ -65,12 +71,12 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         }
         if !ids[..slot].contains(&Some(id)) {
             collected[slot] = source.fighter(id).map(|mut fighter| {
-                if profile.stocks || config.battle_log_enabled {
+                if profile.stocks {
                     record_stocks(&mut fighter, || observations::fighter_stock_count(id));
                 }
                 fighter
             });
-            if id == local && !recording_enabled && !config.battle_log_enabled
+            if id == local && !recording_enabled
                 && !collected[slot].is_some_and(in_play)
             {
                 suspend();
@@ -84,12 +90,13 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
             self.0.iter().flatten().find(|f| f.id == id).copied()
         }
     }
-    if controller::connected(controller) == 0
+    if (!recording_enabled && controller::connected(controller) == 0)
         || observations::battle_menu_ready_go() != Some(true)
     {
         invalidate();
         return None;
     }
+    let connected = controller::connected(controller) != 0;
     let stage_id = super::native::stage_id();
     let mut sampler = SAMPLER.try_lock().ok()?;
     if sampler.generation() != generation || REVISION.load(Ordering::Acquire) != revision {
@@ -104,9 +111,13 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         sampler.invalidate();
         return None;
     }
-    PUBLISHED_REVISION.store(revision, Ordering::Release);
+    if connected && sample.is_some_and(|s| s.fighter(local, captured).is_some_and(in_play)) {
+        PUBLISHED_REVISION.store(revision, Ordering::Release);
+    } else {
+        sampler.latest = None;
+    }
     drop(sampler);
-    if controller::connected(controller) == 0
+    if (!recording_enabled && controller::connected(controller) == 0)
         || observations::battle_menu_ready_go() != Some(true)
     {
         invalidate();
@@ -119,12 +130,12 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
     if let Some(sample) = sample {
         let mut objects = [super::sampling::ObjectSample::default(); super::capture_profile::OBJECT_CAPACITY];
         let mut count = 0;
-        let object_samples = super::objects::collect_if_requested(profile.objects || config.battle_log_enabled);
+        let object_samples = super::objects::collect_if_requested(profile.objects);
         for object in object_samples.into_iter().flatten() {
             objects[count] = object;
             count += 1;
         }
-        if controller::connected(controller) == 0
+        if (!recording_enabled && controller::connected(controller) == 0)
             || observations::battle_menu_ready_go() != Some(true) {
             invalidate();
             return None;
@@ -136,6 +147,12 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         }
     }
     if REVISION.load(Ordering::Acquire) != revision { return None; }
+    // Disconnected controllers may retain a verified fighter route. Their
+    // samples belong only to the recorder, never to assistance or input leases.
+    if !connected || controller::connected(controller) == 0 {
+        suspend();
+        return None;
+    }
     let admitted = sample.filter(|sample| sample.fighter(local, Instant::now()).is_some_and(in_play));
     if admitted.is_none() { suspend(); }
     admitted

@@ -711,3 +711,29 @@ def test_v6_geometry_coverage_required_and_old_versions_reject_new_details():
         decode(recording_v4(coverage_tlv() + geometry_tlv(), version=6))
     with pytest.raises(ValueError):
         decode(recording_v4(coverage_tlv() + geometry_tlv(), version=5))
+
+
+def test_records_and_events_can_be_paged_independently(tmp_path):
+    logs = BattleLogs(app(tmp_path))
+    identity = logs.archive(recording(samples=300))['id']
+    events = logs.get(identity, part='events', event_type='damage', event_index=142)
+    assert events['event_start'] == 100
+    assert any(event['index'] == 142 for event in events['events'])
+    assert 'records' not in events and 'summary' not in events
+    records = logs.get(identity, part='records', time_us=16_667 * 142)
+    assert records['records'][0]['index'] == 142
+    assert 'events' not in records and 'summary' not in records
+    with pytest.raises(ValueError, match='Invalid battle log page'):
+        logs.get(identity, part='invalid')
+
+
+def test_library_skips_invalid_entries_and_checks_archive_identity(tmp_path):
+    logs = BattleLogs(app(tmp_path))
+    identity = logs.archive(recording(samples=2))['id']
+    (logs.directory / 'not-an-archive.bin').write_bytes(b'ignored')
+    (logs.directory / ('1' * 64 + '.bin')).mkdir()
+    (logs.directory / ('2' * 64 + '.bin')).symlink_to('missing.bin')
+    assert [entry['id'] for entry in logs.library()['logs']] == [identity]
+    logs.path(identity).write_bytes(recording(samples=3))
+    with pytest.raises(ValueError, match='archive ID'):
+        BattleLogs(app(tmp_path)).get(identity)

@@ -24,7 +24,7 @@ mod settings_menu {
             panic!("host startup tests must not access the SD card")
         }
     }
-    pub fn recover_saved_file() -> Result<(), String> {
+    pub fn recover_saved_file() {
         panic!("host startup tests must not access the SD card")
     }
     pub fn missing_saved_file(error: &std::io::Error) -> bool {

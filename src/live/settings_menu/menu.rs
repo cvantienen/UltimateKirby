@@ -30,9 +30,7 @@ use style::palette;
 
 /// Cached owned snapshot consumed by the immediate-mode renderer.
 static VIEW: Mutex<Option<Arc<Snapshot>>> = Mutex::new(None);
-thread_local! {
-    static RENDER_VIEW: std::cell::RefCell<Option<Arc<Snapshot>>> = const { std::cell::RefCell::new(None) };
-}
+static RENDER_VIEW: Mutex<Option<Arc<Snapshot>>> = Mutex::new(None);
 /// Signals that cached owned UI data must be released on a safe callback.
 static DEFERRED_CLEAR: AtomicBool = AtomicBool::new(false);
 /// Invalidates requests and snapshots across menu lifecycle transitions.
@@ -76,14 +74,28 @@ unsafe fn poll_scene_menu() {
     {
         return;
     }
+    static FIRST_POLL: AtomicBool = AtomicBool::new(false);
+    let first = !FIRST_POLL.swap(true, Ordering::Relaxed);
+    if first {
+        println!("[kirby_assist] boot: scene-menu HID poll begin");
+    }
     let Some(hid) = selected_hid_buttons() else {
+        if first {
+            println!("[kirby_assist] boot: scene-menu HID unavailable; poll skipped");
+        }
         return;
     };
+    if first {
+        println!("[kirby_assist] boot: scene-menu HID returned; maintenance begin");
+    }
     let physical = kirby_assist_core::shared::native_input::menu_mapper_buttons(hid);
     let scene = super::scene_sample(now);
     let training = scene.is_some_and(|sample| sample.training);
     let ready = scene.and_then(|sample| sample.ready);
     super::poll_maintenance();
+    if first {
+        println!("[kirby_assist] boot: scene-menu maintenance returned; input begin");
+    }
     let Ok(mut state) = super::super::STATE.try_lock() else {
         return;
     };
@@ -115,6 +127,9 @@ unsafe fn poll_scene_menu() {
         menu.input_retained_presentation(input);
     } else {
         menu.input(input);
+    }
+    if first {
+        println!("[kirby_assist] boot: scene-menu input returned");
     }
     if let Ok(mut presence) = MENU_CONTROLLER.try_lock() {
         presence.observe(now);
@@ -174,8 +189,10 @@ static CONTEXT_GETTER: std::sync::atomic::AtomicUsize = std::sync::atomic::Atomi
 
 unsafe fn resolve_context_getter() {
     let mut address = 0usize;
-    skyline::nn::ro::LookupSymbol(&mut address, c"imgui_get_context_export".as_ptr().cast());
-    CONTEXT_GETTER.store(address, Ordering::Release);
+    let result = skyline::nn::ro::LookupSymbol(&mut address, c"imgui_get_context_export".as_ptr().cast());
+    if result == 0 && address % 4 == 0 {
+        CONTEXT_GETTER.store(address, Ordering::Release);
+    }
 }
 
 unsafe fn refresh_context() -> *mut u64 {
@@ -189,10 +206,13 @@ unsafe fn refresh_context() -> *mut u64 {
     }
     let getter: unsafe extern "C" fn() -> *mut u64 = std::mem::transmute(address);
     let context = getter();
-    if !context.is_null() {
-        CONTEXT.store(context, Ordering::Release);
+    if context.is_null() || !context.is_aligned() {
+        return std::ptr::null_mut();
     }
-    context
+    // Prefer a context published by setup while the fallback lookup ran.
+    CONTEXT.compare_exchange(
+        std::ptr::null_mut(), context, Ordering::AcqRel, Ordering::Acquire,
+    ).err().unwrap_or(context)
 }
 pub(super) fn set_battle_active(active: bool) {
     BATTLE_ACTIVE.store(active, Ordering::Release);
@@ -217,11 +237,12 @@ pub(super) fn finish_deferred_clear() {
     let Some(_save_gate) = super::save::try_ui_edit() else {
         return;
     };
-    if let Ok(mut view) = VIEW.try_lock() {
-        // Take first so the shared slot is empty before owned text is freed.
-        let old = view.take();
+    // Use the renderer's lock order and leave cleanup pending on contention.
+    if let (Ok(mut retained), Ok(mut published)) = (RENDER_VIEW.try_lock(), VIEW.try_lock()) {
+        let old = (retained.take(), published.take());
         DEFERRED_CLEAR.store(false, Ordering::Release);
-        drop(view);
+        drop(published);
+        drop(retained);
         drop(old);
     }
 }
@@ -247,9 +268,8 @@ unsafe fn card_text(value: &CStr) {
 }
 /// Stores the renderer-owned ImGui context supplied by the host setup callback.
 unsafe extern "C" fn setup(context: *mut u64) {
-    CONTEXT.store(context, Ordering::Release);
-    if !context.is_null() {
-        igSetCurrentContext(context.cast());
+    if context.is_aligned() {
+        CONTEXT.store(context, Ordering::Release);
     }
 }
 /// Latest master-switch confirmation. Expiry clears the pending flag under the
@@ -295,48 +315,27 @@ unsafe fn display_size() -> Option<ImVec2_c> {
 }
 /// Draws the cached menu without querying fighter state or waiting on shared locks.
 unsafe extern "C" fn draw() {
-    static FIRST_DRAW: AtomicBool = AtomicBool::new(false);
-    if !FIRST_DRAW.swap(true, Ordering::Relaxed) {
-        println!("[kirby_assist] menu: first draw callback");
-    }
-    let now = Instant::now();
-    // Fighter callbacks disappear during death/respawn. Battle presentation is
-    // instead ended by the mapper's connected-controller + scene lifecycle;
-    // local fighter presence remains a stricter gate for training-only UI work.
-    let enabled = super::super::RUNTIME_ENABLED.load(Ordering::Acquire);
     let active = super::super::feature_activity_allowed();
-    if !active {
-        clear_battle_hud();
-    }
-
-    // Profile/editor cleanup and save completion run on the existing mapper
-    // callback. Rendering never applies edits or destroys the fighter roster.
-    let toast_display = if MASTER_TOAST_PENDING.load(Ordering::Acquire)
-        || MASTER_TOAST_REQUEST.load(Ordering::Acquire) != 0
-    {
-        display_size()
-    } else {
-        None
-    };
-    let toast = toast_display.and_then(|_| current_master_status(now));
-    // There is no dependable character-select-only scene signal in this menu UI
-    // callback. Show confirmation only after the chord instead of leaving a
-    // label across unrelated menus and single-player screens.
-    let status = toast;
     let hud_active = active
         && BATTLE_ACTIVE.load(Ordering::Acquire)
         && !super::super::TRAINING_PASSTHROUGH.load(Ordering::Acquire)
         && !super::super::TRAINING_MODAL_HANDOFF.load(Ordering::Acquire);
     let hud = BATTLE_HUD.current_when(hud_active);
-    let menu_requested = enabled
+    let toast_requested = MASTER_TOAST_PENDING.load(Ordering::Acquire)
+        || MASTER_TOAST_REQUEST.load(Ordering::Acquire) != 0;
+    let menu_visible = super::super::RUNTIME_ENABLED.load(Ordering::Acquire)
         && MENU_VISIBLE.load(Ordering::Acquire)
-        && MENU_CONTROLLER.try_lock().is_ok_and(|p| p.fresh(now))
         && !super::super::TRAINING_MODAL_HANDOFF.load(Ordering::Acquire);
-    if !menu_requested {
-        RENDER_VIEW.with(|retained| retained.borrow_mut().take());
-        if status.is_none() && hud.is_none() {
-            return;
-        }
+    // The host can call this before the menu worker or battle callbacks run.
+    if !toast_requested && hud.is_none() && !menu_visible {
+        return;
+    }
+    let now = Instant::now();
+    let menu_requested = menu_visible && MENU_CONTROLLER.try_lock().is_ok_and(|p| p.fresh(now));
+    let toast_display = if toast_requested { display_size() } else { None };
+    let status = toast_display.and_then(|_| current_master_status(now));
+    if !menu_requested && status.is_none() && hud.is_none() {
+        return;
     }
     let Some(display) = toast_display.or_else(|| display_size()) else {
         return;
@@ -351,13 +350,15 @@ unsafe extern "C" fn draw() {
     if !menu_requested || !super::super::RUNTIME_ENABLED.load(Ordering::Acquire) {
         return;
     }
-    let Some(view) =
-        RENDER_VIEW.with(|retained| render_snapshot(&VIEW, &mut retained.borrow_mut()))
+    let Some(view) = RENDER_VIEW
+        .try_lock()
+        .ok()
+        .and_then(|mut retained| render_snapshot(&VIEW, &mut retained))
     else {
         return;
     };
     // A pending update may reuse the last complete card, but never another session.
-    if !view.matches_session(
+    if !MENU_VISIBLE.load(Ordering::Acquire) || !view.matches_session(
         REQUESTED_FIGHTER.load(Ordering::Acquire),
         VIEW_GENERATION.load(Ordering::Acquire),
     ) {

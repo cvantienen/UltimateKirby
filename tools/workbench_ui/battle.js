@@ -24,6 +24,10 @@ let playing = false,
   eventGeneration = 0,
   seekGeneration = 0;
 let currentRow = null;
+let eventButtons = [];
+let focusedEvent = null;
+let eventLoading = false;
+let libraryGeneration = 0;
 let visualTime = null, visualNext = null;
 function repaintArena() {
   if (currentRow) renderArena(currentRow, visualTime ?? currentRow.time_us, visualNext);
@@ -164,12 +168,40 @@ function node(tag, text, parent) {
   if (parent) parent.append(element);
   return element;
 }
-function query(start = 0, time = null) {
+// Keep native selects as a fallback and use visible buttons for short lists.
+for (const select of document.querySelectorAll("select[data-buttons]")) {
+  const group = node("div", "", null);
+  group.className = "choice-buttons";
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", select.getAttribute("aria-label") || select.labels[0]?.textContent || select.id);
+  for (const option of select.options) {
+    const button = node("button", option.textContent, group);
+    button.type = "button";
+    button.dataset.value = option.value;
+    button.addEventListener("click", () => {
+      select.value = option.value;
+      select.dispatchEvent(new Event("change"));
+    });
+  }
+  const sync = () => {
+    for (const button of group.children) {
+      button.disabled = select.disabled;
+      button.setAttribute("aria-pressed", String(button.dataset.value === select.value));
+    }
+  };
+  select.addEventListener("change", sync);
+  select.addEventListener("choices-state", sync);
+  select.after(group);
+  select.hidden = true;
+  sync();
+}
+function query(start = 0, time = null, part = "all") {
   const params = new URLSearchParams({
     id: identity,
     start: String(start),
     event_start: String(eventStart),
     event_type: $("event-type").value,
+    part,
   });
   if (time !== null) params.set("time_us", String(Math.round(time)));
   return "/api/battle/log?" + params;
@@ -231,9 +263,9 @@ function overview() {
   ]) {
     metric(metrics, name, value);
   }
-  const details = node("details", "", $("summary"));
+  const details = node("section", "", $("summary"));
   details.className = "recording-notes";
-  node("summary", "Recording integrity & capture diagnostics", details);
+  node("h3", "Capture integrity", details);
   const diagnostics = node("div", "", details);
   diagnostics.className = "metrics";
   while (metrics.children.length > 4) diagnostics.append(metrics.children[4]);
@@ -312,26 +344,54 @@ function renderEvents(result) {
   eventTotal = result.event_total;
   eventStart = result.event_start;
   $("events").replaceChildren();
-  for (const event of result.events) {
-    const button = node(
-      "button",
-      seconds(event.time_us) + " · " + event.text,
-      $("events"),
-    );
+  focusedEvent = null;
+  eventButtons = result.events.map((event) => {
+    const button = node("button", "", $("events"));
+    node("span", seconds(event.time_us), button).className = "event-time";
+    button.append(document.createTextNode(event.text));
     button.dataset.index = event.index;
-    button.classList.toggle("selected-event", event.index === selected);
     button.onclick = () => {
       pause();
       seek(null, event.index);
     };
-  }
+    return button;
+  });
   if (!result.events.length)
     node("p", "No matching observed events.", $("events"));
+  $("events-current").disabled = eventTotal === 0;
   $("events-back").disabled = eventStart === 0;
   $("events-next").disabled = eventStart + result.events.length >= eventTotal;
   $("event-page").textContent = eventTotal
     ? `${eventStart + 1}–${eventStart + result.events.length} of ${eventTotal}`
     : "0 events";
+  highlightEvent();
+}
+function highlightEvent() {
+  const follow = $("events-follow").checked;
+  let closest = null;
+  for (const button of eventButtons) {
+    if (Number(button.dataset.index) > selected) break;
+    closest = button;
+  }
+  const active = closest && (follow || Number(closest.dataset.index) === selected)
+    ? closest : null;
+  if (active !== focusedEvent) {
+    focusedEvent?.classList.remove("selected-event");
+    active?.classList.add("selected-event");
+    if (follow && active) revealEvent(active);
+    focusedEvent = active;
+  }
+  if (follow && playing && !eventLoading && summary && closest &&
+      selected > Number(eventButtons.at(-1).dataset.index) &&
+      eventStart + eventButtons.length < eventTotal)
+    events(0, true);
+}
+function revealEvent(button) {
+  const list = $("events");
+  const outer = list.getBoundingClientRect();
+  const row = button.getBoundingClientRect();
+  if (row.top < outer.top) list.scrollTop -= outer.top - row.top;
+  else if (row.bottom > outer.bottom) list.scrollTop += row.bottom - outer.bottom;
 }
 function clearArena() {
   const canvas = $("arena");
@@ -448,7 +508,7 @@ function renderArena(row, time = row.time_us, next = null) {
   const stage = BattleCanvas.stageInfo(row.stage);
   const cameraPoints = [...bounds.map(f=>({...f,height:BattleCanvas.fighterMetrics(f).height})),
     ...objects.map(o=>({x:o.position[0],y:o.position[1]})),
-    ...(smooth ? (next.objects || []).filter(BattleObjects.position).map(o=>({x:o.position[0],y:o.position[1]})) : [])];
+    ...(smooth && $("show-objects").checked ? (next.objects || []).filter(BattleObjects.position).map(o=>({x:o.position[0],y:o.position[1]})) : [])];
   const {x, y, scale: worldScale} = BattleCanvas.camera(cameraPoints, stage);
   const backdrop = cachedImage(recordedStageArt(row));
   BattleCanvas.drawStage(ctx, stage, backdrop, x, y);
@@ -461,7 +521,7 @@ function renderArena(row, time = row.time_us, next = null) {
       }
     }
   }
-  paint("line", {x1: 30, y1: y(0), x2: 770, y2: y(0), stroke: "#67758c", "stroke-dasharray": "5 5"});
+  if ($("show-surfaces").checked) paint("line", {x1: 30, y1: y(0), x2: 770, y2: y(0), stroke: "#67758c", "stroke-dasharray": "5 5"});
   paint("text", {x: 36, y: 24, fill: "#d5deec", "font-size": 12},
     `${stage.name} · ${stage.form} · proportional world XY · illustrative stage`);
   paint("text", {x: 36, y: 438, fill: "#c1ccdc", "font-size": 11},
@@ -682,14 +742,15 @@ function renderSample(row) {
   ]) metric($("sample-stats"), label, value);
   $("seek").value = row.time_us;
   $("clock").textContent =
-    `${seconds(row.time_us)} · Sample ${row.index + 1}/${summary.count} · Update ${row.update} · Stage ${row.stage ?? "not recorded"} · Interval ${row.interval_us == null ? "n/a" : (row.interval_us / 1000).toFixed(2) + " ms"} · Missing updates ${row.update_gap ?? "0"}${row.captured_state_sha256 ? " · Captured-state SHA-256 " + row.captured_state_sha256 : ""}`;
+    `${seconds(row.time_us)} · Sample ${row.index + 1}/${summary.count} · Update ${row.update} · Interval ${row.interval_us == null ? "n/a" : (row.interval_us / 1000).toFixed(2) + " ms"} · Missing updates ${row.update_gap ?? "0"}`;
+  $("sample-checksum").textContent = row.captured_state_sha256
+    ? `Captured-state SHA-256 ${row.captured_state_sha256}` : "";
   $("raw").textContent = JSON.stringify(row, null, 2);
   renderControllers(row);
   renderQueries(row);
   renderCaptureCoverage(row);
   renderLosses(row);
   $("fighters").replaceChildren();
-  $("arena").replaceChildren();
   for (const f of row.fighters) {
     if (fighterChoices.has(f.id)) continue;
     fighterChoices.set(f.id, f.name);
@@ -714,12 +775,8 @@ function renderSample(row) {
   $("previous").disabled = $("first").disabled = selected === 0;
   $("next").disabled = $("last").disabled = selected >= summary.count - 1;
   $("jump-time").max = summary.duration_us / 1e6;
-  for (const button of $("events").querySelectorAll("button"))
-    button.classList.toggle(
-      "selected-event",
-      Number(button.dataset.index) === selected,
-    );
-  renderArena(row);
+  highlightEvent();
+  if (!playing) renderArena(row);
   objects.forEach((o) => {
     const card = node("div", "", $("fighters"));
     card.className = "fighter";
@@ -746,44 +803,26 @@ function renderSample(row) {
       metric(stats, "Position", `${scalarText(f.x, 2)}, ${scalarText(f.y, 2)}`);
       metric(stats, "Velocity", `${scalarText(f.vx, 2)}, ${scalarText(f.vy, 2)}`);
     }
-    if (f.situation === -1)
-      node(
-        "p",
-        "Lifecycle packet: combat scalars and position unavailable; zeros are placeholders.",
-        card,
-      );
-    if (f.battle && f.situation !== -1)
-      node(
-        "p",
-        `Entry ${f.battle.entry} · depth ${f.battle.z} · scale ${f.battle.scale} · motion end ${f.battle.motion_end} · cancel ${f.battle.cancel_enabled} · passable ground ${f.battle.passable_ground ?? "unknown"} · hit infliction ${f.battle.infliction_hit} · attacks 0x${f.battle.active_attacks.toString(16)} · capture targets ${f.battle.capture_targets.map((v) => v ?? "none").join(", ")} · dead-area ${f.battle.dead_area}`,
-        card,
-      );
-    (f.surfaces || []).forEach((s) =>
-      node(
-        "p",
-        `Surface ${s.side} · position ${s.position.join(", ")} · normal ${s.normal.join(", ")} · material ${s.material}`,
-        card,
-      ),
-    );
-    node(
-      "p",
-      `${f.status_name} (${f.status}) · previous status ${f.previous_status ?? "unknown"} · situation ${f.situation ?? "unknown"} · team ${f.team ?? "unknown"} · stocks ${f.stocks ?? "unknown"}`,
-      card,
-    );
-    if (f.situation === -1) return;
-    node("p", `Damage ${scalarText(f.damage, 1)}% · facing ${f.facing} · animation rate ${f.rate ?? "unknown"}`, card);
-    node(
-      "p",
-      `Position ${scalarText(f.x, 2)}, ${scalarText(f.y, 2)} · velocity ${scalarText(f.vx, 2)}, ${scalarText(f.vy, 2)} · motion ${f.motion} · animation frame ${scalarText(f.frame, 2)}`,
-      card,
-    );
-    node(
-      "p",
-      `Shield ${f.shield ? f.shield.map((v) => scalarText(v, 1)).join("/") : "unknown"} · jumps ${f.jumps ? f.jumps.join("/") + " used/max" : "unknown"} · stopped ${f.stopped ?? "unknown"} · damage stop ${f.damage_stop ?? "unknown"}`,
-      card,
-    );
-    node("p", `Captured ${f.captured ?? "unknown"} · capture links ${f.capture_links ? f.capture_links.join(", ") : "unknown"} · ground contact mask ${f.ground_contact ?? "unknown"} · transition mask ${f.transitions ?? "unknown"}`, card);
-    node("p", `Hitstop ${f.hitstop ?? "not recorded"} · reaction ${f.reaction ?? "not recorded"} · shield stun ${f.shield_stun ?? "not recorded"} · hit status ${f.hit_status ?? "not recorded"}`, card);
+    for (const surface of f.surfaces || [])
+      node("p", `Surface ${surface.side} · ${surface.position.join(", ")} · normal ${surface.normal.join(", ")} · material ${surface.material}`, card);
+    if (f.situation === -1) {
+      node("p", "Lifecycle packet · combat data unavailable", card);
+      return;
+    }
+    for (const [label, value] of [
+      ["Motion / frame", `${f.motion} / ${scalarText(f.frame, 2)}`],
+      ["Rate", f.rate], ["Facing", f.facing], ["Hitstop", f.hitstop], ["Reaction", f.reaction],
+      ["Shield stun", f.shield_stun], ["Hit status", f.hit_status], ["Previous status", f.previous_status],
+      ["Situation", f.situation], ["Team", f.team], ["Jumps used / max", f.jumps?.join(" / ")],
+      ["Stopped / damage stop", `${displayValue(f.stopped)} / ${displayValue(f.damage_stop)}`],
+      ["Captured", f.captured], ["Capture links", f.capture_links?.join(", ")],
+      ["Ground mask", f.ground_contact], ["Transition mask", f.transitions],
+    ]) metric(stats, label, value ?? "—");
+    if (f.battle) {
+      for (const [label, value] of Object.entries(f.battle))
+        metric(stats, label.replaceAll("_", " "), displayValue(value));
+    }
+
   });
   if (!row.fighters.length)
     node("p", "No fighters observed in this sample.", $("fighters"));
@@ -793,14 +832,11 @@ async function seek(time = null, start = 0, resume = false) {
   loading = true;
   const request = ++seekGeneration;
   const current = generation;
-  const eventsCurrent = eventGeneration;
   try {
-    const result = await api(query(start, time));
+    const result = await api(query(start, time, "records"));
     if (current !== generation || request !== seekGeneration) return;
     records = result.records;
     pageStart = result.start;
-    summary = result.summary;
-    if (eventsCurrent === eventGeneration) renderEvents(result);
     renderSample(records[0]);
     if (resume && playing) {
       playOrigin = performance.now();
@@ -819,6 +855,9 @@ async function openLog(id) {
   pause();
   generation++;
   eventGeneration++;
+  eventLoading = false;
+  eventButtons = [];
+  focusedEvent = null;
   seekGeneration++;
   loading = false;
   identity = id;
@@ -859,12 +898,13 @@ async function openLog(id) {
   $("arena").replaceChildren();
   $("warnings").replaceChildren();
   $("raw").textContent = "No sample";
+  $("sample-checksum").textContent = "";
   $("controller").textContent = "No sample";
   $("queries").textContent = "No sample";
   $("capture-coverage").textContent = "No sample";
   $("losses").textContent = "No sample";
   $("event-page").textContent = "0 events";
-  $("events-back").disabled = $("events-next").disabled = true;
+  $("events-current").disabled = $("events-back").disabled = $("events-next").disabled = true;
   $("clock").textContent = "0.000s";
   if (!id) {
     status("Choose a recording.");
@@ -880,9 +920,7 @@ async function openLog(id) {
     overview();
     renderEvents(result);
     renderSample(records[0]);
-    status(
-      "Recording loaded. Analysis is local; playback uses recorded timestamps.",
-    );
+    status(`Loaded ${summary.count.toLocaleString()} samples · ${seconds(summary.duration_us)}`);
   } catch (error) {
     if (current === generation) {
       identity = "";
@@ -891,8 +929,15 @@ async function openLog(id) {
   }
 }
 async function library(chosen = null) {
+  const request = ++libraryGeneration;
   const result = await api("/api/battle/library");
-  $("library").replaceChildren(new Option("Choose a recording", ""));
+  if (request !== libraryGeneration) return;
+  const archive = $("library");
+  const key = JSON.stringify(result.logs);
+  if (archive.dataset.key === key && chosen === null) return;
+  archive.dataset.key = key;
+  const scroll = archive.scrollTop;
+  archive.replaceChildren(new Option("Choose a recording", ""));
   for (const log of result.logs)
     $("library").add(
       new Option(
@@ -903,7 +948,8 @@ async function library(chosen = null) {
   const selectedId = chosen ?? identity;
   if (selectedId && !result.logs.some((log) => log.id === selectedId))
     $("library").add(new Option(`Loaded recording · ${selectedId.slice(0, 12)}`, selectedId));
-  $("library").value = selectedId;
+  archive.value = selectedId;
+  archive.scrollTop = scroll;
   if (result.limited) status("Showing the 500 newest archived logs.");
 }
 async function action(callback) {
@@ -921,6 +967,7 @@ async function action(callback) {
     "export-json",
   ];
   controls.forEach((id) => ($(id).disabled = true));
+  $("target").dispatchEvent(new Event("choices-state"));
   try {
     await callback();
   } catch (error) {
@@ -930,8 +977,9 @@ async function action(callback) {
     controls.forEach((id) => ($(id).disabled = false));
     $("export-raw").disabled = $("export-json").disabled =
       !identity || !summary;
-    if (BATTLE_OFFLINE)
-      $("remote-list").disabled = $("download").disabled = true;
+    $("remote-list").disabled = BATTLE_OFFLINE;
+    updateDownload();
+    $("target").dispatchEvent(new Event("choices-state"));
   }
 }
 $("remote-list").onclick = () =>
@@ -940,16 +988,22 @@ $("remote-list").onclick = () =>
     const target = $("target").value;
     const result = await api("/api/battle", { operation: "list", target });
     $("remote-file").replaceChildren(new Option("Choose a game log", ""));
-    result.files.forEach((name) =>
-      $("remote-file").add(new Option(name, name)),
-    );
+    result.files.forEach((name) => $("remote-file").add(new Option(name, name)));
+    if (result.files.length === 1) $("remote-file").value = result.files[0];
     $("remote-file").dataset.target = target;
     status(
       `${result.files.length} logs in ${result.directory}. Choose one to download.`,
     );
   });
+function updateDownload() {
+  $("download").disabled = busy || BATTLE_OFFLINE || !$("remote-file").value ||
+    $("remote-file").dataset.target !== $("target").value;
+}
+$("remote-file").onchange = updateDownload;
 $("target").onchange = () => {
   $("remote-file").replaceChildren(new Option("List logs for this device", ""));
+  updateDownload();
+  if (!BATTLE_OFFLINE) status("List game logs for the selected Switch.");
 };
 $("download").onclick = () =>
   action(async () => {
@@ -964,12 +1018,13 @@ $("download").onclick = () =>
       target: $("target").value,
       name: $("remote-file").value,
     });
-    await library(result.id);
     await openLog(result.id);
+    await library(result.id);
   });
 $("import").onchange = () =>
   action(async () => {
     const file = $("import").files[0];
+    $("import").value = "";
     if (!file) return;
     if (file.size > 24 * 1024 * 1024 || file.size < 128)
       throw new Error("Choose a battle .bin between 128 bytes and 24 MiB");
@@ -981,9 +1036,8 @@ $("import").onchange = () =>
       reader.readAsDataURL(file);
     });
     const result = await api("/api/battle", { operation: "import", content });
-    await library(result.id);
     await openLog(result.id);
-    $("import").value = "";
+    await library(result.id);
   });
 $("refresh").onclick = () => action(() => library());
 $("library").onchange = () => openLog($("library").value);
@@ -1018,7 +1072,11 @@ $("play").onclick = () => {
   playTime = records[selected - pageStart]?.time_us || 0;
   $("play").textContent = "Pause";
 };
-$("speed").onchange = pause;
+$("speed").onchange = () => {
+  if (!playing || loading) return;
+  playTime = visualTime ?? playTime;
+  playOrigin = performance.now();
+};
 $("first").onclick = () => {
   pause();
   seek(null, 0);
@@ -1107,23 +1165,45 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
-async function events(offset) {
-  eventStart = offset;
+async function events(offset, around = false) {
   const current = ++eventGeneration;
+  eventLoading = true;
   const log = identity;
   try {
-    const result = await api(query(selected));
-    if (current === eventGeneration && log === identity) renderEvents(result);
+    const params = new URLSearchParams(query(selected, null, "events").split("?")[1]);
+    params.set("event_start", String(offset));
+    if (around) params.set("event_index", String(selected));
+    const result = await api("/api/battle/log?" + params);
+    if (current === eventGeneration && log === identity) {
+      $("events").scrollTop = 0;
+      renderEvents(result);
+      if (around) {
+        const currentButton = focusedEvent ||
+          eventButtons.find((button) => Number(button.dataset.index) >= selected);
+        if (currentButton) revealEvent(currentButton);
+      }
+    }
   } catch (error) {
     if (current === eventGeneration && log === identity)
       status(error.message, true);
+  } finally {
+    if (current === eventGeneration) eventLoading = false;
   }
 }
 $("event-type").onchange = () => {
   if (identity) events(0);
 };
-$("events-back").onclick = () => events(Math.max(0, eventStart - 100));
-$("events-next").onclick = () => events(eventStart + 100);
+$("events-current").onclick = () => events(0, true);
+function pageEvents(offset) {
+  $("events-follow").checked = false;
+  events(offset);
+}
+$("events-follow").onchange = () => {
+  if (identity && $("events-follow").checked) events(0, true);
+  else highlightEvent();
+};
+$("events-back").onclick = () => pageEvents(Math.max(0, eventStart - 100));
+$("events-next").onclick = () => pageEvents(eventStart + 100);
 function save(blob, name) {
   const url = URL.createObjectURL(blob),
     link = document.createElement("a");
@@ -1150,7 +1230,7 @@ $("export-json").onclick = () =>
     for (let start = 0; start < snapshot.count; start += 250) {
       const result = await api(
         "/api/battle/log?" +
-          new URLSearchParams({ id: log, start: String(start) }),
+          new URLSearchParams({ id: log, start: String(start), part: "records" }),
       );
       all.push(...result.records);
     }
@@ -1161,6 +1241,7 @@ $("export-json").onclick = () =>
             id: log,
             event_start: String(start),
             event_type: "all",
+            part: "events",
           }),
       );
       timeline.push(...result.events);
@@ -1187,5 +1268,5 @@ if (BATTLE_OFFLINE) {
 loadAssets();
 library().catch((error) => status(error.message, true));
 setInterval(() => {
-  if (!busy && !loading) library().catch(() => {});
+  if (!busy && !loading && !document.hidden) library().catch(() => {});
 }, 30000);

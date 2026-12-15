@@ -501,3 +501,20 @@ fn observed_sample_counter_restarts_for_each_match_but_saved_total_remains() {
     assert_eq!(state.status().records, 1);
     assert_eq!(state.status().saved, 1);
 }
+
+#[test]
+fn quality_tracks_observation_timing_without_inventing_simulation_frames() {
+    let now = Instant::now();
+    let earlier = now - Duration::from_millis(8);
+    let mut state = state(now, 4096);
+    state.observe(sample(earlier, 9, 1), earlier);
+    state.observe(sample(now, 9, 2), now);
+    state.observe(sample(now, 9, 2), now);
+    state.observe(sample(now - Duration::from_secs(1), 9, 3), now);
+    let quality = state.status().quality.unwrap();
+    assert_eq!(quality.generation, 9);
+    assert_eq!(quality.metrics.records, 2);
+    assert_eq!(quality.duplicate_updates, 1);
+    assert_eq!(quality.stale, 1);
+    assert_eq!(quality.longest_interval_us, 8000);
+}

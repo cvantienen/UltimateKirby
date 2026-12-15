@@ -35,9 +35,11 @@ $("source").value = INITIAL.source;
 $("destination").value = INITIAL.destination;
 for (const helper of INITIAL.helpers)
   $("helper").add(new Option(helper, helper));
+$("helper").selectedIndex = INITIAL.helpers.length ? 0 : -1;
 $("editorEndpoint").value = INITIAL.editor_endpoint;
 $("editorFile").value = INITIAL.editor_file;
 $("breakdownEndpoint").add(new Option("Local legacy export", "local"));
+$("breakdownEndpoint").value = "local";
 $("breakdownEndpoint").value = INITIAL.breakdown_endpoint;
 $("breakdownFile").value = INITIAL.breakdown_file;
 $("breakdownDestination").value = INITIAL.breakdown_destination;
@@ -76,7 +78,7 @@ async function lanConnect() {
     });
     if (generation === lanGeneration) lanConnected = !!result.connected;
   } catch (e) {
-    if (generation === lanGeneration) error(e.message);
+    if (generation === lanGeneration) showError(e.message);
   } finally {
     $("lanToken").value = "";
     lanBusy = false;
@@ -91,12 +93,12 @@ async function lanDisconnect() {
   try {
     await api("/api/lan", { operation: "disconnect" });
   } catch (e) {
-    error(e.message);
+    showError(e.message);
   }
   await refresh();
 }
 showLanSetup(INITIAL.lan_editor);
-function error(text) {
+function showError(text) {
   const e = $("error");
   e.className = "";
   e.textContent = text;
@@ -163,13 +165,13 @@ function operationControls() {
 }
 async function run(action, extra = {}) {
   if (offlineSmoke) {
-    error(
+    showError(
       "Offline smoke mode: operations and device connections are disabled by the server.",
     );
     return;
   }
   if (busy || runPending || lanBusy) return;
-  error("");
+  showError("");
   try {
     if (["ship", "upload"].includes(action) && !$("ready").checked)
       throw Error(
@@ -201,10 +203,9 @@ async function run(action, extra = {}) {
     operationControls();
     lastOut = "";
     resetConsoleOutput("");
-    $("operationConsole").open = true;
     await api("/api/run", request);
   } catch (e) {
-    error(e.message);
+    showError(e.message);
   } finally {
     if (runPending) {
       runPending = false;
@@ -223,11 +224,11 @@ function bump() {
     .value.trim()
     .match(/^(\d+)\.(\d+)\.(\d+)$/);
   if (!match) {
-    error("Use a version like 2.2.5 before bumping.");
+    showError("Use a version like 2.2.5 before bumping.");
     return;
   }
   $("release").value = `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
-  error("");
+  showError("");
 }
 function transferSettings() {
   return {
@@ -265,7 +266,7 @@ function previewTransfer() {
 }
 function validateFile() {
   if ($("source").value !== "local" && $("destination").value !== "local") {
-    error(
+    showError(
       "Select a Computer file source or destination to validate a local file.",
     );
     return;
@@ -280,7 +281,7 @@ function validateFile() {
 function commitTransfer() {
   if (!planId || !preview) return;
   if (preview.requires_ready && !$("ready").checked) {
-    error(
+    showError(
       "Close Smash on involved Switches and check the shared FTP readiness box under Build & releases.",
     );
     return;
@@ -368,7 +369,7 @@ function editorRevert() {
 function editorCommit() {
   if (!editorPlan) return;
   if (editorPlan.requires_ready && !$("ready").checked) {
-    error(
+    showError(
       "Close Smash on that Switch and check the shared FTP readiness box under Build & releases.",
     );
     return;
@@ -416,10 +417,9 @@ function applyResult(state) {
     $("editorFighter").replaceChildren();
     for (const name of result.fighters)
       $("editorFighter").add(new Option(name, name));
-    if (result.fighters.includes(INITIAL.editor_fighter))
-      $("editorFighter").value = INITIAL.editor_fighter;
-    $("editorFighter").disabled = false;
-    $("editorOpen").disabled = false;
+    $("editorFighter").value = result.fighters.includes(INITIAL.editor_fighter)
+      ? INITIAL.editor_fighter : result.fighters[0] ?? "";
+    $("editorFighter").disabled = $("editorOpen").disabled = !result.fighters.length;
     $("editorLoaded").textContent =
       `Loaded ${result.bytes.toLocaleString()} bytes from ${result.source} · ${result.fighters.length} fighters · SHA256 ${result.sha256.slice(0, 16)}…`;
   } else if (state.action === "editor-fighter") {
@@ -444,7 +444,7 @@ function applyResult(state) {
     if (state.editor) editorLoadId = state.editor.load_id;
   } else if (state.action === "breakdown-commit") {
     breakdownInvalidate();
-    error("");
+    showError("");
     $("error").className = "info";
     $("error").style.display = "block";
     $("error").textContent =
@@ -576,9 +576,9 @@ function drawHistory(rows, shipped) {
         const result = await api("/api/log?id=" + encodeURIComponent(r.id));
         resetConsoleOutput(result.output);
         lastOut = null;
-        $("operationConsole").open = true;
+        $("operationConsole").scrollIntoView?.({ block: "nearest" });
       } catch (e) {
-        error(e.message);
+        showError(e.message);
       }
     };
     row.append(meta, button);
@@ -593,11 +593,7 @@ async function refresh() {
   try {
     const state = await api("/api/state");
     if (runPending || generation !== stateGeneration) return;
-    const wasBusy = busy;
     busy = state.busy;
-    $("operationConsoleSummary").textContent =
-      `Workbench operation output · ${busy ? "Working" : "Idle"}`;
-    if (busy && !wasBusy) $("operationConsole").open = true;
     offlineSmoke = !!state.offline_smoke;
     showOfflineSmoke();
     $("status").textContent = state.status;
@@ -643,7 +639,7 @@ async function refresh() {
     $("status").textContent = "Workbench unavailable · operation state unknown";
     $("badge").textContent = "Unknown";
     $("badge").classList.remove("busy");
-    error("Workbench connection: " + e.message);
+    showError("Workbench connection: " + e.message);
     $("home-operation").textContent =
       "Workbench unavailable · operation state unknown";
   } finally {
@@ -659,7 +655,7 @@ async function closeApp() {
     for (const button of document.querySelectorAll("button"))
       button.disabled = true;
   } catch (e) {
-    error(e.message);
+    showError(e.message);
   }
 }
 function filterHistory() {

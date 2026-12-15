@@ -8,232 +8,121 @@
   </head>
   <body>
     <header>
-      <a href="/">← Workbench</a>
+      <a href="/?page=home">← Workspace overview</a>
       <div><span class="eyebrow">KIRBY ASSIST / TELEMETRY</span><h1>Battle Logger</h1>
-      <p>Recorded observations · local analysis · input tracking preserved</p></div>
-      <nav aria-label="Battle Logger sections"><a href="#recording-overview">Overview</a><a href="#telemetry">Telemetry</a><a href="#timeline">Timeline</a></nav>
+      </div>
+      <nav aria-label="Battle Logger sections"><a href="#recording-overview">Overview</a><a href="#telemetry">Playback</a><a href="#timeline">Timeline</a><a href="#replay-settings">Replay settings</a><a href="#native-reads">Native reads</a></nav>
     </header>
     <main>
-      <aside>
-        <details class="source-panel">
-          <summary>Switch log downloads · FTP</summary>
-          <section>
-          <h2>Saved Switch routes</h2>
-          <p>
-            Uses hosts and ports from Build &amp; releases → FTP destinations.
-            Reads only the battle_logs folder; nothing is deleted.
-          </p>
-          <label
-            >Device
-            <select id="target">
-              <option value="switch1">Switch 1</option>
-              <option value="switch2">Switch 2</option>
-            </select></label
-          ><button id="remote-list">List game logs</button
-          ><label
-            >Saved game log
-            <select id="remote-file">
-              <option value="">List logs first</option>
-            </select></label
-          ><button id="download">Download &amp; analyze</button>
-        </section></details>
+      <aside aria-label="Recording sources">
         <section>
-          <h2>Local library</h2>
-          <label
-            >Import downloaded .bin
-            <input id="import" type="file" accept=".bin" /></label
-          ><button id="refresh">Refresh library</button
-          ><label
-            >Archived recording
-            <select id="library">
-              <option value="">Choose a recording</option>
-            </select></label
-          >
-          <p>
-            Imports and downloads are preserved in workbench state, deduplicated
-            by SHA-256.
-          </p>
-          <button id="export-raw" disabled>Save original .bin</button
-          ><button id="export-json" disabled>Export decoded JSON</button>
+          <h2>Recordings</h2>
+          <label for="import">Import .bin</label>
+          <input id="import" type="file" accept=".bin" />
+          <label for="library">Local archive</label>
+          <select id="library" size="5"><option value="">Choose a recording</option></select>
+          <div class="controls">
+            <button id="refresh">Refresh</button>
+            <button id="export-raw" disabled>Save .bin</button>
+            <button id="export-json" disabled>Export JSON</button>
+          </div>
         </section>
+        <section>
+          <h2>Switch FTP</h2>
+          <label for="target">Device</label>
+          <select id="target" data-buttons>
+            <option value="switch1">Switch 1</option><option value="switch2">Switch 2</option>
+          </select>
+          <button id="remote-list">List game logs</button>
+          <label for="remote-file">Saved game logs</label>
+          <select id="remote-file" size="4"><option value="">List logs first</option></select>
+          <button id="download" disabled>Download &amp; open</button>
+        </section>
+        <p id="status" role="status">Choose or import a recording.</p>
       </aside>
       <article>
-        <p id="status" role="status" aria-live="polite">
-          Choose a local recording or explicitly list FTP logs.
-        </p>
         <section id="recording-overview">
           <h2>Match overview</h2>
-          <div id="match-result" class="match-result" aria-live="polite">Load a recording to view the match outcome.</div>
+          <div id="match-result" class="match-result">Load a recording to view the match outcome.</div>
           <div id="summary">No recording loaded</div>
-          <details class="recording-notes"><summary>Capture limitations &amp; warnings <span id="warning-count" class="badge">0</span></summary><ul id="warnings"></ul></details>
+          <h3>Capture warnings <span id="warning-count" class="badge">0</span></h3>
+          <ul id="warnings"></ul>
         </section>
-        <section class="playback-panel" id="telemetry">
-          <h2>Sample telemetry</h2>
-          <div id="sample-stats" class="metrics" aria-label="Current sample statistics">No sample</div>
-          <p id="sample-quality" role="status"></p>
-          <div id="fighters"></div>
-          <details class="replay-settings"><summary>Replay appearance &amp; keyboard help</summary>
-          <p class="shortcut-help">
-            Space: play/pause · ←/→: previous/next sample · Home/End: first/last
-            sample. Shortcuts do not apply while editing controls.
-          </p>
+        <div class="review-grid">
+          <section id="telemetry" aria-label="Match playback">
+            <div class="panel-heading"><h2>Match playback</h2><output id="clock">0.000s</output></div>
+            <canvas id="arena" width="800" height="450" role="img"
+              aria-label="Telemetry replay. Fighter observations appear below."></canvas>
+            <input id="seek" aria-label="Recorded time" type="range" min="0" max="0" value="0" step="1" disabled />
+            <div class="controls playback-controls">
+              <button id="play" disabled>Play</button>
+              <button id="first" disabled title="First sample (Home)">First</button>
+              <button id="previous" disabled title="Previous sample (Left arrow)">Prev</button>
+              <button id="next" disabled title="Next sample (Right arrow)">Next</button>
+              <button id="last" disabled title="Last sample (End)">Last</button>
+              <label for="speed">Speed</label>
+              <select id="speed" data-buttons>
+                <option value="0.25">¼×</option><option value="0.5">½×</option>
+                <option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>
+              </select>
+            </div>
+            <div id="sample-stats" class="metrics" aria-label="Current sample statistics">No sample</div>
+            <p id="sample-quality"></p>
+            <div id="fighters"></div>
+          </section>
+          <section id="timeline">
+            <div class="panel-heading"><h2>Event timeline</h2><output id="event-page">0 events</output></div>
+            <select id="event-type" aria-label="Filter events" data-buttons>
+              <option value="all">All</option><option value="damage">Damage</option>
+              <option value="stock">Stocks</option><option value="status">Status</option>
+              <option value="gap">Gaps</option><option value="loss">Losses</option>
+            </select>
+            <div id="events" aria-label="Recorded events"></div>
+            <div class="controls event-controls">
+              <button id="events-back" disabled>Previous</button>
+              <button id="events-next" disabled>Next</button>
+              <button id="events-current" disabled>Find playhead</button>
+              <label class="follow"><input id="events-follow" type="checkbox" checked /> Follow</label>
+            </div>
+            <div class="inspection-grid">
+              <section><h3>Controller inputs</h3><div id="controller">No sample</div></section>
+              <section><h3>Read coverage</h3><div id="capture-coverage">No sample</div></section>
+              <section><h3>Capture losses</h3><div id="losses">No sample</div></section>
+            </div>
+          </section>
+        </div>
+        <section class="replay-settings" id="replay-settings">
+          <h2>Replay controls</h2>
           <div class="controls">
-            <button id="first" disabled>First sample</button
-            ><button id="last" disabled>Last sample</button
-            ><label
-              >Jump to seconds
-              <input
-                id="jump-time"
-                type="number"
-                min="0"
-                step="0.001"
-                disabled /></label
-            ><button id="jump" disabled>Go to time</button>
+            <label for="jump-time">Time (seconds)</label>
+            <input id="jump-time" type="number" min="0" step="0.001" disabled />
+            <button id="jump" disabled>Go</button>
+            <span class="shortcut-help">Space play/pause · ←/→ step · Home/End first/last</span>
           </div>
-          <div class="controls">
-            <label
-              >Illustrative stage backdrop
-              <select id="stage-art">
-                <option value="">
-                  Automatic from recorded stage
-                </option>
-              </select></label
-            ><button id="associate-stage" type="button">Associate art with recorded stage ID</button><label
-              ><input id="show-portraits" type="checkbox" checked /> Procedural
-              fighters</label
-            >
-          </div>
-          <p id="asset-status">Loading local portraits and stage art…</p>
           <fieldset id="layers">
-            <legend>Visible observations</legend>
-            <label
-              ><input id="show-fighters" type="checkbox" checked />
-              Fighter markers</label
-            ><label
-              ><input id="show-objects" type="checkbox" checked />
-              Object markers</label
-            ><label
-              ><input id="show-surfaces" type="checkbox" checked /> Surface
-              contacts</label
-            ><label
-              ><input id="show-labels" type="checkbox" checked /> Map
-              labels</label
-            ><label><input id="show-effects" type="checkbox" checked /> Inferred combat cues</label
-            ><label><input id="show-trails" type="checkbox" checked /> Observed movement trails</label
-            ><label><input id="smooth-playback" type="checkbox" checked /> Smooth telemetry positions</label
-            >
+            <legend>Replay layers</legend>
+            <label><input id="show-fighters" type="checkbox" checked /> Fighters</label>
+            <label><input id="show-portraits" type="checkbox" checked /> Procedural art</label>
+            <label><input id="show-objects" type="checkbox" checked /> Objects</label>
+            <label><input id="show-surfaces" type="checkbox" checked /> Surfaces</label>
+            <label><input id="show-labels" type="checkbox" checked /> Labels</label>
+            <label><input id="show-effects" type="checkbox" checked /> Combat cues</label>
+            <label><input id="show-trails" type="checkbox" checked /> Trails</label>
+            <label><input id="smooth-playback" type="checkbox" checked /> Smooth positions</label>
           </fieldset>
-          <div
-            id="fighter-filters"
-            class="controls"
-            aria-label="Fighter visibility"
-          ></div>
-          <p>
-            Character art and procedural effects illustrate recorded telemetry,
-            not original game animations. Optional smoothing stays between valid
-            observations and never bridges missing fighters or recording gaps.
-            Time is measured in microseconds—not assumed simulation frames.
-            Automatic backgrounds use native stage IDs, including Omega and
-            Battlefield variants. Stage artwork fills the canvas using centered
-            aspect-ratio-preserving cover scaling; edges may be cropped. Artwork
-            is decorative and is not aligned to recorded collision geometry. The 16:9 camera, fighters, and
-            platforms share one world scale. Contact spans are illustrative and
-            do not prove continuous ground or a calibrated collision mesh.
-            Articulated poses use recorded motion
-            frames and status; portraits identify fighters in the HUD. Hit effects
-            do not establish attacker attribution.
-          </p>
-          </details>
-          <h3>Observation playback</h3>
+          <div id="fighter-filters" class="controls" aria-label="Fighter visibility"></div>
           <div class="controls">
-            <button id="play" disabled>Play</button
-            ><button id="previous" disabled>Previous sample</button
-            ><button id="next" disabled>Next sample</button
-            ><label
-              >Speed
-              <select id="speed">
-                <option value="0.25">0.25×</option>
-                <option value="0.5">0.5×</option>
-                <option value="1" selected>1×</option>
-                <option value="2">2×</option>
-                <option value="4">4×</option>
-              </select></label
-            >
+            <label for="stage-art">Backdrop</label>
+            <select id="stage-art" size="3"><option value="">Automatic from recorded stage</option></select>
+            <button id="associate-stage" type="button">Associate art with recorded stage ID</button>
           </div>
-          <label
-            >Recorded time
-            <input
-              id="seek"
-              type="range"
-              min="0"
-              max="0"
-              value="0"
-              step="1"
-              disabled /></label
-          ><output id="clock">0.000s</output
-          ><canvas
-            id="arena"
-            width="800" height="450"
-            role="img"
-            aria-label="Stylized recorded fighter replay; details available in sample tables"
-          >Recorded fighter details are available below.</canvas>
-          <div class="telemetry-grid">
-          <section aria-label="Available-read coverage">
-            <h3>Available-read coverage</h3>
-            <div id="capture-coverage">No sample</div>
-            <p>
-              Available reads are observed query results, not a complete fight
-              reconstruction. Query arguments are raw 64-bit bits; their meanings
-              are not inferred. Missing queries and channels are unavailable, not
-              zero. Geometry and platform passthrough remain unknown unless
-              explicitly observed; this is not a complete stage mesh, hitbox
-              geometry, or full-fight capture.
-            </p>
-          </section>
-          <section aria-label="Capture loss ranges">
-            <h3>Capture loss ranges</h3>
-            <div id="losses">No sample</div>
-            <p>Ranges identify missing observations, not simulated fight events. Unknown bounds remain unavailable; omission totals may include losses whose details could not be retained.</p>
-          </section>
-          <section aria-label="Available queries">
-            <h3>Available queries</h3>
-            <div id="queries">No sample</div>
-          </section>
-          <section aria-label="Recorded controller data">
-            <h3>Recorded controller data</h3>
-            <div id="controller">No sample</div>
-          </section>
-          </div>
-          <details>
-            <summary>Raw observation and controller data</summary>
-            <pre id="raw">No sample</pre>
-          </details>
+          <p id="asset-status">Loading local artwork…</p>
+          <p class="shortcut-help">Replay poses and combat cues illustrate sampled telemetry. Backdrops are decorative. Gaps stay visible.</p>
         </section>
-        <section id="timeline">
-          <h2>Event timeline</h2>
-          <p>
-            Damage and stock changes are observations, not inferred combos,
-            kills, or attacker attribution. Unknown native statuses retain
-            numeric IDs.
-          </p>
-          <label
-            >Filter
-            <select id="event-type">
-              <option value="all">All events</option>
-              <option value="damage">Damage increases</option>
-              <option value="stock">Stock losses</option>
-              <option value="status">Status transitions</option>
-              <option value="gap">Observation gaps</option>
-              <option value="loss">Capture losses</option>
-            </select></label
-          >
-          <div id="events"></div>
-          <div class="controls">
-            <button id="events-back" disabled>Previous events</button
-            ><output id="event-page"></output
-            ><button id="events-next" disabled>Next events</button>
-          </div>
-        </section>
+        <div class="telemetry-grid">
+          <section id="native-reads" aria-label="Available queries"><h2>Native reads</h2><p class="shortcut-help">Geometry and platform passthrough remain unknown unless observed.</p><div id="queries">No sample</div></section>
+          <section><h2>Raw observation</h2><p id="sample-checksum" class="shortcut-help"></p><pre id="raw" tabindex="0">No sample</pre></section>
+        </div>
       </article>
     </main>
     <script>

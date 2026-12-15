@@ -14,6 +14,16 @@ pub(crate) const INDEPENDENT: CaptureProfile = CaptureProfile {
     attack_sources: true,
 };
 
+pub(crate) const BATTLE_LOG: CaptureProfile = CaptureProfile {
+    surfaces: true,
+    stocks: true,
+    objects: true,
+    ..INDEPENDENT
+};
+
+// Two fighters per mapper observation, rotating through larger rosters.
+pub(crate) const DETAIL_FIGHTERS: usize = 2;
+
 pub(crate) const OBJECT_CAPACITY: usize = 32;
 pub(crate) const ATTACK_CAPACITY: i32 = 8;
 pub(crate) const AUXILIARY_READ_LIMIT: u32 = 512;

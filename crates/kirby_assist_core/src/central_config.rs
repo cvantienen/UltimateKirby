@@ -27,14 +27,29 @@ fn settings(value: &Value) -> Result<LiveConfig, String> {
     }
 }
 
-fn templates(value: &Value) -> Result<Catalog, String> {
+fn template_source(value: &Value) -> Result<String, String> {
     let mut catalog = toml::Table::new();
     if let Some(section) = value.get("template") {
         catalog.insert("template".into(), section.clone());
     }
     let source = toml::to_string(&catalog).map_err(|e| e.to_string())?;
     crate::sequence_config::toml_format::validate_owner(&source, None)?;
-    Catalog::parse_toml(&source)
+    Ok(source)
+}
+
+fn templates(value: &Value) -> Result<Catalog, String> {
+    Catalog::parse_toml(&template_source(value)?)
+}
+
+/// Recover invalid recipe activation/actions only; shared settings remain strictly validated.
+pub fn parse_for_startup(source: &str) -> Result<(LiveConfig, Catalog, Vec<String>), String> {
+    let value = document(source)?;
+    if let Some(menu) = value.get("menu") {
+        Appearance::from_toml_value(menu.clone()).map_err(|e| format!("menu: {e}"))?;
+    }
+    let config = settings(&value)?;
+    let (catalog, warnings) = Catalog::parse_toml_for_startup(&template_source(&value)?)?;
+    Ok((config, catalog, warnings))
 }
 
 pub fn parse(source: &str) -> Result<(LiveConfig, Catalog), String> {

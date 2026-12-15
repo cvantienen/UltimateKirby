@@ -8,6 +8,7 @@ import re
 import threading
 from urllib.parse import urlsplit
 import shutil
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -62,6 +63,11 @@ class GuiTests(unittest.TestCase):
 
 
     def test_loopback_routes_preserve_auth_and_remove_monitor_without_device_calls(self):
+        try:
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+        except PermissionError as error:
+            self.skipTest(f"Local TCP listener unavailable ({error})")
         self.app.offline_smoke = True
         self.app.preferences.update(gui_source_file=str(self.root / 'saved-configs.toml'))
         urls = queue.Queue()
@@ -224,7 +230,7 @@ const inputs = new Map();
 const input = id => { if (!inputs.has(id)) inputs.set(id, {value: '', checked: false, addEventListener() {}}); return inputs.get(id); };
 let prompt = '';
 const context = {$: input, offlineSmoke: false, busy: false, runPending: false, lanBusy: false,
-  error: () => {}, confirm: text => {prompt = text; return false;}};
+  showError: () => {}, confirm: text => {prompt = text; return false;}};
 vm.createContext(context);
 vm.runInContext(code.slice(code.indexOf('function settings()'), code.indexOf('function operationControls()')), context);
 vm.runInContext(code.slice(code.indexOf('async function run('), code.indexOf('function runHelper()')), context);
@@ -248,7 +254,7 @@ input('ready').checked = true;
   }
   const html = fs.readFileSync('tools/workbench_ui/index.html', 'utf8');
   assert.ok(html.includes('<option value="standard" selected>'));
-  const select = html.split('<select id="diagnosticStage">')[1].split('</select>')[0];
+  const select = html.split(/<select id="diagnosticStage"[^>]*>/)[1].split('</select>')[0];
   assert.deepEqual([...select.matchAll(/value="([^"]+)"/g)].map(match => match[1]), ['standard', 'diagnostic']);
 })().catch(error => { console.error(error); process.exitCode = 1; });
 '''

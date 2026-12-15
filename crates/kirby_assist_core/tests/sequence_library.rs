@@ -123,18 +123,36 @@ fn every_registered_fighter_reference_belongs_to_the_same_native_identity() {
 
 #[test]
 fn split_toml_roster_matches_legacy_semantics_and_replacing_one_fighter_retains_shared_data() {
-    use kirby_assist_core::sequence_config::toml_format::validate_owner;
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deployment/ultimate/kirby_assist");
-    let config = std::fs::read_to_string(root.join("configs.toml")).unwrap();
-    let (_, mut merged) = kirby_assist_core::central_config::parse(&config).unwrap();
+    use kirby_assist_core::sequence_config::toml_format::{legacy_to_toml, validate_owner};
+    use std::collections::BTreeMap;
+
+    let fixture = concat!(
+        include_str!("fixtures/legacy_sequences.txt"),
+        "\n[template.shared_wait]\nstart_delay=0\nactions=wait:1\n",
+    );
+    let converted = legacy_to_toml(fixture).unwrap();
+    let mut files = BTreeMap::<&str, String>::new();
+    let mut owner = "";
+    for line in converted.lines() {
+        if let Some(header) = line.strip_prefix('[') {
+            owner = header.split('.').next().unwrap();
+        }
+        let file = files.entry(owner).or_default();
+        file.push_str(line);
+        file.push('\n');
+    }
+    let templates = files.remove("template").unwrap();
+    let (_, mut merged) = kirby_assist_core::central_config::parse(&templates).unwrap();
+    // Legacy universal recipes were represented as runtime settings in the
+    // split layout. This test compares templates, tuning and fighter entries.
+    files.remove("universal");
     let profiles = FighterProfiles::default();
-    for profile in profiles.all_profiles() {
-        let source = std::fs::read_to_string(root.join("fighters").join(format!("{}.toml", profile.name))).unwrap();
-        validate_owner(&source, Some(profile.name)).unwrap();
+    for (fighter, source) in files {
+        validate_owner(&source, Some(fighter)).unwrap();
         merged.merge(Catalog::parse_toml(&source).unwrap()).unwrap();
     }
     merged.validate(&profiles).unwrap();
-    let legacy = Catalog::parse(include_str!("fixtures/legacy_sequences.txt")).unwrap();
+    let legacy = Catalog::parse(fixture).unwrap();
     assert_eq!(merged.len(), legacy.len());
     for entry in legacy.entries() {
         let actual = merged.entries().iter().find(|candidate| candidate.fighter_kind == entry.fighter_kind && candidate.slot == entry.slot && candidate.choice == entry.choice).unwrap();

@@ -76,11 +76,29 @@ class FighterDocsTests(unittest.TestCase):
             self.assertEqual([choice["id"] for choice in row["options"]], ["manual"])
             self.assertEqual(row["selected"], 0)
 
-    def test_all_registered_profiles_have_five_valid_lists_and_current_pages(self):
-        pages = docs.outputs()
+    def test_all_registered_profiles_have_five_valid_lists_and_preserve_authored_notes(self):
+        # Deployment files are mutable device data and absent from source archives.
+        # Use the versioned full-roster fixture for the generator regression.
+        fixture = docs.ROOT / "crates/kirby_assist_core/tests/fixtures/legacy_sequences.txt"
+        legacy = configparser.RawConfigParser()
+        legacy.read(fixture, encoding="utf-8")
+        sections = {}
+        for section in legacy:
+            if section.count(".") != 2:
+                continue
+            values = dict(legacy[section])
+            values["default"] = values.get("default", "false") == "true"
+            sections[section] = values
+        with patch.object(docs, "sequence_catalog", return_value=sections):
+            pages = docs.outputs()
+
         self.assertEqual(len(pages) - 1, 90)
         for path, text in pages.items():
-            self.assertEqual(path.read_text(), text, str(path))
+            if path.parent.name != "fighters":
+                continue
+            old = path.read_text()
+            self.assertEqual(text.split(docs.BEGIN)[0], old.split(docs.BEGIN)[0], str(path))
+            self.assertEqual(text.split(docs.END)[1], old.split(docs.END)[1], str(path))
         self.assertIn("## Configure Kirby", pages[docs.ROOT / "docs/fighters/kirby.md"])
 
     def test_retired_auto_grab_is_not_presented_as_a_current_rule(self):

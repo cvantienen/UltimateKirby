@@ -15,7 +15,8 @@
   "width": 0.87,
   "colors": {
     "skin": "#ffe548",
-    "eyes": "#27344b"
+    "eyes": "#27344b",
+    "boots": "#ffda33"
   },
   "animation": {
     "cadence": 0.75

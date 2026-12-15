@@ -17,13 +17,13 @@
     "hair": "#d9b661",
     "pants": "#e6d4b5",
     "boots": "#7b5139",
-    "eyes": "#3b79b8"
+    "eyes": "#3078aa"
   },
   "animation": {
     "cadence": 0.5
   },
   "model": {
-    "head": 1.17,
+    "head": 1.27,
     "shoulders": 0.9,
     "legs": 0.9,
     "hands": 1.02,

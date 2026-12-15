@@ -45,6 +45,5 @@ pub(super) fn install() {
         });
     if let Err(error) = result {
         println!("[kirby_assist] master switch: input worker failed: {error}");
-        RUNTIME_ENABLED.store(false, Ordering::Release);
     }
 }

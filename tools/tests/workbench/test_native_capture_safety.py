@@ -246,23 +246,36 @@ BODY
 use std::sync::atomic::{AtomicUsize, Ordering};
 static PHASE: AtomicUsize = AtomicUsize::new(0);
 static FAILURE: AtomicUsize = AtomicUsize::new(0);
+static MAPPING_OFFSET: AtomicUsize = AtomicUsize::new(0);
+struct Controls { enabled: bool }
+struct Config { controls: Controls, battle_log_enabled: bool }
+static CONFIG: std::sync::OnceLock<Config> = std::sync::OnceLock::new();
+fn startup_systems(_: &Config) -> (bool,bool,bool,bool,bool) {
+ let menu_only = FAILURE.load(Ordering::Relaxed) == 3;
+ (!menu_only, true, false, false, false)
+}
 fn initialize_configuration() -> Result<(), String> {
  assert_eq!(PHASE.swap(1, Ordering::Relaxed), 0);
- if FAILURE.load(Ordering::Relaxed) == 1 { Err("config".into()) } else { Ok(()) }
+ if FAILURE.load(Ordering::Relaxed) == 1 { return Err("config".into()); }
+ CONFIG.set(Config { controls: Controls { enabled: true }, battle_log_enabled: false }).ok();
+ Ok(())
 }
-unsafe fn resolve_native_startup() -> Result<(), String> {
+unsafe fn resolve_battle_startup() -> Result<(), &'static str> {
  assert_eq!(PHASE.swap(2, Ordering::Relaxed), 1);
- if FAILURE.load(Ordering::Relaxed) == 2 { Err("resolution".into()) } else { Ok(()) }
+ if FAILURE.load(Ordering::Relaxed) == 2 { return Err("resolution"); }
+ MAPPING_OFFSET.store(4, Ordering::Release); Ok(())
 }
 fn diagnose_passive_hook_on_nro(_: ()) {}
 mod skyline { pub mod nro { pub fn add_hook(_: fn(())) -> Result<(), String> {
- assert_eq!(super::super::PHASE.swap(3, super::super::Ordering::Relaxed), 2); Ok(())
+ use super::super::{PHASE, FAILURE, Ordering};
+ let prior = if FAILURE.load(Ordering::Relaxed) == 3 { 1 } else { 2 };
+ assert_eq!(PHASE.swap(3, Ordering::Relaxed), prior); Ok(())
 } } }
 STARTUP
 fn main() {
  let failure = std::env::args().nth(1).unwrap().parse().unwrap();
  FAILURE.store(failure, Ordering::Relaxed); install();
- assert_eq!(PHASE.load(Ordering::Relaxed), if failure == 0 { 3 } else { failure });
+ assert_eq!(PHASE.load(Ordering::Relaxed), if failure == 1 { 1 } else { 3 });
 }
 '''.replace('STARTUP', startup)
         with tempfile.TemporaryDirectory(prefix='kirby-shared-startup-') as directory:
@@ -274,7 +287,7 @@ fn main() {
                 if diagnostic:
                     command += ['--cfg', 'feature="diagnostic"']
                 subprocess.run(command + [str(source), '-o', str(binary)], check=True)
-                for failure in range(3):
+                for failure in range(4):
                     subprocess.run([str(binary), str(failure)], check=True, capture_output=True)
 
     def test_diagnostic_flags_install_independently_after_common(self):
@@ -286,19 +299,21 @@ fn main() {
     def check_startup_systems(self, diagnostic):
         gate = section('src/live.rs', 'fn passive_execution()', '// Overlay physical')
         callback = section('src/live.rs', 'fn diagnose_passive_hook_on_nro(', '// Standard uses the same runtime gate')
-        callback = callback.replace('skyline::install_hook!(observe_commands);', 'assert!(passive_execution()); HOOKS.fetch_add(1, Ordering::Relaxed);')
+        callback = callback.replace('skyline::install_hook!(observe_commands);', 'HOOKS.fetch_add(1, Ordering::Relaxed);')
         systems = section('src/live.rs', 'fn startup_systems(', 'fn install_selected_systems(')
         installers = 'fn install_selected_systems(' + (ROOT / 'src/live.rs').read_text().split('fn install_selected_systems(', 1)[1]
-        attack = section('src/live.rs', 'unsafe fn install_attack_tracking_if_enabled()', 'use game::game_command_flags;')
+        attack = section('src/live.rs', 'unsafe fn install_attack_tracking()', 'use game::game_command_flags;')
         harness = r"""
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 static DIAGNOSTIC_LIVE_EXECUTION: AtomicBool = AtomicBool::new(false);
 static HOOKS: AtomicUsize = AtomicUsize::new(0);
+static MAPPING_OFFSET: AtomicUsize = AtomicUsize::new(0);
 static MENU: AtomicUsize = AtomicUsize::new(0);
 static MASTER: AtomicUsize = AtomicUsize::new(0);
 static RECORD: AtomicUsize = AtomicUsize::new(0);
 static ATTACK: AtomicUsize = AtomicUsize::new(0);
-struct Config { diagnostic_assistance_enabled:bool, diagnostic_menu_enabled:bool, diagnostic_master_switch_enabled:bool, diagnostic_recording_enabled:bool, diagnostic_attack_tracking_enabled:bool, battle_log_enabled:bool, battle_log_max_mib:u32 }
+struct Controls { enabled: bool }
+struct Config { controls: Controls, diagnostic_assistance_enabled:bool, diagnostic_menu_enabled:bool, diagnostic_master_switch_enabled:bool, diagnostic_recording_enabled:bool, diagnostic_attack_tracking_enabled:bool, battle_log_enabled:bool, battle_log_max_mib:u32 }
 static CONFIG:std::sync::OnceLock<Config>=std::sync::OnceLock::new();
 mod skyline {pub mod nro {pub struct NroInfo<'a>{pub name:&'a str}}}
 mod settings_menu {pub fn install(){super::MENU.fetch_add(1,super::Ordering::Relaxed);}}
@@ -314,14 +329,15 @@ fn main(){
  let bits:usize=std::env::args().nth(1).unwrap().parse().unwrap();
  let flag=|n:usize|bits&(1usize<<n)!=0;
  let enabled=|n:usize|!cfg!(feature="diagnostic") || flag(n);
- CONFIG.set(Config{diagnostic_assistance_enabled:flag(0),diagnostic_menu_enabled:flag(1),diagnostic_master_switch_enabled:flag(2),diagnostic_recording_enabled:flag(3),diagnostic_attack_tracking_enabled:flag(4),battle_log_enabled:true,battle_log_max_mib:7}).ok();
+ let battle_ready = enabled(0) || enabled(3);
+ MAPPING_OFFSET.store(usize::from(battle_ready) * 4, Ordering::Release);
+ CONFIG.set(Config{controls: Controls { enabled: true }, diagnostic_assistance_enabled:flag(0),diagnostic_menu_enabled:flag(1),diagnostic_master_switch_enabled:flag(2),diagnostic_recording_enabled:flag(3),diagnostic_attack_tracking_enabled:flag(4),battle_log_enabled:true,battle_log_max_mib:7}).ok();
  assert!(passive_execution());
  diagnose_passive_hook_on_nro(&skyline::nro::NroInfo{name:"item"});assert_eq!(HOOKS.load(Ordering::Relaxed),0);
  diagnose_passive_hook_on_nro(&skyline::nro::NroInfo{name:"common"});assert_eq!(passive_execution(),!enabled(0));
- diagnose_passive_hook_on_nro(&skyline::nro::NroInfo{name:"common"});assert_eq!(HOOKS.load(Ordering::Relaxed),1);
- assert_eq!(ATTACK.load(Ordering::Relaxed),0);
- unsafe { install_attack_tracking_if_enabled(); install_attack_tracking_if_enabled(); }
- for (i,counter) in [(1,&MENU),(2,&MASTER),(3,&RECORD),(4,&ATTACK)]{assert_eq!(counter.load(Ordering::Relaxed),usize::from(enabled(i)));}
+ diagnose_passive_hook_on_nro(&skyline::nro::NroInfo{name:"common"});assert_eq!(HOOKS.load(Ordering::Relaxed),usize::from(battle_ready));
+ assert_eq!(ATTACK.load(Ordering::Relaxed),usize::from(!battle_ready && enabled(4)));
+ for (i,counter) in [(1,&MENU),(2,&MASTER),(3,&RECORD)]{assert_eq!(counter.load(Ordering::Relaxed),usize::from(enabled(i)));}
 }
 """.replace('GATE', gate).replace('SYSTEMS', systems).replace('INSTALLERS', installers).replace('ATTACK_INSTALLER', attack).replace('CALLBACK', callback)
         with tempfile.TemporaryDirectory(prefix='kirby-diagnostic-flags-') as directory:
@@ -342,10 +358,10 @@ fn main(){
                             '    let guard_threat = if spacing_held', '    let guard_eligible =')
         harness = '''
 struct Policy { spacing_held: bool } struct Publication { policy: Policy }
-struct Ledge { guard_threat: bool } struct Collected { spacing_requires_guard: bool }
+struct Collected { spacing_requires_guard: bool }
 fn guard(spacing_held: bool, threat: bool) -> bool {
  let p = Publication { policy: Policy { spacing_held } };
- let ledge = Ledge { guard_threat: threat };
+ let shield_threat = threat;
  ASSIGNMENT
  let c = Collected { spacing_requires_guard };
  let guard_threat = threat;
@@ -541,9 +557,10 @@ BODY
         self.assertNotIn('fighter_ids()', admission)
         self.assertIn('game::current().and_then(|sample| sample.roster(Instant::now()))', admission)
         query = (ROOT / 'src/game_reader/queries.rs').read_text()
-        for name in ['capture_battle_facts', 'capture_admitted', 'effective_button_on',
-                     'record_unavailable_indexed_collision_details']:
+        for name in ['capture_battle_facts', 'capture_admitted', 'effective_button_on']:
             self.assertRegex(query, r'#\[cfg\(test\)\]\n(?:pub\(crate\) |pub )?(?:unsafe )?fn ' + name)
+        geometry = (ROOT / 'src/game_reader/queries/geometry.rs').read_text()
+        self.assertRegex(geometry, r'#\[cfg\(test\)\]\npub\(super\) fn record_unavailable_indexed_collision_details')
 
     def test_battle_floats_share_baseline_and_only_objects_use_native_fallback(self):
         readers = section('src/game_reader/cached.rs', 'macro_rules! battle_float',
@@ -580,30 +597,12 @@ mod cached{use super::*;fn current()->Option<Sample>{Some(Sample)}fn unavailable
             subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
-    def test_baseline_scan_rate_and_single_enrichment(self):
-        recent = section('src/game_reader/sampling.rs', '    pub fn recent(', '    pub fn suspend(')
-        harness = r'''
-use std::time::{Instant,Duration};
-#[derive(Clone,Copy)]struct MatchSample{captured:Instant}
-struct Sampler{latest:Option<MatchSample>}
-impl Sampler { RECENT }
-#[test]fn repeated_polls_reuse_baseline_until_sixty_hz_deadline(){
- let now=Instant::now();let s=Sampler{latest:Some(MatchSample{captured:now})};
- assert!(s.recent(now).is_some());assert!(s.recent(now+Duration::from_millis(10)).is_some());
- assert!(s.recent(now+Duration::from_nanos(16_666_666)).is_some());
- assert!(s.recent(now+Duration::from_nanos(16_666_667)).is_none());
- assert!(s.recent(now-Duration::from_millis(1)).is_none());
- assert!(Sampler{latest:None}.recent(now).is_none());
-}
-'''.replace('RECENT', recent)
-        with tempfile.TemporaryDirectory(prefix='kirby-scan-rate-') as directory:
-            source = Path(directory) / 'rate.rs'
-            binary = Path(directory) / 'rate-tests'
-            source.write_text(harness)
-            subprocess.run(['rustc', '--edition=2021', '--test', str(source), '-o', str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
-        mapper = section('src/game_reader/coordinator.rs', '    let recent =', '    let captured =')
-        self.assertLess(mapper.index('return Some(sample)'), mapper.index('observations::fighter_ids()'))
+    def test_mapper_polls_capture_fresh_baselines_and_enrich_current_sample_once(self):
+        mapper = section('src/game_reader/coordinator.rs',
+                         'pub unsafe fn sample_mapper(', 'fn in_play(')
+        self.assertLess(mapper.index('observations::fighter_ids()'), mapper.index('sampler.collect('))
+        self.assertIn('sampler.generation() != generation || REVISION.load', mapper)
+        self.assertNotIn('sampler.recent(', mapper)
         enrich = section('src/game_reader/recorder.rs', 'pub(crate) fn enrich(', 'pub fn end()')
         self.assertGreater(enrich.index('buffer.details_attached'), enrich.index('packets.drain('))
         self.assertIn('enrich_state(&mut state', enrich)
@@ -612,7 +611,7 @@ impl Sampler { RECENT }
         self.assertIn('buffer.note_geometry_loss(sample.generation, geometry_coverage)', enrich)
 
     def test_ko_samples_skip_native_stock_reads_and_mapper_skips_extra_capture(self):
-        mapper = section('src/live.rs', '    struct RecordingLease(', '    let _recording_lease =')
+        mapper = (ROOT / 'src/live/mapper/delivery.rs').read_text().split('impl Drop for RecordingLease', 1)[1]
         self.assertNotIn('capture_battle_facts(', mapper)
         self.assertIn('game::queries::finish(sample)', mapper)
         stocks = section('src/game_reader/coordinator.rs', 'fn record_stocks(',
@@ -702,7 +701,7 @@ impl State { END PHASE JOB }
         capture = section('src/game_reader/queries.rs',
                           'pub(crate) unsafe fn capture_battle_facts(',
                           '/// Final output is observable')
-        indexed = section('src/game_reader/queries.rs',
+        indexed = section('src/game_reader/queries/geometry.rs',
                           'fn record_unavailable_indexed_collision_details(',
                           'fn invalid_vector()')
         gate = section('src/game_reader/coordinator.rs',

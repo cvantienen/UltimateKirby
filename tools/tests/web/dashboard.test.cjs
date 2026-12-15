@@ -71,6 +71,46 @@ test("home hides redundant workspace heading and restores tool navigation", () =
   w.close();
 });
 
+test("persistent tool navigation remembers pages without starting operations", () => {
+  const w = dashboard(), d = w.document;
+  let requests = 0;
+  w.api = async () => { requests++; return {}; };
+  for (const button of d.querySelectorAll("#workbenchNav [data-page]")) {
+    button.click();
+    assert.equal(d.querySelector(".tab.active").id, button.dataset.page);
+    assert.equal(button.getAttribute("aria-current"), "page");
+    assert.equal(d.querySelectorAll("#workbenchNav .nav-tools .active").length, 1);
+  }
+  w.tab("breakdown");
+  w.tab("home");
+  w.tab("workshop");
+  assert.equal(d.querySelector(".tab.active").id, "breakdown");
+  w.toggleSidebar();
+  assert.equal(d.getElementById("sidebarToggle").getAttribute("aria-expanded"), "false");
+  w.toggleSidebar();
+  assert.equal(d.getElementById("sidebarToggle").getAttribute("aria-expanded"), "true");
+  assert.equal(requests, 0);
+  w.close();
+});
+test("home activity shows recent outcomes as safe text and clears stale records", () => {
+  const w = dashboard(), d = w.document;
+  const history = Array.from({length: 4}, (_, index) => ({
+    action: index === 3 ? "<img src=x onerror=alert(1)>" : "build",
+    status: index === 2 ? "failed" : "success",
+    time: "2026-12-14T12:00:00Z", details: {version: `1.0.${index}`},
+  }));
+  w.updateHome({busy: true, status: "Building", history, lan_editor: {connected: true}});
+  assert.match(d.getElementById("home-operation").textContent, /Operation running/);
+  assert.match(d.getElementById("home-activity-summary").textContent, /4 recorded operations · 1 failed/);
+  assert.equal(d.querySelectorAll("#home-recent li").length, 3);
+  assert.match(d.querySelector("#home-recent li").textContent, /1\.0\.3/);
+  assert.equal(d.querySelector("#home-recent img"), null);
+  w.updateHome({busy: false, status: "Ready", history: []});
+  assert.equal(d.getElementById("home-recent").children.length, 0);
+  assert.match(d.getElementById("home-activity-summary").textContent, /No recorded operations/);
+  w.close();
+});
+
 test("grouped editing, transfer and release controls preserve preview and confirmation gates", async () => {
   const w = dashboard(),
     d = w.document,
@@ -149,11 +189,8 @@ test("grouped editing, transfer and release controls preserve preview and confir
   d.getElementById("release").value = "1.2.3";
   w.bump();
   assert.equal(d.getElementById("release").value, "1.2.4");
-  const ftpButton = [...d.querySelectorAll("button")].find(
-    (b) => b.textContent === "Configure FTP destinations",
-  );
-  ftpButton.click();
-  assert.equal(d.getElementById("ftp-settings").open, true);
+  w.openFtpSettings();
+  assert.equal(d.activeElement.id, "switch1Host");
   assert.equal(d.querySelector(".tab.active").id, "ship");
   w.close();
 });
@@ -479,7 +516,7 @@ test("shared FTP group is reachable from editing and transfers without sending r
       .querySelector('[onclick="openFtpSettings()"]')
       .click();
     assert.equal(d.querySelector(".tab.active").id, "ship");
-    assert.equal(d.getElementById("ftp-settings").open, true);
+    assert.equal(d.activeElement.id, "switch1Host");
   }
   assert.equal(
     d.getElementById("ready").closest("fieldset").id,
@@ -510,7 +547,7 @@ test("starting a run clears frozen output and opens its console immediately", as
     d.getElementById("outputFreeze").getAttribute("aria-pressed"),
     "false",
   );
-  assert.equal(d.getElementById("operationConsole").open, true);
+  assert.equal(d.getElementById("operationConsole").tagName, "SECTION");
   w.setConsoleOutput("new");
   assert.equal(d.getElementById("output").textContent, "new");
   w.close();
@@ -518,7 +555,8 @@ test("starting a run clears frozen output and opens its console immediately", as
 test("static workspace removes monitoring and falls back from retired saved pages", () => {
   const w = dashboard(),
     d = w.document;
-  assert.equal(d.querySelectorAll("#workbenchNav button").length, 3);
+  assert.equal(d.querySelectorAll("#workbenchNav [data-section]").length, 3);
+  assert.equal(d.querySelectorAll("#workbenchNav [data-page]").length, 7);
   assert.equal(d.querySelector(".tab.active").id, "home");
   for (const name of ["live", "connections", "telemetry", "gameLogs", "raw"]) {
     w.tab(name);

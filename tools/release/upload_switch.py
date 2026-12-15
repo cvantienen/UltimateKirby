@@ -38,7 +38,7 @@ def verify_standard_summary(summary: bytes, *, diagnostic=False) -> None:
         raise RuntimeError(f"Release summary must contain exactly one Build: {label} label")
 
 
-def verify_diagnostic_metadata(path: Path) -> None:
+def verify_diagnostic_metadata(path: Path) -> dict:
     """Reject legacy no-startup packages even when their Build label matches."""
     if path.is_symlink() or not path.is_file():
         raise RuntimeError(f"Diagnostic validation metadata missing or a symlink: {path}")
@@ -50,6 +50,29 @@ def verify_diagnostic_metadata(path: Path) -> None:
             or metadata.get("diagnostic_mode") != "retained-live"
             or metadata.get("same_binary_execution_toggle") is not True):
         raise RuntimeError("Diagnostic requires retained-live same-binary execution metadata; rebuild this package")
+    return metadata
+
+
+def verify_plugin_identity(source: Path, data: bytes, label: str, version: str | None) -> None:
+    path = source / "VALIDATION.json"
+    if label == "Diagnostic":
+        metadata = verify_diagnostic_metadata(path)
+    elif not path.exists() and not path.is_symlink():
+        # Older flat Standard releases did not carry the validation manifest.
+        return
+    else:
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError("Standard validation metadata is not a regular file")
+        try:
+            metadata = json.loads(path.read_text(encoding="utf-8"))
+        except (ValueError, UnicodeError) as error:
+            raise RuntimeError("Standard validation metadata must be valid JSON") from error
+    if not isinstance(metadata, dict) or metadata.get("build") != label:
+        raise RuntimeError(f"Plugin metadata does not identify a {label} build")
+    if version is not None and metadata.get("build_id") != version:
+        raise RuntimeError(f"Plugin metadata does not identify release {version}")
+    if metadata.get("plugin_sha256") != hashlib.sha256(data).hexdigest():
+        raise RuntimeError("Plugin SHA-256 does not match release metadata; rebuild this package")
 
 
 def ftp_root(value: str) -> str:
@@ -74,8 +97,7 @@ def upload_payloads(source: Path):
     if plugin.is_symlink() or not plugin.is_file():
         raise RuntimeError(f'Plugin is missing or not a regular file: {plugin}')
     data = plugin.read_bytes()
-    if data[0x10:0x14] != b'NRO0':
-        raise RuntimeError('libkirby_assist.nro does not have the expected NRO header')
+    tool_paths.validate_nro(data)
     return ((PLUGIN, data),)
 
 
@@ -124,6 +146,8 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
     host = ftp_ip(host)
     root_path = PurePosixPath(ftp_root(root))
     payloads = upload_payloads(source)
+    for _, data in payloads:
+        verify_plugin_identity(source, data, label, version)
     plan = tuple((str(root_path / remote), data) for remote, data in payloads)
     print('Plugin verification first; unselected configuration files remain untouched.', flush=True)
     if config_parts is not None:

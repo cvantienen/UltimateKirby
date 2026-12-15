@@ -60,7 +60,7 @@ pub(super) fn save_test_guard() -> std::sync::MutexGuard<'static, ()> {
 }
 
 /// Performs startup recovery of an interrupted saved-file update.
-pub(super) fn recover_saved_file() -> Result<(), String> {
+pub(super) fn recover_saved_file() {
     save::recover()
 }
 

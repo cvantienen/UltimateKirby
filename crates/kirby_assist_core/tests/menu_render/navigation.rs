@@ -835,3 +835,55 @@ fn parry_hint_shares_the_header_and_respects_help_visibility() {
     });
     assert_eq!(heights[0], heights[1]);
 }
+
+#[test]
+fn page_strip_tracks_every_page_and_actions_replace_the_preview() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.menu_hidden = false;
+    for (index, label) in MenuSelection::TRAINING_CATEGORIES.iter().enumerate() {
+        menu.set_training_category(index as u8);
+        menu.appearance.width = 900;
+        let view = view::build(profile, &menu, false, 0).unwrap();
+        let lines = draw(&view, false);
+        for name in MenuSelection::TRAINING_CATEGORIES {
+            assert!(lines.iter().any(|s| s == name), "missing {name} on {label}");
+        }
+        assert!(lines.iter().any(|s| s == view.location.to_str().unwrap()));
+        assert!(lines.iter().any(|s| s == view.position.to_str().unwrap()));
+        menu.appearance.width = 240;
+        let small = view::build(profile, &menu, false, 0).unwrap();
+        let lines = draw(&small, false);
+        assert!(lines.iter().any(|s| s == label));
+        assert_eq!(lines.iter().filter(|s| s.starts_with("Hold L")).count(), 1);
+    }
+    menu.set_training_category(0);
+    menu.menu_action_cursor = Some(0);
+    menu.appearance.width = 680;
+    let actions = view::build(profile, &menu, false, 0).unwrap();
+    let lines = draw(&actions, false);
+    assert!(lines.iter().any(|s| s.ends_with("/ Actions")));
+    assert!(!lines.iter().any(|s| s == "SEQUENCE PREVIEW"));
+    assert!(lines.iter().any(|s| s.contains("Right activate") && s.contains("R3 close actions")));
+}
+
+#[test]
+fn short_numeric_settings_fit_on_one_line_and_stack_at_small_widths() {
+    for width in [160.0, 640.0] {
+        TRACE.with(|t| *t.borrow_mut() = Trace {
+            regions: vec![Region { width, height: 400.0, ..Default::default() }],
+            ..Default::default()
+        });
+        unsafe {
+            let height = style::design::meter_height(c"Text size", c"16 px", width);
+            assert_eq!(height <= bindings::igGetFrameHeight(), width > 300.0);
+            style::design::meter(c"Text size", c"16 px", 0.5, style::palette::value());
+        }
+        TRACE.with(|t| {
+            let t = t.borrow();
+            assert_eq!(t.text, ["Text size", "16 px"]);
+            assert!(t.item_widths[0] > 0.0 && t.item_widths[0] <= width);
+        });
+    }
+}

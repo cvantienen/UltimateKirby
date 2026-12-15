@@ -11,7 +11,8 @@
   "height": 18,
   "width": 1,
   "colors": {
-    "eyes": "#27344b"
+    "eyes": "#27344b",
+    "gloves": "#151d26"
   },
   "animation": {
     "cadence": 0.5

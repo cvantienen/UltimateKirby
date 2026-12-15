@@ -72,7 +72,7 @@ test('captured-state and recording checksums are visible without claiming engine
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
   assert.match(h.$('summary').textContent,/Recording SHA-256: a{64}/);
   assert.match(h.$('summary').textContent,/excludes unobserved state/);
-  assert.match(h.$('clock').textContent,/Captured-state SHA-256 a{64}/);
+  assert.match(h.$('sample-checksum').textContent,/Captured-state SHA-256 a{64}/);
 });
 
 test('match outcome distinguishes authoritative ties from interrupted unknown results',async t=>{
@@ -150,6 +150,7 @@ test('library polling shows new archives without changing the loaded recording',
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
   const raw=h.$('raw').textContent;
   h.dom.window.fetch=async()=>({ok:true,json:async()=>({logs:[{id:'new',bytes:512}]})});
+  Object.defineProperty(h.dom.window.document, "hidden", {value: false});
   h.poll();await h.flush();
   assert.equal(h.$('library').value,'abc');
   assert.ok([...h.$('library').options].some(option=>option.value==='new'));
@@ -175,7 +176,7 @@ test('FTP grouped flow is explicit and invalidates files when target changes',as
   h.$('remote-file').value='match_1.bin';h.$('download').click();await h.flush();await h.flush();
   assert.match(h.$('summary').textContent,/Samples: 3/);
   h.$('target').value='switch2';h.$('target').dispatchEvent(new h.dom.window.Event('change'));
-  h.$('download').click();await h.flush();assert.match(h.$('status').textContent,/List and choose/);
+  h.$('download').click();await h.flush();assert.match(h.$('status').textContent,/List game logs/);assert.equal(h.$('download').disabled,true);
   assert.equal(h.calls.filter(call=>call.url==='/api/battle').length,2);
 });
 
@@ -238,7 +239,7 @@ test('native fighter and controller details preserve optional zeros and absent c
   const h=await setup(false,summary,nativeRows);t.after(()=>h.dom.window.close());
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
   const text=h.$('fighters').textContent;
-  for(const value of ['previous status 9','team 18446744073709551615','animation rate 0','Captured false','capture links false, true','ground contact mask 3','transition mask 16','Hitstop 0','reaction 0','shield stun 0','hit status 0','passable ground true','stopped true','damage stop true'])assert.ok(text.includes(value),value);
+  for(const value of ['Previous status: 9','Team: 18446744073709551615','Rate: 0','Captured: false','Capture links: false, true','Ground mask: 3','Transition mask: 16','Hitstop: 0','Reaction: 0','Shield stun: 0','Hit status: 0','passable ground: true','Stopped / damage stop: true / true'])assert.ok(text.includes(value),value);
   assert.match(h.$('controller').textContent,/Controller 0 · local fighter ID 42/);
   assert.match(h.$('controller').textContent,/buttons 0x8000000000000001/);
   assert.match(h.$('controller').textContent,/Mapped: not recorded in this sample/);
@@ -251,7 +252,7 @@ test('lifecycle placeholders are not presented as observed combat data',async t=
   const lifecycleRows=rows.map(row=>({...row,fighters:row.fighters.map(f=>({...f,situation:-1,stocks:'2',shield:[0,0],rate:0,battle:{entry:0,z:0,scale:0,motion_end:0,cancel_enabled:false,infliction_hit:false,active_attacks:0,capture_targets:[null,null],dead_area:0}}))}));
   const h=await setup(false,summary,lifecycleRows);t.after(()=>h.dom.window.close());
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
-  assert.match(h.$('fighters').textContent,/Lifecycle packet/);assert.match(h.$('fighters').textContent,/stocks 2/);
+  assert.match(h.$('fighters').textContent,/Lifecycle packet/);assert.match(h.$('fighters').textContent,/Stocks: 2/);
   assert.doesNotMatch(h.$('fighters').textContent,/0\.0%|Position 0|Shield 0|scale 0|Not stopped/);
   assert.equal(h.$('arena').querySelectorAll('circle').length,0);
   assert.match(h.$('controller').textContent,/not recorded in this sample/);
@@ -415,7 +416,7 @@ test('local fighter portraits and selected stage backdrops render with fallback'
   h.dom.window.__battleTestEval('imageAssets.get(recordedStageArt(currentRow)).onerror();');
   assert.equal(h.dom.window.__battleTestEval('cachedImage(recordedStageArt(currentRow))'),null);
   h.$('show-fighters').checked=false;h.$('show-fighters').dispatchEvent(new h.dom.window.Event('change'));
-  assert.match(h.$('status').textContent,/Recording loaded/);
+  assert.match(h.$('status').textContent,/Loaded 3 samples/);
 });
 
 test('v5 losses retain unknown ranges, evidence values and export data', async t => {
@@ -484,7 +485,7 @@ test('arena smoothing moves only visual positions and pause restores the recorde
   assert.ok(h.draws.some(call=>call.method==='translate'));
   assert.equal(h.$('raw').textContent,raw);
   assert.match(h.$('clock').textContent,/Sample 1\/3/);
-  assert.match(h.$('fighters').textContent,/Position 0.00, 0.00/);
+  assert.match(h.$('fighters').textContent,/Position: 0.00, 0.00/);
   h.dom.window.__battleTestEval('pause();');
   assert.equal(h.dom.window.__battleTestEval('visualTime'),0);
   const smoothing=h.$('smooth-playback');
@@ -627,6 +628,27 @@ test('procedural combat cues use known telemetry and remain explicitly illustrat
   }`);
   assert.equal(h.dom.window.__fighterCalls.length,0);
   assert.equal(h.dom.window.__paintCalls.some(call=>call.a['data-cue']),false);
-  assert.match(h.$('fighters').textContent,/Position unknown, unknown/);
+  assert.match(h.$('fighters').textContent,/Position: unknown, unknown/);
   assert.doesNotMatch(h.$('arena').innerHTML,/NaN|Infinity/);
+});
+
+test("playhead and event filters use separate page requests", async t => {
+  const h = await setup();
+  t.after(() => h.dom.window.close());
+  h.$("library").value = "abc";
+  h.$("library").dispatchEvent(new h.dom.window.Event("change"));
+  await h.flush();
+  assert.equal(h.dom.window.document.querySelectorAll("details").length, 0);
+  assert.ok(h.$("timeline").querySelector("#controller"));
+  const filter = h.dom.window.document.querySelector('#timeline [data-value="damage"]');
+  filter.click();
+  await h.flush();
+  assert.equal(filter.getAttribute("aria-pressed"), "true");
+  assert.match(h.calls.at(-1).url, /event_type=damage&part=events/);
+  h.$("next").click();
+  await h.flush();
+  assert.match(h.calls.at(-1).url, /part=records/);
+  h.$("events-current").click();
+  await h.flush();
+  assert.match(h.calls.at(-1).url, /event_index=1/);
 });

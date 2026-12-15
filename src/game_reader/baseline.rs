@@ -105,14 +105,15 @@ unsafe fn collect(id: u32, capture_surfaces: bool) -> Option<FighterSample> {
         }),
     };
     let position_z = read!(pos_z, object);
+    let position = [read!(pos_x, object), read!(pos_y, object)];
     let scale = read!(scale, object);
     let motion_end = read!(motion_end_frame, object);
     let entry_id = read!(game_entry_id, id);
     if position_z.is_finite() && scale.is_finite() && scale > 0.
         && motion_end.is_finite() && motion_end >= 0. && (0..8).contains(&entry_id)
     {
-        let capture_targets = [0, 2].map(|link| {
-            if !read!(is_link, object, link) { return None; }
+        let capture_targets = [(0, capture_links[0]), (2, capture_links[1])].map(|(link, linked)| {
+            if !linked { return None; }
             let target = read!(link_node_object_id, object, link);
             u32::try_from(target).ok().filter(|target| *target >> 28 == 0 && game::is_active(*target))
         });
@@ -127,7 +128,7 @@ unsafe fn collect(id: u32, capture_surfaces: bool) -> Option<FighterSample> {
             active_attacks, capture_targets,
             dead_area: {
                 let point = game::Vector3 {
-                    x: read!(pos_x, object), y: read!(pos_y, object), z: position_z,
+                    x: position[0], y: position[1], z: position_z,
                 };
                 if !point.x.is_finite() || !point.y.is_finite() {
                     return None;
@@ -146,7 +147,7 @@ unsafe fn collect(id: u32, capture_surfaces: bool) -> Option<FighterSample> {
         motion: read!(motion_kind, object),
         frame: read!(motion_frame, object),
         rate: read!(motion_rate, object),
-        position: [read!(pos_x, object), read!(pos_y, object)],
+        position,
         facing: read!(facing, object),
         velocity: [
             read!(speed_x, object, game::ALL_KINETIC_ENERGY_RESERVES),

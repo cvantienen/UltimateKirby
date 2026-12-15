@@ -100,13 +100,15 @@ pub(super) unsafe fn prepare_poll(
     output: *const c_void,
     sampled: bool,
 ) -> Poll {
-    let menu = || prepare_standalone_menu(wrapper, index).map_or(Poll::Pass, Poll::Menu);
-    if passive_execution() {
-        return if CONFIG.get().is_some_and(|config| startup_systems(config).1) {
-            menu()
+    let menu = || {
+        if CONFIG.get().is_some_and(|config| startup_systems(config).1) {
+            prepare_standalone_menu(wrapper, index).map_or(Poll::Pass, Poll::Menu)
         } else {
             Poll::Pass
-        };
+        }
+    };
+    if passive_execution() {
+        return menu();
     }
     // Apply the previous receipt before this poll changes any policy clocks.
     let Some(slot) = flush_delivery(false) else {

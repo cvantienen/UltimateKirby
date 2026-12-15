@@ -644,13 +644,15 @@ fn validate_file(path: &Path) -> Result<(), String> {
 /// Startup/next-save recovery is inactive unless an interrupted replacement
 /// left our rollback marker. A valid published file always wins over the old one.
 /// Restores or cleans an interrupted replacement before normal use.
-pub(super) fn recover() -> Result<(), String> {
+pub(super) fn recover() {
     let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     for profile in profiles.all_profiles() {
-        let (path, temp, _) = fighter_paths(profile.fighter_kind)?;
-        recover_paths(&path, &temp)?;
+        let result = fighter_paths(profile.fighter_kind)
+            .and_then(|(path, temp, _)| recover_paths(&path, &temp));
+        if let Err(error) = result {
+            println!("[kirby_assist] startup: save recovery for {} deferred ({error})", profile.name);
+        }
     }
-    Ok(())
 }
 /// Reconciles a rollback marker with the live file and removes stale temporary data.
 fn recover_paths(path: &Path, temp: &Path) -> Result<(), String> {

@@ -279,7 +279,6 @@ mod game_reader {
 mod live {
     pub struct Config {
         pub player_index: u32,
-        pub battle_log_enabled: bool,
     }
     pub static CONFIG: std::sync::OnceLock<Config> = std::sync::OnceLock::new();
     pub mod controller {
@@ -325,7 +324,7 @@ mod live {
     }
 }
 fn reset() {
-    let _ = live::CONFIG.set(live::Config { player_index: 0, battle_log_enabled: false });
+    let _ = live::CONFIG.set(live::Config { player_index: 0 });
     WORLD.with(|w| {
         *w.borrow_mut() = vec![
             Box::new(native::Object {
@@ -747,11 +746,15 @@ fn passthrough_output_keeps_unknown_route_and_copied_physical_input() {
     let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let _lease = game_reader::cached::SampleLease::install(Some(sample));
     game_reader::queries::controller(0, Some(game_reader::recording::ControllerState { buttons: 42, ..Default::default() }), None, false);
+    let mut physical_time = None;
+    game_reader::queries::observations(|_, c, _| physical_time = Some(c[0].captured));
     game_reader::queries::final_mapped(0, game_reader::recording::ControllerState { buttons: 7, ..Default::default() });
     game_reader::queries::observations(|_, controllers, _| {
         assert_eq!(controllers.len(), 1);
         assert_eq!(controllers[0].object, 0);
         assert!(!controllers[0].current);
+        assert_eq!(Some(controllers[0].captured), physical_time);
+        assert!(controllers[0].mapped_captured.unwrap() >= controllers[0].captured);
         assert_eq!(controllers[0].physical.unwrap().buttons, 42);
         assert_eq!(controllers[0].mapped.unwrap().buttons, 7);
     });
@@ -1135,7 +1138,7 @@ fn baseline_captures_resources_contact_permissions_stocks_and_stage_without_repe
     let sample = unsafe { game_reader::coordinator::sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
     let fighter = sample.fighter(1, Instant::now()).unwrap();
     assert_eq!(sample.stage_id, Some(7));
-    assert_eq!(fighter.stocks, None);
+    assert_eq!(fighter.stocks, Some(1));
     let shield = fighter.additional.shield.unwrap();
     assert_eq!((shield.current, shield.maximum), (40., 50.));
     let jumps = fighter.additional.jumps.unwrap();
@@ -1443,4 +1446,33 @@ fn existing_geometry_reads_are_deduplicated_bounded_and_reset_per_lease() {
         assert!(g.borrow().0.is_empty());
         assert_eq!(g.borrow().1.dropped, 0);
     });
+}
+
+#[test]
+fn recording_only_disconnect_and_post_delivery_details() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    CAPTURE_ENABLED.with(|enabled| enabled.set(true));
+    RECORDED_SAMPLES.with(|n| n.set(0));
+    let mut controller = live::controller::Controller { connected: 0 };
+    let wrapper = (&mut controller as *mut live::controller::Controller).cast();
+    assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
+    assert!(game_reader::coordinator::packet_fence().is_none());
+    assert_eq!(RECORDED_SAMPLES.with(|n| n.get()), 1);
+    controller.connected = 1;
+    assert_eq!(controller.connected, 1);
+    let sample = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    assert_eq!(sample.fighter(2, sample.captured).unwrap().stocks, Some(2));
+    let _lease = game_reader::cached::SampleLease::install(Some(sample));
+    let _budget = game_reader::queries::CaptureLease::acquire();
+    unsafe { game_reader::queries::capture_recording_details(0); }
+    use game_reader::recording::Query;
+    game_reader::queries::observations(|queries, _, coverage| {
+        assert_eq!(coverage.query_dropped, 0);
+        assert_eq!(queries.iter().filter(|q| q.query == Query::TransitionEnabled as u16).count(), 2);
+        for key in [Query::ReservedLaunchX, Query::ReservedLaunchY, Query::AttackerEntry] {
+            assert!(queries.iter().any(|q| q.object == 2 && q.query == key as u16));
+        }
+    });
+    assert!(game_reader::queries::capture_metrics().reads <= 14);
 }

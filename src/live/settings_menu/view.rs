@@ -118,6 +118,9 @@ pub(super) use presentation_cache::Detail;
 
 /// Fully owned, revision-tagged presentation data consumed by the draw callback.
 pub(super) struct Snapshot {
+    pub(super) location: CString,
+    pub(super) position: CString,
+    pub(super) actions_open: bool,
     pub(super) direct_controls: Option<CString>,
     pub(super) battle_logs: bool,
     #[cfg(test)]
@@ -765,30 +768,77 @@ pub(super) fn build(
     let categories = text_cache::copy_lines(&page_labels)?;
     #[cfg(test)]
     let row_context = Vec::new();
-    let direct_controls = Some({
-        let controls = if selection.menu_action_cursor.is_some() {
-            "Hold L: Up/Down action | Right activate | R3 close actions | ZL previous page | ZR next page | Minus close"
-        } else if selection.battle_logs_page() {
-            "Hold L: ZL previous page | ZR next page | Minus close"
-        } else if selection.tuning_page {
-            "Hold L: Up/Down setting | Left/Right value | R3 actions | ZL previous page | ZR next page | Minus close"
-        } else if selection.recipe_editing {
-            "Hold L: Up/Down field | Left/Right value | R3 actions | ZL previous page | ZR next page | Minus close"
-        } else {
-            "Hold L: D-pad adjust | R3 actions | ZL previous page | ZR next page | Minus close"
-        };
-        let controls = if let Some(focus) = panel.focus.filter(|_| !body.is_empty()) {
-            format!(
-                "{controls} | {} / {}",
-                focus.min(body.len() - 1) + 1,
-                body.len()
-            )
-        } else {
-            controls.to_owned()
-        };
-        CString::new(controls).unwrap()
+    let actions_open = selection.menu_action_cursor.is_some();
+    let section = if actions_open {
+        "Actions"
+    } else if selection.training_tab_focus {
+        "Choose page"
+    } else if selection.managing() {
+        "Recipe library"
+    } else if selection.assist_rule_page() {
+        "Reaction rules"
+    } else if selection.tuning_page {
+        "Fighter settings / Manual save"
+    } else if selection.appearance_page() {
+        match panel.focus.unwrap_or(0) {
+            0..=2 => "Theme and text",
+            3..=4 => "Panel size",
+            5..=9 => "Placement",
+            10..=11 => "Surface",
+            _ => "Restore and save",
+        }
+    } else if selection.battle_logs_page() {
+        "Recording status"
+    } else if selection.recipe_editing {
+        "Sequence editor"
+    } else if selection.preview_slot.is_some() {
+        "Test running"
+    } else {
+        use MenuRow::*;
+        match selection.row {
+            RollRules => "Reaction rules",
+            OutOfShield | AutoGrab | ShieldBackup | FastestPunish => "Shield punishes",
+            GrabDodge | AutoShield | AutoParry | AutoCounter | AutoReflect => "Defense",
+            AutoLedge | HeldLedge | AutoSpacing => "Ledge and spacing",
+            AutoTech | AutoDi | AutoSdi | AutoMash => "Survival",
+            ComboAssist | ManualAssist => "Follow-ups and tools",
+            TiltTurn | IdleCrouch | AutoWalk | TiltTurnDown | TiltTurnForward | TiltTurnUp => "Movement",
+            CounterAim => "Counter aim",
+            DpadUp | DpadDown | DpadLeft | DpadRight => "D-pad sequences",
+            XSequence | YSequence | L3Sequence | R3Sequence => "Button sequences",
+            _ => "Ledge options",
+        }
+    };
+    let location = text_cache::copy_text(&format!("{} / {section}", profile.name))?
+        .ok_or("Invalid menu location")?;
+    let cursor = panel.focus.map(|i| (i, body.len())).or_else(|| {
+        values.iter().position(|v| v.row == selection.row).map(|i| (i, values.len()))
+    });
+    let position = match cursor {
+        Some((i, n)) if i < n => format!("{} / {n}", i + 1),
+        _ => format!("Page {} / {}", selection.training_category as usize + 1, categories.len()),
+    };
+    let position = CString::new(position).unwrap();
+    let legend = if actions_open {
+        c"Hold L: Up/Down action | Right activate | R3 close actions | ZL previous page | ZR next page | Minus close"
+    } else if selection.battle_logs_page() {
+        c"Hold L: ZL previous page | ZR next page | Minus close"
+    } else if selection.tuning_page {
+        c"Hold L: Up/Down setting | Left/Right value | R3 actions | ZL previous page | ZR next page | Minus close"
+    } else if selection.recipe_editing {
+        c"Hold L: Up/Down field | Left/Right value | R3 actions | ZL previous page | ZR next page | Minus close"
+    } else {
+        c"Hold L: D-pad adjust | R3 actions | ZL previous page | ZR next page | Minus close"
+    };
+    let direct_controls = Some(if panel.focus.is_some() && !body.is_empty() {
+        CString::new(format!("{} | {}", legend.to_string_lossy(), position.to_string_lossy())).unwrap()
+    } else {
+        legend.to_owned()
     });
     Ok(Snapshot {
+        location,
+        position,
+        actions_open,
         direct_controls,
         battle_logs: selection.battle_logs_page(),
         #[cfg(test)]

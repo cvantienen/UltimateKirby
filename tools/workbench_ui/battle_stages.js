@@ -65,12 +65,14 @@ const BattleStages = (() => {
   function camera(points, info = stageInfo(null)) {
     const valid = points.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y));
     const wide = info.name === "Big Battlefield";
-    const half = wide ? 115 : 90;
+    // Keep a central safe area while letting close exchanges fill more of the view.
+    const close = valid.length && !wide && info.form !== "unknown";
+    const half = wide ? 115 : close ? 65 : 90;
     const left = Math.min(-half, ...valid.map(p => p.x - 18));
     const right = Math.max(half, ...valid.map(p => p.x + 18));
     const bottom = Math.min(-20, ...valid.map(p => p.y - 12));
-    const top = Math.max(wide ? 105 : 70, ...valid.map(p => p.y + (p.height || 24) + 12));
-    const scale = Math.min(3.7, 720 / (right - left), 320 / (top - bottom));
+    const top = Math.max(wide ? 105 : close ? 50 : 70, ...valid.map(p => p.y + (p.height || 24) + 12));
+    const scale = Math.min(close ? 4.6 : 3.7, 720 / (right - left), 320 / (top - bottom));
     return {scale, centerX:(left+right)/2, centerY:(top+bottom)/2,
       x: value => 400 + (value - (left + right) / 2) * scale,
       y: value => 208 - (value - (top + bottom) / 2) * scale};
@@ -97,6 +99,17 @@ const BattleStages = (() => {
       ctx.strokeStyle="rgba(210,235,255,0.12)"; ctx.lineWidth=1;
       for(let i=-240;i<=240;i+=20) {ctx.beginPath();ctx.moveTo(x(i),35);ctx.lineTo(x(i),330);ctx.stroke();}
       for(let i=-40;i<=140;i+=20) {ctx.beginPath();ctx.moveTo(20,y(i));ctx.lineTo(780,y(i));ctx.stroke();}
+    } else if (!hasBackdrop && info.theme === "space") {
+      for (let i=0;i<115;i++) {
+        const size = i%7 ? 1 : 2;
+        ctx.fillStyle = i%3 ? "#bedafa88" : "#ffe4cdbb";
+        ctx.fillRect((i*233)%800,(i*i*13+i*7)%450,size,size);
+      }
+      const planet = ctx.createLinearGradient(0,75,0,250);
+      planet.addColorStop(0,"#c8ecff"); planet.addColorStop(0.08,"#759edf");
+      planet.addColorStop(1,"#28234600");
+      ctx.fillStyle=planet;
+      ctx.beginPath();ctx.arc(608,165,90,0,Math.PI*2);ctx.fill();
     } else if (!hasBackdrop) {
       for(let i=0;i<9;i++) {
         const px=x((i-4)*45), base=y(-25), peak=y(45+(i%3)*14);
@@ -111,20 +124,48 @@ const BattleStages = (() => {
       if(info.theme === "stadium") {ctx.strokeStyle="#82c4cf";ctx.lineWidth=2;ctx.strokeRect(200,75,400,90);}
     }
     // Only known competitive forms get illustrative platforms; other layouts stay unknown.
-    const battle = info.form === "battlefield" || /Battlefield/.test(info.name);
+    const battle = info.form === "battlefield" || (info.form === "normal" && /Battlefield/.test(info.name));
     const flat = info.form === "omega" || info.name === "Final Destination" || battle;
     if (flat || info.theme === "training") {
       const half = info.name === "Big Battlefield" ? 110 : 85;
       const scale=Math.abs(x(1)-x(0));
       const floor = y(0), left = info.theme === "training" ? 20 : x(-half), right = info.theme === "training" ? 780 : x(half);
-      ctx.fillStyle=ground;ctx.beginPath();ctx.moveTo(left,floor);ctx.lineTo(right,floor);
-      ctx.lineTo(right-6*scale,floor+8*scale);ctx.lineTo(left+6*scale,floor+8*scale);ctx.closePath();ctx.fill();
-      ctx.strokeStyle="#eef3de";ctx.lineWidth=Math.max(1,scale);ctx.beginPath();ctx.moveTo(left,floor);ctx.lineTo(right,floor);ctx.stroke();
+      const light = info.theme === "space" ? "#ee9fff" : "#9ef4ff";
+      function deck(l,r,top,depth) {
+        const d = depth*scale, mid = (l+r)/2;
+        function face(color,points) {
+          ctx.beginPath();
+          points.forEach(([u,v],i)=>i ? ctx.lineTo(u,v) : ctx.moveTo(u,v));
+          ctx.closePath();ctx.fillStyle=color;ctx.fill();
+        }
+        const metal = ctx.createLinearGradient(0,top,0,top+d);
+        metal.addColorStop(0,ground); metal.addColorStop(0.24,"#556582");
+        metal.addColorStop(0.3,"#293453"); metal.addColorStop(1,"#101425");
+        face(metal,[[l,top],[r,top],[r-d*0.65,top+d],[l+d*0.65,top+d]]);
+        for (const edge of [l,r]) {
+          const dir = edge===l ? 1 : -1;
+          face("#364365",[[edge,top],[edge+dir*d*2,top+d*0.3],[edge+dir*d,top+d]]);
+          face(light,[[edge,top],[edge+dir*d,top],[edge+dir*d*0.5,top+d*0.45]]);
+        }
+        const lip = Math.max(1,scale*0.52);
+        ctx.fillStyle="#fff6da";ctx.fillRect(l,top,r-l,lip);
+        ctx.fillStyle=light;ctx.fillRect(l+d,top+d*0.32,r-l-2*d,lip*0.55);
+        face(light,[[mid-d*0.42,top+lip],[mid+d*0.42,top+lip],[mid,top+d*0.8]]);
+      }
+      if (info.theme !== "training") {
+        const mid=(left+right)/2, span=right-left;
+        ctx.fillStyle="#18213b";
+        ctx.beginPath(); ctx.moveTo(left+scale*6,floor+scale*7);
+        ctx.lineTo(mid-span*0.22,floor+scale*21);ctx.lineTo(mid,floor+scale*28);
+        ctx.lineTo(mid+span*0.22,floor+scale*21);ctx.lineTo(right-scale*6,floor+scale*7);
+        ctx.closePath();ctx.fill();
+      }
+      deck(left,right,floor,9);
       const platforms = info.name === "Small Battlefield" ? [[-58,-22,27],[22,58,27]] :
         info.name === "Big Battlefield" ? [[-78,-42,27],[42,78,27],[-52,-16,54],[16,52,54],[-18,18,81]] :
         [[-58,-22,27],[22,58,27],[-18,18,54]];
       if (battle) for(const [a,b,h] of platforms) {
-        ctx.strokeStyle=ground;ctx.lineWidth=2*scale;ctx.beginPath();ctx.moveTo(x(a),y(h));ctx.lineTo(x(b),y(h));ctx.stroke();
+        deck(x(a),x(b),y(h),3.5);
       }
     }
     const shade=ctx.createLinearGradient(0,0,0,viewport.height);shade.addColorStop(0,"rgba(0,0,0,0.25)");shade.addColorStop(0.6,"transparent");shade.addColorStop(1,"rgba(0,0,0,0.55)");

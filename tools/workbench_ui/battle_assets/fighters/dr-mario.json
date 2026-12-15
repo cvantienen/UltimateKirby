@@ -15,14 +15,14 @@
   "colors": {
     "hair": "#593c28",
     "pants": "#dddde4",
-    "gloves": "#fff8e9",
-    "eyes": "#27344b"
+    "gloves": "#feffff",
+    "eyes": "#357acc"
   },
   "animation": {
     "cadence": 0.5
   },
   "model": {
-    "head": 1.12,
+    "head": 1.28,
     "shoulders": 1.08,
     "legs": 0.85,
     "hands": 1.2,

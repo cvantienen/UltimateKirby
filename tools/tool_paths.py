@@ -26,7 +26,29 @@ def release_mode(*, diagnostic=False) -> tuple[str, str | None]:
 
 def add_release_mode_options(parser) -> None:
     parser.add_argument("--diagnostic", action="store_true",
-                        help="Select Diagnostic: same-binary passive/live execution via diagnostic_live_execution (default false)")
+                        help="Select Diagnostic: five independent feature switches, all off by default")
+
+
+def validate_nro(data: bytes) -> None:
+    """Validate the NRO image length and its three file-backed segments."""
+    import struct
+
+    if len(data) < 0x80 or data[0x10:0x14] != b"NRO0":
+        raise RuntimeError("libkirby_assist.nro does not have the expected NRO header")
+    image_size = struct.unpack_from("<I", data, 0x18)[0]
+    if not 0x80 <= image_size <= len(data):
+        raise RuntimeError("libkirby_assist.nro has an invalid or truncated image")
+    if image_size != len(data) and data[image_size:image_size + 4] != b"ASET":
+        raise RuntimeError("libkirby_assist.nro has unexpected trailing data")
+    end = 0
+    for header in (0x20, 0x28, 0x30):
+        offset, size = struct.unpack_from("<II", data, header)
+        if offset < end or size == 0 or offset + size > image_size:
+            raise RuntimeError("libkirby_assist.nro has invalid segment bounds")
+        end = offset + size
+    text_offset, text_size = struct.unpack_from("<II", data, 0x20)
+    if text_offset != 0 or text_size < 0x80:
+        raise RuntimeError("libkirby_assist.nro has an invalid text segment")
 
 
 try:
