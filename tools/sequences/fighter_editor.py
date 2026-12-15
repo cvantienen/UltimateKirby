@@ -162,7 +162,7 @@ class Session:
                 'sha256': transfer.digest(self.original), 'bytes': len(self.original),
                 'source': self.destination.label(),
                 'requires_ready': self.requires_ready(),
-                'fighters': sorted({owner for owner, _, _, _ in index(self.original) if owner != 'universal'}),
+                'fighters': sorted({owner for owner, _, _, _ in index(self.original) if owner != 'configs'}),
                 'preview': self.preview}
 
     def get(self, fighter, load_id):
@@ -181,7 +181,7 @@ class Session:
         validate_sequences(updated)
         folder = self.directory / secrets.token_hex(16)
         folder.mkdir(parents=True)
-        source = folder / (Path(self.destination.path).name if self.destination.path.endswith('.toml') else 'config.toml')
+        source = folder / (Path(self.destination.path).name if self.destination.path.endswith('.toml') else 'configs.toml')
         source.write_bytes(updated)
         plan = transfer.Plan(transfer.Endpoint('local', str(source)), self.destination, fighter,
             updated, self.original, updated,

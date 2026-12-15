@@ -14,7 +14,7 @@ startup key or relevant current mode through [Controls](CONTROLS.md); startup
 file precedence is explained in [Settings reference](SETTINGS_REFERENCE.md).
 
 ```ini
-[universal.settings]
+[settings]
 kirby_fair1_smash = false
 ```
 

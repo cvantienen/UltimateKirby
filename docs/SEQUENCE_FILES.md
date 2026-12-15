@@ -64,17 +64,22 @@ contact waits.
 
 The supplied universal section currently enables Auto-tech, DI and SDI, while
 Rust fallback defaults for those three are OFF. It sets takeover ON,
-tech lookahead 5, mash OFF, ledge trapping/manual spacing/distance-agnostic
-tracking ON and automatic stance positioning OFF. This is a source snapshot,
+tech lookahead 5 and mash OFF. Removed ledge walking/range/automatic-positioning
+keys are not current settings; Auto Walk defaults and active files must be checked. This is a source snapshot,
 not a promise about a user's SD file or per-fighter overrides. The absent
 `sequence_input_delay_frames` key uses default 0. Shared settings never merge from config.txt.
 
 The editable repository sources are independent TOML documents under
 `deployment/ultimate/kirby_assist/`:
 
-- `config.toml`: `[universal.settings]` and named `[template.id]` tables.
+- `configs.toml`: `[settings]`, `[menu]` appearance preferences and named `[template.id]` tables.
 - `fighters/<fighter>.toml`: `[fighter.settings]` and `[fighter.slot.id]` tables.
-- `menu.json`: separate menu preferences, preserved unless explicitly transferred.
+
+`configs.toml` is one independently owned document: it accepts only these three
+root section kinds, never fighter sections. Menu appearance saves update only
+`[menu]`, preserving `[settings]` and templates. A malformed existing document
+is not overwritten. Neither `config.toml`, `config.txt` nor `menu.json` is read
+or automatically migrated.
 
 There is no assembled fighter catalog on disk. Build/package and default uploads
 never read, assemble or validate configuration. Plugin upload/read-back verification
@@ -87,23 +92,22 @@ The fighter editor reads an individual `fighters/<name>.toml`, previews the diff
 and writes only that file. Other fighters, universal settings and menu preferences
 remain untouched. Combined live editing is unavailable; no legacy runtime fallback.
 
-Convert an already downloaded legacy file explicitly and locally:
+Validate the current structured configuration before transferring it:
 
 ```sh
-python3 tools/sequences/sequence_sources.py --import-file /path/to/downloaded-sequences.txt --dry-run
-python3 tools/sequences/sequence_sources.py --import-file /path/to/downloaded-sequences.txt
 python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
 ```
 
-Import preserves section identities and key/value semantics, quotes strings,
-retains numeric/boolean types, and backs up replaced sources. It never generates
-a combined document. `config.txt` and legacy/staged sequence files are not synced.
+Old configuration names and section layouts are unsupported, not migration
+sources. `config.txt` and legacy/staged sequence files are not synced. Central
+transfers replace the whole `configs.toml`, including its menu preferences;
+fighter-only transfers do not touch it.
 
-Each fighter TOML owns only that fighter's settings and recipes; `config.toml`
-owns universal settings/templates. Do not insert another fighter's tables.
+Each fighter TOML owns only that fighter's settings and recipes; `configs.toml`
+owns shared settings, menu preferences and templates. Do not insert another fighter's tables.
 Use a plugin supporting this format; legacy combined files are not loaded.
 
-`sd:/ultimate/kirby_assist/config.toml` plus `fighters/<name>.toml` control ordered controller inputs after
+`sd:/ultimate/kirby_assist/configs.toml` plus `fighters/<name>.toml` control ordered controller inputs after
 code recognizes the opponent's ledge option. It can add choices or replace an
 existing choice. Recognition, target identity, controller routing, menu controls,
 trigger release, match resets and interruption handling stay in code.
@@ -258,8 +262,9 @@ Comments start with `#`. IDs/labels marked `test` / `[TEST]` are diagnostic.
 
 TOML comments start with `#` outside quoted strings. The runtime adapter rejects
 `#`, newline and carriage return inside string values, even if TOML itself permits
-them. `name`, `actions`, `reaction`, `builtin`, `mode`, `activation` and `auto_tilt`
-require TOML strings; numeric/boolean properties keep their native TOML types.
+them. `name`, `actions`, `reaction`, `builtin`, `mode` and `activation` require TOML
+strings; numeric/boolean properties keep their native TOML types. Removed
+`auto_tilt` is rejected.
 Transfers preserve the selected document's bytes rather than stripping comments
 or assembling fighter sources. Each document is bounded and independently owned.
 
@@ -481,7 +486,7 @@ python3 tools/sequences/sequence_validation.py "/path/to/fighters/kirby.toml"
 
 Choose the copy to keep explicitly. Save and wait before leaving Training; close
 Smash before external replacement. Follow the Workbench transfer/recovery guide
-rather than guessing which file is newer. Replacing `config.toml` affects shared settings/templates; replacing a fighter
+rather than guessing which file is newer. Replacing `configs.toml` affects shared settings, menu preferences and templates; replacing a fighter
 TOML affects only that fighter. A folder transfer affects all included documents.
 No transfer is performed by the menu editor documentation.
 
@@ -700,33 +705,29 @@ See [reaction rules](REACTION_RULES.md) before migrating an old file.
 ## Per-fighter ledge policy overrides
 
 
-New builds accept an optional `[fighter.settings]` section, separate from recipes:
+An optional `[fighter.settings]` section is separate from recipes:
 
 ```toml
 [yoshi.settings]
-walk_strength = 0.28
+auto_walk_default = true
+auto_walk_ledge_percent = 35
+auto_walk_spacing_percent = 49
+stand_distance = 10
 grab_range = 14
-horizontal_range = 18
-vertical_range = 12
-follow_range = 40
-follow_vertical_range = 48
-use_range_limits = true
-manual_spacing = true
 ```
 
-The [Training fighter-settings page](LEDGE_MENU.md#fighter-settings-in-training)
-can edit/save these values. Omitted properties inherit existing configured
-values. `walk_strength` is 0.1–0.5; `grab_range` is 1–60. The four range fields
-and `stand_distance` accept 1–150 world units; `move_strength` is 0.1–1.0.
-`manual_spacing`, `auto_position`, and `use_range_limits` accept `true`/`false`.
+The [fighter-settings page](LEDGE_MENU.md#fighter-settings-in-training) edits and
+saves these values. Omitted properties inherit resolved defaults. Auto Walk caps
+are numeric percentages from 0–100; `grab_range` accepts 1–60 and fighter
+`stand_distance` 1–150 world units. Use the [canonical key reference](FIGHTER_SETTINGS.md).
 Unknown/duplicate keys, duplicate settings sections, non-finite and out-of-range
 numbers fail validation. Ordinary recipe saves preserve these sections and
 fighter-specific transfers include them.
 
-Walking strength supplies the baseline for the original manual walking curve
-during active ledge assistance; full horizontal stick retains the legacy 50% cap. Grab range changes
+Auto Walk caps eligible physical horizontal movement only in held ledge/spacing
+modes. Attack inputs and authored recipe positioning bypass it. Grab range changes
 the `fighter_range` estimate, not hitboxes. Explicit recipe distances/strengths
-still take precedence. No settings section changes native physics, moves or
+remain independent. No settings section changes native physics, moves or
 startup timings. Install a matching new plugin before using these sections;
 older plugins do not understand this syntax. Existing files without them retain
 their previous behavior.
@@ -852,7 +853,7 @@ private; do not expose them merely to write tests.
 
 ### Add an alias for an existing input
 
-1. Find its mapping in `sequence_config/parser/actions.rs::named_input` or `button_alias`.
+1. Find its mapping in `sequence_config/actions.rs::named_input` or `button_alias`.
    Reuse canonical buttons/sticks, not a new native move command. Decide whether
    explicit frames and strength apply.
 2. Add the alias beside that mapping. `named_move` handles bounded expansion and

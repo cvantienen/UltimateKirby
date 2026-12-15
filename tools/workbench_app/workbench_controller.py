@@ -220,7 +220,7 @@ class Controller:
                         '--port', self.app.port(name), '--dry-run',
                         *(['--' + feature] if feature else [])),
                         {'version': release, 'build': label, 'target': name, 'host': host})
-                config_parts = [part for part in ('fighters', 'config', 'menu')
+                config_parts = [part for part in ('fighters', 'config')
                                 if action != 'verify' and data.get('replace_' + part) is True]
                 if not self.app.upload_release(release, targets, verify=action == 'verify', **mode,
                                                **({'config_parts': config_parts} if config_parts else {})):
@@ -237,7 +237,7 @@ class Controller:
             fighter = str(data.get('fighter', '')).strip() or None
             plans = []
             def prepare():
-                plan = transfer.prepare(source, destination, fighter, include_menu=data.get("include_menu") is True)
+                plan = transfer.prepare(source, destination, fighter)
                 plans.append(plan)
                 return plan.details()
             self.app.history.perform('sequence-preview', {'source': source.label(), 'destination': destination.label(), 'fighter': fighter}, prepare)
@@ -249,7 +249,6 @@ class Controller:
             self.preview = {**self.plan.details(), 'description': self.plan.description,
                             'requires_ready': source.kind != 'local' or destination.kind != 'local',
                             'form': {k: data.get(k, '') for k in ('source', 'destination', 'source_file', 'destination_file', 'fighter')}}
-            self.preview['form']['include_menu'] = data.get('include_menu') is True
             return self.preview
         if action == 'commit':
             if not self.plan or data.get('plan_id') != self.plan_id or data.get('confirmed') is not True:

@@ -36,7 +36,7 @@ Outputs include `releases/Standard/`, the versioned Standard ZIP, and a sibling
 
 **Packaging metadata and bundled install text may contain historical networking
 claims. They do not prove current native telemetry support.** No native UDP
-transport is implemented in the current Rust source; see [networking status](UNIFIED_NETWORKING.md).
+transport is implemented in the current Rust source; see [networking status](WORKBENCH.md#networking-limitation).
 
 ## Diagnostic: same-binary passive/live test
 
@@ -55,7 +55,7 @@ python3 tools/release/build.py --diagnostic
 python3 tools/release/upload_switch.py <SWITCH_IP> -v <VERSION> --diagnostic --dry-run
 ```
 
-Rebuild and upload Diagnostic once. In the existing `[universal.settings]` table:
+Rebuild and upload Diagnostic once. In the existing `[settings]` table:
 
 ```toml
 diagnostic_assistance_enabled = false
@@ -118,13 +118,15 @@ python3 tools/release/upload_switch.py <SWITCH_IP> -v <VERSION> --config-directi
 python3 tools/release/upload_switch.py <SWITCH_IP> -v <VERSION> --config-direction switch-to-repo --fighter kirby --confirm-config
 ```
 
-Configuration is `config.toml` beside independent `fighters/<name>.toml`, never a
-combined file. Omit `--fighter` for the config folder; `menu.json` remains separate
-and untouched unless `--include-menu` is supplied. Configuration previews, source
+Configuration is `configs.toml` beside independent `fighters/<name>.toml`, never a
+combined fighter file. Omit `--fighter` for the config folder. A central transfer
+replaces the whole `configs.toml`, including `[settings]`, `[menu]` and templates;
+fighter-only transfers leave it untouched. There is no separate menu transfer or
+`--include-menu` flag. Configuration previews, source
 and destination rechecks, and verified backups occur after plugin verification
 and before config overwrites. No timestamp comparison chooses authority.
 `config.txt`, `sequences.txt` and `sequences.upload.txt` are never transferred.
-See [Workbench](WORKBENCH.md) for local legacy import and standalone sync.
+See [Workbench](WORKBENCH.md) for current TOML validation and standalone sync.
 
 A partial config failure is not atomic and does not roll back an already verified
 plugin. Retain backups and keep Smash closed during device configuration writes.

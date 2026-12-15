@@ -10,8 +10,8 @@ Square brackets in syntax rows mean optional suffixes, not action characters;
 actual section headers do use brackets. Colons divide parameters, commas divide
 actions, `+` forms one simultaneous chord. Actions execute in order. Ordinary
 property order is independent in TOML. Save UTF-8 TOML; quote string-valued
-properties (`name`, `actions`, `reaction`, `builtin`, `mode`, `activation`,
-`auto_tilt`). Numbers and booleans stay unquoted. `#` starts comments outside
+properties (`name`, `actions`, `reaction`, `builtin`, `mode`, `activation`).
+Removed `auto_tilt` is rejected. Numbers and booleans stay unquoted. `#` starts comments outside
 strings, but the runtime rejects `#` and newlines inside string values.
 
 [First edit](SEQUENCE_FILES.md#your-first-edit-without-learning-rust). Installed
@@ -42,17 +42,22 @@ frame of Grab**. It does not hold Grab for four frames. Use `press:r:4`,
 | Location / syntax | Meaning |
 | --- | --- |
 | `deployment/ultimate/kirby_assist/fighters/bowser.toml` | Bowser-only sections; use the corresponding fighter file for each character |
-| `deployment/ultimate/kirby_assist/config.toml` | Universal settings and generic editor templates |
+| `deployment/ultimate/kirby_assist/configs.toml` | Shared settings, menu appearance and generic editor templates |
 | Independent documents | No assembled bundle, runtime include/import or legacy fallback |
 | `[bowser.neutral.my_option]` | `[FIGHTER.SLOT.UNIQUE_ID]`; use the fighter's file ID, such as `bowser`, `yoshi`, `lucina` |
 | `[bowser.settings]` | Fighter-specific policy values; exactly one settings section per fighter |
-| `[universal.settings]` | Shared startup settings; at most one |
+| `[settings]` | Shared startup settings in `configs.toml`; at most one |
+| `[menu]` | Appearance preferences in `configs.toml`; at most one |
 | `[template.my_starter]` | Named inert Training-editor starter; not automatically executed |
 | `# comment` | Whole-line or trailing comment; runtime rejects `#` inside a string value |
 | `actions = "ACTION, ACTION, ACTION"` | One line, in execution order; no empty items or trailing comma |
 
 Use lowercase canonical spelling and `true` / `false`. IDs use letters, digits
-and underscores, up to 48 characters. Keep each fighter file owned by its named fighter. No runtime include/import syntax exists; files remain independently owned.
+and underscores, up to 48 characters. Keep each fighter file owned by its named fighter. The central file accepts only
+`[settings]`, `[menu]` and `[template.id]`; fighter sections belong only in their
+fighter file. No runtime include/import syntax exists; files remain independently owned.
+Old `config.toml`, `config.txt`, `menu.json` and `[universal.settings]` are unsupported;
+there is no read fallback or automatic migration.
 
 **SLOT values:** `neutral`, `jump`, `roll`, `attack`, `drop`, `x`, `y`,
 `dpad_up`, `dpad_down`, `dpad_left`, `dpad_right`, `l3`, `r3`.
@@ -85,7 +90,6 @@ actions = "shield:4, grab:fighter_range_instant"
 | `spatial_timeout` | Integer 1–3600; 60 | Timeout for supported spatial/range steps |
 | `ground_only` | `true` / `false`; false | Stop when airborne; automatic direct Up-B has its existing tracking exception |
 | `while_held` | `true` / `false`; false | Supported held-button playback; Auto-react responses are one committed execution |
-| `auto_tilt` | Legacy recipe compatibility key; ignored for tilt-turn behavior | Move tilt directions to `[fighter.settings]` instead of a ledge response |
 | `reaction` | Short or long form below; omit for no automatic trigger | Observation trigger and distance limits |
 | `builtin` | See built-in roles below | Select a native input helper on a button row; no actions, active reaction, loop, ground-only flag or nonzero delay |
 | `mode`, `activation` | Compatibility-only; see final section | Not a current way to bind automatic helpers to gameplay buttons |
@@ -380,76 +384,67 @@ grab_dodge_default = true
 out_of_shield_default = true
 ```
 
+The table is cross-checked against the parser by `sequence_syntax_reference`.
+For defaults, prerequisites and interpretation, use the canonical
+[fighter reference](FIGHTER_SETTINGS.md#tuning-schema-and-accepted-keys).
+Auto Walk has one startup toggle and separate 0–100 manual movement caps.
+Attacks and authored recipes bypass it.
+
 | Key | Values | Menu meaning / scope |
 | --- | --- | --- |
-| `walk_strength` | 0.1–0.5 | Walking stick % |
-| `grab_range` | 1–60 | Grab reach estimate |
-| `horizontal_range` | 1–150 | Ledge acquire X |
-| `vertical_range` | 1–150 | Ledge acquire Y |
-| `follow_range` | 1–150 | Ledge follow X |
-| `follow_vertical_range` | 1–150 | Ledge follow Y |
-| `stand_distance` | 1–150 | Ledge stand distance |
-| `move_strength` | 0.1–1 | Auto-position stick % |
-| `manual_spacing` | `true` / `false` | Manual walking cap |
-| `auto_position` | `true` / `false` | Auto ledge stance |
-| `use_range_limits` | `true` / `false` | Use acquire/follow limits |
-| `grab_dodge_default` | `true` / `false` | Grab avoidance at startup |
-| `out_of_shield_default` | `true` / `false` | Automatic grabs at startup |
-| `grab_dodge_lookahead` | 1–8 | Grab dodge forecast frames |
-| `shield_warning_x` | 0–100 | Shield: warning X |
-| `shield_warning_y` | 0–100 | Shield: warning Y |
-| `shield_body_half_width` | 0–40 | Shield: body half-width |
-| `shield_body_height` | 0–60 | Shield: body height |
-| `shield_body_half_depth` | 0–40 | Shield: body half-depth |
-| `shield_forecast` | 0–10 | Shield: forecast frames |
-| `shield_hold` | 0–20 | Shield: release-tail frames |
-| `grab_dodge_padding` | 0–30 | Grab dodge: body padding |
-| `grab_dodge_height` | 0–60 | Grab dodge: height tolerance |
-| `tech_half_width` | 0–30 | Tech probes: half-width |
-| `tech_floor_origin` | 0–40 | Tech probes: floor origin Y |
-| `tech_wall_low` | 0–40 | Tech probes: low wall Y |
-| `tech_wall_mid` | 0–40 | Tech probes: middle wall Y |
-| `tech_wall_high` | 0–60 | Tech probes: high wall Y |
-| `tech_ceiling_origin` | 0–60 | Tech probes: ceiling origin Y |
-| `tech_floor_padding` | 0–15 | Tech probes: floor extra reach |
-| `tech_ceiling_padding` | 0–15 | Tech probes: ceiling extra reach |
-| `punish_down_reach` | 0–100 | Legacy punish: down-smash reach — rejected saved key; reserved schema only |
-| `punish_forward_reach` | 0–100 | Legacy punish: forward-smash reach — rejected saved key; reserved schema only |
-| `punish_height` | 0–60 | Legacy punish: height tolerance — rejected saved key; reserved schema only |
-| `roll_smash_height` | 0–60 | Legacy roll: smash height — rejected saved key; reserved schema only |
-| `roll_smash_watch` | 0–150 | Legacy roll: smash watch distance — rejected saved key; reserved schema only |
-| `roll_grab_height` | 0–60 | Legacy roll: grab height — rejected saved key; reserved schema only |
-| `roll_grab_watch` | 0–150 | Legacy roll: grab watch distance — rejected saved key; reserved schema only |
-| `crouch_range` | 0–150 | Kirby crouch: proximity X — Kirby only |
-| `crouch_height` | 0–100 | Kirby crouch: proximity Y — Kirby only |
-| `shield_scan_x` | 1–300 | Shield: scan X cutoff |
-| `shield_scan_y` | 1–300 | Shield: scan Y cutoff |
-| `auto_grab_close_range` | 0–150 | Active fixed-grab close-range estimate while shielding; 0 disables this range |
-| `auto_grab_dash_range` | 0–150 | Retained range used by fixed-grab core consumers; resolved far range is at least close. Current live shield-only admission does not start an unshielded chase |
-| `reflect_default` | `true` / `false` | Auto-reflect at startup — explicit reflector configuration; currently Game & Watch only |
-| `reflect_startup` | 6–30 | Reflect/absorb startup in frames; Game & Watch's native minimum is 6 |
-| `reflect_margin` | 0–8 | Early activation allowance before predicted projectile contact |
-| `reflect_max_hold` | 6–120 | Pre-delivery attempt budget; not a confirmed bucket hold |
-| `reflect_half_width` | 1–30 | Estimated body half-width used by projectile contact prediction |
-| `reflect_height` | 1–60 | Estimated body height above the root used by prediction |
-| `reflect_half_depth` | 1–30 | Estimated depth allowance used by prediction |
-| `tilt_turn_down` | `true` / `false` | Aim down tilts; defaults ON for Kirby/Yoshi/Lucina, OFF for others |
-| `tilt_turn_forward` | `true` / `false` | Aim side C-stick tilts; requires Tilt Attack mapping; defaults OFF |
-| `tilt_turn_up` | `true` / `false` | Aim up C-stick tilts; requires Tilt Attack mapping; defaults OFF |
-| `counter_default` | `true` / `false` | Auto-counter at startup; currently Lucina only |
-| `counter_startup` | 1–30 | Counter startup estimate in frames |
-| `counter_margin` | 0–10 | Early activation margin in frames |
-| `counter_half_width` | 1–30 | Body half-width for melee prediction |
-| `counter_height` | 1–60 | Body height for melee prediction |
-| `counter_half_depth` | 1–30 | Body half-depth for melee prediction |
-| `counter_aim_after_activation` | `true` / `false` | While Lucina's counter is held and active, aim controller input toward the validated target; does not change native facing or status |
-| `auto_spacing_minimum_distance` | 0–150 | Current root-distance retreat threshold |
-| `auto_di_default` | `true` / `false` | Auto-DI at startup |
-| `auto_sdi_default` | `true` / `false` | Auto-SDI at startup |
-| `auto_spacing_engagement_range` | 0–150 | Current horizontal root-distance engagement gate |
-| `auto_spacing_engagement_height` | 0–100 | Current vertical root-distance engagement gate; no retired move-timing projection |
-| `auto_spacing_ground_retreat_stick` | 0–1 | Automatic ground retreat stick strength; 0 emits neutral retreat input without disabling spacing ownership |
-| `auto_spacing_air_retreat_stick` | 0–1 | Automatic air retreat stick strength; 0 emits neutral retreat input without disabling spacing ownership |
+| `auto_walk_default` | `true` / `false` | Auto Walk at startup; all fighters |
+| `auto_walk_ledge_percent` | 0–100 | Auto Walk: ledge stick cap %; all fighters |
+| `auto_walk_spacing_percent` | 0–100 | Auto Walk: spacing stick cap %; all fighters |
+| `grab_range` | 1–60 | Grab reach estimate; all fighters |
+| `stand_distance` | 1–150 | Auto Walk: ledge stop distance; all fighters |
+| `grab_dodge_default` | `true` / `false` | Grab avoidance at startup; all fighters |
+| `out_of_shield_default` | `true` / `false` | Automatic grabs at startup; all fighters |
+| `grab_dodge_lookahead` | 1–8 | Grab dodge forecast frames; all fighters |
+| `shield_warning_x` | 0–100 | Shield: warning X; all fighters |
+| `shield_warning_y` | 0–100 | Shield: warning Y; all fighters |
+| `shield_body_half_width` | 0–40 | Shield: body half-width; all fighters |
+| `shield_body_height` | 0–60 | Shield: body height; all fighters |
+| `shield_body_half_depth` | 0–40 | Shield: body half-depth; all fighters |
+| `shield_forecast` | 0–10 | Shield: forecast frames; all fighters |
+| `shield_hold` | 0–20 | Shield: release-tail frames; all fighters |
+| `grab_dodge_padding` | 0–30 | Grab dodge: body padding; all fighters |
+| `grab_dodge_height` | 0–60 | Grab dodge: height tolerance; all fighters |
+| `tech_half_width` | 0–30 | Tech probes: half-width; all fighters |
+| `tech_floor_origin` | 0–40 | Tech probes: floor origin Y; all fighters |
+| `tech_wall_low` | 0–40 | Tech probes: low wall Y; all fighters |
+| `tech_wall_mid` | 0–40 | Tech probes: middle wall Y; all fighters |
+| `tech_wall_high` | 0–60 | Tech probes: high wall Y; all fighters |
+| `tech_ceiling_origin` | 0–60 | Tech probes: ceiling origin Y; all fighters |
+| `tech_floor_padding` | 0–15 | Tech probes: floor extra reach; all fighters |
+| `tech_ceiling_padding` | 0–15 | Tech probes: ceiling extra reach; all fighters |
+| `crouch_range` | 0–150 | Kirby crouch: proximity X; Kirby only |
+| `crouch_height` | 0–100 | Kirby crouch: proximity Y; Kirby only |
+| `shield_scan_x` | 1–300 | Shield: scan X cutoff; all fighters |
+| `shield_scan_y` | 1–300 | Shield: scan Y cutoff; all fighters |
+| `auto_grab_close_range` | 0–150 | Automatic grab: shielded range; all fighters |
+| `reflect_default` | `true` / `false` | Auto-reflect at startup; Game & Watch only |
+| `reflect_startup` | 6–30 | Reflect: startup frames; Game & Watch only |
+| `reflect_margin` | 0–8 | Reflect: early margin; Game & Watch only |
+| `reflect_max_hold` | 6–120 | Reflect: maximum hold frames; Game & Watch only |
+| `reflect_half_width` | 1–30 | Reflect: body half-width; Game & Watch only |
+| `reflect_height` | 1–60 | Reflect: body height; Game & Watch only |
+| `reflect_half_depth` | 1–30 | Reflect: body half-depth; Game & Watch only |
+| `tilt_turn_down` | `true` / `false` | Tilt face: down; all fighters |
+| `tilt_turn_forward` | `true` / `false` | Tilt face: forward; all fighters |
+| `tilt_turn_up` | `true` / `false` | Tilt face: up; all fighters |
+| `counter_startup` | 1–30 | Counter: startup frames; Lucina only |
+| `counter_margin` | 0–10 | Counter: early margin; Lucina only |
+| `counter_half_width` | 1–30 | Counter: body half-width; Lucina only |
+| `counter_height` | 1–60 | Counter: body height; Lucina only |
+| `counter_half_depth` | 1–30 | Counter: body half-depth; Lucina only |
+| `counter_aim_after_activation` | `true` / `false` | Counter: aim after activation; Lucina only |
+| `auto_spacing_minimum_distance` | 0–150 | Spacing: retreat below this gap; all fighters |
+| `auto_di_default` | `true` / `false` | Auto DI (experimental); all fighters |
+| `auto_sdi_default` | `true` / `false` | Auto SDI (experimental); all fighters |
+| `auto_spacing_engagement_height` | 0–100 | Spacing: attack engagement height |
+| `auto_spacing_engagement_range` | 0–150 | Spacing: attack horizontal gap; all fighters |
+| `auto_spacing_ground_retreat_stick` | 0–1 | Spacing: max ground retreat stick %; all fighters |
+| `auto_spacing_air_retreat_stick` | 0–1 | Spacing: max air retreat stick %; all fighters |
 
 Tilt settings are independent of ledge choices; current Tilt face admission remains separate:
 
@@ -460,13 +455,13 @@ tilt_turn_forward = true
 tilt_turn_up = true
 ```
 
-## Universal startup keys
+## Shared startup keys
 
-Use `[universal.settings]` for startup preferences, not recipes or fighter
+Use `[settings]` for startup preferences, not recipes or fighter
 Auto-react ranges. Compatibility flags do not create active menu bindings.
 
 ```ini
-[universal.settings]
+[settings]
 enabled = true
 control_layout = "default"
 auto_tech = true
@@ -490,12 +485,9 @@ auto_tech = true
 | `auto_turn_tilts_active` | `true` / `false`; retired misspelling is rejected |
 | `auto_turn_tilts_c_stick_tilt_mapping` | `true` / `false`; default `false`; declares that the game's C-stick mapping is Tilt Attack |
 | `auto_turn_tilts` | Comma-separated `down`, `forward`, `up` (or `none`); selects active tilt directions |
-| `ledge_trap`, `ledge_drop_defense`, `ledge_distance_agnostic`, `ledge_manual_spacing`, `ledge_auto_position` | `true` / `false` |
-| `ledge_trap_range`, `ledge_trap_vertical_range` | Finite 1–20 |
-| `ledge_follow_range`, `ledge_follow_vertical_range` | Finite 1–100 |
-| `ledge_walk_strength` | Finite 0.1–0.45 |
+| `ledge_trap`, `ledge_drop_defense`, `auto_walk` | `true` / `false` |
+| `auto_walk_ledge_percent`, `auto_walk_spacing_percent` | Finite 0–100; manual movement caps in the corresponding held mode |
 | `ledge_stand_distance` | Finite 2–15 |
-| `ledge_move_strength` | Finite 0.1–1 |
 | `ledge_grab_button` | `R`, `L`, `ZL` |
 | `turbo_walk_strength` | Finite 0.05–0.6; horizontal creep amount for the selected Turbo t-bag built-in |
 
@@ -507,13 +499,48 @@ The exact [migration list](SETTINGS_REFERENCE.md#retired-saved-names-require-mig
 separates retired saved names from retained dormant model metadata. Unknown
 keys also fail. `config.txt` is not read; absent shared settings use Rust defaults.
 
+## Menu appearance settings
+
+`[menu]` shares `configs.toml` with `[settings]` and templates. Omitted fields
+use Rust defaults. Menu saves update only this table, preserve settings/templates
+and unknown structured menu/template values, and refuse malformed existing TOML.
+External central-file transfers instead replace the entire file. There is no
+separate menu JSON source or menu-only transfer.
+
+```toml
+[menu]
+theme = 0
+scale = 100
+text_size = 16
+anchor = 0
+show_help = true
+```
+
+| Key | Type / accepted bounds |
+| --- | --- |
+| `theme` | Integer 0–4: Teal, Blue, Amber, Violet, High contrast |
+| `scale` | Integer 50–200 |
+| `text_size` | Integer 12–24 |
+| `anchor` | Integer 0–4: top-left, top-right, bottom-left, bottom-right, center |
+| `offset_x`, `offset_y` | Integer 0–40 |
+| `opacity` | Integer 35–100 |
+| `width` | Integer 240–1200 |
+| `height` | Integer 360–680 |
+| `position_x` | Integer 0–800 |
+| `position_y` | Integer 0–360 |
+| `rounding` | Integer 0–24 |
+| `show_help` | Boolean |
+
+Numeric menu values are clamped to these bounds. `compact` is not a current
+setting: it is ignored as an unknown extension and is not generated by saves.
+Do not put appearance keys in `[settings]` or fighter settings.
+
 ## Validate before uploading
 
 ```sh
 python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist/fighters/bowser.toml
-# Validate independent TOML through the current workbench save/import workflow.
-# No combined sequences.txt exists in the live loader.
+python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
 ```
 
-The second assembles/validates the Standard catalog. Neither builds/uploads the
-Switch mod; parser success is not native acceptance, a hit or correct match timing.
+The second validates the independent central and fighter documents. Neither
+command builds/uploads the Switch mod; parser success is not native acceptance, a hit or correct match timing.

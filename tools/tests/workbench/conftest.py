@@ -11,9 +11,9 @@ def offline_lan_routes(monkeypatch):
 @pytest.fixture(autouse=True)
 def isolate_repository_sequence_sources(tmp_path, monkeypatch):
     """Prevent CLI import tests from modifying the developer checkout sources."""
-    sequences = tmp_path / "deployment" / "ultimate" / "kirby_assist" / "config.toml"
+    sequences = tmp_path / "deployment" / "ultimate" / "kirby_assist" / "configs.toml"
     sequences.parent.mkdir(parents=True)
-    sequences.write_text("[universal.settings]\nenabled = true\n")
+    sequences.write_text("[settings]\nenabled = true\n")
     (sequences.parent / "fighters").mkdir()
     monkeypatch.setattr(sources, "ROOT", tmp_path)
     monkeypatch.setattr(sources, "SOURCE", sequences)

@@ -4,7 +4,7 @@
 //! catalog before the live hooks are installed.
 //! Plain English: This module reads the user's settings and sequence choices at startup.
 //!
-//! Configuration comes only from a catalog's `[universal.settings]` section.
+//! Configuration comes only from `configs.toml`'s `[settings]` section.
 //! An absent section and omitted keys use `LiveConfig`'s Rust defaults. Missing
 //! recipe files leave an empty catalog, not a compiled ledge-response fallback.
 //! Fighter tuning and match-session controls are applied separately after load.
@@ -23,7 +23,7 @@ use kirby_assist_core::sequence_config::SequenceLibrary;
 use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
 
 /// SD-card path for the optional sequence catalog.
-const CONFIG_PATH: &str = "sd:/ultimate/kirby_assist/config.toml";
+const CONFIG_PATH: &str = kirby_assist_core::central_config::CONFIG_PATH;
 const FIGHTERS_PATH: &str = "sd:/ultimate/kirby_assist/fighters";
 const MAX_AGGREGATE_BYTES: u64 = 4 * 1024 * 1024;
 /// Type alias for the loaded configuration, including the live config, fighter profiles, and sequence library.
@@ -54,8 +54,7 @@ pub(super) fn load_config() -> Result<LoadedConfig, String> {
 #[inline(never)]
 fn load_on_worker() -> Result<LoadedConfig, String> {
     super::settings_menu::recover_saved_file()?;
-    let sequences = load_catalog()?;
-    let config = catalog_settings(&sequences)?;
+    let (config, sequences) = load_catalog()?;
     if let Ok(mut state) = super::STATE.lock() {
         state
             .presentation
@@ -66,10 +65,12 @@ fn load_on_worker() -> Result<LoadedConfig, String> {
     prepare_runtime(config, sequences)
 }
 
-fn load_catalog() -> Result<Catalog, String> {
+fn load_catalog() -> Result<(LiveConfig, Catalog), String> {
     use kirby_assist_core::sequence_config::toml_format::validate_owner;
-    let mut catalog = Catalog::default();
-    let mut bytes = 0u64;
+    let source = read_optional_text(CONFIG_PATH)?.unwrap_or_default();
+    let (config, mut catalog) = kirby_assist_core::central_config::parse(&source)
+        .map_err(|e| format!("{CONFIG_PATH}: {e}"))?;
+    let mut bytes = source.len() as u64;
     let mut load = |path: &str, owner: Option<&str>| -> Result<(), String> {
         if let Some(source) = read_optional_text(path)? {
             bytes += source.len() as u64;
@@ -81,12 +82,11 @@ fn load_catalog() -> Result<Catalog, String> {
         }
         Ok(())
     };
-    load(CONFIG_PATH, None)?;
     for profile in FighterProfiles::default().all_profiles() {
         let path = format!("{FIGHTERS_PATH}/{}.toml", profile.name);
         load(&path, Some(profile.name))?;
     }
-    Ok(catalog)
+    Ok((config, catalog))
 }
 
 fn read_optional_text(path: &str) -> Result<Option<String>, String> {
@@ -111,15 +111,6 @@ fn read_bounded_text(reader: impl Read) -> io::Result<String> {
         ));
     }
     String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-}
-
-fn catalog_settings(sequences: &Catalog) -> Result<LiveConfig, String> {
-    match sequences.universal.as_deref() {
-        Some(settings) => {
-            LiveConfig::parse(settings).map_err(|error| format!("{CONFIG_PATH}: {error}"))
-        }
-        None => Ok(LiveConfig::default()),
-    }
 }
 
 /// Prepares the runtime configuration, including fighter profiles and sequence library.

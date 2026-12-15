@@ -487,14 +487,14 @@ fn configured_recipe(actions: &str, delay: u16) -> crate::sequence_config::Seque
 fn configured_contact_counts_wait_setup_and_queue_compensation() {
     let kind = crate::fighters::fighter_kinds::LUCINA;
     let sequence = configured_recipe("wait:3,short_hop:2,up_b:4", 4);
-    let contact = super::contact::Contact::recipe(&sequence, kind, Some(7.), 2.);
+    let contact = super::Contact::recipe(&sequence, kind, Some(7.), 2.);
     assert!(contact.startup.is_none());
     assert!(!contact.within_opening(Opponent { vulnerable_in: Some(0.),
         actionable_in: Some(120.), ..Default::default() }, 0., 0., false));
     let sequence = configured_recipe("wait:3,input:R:0:0:4", 4);
-    assert_eq!(super::contact::Contact::recipe(&sequence, kind, Some(7.), 2.).horizon(), 12.);
+    assert_eq!(super::Contact::recipe(&sequence, kind, Some(7.), 2.).horizon(), 12.);
     let sequence = configured_recipe("wait:3,input:R:0:0:4", 0);
-    let contact = super::contact::Contact::recipe(&sequence, kind, Some(7.), 0.);
+    let contact = super::Contact::recipe(&sequence, kind, Some(7.), 0.);
     let enemy = Opponent { vulnerable: true, vulnerable_in: Some(0.),
         actionable_in: Some(8.), ..Default::default() };
     assert!(!contact.within_opening(enemy, 0., 0., false));
@@ -579,7 +579,7 @@ fn configured_cstick_contact_requires_both_mapping_timings_to_fit() {
         facing: 1., motion_kind: 1, motion_rate: 1., ..Default::default() };
     let e = Opponent { id: 2, vulnerable: true, vulnerable_in: Some(0.), position: [5., 0.],
         status: crate::fighters::native_states::status::ATTACK, actionable_in: Some(60.), ..Default::default() };
-    let contact = super::contact::Contact::recipe(&sequence, c.kind, None, 0.);
+    let contact = super::Contact::recipe(&sequence, c.kind, None, 0.);
     assert!(contact.valid(c, lc, e, 10., 10., 0., false));
     assert!(!contact.valid(c, lc, Opponent { actionable_in: Some(3.), ..e }, 10., 10., 0., false));
     assert!(!contact.valid(c, lc, Opponent { velocity: [2., 0.], ..e }, 10., 10., 0., false));
@@ -595,9 +595,9 @@ fn configured_cstick_contact_requires_both_mapping_timings_to_fit() {
 fn configured_relative_setup_is_conservative_and_unknown_long_wait_abstains() {
     let kind = crate::fighters::fighter_kinds::LUCINA;
     let sequence = configured_recipe("input:ZR:0:0:2,opponent_input:0:0.5:0:3,input:R:0:0:4", 0);
-    assert_eq!(super::contact::Contact::recipe(&sequence, kind, Some(7.), 0.).horizon(), 12.);
+    assert_eq!(super::Contact::recipe(&sequence, kind, Some(7.), 0.).horizon(), 12.);
     let sequence = configured_recipe("wait:150,cstick:1:0:4", 0);
-    let contact = super::contact::Contact::recipe(&sequence, kind, None, 0.);
+    let contact = super::Contact::recipe(&sequence, kind, None, 0.);
     let c = Context { object: 1, kind, grounded: true,
         status: crate::fighters::native_states::GUARD,
         shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
@@ -617,7 +617,7 @@ fn configured_raw_attack_and_mixed_inputs_only_resolve_unambiguous_startup() {
         "input:X+B:0:1:4", "input:R+A:0:0:4", "input:B:1:0:4",
         "short_hop:2,up_b:4"] {
         let sequence = configured_recipe(&format!("wait:3,{action}"), 0);
-        let contact = super::contact::Contact::recipe(&sequence, kind, Some(7.), 0.);
+        let contact = super::Contact::recipe(&sequence, kind, Some(7.), 0.);
         assert!(contact.startup.is_none(), "{action}");
     }
     for (action, name) in [("input:A:1:0:4", "Forward Smash"),
@@ -625,13 +625,13 @@ fn configured_raw_attack_and_mixed_inputs_only_resolve_unambiguous_startup() {
         let sequence = configured_recipe(&format!("wait:3,{action}"), 0);
         let startup = crate::fighters::fighter_data::named_move(kind, name).unwrap()
             .active.iter().map(|span| f32::from(span.first)).min_by(f32::total_cmp).unwrap();
-        assert_eq!(super::contact::Contact::recipe(&sequence, kind, None, 0.).horizon(), 3. + startup);
+        assert_eq!(super::Contact::recipe(&sequence, kind, None, 0.).horizon(), 3. + startup);
     }
     let sequence = configured_recipe("wait:3,input:A:0:0:4", 0);
     let jab = crate::fighters::fighter_data::named_move(kind, "Jab 1").unwrap();
     let startup = jab.active.iter().map(|span| f32::from(span.first)).min_by(f32::total_cmp).unwrap();
-    assert_eq!(super::contact::Contact::recipe(&sequence, kind, None, 0.).horizon(), 3. + startup);
+    assert_eq!(super::Contact::recipe(&sequence, kind, None, 0.).horizon(), 3. + startup);
     let sequence = configured_recipe("wait:3,up_b:4", 0);
-    assert_eq!(super::contact::Contact::recipe(&sequence, kind, None, 0.).horizon(),
+    assert_eq!(super::Contact::recipe(&sequence, kind, None, 0.).horizon(),
         3. + OutOfShield::up_b_startup(kind).unwrap());
 }

@@ -51,7 +51,7 @@ directions default OFF; direction settings and current mode admission are distin
 A direct startup example enables both shared admission and a direction:
 
 ```toml
-[universal.settings]
+[settings]
 auto_turn_tilts_active = true
 auto_turn_tilts = "down"
 ```

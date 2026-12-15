@@ -19,7 +19,7 @@ Roll-read/far-smash fallback is retired.
 Long-form `roll`, `roll_cross`, `roll_vulnerable` and
 `roll_cross_vulnerable` are not aliases for `auto_roll`.
 
-Source: `policies/reactions/reaction_rules/automatic_watch.rs`, publicly under
+Source: `policies/reaction_rules/automatic_watch.rs`, publicly under
 `policies::reaction_rules`; `Runtime` owns policy/output lifecycle. Native
 readiness and authored delays still determine when input can start. No optimal
 punish or connected hit is guaranteed; see [Mode rules](MODE_RULES.md#verification).

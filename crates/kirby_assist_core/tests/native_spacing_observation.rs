@@ -13,130 +13,20 @@ mod native_abi;
 mod recording;
 #[path = "../../../src/game_reader/sampling.rs"]
 mod sampling;
-mod native_params {
-    pub const PARAM_GROUND_BRAKE: u64 = 0x0c8cc9db76;
-    pub const PARAM_AIR_ACCEL_Y: u64 = 0xba18057d9;
-    pub const PARAM_AIR_SPEED_Y_STABLE: u64 = 0x12ec5626fe;
-}
-thread_local! {
-    static CURRENT_SAMPLE: std::cell::Cell<Option<sampling::MatchSample>> = const { std::cell::Cell::new(None) };
-    static LINKS:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
-    static LINK_READS:std::cell::Cell<usize>=const{std::cell::Cell::new(0)};
-    static INVALIDATE_GEOMETRY_ON_SCALE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static SOURCES: std::cell::RefCell<Vec<Box<Actor>>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-#[repr(C)]
-struct Actor {
-    header: u64,
-    id: u32,
-    status: i32,
-    situation: i32,
-    kind: i32,
-    previous_status: i32,
-    attacker_entry: i32,
-    hit_now: bool,
-    captor: u64,
-    position: [f32; 3],
-    scale: f32,
-    velocity: [f32; 2],
-    stopped: bool,
-    remaining_stop: u64,
-    hit_status: u64,
-    normal_hit_frame: f32,
-    reaction: f32,
-    guard: u32,
-    passive_disabled: bool,
-    air_escape: bool,
-    guard_enabled: bool,
-    special_enabled: bool,
-    floor_enabled: bool,
-    active: bool,
-    motion: u64,
-    frame: f32,
-    geometry: native_abi::AttackGeometry,
-}
-impl Actor {
-    fn new(id: u32) -> Self {
-        let mut geometry: native_abi::AttackGeometry = unsafe { std::mem::zeroed() };
-        geometry.y = 8.;
-        geometry.size = 2.;
-        geometry.situation =
-            kirby_assist_core::fighters::native_states::situation::ATTACK_GROUND_MASK;
-        Self {
-            header: 0,
-            id,
-            status: kirby_assist_core::fighters::native_states::status::WAIT,
-            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-            kind: kirby_assist_core::fighters::fighter_kinds::KIRBY,
-            previous_status: kirby_assist_core::fighters::native_states::status::WAIT,
-            attacker_entry: -1,
-            hit_now: false,
-            captor: u64::MAX,
-            position: [0.; 3],
-            scale: 1.,
-            velocity: [0.; 2],
-            stopped: false,
-            remaining_stop: 0,
-            hit_status: 0,
-            normal_hit_frame: 0.,
-            reaction: 60.,
-            guard: 0,
-            passive_disabled: false,
-            air_escape: false,
-            guard_enabled: false,
-            special_enabled: false,
-            floor_enabled: true,
-            active: true,
-            motion: kirby_assist_core::shared::timing::motion_hash("attack_lw3"),
-            frame: 1.,
-            geometry,
-        }
-    }
-    fn object(&mut self) -> *mut native_abi::Object {
-        (self as *mut Self).cast()
-    }
-}
+include!("support/native_observation_fixture.rs");
+observation_fixture!(stop { hit_status: u64 = 0, normal_hit_frame: f32 = 0. } floor {});
 mod game_reader {
     pub mod recording {
         pub use crate::recording::MatchResult;
     }
-    pub fn current() -> Option<super::sampling::MatchSample> {
-        super::CURRENT_SAMPLE
-            .with(|sample| sample.get())
-            .filter(|sample| {
-                sample
-                    .fighter(sample.local, std::time::Instant::now())
-                    .is_some()
-            })
-    }
-    pub use kirby_assist_core::shared::native_input::controller_index;
-    pub unsafe fn manager_pointer(slot: *const *mut Object) -> *mut Object {
-        slot.read()
-    }
-    pub unsafe fn copy_attack_geometry(data: *const AttackGeometry) -> AttackGeometry {
-        data.read()
-    }
+    observation_sample_reads!();
     pub use super::native_abi::*;
     use super::{Actor, SOURCES};
     unsafe fn actor<'a>(o: *mut Object) -> &'a Actor {
         &*o.cast::<Actor>()
     }
     observation_status_reads!();
-    pub unsafe fn scale(o: *mut Object) -> f32 {
-        if super::INVALIDATE_GEOMETRY_ON_SCALE.with(|flag| flag.get()) {
-            (*o.cast::<super::Actor>()).geometry.size = 0.;
-        }
-        actor(o).scale
-    }
-    pub unsafe fn motion_kind(o: *mut Object) -> u64 {
-        actor(o).motion
-    }
-    pub unsafe fn motion_frame(o: *mut Object) -> f32 {
-        actor(o).frame
-    }
-    pub unsafe fn motion_rate(_: *mut Object) -> f32 {
-        1.
-    }
+    observation_motion_reads!();
     pub unsafe fn motion_end_frame(_: *mut Object) -> f32 {
         30.
     }
@@ -202,34 +92,10 @@ mod frame;
 mod hitboxes;
 #[path = "../../../src/game_reader/live/game_reads/observations.rs"]
 mod observations;
-static ROSTER_TEST_LOCK: Mutex<()> = Mutex::new(());
-
-fn source_reads() -> frame::FrameReads {
-    let reads = frame::FrameReads::default();
-    {
-        let _lock = ROSTER_TEST_LOCK.lock().unwrap();
-        let mut roster = [None; 16];
-        SOURCES.with(|sources| {
-            for (slot, source) in sources
-                .borrow()
-                .iter()
-                .filter(|a| a.id >> 28 == 0)
-                .enumerate()
-                .take(16)
-            {
-                roster[slot] = Some(source.id);
-            }
-        });
-        STATE.lock().unwrap().session_route.ledge_roster = Some((roster, 0));
-        assert_eq!(reads.roster(), Some(roster));
-        STATE.lock().unwrap().session_route.ledge_roster = None;
-    }
-    reads
-}
 
 #[test]
 fn ledge_observer_skips_nonfinite_candidates_instead_of_hiding_valid_target() {
-    let _lock = ROSTER_TEST_LOCK.lock().unwrap();
+    let _fixture = observation_test();
     let mut own = Actor::new(1);
     for (position, velocity) in [
         ([f32::NAN, 0., 0.], [0.; 2]),
@@ -263,6 +129,7 @@ fn ledge_observer_skips_nonfinite_candidates_instead_of_hiding_valid_target() {
 
 #[test]
 fn spacing_observer_supplies_timing_and_ranks_full_spatial_distance() {
+    let _fixture = observation_test();
     let mut own = Actor::new(1);
     let mut overhead = Box::new(Actor::new(2));
     overhead.position = [1., 80., 0.];
@@ -282,6 +149,7 @@ fn spacing_observer_supplies_timing_and_ranks_full_spatial_distance() {
 
 #[test]
 fn live_neutral_opponent_can_trigger_predictive_wall_out_without_a_recovery_window() {
+    let _fixture = observation_test();
     use kirby_assist_core::policies::auto_spacing::{Config, Spacing};
     use kirby_assist_core::shared::observations::gameplay::GameplayContext;
     let mut own = Actor::new(1);
@@ -304,6 +172,7 @@ fn live_neutral_opponent_can_trigger_predictive_wall_out_without_a_recovery_wind
 
 #[test]
 fn spacing_ranks_imminent_crossing_over_nearer_separating_target() {
+    let _fixture = observation_test();
     let mut own = Actor::new(1);
     for side in [-1., 1.] {
         let mut leaving = Box::new(Actor::new(2));
@@ -322,6 +191,7 @@ fn spacing_ranks_imminent_crossing_over_nearer_separating_target() {
 
 #[test]
 fn spacing_observer_does_not_forecast_deadlines_through_unknown_stop_duration() {
+    let _fixture = observation_test();
     use kirby_assist_core::policies::auto_spacing::{can_intercept, Config};
     use kirby_assist_core::shared::observations::gameplay::GameplayContext;
     use kirby_assist_core::fighters::native_states::{situation, status};
@@ -354,6 +224,7 @@ fn spacing_observer_does_not_forecast_deadlines_through_unknown_stop_duration() 
 
 #[test]
 fn spacing_observer_preserves_drift_but_not_frozen_or_invalid_velocity() {
+    let _fixture = observation_test();
     let mut own = Actor::new(1);
     for (velocity, stopped, expected) in [
         ([2., -1.], false, Some([2., -1.])),

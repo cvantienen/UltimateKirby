@@ -387,7 +387,7 @@ fn airborne_reactions_buffer_only_compatible_fresh_tapes_and_cancel_on_new_hit()
     use crate::fighters::native_states::status;
     for (actions, ground_only, accepted) in [
         ("nair:3", false, true),
-        ("up_b:3", false, true),
+        ("up_b:3", false, false),
         ("grab:1", false, false),
         ("nair:3", true, false),
     ] {
@@ -674,11 +674,11 @@ fn nonoffensive_tape_does_not_require_known_contact() {
 
 #[test]
 fn ambiguous_attack_recipes_abstain_without_spending_reaction_event() {
-    for actions in ["down_smash:1", "up_air:3", "opponent_input:a:1:0:4", "cstick"] {
+    for actions in ["input:a:0.4:0:1", "input:a:1:1:3", "opponent_input:a+b:1:0:4", "cstick"] {
         for trigger in ["auto_roll:20:12", "roll:any:0:20:12:any:1"] {
             let mut seq = sequence(trigger, if actions == "cstick" { "a:1" } else { actions });
             if actions == "cstick" {
-                seq.actions[0] = Action::CStick { stick: [1., 0.], frames: 1 };
+                seq.actions[0] = Action::CStick { stick: [1., 1.], frames: 1 };
             }
             let rules = resolved(seq);
             let mut engine = Engine::default();

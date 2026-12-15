@@ -6,8 +6,6 @@ pub mod autopilot_guard;
 pub mod defense_response;
 #[path = "execution/grab_handoff.rs"]
 pub mod grab_handoff;
-#[path = "ledge/ledge_position.rs"]
-pub mod ledge_position;
 #[path = "ledge/ledge_trap.rs"]
 pub mod ledge_trap;
 #[path = "ledge/ledge_trump.rs"]
@@ -20,7 +18,7 @@ pub(crate) mod opening;
 pub mod out_of_shield;
 #[path = "movement/posture.rs"]
 pub mod posture;
-#[path = "reactions/reaction_rules.rs"]
+#[path = "reaction_rules.rs"]
 pub mod reaction_rules;
 #[path = "defense/spot_dodge.rs"]
 pub mod spot_dodge;

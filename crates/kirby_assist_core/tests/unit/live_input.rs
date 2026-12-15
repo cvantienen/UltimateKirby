@@ -91,11 +91,9 @@ fn battle_logger_settings_survive_catalog_menu_save() {
     assert!(!config.battle_log_enabled);
     assert_eq!(config.battle_log_max_mib, 3);
 
-    let bundled = Catalog::parse_toml(include_str!(
-        "../../../../deployment/ultimate/kirby_assist/config.toml"
-    ))
-    .unwrap();
-    let config = LiveConfig::parse(bundled.universal.as_deref().unwrap()).unwrap();
+    let (config, _) = crate::central_config::parse(include_str!(
+        "../../../../deployment/ultimate/kirby_assist/configs.toml"
+    )).unwrap();
     assert!(config.battle_log_enabled);
     assert_eq!(config.battle_log_max_mib, 12);
 }
@@ -118,10 +116,9 @@ fn sequence_input_delay_config_is_opt_in_and_bounded() {
 }
 #[test]
 fn direct_config_selects_one_controller_and_takeover_tools() {
-    let config = LiveConfig::parse(include_str!(
-        "../../../../deployment/ultimate/kirby_assist/config.txt"
-    ))
-    .unwrap();
+    let (config, _) = crate::central_config::parse(include_str!(
+        "../../../../deployment/ultimate/kirby_assist/configs.toml"
+    )).unwrap();
     assert_eq!(config.player_index, 0);
     assert!(config.controls.takeover);
     assert!(!config.controls.auto_mash && config.controls.auto_tech);
@@ -187,10 +184,9 @@ fn analog_mash_composes_with_button_takeover_and_restores_fresh_physical_input()
 
 #[test]
 fn bundled_config_keeps_analog_mash_and_extended_prediction() {
-    let config = LiveConfig::parse(include_str!(
-        "../../../../deployment/ultimate/kirby_assist/config.txt"
-    ))
-    .unwrap();
+    let (config, _) = crate::central_config::parse(include_str!(
+        "../../../../deployment/ultimate/kirby_assist/configs.toml"
+    )).unwrap();
     assert!(config.assist.enabled);
     assert_eq!(config.assist.stand_distance, 10.0);
     assert_eq!(

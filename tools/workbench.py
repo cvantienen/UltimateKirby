@@ -36,7 +36,7 @@ import sequence_sources
 
 TOOLS_DIR = tool_paths.resource_root()
 PROJECT_ROOT = ROOT
-DEFAULT_FILE = ROOT / "deployment/ultimate/kirby_assist/config.toml"
+DEFAULT_FILE = ROOT / "deployment/ultimate/kirby_assist/configs.toml"
 
 HELPERS = ("build.py", "upload_all_switches.py", "upload_switch.py",
            "upload_sequences.py", "sync_sequences.py", "sequence_validation.py",
@@ -328,7 +328,7 @@ class Workbench:
         label, feature = tool_paths.release_mode(diagnostic=diagnostic)
         upload_switch.release_version(release)
         self.validate_release_targets(targets)
-        if config_parts and (verify or not set(config_parts) <= {'fighters', 'config', 'menu'}):
+        if config_parts and (verify or not set(config_parts) <= {'fighters', 'config'}):
             raise ValueError('Configuration replacement requires an upload and valid selected parts')
         failures = []
         for host, name in targets:
@@ -456,19 +456,19 @@ def main():
         state_dir = args.state_dir.expanduser().resolve() if args.state_dir.expanduser().resolve() != STATE else configured_state
         project = args.project.expanduser().resolve() if args.project else Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", PROJECT_ROOT)).expanduser().resolve()
         manifest = project / "Cargo.toml"
-        if not manifest.is_file() or not (project / "deployment/ultimate/kirby_assist/config.toml").is_file():
+        if not manifest.is_file() or not (project / "deployment/ultimate/kirby_assist/configs.toml").is_file():
             raise RuntimeError("Select the root of a valid UltimateKirby project checkout (Cargo.toml and the deployment sequence source are required)")
         if not tool_paths.helper_path(project / "tools", "build.py").is_file() and not tool_paths.helper_path(TOOLS_DIR, "build.py").is_file():
             raise RuntimeError("No build helper is available for the selected project")
         if state_dir.is_relative_to(project) and ".mod-workbench" not in state_dir.relative_to(project).parts:
             raise RuntimeError("Keep history in .mod-workbench or outside the project so build source archives cannot include it")
         PROJECT_ROOT = ROOT = project
-        DEFAULT_FILE = project / "deployment/ultimate/kirby_assist/config.toml"
+        DEFAULT_FILE = project / "deployment/ultimate/kirby_assist/configs.toml"
         workbench_history.ROOT = project
         workbench_history.STATE = state_dir
         workbench_history.TOOLS_DIR = TOOLS_DIR
         sequence_sources.ROOT = project
-        sequence_sources.SOURCE = project / "deployment/ultimate/kirby_assist/config.toml"
+        sequence_sources.SOURCE = project / "deployment/ultimate/kirby_assist/configs.toml"
         sources.ROOT = project
         sources.SOURCE = sequence_sources.SOURCE
         upload_switch.PROJECT_ROOT = project

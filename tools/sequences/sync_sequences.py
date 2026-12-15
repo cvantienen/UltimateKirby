@@ -15,7 +15,7 @@ BACKUP_ROOT = SOURCE.parents[3] / '.sequence-sync-backups'
 
 def fighter_id(value):
     result = re.sub(r'[\s-]+', '_', value.strip().lower())
-    if not re.fullmatch(r'[a-z][a-z0-9_]*', result) or result in ('universal', 'template'):
+    if not re.fullmatch(r'[a-z][a-z0-9_]*', result) or result in ('universal', 'settings', 'menu', 'template', 'config', 'configs'):
         raise ValueError('Use an exact fighter ID')
     return result
 
@@ -26,7 +26,7 @@ def sections(data):
         header = line.split(b'#', 1)[0].strip()
         if header.startswith(b'[') and header.endswith(b']'):
             owner = header[1:-1].split(b'.', 1)[0].decode().strip()
-            starts.append(('universal' if owner in ('universal', 'template') else fighter_id(owner), offset))
+            starts.append(('configs' if owner in ('settings', 'menu', 'template') else fighter_id(owner), offset))
         offset += len(line)
     return [(owner, start, starts[i + 1][1] if i + 1 < len(starts) else len(data)) for i, (owner, start) in enumerate(starts)]
 
@@ -37,7 +37,6 @@ def main(argv=None):
     parser.add_argument('--target', required=True, choices=('switch1', 'switch2'))
     parser.add_argument('--repo', type=Path, default=SOURCE.parent)
     parser.add_argument('--fighter', type=fighter_id)
-    parser.add_argument('--include-menu', action='store_true', help='explicitly include separate menu.json')
     parser.add_argument('--port', type=int, default=5000)
     parser.add_argument('--dry-run', action='store_true', help='read and preview only, no writes')
     parser.add_argument('--confirm', action='store_true', help='confirm applying the printed immutable preview')
@@ -51,7 +50,7 @@ def main(argv=None):
     local = Endpoint('local', str(args.repo))
     remote = Endpoint(args.target, ACTIVE, args.port)
     source, destination = (local, remote) if args.direction == 'repo-to-switch' else (remote, local)
-    plan = prepare(source, destination, args.fighter, include_menu=args.include_menu)
+    plan = prepare(source, destination, args.fighter)
     print(plan.description)
     print(plan.details())
     if not args.dry_run:

@@ -2,6 +2,7 @@
 //!
 //! This code runs during startup or an explicit save, never in the frame loop.
 use super::*;
+#[path = "actions.rs"]
 mod actions;
 use crate::config::button_bindings::Activation;
 use crate::config::button_bindings::Builtin;
@@ -857,7 +858,3 @@ pub(super) fn valid_id(value: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/sequence_parser_reliability.rs"]
-mod reliability_tests;

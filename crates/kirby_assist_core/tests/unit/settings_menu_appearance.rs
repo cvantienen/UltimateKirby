@@ -1,9 +1,9 @@
 use super::*;
 
 #[test]
-fn damaged_preferences_are_clamped_and_unknown_keys_rejected() {
+fn damaged_preferences_are_clamped_and_unknown_extensions_ignored() {
     let v = Appearance::parse(
-        r#"{"scale":65535,"text_size":0,"anchor":255,"theme":255,"opacity":0,"offset_x":65535}"#,
+        "scale=65535\ntext_size=0\nanchor=255\ntheme=255\nopacity=0\noffset_x=65535",
     )
     .unwrap();
     assert_eq!(
@@ -17,9 +17,9 @@ fn damaged_preferences_are_clamped_and_unknown_keys_rejected() {
         ),
         (200, 12, 4, 4, 35, 40)
     );
-    assert!(Appearance::parse(r#"{"scale":"large"}"#).is_err());
-    assert!(Appearance::parse(r#"{"unrecognized":true}"#).is_err());
-    assert_eq!(Appearance::parse("{}").unwrap(), Appearance::default());
+    assert!(Appearance::parse("scale=\"large\"").is_err());
+    assert!(Appearance::parse("unrecognized={value=true}").is_ok());
+    assert_eq!(Appearance::parse("").unwrap(), Appearance::default());
 }
 
 #[test]
@@ -102,9 +102,9 @@ fn panel_size_remains_independent_of_font_and_inside_screen() {
             }
         }
     }
-    let legacy = Appearance::parse(r#"{"compact":true,"theme":2}"#).unwrap();
+    let legacy = Appearance::parse("compact=true\ntheme=2").unwrap();
     assert_eq!(legacy.theme, 2);
-    assert!(!legacy.to_json().unwrap().contains("compact"));
+    assert!(!legacy.to_toml().unwrap().contains("compact"));
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn narrow_dimensions_survive_validation_saving_and_controller_adjustments() {
     m.input(0, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_LEFT, &p);
     assert_eq!(m.appearance.width, 240);
-    let saved = Appearance::parse(&m.appearance.to_json().unwrap()).unwrap();
+    let saved = Appearance::parse(&m.appearance.to_toml().unwrap()).unwrap();
     assert_eq!(saved.panel_size(1280.0, 720.0)[0], 240.0);
     assert_eq!(saved.panel_size(640.0, 360.0)[0], 120.0);
     m.input(0, &p);

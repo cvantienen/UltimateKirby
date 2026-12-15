@@ -9,7 +9,7 @@ fighter status. A recipe requesting Down+B still asks Smash to accept Down+B.
 
 ## Where values come from
 
-1. Shared settings are resolved from `[universal.settings]` in `config.toml`; absent keys/section
+1. Shared settings are resolved from `[settings]` in `configs.toml`; absent keys/section
    use Rust defaults, never `config.txt`; see [configuration](SEQUENCE_FILES.md).
 2. The exact native fighter profile supplies grab reference facts. Missing facts
    stay unknown; another fighter is never substituted.
@@ -19,12 +19,10 @@ fighter status. A recipe requesting Down+B still asks Smash to accept Down+B.
 4. A recipe's explicit ranges, delays and inputs are separate. Editing a tuning
    value does not rewrite an authored `range:20` or `wait:5`.
 
-**Schema fallback is not supplied configuration.** The repository's universal
-file currently supplies walking 0.35, acquire X/Y 20/10, follow X/Y 40/48,
-stand distance 10, auto-position strength 0.65, manual spacing true,
-auto-position false and distance-agnostic true (therefore use-range-limits false).
-A fighter override may change these. Your installed file and unsaved menu may
-also differ. Per-fighter pages list their actual repository overrides.
+**Schema fallback is not supplied configuration.** Auto Walk resolves from the
+shared settings, then the fighter override. Rust defaults are ON, ledge cap 35%
+and spacing cap 49%. Installed files and unsaved menu edits can differ.
+Per-fighter pages preserve historical snapshots, not reverified deployment values.
 
 ## Edit, apply, save and recover
 
@@ -46,13 +44,12 @@ In the text file use the registered profile name, e.g.:
 ```toml
 [lucina.settings]
 grab_dodge_lookahead = 7
-counter_default = true
 counter_startup = 6
 counter_margin = 10
 ```
 
 This estimates incoming-grab contact seven frames ahead and saves Lucina's
-counter preference/startup/margin. It does not change Lucina's native moves.
+counter startup/margin estimates. It does not change Lucina's native moves.
 Edit an existing section/key rather than duplicating it. Keys and booleans are
 case-sensitive; boolean values must be exactly `true` or `false`, not 0/1.
 Numeric values must be finite and inside the inclusive bounds. Fractional frame
@@ -66,17 +63,18 @@ valid override. Omit the key to keep reference-derived behavior.
 
 - **World units** measure root/reference positions, not pixels or the distance
   between extended hands. X is horizontal, Y vertical; depth is a separate axis.
-- **Stick fraction** 0.35 means 35% simulated stick strength, not 35% native speed.
-  The manual walking curve still reaches 50% at full horizontal stick. Recipe
-  movement strengths remain independent.
-- **Frames** are policy prediction/hold estimates. Native acceptance, hitstop,
-  movement and online input delay can defeat a well-timed request.
-- Acquire finds a target; follow keeps it. Range limits OFF ignores those four
-  tracking cutoffs. Stand distance is the inward gap from a **known opponent
-  ledge**, not a universal stop at every platform edge.
-- Automatic stance requires `manual_spacing=false`, `auto_position=true` and
-  `use_range_limits=true`; its input never overrides movements authored in a
-  committed recipe. A saved auto-position flag alone is insufficient.
+- **Stick fraction** 0.35 means 35% simulated stick strength, not native speed.
+  Auto Walk uses numeric percentages (35 means 35%), not fraction values.
+- **Frames** are policy prediction/hold estimates, not native acceptance guarantees.
+- **Auto Walk** is one movement-only toggle with separate ledge and spacing caps
+  from 0–100%. It caps physical horizontal movement only in the corresponding
+  held mode, preserves fine input and vertical input, and never amplifies input.
+  Zero is neutral horizontal movement; 100 preserves full physical movement.
+  Attack, Special, grab and C-stick attack inputs bypass the cap. Authored recipe
+  inputs and automatic spacing-retreat caps are independent.
+- **Stand distance** releases eligible outward manual Auto Walk input at a known
+  opponent ledge. It does not automatically position the fighter, stop momentum
+  or create a platform barrier. Explicit recipe positioning remains available.
 - Automatic grabs currently require **your shield**, a vulnerable/grabbable
   front target and an admitted shield-grab recipe. `auto_grab` is a rejected
   retired reaction token. The approach-range key remains parseable/resolvable,
@@ -97,31 +95,22 @@ valid override. Omit the key to keep reference-derived behavior.
 
 ## Tuning schema and accepted keys
 
-The storage schema reserves 86 positions; that is not 86 accepted saved names.
-Retired positions remain reserved to avoid index reuse, but their saved keys are
-rejected. The table below lists accepted active or retained model fields.
-See [explicit migration](SETTINGS_REFERENCE.md#retired-saved-names-require-migration)
-for rejected fighter spacing/defense names.
+The table lists accepted saved keys from `fighters/fighter_tuning/schema.rs`.
+Removed walking/range/positioning, counter-startup-toggle and punish/roll keys are
+not compatibility overrides. See [migration](SETTINGS_REFERENCE.md#retired-saved-names-require-migration).
 
-`startup` = saved preference; current switch is separate. `current` = policy
-value/estimate available to current decisions, subject to the prerequisites above.
-`ignored` = accepted for compatibility but does not restore a removed feature.
+`startup` = saved preference; the current switch is separate. `current` = policy
+value/estimate available to decisions, subject to the prerequisites above.
 “Hidden” means absent from Fighter settings, not rejected by the file parser.
 The min/max columns are inclusive; the menu increment does not constrain file decimals.
 
 | Key | Menu label / visibility | Schema fallback or derivation | Accepted range; menu increment | Units | Effect |
 | --- | --- | --- | --- | --- | --- |
-| `walk_strength` | Walking stick %; all fighters | resolved AssistSettings.walk_strength (supplied universal 0.35) | 0.1–0.5; 0.01 | stick fraction | current |
+| `auto_walk_default` | Auto Walk at startup; all fighters | resolved shared auto_walk (Rust true) | true / false; toggle | boolean | startup |
+| `auto_walk_ledge_percent` | Auto Walk: ledge stick cap %; all fighters | resolved shared cap (Rust 35) | 0–100; 1 | percent | current |
+| `auto_walk_spacing_percent` | Auto Walk: spacing stick cap %; all fighters | resolved shared cap (Rust 49) | 0–100; 1 | percent | current |
 | `grab_range` | Grab reach estimate; all fighters | exact fighter standing grab reach; 0 when unknown (0 cannot be saved) | 1–60; 0.5 | world units | current |
-| `horizontal_range` | Ledge acquire X; all fighters | resolved horizontal_range (supplied universal 20) | 1–150; 0.5 | world units | current |
-| `vertical_range` | Ledge acquire Y; all fighters | resolved vertical_range (supplied universal 10) | 1–150; 0.5 | world units | current |
-| `follow_range` | Ledge follow X; all fighters | resolved follow_range (supplied universal 40) | 1–150; 0.5 | world units | current |
-| `follow_vertical_range` | Ledge follow Y; all fighters | resolved follow_vertical_range (supplied universal 48) | 1–150; 0.5 | world units | current |
-| `stand_distance` | Ledge stand distance; all fighters | resolved stand_distance (supplied universal 10) | 1–150; 0.5 | world units | current |
-| `move_strength` | Auto-position stick %; all fighters | resolved move_strength (supplied universal 0.65) | 0.1–1; 0.01 | stick fraction | current |
-| `manual_spacing` | Manual walking cap; all fighters | resolved manual_spacing (supplied universal true) | true / false; toggle | boolean | current |
-| `auto_position` | Auto ledge stance; all fighters | resolved auto_position (supplied universal false) | true / false; toggle | boolean | current |
-| `use_range_limits` | Use acquire/follow limits; all fighters | inverse distance_agnostic (supplied universal false) | true / false; toggle | boolean | current |
+| `stand_distance` | Auto Walk: ledge stop distance; all fighters | resolved shared stand_distance (Rust 8) | 1–150; 0.5 | world units | current |
 | `grab_dodge_default` | Grab avoidance at startup; all fighters | true | true / false; toggle | boolean | startup |
 | `out_of_shield_default` | Automatic grabs at startup; all fighters | true | true / false; toggle | boolean | startup |
 | `grab_dodge_lookahead` | Grab dodge forecast frames; all fighters | 6 | 1–8; 0.5 | frames | current |
@@ -142,19 +131,11 @@ The min/max columns are inclusive; the menu increment does not constrain file de
 | `tech_ceiling_origin` | Tech probes: ceiling origin Y; all fighters | 5 | 0–60; 0.5 | world units | current |
 | `tech_floor_padding` | Tech probes: floor extra reach; all fighters | 1.5 | 0–15; 0.5 | world units | current |
 | `tech_ceiling_padding` | Tech probes: ceiling extra reach; all fighters | 2 | 0–15; 0.5 | world units | current |
-| `punish_down_reach` | Legacy punish: down-smash reach; hidden in Fighter Settings | Kirby 14; Yoshi 13; others 12 | 0–100; 0.5 | world units | ignored |
-| `punish_forward_reach` | Legacy punish: forward-smash reach; hidden in Fighter Settings | Kirby 22; others 21 | 0–100; 0.5 | world units | ignored |
-| `punish_height` | Legacy punish: height tolerance; hidden in Fighter Settings | 8 | 0–60; 0.5 | world units | ignored |
-| `roll_smash_height` | Legacy roll: smash height; hidden in Fighter Settings | 6 | 0–60; 0.5 | world units | ignored |
-| `roll_smash_watch` | Legacy roll: smash watch distance; hidden in Fighter Settings | 64 | 0–150; 0.5 | world units | ignored |
-| `roll_grab_height` | Legacy roll: grab height; hidden in Fighter Settings | 4 | 0–60; 0.5 | world units | ignored |
-| `roll_grab_watch` | Legacy roll: grab watch distance; hidden in Fighter Settings | Kirby 32; others 36 | 0–150; 0.5 | world units | ignored |
 | `crouch_range` | Kirby crouch: proximity X; Kirby only | 45 | 0–150; 0.5 | world units | current |
 | `crouch_height` | Kirby crouch: proximity Y; Kirby only | 20 | 0–100; 0.5 | world units | current |
 | `shield_scan_x` | Shield: scan X cutoff; all fighters | 96 | 1–300; 1 | world units | current |
 | `shield_scan_y` | Shield: scan Y cutoff; all fighters | 96 | 1–300; 1 | world units | current |
 | `auto_grab_close_range` | Automatic grab: shielded range; all fighters | standing override/reference if standing and dash references are valid; otherwise 0 | 0–150; 0.5 | world units | current |
-| `auto_grab_dash_range` | Dormant approach range | max(close, standing × dash reach / standing reference reach); otherwise 0 | 0–150; 0.5 | world units | ignored by live shield-only grabs |
 | `reflect_default` | Auto-reflect at startup; Game & Watch only | false | true / false; toggle | boolean | startup |
 | `reflect_startup` | Reflect: startup frames; Game & Watch only | 6 | 6–30; 1 | frames | current |
 | `reflect_margin` | Reflect: early margin; Game & Watch only | 2 | 0–8; 1 | frames | current |
@@ -165,7 +146,6 @@ The min/max columns are inclusive; the menu increment does not constrain file de
 | `tilt_turn_down` | Tilt face: down; all fighters | true for Kirby/Yoshi/Lucina; false otherwise | true / false; toggle | boolean | current |
 | `tilt_turn_forward` | Tilt face: forward; all fighters | false | true / false; toggle | boolean | current |
 | `tilt_turn_up` | Tilt face: up; all fighters | false | true / false; toggle | boolean | current |
-| `counter_default` | Auto-counter at startup; Lucina only | false | true / false; toggle | boolean | startup |
 | `counter_startup` | Counter: startup frames; Lucina only | 6 | 1–30; 1 | frames | current |
 | `counter_margin` | Counter: early margin; Lucina only | 2 | 0–10; 1 | frames | current |
 | `counter_half_width` | Counter: body half-width; Lucina only | 5 | 1–30; 0.5 | world units | current |
@@ -184,18 +164,16 @@ The min/max columns are inclusive; the menu increment does not constrain file de
 
 The schema table supplies bounds/defaults. Additional interpretation:
 
-- Walking uses a partial-stick baseline and reaches 50% at full horizontal stick.
-  Stand distance stops eligible held-L outward input near the known ledge; it
-  cannot stop momentum or impose a platform barrier. Autopilot ON without L
-  does not cap manual walking. Recipe strengths/ranges remain independent.
+- Auto Walk caps only eligible held-mode manual movement. A saved default does
+  not force current activation; attacks and explicit recipe positioning bypass it.
 - Shield warnings are root-distance estimates; body width/height/depth describe
   your prediction envelope. Scan cutoffs affect startup/recovery warnings;
   active geometry is separate. `shield_hold` is a release tail, cleared on regrab.
 - Tech origins/offsets place read-only floor/wall/ceiling probes. Padding adds
   sweep reach; it cannot change native eligibility or lockout.
 - Automatic-grab close range applies while you shield, against a vulnerable,
-  grabbable front target; enemy shield is unnecessary. Derived dash range stays
-  at least close range but cannot restore unshielded approach grabs.
+  grabbable front target; enemy shield is unnecessary. It does not start an
+  unshielded approach.
 - Reflect margin is early allowance, not a wait. `reflect_max_hold` bounds the
   pre-delivery attempt; mapper acknowledgment releases input and native bucket
   startup hands back ownership. It does not hold Oil Panic for the whole budget.
@@ -206,15 +184,14 @@ The schema table supplies bounds/defaults. Additional interpretation:
   move facts. No inward approach is added. After acknowledged A it retreats
   beyond the attack boundary before rearming; ground/air caps affect retreat only.
   A zero cap emits neutral retreat input without disabling ownership.
-- Legacy punish/roll fields cannot tune current simple-event recipes. DI/SDI
+- Removed punish/roll settings cannot tune current simple-event recipes. DI/SDI
   startup preferences are separate from current switches and never guarantee survival.
 
 ## Worked changes and troubleshooting
 
-**Track farther, do not change attack range:** set acquire X to 25, follow X to
-50 and `use_range_limits=true`. You can acquire within 25 and retain within 50;
-your grab still needs its own range check. Increasing scan cutoffs may inspect
-more candidates; it does not turn a distant attack into a collision.
+**Change manual movement, not attack range:** adjust `auto_walk_ledge_percent`
+or `auto_walk_spacing_percent`. These cap physical movement only. Tune explicit
+recipe ranges/positioning separately; no slider changes native reach.
 
 **Large defender:** increase body half-width or grab padding cautiously, keeping
 height/depth realistic. These describe *your* warning envelope. The attacker's

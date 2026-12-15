@@ -77,7 +77,7 @@ fn test_prefixed_ids_and_test_names_remain_available_in_library_and_menus() {
 
 #[test]
 fn compact_storage_preserves_all_timing_binding_and_reaction_fields() {
-    let source="[template.held]\nname=Generic hold\nstart_delay=3\nactions=hold_until_manual:a:0:0\n[kirby.x.track]\nname=Custom\nstart_delay=4\ntimeout=99\nspatial_timeout=13\nground_only=true\nwhile_held=true\nactions=controller_input:a:0.2:0.6:1:0:4:opponent:facing,wait:2\n[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_b:4,drift:opponent:1:69\n[kirby.y.normal]\nbuiltin=normal\ndefault=true\n[kirby.dpad_up.mode]\nmode=ledge_trap\nactivation=toggle\n[kirby.settings]\nwalk_strength=0.3\n[bowser.settings]\nwalk_strength=0.4\n";
+    let source="[template.held]\nname=Generic hold\nstart_delay=3\nactions=hold_until_manual:a:0:0\n[kirby.x.track]\nname=Custom\nstart_delay=4\ntimeout=99\nspatial_timeout=13\nground_only=true\nwhile_held=true\nactions=controller_input:a:0.2:0.6:1:0:4:opponent:facing,wait:2\n[bowser.roll.auto]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_b:4,drift:opponent:1:69\n[kirby.y.normal]\nbuiltin=normal\ndefault=true\n[kirby.dpad_up.mode]\nmode=ledge_trap\nactivation=toggle\n[kirby.settings]\nauto_walk_ledge_percent=30\n[bowser.settings]\nauto_walk_ledge_percent=40\n";
     let catalog = Catalog::parse(source).unwrap();
     let library = SequenceLibrary::from_catalog(catalog.clone());
     for kind in [
@@ -125,9 +125,8 @@ fn every_registered_fighter_reference_belongs_to_the_same_native_identity() {
 fn split_toml_roster_matches_legacy_semantics_and_replacing_one_fighter_retains_shared_data() {
     use kirby_assist_core::sequence_config::toml_format::validate_owner;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deployment/ultimate/kirby_assist");
-    let config = std::fs::read_to_string(root.join("config.toml")).unwrap();
-    validate_owner(&config, None).unwrap();
-    let mut merged = Catalog::parse_toml(&config).unwrap();
+    let config = std::fs::read_to_string(root.join("configs.toml")).unwrap();
+    let (_, mut merged) = kirby_assist_core::central_config::parse(&config).unwrap();
     let profiles = FighterProfiles::default();
     for profile in profiles.all_profiles() {
         let source = std::fs::read_to_string(root.join("fighters").join(format!("{}.toml", profile.name))).unwrap();
@@ -148,7 +147,7 @@ fn split_toml_roster_matches_legacy_semantics_and_replacing_one_fighter_retains_
     let mario = kirby_assist_core::fighters::fighter_kinds::MARIO;
     let other = library.for_fighter(mario);
     let templates = library.templates.clone();
-    let replacement = Catalog::parse_toml("[kirby.x.saved]\nstart_delay=0\nactions=\"wait:3\"\n[kirby.settings]\nwalk_strength=0.4\n").unwrap();
+    let replacement = Catalog::parse_toml("[kirby.x.saved]\nstart_delay=0\nactions=\"wait:3\"\n[kirby.settings]\nauto_walk_ledge_percent=40\n").unwrap();
     library.replace_fighter(kirby, replacement.clone());
     assert_eq!(library.for_fighter(kirby), replacement);
     assert_eq!(library.for_fighter(mario), other);

@@ -16,12 +16,18 @@ move speed, invincibility, damage, or whether Smash accepts the request.
 
 | Layer | Source | Takes effect |
 | --- | --- | --- |
-| Shared startup settings | `[universal.settings]` in `SD:/ultimate/kirby_assist/config.toml` | Restart after external edits; routing and shared preferences |
+| Shared startup settings | `[settings]` in `SD:/ultimate/kirby_assist/configs.toml` | Restart after external edits; routing and shared preferences |
 | Fighter tuning | `[fighter.settings]` in `fighters/<name>.toml` | External edit: restart. Training: explicit save/publication; startup rows remain future-match preferences |
-| Recipes / rules | `[fighter.slot.id]` in fighter TOML; `[template.id]` in `config.toml` | External edit: restart. Training drafts are in memory until explicitly saved |
+| Recipes / rules | `[fighter.slot.id]` in fighter TOML; `[template.id]` in `configs.toml` | External edit: restart. Training drafts are in memory until explicitly saved |
 | Match choices | Menu ON/OFF and selected responses | Immediate when admitted; reset at confirmed match end, not stock loss |
 
-Shared settings come only from `config.toml`; absent keys/section use Rust defaults.
+Appearance preferences are `[menu]` in the same `configs.toml`. Menu appearance
+saves update only that table, preserving `[settings]` and templates. Malformed
+existing configuration is not overwritten. Old `config.toml`, `config.txt` and
+`menu.json` are unsupported and are not read or automatically migrated. For all
+appearance keys and their bounds, see the [menu appearance reference](SEQUENCE_SYNTAX_CHEATSHEET.md#menu-appearance-settings).
+
+Shared settings come only from `configs.toml`; absent keys/section use Rust defaults.
 Neither `config.txt` nor legacy `sequences.txt` is read. Missing fighter TOML
 leaves that fighter's recipe catalog empty, never compiled response tapes. Supplied tech/DI/SDI are ON while Rust
 fallbacks are OFF; installed files, fighter overrides and current switches can differ.
@@ -29,14 +35,14 @@ fallbacks are OFF; installed files, fighter overrides and current switches can d
 ## 2. Make a first safe text edit
 
 1. Close Smash; back up the active file before replacing it.
-2. Edit one exact key under `[universal.settings]` or `[fighter.settings]`.
+2. Edit one exact key under `[settings]` or `[fighter.settings]`.
    Recipe `actions` belongs in neither settings section; strings require TOML quotes. Preserve unrelated text.
 3. [Validate](SEQUENCE_FILES.md#validate-before-installing), install the reviewed
    configuration, then restart. Text edits do not require a plugin rebuild.
 4. Test a repeatable Training case; distinguish mode ON, requested input and native acceptance.
 
 ```toml
-[universal.settings]
+[settings]
 enabled = true
 player_index = 0
 control_layout = "default"
@@ -130,7 +136,7 @@ configuration layer. Use [Fighter settings](FIGHTER_SETTINGS.md) for current
 per-fighter controls and [Kirby Fair confirm](KIRBY_FAIR_CONFIRM.md) for evidence
 and cancellation requirements.
 
-### Legacy shared ledge and turbo base settings
+### Shared ledge, Auto Walk and turbo settings
 
 These keys supply base ledge settings. Fighter `[fighter.settings]` values and
 saved response choices remain separate. There is no shared `actions` field.
@@ -140,34 +146,32 @@ saved response choices remain separate. There is no shared `actions` field.
 | `autopilot_shield` | `true` | `true` | Boolean. Permits approximate incoming-attack defense during effective ledge assistance |
 | `ledge_trap` | `false` | `true` | Boolean. Base ledge enablement; held helper activation and current menu state also participate |
 | `ledge_drop_defense` | `true` | `true` | Boolean. Enables the selected generic drop response; not a native invincibility change |
-| `ledge_trap_range` | `12` | `20` | Finite `1..20` horizontal acquisition distance |
-| `ledge_trap_vertical_range` | `10` | `10` | Finite `1..20` vertical acquisition distance |
-| `ledge_follow_range` | `40` | `40` | Finite `1..100` horizontal retention distance |
-| `ledge_follow_vertical_range` | `48` | `48` | Finite `1..100` vertical retention distance |
-| `ledge_distance_agnostic` | `true` | `true` | Boolean. Disables the base acquire/follow distance limits when true; fighter `use_range_limits` expresses the inverse preference |
-| `ledge_manual_spacing` | `true` | `true` | Boolean. Held walking-cap path; distinct from the Auto-Spacing & Attack built-in |
-| `ledge_walk_strength` | `0.35` | `0.35` | Finite `0.1..0.45` partial-stick walking baseline |
-| `ledge_auto_position` | `true` | `false` | Boolean. Legacy ledge stance positioning, subject to other mode/range/manual-spacing gates |
+| `auto_walk` | `true` | Not reverified | Boolean. One movement-only toggle for held ledge and spacing modes |
+| `auto_walk_ledge_percent` | `35` | Not reverified | Finite `0..100`; manual horizontal stick cap in held ledge mode |
+| `auto_walk_spacing_percent` | `49` | Not reverified | Finite `0..100`; manual horizontal stick cap in held spacing mode |
 | `ledge_stand_distance` | `8` | `10` | Finite `2..15` world units from the known ledge stance |
-| `ledge_move_strength` | `1` | `0.65` | Finite `0.1..1` positioning stick strength |
 | `ledge_grab_button` | `R` | `R` | `R`, `L`, or `ZL`, case-insensitive. Canonical grab mask for supported older helper callers; explicit tapes have their own button masks |
 | `turbo_walk_strength` | `0.45` | `0.35` | Finite `0.05..0.6` facing creep strength for the assigned Turbo t-bag helper |
 
-Acquisition means finding an opponent; following means retaining that opponent.
-Neither changes the range in an explicit `range:...` recipe step. See
+Auto Walk preserves vertical/fine input and bypasses attacks, Special, grabs and
+C-stick attacks. It does not position automatically or modify authored recipes.
+Fighter overrides and automatic spacing-retreat caps are separate. See
 [Ledge trap](LEDGE_TRAP.md) and [Turbo controls](TURBO_CONTROLS.md).
 
 ### Removed compatibility
 
 <a id="retired-saved-names-require-migration"></a>
 
-The loader reads only split `config.toml` / fighter TOML; neither legacy
+The loader reads only split `configs.toml` / fighter TOML; neither legacy
 `sequences.txt` nor `config.txt` is a runtime source. Unsupported
 shared/fighter keys, headers and built-ins fail ordinary validation, never silent
 ignore or automatic migration. Edit old files explicitly before restart:
 
 | Retired saved form | Current action |
 | --- | --- |
+| Shared `ledge_trap_range`, `ledge_trap_vertical_range`, `ledge_follow_range`, `ledge_follow_vertical_range`, `ledge_distance_agnostic`, `ledge_manual_spacing`, `ledge_walk_strength`, `ledge_auto_position`, `ledge_move_strength` | Remove; use Auto Walk for held-mode manual caps and explicit recipe positioning/ranges |
+| Fighter `walk_strength`, `horizontal_range`, `vertical_range`, `follow_range`, `follow_vertical_range`, `move_strength`, `manual_spacing`, `auto_position`, `use_range_limits`, `counter_default`, `auto_grab_dash_range` | Remove; use current Auto Walk/recipe settings and Counter binding, not an automatic migration |
+| Recipe `auto_tilt` and seven saved punish/roll tuning keys | Remove; preserve explicit inputs and older long-form reaction metadata separately |
 | `npad_id` | Use `player_index` (physical controller 0–7) |
 | `auto_turn_tilit_active` | Use `auto_turn_tilts_active` |
 | `tech_debug`, `ledge_throw_outward`, old cadence/combo/duck/turbo/ledge-selector keys | Remove; no same-name compatibility or guaranteed replacement |
@@ -188,7 +192,7 @@ model contracts, not rejected names or a second live response controller.
 
 | Feature or menu concept | How it is configured | Detailed guide |
 | --- | --- | --- |
-| Ledge trap / five ledge choices | Match toggle or fixed/assigned ledge helper, saved ledge recipes, fighter stance/ranges | [Ledge trap](LEDGE_TRAP.md), [Ledge menu](LEDGE_MENU.md) |
+| Ledge trap / five ledge choices | Match toggle or fixed/assigned ledge helper, saved ledge recipes, fighter Auto Walk stop/caps and explicit recipe positioning | [Ledge trap](LEDGE_TRAP.md), [Ledge menu](LEDGE_MENU.md) |
 | Auto-tech | Shared startup preference and current mode; fighter collision probes | [Auto-tech](AUTO_TECH.md) |
 | Auto-mash | Shared preference and current mode; takeover affects physical inputs | [Analog mash](ANALOG_MASH.md) |
 | DI / SDI | Shared preferences and fighter startup overrides | [DI/SDI](DI_SDI.md) |
@@ -249,7 +253,7 @@ Neither source edits nor host checks update an installed plugin or verify Switch
 ## 8. Diagnose a setting that seems to do nothing
 
 - Verify the **active SD file**, section and exact spelling, not just a local
-  source copy. Shared settings must be in `[universal.settings]` in `config.toml`; neither
+  source copy. Shared settings must be in `[settings]` in `configs.toml`; neither
   `config.txt` nor `sequences.txt` is read.
 - Distinguish a stored startup default from a current match switch.
 - Confirm the controlled fighter supports that helper and the assigned button

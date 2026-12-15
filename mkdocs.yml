@@ -55,14 +55,12 @@ nav:
       - Runtime architecture: ARCHITECTURE.md
       - Runtime safety and feature limits: RUNTIME_SAFETY.md
       - Extending the project: DEVELOPMENT.md
-      - Source map: CODE_MAP.md
       - Shared observations and timing: OBSERVATIONS_AND_TIMING.md
       - Action ownership: ACTION_OWNERSHIP.md
       - Fighter execution: FIGHTER_EXECUTION.md
       - Fighter configuration reference: FIGHTER_CONFIGS.md
       - Fighter data: FIGHTER_DATA.md
       - Mode and lifecycle rules: MODE_RULES.md
-      - Networking implementation status: UNIFIED_NETWORKING.md
       - Diagnostics and calibration status: CALIBRATION_CARD.md
       - Maintaining the docs: MAINTAINING.md
 

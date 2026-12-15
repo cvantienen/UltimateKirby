@@ -14,7 +14,8 @@ frozen attacker animation cannot advance toward startup.
 
 A qualifying threat requests **Down+Special**. The selected controller mapping
 must make B mean Special. Startup/body/margin settings are estimates, not edits
-to Lucina's move. `counter_default` falls back to false; startup/body tuning and
+to Lucina's move. Select the current Counter binding; removed `counter_default`
+is not a startup preference. Startup/body tuning and
 save precedence belong to [Fighter settings](FIGHTER_SETTINGS.md).
 
 ## Delivery and handback

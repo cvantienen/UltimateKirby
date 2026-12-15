@@ -31,7 +31,9 @@ shortcut overlaps page navigation.
 
 Categories: **Ledge, Buttons, Reactions & Assists, Fighter settings, Appearance,
 Battle logs**. Battle logs is read-only current recorder status, not Perf or a
-calibration stream. Appearance is separate saved `menu.json` preference data.
+calibration stream. Appearance is saved under `[menu]` in `configs.toml`;
+saving it preserves shared `[settings]` and `[template.id]` data. Invalid existing
+configuration is not overwritten.
 ZL's category handler has precedence over editor shortcuts; **Actions → Previous
 step / Next step / Step tools** avoids that conflict.
 
@@ -45,7 +47,7 @@ Default is not `short_hop:1`, which is a literal tape.
 
 Ledge choices come exclusively from the selected fighter's startup-validated
 `fighters/<name>.toml`; missing rows mean no response, never a compiled fallback.
-Shared settings/templates come from `config.toml`. Labels retain authored names;
+Shared settings/templates come from `configs.toml`. Labels retain authored names;
 `[TEST]` entries remain ordinary choices. Onstage Auto react rolls and ledge Roll
 are separate. Current six-event recipes have one recipe per event, no live rich
 priority selector. Mode ON does not invent a tape or guarantee acceptance.
@@ -232,31 +234,26 @@ Template copying preserves destination reaction/activation/identity.
 
 ## Fighter settings in Training
 
-Open **Minus**, hold L, select **Fighter settings** and press **R3** to enter. This separate page exists only in Training, in the Standard build.
-Up/Down selects a setting; Left/Right adjusts numeric values, R3 toggles booleans, **X** restores that setting's
-configured startup value, **Y** (with L only) saves the fighter's overrides, and **B / Actions → Back** returns.  Minus closes. Existing defaults and each explicit recipe's
-movement/timing values remain unchanged unless edited. Ledge, button-sequence and reaction-rule responses are
-suspended while this settings page owns the controls.
+Open **Minus**, hold L, and use ZL/ZR to select **Fighter settings**. Up/Down
+selects a row; Left/Right edits numeric and boolean values. L+R3 opens Actions
+for restoring a selected setting or saving fighter settings. These edits and
+fighter-setting saves are available wherever the local menu is available;
+recipe saves/tests retain Training permission. See [current controls](CONTROLS.md)
+and the [canonical fighter reference](FIGHTER_SETTINGS.md).
 
 | Setting | Meaning |
 | --- | --- |
-| Walking stick % | Baseline for the restored legacy walking curve: partial horizontal input uses a slightly lower cap, and full horizontal stick uses 50%. Fine input and crouching are preserved. |
-| Grab reach estimate | 1–60 world-unit estimate used by `grab:fighter_range` and derived grab-approach calculations. Does not extend an actual grab. |
-| Ledge acquire X / Y | Horizontal/vertical target acquisition limits, used when **Use acquire/follow limits** is ON. |
-| Ledge follow X / Y | Limits for retaining an acquired ledge target, with that same switch ON. |
-| Ledge stand distance | Stop gap for held ledge-binding manual walking toward the known ledge; also the automatic stance offset. Toggling autopilot ON alone does not limit movement. |
-| Auto-position stick % | Stick strength for that automatic stance path. |
-| Manual walking cap | Existing manual-spacing switch; ON permits the walking-speed cap. |
-| Auto ledge stance | Existing automatic positioning switch. Eligible automatic positioning also requires manual spacing OFF and acquire/follow limits ON; file recipes continue to own their movement. |
-| Use acquire/follow limits | ON enables the four distance limits. OFF retains existing distance-agnostic tracking. |
+| Auto Walk at startup | One movement-only toggle; current activation is separate. |
+| Auto Walk: ledge / spacing stick cap % | Separate 0–100 caps for physical horizontal movement in each held mode. |
+| Auto Walk: ledge stop distance | Releases eligible outward manual movement at the known opponent ledge; not automatic positioning. |
+| Grab reach estimate | 1–60 world-unit estimate for supported grab recipes, not native hitbox reach. |
 
-Each field shows its configured value and whether it uses a default or an override.
-The displayed walking baseline uses the legacy curve, including its 50% full-stick
-cap. Saved values above 45% remain accepted but clamp to 45% for the partial-stick
-baseline. The previous exact-cap override has been removed.
-Distances use world units; percentages limit simulated analog input, not native
-fighter speed. Explicit `walk`, `drift`, grab numeric checks and other recipe
-parameters retain their own values. Startup/delay/frame timing remains in recipes.
+Fine/vertical input is preserved. Attacks, Special, grabs and C-stick attacks
+bypass Auto Walk; authored recipe movement and automatic retreat caps stay
+independent. Removed walking curves, acquire/follow sliders and automatic stance
+switches are not current settings. Each field distinguishes default/override;
+saving does not change native speed, physics or recipe timing.
+
 Additional analytical settings are exposed where relevant to the fighter:
 
 | Setting group | What the values mean |
@@ -269,7 +266,7 @@ Additional analytical settings are exposed where relevant to the fighter:
 | Crouch range/height | When the nearby-opponent crouch helper can apply. |
 
 The **Ledge trap mode** switch keeps the assist active without holding the ledge binding. That binding remains
-reserved; with the toggle ON it adds the manual walking limits without restarting
+reserved; with the toggle ON it adds eligible Auto Walk movement caps without restarting
 the already-active autopilot. Either activation source disables Auto react,
 automatic grabs/shield backup and grab avoidance, including their opponent searches.
 Their saved switches stay unchanged; fresh checks resume when both ledge sources are OFF. Always-on assist continues the existing tracking/defense work; it has a
@@ -281,16 +278,16 @@ alone cannot establish total console load or explain temperature.
 
 | Ledge trap mode toggle | Ledge binding released | Ledge binding held |
 | --- | --- | --- |
-| OFF | Ledge autopilot inactive | Ledge tracking/responses plus eligible grounded walking-speed and ledge-gap limits |
-| ON | Ledge tracking/responses active; no manual walking limits | Same ongoing autopilot plus eligible walking-speed and ledge-gap limits |
+| OFF | Ledge autopilot inactive | Ledge tracking/responses plus eligible Auto Walk caps and ledge-gap stop (when Auto Walk is ON) |
+| ON | Ledge tracking/responses active; no manual walking limits | Same ongoing autopilot plus eligible Auto Walk caps and ledge-gap stop (when Auto Walk is ON) |
 
-The original walking curve is restored: fine input/crouching is preserved,
-partial input uses the configured baseline minus 0.02 (clamped 0.1–0.45), and full
-horizontal stick uses 0.5. Ledge stand distance releases only outward walking input
-near an already-tracked ledge, using copied velocity for a small look-ahead.
-Walking away remains available. No known ledge means no distance stop; momentum
-can carry the fighter beyond the gap. Explicit recipe movement, attack direction
-and existing post-response hand-back retain their priority.
+With Auto Walk ON, held ledge mode caps eligible manual horizontal input at
+`auto_walk_ledge_percent`; held spacing mode uses `auto_walk_spacing_percent`.
+Zero is neutral; 100 preserves full movement. Fine input is never amplified.
+Known ledge stop distance releases only outward manual movement using copied
+observations. Walking away remains available; unknown anchors do not fabricate
+a stop, and momentum can carry the fighter beyond the gap. Explicit recipe
+positioning and attack directions retain their priority.
 
 The assigned ledge-binding source is consumed with the menu hidden and on both
 unified menu pages, including R3 transitions, preventing its native game
@@ -350,11 +347,10 @@ match or controlled fighter/object. Explicit editor tests and button-loop recipe
 keep their independent activation behavior.
 
 Held-L walking uses only the current/most recently observed opponent cliff
-position retained by this tracker. It never falls back to the automatic stance
-finder or a platform-floor edge. The remembered edge survives L release and
+position retained by this tracker. It never guesses a platform-floor edge or automatically positions the fighter. The remembered edge survives L release and
 ordinary assist cancellation within the match. A newly observed visit with no
 known anchor clears the old edge until an actual cliff position is observed.
-No anchor means speed limiting only; no guessed distance stop. No additional
+No anchor means only the eligible manual stick cap; no guessed distance stop. No additional
 stage probes, roster scans, save workers or physics changes are introduced.
 
 ### Training frame references

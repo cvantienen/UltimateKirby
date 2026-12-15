@@ -12,7 +12,7 @@ import secrets
 import tomllib
 
 ROOT = Path(os.environ.get('KIRBY_ASSIST_PROJECT_ROOT', Path(__file__).resolve().parents[2])).expanduser().resolve()
-SOURCE = ROOT / 'deployment/ultimate/kirby_assist/config.toml'
+SOURCE = ROOT / 'deployment/ultimate/kirby_assist/configs.toml'
 MAX_BYTES = 512 * 1024
 ID = re.compile(r'[a-z][a-z0-9_]*\Z')
 NUMBER = re.compile(r'[+-]?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\Z')
@@ -22,10 +22,16 @@ def validate_toml(data: bytes, owner: str | None = None) -> dict:
     if not data.strip() or len(data) > MAX_BYTES:
         raise ValueError('TOML file must be nonempty and at most 512 KiB')
     parsed = tomllib.loads(data.decode('utf-8'))
-    allowed = {'universal', 'template'} if owner is None else {owner}
-    if not parsed or not set(parsed) <= allowed:
+    if owner in ('universal', 'settings', 'menu', 'template', 'config', 'configs'):
+        raise ValueError('Invalid fighter owner')
+    allowed = {'settings', 'menu', 'template'} if owner is None else {owner}
+    if not parsed or not set(parsed) <= allowed or any(not isinstance(value, dict) for value in parsed.values()):
         raise ValueError('Tables must belong only to ' + ', '.join(sorted(allowed)))
     def fields(value):
+        if isinstance(value, list):
+            for item in value:
+                fields(item)
+            return
         if not isinstance(value, dict):
             if type(value) not in (str, int, float, bool):
                 raise ValueError('Configuration values must be strings, numbers or booleans')
@@ -66,7 +72,7 @@ def split_bundle(data: bytes) -> dict[str, bytes]:
             owner = header[1:-1].split(b'.', 1)[0].decode().strip()
             if not ID.fullmatch(owner):
                 raise ValueError('Invalid table owner')
-            starts.append(('universal' if owner in ('universal', 'template') else owner, offset))
+            starts.append(('configs' if owner in ('settings', 'menu', 'template') else owner, offset))
         offset += len(line)
     blocks = {}
     for index, (owner, start) in enumerate(starts):
@@ -76,10 +82,10 @@ def split_bundle(data: bytes) -> dict[str, bytes]:
 
 
 def assemble(path: Path | None = None) -> bytes:
-    """Compatibility read of ONE TOML file; never discovers or combines fighters."""
+    """Read ONE TOML file; never discovers or combines fighters."""
     path = Path(path or SOURCE)
     data = path.read_bytes()
-    validate_toml(data, None if path.name == 'config.toml' else path.stem)
+    validate_toml(data, None if path.name == 'configs.toml' else path.stem)
     return data
 
 
@@ -101,8 +107,8 @@ def write_generated(data: bytes, output: Path | None = None) -> None:
 
 def config_files(source: Path) -> dict[str, bytes]:
     source = Path(source)
-    if source.name != 'config.toml':
-        raise ValueError('Configuration folder root must be config.toml')
+    if source.name != 'configs.toml':
+        raise ValueError('Configuration folder root must be configs.toml')
     if source.parent.is_symlink() or (source.parent / 'fighters').is_symlink():
         raise ValueError('Symlink configuration folders are unsupported')
     paths = [source, *sorted((source.parent / 'fighters').glob('*.toml'))]
@@ -113,8 +119,8 @@ def config_files(source: Path) -> dict[str, bytes]:
         if not path.exists():
             continue
         name = path.relative_to(source.parent).as_posix()
-        owner = None if name == 'config.toml' else path.stem
-        if owner is not None and (not ID.fullmatch(owner) or owner in ('universal', 'template')):
+        owner = None if name == 'configs.toml' else path.stem
+        if owner is not None and (not ID.fullmatch(owner) or owner in ('universal', 'settings', 'menu', 'template', 'config', 'configs')):
             raise ValueError('Invalid fighter filename')
         data = path.read_bytes()
         validate_toml(data, owner)
@@ -124,16 +130,16 @@ def config_files(source: Path) -> dict[str, bytes]:
 
 def plan_breakdown(source: Path, data: bytes) -> dict:
     source = Path(source)
-    if source.name != 'config.toml':
-        raise ValueError('Import destination must be config.toml beside fighters/')
+    if source.name != 'configs.toml':
+        raise ValueError('Import destination must be configs.toml beside fighters/')
     blocks = split_bundle(legacy_to_toml(data))
-    if 'universal' not in blocks:
-        raise ValueError('Legacy import requires universal settings/templates')
-    files = {'config.toml': blocks.pop('universal')}
+    if 'configs' not in blocks:
+        raise ValueError('Import requires settings, menu or shared templates')
+    files = {'configs.toml': blocks.pop('configs')}
     files.update({'fighters/' + owner + '.toml': raw for owner, raw in blocks.items()})
     from sequence_validation import validate_document
     for name, raw in files.items():
-        validate_document(raw, None if name == 'config.toml' else Path(name).stem)
+        validate_document(raw, None if name == 'configs.toml' else Path(name).stem)
     old = config_files(source)
     entries = {'created': [], 'updated': [], 'unchanged': [], 'removed': []}
     for name in sorted(set(old) | set(files)):
@@ -144,7 +150,7 @@ def plan_breakdown(source: Path, data: bytes) -> dict:
 
 
 def describe_breakdown(plan: dict) -> str:
-    return f"Import {plan['sections']} tables into config.toml and {plan['fighters']} fighter TOML files; " + ', '.join(f'{len(plan[key])} {key}' for key in ('created', 'updated', 'removed', 'unchanged'))
+    return f"Import {plan['sections']} tables into configs.toml and {plan['fighters']} fighter TOML files; " + ', '.join(f'{len(plan[key])} {key}' for key in ('created', 'updated', 'removed', 'unchanged'))
 
 
 def replace_sources(source: Path, data: dict[str, bytes], backup: Path, expected=None, expected_files=None) -> None:
@@ -154,10 +160,10 @@ def replace_sources(source: Path, data: dict[str, bytes], backup: Path, expected
     if baseline is not None and old != baseline:
         raise RuntimeError('TOML sources changed after preview; nothing overwritten')
     for name, raw in data.items():
-        if name != 'config.toml' and not re.fullmatch(r'fighters/[a-z][a-z0-9_]*\.toml', name):
+        if name != 'configs.toml' and not re.fullmatch(r'fighters/[a-z][a-z0-9_]*\.toml', name):
             raise ValueError('Invalid configuration path')
         from sequence_validation import validate_document
-        validate_document(raw, None if name == 'config.toml' else Path(name).stem)
+        validate_document(raw, None if name == 'configs.toml' else Path(name).stem)
     backup.mkdir(parents=True, exist_ok=True)
     for name, raw in old.items():
         write_generated(raw, backup / name)
@@ -181,7 +187,7 @@ def replace_sources(source: Path, data: dict[str, bytes], backup: Path, expected
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Explicit local legacy sequences.txt import; no assembly, build or Switch connection.')
+    parser = argparse.ArgumentParser(description='Explicit local recipe text import using settings/menu/template tables; no old general config migration, assembly, build or Switch connection.')
     parser.add_argument('--source', type=Path, default=SOURCE)
     parser.add_argument('--import-file', type=Path)
     parser.add_argument('--dry-run', action='store_true')
@@ -203,11 +209,11 @@ def main():
                 print(f'Imported TOML; backup: {backup}')
         else:
             files = config_files(args.source)
-            if 'config.toml' not in files:
-                raise ValueError('config.toml is missing')
+            if 'configs.toml' not in files:
+                raise ValueError('configs.toml is missing')
             from sequence_validation import validate_document
             for name, raw in files.items():
-                validate_document(raw, None if name == 'config.toml' else Path(name).stem)
+                validate_document(raw, None if name == 'configs.toml' else Path(name).stem)
             print(f'Checked {len(files)} independent TOML files; no assembled file generated.')
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, str(error) + '\n')

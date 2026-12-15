@@ -117,7 +117,7 @@ and retired saved names require explicit migration in
 manually; converting to a simple event does not preserve legacy vulnerability
 or crossing semantics automatically.
 
-Source: `policies/reactions/reaction_rules.rs` and its `automatic_watch.rs` child;
+Source: `policies/reaction_rules.rs` and its `automatic_watch.rs` child;
 `Runtime` owns policy/output lifecycle. Public module remains
 `policies::reaction_rules`. For shield and assisted-dodge specifics see
 [Out of shield](OUT_OF_SHIELD.md) / [Grab avoidance](GRAB_DODGE.md).

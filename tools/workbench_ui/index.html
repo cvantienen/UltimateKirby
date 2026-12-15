@@ -163,7 +163,7 @@
       <details><summary>Diagnostic configuration &amp; recovery guidance</summary>
       <p class="muted">Diagnostic uses independent diagnostic_assistance_enabled,
         diagnostic_menu_enabled, diagnostic_master_switch_enabled, diagnostic_recording_enabled,
-        and diagnostic_attack_tracking_enabled flags in [universal.settings]. All default off.
+        and diagnostic_attack_tracking_enabled flags in [settings]. All default off.
         Enable one at a time and fully restart Smash without rebuilding. ATTACK tracking is
         experimental; test it last. Recording also respects battle_log_enabled and battle_log_max_mib.
         Old diagnostic_live_execution and diagnostic_additional_systems keys must be removed.
@@ -215,10 +215,7 @@
           fighter files on the Switch</label
         ><label class="check"
           ><input id="replaceConfig" type="checkbox" />Replace shared
-          config.toml (settings + templates)</label
-        ><label class="check"
-          ><input id="replaceMenu" type="checkbox" />Replace menu.json
-          preferences</label
+          configs.toml (settings + menu + templates)</label
         >
         <p class="help">
           Unchecked files are preserved. Selected files replace whole files
@@ -298,7 +295,7 @@
       <h2>Edit one fighter</h2>
       <p class="muted">
         Read a file once, change a single fighter's sections, review the diff,
-        then save. Other fighters and universal settings are preserved.
+        then save. Other fighters and general settings are preserved.
       </p>
       <div class="row">
         <div class="field">
@@ -364,12 +361,13 @@
 
   <section id="breakdown" class="tab">
     <div class="card">
-      <h2>Import a local legacy export</h2>
+      <h2>Import local recipe text</h2>
       <p class="muted">
-        Explicitly convert a local legacy <code>sequences.txt</code> export into
-        <code>config.toml</code> plus independent <code>fighters/*.toml</code>.
-        All textual values are quoted; numeric and boolean values remain typed.
-        No combined file is generated.
+        Explicitly import local recipe text into <code>configs.toml</code> plus
+        independent <code>fighters/*.toml</code>. General tables must use
+        <code>[settings]</code>, <code>[menu]</code> or <code>[template.id]</code>.
+        Text values are quoted; numbers and booleans remain typed.
+        Old general configuration files are not migrated.
       </p>
       <div class="steps">
         <b>1</b> pick the combined file <span>→</span> <b>2</b> preview the
@@ -388,7 +386,7 @@
       <div class="row" style="margin-top: 12px">
         <div class="field">
           <label for="breakdownDestination"
-            >Repository universal source · its <code>fighters/</code> folder
+            >Repository general config · its <code>fighters/</code> folder
             receives the files</label
           ><input id="breakdownDestination" spellcheck="false" />
         </div>
@@ -418,7 +416,7 @@
     <div class="card">
       <h2>Transfer a configuration folder or one fighter</h2>
       <p class="muted">
-        Choose repo→Switch or Switch→repo explicitly. Copy config.toml and
+        Choose repo→Switch or Switch→repo explicitly. Copy configs.toml and
         fighters/*.toml, or select one fighter. No timestamp authority guessing;
         previews and verified backups precede config overwrites.
       </p>
@@ -448,10 +446,7 @@
         </div>
       </div>
       <div class="actions">
-        <label class="check"
-          ><input id="includeMenu" type="checkbox" />Explicitly include separate
-          menu.json</label
-        ><button data-run onclick="validateFile()">Validate local file</button
+        <button data-run onclick="validateFile()">Validate local file</button
         ><button data-run onclick="previewTransfer()">Preview transfer</button
         ><button
           data-run
@@ -468,8 +463,8 @@
         FTP destinations &amp; readiness
       </button>
       <p class="help">
-        Configuration folder = /ultimate/kirby_assist with config.toml and
-        fighters/*.toml. menu.json is preserved unless explicitly selected. No
+        Configuration folder = /ultimate/kirby_assist with configs.toml and
+        fighters/*.toml. Menu preferences travel with configs.toml. No
         legacy files are transferred. Replacements keep verified recovery
         backups. Close Smash before device config writes.
       </p>

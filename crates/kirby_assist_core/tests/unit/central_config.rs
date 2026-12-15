@@ -1,0 +1,40 @@
+use super::*;
+
+#[test]
+fn shared_settings_templates_and_menu_use_structured_sections() {
+    let source = "[settings]\nauto_tech=true\ncontrol_layout='brother'\n[menu]\ntheme=3\n[template.defend]\nname='Shared shield'\nstart_delay=0\nactions='shield:4'\n";
+    let (config, catalog) = parse(source).unwrap();
+    assert!(config.controls.auto_tech);
+    assert_eq!(catalog.templates.len(), 1);
+    assert!(catalog.entries().is_empty());
+    assert_eq!(appearance(source).unwrap().theme, 3);
+    assert!(!parse("").unwrap().0.controls.auto_tech);
+    for invalid in ["[universal.settings]\nenabled=true", "[kirby.settings]\nauto_walk=true", "[kirby.neutral.test]\nactions='wait:1'", "[settings]\nauto_tech='true'", "[settings]\nplayer_index='0'", "[settings]\ncontrol_layout=true", "[settings]\nplayer_index=1.5", "[settings]\nunknown=true", "menu=2"] {
+        assert!(parse(invalid).is_err(), "{invalid}");
+    }
+    assert!(parse("[menu]\nscale='large'").is_err());
+    assert!(with_appearance("[menu]\nscale='large'", Appearance::default()).is_err());
+    assert!(appearance("[menu]\nscale='large'").is_err());
+    assert!(appearance("[menu]\nshow_help='true'").is_err());
+}
+
+#[test]
+fn menu_save_preserves_settings_templates_and_structured_extensions() {
+    let source = "[settings]\nauto_tech=true\n[menu]\ntheme=2\nfuture={notes='keep # literal',values=[1,2]}\n[template.defend]\nstart_delay=0\nactions='shield:4'\nfuture={nested=[3,4]}\n";
+    let expected = source.parse::<Value>().unwrap();
+    let saved = with_appearance(source, Appearance { theme: 4, ..Appearance::default() }).unwrap();
+    let actual = saved.parse::<Value>().unwrap();
+    assert_eq!(actual["settings"], expected["settings"]);
+    assert_eq!(actual["template"], expected["template"]);
+    assert_eq!(actual["menu"]["future"], expected["menu"]["future"]);
+    assert_eq!(appearance(&saved).unwrap().theme, 4);
+    assert!(with_appearance("[settings]\nenabled='true'", Appearance::default()).is_err());
+    assert!(with_appearance("[menu]\n", Appearance::default()).is_ok());
+}
+
+#[test]
+fn shipped_configuration_uses_only_central_schema() {
+    let source = include_str!("../../../../deployment/ultimate/kirby_assist/configs.toml");
+    parse(source).unwrap();
+    appearance(source).unwrap();
+}

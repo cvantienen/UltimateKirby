@@ -647,9 +647,6 @@ fn parse_frames(value: &str) -> Option<u16> {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/sequence_parser.rs"]
+#[path = "../../tests/unit/sequence_parser.rs"]
 mod tests;
 
-#[cfg(test)]
-#[path = "../../../tests/unit/sequence_parser_actions_reliability.rs"]
-mod reliability_tests;

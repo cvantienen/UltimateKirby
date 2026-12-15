@@ -198,3 +198,44 @@ mod attack_sources {
 }
     };
 }
+
+macro_rules! observation_sample_reads {
+    () => {
+    pub fn current() -> Option<super::sampling::MatchSample> {
+        super::CURRENT_SAMPLE
+            .with(|sample| sample.get())
+            .filter(|sample| {
+                sample
+                    .fighter(sample.local, std::time::Instant::now())
+                    .is_some()
+            })
+    }
+    pub use kirby_assist_core::shared::native_input::controller_index;
+    pub unsafe fn manager_pointer(slot: *const *mut Object) -> *mut Object {
+        slot.read()
+    }
+    pub unsafe fn copy_attack_geometry(data: *const AttackGeometry) -> AttackGeometry {
+        data.read()
+    }
+    };
+}
+
+macro_rules! observation_motion_reads {
+    () => {
+    pub unsafe fn scale(o: *mut Object) -> f32 {
+        if super::INVALIDATE_GEOMETRY_ON_SCALE.with(|flag| flag.get()) {
+            (*o.cast::<super::Actor>()).geometry.size = 0.;
+        }
+        actor(o).scale
+    }
+    pub unsafe fn motion_kind(o: *mut Object) -> u64 {
+        actor(o).motion
+    }
+    pub unsafe fn motion_frame(o: *mut Object) -> f32 {
+        actor(o).frame
+    }
+    pub unsafe fn motion_rate(_: *mut Object) -> f32 {
+        1.
+    }
+    };
+}

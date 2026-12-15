@@ -60,21 +60,24 @@ impl Appearance {
         self
     }
 
-    pub fn parse(source: &str) -> Result<Self, serde_json::Error> {
-        let fields: serde_json::Value = serde_json::from_str(source)?;
-        let mut value = serde_json::from_str::<Self>(source)?;
-        // Legacy files use anchor-relative percentage insets, not pixel offsets.
-        if fields.get("position_x").is_none() && fields.get("offset_x").is_some() {
-            value.position_x = 0;
-        }
-        if fields.get("position_y").is_none() && fields.get("offset_y").is_some() {
-            value.position_y = 0;
-        }
-        Ok(value.validated())
+    pub fn parse(source: &str) -> Result<Self, String> {
+        Self::from_toml_value(source.parse::<toml::Value>().map_err(|e| e.to_string())?)
     }
 
-    pub fn to_json(self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(&self.validated())
+    pub fn from_toml_value(value: toml::Value) -> Result<Self, String> {
+        let mut fields = value.as_table().ok_or("menu: expected a TOML table")?.clone();
+        // Unknown structured extensions survive saves but do not affect rendering.
+        fields.retain(|key, _| matches!(key, "theme" | "scale" | "text_size" | "anchor" | "offset_x" | "offset_y" | "opacity" | "width" | "height" | "position_x" | "position_y" | "rounding" | "show_help"));
+        let appearance: Self = toml::Value::Table(fields).try_into().map_err(|e: toml::de::Error| e.to_string())?;
+        Ok(appearance.validated())
+    }
+
+    pub fn to_toml_value(self) -> Result<toml::Value, String> {
+        toml::Value::try_from(self.validated()).map_err(|e| e.to_string())
+    }
+
+    pub fn to_toml(self) -> Result<String, String> {
+        toml::to_string_pretty(&self.validated()).map_err(|e| e.to_string())
     }
 
     pub fn accent(self) -> (f32, f32, f32) {

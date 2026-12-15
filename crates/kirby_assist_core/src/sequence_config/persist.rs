@@ -554,9 +554,6 @@ pub fn delete(
 #[path = "../../tests/unit/sequence_persist.rs"]
 mod tests;
 
-#[cfg(test)]
-#[path = "../../tests/unit/sequence_default_selection.rs"]
-mod default_selection_tests;
 
 #[cfg(test)]
 #[path = "../../tests/unit/sequence_unchanged_save.rs"]

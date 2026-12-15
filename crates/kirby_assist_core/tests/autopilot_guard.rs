@@ -15,10 +15,10 @@ fn old_configs_enable_defense_and_explicit_disable_remains_available() {
     );
     assert!(LiveConfig::parse("autopilot_shield = maybe").is_err());
     assert!(
-        LiveConfig::parse(include_str!(
-            "../../../deployment/ultimate/kirby_assist/config.txt"
+        kirby_assist_core::central_config::parse(include_str!(
+            "../../../deployment/ultimate/kirby_assist/configs.toml"
         ))
-        .unwrap()
+        .unwrap().0
         .autopilot_shield
     );
 }

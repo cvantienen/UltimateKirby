@@ -9,7 +9,7 @@ there is no compiled recipe fallback. Tuning changes policy estimates, not moves
 Repository fighter text sources are
 `deployment/ultimate/kirby_assist/fighters/<name>.toml`. Runtime loads
 `sd:/ultimate/kirby_assist/fighters/<name>.toml` independently; shared
-settings/templates live in `sd:/ultimate/kirby_assist/config.toml`. A source snapshot does not prove what
+settings/templates live in `sd:/ultimate/kirby_assist/configs.toml`. A source snapshot does not prove what
 is installed. External edits require restarting Smash; explicit Training saves
 have a serialized worker and separately consumed live result.
 
@@ -59,7 +59,7 @@ onstage roll are different events. Enable switches do not invent missing actions
 Use accepted `[fighter.settings]` keys from [Fighter settings](FIGHTER_SETTINGS.md),
 with finite bounded numbers and literal booleans. Omission means fallback, not
 universal zero/reset; menu increments need not quantize file values.
-`[universal.settings]` and Rust defaults are distinct; `config.txt` is not read.
+`[settings]` and Rust defaults are distinct; `config.txt` is not read.
 
 <a id="extend-the-rust-code"></a>
 ## Extend code or data

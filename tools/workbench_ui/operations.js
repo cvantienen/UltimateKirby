@@ -136,7 +136,6 @@ function settings() {
     ready: $("ready").checked,
     replace_fighters: $("replaceFighters").checked,
     replace_config: $("replaceConfig").checked,
-    replace_menu: $("replaceMenu").checked,
     switch1_host: $("switch1Host").value,
     switch2_host: $("switch2Host").value,
     switch1_port: $("switch1Port").value,
@@ -179,8 +178,7 @@ async function run(action, extra = {}) {
     if (["ship", "upload"].includes(action)) {
       const selected = [
         ["replaceFighters", "all local fighter TOMLs"],
-        ["replaceConfig", "config.toml (shared settings + templates)"],
-        ["replaceMenu", "menu.json preferences"],
+        ["replaceConfig", "configs.toml (settings + menu + shared templates)"],
       ]
         .filter(([id]) => $(id).checked)
         .map(([, label]) => label);
@@ -238,7 +236,6 @@ function transferSettings() {
     source_file: $("sourceFile").value,
     destination_file: $("destinationFile").value,
     fighter: $("fighter").value.trim(),
-    include_menu: $("includeMenu").checked,
   };
 }
 function invalidate() {
@@ -253,7 +250,6 @@ for (const id of [
   "sourceFile",
   "destinationFile",
   "fighter",
-  "includeMenu",
 ])
   $(id).addEventListener("input", invalidate);
 for (const [endpoint, file] of [["source", "sourceFile"], ["destination", "destinationFile"]])
@@ -380,7 +376,7 @@ function editorCommit() {
   const c = editorPlan.changes;
   if (
     confirm(
-      `Save ${editorPlan.fighter} to ${editorPlan.destination}?\n\n${c.added.length} added, ${c.changed.length} changed, ${c.removed.length} deleted sections.\n\nOther fighters and universal settings are preserved. A recovery backup is kept.\n\nContinue?`,
+      `Save ${editorPlan.fighter} to ${editorPlan.destination}?\n\n${c.added.length} added, ${c.changed.length} changed, ${c.removed.length} deleted sections.\n\nOther fighters and general settings are preserved. A recovery backup is kept.\n\nContinue?`,
     )
   )
     run("editor-commit", { plan_id: editorPlan.plan_id, confirmed: true });

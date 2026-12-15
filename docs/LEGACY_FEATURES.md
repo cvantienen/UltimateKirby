@@ -32,6 +32,6 @@ Historical UDP telemetry and remote editing are not active native services.
 Current bounded binary battle recording is separate: see
 [recording settings](SETTINGS_REFERENCE.md#installation-routing-and-input-layout).
 Desktop viewer/broker controls are not a sender. See
-[networking status](UNIFIED_NETWORKING.md) and [Workbench](WORKBENCH.md).
+[networking status](WORKBENCH.md#networking-limitation) and [Workbench](WORKBENCH.md).
 
 No historical feature is restored by this documentation consolidation.

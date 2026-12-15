@@ -34,14 +34,14 @@ def test_semantic_rejection_blocks_transfer_import_and_editor_before_write(tmp_p
     source, destination = tmp_path / 'source', tmp_path / 'destination'
     for root in (source, destination):
         (root / 'fighters').mkdir(parents=True)
-        (root / 'config.toml').write_text('[universal.settings]\nenabled=true\n')
+        (root / 'configs.toml').write_text('[settings]\nenabled=true\n')
         (root / 'fighters/kirby.toml').write_text('[kirby.neutral.test]\nactions="unknown_action:1"\n')
     before = (destination / 'fighters/kirby.toml').read_bytes()
     with pytest.raises(ValueError, match='Unknown action'):
         transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(destination)), 'kirby')
     assert (destination / 'fighters/kirby.toml').read_bytes() == before
     with pytest.raises(ValueError, match='Unknown action'):
-        sources.plan_breakdown(destination / 'config.toml', b'[universal.settings]\nenabled=true\n[kirby.neutral.test]\nactions=unknown_action:1\n')
+        sources.plan_breakdown(destination / 'configs.toml', b'[settings]\nenabled=true\n[kirby.neutral.test]\nactions=unknown_action:1\n')
     assert (destination / 'fighters/kirby.toml').read_bytes() == before
     editor = Session(tmp_path / 'editor')
     endpoint = transfer.Endpoint('local', str(destination / 'fighters/kirby.toml'))
@@ -57,9 +57,10 @@ def test_exact_runtime_rejects_invalid_action_and_unknown_setting(monkeypatch):
         (b'[kirby.neutral.test]\nstart_delay=0\nactions="not_an_action:1"\n', 'kirby'),
         (b'[kirby.neutral.test]\nstart_delay=0\nname=""\nactions="wait:1"\n', 'kirby'),
         (b'[kirby.settings]\nnot_a_tuning_key=true\n', 'kirby'),
-        (b'[universal.settings]\nnot_a_tuning_key=true\n', None),
+        (b'[settings]\nnot_a_tuning_key=true\n', None),
+        (b'[menu]\nscale="large"\n', None),
     ):
         with pytest.raises(ValueError, match='No configuration was overwritten'):
             validation.validate_document(raw, owner)
     validation.validate_document(b'[kirby.neutral.test]\nstart_delay=0\nname="Example"\nactions="wait:1"\n', 'kirby')
-    validation.validate_document(b'[universal.settings]\nenabled=true\n', None)
+    validation.validate_document(b'[settings]\nenabled=true\n[menu]\nscale=100\n[template.jump]\nstart_delay=0\nname="Jump"\nactions="jump:2"\n', None)

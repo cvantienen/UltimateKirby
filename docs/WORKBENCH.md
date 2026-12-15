@@ -36,7 +36,7 @@ device operations.
 
 In **Build & releases**, the build selector offers only **Standard** and
 **Diagnostic**, defaulting to Standard each launch. Diagnostic retains the working
-same-binary feature test using five independent `[universal.settings]` booleans:
+same-binary feature test using five independent `[settings]` booleans:
 `diagnostic_assistance_enabled`, `diagnostic_menu_enabled`,
 `diagnostic_master_switch_enabled`, `diagnostic_recording_enabled`, and
 `diagnostic_attack_tracking_enabled`. All default off. Enable one at a time and
@@ -54,8 +54,8 @@ See [Diagnostic testing](BUILD.md#diagnostic-same-binary-passivelive-test).
 
 Transfer paths are remembered across launches. Changing an endpoint resets its path
 to the local configuration default or `/ultimate/kirby_assist` on the Switch;
-review the path before previewing. Advanced legacy imports require explicit
-replacement confirmation, including abbreviated helper options.
+review the path before previewing. Central configuration replacement always
+transfers the complete `configs.toml`; it is not a menu-only save.
 
 Plugin uploads with configuration synchronization reject unsupported custom remote
 roots or FTP credentials before any plugin upload. Local `.diagnostic-backups`
@@ -95,7 +95,7 @@ The wire reference is `crates/kirby_assist_core/docs/TELEMETRY.md`.
 
 ### Native recording contract
 
-Startup `[universal.settings]` accepts `battle_log_enabled` (Rust default `true`)
+Startup `[settings]` accepts `battle_log_enabled` (Rust default `true`)
 and `battle_log_max_mib` (1–24, default 18). When enabled, the native runtime
 preallocates **one buffer of the configured MiB size**; the same allocation is
 recycled after saving, not replaced with a fixed budget.
@@ -106,20 +106,23 @@ buffer only after observed inactive phase and 500 ms grace; missing callbacks
 alone do not establish match end. Startup/save failure or a skipped later match
 while the buffer is pending/writing remains possible.
 
-Current v5 extends the **128-byte**, little-endian `KBRYREC` header/records with
+Current v8 retains the **128-byte**, little-endian `KBRYREC` header/records with
 bounded TLVs (`u16` kind, `u32` length):
 
 | Kind | Payload |
 | --- | --- |
 | 1 | 72-byte typed query: object, update/time, ID/type/source, five arguments and value |
-| 2 | 25-byte controller prefix plus present 32-byte physical/mapped states |
+| 2 | Controller prefix, optional mapped-capture timestamp and present 32-byte physical/mapped states |
 | 3 | 16-byte scope/query-drop/controller-drop/unavailable counts |
 | 4 | 64-byte loss reason/domain, known flags, count, generation/update/time ranges and query/controller counts |
 
-The 37 established query IDs plus four v5 IDs (38–41: reserved launch X/Y,
-total hit status, attacker entry) retain boolean, sign-extended i32, u64 or
-f32-bit values; source 1 means native. These are actual instrumented reads,
-not guaranteed fields per sample. The extension schema bounds queries at 256,
+Scalar query IDs extend through 50 in v8; IDs 38–41 (reserved launch X/Y,
+total hit status, attacker entry) were added in v5. Queries retain boolean,
+sign-extended i32, u64 or f32-bit values; source 1 means native. These are actual instrumented reads,
+not guaranteed fields per sample. Geometry TLVs 5/6 retain attack/shape evidence; they do not establish exhaustive
+native geometry capture. In v8, controller flag bit 4 marks a detached local
+mapper packet with unknown update/fighter, and bit 5 inserts a mapped-capture
+elapsed timestamp immediately after flags. The extension schema bounds queries at 256,
 controllers at eight and loss TLVs at 64. Query/loss extensions add no new native
 scans; existing baseline/object/controller sampling still has workload.
 
@@ -155,13 +158,27 @@ FTP retrieval automatically.
 
 ## Networking limitation
 
-The current Rust plugin has no native UDP telemetry/editor implementation.
-The retained Training connection transport does not supply a sender.
-Do not assume the plugin streams because a desktop page or packaging description
-mentions it. See [networking status](UNIFIED_NETWORKING.md).
+**Native binary battle logging and networking are different boundaries.**
+The current plugin implements a bounded v8 `KBRYREC` recorder and idle file-save
+worker, not the historical unified UDP transport, ASOB/ASRQ/ASLG sender or remote
+editor. Earlier always-running Switch streams, fixed UDP ports and delivery
+protocols are not current setup instructions.
 
-Local browser HTTP, device FTP, and optional Training UDP transport are different channels.
-A read-only view is not permission to modify device files.
+Recordings are retrieved explicitly over FTP or imported locally; they are not
+live telemetry or full-game replays. See the
+[recording contract](WORKBENCH.md#battle-recordings).
+
+Desktop Workbench retains only the optional Training editor transport; the live monitor,
+telemetry viewer, and capture tooling have been removed. The transport requires a compatible peer; its presence does not mean Kirby Assist
+publishes that data. FTP installation is separate and remains available through
+explicit release tools.
+
+See [Workbench](WORKBENCH.md), [build/install](BUILD.md), and
+[observations](OBSERVATIONS_AND_TIMING.md). Restoring native transport would be a
+new implementation task, not a documentation or layout change.
+
+Local browser HTTP, device FTP, and optional Training UDP transport are different
+channels. A read-only view is not permission to modify device files.
 
 ## Sequence safety
 
@@ -180,7 +197,7 @@ See [sequence configuration](SEQUENCE_FILES.md) and verify the chosen operation.
 ## Split TOML desktop workflow
 
 Python 3.11+ is required for stdlib `tomllib`. The editable deployment is
-`deployment/ultimate/kirby_assist/config.toml` (`[universal.settings]` and
+`deployment/ultimate/kirby_assist/configs.toml` (`[settings]`, `[menu]` and
 `[template.id]`) beside `fighters/<name>.toml` (for example
 `[kirby.settings]` and `[kirby.neutral.id]`). Text, action and enum values
 are quoted TOML strings; numbers and booleans are typed. There is no assembled
@@ -208,8 +225,10 @@ python3 tools/sequences/sync_sequences.py --direction switch-to-repo --target sw
 ```
 
 Omit `--fighter` for the configuration folder. Transfers overwrite selected files,
-not unselected fighters; `menu.json` remains separate and preserved unless
-`--include-menu` is explicitly supplied. Source and destination are rechecked
+not unselected fighters. A central configuration transfer replaces all of
+`configs.toml` together: `[settings]`, `[menu]` and templates. It does not merge
+menu preferences or offer a separate `--include-menu` flag. Fighter-only transfers
+leave the central file untouched. Source and destination are rechecked
 after preview. Every existing selected configuration file is backed up and
 verified before the first configuration overwrite. Plugin failures prevent
 optional sync; config failures do not undo an already verified plugin.
@@ -219,13 +238,15 @@ folder/fighter previews and confirmations. For the fighter editor, select an
 individual `fighters/<name>.toml`; the legacy combined live editor is disabled.
 Neither `config.txt`, `sequences.txt`, nor `sequences.upload.txt` is transferred.
 
-Legacy migration is a local, explicit import only (no runtime fallback):
+Validate the current TOML documents before syncing:
 
 ```sh
-python3 tools/sequences/sequence_sources.py --import-file path/to/sequences.txt --dry-run
-python3 tools/sequences/sequence_sources.py --import-file path/to/sequences.txt
 python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
 ```
+
+Old `config.toml`, `config.txt` and `menu.json` are not read, transferred or
+automatically migrated. Author the current sections directly; do not rename an
+old document and expect its old section layout to be accepted.
 
 Explicit configuration validation, imports, transfers and edited drafts invoke
 the existing offline Rust host validator with frozen TOML bytes. It checks the

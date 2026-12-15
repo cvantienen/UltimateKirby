@@ -15,7 +15,7 @@ class BuildTests(unittest.TestCase):
 
 
     def test_source_backup_excludes_private_files_without_reading_them(self):
-        private = ["deployment/ultimate/kirby_assist/config.toml", "deployment/ultimate/kirby_assist/fighters/kirby.toml", "deployment/ultimate/kirby_assist/menu.json", ".cargo-home/config.toml", ".venv/token.txt", "venv/token.txt", ".kilo/session.json",
+        private = ["deployment/ultimate/kirby_assist/configs.toml", "deployment/ultimate/kirby_assist/fighters/kirby.toml", "deployment/ultimate/kirby_assist/menu.json", ".cargo-home/config.toml", ".venv/token.txt", "venv/token.txt", ".kilo/session.json",
                    ".cargo/credentials.toml", ".env", ".env.local", "nested/credentials.toml",
                    ".netrc", "private.key", "certificate.p12", "tools/ui/node_modules/package/index.js",
                    ".diagnostic-backups/switch2-before-diagnostic.nro"]

@@ -10,7 +10,16 @@ local human fighter. It does not change native moves, hitboxes, physics, or stat
 - [Controls](docs/CONTROLS.md) and [settings](docs/SETTINGS_REFERENCE.md)
 - [Sequence syntax](docs/SEQUENCE_SYNTAX_CHEATSHEET.md)
 - [Features and reference guides](docs/index.md)
-- [Architecture](docs/ARCHITECTURE.md) and [source map](docs/CODE_MAP.md)
+- [Architecture and source map](docs/ARCHITECTURE.md)
+
+## Configuration
+
+Use one `sd:/ultimate/kirby_assist/configs.toml` for `[settings]`, `[menu]`
+appearance preferences and `[template.id]` starters. Fighter settings and recipes
+remain in independent `fighters/<name>.toml` files. Menu saves update only
+`[menu]`, preserving settings/templates; central file transfers replace the whole
+file. Old `config.toml`, `config.txt` and `menu.json` are not read or migrated.
+See the [configuration guide](docs/SEQUENCE_FILES.md).
 
 ## Local validation
 
@@ -29,7 +38,7 @@ See [build and release](docs/BUILD.md) before packaging or installing.
 - Game reads, derived predictions, configuration, and runtime history are distinct.
 - Ownership selects one proposal; mapped delivery and native move confirmation differ.
 - Saved overrides are not replaced merely because Rust defaults change.
-- Native [v5 Battle Logs](docs/WORKBENCH.md#battle-recordings) retain bounded
+- Native [v8 Battle Logs](docs/WORKBENCH.md#battle-recordings) retain bounded
   observations and loss/coverage metadata, not a full game replay or UDP stream.
 - [Workbench](docs/WORKBENCH.md) imports or explicitly retrieves recordings;
   desktop transport tools do not establish native plugin streaming support.

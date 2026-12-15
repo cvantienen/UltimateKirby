@@ -203,7 +203,7 @@ pub fn stop_walk_at_ledge(
     mut stick: [f32; 2],
     position: [f32; 2],
     velocity: [f32; 2],
-    spot: crate::policies::ledge_position::LedgeSpot,
+    spot: crate::policies::ledge_trap::LedgeSpot,
     stand_distance: f32,
 ) -> [f32; 2] {
     if !position

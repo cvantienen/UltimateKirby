@@ -38,7 +38,6 @@ has first safety priority; only actual tech preparation/press ownership competes
 with DI/SDI, not a distant forecast.
 
 Source: `src/game_reader/live/survival/tech.rs` reads eligibility/contact;
-`shared/survival/tech_input.rs::TechInput` schedules delivery. Generic
-`policies/generic/tools.rs::AutoTech` is not the native scheduler. A forecast,
+`shared/survival/tech_input.rs::TechInput` schedules delivery. A forecast,
 requested Shield, mapped edge and observed native tech are four different facts.
 See [Mode rules](MODE_RULES.md#verification) for device limits.

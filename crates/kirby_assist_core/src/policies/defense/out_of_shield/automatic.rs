@@ -356,7 +356,7 @@ impl OutOfShield {
     }
 
     fn recipe_sample<'a>(f: &Sample<'a>, sequence: &Sequence, range: f32, height: f32) -> Sample<'a> {
-        let contact = super::contact::Contact::recipe(sequence, f.c.kind, f.startup, f.context.sequence_input_delay);
+        let contact = super::Contact::recipe(sequence, f.c.kind, f.startup, f.context.sequence_input_delay);
         let valid = |e| contact.valid(f.c, f.context, e, range, height, 0., false);
         let mut filtered = *f;
         filtered.targets = f.targets.map(|target| target.filter(|e| {
@@ -382,7 +382,7 @@ impl OutOfShield {
             f.targets,
             f.follow,
             f.limits.reach(f.shielded, f.config.shield_grab.map(|s| {
-                super::contact::Contact::recipe(s, f.c.kind, f.startup, f.context.sequence_input_delay).horizon().min((120. - f.context.input_delay).max(0.001))
+                super::Contact::recipe(s, f.c.kind, f.startup, f.context.sequence_input_delay).horizon().min((120. - f.context.input_delay).max(0.001))
             }).or(f.startup)),
         )
     }
@@ -400,7 +400,7 @@ impl OutOfShield {
             .backup_timing()
             .unwrap_or_else(super::shield_up_b::Timing::fallback);
         timing.startup = if let Some(sequence) = f.config.backup {
-            let contact = super::contact::Contact::recipe(
+            let contact = super::Contact::recipe(
                 sequence, c.kind, f.startup, f.context.sequence_input_delay,
             );
             contact.startup.map(|startup| contact.setup + startup)
@@ -572,7 +572,7 @@ impl OutOfShield {
             self.cancel_pending();
             return ControllerOutput::default();
         };
-        let contact = super::contact::Contact::recipe(&sequence, f.c.kind, f.startup, f.context.sequence_input_delay);
+        let contact = super::Contact::recipe(&sequence, f.c.kind, f.startup, f.context.sequence_input_delay);
         let (range, height) = if backup { (f.limits.backup, f.limits.backup_height) }
             else { (f.limits.close, f.limits.shield_height) };
         if !contact.valid(f.c, f.context, enemy, range, height, 0., false) {

@@ -1,0 +1,78 @@
+//! Structured shared configuration; fighter recipes belong only to fighter files.
+use crate::{live_input::LiveConfig, sequence_config::Catalog, settings_menu::Appearance};
+use toml::Value;
+
+pub const CONFIG_PATH: &str = "sd:/ultimate/kirby_assist/configs.toml";
+
+fn document(source: &str) -> Result<Value, String> {
+    if source.len() as u64 > crate::sequence_config::MAX_FILE_BYTES {
+        return Err("Configuration exceeds 512 KiB".into());
+    }
+    let value = source.parse::<Value>().map_err(|e| e.to_string())?;
+    for (key, section) in value.as_table().ok_or("Expected TOML document")? {
+        if !matches!(key.as_str(), "settings" | "menu" | "template") {
+            return Err(format!("Table [{key}] does not belong in configs.toml"));
+        }
+        if !section.is_table() {
+            return Err(format!("{key}: expected a TOML table"));
+        }
+    }
+    Ok(value)
+}
+
+fn settings(value: &Value) -> Result<LiveConfig, String> {
+    match value.get("settings") {
+        Some(section) => LiveConfig::from_toml_table(section.as_table().ok_or("settings: expected a TOML table")?),
+        None => Ok(LiveConfig::default()),
+    }
+}
+
+fn templates(value: &Value) -> Result<Catalog, String> {
+    let mut catalog = toml::Table::new();
+    if let Some(section) = value.get("template") {
+        catalog.insert("template".into(), section.clone());
+    }
+    let source = toml::to_string(&catalog).map_err(|e| e.to_string())?;
+    crate::sequence_config::toml_format::validate_owner(&source, None)?;
+    Catalog::parse_toml(&source)
+}
+
+pub fn parse(source: &str) -> Result<(LiveConfig, Catalog), String> {
+    let value = document(source)?;
+    if let Some(menu) = value.get("menu") {
+        Appearance::from_toml_value(menu.clone()).map_err(|e| format!("menu: {e}"))?;
+    }
+    Ok((settings(&value)?, templates(&value)?))
+}
+
+pub fn appearance(source: &str) -> Result<Appearance, String> {
+    let value = document(source)?;
+    match value.get("menu") {
+        Some(section) => Appearance::from_toml_value(section.clone()).map_err(|e| format!("menu: {e}")),
+        None => Ok(Appearance::default()),
+    }
+}
+
+/// Merge known preferences without discarding structured extension values.
+pub fn with_appearance(source: &str, appearance: Appearance) -> Result<String, String> {
+    let mut value = document(source)?;
+    settings(&value)?;
+    templates(&value)?;
+    if let Some(menu) = value.get("menu") {
+        Appearance::from_toml_value(menu.clone()).map_err(|e| format!("menu: {e}"))?;
+    }
+    let menu = value.as_table_mut().unwrap().entry("menu").or_insert_with(|| Value::Table(toml::Table::new()));
+    let table = menu.as_table_mut().ok_or("menu: expected a TOML table")?;
+    for (key, field) in appearance.to_toml_value()?.as_table().unwrap() {
+        table.insert(key.clone(), field.clone());
+    }
+    let text = toml::to_string_pretty(&value).map_err(|e| e.to_string())?;
+    if text.len() as u64 > crate::sequence_config::MAX_FILE_BYTES {
+        return Err("Configuration exceeds 512 KiB".into());
+    }
+    Ok(text)
+}
+
+#[cfg(test)]
+#[path = "../tests/unit/central_config.rs"]
+mod tests;

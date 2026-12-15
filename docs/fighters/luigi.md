@@ -14,13 +14,10 @@ See [reference conventions](../FIGHTERS.md#reference-conventions) before using t
 
 ### Supplied fighter overrides
 
-These preserved supplied values are **not schema fallbacks or installed state**.
-Check the active file; omitted keys retain resolved defaults. Dormant tuning
-does not restore removed behavior.
-
-| Key | Supplied value |
-| --- | --- |
-| `walk_strength` | `0.49999985` |
+The previous snapshot contained only removed `walk_strength`. No current override
+values are asserted here; inspect your installed file and use the shared
+[Auto Walk settings](../FIGHTER_SETTINGS.md). The generated reference below is
+unchanged historical evidence.
 
 ### Support and extension boundary
 

@@ -39,7 +39,6 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--config-direction", choices=("repo-to-switch", "switch-to-repo"))
     parser.add_argument("--confirm-config", action="store_true")
     parser.add_argument("--fighter")
-    parser.add_argument("--include-menu", action="store_true")
     parser.add_argument("--smash-closed", action="store_true", help="confirm Smash is fully closed on both Switches")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true")
@@ -56,7 +55,7 @@ def main() -> None:
         project_root = Path(os.environ["KIRBY_ASSIST_FROZEN_ROOT"]).resolve()
         upload_switch.PROJECT_ROOT = project_root
         upload_switch.DEFAULT_RELEASE_ROOT = project_root.parent
-        upload_switch.DEPLOYMENT_CONFIG = project_root / "deployment/ultimate/kirby_assist/config.toml"
+        upload_switch.DEPLOYMENT_CONFIG = project_root / "deployment/ultimate/kirby_assist/configs.toml"
     options = parse_options()
     failures: list[str] = []
     uploader = tool_paths.helper_path(tool_paths.TOOLS_ROOT, "upload_switch.py")
@@ -79,8 +78,6 @@ def main() -> None:
             command.append('--confirm-config')
         if options.fighter:
             command += ['--fighter', options.fighter]
-        if options.include_menu:
-            command.append('--include-menu')
         if options.smash_closed:
             command.append("--smash-closed")
         if options.dry_run:

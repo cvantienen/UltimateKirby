@@ -34,7 +34,8 @@ Installed TOML, fighter overrides and current match choices can differ.
 Training.** Without L, gameplay assignments remain effective. Do not use old
 bare-D-pad or bare-Y editing instructions. L+R3 opens Actions. ZL/ZR only change top-level pages.
 Categories are **Ledge, Buttons, Reactions & Assists, Fighter settings,
-Appearance, Battle logs**. Appearance is saved separately in `menu.json`;
+Appearance, Battle logs**. Appearance saves update only `[menu]` in `configs.toml`,
+preserving shared `[settings]` and templates;
 Battle logs is read-only status, not the retired Perf control.
 Fighter values can be adjusted outside Training; permanent recipe saves and recipe tests retain Training permissions.
 No editor is available on title, Arena results or character select.
@@ -51,7 +52,7 @@ Default layout: map **A Attack, B Special, R Grab, ZR Shield, X and ZL Jump**.
 Set **C-stick Tilt Attack** for Kirby's forward-facing attack-cancel bair and
 physical tilt correction; keep Tap Jump OFF for directional recipes.
 For C-stick facing correction, explicitly confirm its mapping in
-`[universal.settings]` of `config.toml`:
+`[settings]` of `configs.toml`:
 
 ```toml
 auto_turn_tilts_c_stick_tilt_mapping = true
@@ -101,11 +102,12 @@ Universal Auto Defense is dormant, distinct from ledge shielding and OOS.
 [Migration](SETTINGS_REFERENCE.md#retired-saved-names-require-migration) distinguishes
 rejected names from retained compatibility grammar.
 
-Held ledge assistance permits configured approximate grounded shielding and manual
-walking limits. With the documented 0.35 baseline, partial walking caps at 0.33;
-nearly full horizontal input caps at 0.50 (at least 95% horizontal, at most 15%
-vertical). Fine/vertical control stays available. Range/anchor limits cannot
-stop momentum. [L versus toggle](LEDGE_MENU.md#l-and-the-autopilot-toggle).
+Held ledge assistance permits configured approximate grounded shielding. One
+Auto Walk toggle caps eligible physical horizontal movement in held ledge and
+spacing modes, with separate 0–100% caps. Fine/vertical input is preserved;
+attacks, Special, grabs, C-stick attacks and authored recipes bypass the cap.
+The known ledge stop cannot stop momentum or position automatically.
+[L versus toggle](LEDGE_MENU.md#l-and-the-autopilot-toggle).
 
 ## Training Modpack coexistence
 

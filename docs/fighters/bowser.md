@@ -14,20 +14,16 @@ See [reference conventions](../FIGHTERS.md#reference-conventions) before using t
 
 ### Supplied fighter overrides
 
-These preserved supplied values are **not schema fallbacks or installed state**.
+These preserved snapshots are **not reverified schema fallbacks or installed state**.
+Removed walking/range/positioning and counter-default rows are omitted; no
+replacement live values are inferred. Use [current tuning](../FIGHTER_SETTINGS.md).
 Check the active file; omitted keys retain resolved defaults. Dormant tuning
 does not restore removed behavior.
 
 | Key | Supplied value |
 | --- | --- |
-| `walk_strength` | `0.49999985` |
 | `grab_range` | `22` |
-| `vertical_range` | `20` |
-| `follow_range` | `45` |
-| `follow_vertical_range` | `45` |
 | `stand_distance` | `15` |
-| `manual_spacing` | `true` |
-| `auto_position` | `true` |
 | `grab_dodge_default` | `true` |
 | `out_of_shield_default` | `true` |
 | `grab_dodge_lookahead` | `8` |

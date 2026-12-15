@@ -99,3 +99,8 @@ Source: `policies/movement/auto_spacing.rs` owns `Spacing` and its `Runtime`;
 `src/live/decisions/defense_sampling.rs` evaluates it and mapper delivery
 acknowledges output. Public Rust path remains `policies::auto_spacing`.
 Input delivery is not move startup or a hit. See [verification limits](MODE_RULES.md#verification).
+
+Manual movement in held spacing mode uses the shared Auto Walk toggle and
+`auto_walk_spacing_percent` cap (0–100). Attacks and authored recipes bypass it;
+the automatic ground/air retreat caps above are separate. See
+[Auto Walk tuning](FIGHTER_SETTINGS.md#units-and-prerequisite-rules).

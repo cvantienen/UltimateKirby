@@ -19,10 +19,12 @@ A successful build does not certify every internal game layout or another plugin
 
 Plugin destination:
 `atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libkirby_assist.nro`.
-Startup configuration is `ultimate/kirby_assist/config.toml` plus independent
+Startup configuration is `ultimate/kirby_assist/configs.toml` plus independent
 `ultimate/kirby_assist/fighters/<name>.toml`. Missing fighter files leave empty
-menus; legacy `sequences.txt`/`config.txt` files are not runtime fallbacks.
-`menu.json` stores separate menu preferences. Preserve configuration during
+menus. The central file owns `[settings]`, `[menu]` appearance preferences and
+`[template.id]` recipes. Old `config.toml`, `config.txt`, `menu.json` and
+`sequences.txt` are not read or automatically migrated. Menu saves update only
+`[menu]`, preserving settings/templates. Preserve configuration during
 plugin-only replacement; see [Workbench transfer boundaries](WORKBENCH.md).
 
 The native loader validates catalogs, mapper signature and manager prerequisites
@@ -50,7 +52,7 @@ This is an implementation strategy, not universal compatibility certification.
 | Old behavior remains | Installed artifact versus current source; duplicate plugin copies |
 | Saved changes disappear | Explicit save completion and which catalog was installed |
 | A feature stops during another mode | Ownership priority, held-mode exceptions and native readiness |
-| Desktop telemetry receives nothing | Current Rust has no native UDP transport; see [status](UNIFIED_NETWORKING.md) |
+| Desktop telemetry receives nothing | Current Rust has no native UDP transport; see [status](WORKBENCH.md#networking-limitation) |
 
 ## Verification boundary
 

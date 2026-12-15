@@ -4,8 +4,8 @@ use std::{
     sync::Mutex,
 };
 
-const PATH: &str = "sd:/ultimate/kirby_assist/menu.json";
-const MAX_BYTES: usize = 4096;
+const PATH: &str = kirby_assist_core::central_config::CONFIG_PATH;
+const MAX_BYTES: usize = kirby_assist_core::sequence_config::MAX_FILE_BYTES as usize;
 static WORKER_AVAILABLE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(cfg!(test));
 
@@ -36,23 +36,26 @@ pub(super) fn load() -> (Appearance, Option<String>) {
     if !std::path::Path::new(PATH).exists() && std::path::Path::new(&rollback).exists() {
         let valid = read_bounded(&rollback)
             .ok()
-            .and_then(|source| Appearance::parse(&source).ok())
+            .and_then(|source| {
+                kirby_assist_core::central_config::parse(&source).ok()?;
+                kirby_assist_core::central_config::appearance(&source).ok()
+            })
             .is_some();
         if valid {
             let _ = std::fs::rename(&rollback, PATH);
         }
     }
     match read_bounded(PATH) {
-        Ok(source) => match Appearance::parse(&source).ok() {
+        Ok(source) => match kirby_assist_core::central_config::appearance(&source).ok() {
             Some(value) => (value, None),
             None => (
                 Appearance::default(),
-                Some("Invalid appearance file; using safe defaults".into()),
+                Some("Invalid configuration menu section; using safe defaults".into()),
             ),
         },
         Err(error) if error.kind() == std::io::ErrorKind::InvalidData => (
             Appearance::default(),
-            Some("Invalid or oversized appearance file; using safe defaults".into()),
+            Some("Invalid or oversized configuration menu section; using safe defaults".into()),
         ),
         Err(error) if super::save::is_not_found(&error) => (Appearance::default(), None),
         Err(error) => (
@@ -122,8 +125,13 @@ pub(super) fn poll(current: Appearance) -> Option<String> {
 }
 
 fn save_value(path: &str, value: Appearance) -> Result<Appearance, String> {
-    let text = value.to_json().map_err(|e| e.to_string())?;
-    write_atomic(path, &text)?;
+    let source = match read_bounded(path) {
+        Ok(source) => source,
+        Err(error) if super::save::is_not_found(&error) => String::new(),
+        Err(error) => return Err(format!("Cannot read shared configuration: {error}")),
+    };
+    let text = kirby_assist_core::central_config::with_appearance(&source, value)?;
+    write_atomic(path, &text, &source)?;
     Ok(value)
 }
 
@@ -134,20 +142,20 @@ fn read_bounded(path: &str) -> Result<String, std::io::Error> {
     if bytes.len() > MAX_BYTES {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            "Appearance file too large",
+            "Configuration file too large",
         ));
     }
     String::from_utf8(bytes).map_err(|_| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            "Appearance file is not UTF-8",
+            "Configuration file is not UTF-8",
         )
     })
 }
 
-fn write_atomic(path: &str, text: &str) -> Result<(), String> {
+fn write_atomic(path: &str, text: &str, expected_source: &str) -> Result<(), String> {
     if text.len() > MAX_BYTES {
-        return Err("Appearance file too large".into());
+        return Err("Configuration file too large".into());
     }
     super::save::ensure_parent_directory(std::path::Path::new(path))?;
     let temporary = format!("{path}.tmp");
@@ -169,11 +177,11 @@ fn write_atomic(path: &str, text: &str) -> Result<(), String> {
         let original = match read_bounded(path) {
             Ok(source) => Some(source),
             Err(error) if super::save::is_not_found(&error) => None,
-            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
-                return replace_malformed(path, &temporary);
-            }
             Err(error) => return Err(error.to_string()),
         };
+        if original.as_deref().unwrap_or_default() != expected_source {
+            return Err("Shared configuration changed during save; retry".into());
+        }
         let rollback = format!("{path}.menu.rollback");
         if original.is_some() && std::path::Path::new(&rollback).exists() {
             std::fs::remove_file(&rollback).map_err(|e| e.to_string())?;
@@ -193,23 +201,6 @@ fn write_atomic(path: &str, text: &str) -> Result<(), String> {
         let _ = std::fs::remove_file(&temporary);
     }
     result
-}
-
-fn replace_malformed(path: &str, temporary: &str) -> Result<(), String> {
-    let rollback = format!("{path}.menu.rollback");
-    if std::path::Path::new(&rollback).exists() {
-        return Err("Appearance recovery file exists; preserve it before retrying".into());
-    }
-    std::fs::rename(path, &rollback)
-        .map_err(|e| format!("Cannot preserve malformed appearance file: {e}"))?;
-    if let Err(publish) = std::fs::rename(temporary, path) {
-        return match std::fs::rename(&rollback, path) {
-            Ok(()) => Err(format!("Appearance save failed; original restored: {publish}")),
-            Err(restore) => Err(format!("Appearance save interrupted; original retained at {rollback}: {publish}; restore: {restore}")),
-        };
-    }
-    let _ = std::fs::remove_file(&rollback);
-    Ok(())
 }
 
 #[cfg(test)]

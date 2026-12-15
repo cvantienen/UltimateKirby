@@ -78,7 +78,7 @@ def test_dry_run_never_connects_and_legacy_switch_rejected(tmp_path):
         upload.parse_options(['192.168.1.142', '-v', '1.7.6', '--replace-sequences'])
 
 
-@pytest.mark.parametrize('parts', [('fighters',), ('config',), ('menu',), ('fighters', 'config', 'menu')])
+@pytest.mark.parametrize('parts', [('fighters',), ('config',), ('fighters', 'config')])
 def test_selected_configuration_parts_follow_plugin_verification(tmp_path, parts):
     events = []
     class Plan:
@@ -95,29 +95,28 @@ def test_selected_configuration_parts_follow_plugin_verification(tmp_path, parts
         commit.assert_called_once()
 
 
-@pytest.mark.parametrize('parts', [('fighters',), ('config',), ('menu',), ('fighters', 'config', 'menu')])
+@pytest.mark.parametrize('parts', [('fighters',), ('config',), ('fighters', 'config')])
 def test_selected_folder_transfer_preserves_unselected_files(tmp_path, parts):
     source, destination = tmp_path / 'source', tmp_path / 'destination'
     for root, enabled in ((source, 'true'), (destination, 'false')):
         (root / 'fighters').mkdir(parents=True)
-        (root / 'config.toml').write_text('[universal.settings]\nenabled=' + enabled + '\n')
+        (root / 'configs.toml').write_text('[settings]\nenabled=' + enabled + '\n[menu]\nscale=' + ('100' if enabled == 'true' else '90') + '\n')
         (root / 'fighters/kirby.toml').write_text('[kirby.settings]\nenabled=' + enabled + '\n')
-        (root / 'menu.json').write_text('{}' if enabled == 'true' else '{"old": true}')
-    before = {name: (destination / name).read_bytes() for name in ('config.toml', 'fighters/kirby.toml', 'menu.json')}
+    before = {name: (destination / name).read_bytes() for name in ('configs.toml', 'fighters/kirby.toml')}
     plan = transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(destination)), parts=parts)
-    expected = {name for name, part in [('config.toml', 'config'), ('fighters/kirby.toml', 'fighters'), ('menu.json', 'menu')] if part in parts}
+    expected = {name for name, part in [('configs.toml', 'config'), ('fighters/kirby.toml', 'fighters')] if part in parts}
     assert set(plan.source_files) == expected
     transfer.commit(plan, tmp_path / 'backups')
     for name in before:
         assert (destination / name).read_bytes() == ((source / name).read_bytes() if name in expected else before[name])
 
 
-def test_selected_menu_requires_source_file(tmp_path):
+def test_selected_config_requires_source_file(tmp_path):
     source, destination = tmp_path / 'source', tmp_path / 'destination'
     source.mkdir()
     destination.mkdir()
-    with pytest.raises(ValueError, match='Source file is missing: menu.json'):
-        transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(destination)), parts=('menu',))
+    with pytest.raises(ValueError, match='Source file is missing: configs.toml'):
+        transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(destination)), parts=('config',))
 
 
 def test_selected_fighters_recheck_selection_before_commit(tmp_path):
@@ -197,3 +196,9 @@ def test_diagnostic_cannot_upload_other_build_folder(tmp_path, label):
         with pytest.raises(RuntimeError, match='build folder'):
             upload.upload_files(tmp_path / label, '192.168.1.142', diagnostic=True, dry_run=True)
         ftp.assert_not_called()
+
+
+@pytest.mark.parametrize('option', [['--include-menu'], ['--config-part', 'menu']])
+def test_separate_menu_options_are_rejected(option):
+    with pytest.raises(SystemExit):
+        upload.parse_options(['192.168.1.142', '-v', '1.7.6', *option])

@@ -78,6 +78,6 @@ These are bounded callback observations, not full-game reconstruction or complet
 controller/native API capture. Missing facts and unknown loss locations remain
 unknown; mapped output does not prove ownership, acceptance or attribution.
 Source/host checks do not establish Switch ABI, performance or online compatibility.
-See [networking](../../../docs/UNIFIED_NETWORKING.md),
+See [networking](../../../docs/WORKBENCH.md#networking-limitation),
 [timing](../../../docs/OBSERVATIONS_AND_TIMING.md) and
 [Developer guide](DEVELOPER_GUIDE.md).

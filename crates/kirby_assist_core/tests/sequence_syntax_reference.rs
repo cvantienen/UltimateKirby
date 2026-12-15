@@ -17,6 +17,11 @@ fn validate(text: &str) {
         .unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
 }
 fn validate_toml(text: &str) {
+    if text.trim_start().starts_with("[settings]") || text.trim_start().starts_with("[menu]") {
+        kirby_assist_core::central_config::parse(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
+        kirby_assist_core::central_config::appearance(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
+        return;
+    }
     let legacy = kirby_assist_core::sequence_config::toml_format::toml_to_legacy(text)
         .unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
     validate(&legacy);
@@ -63,7 +68,7 @@ fn every_copyable_action_reaction_and_ini_example_validates() {
 
 #[test]
 fn action_aliases_directions_buttons_and_conditions_from_the_parser_are_covered() {
-    let parser = include_str!("../src/sequence_config/parser/actions.rs");
+    let parser = include_str!("../src/sequence_config/actions.rs");
     let action_source = parser
         .split("fn parse_action(")
         .nth(1)
@@ -164,12 +169,6 @@ fn all_fighter_keys_and_their_exact_parser_bounds_are_documented() {
             continue;
         }
         use kirby_assist_core::fighters::fighter_tuning::*;
-        if (AUTO_SPACING_GROUND_MOVE..=AUTO_SPACING_AERIAL_COMMITMENT).contains(&i)
-            || (AUTO_SPACING_GROUND_SPEED..=AUTO_SPACING_BRAKING_DISTANCE).contains(&i)
-        {
-            section.push_str(&setting);
-            continue;
-        }
         let row = SHEET
             .lines()
             .find(|line| line.starts_with(&format!("| `{key}` |")))
@@ -219,15 +218,18 @@ fn all_recognized_universal_keys_are_documented() {
                 "tech_cooldown_frames" => "40",
                 "tech_lookahead_frames" => "3",
                 "auto_di_survival_speed" => "3",
-                "ledge_trap_range" | "ledge_trap_vertical_range" => "10",
-                "ledge_follow_range" | "ledge_follow_vertical_range" => "40",
-                "ledge_walk_strength" | "turbo_walk_strength" => "0.35",
+                "auto_walk_ledge_percent" | "auto_walk_spacing_percent" => "35",
+                "turbo_walk_strength" => "0.35",
                 "ledge_stand_distance" => "8",
-                "ledge_move_strength" => "0.65",
                 _ => "false",
             };
-            let input = format!("[universal.settings]\n{key}={value}\n");
-            validate(&input);
+            let value = if matches!(key, "control_layout" | "auto_di_mode" | "auto_turn_tilts" | "ledge_grab_button") {
+                format!("\"{value}\"")
+            } else {
+                value.to_owned()
+            };
+            let input = format!("[settings]\n{key}={value}\n");
+            validate_toml(&input);
             assert!(has_word(key), "missing accepted universal key: {key}");
             checked += 1;
         }

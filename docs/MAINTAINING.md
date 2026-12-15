@@ -3,7 +3,7 @@
 ## Keep one owner per topic
 
 - [Architecture](ARCHITECTURE.md): live flow and shared-state boundaries.
-- [Code map](CODE_MAP.md): physical files versus public Rust paths.
+- [Code map](ARCHITECTURE.md#source-map): physical files versus public Rust paths.
 - [Development](DEVELOPMENT.md) and core `docs/DEVELOPER_GUIDE.md`: change workflow
   and compact Rust/API essentials, not duplicate feature manuals.
 - [Timing](OBSERVATIONS_AND_TIMING.md), [ownership](ACTION_OWNERSHIP.md) and
@@ -70,6 +70,6 @@ are unverified candidates, not confirmed bugs or release commitments.
 
 Check telemetry and calibration claims against current code, not old fixtures.
 The plugin now records bounded native observations, available queries, controller
-metadata and capture losses in versioned battle logs; the workbench decodes v1–v5.
+metadata and capture losses in versioned battle logs; the workbench decodes v1–v8.
 This is not exhaustive fight reconstruction or native UDP telemetry. See
 [Workbench](WORKBENCH.md) for coverage, import/export and device-validation limits.

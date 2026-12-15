@@ -582,7 +582,7 @@ fn menu_owned_buttons_block_human_presses_without_erasing_explicit_recipe_inputs
 
 #[test]
 fn held_walk_stop_preserves_retreat_and_only_applies_at_known_ledge_height() {
-    use crate::policies::ledge_position::LedgeSpot;
+    use crate::policies::ledge_trap::LedgeSpot;
     for inward in [-1.0, 1.0] {
         let spot = LedgeSpot {
             edge: [0.0; 2],

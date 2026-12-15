@@ -769,13 +769,13 @@ impl Engine {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/policy_reaction_rules.rs"]
+#[path = "../../tests/unit/policy_reaction_rules.rs"]
 mod tests;
 
 #[cfg(test)]
-#[path = "../../../tests/unit/policy_reaction_combined_trigger.rs"]
+#[path = "../../tests/unit/policy_reaction_combined_trigger.rs"]
 mod combined_trigger_test;
 
 #[cfg(test)]
-#[path = "../../../tests/unit/policy_reaction_activation.rs"]
+#[path = "../../tests/unit/policy_reaction_activation.rs"]
 mod activation_tests;

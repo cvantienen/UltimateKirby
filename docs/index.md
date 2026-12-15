@@ -27,7 +27,7 @@ that an old feature or transport is currently active.
 
 ## Develop and maintain
 
-Read [architecture](ARCHITECTURE.md), [source map](CODE_MAP.md),
+Read [architecture](ARCHITECTURE.md), [source map](ARCHITECTURE.md#source-map),
 [observation provenance](OBSERVATIONS_AND_TIMING.md), and
 [development](DEVELOPMENT.md). [Safety](RUNTIME_SAFETY.md) explains the runtime fences.
 

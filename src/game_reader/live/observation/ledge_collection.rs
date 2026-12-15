@@ -22,7 +22,7 @@ pub(super) type LedgeObservation = (
     GameplayContext,
     Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
     Option<[f32; 2]>,
-    Option<kirby_assist_core::policies::ledge_position::LedgeSpot>,
+    Option<kirby_assist_core::policies::ledge_trap::LedgeSpot>,
 );
 
 // Observation stage: build ordinary Rust values from read-only game calls.

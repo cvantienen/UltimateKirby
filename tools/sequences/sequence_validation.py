@@ -31,9 +31,9 @@ def validate_document(data: bytes, owner: str | None) -> None:
 
 def validate_sequences(data: bytes) -> None:
     parsed = tomllib.loads(data.decode())
-    owners = set(parsed) - {'universal', 'template'}
+    owners = set(parsed) - {'settings', 'menu', 'template'}
     if len(owners) > 1 or owners and set(parsed) != owners:
-        raise ValueError('Use independent config.toml and fighter TOML files, not a combined document')
+        raise ValueError('Use independent configs.toml and fighter TOML files, not a combined document')
     validate_document(data, next(iter(owners)) if owners else None)
 
 
@@ -41,17 +41,17 @@ def validate_sequences(data: bytes) -> None:
 def main():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('file', nargs='?', type=Path, default=PROJECT_ROOT / 'deployment/ultimate/kirby_assist/config.toml')
+    parser.add_argument('file', nargs='?', type=Path, default=PROJECT_ROOT / 'deployment/ultimate/kirby_assist/configs.toml')
     args = parser.parse_args()
     try:
         if args.file.is_dir():
-            files = config_files(args.file / 'config.toml')
-            if 'config.toml' not in files:
-                raise ValueError('config.toml is missing')
+            files = config_files(args.file / 'configs.toml')
+            if 'configs.toml' not in files:
+                raise ValueError('configs.toml is missing')
             for name, data in files.items():
-                validate_document(data, None if name == 'config.toml' else Path(name).stem)
+                validate_document(data, None if name == 'configs.toml' else Path(name).stem)
         else:
-            validate_document(args.file.read_bytes(), None if args.file.name == 'config.toml' else args.file.stem)
+            validate_document(args.file.read_bytes(), None if args.file.name == 'configs.toml' else args.file.stem)
     except (OSError, ValueError) as error:
         parser.exit(1, str(error) + '\n')
     print('TOML checked with runtime parser/catalog; no Switch build or connection.')

@@ -8,7 +8,7 @@ move acceptance. See [Workbench](WORKBENCH.md) for its coverage and limits.
 
 This short page retains a calibration entry point and incoming links; it is not
 an activation guide. See [Workbench](WORKBENCH.md) and
-[Unified networking](UNIFIED_NETWORKING.md) for the current support boundary.
+[Unified networking](WORKBENCH.md#networking-limitation) for the current support boundary.
 
 ## Record a manual trial
 

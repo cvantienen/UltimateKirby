@@ -843,7 +843,7 @@ fn appearance_geometry_edits_round_trip_without_changing_gameplay() {
     );
     assert_eq!(menu.choices, choices);
     assert_eq!(
-        Appearance::parse(&appearance.to_json().unwrap()).unwrap(),
+        Appearance::parse(&appearance.to_toml().unwrap()).unwrap(),
         appearance
     );
     menu.appearance.width = 1200;
@@ -859,9 +859,9 @@ fn appearance_geometry_edits_round_trip_without_changing_gameplay() {
 }
 
 #[test]
-fn legacy_appearance_insets_survive_migration_and_text_does_not_resize_frame() {
+fn appearance_insets_round_trip_and_text_does_not_resize_frame() {
     let appearance =
-        Appearance::parse(r#"{"anchor":2,"offset_x":2,"offset_y":2,"text_size":24}"#).unwrap();
+        Appearance::parse("anchor=2\noffset_x=2\noffset_y=2\ntext_size=24\nposition_x=0\nposition_y=0").unwrap();
     let (position, pivot) = appearance.placement(1280.0, 720.0);
     assert!((position[0] - 25.6).abs() < 0.001);
     assert!((position[1] - 705.6).abs() < 0.001);
@@ -873,11 +873,11 @@ fn legacy_appearance_insets_survive_migration_and_text_does_not_resize_frame() {
         scaled.panel_size(1280.0, 720.0)
     );
     assert_eq!(
-        Appearance::parse(&appearance.to_json().unwrap()).unwrap(),
+        Appearance::parse(&appearance.to_toml().unwrap()).unwrap(),
         appearance
     );
     let clamped =
-        Appearance::parse(r#"{"width":0,"height":9999,"rounding":999,"opacity":0}"#).unwrap();
+        Appearance::parse("width=0\nheight=9999\nrounding=999\nopacity=0").unwrap();
     assert_eq!(
         (
             clamped.width,

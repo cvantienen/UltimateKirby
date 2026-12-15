@@ -770,7 +770,7 @@ fn toast_balances_styles_and_appearance_changes_invalidate_compact_cache() {
     let mut cached = view::build(p, &menu, false, 0).unwrap();
     menu.appearance.theme = 2;
     assert!(!cached.refresh_cursor(p, &menu, false, 0));
-    let saved = menu.appearance.to_json().unwrap();
+    let saved = menu.appearance.to_toml().unwrap();
     menu.appearance = kirby_assist_core::settings_menu::Appearance::parse(&saved).unwrap();
     let rebuilt = view::build(p, &menu, false, 0).unwrap();
     draw(&rebuilt, false);

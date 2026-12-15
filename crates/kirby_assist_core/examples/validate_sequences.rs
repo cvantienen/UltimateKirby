@@ -22,6 +22,11 @@ fn validate(toml_owner: Option<&str>) -> Result<(usize, usize), String> {
 }
 
 fn parse_document(source: &str, owner: Option<&str>) -> Result<Catalog, String> {
+    if owner == Some("config") {
+        let (_, catalog) = kirby_assist_core::central_config::parse(source)?;
+        kirby_assist_core::central_config::appearance(source)?;
+        return Ok(catalog);
+    }
     if let Some(owner) = owner {
         kirby_assist_core::sequence_config::toml_format::validate_owner(
             source,

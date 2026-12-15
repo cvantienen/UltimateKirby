@@ -72,7 +72,7 @@ pub fn validate_owner(source: &str, fighter: Option<&str>) -> Result<(), String>
     for (header, _) in sections(source)? {
         let parts: Vec<_> = header.split('.').collect();
         let valid = match fighter {
-            None => header == "universal.settings" || parts.len() == 2 && parts[0] == "template",
+            None => parts.len() == 2 && parts[0] == "template",
             Some(owner) => {
                 parts[0] == owner
                     && ((parts.len() == 2 && parts[1] == "settings") || parts.len() == 3)

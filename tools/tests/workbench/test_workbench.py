@@ -168,12 +168,12 @@ class HistoryAndLauncherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:
             app = workbench.Workbench(History(Path(folder)))
             with patch.object(app, 'execute', return_value={'exit_code': 0}) as execute:
-                self.assertTrue(app.upload_release('2.2.5', [app.targets()[1]], config_parts=['fighters', 'menu']))
+                self.assertTrue(app.upload_release('2.2.5', [app.targets()[1]], config_parts=['fighters', 'config']))
             argv = execute.call_args.args[0]
             self.assertIn('--smash-closed', argv)
             self.assertIn('--confirm-config', argv)
             self.assertEqual(argv[argv.index('--config-direction') + 1], 'repo-to-switch')
-            self.assertEqual([argv[index + 1] for index, item in enumerate(argv) if item == '--config-part'], ['fighters', 'menu'])
+            self.assertEqual([argv[index + 1] for index, item in enumerate(argv) if item == '--config-part'], ['fighters', 'config'])
 
     def test_upload_both_attempts_fixed_routes_even_after_one_failure(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:

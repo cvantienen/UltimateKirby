@@ -10,7 +10,7 @@ status, physics, hitboxes, move definitions or animation rates.
 1. Name the fighter/controller, mode, installed configuration and reproducible
    trigger. Separate absent detection, policy rejection, lost ownership, stale
    output, missing mapper delivery and missing native acceptance.
-2. Locate the owner using [Code map](CODE_MAP.md). Read one path through
+2. Locate the owner using [Code map](ARCHITECTURE.md#source-map). Read one path through
    configuration → observation → policy → retained state/reset → mapper/receipt.
 3. Fix the smallest owning layer. Reuse existing clocks, parser, ownership and
    native-read cache; do not create parallel implementations.
@@ -44,8 +44,8 @@ See [ownership](ACTION_OWNERSHIP.md), [timing](OBSERVATIONS_AND_TIMING.md) and
 ## Configuration changes
 
 Recipes have explicit holds, releases, waits and predicates; native startup is
-not automatically inserted. `[universal.settings]`, fighter overrides and Rust
-setting defaults can differ. Startup reads `config.toml` and independent
+not automatically inserted. `[settings]`, fighter overrides and Rust
+setting defaults can differ. Startup reads `configs.toml` and independent
 `fighters/<name>.toml`; legacy combined catalogs are not runtime fallbacks.
 External edits require a restart; explicit Training saves update disk and then
 live results through the serialized save path. Keep root menu cache, input

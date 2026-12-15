@@ -24,7 +24,7 @@ from pathlib import Path, PurePosixPath
 
 PROJECT_ROOT = Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", Path(__file__).resolve().parents[2])).expanduser().resolve()
 DEFAULT_RELEASE_ROOT = PROJECT_ROOT.parent
-DEPLOYMENT_CONFIG = PROJECT_ROOT / "deployment/ultimate/kirby_assist/config.toml"
+DEPLOYMENT_CONFIG = PROJECT_ROOT / "deployment/ultimate/kirby_assist/configs.toml"
 PLUGIN = PurePosixPath("atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libkirby_assist.nro")
 def verify_standard_summary(summary: bytes, *, diagnostic=False) -> None:
     """Require an unambiguous selected build label before any connection."""
@@ -103,7 +103,7 @@ def selected_source(version: str, *, diagnostic=False) -> Path:
 
 def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymous',
                  password='', dry_run=False, verify_only=False, version=None,
-                 config_direction=None, fighter=None, include_menu=False,
+                 config_direction=None, fighter=None,
                  repo_config=None, config_confirmed=False, smash_closed=False, config_parts=None, diagnostic=False):
     label, feature = tool_paths.release_mode(diagnostic=diagnostic)
     if source.name.startswith("Diagnostic") and source.name != label:
@@ -127,10 +127,10 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
     plan = tuple((str(root_path / remote), data) for remote, data in payloads)
     print('Plugin verification first; unselected configuration files remain untouched.', flush=True)
     if config_parts is not None:
-        if not config_parts or not set(config_parts) <= {'fighters', 'config', 'menu'}:
-            raise ValueError('Choose fighters, config or menu configuration parts')
-        if config_direction != 'repo-to-switch' or fighter or include_menu:
-            raise ValueError('Configuration parts require repo-to-switch without fighter/include-menu options')
+        if not config_parts or not set(config_parts) <= {'fighters', 'config'}:
+            raise ValueError('Choose fighters or config configuration parts')
+        if config_direction != 'repo-to-switch' or fighter:
+            raise ValueError('Configuration parts require repo-to-switch without fighter options')
         print('Replace configuration parts after plugin verification: ' + ', '.join(config_parts), flush=True)
     for remote, data in plan:
         print(f'  {remote} ({len(data)} bytes; SHA-256 {hashlib.sha256(data).hexdigest()})', flush=True)
@@ -171,7 +171,7 @@ def upload_files(source: Path, host: str, *, port=5000, root='/', user='anonymou
         local = Endpoint('local', str(repo_config or SOURCE.parent))
         remote = Endpoint(target, '/ultimate/kirby_assist', port, host)
         origin, destination = (local, remote) if config_direction == 'repo-to-switch' else (remote, local)
-        config_plan = prepare(origin, destination, fighter, include_menu=include_menu,
+        config_plan = prepare(origin, destination, fighter,
                               **({'parts': config_parts} if config_parts is not None else {}))
         print(config_plan.description, flush=True)
         print(config_plan.details(), flush=True)
@@ -190,10 +190,9 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--password-env", help="Read FTP password from this environment variable")
     parser.add_argument('--config-direction', choices=('repo-to-switch', 'switch-to-repo'))
     parser.add_argument('--fighter', help='only this fighter TOML; omit for the whole configuration folder')
-    parser.add_argument('--include-menu', action='store_true', help='explicitly include separate menu.json')
     parser.add_argument('--repo-config', type=Path)
     parser.add_argument('--config-part', action='append', dest='config_parts',
-                        choices=('fighters', 'config', 'menu'), help='replace only selected parts; repeat to combine')
+                        choices=('fighters', 'config'), help='replace only selected parts; repeat to combine')
     parser.add_argument('--confirm-config', action='store_true')
     parser.add_argument('--smash-closed', action='store_true')
     mode = parser.add_mutually_exclusive_group()
@@ -216,7 +215,7 @@ def main() -> None:
                      dry_run=options.dry_run, verify_only=options.verify_only,
                      version=options.version,
                      config_direction=options.config_direction, fighter=options.fighter,
-                     include_menu=options.include_menu, repo_config=options.repo_config,
+                     repo_config=options.repo_config,
                      config_confirmed=options.confirm_config, smash_closed=options.smash_closed,
                      config_parts=options.config_parts, diagnostic=options.diagnostic)
     except (OSError, RuntimeError) as error:

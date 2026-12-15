@@ -228,6 +228,7 @@ pub(super) fn finish_deferred_clear() {
 
 include!("publish.rs");
 
+
 /// Constructs an ImGui color from normalized RGBA components.
 fn color(r: f32, g: f32, b: f32, a: f32) -> ImVec4_c {
     ImVec4_c {

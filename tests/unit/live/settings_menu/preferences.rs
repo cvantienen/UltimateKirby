@@ -35,7 +35,7 @@ fn appearance_worker_serializes_saves_and_releases_gate_after_join() {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("kirby-appearance-worker-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
-    let path = directory.join("menu.json");
+    let path = directory.join("configs.toml");
     let value = Appearance::default();
     assert!(request_to(value, path.to_str().unwrap().to_owned()).starts_with("Saving appearance"));
     assert!(super::super::save::busy());
@@ -73,7 +73,7 @@ fn failed_appearance_write_releases_gate_and_allows_retry() {
     std::fs::create_dir_all(&directory).unwrap();
     let blocker = directory.join("not-a-directory");
     std::fs::write(&blocker, b"keep").unwrap();
-    let path = blocker.join("menu.json").to_str().unwrap().to_owned();
+    let path = blocker.join("configs.toml").to_str().unwrap().to_owned();
     for _ in 0..2 {
         assert!(request_to(Appearance::default(), path.clone()).starts_with("Saving appearance"));
         process_pending();
@@ -114,18 +114,16 @@ fn appearance_save_defers_when_queue_is_locked_and_never_blocks_input() {
 }
 
 #[test]
-fn malformed_existing_preferences_can_be_replaced_by_valid_appearance() {
+fn malformed_shared_configuration_is_never_replaced_by_appearance_save() {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("kirby-appearance-bounds-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
-    let path = directory.join("menu.json");
-    let replacement = Appearance::default().to_json().unwrap();
-    for original in [vec![b' '; MAX_BYTES + 1], vec![0xff, 0xfe]] {
+    let path = directory.join("configs.toml");
+    for original in [vec![b' '; MAX_BYTES + 1], vec![0xff, 0xfe], b"[settings]\nenabled = invalid".to_vec(), b"[menu]\nscale='large'".to_vec()] {
         std::fs::write(&path, &original).unwrap();
-        write_atomic(path.to_str().unwrap(), &replacement).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), replacement);
-        assert!(!directory.join("menu.json.tmp").exists());
-        assert!(!directory.join("menu.json.menu.rollback").exists());
+        assert!(save_value(path.to_str().unwrap(), Appearance::default()).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert!(!directory.join("configs.toml.tmp").exists());
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -134,7 +132,7 @@ fn malformed_existing_preferences_can_be_replaced_by_valid_appearance() {
 fn appearance_save_creates_missing_directory_and_replaces_shorter_file_exactly() {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("kirby-appearance-first-{}", std::process::id()));
-    let path = directory.join("ultimate/kirby_assist/menu.json");
+    let path = directory.join("ultimate/kirby_assist/configs.toml");
     let name = path.to_str().unwrap();
     let first = Appearance {
         width: 1200,
@@ -142,13 +140,13 @@ fn appearance_save_creates_missing_directory_and_replaces_shorter_file_exactly()
     };
     save_value(name, first).unwrap();
     assert_eq!(
-        Appearance::parse(&read_bounded(name).unwrap()).unwrap(),
+        kirby_assist_core::central_config::appearance(&read_bounded(name).unwrap()).unwrap(),
         first
     );
     let next = Appearance::default();
     save_value(name, next).unwrap();
-    assert_eq!(read_bounded(name).unwrap(), next.to_json().unwrap());
-    assert!(!path.with_file_name("menu.json.tmp").exists());
+    assert_eq!(kirby_assist_core::central_config::appearance(&read_bounded(name).unwrap()).unwrap(), next);
+    assert!(!path.with_file_name("configs.toml.tmp").exists());
     std::fs::remove_dir_all(directory).unwrap();
 }
 
@@ -157,19 +155,58 @@ fn atomic_preferences_replace_previous_settings_and_round_trip() {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("kirby-menu-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
-    let path = directory.join("menu.json");
+    let path = directory.join("configs.toml");
     let name = path.to_str().unwrap();
-    write_atomic(name, &Appearance::default().to_json().unwrap()).unwrap();
+    save_value(name, Appearance::default()).unwrap();
     let expected = Appearance {
         theme: 3,
         scale: 120,
         ..Appearance::default()
     };
-    write_atomic(name, &expected.to_json().unwrap()).unwrap();
+    save_value(name, expected).unwrap();
     assert_eq!(
-        Appearance::parse(&std::fs::read_to_string(&path).unwrap()).unwrap(),
+        kirby_assist_core::central_config::appearance(&std::fs::read_to_string(&path).unwrap()).unwrap(),
         expected
     );
-    assert!(!directory.join("menu.json.tmp").exists());
+    assert!(!directory.join("configs.toml.tmp").exists());
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn queued_appearance_save_merges_latest_external_settings_and_templates() {
+    let _guard = super::super::save_test_guard();
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("kirby-appearance-external-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("configs.toml");
+    std::fs::write(&path, "[settings]\nauto_tech=false\n").unwrap();
+    let value = Appearance { theme: 3, ..Appearance::default() };
+    assert!(request_to(value, path.to_str().unwrap().to_owned()).starts_with("Saving"));
+    let latest = "[settings]\nauto_tech=true\n[menu]\nmetadata={values=[1,2]}\n[template.defend]\nstart_delay=0\nactions='shield:4'\n";
+    std::fs::write(&path, latest).unwrap();
+    process_pending();
+    assert_eq!(poll(value).as_deref(), Some("Appearance saved"));
+    let source = std::fs::read_to_string(&path).unwrap();
+    let (config, catalog) = kirby_assist_core::central_config::parse(&source).unwrap();
+    assert!(config.controls.auto_tech);
+    assert_eq!(catalog.templates.len(), 1);
+    assert!(source.contains("metadata"));
+    assert_eq!(kirby_assist_core::central_config::appearance(&source).unwrap(), value);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn atomic_save_refuses_external_edits_after_merge() {
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("kirby-appearance-conflict-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("configs.toml");
+    let original = "[settings]\nauto_tech=false\n";
+    let latest = "[settings]\nauto_tech=true\n";
+    let text = kirby_assist_core::central_config::with_appearance(original, Appearance::default()).unwrap();
+    std::fs::write(&path, latest).unwrap();
+    assert!(write_atomic(path.to_str().unwrap(), &text, original).unwrap_err().contains("changed"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), latest);
+    assert!(!directory.join("configs.toml.tmp").exists());
     std::fs::remove_dir_all(directory).unwrap();
 }

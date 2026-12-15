@@ -255,8 +255,8 @@ fn config_supports_disabling_and_mode_selection_and_rejects_invalid_thresholds()
         assert!(LiveConfig::parse(&format!("auto_di_survival_speed={value}")).is_err());
     }
     assert!(LiveConfig::parse("auto_di_mode=unknown").is_err());
-    assert!(LiveConfig::parse(include_str!(
-        "../../../deployment/ultimate/kirby_assist/config.txt"
+    assert!(kirby_assist_core::central_config::parse(include_str!(
+        "../../../deployment/ultimate/kirby_assist/configs.toml"
     ))
     .is_ok());
 }

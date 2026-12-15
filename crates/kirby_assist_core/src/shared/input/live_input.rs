@@ -423,6 +423,27 @@ fn finite_in(value: f32, min: f32, max: f32) -> bool {
 }
 
 impl LiveConfig {
+    /// Apply typed TOML settings without interpreting strings as numbers or booleans.
+    pub fn from_toml_table(table: &toml::Table) -> Result<Self, String> {
+        let mut config = Self::default();
+        for (key, value) in table {
+            let valid = match key.as_str() {
+                "control_layout" | "auto_di_mode" | "ledge_grab_button" | "auto_turn_tilts" => value.is_str(),
+                "battle_log_max_mib" | "sequence_input_delay_frames" | "tech_cooldown_frames" | "player_index" => value.is_integer(),
+                "auto_di_survival_speed" | "auto_walk_ledge_percent" | "auto_walk_spacing_percent" | "ledge_stand_distance" | "turbo_walk_strength" | "tech_lookahead_frames" => value.is_integer() || value.as_float().is_some_and(f64::is_finite),
+                _ => value.is_bool(),
+            };
+            if !valid {
+                return Err(format!("settings.{key}: incorrect TOML value type"));
+            }
+            let text = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
+            let setting = Setting { line_number: 1, line: key, value: &text };
+            config.apply(key, &setting).map_err(|e| format!("settings.{key}: {e}"))?;
+        }
+        config.validate()?;
+        Ok(config)
+    }
+
     /// Parses shared `key = value` lines into one validated settings snapshot.
     ///
     /// This parser expects a section body, not `[fighter.settings]` or recipe

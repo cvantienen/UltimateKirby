@@ -23,7 +23,7 @@ A role invokes a helper; a tape requests literal inputs. Retained
 is not offered by the current picker. Remove the old slot if moving a binding.
 
 ```ini
-[universal.settings]
+[settings]
 turbo_walk_strength = 0.35
 ```
 

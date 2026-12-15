@@ -14,18 +14,18 @@ See [reference conventions](../FIGHTERS.md#reference-conventions) before using t
 
 ### Supplied fighter overrides
 
-These preserved supplied values are **not schema fallbacks or installed state**.
+These preserved snapshots are **not reverified schema fallbacks or installed state**.
+Removed walking/range/positioning and counter-default rows are omitted; no
+replacement live values are inferred. Use [current tuning](../FIGHTER_SETTINGS.md).
 Check the active file; omitted keys retain resolved defaults. Dormant tuning
 does not restore removed behavior.
 
 | Key | Supplied value |
 | --- | --- |
-| `walk_strength` | `0.5` |
 | `grab_dodge_padding` | `10` |
 | `tilt_turn_down` | `false` |
 | `tilt_turn_forward` | `false` |
 | `tilt_turn_up` | `true` |
-| `counter_default` | `true` |
 | `counter_startup` | `6` |
 | `counter_margin` | `10` |
 | `counter_half_width` | `10` |
@@ -38,7 +38,7 @@ does not restore removed behavior.
 ### Support and extension boundary
 
 Standalone auto-counter supports Lucina only; tilt-facing tuning rows are also
-available. The preserved override table enables counter and up-tilt facing, disabling down/forward,
+available. The preserved override table estimates counter timing and enables up-tilt facing, disabling down/forward,
 but current settings and native admission must be checked. Counter estimates
 never shorten native startup.
 

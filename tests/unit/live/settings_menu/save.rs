@@ -186,15 +186,15 @@ fn first_save_rejects_a_catalog_created_after_the_initial_read() {
 #[test]
 fn replacement_error_names_the_actual_file_and_preserves_it() {
     let directory = Directory::new();
-    let path = directory.0.join("menu.json");
-    let temp = directory.0.join("menu.json.tmp");
-    let original = "{}";
+    let path = directory.0.join("configs.toml");
+    let temp = directory.0.join("configs.toml.tmp");
+    let original = "[menu]\nscale=100";
     fs::write(&path, original).unwrap();
-    fs::write(&temp, "{\"scale\":120}").unwrap();
+    fs::write(&temp, "[menu]\nscale=120").unwrap();
     let error = replace_file(&path, &temp, original, |_, _| {
         Err(io::Error::new(io::ErrorKind::PermissionDenied, "read-only storage"))
     }).unwrap_err();
-    assert!(error.contains("menu.json"));
+    assert!(error.contains("configs.toml"));
     assert!(!error.contains("yoshi.toml"));
     assert!(error.contains("read-only storage"));
     assert_eq!(fs::read_to_string(path).unwrap(), original);

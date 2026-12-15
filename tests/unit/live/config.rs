@@ -80,13 +80,10 @@ fn startup_preserves_authored_mode_swap_slots_without_migration() {
 }
 
 #[test]
-fn startup_settings_use_only_universal_section_or_rust_defaults() {
-    assert!(!catalog_settings(&Catalog::default()).unwrap().controls.auto_tech);
-    let catalog = Catalog::parse("[universal.settings]\nauto_tech=true\n").unwrap();
-    let config = catalog_settings(&catalog).unwrap();
+fn startup_settings_use_only_central_section_or_rust_defaults() {
+    let (config, _) = kirby_assist_core::central_config::parse("").unwrap();
+    assert!(!config.controls.auto_tech);
+    let (config, _) = kirby_assist_core::central_config::parse("[settings]\nauto_tech=true\n").unwrap();
     assert!(config.controls.auto_tech);
-    assert_eq!(config.controls.auto_mash, LiveConfig::default().controls.auto_mash);
-    let mut catalog = Catalog::default();
-    catalog.universal = Some("unknown_setting=true".into());
-    assert!(catalog_settings(&catalog).unwrap_err().contains(CONFIG_PATH));
+    assert!(kirby_assist_core::central_config::parse("[universal.settings]\nauto_tech=true").is_err());
 }

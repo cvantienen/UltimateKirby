@@ -144,14 +144,14 @@ Paths are relative to the repository root:
 | Input-policy tuning schema | `crates/kirby_assist_core/src/fighters/fighter_tuning.rs` |
 | Native stats and move-frame catalog | `data/Ultimate_stats.json` |
 | Recipe/override assets | `deployment/ultimate/kirby_assist/fighters/<fighter>.toml` |
-| Independent shared settings/templates | `deployment/ultimate/kirby_assist/config.toml` |
+| Independent shared settings/templates | `deployment/ultimate/kirby_assist/configs.toml` |
 | Shared input runner | `crates/kirby_assist_core/src/policies/ledge_trap.rs` |
 
 Individual pages contain marked generated reference blocks plus maintained
 Configure/support guidance. All 90 pages and this index were refreshed from the
 explicitly authorized 91 assets: `data/Ultimate_stats.json` and each registered
 `deployment/ultimate/kirby_assist/fighters/<profile>.toml` file. No shared
-`config.toml` or other data/deployment contents were needed for this generation.
+`configs.toml` or other data/deployment contents were needed for this generation.
 
 `tools/maintenance/update_fighter_docs.py` reads independently owned fighter
 TOML, preserving authored choice order, defaults and text outside generated

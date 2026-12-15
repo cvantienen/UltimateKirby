@@ -1,11 +1,11 @@
 # Training handoff and honest monitoring
 
 Current source supports controller handoff, Training recipe editing/testing and
-bounded native v5 Battle Logs, **not native UDP telemetry or calibration-result
+bounded native v8 Battle Logs, **not native UDP telemetry or calibration-result
 streams**. Workbench imports/retrieves recorded files rather than monitoring a
 live publisher. See [Workbench](WORKBENCH.md),
 [recording coverage](WORKBENCH.md#battle-recordings) and
-[networking status](UNIFIED_NETWORKING.md).
+[networking status](WORKBENCH.md#networking-limitation).
 
 ## Menu versus Training passthrough
 
@@ -45,7 +45,7 @@ For a repeatable manual trial:
 The old Switch UDP 4244 / desktop UDP 4245 streams and diagnostic echo listener
 are not implemented. Workbench live monitor, telemetry dashboard, event-feed and
 raw stream capture views are removed; recorded Battle Logs import/playback remain.
-See [networking](UNIFIED_NETWORKING.md) and [Workbench](WORKBENCH.md).
+See [networking](WORKBENCH.md#networking-limitation) and [Workbench](WORKBENCH.md).
 
 Recorded times are measured microseconds (1000 = 1 ms), not verified FPS or
 network delay. Draw gaps include pauses/loading; inclusive timings can overlap.
@@ -81,6 +81,6 @@ contracts; physical grouping does not create new switches or independent locks.
 For a report, provide installed package/hash, controller layout, fighter, mode/
 binding, exact trigger, expected behavior and observed native result. Retain original
 crash reports locally and protect private data. Current plugin cannot supply the old
-telemetry/calibration streams; v5 files can provide only their recorded observations
+telemetry/calibration streams; v8 files can provide only their recorded observations
 and loss/coverage evidence. Host checks cannot certify installed ABI, online timing,
 renderer stability or a resolved hardware crash. Build/deploy requires a separate request.

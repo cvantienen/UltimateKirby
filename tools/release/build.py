@@ -6,7 +6,7 @@ this script's location, not the shell's current directory. Cargo/Skyline must
 already be installed. An optional --cargo-home can select an isolated cache if
 the normal cache has permission problems.
 Pass --diagnostic for same-binary passive/live execution controlled by
-five independent [universal.settings] diagnostic_*_enabled booleans (all default false).
+five independent configs.toml [settings] diagnostic_*_enabled booleans (all default false).
 Pass -upload to run the fixed multi-Switch uploader after packaging succeeds.
 The repository retains the latest release ZIP/tree for each selected build mode.
 Latestbuild-<version>/ beside the project receives the flat Standard files,
@@ -188,7 +188,7 @@ See the packaged guides for controller mappings, menus and device verification.
     if diagnostic:
         install = f"""Kirby Assist {RELEASE_VERSION} - Diagnostic BUILD
 
-In [universal.settings], configure diagnostic_assistance_enabled,
+In configs.toml [settings], configure diagnostic_assistance_enabled,
 diagnostic_menu_enabled, diagnostic_master_switch_enabled,
 diagnostic_recording_enabled and diagnostic_attack_tracking_enabled.
 All default false. Enable one system at a time and fully restart Smash without

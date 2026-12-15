@@ -16,6 +16,7 @@
 // Follow canonical config, fighters, policies, runtime and shared module paths.
 
 pub mod config;
+pub mod central_config;
 /// Fighter reference facts, profiles, native state tables and fighter-specific policies.
 pub mod fighters;
 #[path = "shared/input/live_input.rs"]

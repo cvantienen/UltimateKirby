@@ -475,8 +475,8 @@ fn constant_mode_defaults_on_and_can_be_disabled_in_config() {
             .auto_spot_dodge
     );
     assert!(LiveConfig::parse("auto_spot_dodge=wrong").is_err());
-    assert!(LiveConfig::parse(include_str!(
-        "../../../deployment/ultimate/kirby_assist/config.txt"
+    assert!(kirby_assist_core::central_config::parse(include_str!(
+        "../../../deployment/ultimate/kirby_assist/configs.toml"
     ))
     .is_ok());
 }

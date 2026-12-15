@@ -174,7 +174,7 @@ mod visits {
         finite2, finite_opponent, is_hanging, is_ledge_option, AssistSettings, ControllerOutput,
         GameplayContext, LedgeTrap, Opponent,
     };
-    use crate::policies::ledge_position::LedgeSpot;
+    use super::LedgeSpot;
 
     /// Runtime Smash data carried by `Visit`.
     #[derive(Clone, Copy)]
@@ -361,6 +361,14 @@ use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::observations::gameplay::GameplayContext;
 use crate::shared::observations::gameplay::Opponent;
 pub use visits::LedgeVisits;
+
+/// Runtime Smash data carried by `LedgeSpot`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LedgeSpot {
+    pub edge: [f32; 2],
+    pub inward: f32,
+}
+
 
 /// `DPAD_DOWN` is a configuration value used by the Smash runtime.
 pub const DPAD_DOWN: u32 = crate::shared::native_input::MAPPER_DPAD_DOWN;

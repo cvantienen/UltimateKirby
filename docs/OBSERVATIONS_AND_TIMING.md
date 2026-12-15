@@ -197,7 +197,7 @@ core `shared/survival/tech_input.rs::TechInput` schedules Guard release/press an
 matching mapper acknowledgment. Reserved launch is pending movement during
 hitstop, not actual displacement. Airborne motion alone does not authorize tech.
 
-The native v5 battle logger retains bounded callback observations, typed auxiliary
+The native v8 battle logger retains bounded callback observations, typed auxiliary
 query results, physical/final mapped controller copies where available, and loss/
 coverage metadata. It is not a UDP stream, result-card service or simulation-frame
 recorder. Query/controller timestamps are observation times; loss ranges do not

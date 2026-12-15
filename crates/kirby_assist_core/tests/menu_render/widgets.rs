@@ -424,7 +424,7 @@ fn fighter_numeric_settings_use_cached_typed_rails_without_mutating_defaults() {
                 _ => panic!("unconverted fighter setting: {label}"),
             }
         }
-    assert!(numeric > 0 && toggles > 0);
+    assert!(numeric > 0 && toggles == 0);
     assert_eq!(
         original,
         (
@@ -437,7 +437,7 @@ fn fighter_numeric_settings_use_cached_typed_rails_without_mutating_defaults() {
 }
 
 #[test]
-fn combined_reactions_and_assists_render_section_headers_and_compact_controls() {
+fn assistance_page_keeps_toggles_separate_and_renders_compact_controls() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
@@ -449,8 +449,8 @@ fn combined_reactions_and_assists_render_section_headers_and_compact_controls() 
         full::render(&snapshot, 1280.0, 720.0);
     }
     let text = TRACE.with(|t| t.borrow().text.clone());
-    assert!(text.iter().any(|line| line == "REACTIONS"));
-    assert!(text.iter().any(|line| line == "ASSISTS"));
+    assert!(!text.iter().any(|line| line == "REACTIONS"));
+    assert!(text.iter().any(|line| line.contains("Auto Walk")));
     let controls = snapshot.direct_controls.as_ref().unwrap().to_str().unwrap();
     assert!(controls.contains("Hold L: D-pad"));
     assert!(controls.contains("R3 actions"));

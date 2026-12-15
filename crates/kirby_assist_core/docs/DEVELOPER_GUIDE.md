@@ -72,11 +72,8 @@ create isolated execution, new locks or universal delivery semantics.
 
 ## Execution and extension
 
-The generic `AssistRuntime` reads human input, context and observation, evaluates
-`AssistEngine` and writes a decision. Missing human input means no write; retaining
-adapters need a watchdog. Missing context/observation with human input writes
-physical input. The native plugin instead uses separate observation/mapper
-callbacks and shared retained state.
+The native plugin uses separate observation/mapper callbacks and shared retained
+state; portable policy evaluation is not a generic callback coordinator.
 
 Never feed assisted output back as next physical input. Propose `ControllerOutput`
 and submit an admissible `shared::controller::action_owner::Intent`; matching
@@ -159,10 +156,14 @@ These remain predictions against estimated bodies, not exact hurtbox collision
 or guaranteed online reactions. No forecast changes native physics or status.
 
 Profiles supply identity/reference facts, not compiled recipes. Parse/validate
-catalogs at startup/save time. `[universal.settings]`, fighter overrides and Rust
-setting defaults differ. Native startup reads `config.toml` plus independent
+catalogs at startup/save time. `[settings]`, fighter overrides and Rust
+setting defaults differ. Native startup reads `configs.toml` plus independent
 `fighters/<name>.toml`; missing fighter recipes leave empty menus and legacy
-combined files are not runtime fallbacks. Saved tapes are feature-specific;
+combined files are not runtime fallbacks. The central file owns `[settings]`,
+`[menu]` and `[template.id]` only. Menu appearance saves merge only `[menu]`,
+preserving settings/templates; malformed existing TOML is not overwritten.
+Old `config.toml`, `config.txt` and `menu.json` are not read or migrated.
+Saved tapes are feature-specific;
 there is no universal confirmed-combo backend.
 
 ## Checks and maintenance
@@ -185,8 +186,7 @@ The native menu keeps pure layout, glyph normalization and text-cache helpers in
 portable harnesses exercise these without installing native hooks.
 
 Compatibility APIs are not proof of executable features: reserved
-`ScenarioAction::PlaybackSlot`/`RecordingSlot`, legacy `AssistSettings` fields
-and hidden-but-loadable built-in tokens remain intact. Removing these requires
+`ScenarioAction::PlaybackSlot`/`RecordingSlot`, hidden-but-loadable built-in tokens remain intact. Removing these requires
 an explicit public-API/saved-setting migration decision.
 
 The root native menu delegates derived settings/rules to `cache.rs`, controller
@@ -194,9 +194,11 @@ edit/save routing to `input.rs`, and worker reconciliation to `completion.rs`.
 Completion checks fighter/recipe identity and saved snapshots, preserving newer
 unsaved edits. Save work runs on the serialized worker, not rendering/input
 callbacks; mapper maintenance consumes results. Host fixtures cannot certify
-Skyline filesystem behavior. Controls/appearance belong in user guides.
+Skyline filesystem behavior. The shared production publisher remains in `src/live/settings_menu/publish.rs`;
+`tests/menu_render/publisher.rs` includes that exact source, avoiding duplicated
+publisher tests or a larger native harness. Controls/appearance belong in user guides.
 
-The root `game_reader` sampler/lease, query/controller collection and v5 recorder
+The root `game_reader` sampler/lease, query/controller collection and v8 recorder
 are separate responsibilities from these portable policies and menu models.
 See [Telemetry](TELEMETRY.md) for exact wire sizes and incomplete coverage; do not
 turn logger metadata into new native scans or a claim of full reconstruction.
@@ -211,5 +213,5 @@ cargo test --manifest-path crates/kirby_assist_core/Cargo.toml --offline --all-t
 Host evidence does not prove device ABI, timing, performance or perfect parity.
 Do not build, deploy or upload the Switch plugin as part of host-only validation.
 See
-[Code map](../../../docs/CODE_MAP.md), [safety](../../../docs/RUNTIME_SAFETY.md)
+[Code map](../../../docs/ARCHITECTURE.md#source-map), [safety](../../../docs/RUNTIME_SAFETY.md)
 and [telemetry](TELEMETRY.md).

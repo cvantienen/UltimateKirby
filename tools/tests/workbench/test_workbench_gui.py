@@ -50,8 +50,8 @@ class GuiTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(dir=Path.cwd())
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        source = self.root / 'config.toml'
-        source.write_bytes(b'[universal.settings]\nenabled=true\n')
+        source = self.root / 'configs.toml'
+        source.write_bytes(b'[settings]\nenabled=true\n')
         (self.root / 'fighters').mkdir()
         for name, value in [('SOURCE', source)]:
             mocked = patch.object(sources, name, value)
@@ -63,7 +63,7 @@ class GuiTests(unittest.TestCase):
 
     def test_loopback_routes_preserve_auth_and_remove_monitor_without_device_calls(self):
         self.app.offline_smoke = True
-        self.app.preferences.update(gui_source_file=str(self.root / 'saved-config.toml'))
+        self.app.preferences.update(gui_source_file=str(self.root / 'saved-configs.toml'))
         urls = queue.Queue()
         failures = []
         from workbench_local_broker import LocalBroker
@@ -95,7 +95,7 @@ class GuiTests(unittest.TestCase):
                 self.assertEqual(code, 200)
                 token = json.loads(re.search(r'const TOKEN\s*=\s*("[0-9a-f]+")', html)[1])
                 initial = json.loads(re.search(r'INITIAL\s*=\s*(\{[^\n]+\})', html)[1])
-                self.assertEqual(initial['source_file'], str(self.root / 'saved-config.toml'))
+                self.assertEqual(initial['source_file'], str(self.root / 'saved-configs.toml'))
                 self.assertEqual(initial['destination_file'], '/ultimate/kirby_assist')
                 self.assertIn('cdn.jsdelivr.net', headers['Content-Security-Policy'])
                 self.assertEqual(request('GET', '/ui/operations.js')[0], 200)
@@ -190,7 +190,7 @@ const code = fs.readFileSync('tools/workbench_ui/operations.js', 'utf8');
 const inputs = Object.fromEntries(['helper', 'arguments', 'source', 'sourceFile', 'destination', 'destinationFile']
   .map(id => [id, {value: '', addEventListener(event, fn) { this[event] = fn; }}]));
 let accepted = false, prompts = 0, calls = [], invalidations = 0;
-const context = {$: id => inputs[id], INITIAL: {file: '/repo/config.toml'},
+const context = {$: id => inputs[id], INITIAL: {file: '/repo/configs.toml'},
   confirm: () => { prompts++; return accepted; },
   run: (...args) => calls.push(args), invalidate: () => invalidations++};
 vm.createContext(context);
@@ -209,7 +209,7 @@ vm.runInContext(code.slice(code.indexOf('for (const [endpoint, file]'), code.ind
 inputs.destination.value = 'switch2'; inputs.destination.change();
 assert.equal(inputs.destinationFile.value, '/ultimate/kirby_assist');
 inputs.source.value = 'local'; inputs.source.change();
-assert.equal(inputs.sourceFile.value, '/repo/config.toml'); assert.equal(invalidations, 2);
+assert.equal(inputs.sourceFile.value, '/repo/configs.toml'); assert.equal(invalidations, 2);
 '''
         subprocess.run(['node', '-e', script], check=True, capture_output=True, text=True)
 
@@ -447,7 +447,7 @@ input('ready').checked = true;
 
 
     def test_upload_passes_only_checked_replacement_parts(self):
-        for parts in (('fighters',), ('config',), ('menu',), ('fighters', 'config', 'menu')):
+        for parts in (('fighters',), ('config',), ('fighters', 'config')):
             with self.subTest(parts=parts), patch.object(self.app, 'run'), \
                  patch.object(self.app, 'upload_release', return_value=True) as upload:
                 self.gui.perform({'action': 'upload', 'version': '2.2.5', 'target': 'switch2', 'ready': True,
@@ -457,19 +457,18 @@ input('ready').checked = true;
     def test_verify_does_not_replace_checked_configuration(self):
         with patch.object(self.app, 'run'), patch.object(self.app, 'upload_release', return_value=True) as upload:
             self.gui.perform({'action': 'verify', 'version': '2.2.5', 'target': 'switch2',
-                              'replace_fighters': True, 'replace_config': True, 'replace_menu': True})
+                              'replace_fighters': True, 'replace_config': True})
         assert upload.call_args.kwargs == {'verify': True}
 
-    def test_folder_preview_and_commit_keep_boolean_menu_form_state(self):
+    def test_folder_preview_and_commit_include_consolidated_config(self):
         origin, destination = self.root / 'repo', self.root / 'device'
         for root in (origin, destination):
             root.mkdir()
             (root / 'fighters').mkdir()
-            (root / 'config.toml').write_text('[universal.settings]\nenabled=true\n')
+            (root / 'configs.toml').write_text('[settings]\nenabled=true\n')
             (root / 'fighters/kirby.toml').write_text('[kirby.settings]\nenabled=true\n')
         result = self.gui.perform({'action': 'preview', 'source': 'local', 'destination': 'local',
                                   'source_file': str(origin), 'destination_file': str(destination)})
-        assert result['form']['include_menu'] is False
         assert len(result['files']) == 2
         saved = self.gui.perform({'action': 'commit', 'plan_id': self.gui.plan_id, 'confirmed': True})
         assert saved['unchanged']
@@ -582,7 +581,7 @@ input('ready').checked = true;
             run.assert_called_once()
 
 
-EDITED = b"[universal.settings]\nx=1\n[kirby.neutral.a]\nstart_delay=0\nactions=a:4\n[yoshi.roll.p]\nstart_delay=0\nactions=b:4\n"
+EDITED = b"[settings]\nx=1\n[kirby.neutral.a]\nstart_delay=0\nactions=a:4\n[yoshi.roll.p]\nstart_delay=0\nactions=b:4\n"
 
 
 class BreakdownTests(unittest.TestCase):
@@ -590,9 +589,9 @@ class BreakdownTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(dir=Path.cwd())
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.source = self.root / 'kirby_assist' / 'config.toml'
+        self.source = self.root / 'kirby_assist' / 'configs.toml'
         (self.source.parent / 'fighters').mkdir(parents=True)
-        self.source.write_bytes(b'[universal.settings]\nx=1\n')
+        self.source.write_bytes(b'[settings]\nx=1\n')
         (self.source.parent / 'fighters' / 'yoshi.toml').write_bytes(b'[yoshi.roll.p]\nstart_delay = 0\nactions = \"b:4\"\n')
         (self.source.parent / 'fighters' / 'retired.toml').write_bytes(b'[retired.neutral.a]\nactions=\"wait:0\"\n')
         self.app = workbench.Workbench(History(self.root / 'state'))
@@ -630,7 +629,7 @@ class BreakdownTests(unittest.TestCase):
         self.assertEqual(result['removed'], ['retired'])
         self.assertFalse((self.source.parent / 'fighters' / 'retired.toml').exists())
         self.assertIn(b'actions = \"a:4\"', (self.source.parent / 'fighters' / 'kirby.toml').read_bytes())
-        self.assertEqual(set(gui.sources.config_files(self.source)), {"config.toml", "fighters/kirby.toml", "fighters/yoshi.toml"})
+        self.assertEqual(set(gui.sources.config_files(self.source)), {"configs.toml", "fighters/kirby.toml", "fighters/yoshi.toml"})
         self.assertTrue(Path(result['backup']).is_dir())
 
     def test_breakdown_rejects_post_preview_edits_and_file_membership_changes(self):
@@ -727,8 +726,8 @@ class FighterEditorTests(unittest.TestCase):
     def test_split_repository_sources_are_edited_per_fighter_file(self):
         source = self.root / 'kirby_assist'
         (source / 'fighters').mkdir(parents=True)
-        universal = source / 'config.toml'
-        universal.write_bytes(b'[universal.settings]\nx=1\n')
+        universal = source / 'configs.toml'
+        universal.write_bytes(b'[settings]\nx=1\n')
         fighter = source / 'fighters/kirby.toml'
         fighter.write_bytes(self.file.read_bytes())
         other = source / 'fighters/yoshi.toml'
@@ -740,7 +739,7 @@ class FighterEditorTests(unittest.TestCase):
             self.gui.perform({'action': 'editor-commit', 'plan_id': preview['plan_id'], 'confirmed': True})
         self.assertIn(b'a:12', fighter.read_bytes())
         self.assertEqual(other.read_bytes(), b'[yoshi.roll.p]\nactions="b:4"\n')
-        self.assertEqual(universal.read_bytes(), b'[universal.settings]\nx=1\n')
+        self.assertEqual(universal.read_bytes(), b'[settings]\nx=1\n')
 
 
 if __name__ == '__main__':
