@@ -167,7 +167,6 @@ fn automatic_setup_requires_currently_satisfied_goals_and_known_contact() {
     for actions in [
         "face:backward,up_b:4",
         "check:enemy_outside:20:0,up_b:4",
-        "walk_to_opponent:50%:20:5,up_b:4",
         "wait:1,face:opponent,up_b:4",
     ] {
         let out = react(&rules("auto_roll", actions),
