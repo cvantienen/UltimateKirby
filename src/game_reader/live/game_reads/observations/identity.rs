@@ -80,7 +80,24 @@ pub(crate) unsafe fn recording_active() -> Option<bool> {
     Some(true)
 }
 
+/// Native entry count can include reserved entries without active fighters.
+pub(crate) unsafe fn recording_entry_count() -> Option<i32> {
+    let manager = active_fighter_manager()?;
+    let count = game::entry_count(manager);
+    ((1..=8).contains(&count) && fighter_manager_instance() == Some(manager)
+        && game::is_ready_go(manager) && !game::is_result(manager))
+        .then_some(count)
+}
+
 pub(crate) unsafe fn fighter_stock_count(id: u32) -> Option<u64> {
+    read_fighter_information(id, |information| game::stock_count(information))
+}
+
+pub(crate) unsafe fn fighter_is_cpu(id: u32) -> Option<bool> {
+    read_fighter_information(id, |information| game::is_cpu(information))
+}
+
+unsafe fn read_fighter_information<T>(id: u32, read: impl FnOnce(*mut game::Object) -> T) -> Option<T> {
     let manager = active_fighter_manager()?;
     if !game::is_ready_go(manager) || !game::is_active(id) {
         return None;
@@ -93,7 +110,7 @@ pub(crate) unsafe fn fighter_stock_count(id: u32) -> Option<u64> {
     if !game::object_pointer_aligned(information) {
         return None;
     }
-    let stocks = game::stock_count(information);
+    let value = read(information);
     if fighter_manager_instance() != Some(manager) || !game::is_ready_go(manager)
         || game::is_result(manager) || !game::is_active(id)
         || game::game_entry_id(id) != entry
@@ -101,7 +118,7 @@ pub(crate) unsafe fn fighter_stock_count(id: u32) -> Option<u64> {
     {
         return None;
     }
-    Some(stocks)
+    Some(value)
 }
 
 pub(super) use game::game_entry_id;

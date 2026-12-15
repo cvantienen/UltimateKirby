@@ -84,11 +84,11 @@ pub(super) use threats::{incoming_fighter_attack, incoming_fighter_assessment};
 pub(super) use stage::{ground_support, native_air_physics};
 pub(super) use opponents::{posture_opponent, spacing_opponent_ranked, combat_targets, rule_targets,
     RuleTargetQuery, tracked_ledge_clock, nearest_ledge_opponent, grab_targets};
-pub(crate) use identity::{battle_menu_ready_go, fighter_stock_count, recording_active, recording_result, recording_match_result};
+pub(crate) use identity::{battle_menu_ready_go, fighter_is_cpu, fighter_stock_count, recording_active, recording_entry_count, recording_result, recording_match_result};
 use identity::{active_fighter_manager, fighter_manager_instance, game_entry_id};
 #[path = "fighter_roster.rs"]
 mod fighter_roster;
-pub(crate) use fighter_roster::{fighter_ids, human_fighter, valid_local_route};
+pub(crate) use fighter_roster::{fighter_ids, human_fighter, roster_with_missing_entries, valid_local_route};
 
 /// Tests axis-aligned absolute X/Y deltas against the supplied bounds.
 pub(super) fn within_observation_range(

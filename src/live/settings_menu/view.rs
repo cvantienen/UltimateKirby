@@ -121,8 +121,9 @@ pub(super) struct Snapshot {
     pub(super) location: CString,
     pub(super) position: CString,
     pub(super) actions_open: bool,
-    pub(super) direct_controls: Option<CString>,
     pub(super) battle_logs: bool,
+    pub(super) battle_log_section: usize,
+    pub(super) battle_log_scroll: u8,
     #[cfg(test)]
     pub(super) details: Vec<Detail>,
     #[cfg(test)]
@@ -788,7 +789,8 @@ pub(super) fn build(
             _ => "Restore and save",
         }
     } else if selection.battle_logs_page() {
-        "Recording status"
+        MenuSelection::BATTLE_LOG_SECTIONS.get(selection.battle_log_section)
+            .copied().unwrap_or("Overview")
     } else if selection.recipe_editing {
         "Sequence editor"
     } else if selection.preview_slot.is_some() {
@@ -811,36 +813,28 @@ pub(super) fn build(
     };
     let location = text_cache::copy_text(&format!("{} / {section}", profile.name))?
         .ok_or("Invalid menu location")?;
+    let training_category = if selection.training_category as usize >= categories.len() {
+        if selection.tuning_page { 3 } else if selection.modes_menu { 2 } else if selection.button_menu { 1 } else { 0 }
+    } else {
+        selection.training_category
+    };
     let cursor = panel.focus.map(|i| (i, body.len())).or_else(|| {
         values.iter().position(|v| v.row == selection.row).map(|i| (i, values.len()))
     });
     let position = match cursor {
+        _ if selection.battle_logs_page() && !actions_open => format!("{} / {}",
+            selection.battle_log_section + 1, MenuSelection::BATTLE_LOG_SECTIONS.len()),
         Some((i, n)) if i < n => format!("{} / {n}", i + 1),
-        _ => format!("Page {} / {}", selection.training_category as usize + 1, categories.len()),
+        _ => format!("Page {} / {}", training_category as usize + 1, categories.len()),
     };
     let position = CString::new(position).unwrap();
-    let legend = if actions_open {
-        c"Hold L: Up/Down action | Right activate | R3 close actions | ZL previous page | ZR next page | Minus close"
-    } else if selection.battle_logs_page() {
-        c"Hold L: ZL previous page | ZR next page | Minus close"
-    } else if selection.tuning_page {
-        c"Hold L: Up/Down setting | Left/Right value | R3 actions | ZL previous page | ZR next page | Minus close"
-    } else if selection.recipe_editing {
-        c"Hold L: Up/Down field | Left/Right value | R3 actions | ZL previous page | ZR next page | Minus close"
-    } else {
-        c"Hold L: D-pad adjust | R3 actions | ZL previous page | ZR next page | Minus close"
-    };
-    let direct_controls = Some(if panel.focus.is_some() && !body.is_empty() {
-        CString::new(format!("{} | {}", legend.to_string_lossy(), position.to_string_lossy())).unwrap()
-    } else {
-        legend.to_owned()
-    });
     Ok(Snapshot {
         location,
         position,
         actions_open,
-        direct_controls,
         battle_logs: selection.battle_logs_page(),
+        battle_log_section: selection.battle_log_section,
+        battle_log_scroll: selection.battle_log_scroll,
         #[cfg(test)]
         details,
         #[cfg(test)]
@@ -874,7 +868,7 @@ pub(super) fn build(
         training_tab_focus: selection.training_tab_focus,
         #[cfg(test)]
         training_categories_active: selection.training_categories_active,
-        training_category: selection.training_category,
+        training_category,
         #[cfg(test)]
         category_controls: !selection.managing()
             && (!selection.recipe_editing || selection.tuning_page)

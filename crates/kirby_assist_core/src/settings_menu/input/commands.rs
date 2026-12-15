@@ -1,9 +1,19 @@
 use super::*;
 
+const PAGE_ACTIONS: [&str; MenuSelection::TRAINING_CATEGORIES.len()] = [
+    "Go to Ledge",
+    "Go to Buttons",
+    "Go to Assistance",
+    "Go to Fighter settings",
+    "Go to Appearance",
+    "Go to Battle logs",
+];
+
 impl MenuSelection {
     pub fn menu_actions(&self) -> Vec<&'static str> {
         let mut actions = vec!["Return to page", "Back"];
         if self.battle_logs_page() {
+            self.append_page_actions(&mut actions);
             return actions;
         }
         if self.appearance_page() {
@@ -53,7 +63,14 @@ impl MenuSelection {
         {
             actions.push("Change focused field");
         }
+        self.append_page_actions(&mut actions);
         actions
+    }
+
+    fn append_page_actions(&self, actions: &mut Vec<&'static str>) {
+        actions.extend(PAGE_ACTIONS.iter().copied().enumerate()
+            .filter(|(index, _)| *index != self.training_category as usize)
+            .map(|(_, label)| label));
     }
 
     pub(super) fn page_cycle_input(&mut self, s: &Sample) -> Option<u32> {
@@ -100,6 +117,28 @@ impl MenuSelection {
             return None;
         }
         if self.battle_logs_page() {
+            let vertical = matches!(s.pad, DPAD_UP | DPAD_DOWN);
+            let horizontal = matches!(s.pad, DPAD_LEFT | DPAD_RIGHT);
+            let repeat = self.hold.step(if vertical { s.pad } else { 0 });
+            if horizontal && s.pad_pressed() {
+                self.battle_log_section = cycle(
+                    self.battle_log_section,
+                    Self::BATTLE_LOG_SECTIONS.len(),
+                    s.pad == DPAD_RIGHT,
+                );
+                self.battle_log_scroll = 0;
+                self.content_changed();
+            } else if vertical && (s.pad_pressed() || repeat) {
+                let previous = self.battle_log_scroll;
+                self.battle_log_scroll = if s.pad == DPAD_DOWN {
+                    previous.saturating_add(1).min(8)
+                } else {
+                    previous.saturating_sub(1)
+                };
+                if previous != self.battle_log_scroll {
+                    self.content_changed();
+                }
+            }
             return Some(s.consume(MAPPER_L | EDITOR_OWNED_BUTTONS));
         }
         let command = s.pressed & EDITOR_OWNED_BUTTONS;
@@ -260,6 +299,10 @@ impl MenuSelection {
     }
 
     pub(super) fn activate_menu_action(&mut self, presets: &MenuPresets, s: &Sample, action: &str) {
+        if let Some(category) = PAGE_ACTIONS.iter().position(|candidate| *candidate == action) {
+            self.set_training_category(category as u8);
+            return;
+        }
         let mut command = *s;
         command.pad = 0;
         let button = match action {
@@ -396,3 +439,17 @@ impl MenuSelection {
 #[cfg(test)]
 #[path = "../../../tests/unit/settings_menu_input_commands.rs"]
 mod test_helpers;
+
+
+#[cfg(test)]
+#[test]
+fn every_page_offers_direct_jumps_to_the_other_five_pages() {
+    let mut selection = MenuSelection::default();
+    for (active, _) in PAGE_ACTIONS.iter().enumerate() {
+        selection.set_training_category(active as u8);
+        let actions = selection.menu_actions();
+        for (index, action) in PAGE_ACTIONS.iter().enumerate() {
+            assert_eq!(actions.contains(action), index != active);
+        }
+    }
+}

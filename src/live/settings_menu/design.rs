@@ -57,7 +57,7 @@ unsafe fn surface_width(height: f32, width: f32, scale: f32, tint: ImVec4_c, sel
             tint.x,
             tint.y,
             tint.z,
-            if selected { 0.22 } else { 0.045 },
+            if selected { 0.30 } else { 0.065 },
         )),
         4.0 * scale,
         0 as _,
@@ -67,7 +67,7 @@ unsafe fn surface_width(height: f32, width: f32, scale: f32, tint: ImVec4_c, sel
             draw,
             p,
             ImVec2_c {
-                x: p.x + 3.0 * scale,
+                x: p.x + 4.0 * scale,
                 y: p.y + height,
             },
             igGetColorU32_Vec4(tint),

@@ -50,4 +50,9 @@ recording_queries! {
     WorldMoveSeed = 48, "world_move_seed", 3, 8, [];
     AttackContactMask = 49, "attack_contact_mask", 2, 8, [];
     AttackStatusContactMask = 50, "attack_status_contact_mask", 2, 8, [];
+    AttackCheckType = 51, "attack_check_type", 3, 8, [("attack_slot", "i32"), ("alternate", "bool")];
+    AttackSituation = 52, "attack_situation", 3, 8, [("attack_slot", "i32"), ("alternate", "bool")];
+    TrainingMode = 53, "training_mode", 1, 8, [];
+    FighterIsCpu = 54, "fighter_is_cpu", 1, 8, [];
+    ManagerEntryCount = 55, "manager_entry_count", 2, 8, [];
 }

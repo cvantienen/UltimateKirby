@@ -224,6 +224,7 @@ def fighter(reader, slot, vocabulary, version):
               'team': str(reader.take('Q')), 'status': reader.take('i'),
               'previous_status': reader.take('i'), 'situation': reader.take('i'),
               'motion': hex(reader.take('Q'))}
+    result['combat_state_available'] = result['situation'] >= 0
     result.update(zip(('frame', 'rate', 'x', 'y', 'facing', 'vx', 'vy', 'damage'), reader.take('8f')))
     flags, ground, transitions, options = reader.take('BBHH')
     allowed_options = 127 if version == 1 else 255 if version == 2 else 511
@@ -263,7 +264,7 @@ def fighter(reader, slot, vocabulary, version):
 def captured_state_checksum(row):
     """Hash captured state, including availability; not a deterministic engine hash."""
     fighters = [{key: value for key, value in fighter.items()
-                 if key not in ('name', 'status_name', 'slot')}
+                 if key not in ('name', 'status_name', 'slot', 'combat_state_available')}
                 for fighter in sorted(row['fighters'], key=lambda fighter: fighter['id'])]
     state = {'stage': row['stage'], 'local': row['local'],
              'roster': sorted(entry['id'] for entry in row['roster']),

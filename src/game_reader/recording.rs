@@ -11,8 +11,8 @@
 //! first/last update 80/88, last elapsed microseconds 96, full-buffer drops 104,
 //! missing roster fighters 112; version 2 winner entry mask at 120 (header flag
 //! bit 4 means authoritative result present); remaining bytes are reserved zeroes.
-//! DEAD/REBIRTH fighter packets retain identity/status; combat scalars are zero,
-//! situation is UNAVAILABLE, and optional combat facts are absent.
+//! Identity-only fighter packets use UNAVAILABLE situation and retain the
+//! status. Combat fields are placeholders; stocks may still come from the manager.
 //! Records: u32 total length, generation/update/elapsed u64, local u32, option
 //! flags u8 (stage/input), roster/fighter slot masks u16, optional stage i32,
 //! roster IDs u32 in slot order, fighters in slot order, optional input metadata.
@@ -53,7 +53,9 @@ pub const DEFAULT_MAX_RECORDS: u64 = 100_000;
 pub const MAGIC: [u8; 8] = *b"KBRYREC\0";
 pub const VERSION: u16 = 8;
 pub const HEADER_LEN: usize = 128;
-const RECORD_BASE_LEN: usize = 37;
+/// Recorder-owned samples have no assigned local fighter.
+pub const NO_LOCAL_FIGHTER: u32 = u32::MAX;
+pub(super) const RECORD_BASE_LEN: usize = 37;
 const FIGHTER_BASE_LEN: usize = 74;
 const OBJECT_LEN: usize = 42;
 

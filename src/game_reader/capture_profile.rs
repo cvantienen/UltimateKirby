@@ -21,7 +21,11 @@ pub(crate) const BATTLE_LOG: CaptureProfile = CaptureProfile {
     ..INDEPENDENT
 };
 
-// Two fighters per mapper observation, rotating through larger rosters.
+// Pace native reads by elapsed time, independently of controller poll frequency.
+pub(super) const BATTLE_LOG_INTERVAL: std::time::Duration = std::time::Duration::from_millis(12);
+pub(super) const FIGHTER_CALLBACK_FALLBACK: std::time::Duration = std::time::Duration::from_millis(32);
+
+// Two fighters per capture, rotating through larger rosters.
 pub(crate) const DETAIL_FIGHTERS: usize = 2;
 
 pub(crate) const OBJECT_CAPACITY: usize = 32;

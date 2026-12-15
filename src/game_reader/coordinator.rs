@@ -13,24 +13,12 @@ static PUBLISHED_REVISION: AtomicU64 = AtomicU64::new(0);
 
 pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Option<MatchSample> {
     let config = CONFIG.get()?;
-    let recording_enabled = super::recorder::enabled();
-    if recording_enabled {
-        if observations::recording_result() == Some(true) {
-            if let Some(result) = observations::recording_match_result() {
-                super::recorder::result(result);
-            }
-            super::recorder::ended();
-        }
-        if let Some(active) = observations::recording_active() {
-            super::recorder::phase(active);
-        }
-    }
     let Some(controller) = controller::selected_controller(wrapper, index, config.player_index)
     else {
         return None;
     };
     let ready_go = observations::battle_menu_ready_go();
-    if (!recording_enabled && controller::connected(controller) == 0) || ready_go != Some(true)
+    if controller::connected(controller) == 0 || ready_go != Some(true)
     {
         invalidate();
         return None;
@@ -52,32 +40,22 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
     let revision = REVISION.load(Ordering::Acquire);
     let generation = SAMPLER.try_lock().ok()?.generation();
     let mut collected = [None; CAPACITY];
-    let profile = if recording_enabled {
-        super::capture_profile::BATTLE_LOG
-    } else {
-        super::capture_profile::INDEPENDENT
-    };
+    let profile = super::capture_profile::INDEPENDENT;
     let mut source = NativeSource::with_surfaces(profile.surfaces);
     // Read the selected fighter first so an invalid local route avoids an opponent scan.
     let slots = (0..CAPACITY).filter(|&slot| ids[slot] == Some(local))
         .chain((0..CAPACITY).filter(|&slot| ids[slot] != Some(local)));
     for slot in slots {
         let Some(id) = ids[slot] else { continue };
-        if (!recording_enabled && controller::connected(controller) == 0)
+        if controller::connected(controller) == 0
             || observations::battle_menu_ready_go() != Some(true)
         {
             invalidate();
             return None;
         }
         if !ids[..slot].contains(&Some(id)) {
-            collected[slot] = source.fighter(id).map(|mut fighter| {
-                if profile.stocks {
-                    record_stocks(&mut fighter, || observations::fighter_stock_count(id));
-                }
-                fighter
-            });
-            if id == local && !recording_enabled
-                && !collected[slot].is_some_and(in_play)
+            collected[slot] = source.fighter(id);
+            if id == local && !collected[slot].is_some_and(in_play)
             {
                 suspend();
                 return None;
@@ -90,7 +68,7 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
             self.0.iter().flatten().find(|f| f.id == id).copied()
         }
     }
-    if (!recording_enabled && controller::connected(controller) == 0)
+    if controller::connected(controller) == 0
         || observations::battle_menu_ready_go() != Some(true)
     {
         invalidate();
@@ -117,7 +95,7 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         sampler.latest = None;
     }
     drop(sampler);
-    if (!recording_enabled && controller::connected(controller) == 0)
+    if controller::connected(controller) == 0
         || observations::battle_menu_ready_go() != Some(true)
     {
         invalidate();
@@ -127,28 +105,7 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         suspend();
         return None;
     }
-    if let Some(sample) = sample {
-        let mut objects = [super::sampling::ObjectSample::default(); super::capture_profile::OBJECT_CAPACITY];
-        let mut count = 0;
-        let object_samples = super::objects::collect_if_requested(profile.objects);
-        for object in object_samples.into_iter().flatten() {
-            objects[count] = object;
-            count += 1;
-        }
-        if (!recording_enabled && controller::connected(controller) == 0)
-            || observations::battle_menu_ready_go() != Some(true) {
-            invalidate();
-            return None;
-        }
-        #[cfg(test)]
-        super::objects::publish(&sample, object_samples);
-        if recording_enabled {
-            super::recorder::observe(sample, &objects[..count]);
-        }
-    }
     if REVISION.load(Ordering::Acquire) != revision { return None; }
-    // Disconnected controllers may retain a verified fighter route. Their
-    // samples belong only to the recorder, never to assistance or input leases.
     if !connected || controller::connected(controller) == 0 {
         suspend();
         return None;
@@ -162,15 +119,6 @@ fn in_play(fighter: FighterSample) -> bool {
     use kirby_assist_core::fighters::native_states::status;
     !matches!(fighter.status, status::DEAD | status::REBIRTH | status::STANDBY)
         && !(status::ENTRY..=status::LOSE).contains(&fighter.status)
-}
-
-fn record_stocks(fighter: &mut FighterSample, read: impl FnOnce() -> Option<u64>) {
-    if matches!(fighter.status, kirby_assist_core::fighters::native_states::status::DEAD
-        | kirby_assist_core::fighters::native_states::status::REBIRTH) {
-        return;
-    }
-    super::capture_profile::count_additional_read();
-    fighter.stocks = read();
 }
 
 /// Re-establishes capture admission after the native mapper has returned.
@@ -201,7 +149,6 @@ pub(crate) fn packet_fence() -> Option<(u64, u64, Instant)> {
 }
 
 fn suspend() {
-    super::objects::clear();
     REVISION.fetch_add(1, Ordering::AcqRel);
     if let Ok(mut sampler) = SAMPLER.try_lock() {
         sampler.suspend();
@@ -209,8 +156,6 @@ fn suspend() {
 }
 
 pub fn invalidate() {
-    super::objects::clear();
-    super::recorder::end();
     REVISION.fetch_add(1, Ordering::AcqRel);
     if let Ok(mut sampler) = SAMPLER.try_lock() {
         sampler.invalidate();

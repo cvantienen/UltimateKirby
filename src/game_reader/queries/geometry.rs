@@ -3,7 +3,7 @@ use super::super::recording;
 use super::*;
 
 fn observe_geometry(mut detail: recording::GeometryObservation) {
-    if !recording_enabled() {
+    if !collecting_recording() {
         return;
     }
     if detail.floats.iter().any(|v| !v.is_finite()) {

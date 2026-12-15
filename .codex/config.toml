@@ -1,0 +1,16 @@
+[mcp_servers.switch]
+command = "/usr/bin/env"
+args = ["SWITCH_HOST=192.168.1.142", "SWITCH_MCP_TRANSPORT=stdio", "SWITCH_MCP_TOOLS=all", "/Users/bidoof/Documents/Development/AutoSmashMod/mcp_server/switchMCP/server/.venv/bin/switch-mcp"]
+env_vars = ["SWITCH_TOKEN"]
+
+[mcp_servers.switch.env]
+SWITCH_HOST = "192.168.1.142"
+SWITCH_MCP_TRANSPORT = "stdio"
+SWITCH_MCP_TOOLS = "all"
+SWITCH_TOKEN = "6969"
+
+[mcp_servers.switch.tools.live_read_mem]
+approval_mode = "approve"
+
+[mcp_servers.switch.tools.fs_grep]
+approval_mode = "approve"

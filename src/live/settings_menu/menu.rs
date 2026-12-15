@@ -27,6 +27,9 @@ use view::Snapshot;
 /// Shared menu styling and independent battle HUD rendering.
 mod style;
 use style::palette;
+#[path = "diagnostics.rs"]
+mod diagnostics;
+use diagnostics::{draw_log_report, recording_report, LogReport};
 
 /// Cached owned snapshot consumed by the immediate-mode renderer.
 static VIEW: Mutex<Option<Arc<Snapshot>>> = Mutex::new(None);

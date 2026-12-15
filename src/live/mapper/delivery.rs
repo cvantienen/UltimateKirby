@@ -356,9 +356,8 @@ fn mapped_state(mapped: MappedInputs) -> game::recording::ControllerState {
     }
 }
 
-/// Lives inside the sample and capture leases until the original mapper returns.
+/// Copies final mapper output after the native mapper has returned.
 pub(in crate::live) struct RecordingLease {
-    pub(in crate::live) sample: Option<game::sampling::MatchSample>,
     pub(in crate::live) index: i32,
     pub(in crate::live) output: *const c_void,
     pub(in crate::live) physical: Option<(Instant, game::recording::ControllerState)>,
@@ -367,55 +366,30 @@ pub(in crate::live) struct RecordingLease {
 
 impl Drop for RecordingLease {
     fn drop(&mut self) {
-        if game::queries::recording_enabled() {
-            let local = self
-                .physical
-                .zip(self.fence)
-                .filter(|((_, physical), fence)| {
-                    let current = game::packet_fence()
-                        .map(|(generation, revision, _)| (generation, revision));
-                    let valid = current == Some(*fence)
-                        && physical
-                            .sticks
-                            .into_iter()
-                            .chain(physical.triggers)
-                            .all(f32::is_finite);
-                    if !valid {
-                        game::local_packet_dropped();
-                    }
-                    valid
-                });
-            let mapped = ((local.is_some() || self.sample.is_some())
-                && !self.output.is_null()
-                && self.output.cast::<MappedInputs>().is_aligned())
+        let Some(((captured, physical), fence)) = self.physical.zip(self.fence) else { return; };
+        if game::recording_packet_fence() != Some(fence)
+            || !physical.sticks.into_iter().chain(physical.triggers).all(f32::is_finite)
+        {
+            game::local_packet_dropped();
+            return;
+        }
+        let mapped = (!std::thread::panicking()
+            && !self.output.is_null()
+            && self.output.cast::<MappedInputs>().is_aligned())
             .then(|| mapped_state(unsafe { controller::mapped_inputs(self.output) }));
-            if let Some(((captured, physical), fence)) = local {
-                game::local_packet(game::LocalPacket {
-                    fence,
-                    observation: game::recording::ControllerObservation {
-                        detached: true,
-                        mapped_captured: mapped.map(|_| Instant::now()),
-                        index: self.index,
-                        object: 0,
-                        update: 0,
-                        captured,
-                        current: false,
-                        physical: Some(physical),
-                        mapped,
-                    },
-                });
-            }
-            if let (Some(_), Some(mapped)) = (self.sample, mapped) {
-                game::queries::final_mapped(self.index, mapped);
-            }
-        }
-        if let Some(sample) = self.sample {
-            // Timestamp mapped output before optional reads. This lease ends
-            // inside the synchronous mapper while the sample is still installed.
-            if game::queries::recording_enabled() && !std::thread::panicking() {
-                unsafe { game::queries::capture_recording_details(self.index); }
-            }
-            game::queries::finish(sample);
-        }
+        game::local_packet(game::LocalPacket {
+            fence,
+            observation: game::recording::ControllerObservation {
+                detached: true,
+                mapped_captured: mapped.map(|_| Instant::now()),
+                index: self.index,
+                object: 0,
+                update: 0,
+                captured,
+                current: false,
+                physical: Some(physical),
+                mapped,
+            },
+        });
     }
 }

@@ -1,7 +1,7 @@
 //! Always-collected fighter facts; expensive geometry and readiness stay separate.
 use super::{
     native as game,
-    sampling::{AdditionalFighterFacts, BattleContext, FighterSample, JumpCounts, ShieldHealth, Source, OBSERVED_TRANSITIONS},
+    sampling::{is_lifecycle_status, AdditionalFighterFacts, BattleContext, FighterSample, JumpCounts, ShieldHealth, Source, OBSERVED_TRANSITIONS},
 };
 use kirby_assist_core::fighters::native_states::{self, status, work_ids};
 
@@ -25,24 +25,32 @@ const CONTACT_MASKS: [u32; 4] = [0x8, 0x2, 0x4, 0x1];
 pub struct NativeSource;
 pub struct CaptureSource {
     capture_surfaces: bool,
+    preserve_identity: bool,
 }
 impl NativeSource {
     pub fn with_surfaces(capture_surfaces: bool) -> CaptureSource {
-        CaptureSource { capture_surfaces }
+        CaptureSource { capture_surfaces, preserve_identity: false }
+    }
+
+    pub fn for_recording() -> CaptureSource {
+        CaptureSource {
+            capture_surfaces: super::capture_profile::BATTLE_LOG.surfaces,
+            preserve_identity: true,
+        }
     }
 }
 impl Source for NativeSource {
     fn fighter(&mut self, id: u32) -> Option<FighterSample> {
-        unsafe { collect(id, super::capture_profile::INDEPENDENT.surfaces) }
+        unsafe { collect(id, super::capture_profile::INDEPENDENT.surfaces, false) }
     }
 }
 impl Source for CaptureSource {
     fn fighter(&mut self, id: u32) -> Option<FighterSample> {
-        unsafe { collect(id, self.capture_surfaces) }
+        unsafe { collect(id, self.capture_surfaces, self.preserve_identity) }
     }
 }
 
-unsafe fn collect(id: u32, capture_surfaces: bool) -> Option<FighterSample> {
+unsafe fn collect(id: u32, capture_surfaces: bool, preserve_identity: bool) -> Option<FighterSample> {
     if id >> 28 != 0 || !game::is_active(id) {
         return None;
     }
@@ -51,26 +59,26 @@ unsafe fn collect(id: u32, capture_surfaces: bool) -> Option<FighterSample> {
         return None;
     }
     let status = read!(status_kind, object);
-    // Lifecycle packets carry identity/status only. Unavailable combat scalars
-    // are zero, situation is UNAVAILABLE, and optional resource facts are absent.
-    if matches!(status, status::DEAD | status::REBIRTH) {
+    let same_object = || game::is_active(id) && game::module_accessor(id) == object
+        && game::battle_object_id(object) == id;
+    let identity_only = || {
         let kind = read!(fighter_kind, id);
-        if !game::is_active(id) || game::module_accessor(id) != object
-            || game::battle_object_id(object) != id {
-            return None;
-        }
-        return Some(FighterSample {
-            id, kind, status, previous_status: status,
-            situation: native_states::situation::UNAVAILABLE,
-            team: 0, motion: 0, frame: 0., rate: 0., position: [0.; 2],
-            facing: 0., velocity: [0.; 2], damage: 0., stopped: false,
-            damage_stop: false, capture: false, capture_links: [false; 2],
-            hitstop: None, reaction: None, shield_stun: None,
-            additional: AdditionalFighterFacts::default(), stocks: None,
-        });
-    }
-    if status == status::STANDBY || (status::ENTRY..=status::LOSE).contains(&status) {
+        (same_object() && read!(status_kind, object) == status)
+            .then(|| FighterSample::identity_only(id, kind, status))
+    };
+    if status < 0 {
         return None;
+    }
+    if is_lifecycle_status(status) {
+        return if preserve_identity || matches!(status, status::DEAD | status::REBIRTH) {
+            identity_only()
+        } else {
+            None
+        };
+    }
+    let situation = read!(situation_kind, object);
+    if preserve_identity && situation < 0 {
+        return identity_only();
     }
     let stopped = read!(is_stop, object);
     let damage_stop = stopped && read!(is_damage_stop, object);
@@ -131,7 +139,7 @@ unsafe fn collect(id: u32, capture_surfaces: bool) -> Option<FighterSample> {
                     x: position[0], y: position[1], z: position_z,
                 };
                 if !point.x.is_finite() || !point.y.is_finite() {
-                    return None;
+                    return if preserve_identity { identity_only() } else { None };
                 }
                 read!(check_dead_area, &point)
             },
@@ -143,7 +151,7 @@ unsafe fn collect(id: u32, capture_surfaces: bool) -> Option<FighterSample> {
         team: read!(team, object),
         status,
         previous_status: read!(previous_status, object, 0),
-        situation: read!(situation_kind, object),
+        situation,
         motion: read!(motion_kind, object),
         frame: read!(motion_frame, object),
         rate: read!(motion_rate, object),
@@ -176,10 +184,7 @@ unsafe fn collect(id: u32, capture_surfaces: bool) -> Option<FighterSample> {
             )
         }),
     };
-    if !game::is_active(id)
-        || game::module_accessor(id) != object
-        || game::battle_object_id(object) != id
-    {
+    if !same_object() || preserve_identity && read!(status_kind, object) != status {
         return None;
     }
     if !f
@@ -189,7 +194,11 @@ unsafe fn collect(id: u32, capture_surfaces: bool) -> Option<FighterSample> {
         .chain([&f.frame, &f.rate, &f.facing, &f.damage])
         .all(|v| v.is_finite())
     {
-        return None;
+        return if preserve_identity {
+            Some(FighterSample::identity_only(f.id, f.kind, f.status))
+        } else {
+            None
+        };
     }
     Some(FighterSample {
         reaction: f.reaction.filter(|v| v.is_finite() && *v >= 0.0),

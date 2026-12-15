@@ -26,18 +26,18 @@ impl Default for Appearance {
         Self {
             theme: 0,
             scale: 100,
-            text_size: 15,
+            text_size: 17,
             anchor: 0,
             offset_x: 0,
             offset_y: 0,
-            opacity: 88,
-            width: 680,
+            opacity: 96,
+            width: 752,
             height: 560,
-            position_x: 8,
-            position_y: 8,
-            rounding: 6,
+            position_x: 16,
+            position_y: 16,
+            rounding: 10,
             compact: false,
-            show_help: false,
+            show_help: true,
         }
     }
 }
@@ -206,7 +206,7 @@ impl MenuSelection {
                     PanelWidget::Meter {
                         label: label.into(),
                         fraction: (value - min) as f32 / (max - min) as f32,
-                        value: format!("{value}{}", if percent { "%" } else { " px" }),
+                        value: format!("{value}{}", if percent { "%" } else if index == 2 { " pt" } else { " px" }),
                     }
                 }
             };

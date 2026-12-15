@@ -13,15 +13,20 @@ use kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY;
 /// Copies the active fighter IDs from the manager and adds valid
 /// Ice Climbers partners to the fixed-capacity roster.
 pub(crate) unsafe fn fighter_ids() -> Option<FightersInGame> {
+    roster_with_missing_entries().map(|(ids, _)| ids)
+}
+
+pub(crate) unsafe fn roster_with_missing_entries() -> Option<(FightersInGame, u64)> {
     let manager = active_fighter_manager()?;
     let count = game::entry_count(manager);
     if !(0..=8).contains(&count) {
         return None;
     }
     let mut ids = [None; FIGHTER_CAPACITY];
+    let mut observed_entries = 0u8;
     for ordinal in 0..count {
         let entry_id = game::entry_id(manager, ordinal);
-        if !(0..8).contains(&entry_id) {
+        if !(0..8).contains(&entry_id) || observed_entries & (1 << entry_id) != 0 {
             continue;
         }
         let entry = game::fighter_entry(manager, entry_id) as *mut game::Object;
@@ -38,10 +43,14 @@ pub(crate) unsafe fn fighter_ids() -> Option<FightersInGame> {
         if !game::object_pointer_aligned(object) || game::battle_object_id(object) != id {
             continue;
         }
+        observed_entries |= 1 << entry_id;
         append_fighter(&mut ids, id);
         append_partner(&mut ids, id, object, entry_id);
     }
-    Some(ids)
+    if active_fighter_manager() != Some(manager) || game::entry_count(manager) != count {
+        return None;
+    }
+    Some((ids, count as u64 - u64::from(observed_entries.count_ones())))
 }
 
 /// appends fighters and their Ice Climber partners to the list of fighters in the game.

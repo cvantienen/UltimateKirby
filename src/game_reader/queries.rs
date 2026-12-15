@@ -35,7 +35,7 @@ thread_local! {
 
 #[cfg(test)]
 pub(crate) fn observations(f: impl FnOnce(&[super::recording::QueryObservation], &[super::recording::ControllerObservation], super::recording::Coverage)) {
-    if !super::recorder::enabled() { return; }
+    if !collecting_recording() { return; }
     OBSERVATIONS.with(|observations| {
         let observations = observations.borrow();
         // The receiver only encodes Rust values under try_lock: no native call,
@@ -59,6 +59,29 @@ pub(crate) fn finish(sample: super::sampling::MatchSample) {
 
 pub(crate) fn recording_enabled() -> bool { super::recorder::enabled() }
 
+thread_local! {
+    static RECORDING_CAPTURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn collecting_recording() -> bool {
+    if cfg!(test) { return recording_enabled(); }
+    RECORDING_CAPTURE.with(std::cell::Cell::get)
+}
+
+pub(super) struct RecordingCapture(bool);
+
+impl RecordingCapture {
+    pub(super) fn enter() -> Self {
+        Self(RECORDING_CAPTURE.with(|active| active.replace(true)))
+    }
+}
+
+impl Drop for RecordingCapture {
+    fn drop(&mut self) {
+        RECORDING_CAPTURE.with(|active| active.set(self.0));
+    }
+}
+
 /// Capture bounded combat scalars even when no assistance policy requests them.
 /// Runs after delivery and reuses identical reads already made by assistance.
 #[cfg(test)]
@@ -68,13 +91,13 @@ pub(crate) unsafe fn capture_battle_facts(index: i32) {
     macro_rules! capture {
         ($fighter:expr, $read:expr) => { capture!($fighter, $read, None) };
         ($fighter:expr, $read:expr, $object:expr) => {{
-            if !capture_admitted(&sample, index, $fighter, $object) {
+            if !capture_admitted(&sample, Some(index), $fighter, $object) {
                 unavailable_observation();
                 cached::unavailable();
                 return;
             }
             $read;
-            if !capture_admitted(&sample, index, $fighter, $object) {
+            if !capture_admitted(&sample, Some(index), $fighter, $object) {
                 unavailable_observation();
                 cached::unavailable();
                 return;
@@ -82,7 +105,6 @@ pub(crate) unsafe fn capture_battle_facts(index: i32) {
         }};
     }
     capture!(None, slow_rate());
-    capture!(None, world_move_seed());
     use kirby_assist_core::fighters::native_states::{status, work_ids};
     for fighter in sample.fighters.into_iter().flatten() {
         if matches!(fighter.status, status::DEAD | status::REBIRTH) { continue; }
@@ -130,76 +152,16 @@ pub(crate) unsafe fn capture_battle_facts(index: i32) {
     }
 }
 
-/// Read only after controller delivery. Reuse the lease cache and the existing
-/// query format so older readers still understand every additional value.
-pub(crate) unsafe fn capture_recording_details(index: i32) {
-    use kirby_assist_core::fighters::{fighter_kinds as kinds, native_states::{status, transition_terms as t, work_ids as w}};
-    if !recording_enabled() { return; }
-    let Some(sample) = cached::current().filter(|_| cached::complete()) else {
-        unavailable_observation();
-        return;
-    };
-    let live = || sample.fighters.iter().flatten()
-        .filter(|f| !matches!(f.status, status::DEAD | status::REBIRTH));
-    let count = live().count();
-    if count == 0 { return; }
-    let limit = super::capture_profile::DETAIL_FIGHTERS;
-    let first = (sample.update as usize % count) * limit % count;
-    let terms = [t::CONT_ATTACK, t::CONT_SPECIAL_N, t::CONT_SQUAT,
-        t::CONT_ATTACK_LW4_START, t::CONT_CATCH_DASH, t::CONT_CATCH_TURN];
-    // Advance the term independently of roster rotation, including even rosters.
-    let rotation = count.div_ceil(limit);
-    let term = terms[(sample.update as usize / rotation) % terms.len()];
-    for fighter in live().cycle().skip(first).take(count.min(limit)) {
-        if !capture_admitted(&sample, index, Some(fighter), None) {
-            unavailable_observation();
-            return;
-        }
-        let object = native::module_accessor(fighter.id);
-        if admitted_object(object) != Some(fighter.id) || native::fighter_kind(fighter.id) != fighter.kind {
-            unavailable_observation();
-            return;
-        }
-        let epoch = CACHE.with(|cache| cache.borrow().epoch);
-        let start = OBSERVATIONS.with(|o| o.borrow().len);
-        transition_enabled(object, term);
-        if fighter.additional.battle.is_some_and(|b| b.active_attacks != 0) {
-            attack_infliction_now(object, 0x4); // COLLISION_KIND_MASK_SHIELD
-        }
-        if (status::DAMAGE..=status::DAMAGE_FALL).contains(&fighter.status) {
-            work_float(object, w::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X);
-            work_float(object, w::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y);
-            work_int(object, w::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID);
-            if fighter.status == status::DAMAGE_FLY {
-                is_flag(object, w::FIGHTER_STATUS_DAMAGE_FLAG_FLY_DISABLE_PASSIVE);
-            }
-        } else if (status::CLIFF_ATTACK..=status::CLIFF_ESCAPE).contains(&fighter.status) {
-            work_float(object, w::FIGHTER_STATUS_CLIFF_WORK_FLOAT_HIT_NORMAL_FRAME);
-        } else if fighter.motion != 0 && fighter.additional.battle.is_some_and(|b| b.active_attacks != 0) {
-            cancel_frame(object, fighter.motion, false);
-        }
-        match fighter.kind {
-            kinds::MR_GAME_AND_WATCH => { work_float(object, w::FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLOAT_SPECIAL_LW_GAUGE); }
-            kinds::ICE_CLIMBERS_POPO | kinds::ICE_CLIMBERS_NANA => {
-                work_int(object, w::FIGHTER_POPO_INSTANCE_WORK_ID_INT_PARTNER_OBJECT_ID);
-            }
-            _ => {}
-        }
-        if !capture_admitted(&sample, index, Some(fighter), Some(object))
-            || CACHE.with(|cache| cache.borrow().epoch) != epoch
-        {
-            if CACHE.with(|cache| cache.borrow().epoch) == epoch {
-                OBSERVATIONS.with(|o| o.borrow_mut().len = start);
-                unavailable_observation();
-            }
-            return;
-        }
-    }
-}
+mod battle_details;
+pub(crate) use battle_details::capture_recording_details;
 
-unsafe fn capture_admitted(sample: &super::sampling::MatchSample, index: i32,
+unsafe fn capture_admitted(sample: &super::sampling::MatchSample, index: Option<i32>,
     fighter: Option<&super::sampling::FighterSample>, expected_object: Option<*mut native::Object>) -> bool {
-    if !cached::complete() || !super::coordinator::capture_current(sample, index) {
+    let current = || match index {
+        Some(index) => super::coordinator::capture_current(sample, index),
+        None => super::battle_capture::current(sample),
+    };
+    if !cached::complete() || !current() {
         return false;
     }
     let Some(fighter) = fighter.or_else(|| sample.fighters.iter().flatten()
@@ -213,22 +175,11 @@ unsafe fn capture_admitted(sample: &super::sampling::MatchSample, index: i32,
     if admitted_object(object) != Some(fighter.id) { return false; }
     if native::motion_kind(object) != fighter.motion { return false; }
     admitted_object(object) == Some(fighter.id)
-        && super::coordinator::capture_current(sample, index)
-}
-
-/// Final output is observable even when policy admission or receipt publication fails.
-/// Preserve independently established route provenance, never infer it from output.
-pub(crate) fn final_mapped(index: i32, mapped: super::recording::ControllerState) {
-    if !super::recorder::enabled() { return; }
-    let current = OBSERVATIONS.with(|o| {
-        let o = o.borrow();
-        o.controllers[..o.controller_len].iter().any(|c| c.index == index && c.current)
-    });
-    controller(index, None, Some(mapped), current);
+        && current()
 }
 
 pub(crate) fn controller(index: i32, physical: Option<super::recording::ControllerState>, mapped: Option<super::recording::ControllerState>, current: bool) {
-    if !super::recorder::enabled() { return; }
+    if !collecting_recording() { return; }
     if !(0..8).contains(&index) { dropped_controller(); return; }
     let valid = |state: super::recording::ControllerState| state.sticks.into_iter().chain(state.triggers).all(f32::is_finite);
     if physical.is_some_and(|state| !valid(state)) || mapped.is_some_and(|state| !valid(state)) {
@@ -265,7 +216,7 @@ fn dropped_controller() {
 }
 
 fn observe_query(key: Key, value: u64, update: u64) {
-    if !super::recorder::enabled() { return; }
+    if !collecting_recording() { return; }
     if key.query.value_type() == 4 && !f32::from_bits(value as u32).is_finite() {
         unavailable_observation(); return;
     }
@@ -283,7 +234,7 @@ fn observe_query(key: Key, value: u64, update: u64) {
 }
 
 fn unavailable_observation() {
-    if !super::recorder::enabled() { return; }
+    if !collecting_recording() { return; }
     OBSERVATIONS.with(|o| {
         let mut o = o.borrow_mut();
         o.coverage.unavailable_queries = o.coverage.unavailable_queries.saturating_add(1);
@@ -450,7 +401,7 @@ impl Drop for SnapshotOnlyLease {
 pub(super) fn clear() {
     COPIED_ATTACKS.with(|entries| *entries.borrow_mut() = [None; 32]);
     JOINTS.with(|entries| *entries.borrow_mut() = [None; 64]);
-    if super::recorder::enabled() {
+    if collecting_recording() {
         OBSERVATIONS.with(|o| {
             let mut o = o.borrow_mut();
             o.len = 0; o.controller_len = 0;
@@ -531,6 +482,9 @@ unsafe fn spatial_or_scalar(
     let epoch = CACHE.with(|cache| cache.borrow().epoch);
     let id = match object {
         Some(object) => admitted_object(object),
+        None if query == Query::SlowRate => {
+            Some(super::recording::NO_LOCAL_FIGHTER)
+        }
         None => Some(before.3),
     };
     let Some(id) = id else {
@@ -636,38 +590,30 @@ macro_rules! signed_query {
 signed_query!(status_kind, StatusKind);
 signed_query!(situation_kind, SituationKind);
 /// Native kinetic mode, not the constituent energy velocities.
-#[cfg(test)]
 pub unsafe fn kinetic_type(object: *mut native::Object) -> i32 {
     scalar(object, Query::KineticType, [0; 5], (-1_i32) as u64,
         || native::kinetic_type(object) as u64) as i32
 }
 
 /// Current native collision-kind mask; not an ordered event or target identity.
-#[cfg(test)]
 pub unsafe fn attack_contact_mask(object: *mut native::Object) -> i32 {
     scalar(object, Query::AttackContactMask, [0; 5], 0,
         || native::attack_contact_mask(object) as u64) as i32
 }
 
 /// Contact latch for the current native status; never a new-hit confirmation.
-#[cfg(test)]
 pub unsafe fn attack_status_contact_mask(object: *mut native::Object) -> i32 {
     scalar(object, Query::AttackStatusContactMask, [0; 5], 0,
         || native::attack_status_contact_mask(object) as u64) as i32
 }
 
-/// Native global slow multiplier; not a simulation update counter.
+/// Raw native slow-rate scalar.
 #[cfg(test)]
 pub unsafe fn slow_rate() -> f32 {
     f32::from_bits(spatial_or_scalar(None, Query::SlowRate, [0; 5],
         f32::NAN.to_bits() as u64, || native::slow_rate().to_bits() as u64) as u32)
 }
 
-/// Native world-move seed, not a complete RNG state snapshot.
-#[cfg(test)]
-pub unsafe fn world_move_seed() -> u64 {
-    spatial_or_scalar(None, Query::WorldMoveSeed, [0; 5], 0, || native::world_move_seed())
-}
 
 float_query!(motion_frame, MotionFrame);
 float_query!(motion_rate, MotionRate);
@@ -727,19 +673,16 @@ pub unsafe fn transition_enabled(object: *mut native::Object, transition_term: i
     scalar(object, Query::TransitionEnabled, arguments!(transition_term), 0,
         || native::transition_enabled(object, transition_term) as u64) != 0
 }
-#[cfg(test)]
 unsafe fn effective_button_on(object: *mut native::Object, button: i32) {
     scalar(object, Query::EffectiveButtonOn, arguments!(button), 0,
         || native::check_button_on(object, button) as u64);
 }
 
-#[cfg(test)]
 unsafe fn effective_stick_x(object: *mut native::Object) {
     scalar(object, Query::EffectiveStickX, [0; 5], f32::NAN.to_bits() as u64,
         || native::get_stick_x(object).to_bits() as u64);
 }
 
-#[cfg(test)]
 unsafe fn effective_stick_y(object: *mut native::Object) {
     scalar(object, Query::EffectiveStickY, [0; 5], f32::NAN.to_bits() as u64,
         || native::get_stick_y(object).to_bits() as u64);

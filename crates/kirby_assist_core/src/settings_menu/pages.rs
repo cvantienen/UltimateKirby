@@ -101,6 +101,7 @@ impl MenuSelection {
         "Battle logs",
     ];
     pub const BATTLE_LOG_CATEGORY: u8 = 5;
+    pub const BATTLE_LOG_SECTIONS: [&'static str; 3] = ["Overview", "Capture quality", "Recording losses"];
 
     pub fn battle_logs_page(&self) -> bool {
         self.training_categories_active && self.training_category == Self::BATTLE_LOG_CATEGORY
@@ -223,6 +224,8 @@ impl MenuSelection {
         self.menu_action_cursor = None;
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;
+        self.battle_log_section = 0;
+        self.battle_log_scroll = 0;
         self.button_menu = self.training_category == 1;
         self.modes_menu = self.training_category == 2;
         self.quick_menu = false;

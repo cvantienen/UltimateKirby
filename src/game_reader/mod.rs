@@ -40,6 +40,7 @@ mod cached;
 #[cfg(test)]
 pub(crate) mod capture;
 mod coordinator;
+mod battle_capture;
 mod local_packets;
 pub mod sampling;
 pub use cached::counts;
@@ -51,10 +52,11 @@ pub(crate) use cached::{
     motion_rate, motion_end_frame, pos_x, pos_y, pos_z, scale, previous_status, situation_kind, speed_x, speed_y, status_kind,
     team, work_float, work_int,
 };
-pub(crate) use coordinator::{sample_mapper, packet_fence, capture_current as coordinator_capture_current};
+pub(crate) use coordinator::sample_mapper;
 pub(crate) use recorder::{local_packet, local_packet_dropped};
 pub(crate) use local_packets::Packet as LocalPacket;
-pub(crate) use recorder::{install as install_recorder, phase as recording_phase, ended as recording_ended, result as recording_result};
+pub(crate) use recorder::install as install_recorder;
+pub(crate) use battle_capture::{packet_fence as recording_packet_fence, pulse as recording_pulse};
 
 pub(crate) use cached::{fighter_kind, is_link};
 

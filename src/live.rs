@@ -46,13 +46,13 @@ mod hitboxes;
 #[path = "live/fighters/kirby_followups.rs"]
 mod kirby_followups;
 /// Contains pinned native parameter-table and key identifiers.
-mod native_params {
+pub(crate) mod native_params {
     /// Native ground-braking parameter key.
-    pub(super) const PARAM_GROUND_BRAKE: u64 = 0x0c8cc9db76;
+    pub(crate) const PARAM_GROUND_BRAKE: u64 = 0x0c8cc9db76;
     /// Native vertical air-acceleration parameter key.
-    pub(super) const PARAM_AIR_ACCEL_Y: u64 = 0xba18057d9;
+    pub(crate) const PARAM_AIR_ACCEL_Y: u64 = 0xba18057d9;
     /// Native stable vertical air-speed parameter key.
-    pub(super) const PARAM_AIR_SPEED_Y_STABLE: u64 = 0x12ec5626fe;
+    pub(crate) const PARAM_AIR_SPEED_Y_STABLE: u64 = 0x12ec5626fe;
     /// Native damage-fly-top gravity parameter key.
     pub(super) const PARAM_DAMAGE_FLY_TOP_GRAVITY: u64 = 0x1a58828323;
     /// Native damage-fly-top terminal-speed parameter key.
@@ -304,44 +304,36 @@ unsafe fn map_controls(
         original!()(mappings, index, output, wrapper, arg);
         return;
     }
-    {
-        if passive_execution() && !game::queries::recording_enabled() {
-            static FIRST_CALL: AtomicBool = AtomicBool::new(false);
-            let first = !FIRST_CALL.swap(true, Ordering::Relaxed);
-            if first {
-                println!("[kirby_assist] DIAGNOSTIC mapper: first invocation; calling original");
-            }
-            let restore = CONFIG.get().filter(|config| startup_systems(config).1)
-                .and_then(|_| mapper::prepare_standalone_menu(wrapper, index));
-            original!()(mappings, index, output, wrapper, arg);
-            if let Some(saved) = restore { mapper::restore_passthrough(saved, index); }
-            if first {
-                println!("[kirby_assist] DIAGNOSTIC mapper: first original call completed");
-            }
-            return;
+    game::recording_pulse(true);
+    let fence = game::recording_packet_fence();
+    let physical = fence.and_then(|_| controller::local_controller(wrapper, index))
+        .filter(|controller| controller::connected(*controller) != 0)
+        .map(|controller| (Instant::now(), game::recording::ControllerState {
+            buttons: trace(controller).held as u64,
+            sticks: [(*controller).left_stick_x, (*controller).left_stick_y,
+                (*controller).right_stick_x, (*controller).right_stick_y],
+            triggers: [(*controller).left_trigger, (*controller).right_trigger],
+        }));
+    let _recording_lease = mapper::RecordingLease { index, output, physical, fence };
+    if passive_execution() {
+        static FIRST_CALL: AtomicBool = AtomicBool::new(false);
+        let first = !FIRST_CALL.swap(true, Ordering::Relaxed);
+        if first {
+            println!("[kirby_assist] DIAGNOSTIC mapper: first invocation; calling original");
         }
+        let restore = CONFIG.get().filter(|config| startup_systems(config).1)
+            .and_then(|_| mapper::prepare_standalone_menu(wrapper, index));
+        original!()(mappings, index, output, wrapper, arg);
+        if let Some(saved) = restore { mapper::restore_passthrough(saved, index); }
+        if first {
+            println!("[kirby_assist] DIAGNOSTIC mapper: first original call completed");
+        }
+        return;
     }
     {
         let sample = game::sample_mapper(wrapper, index);
-        // Copy physical input only after establishing a current battle/fighter route,
-        // but before the mapper or assistance can overlay the controller packet.
-        let physical = if game::queries::recording_enabled()
-            && sample.as_ref().is_some_and(|sample| game::coordinator_capture_current(sample, index)) {
-            CONFIG.get().and_then(|config| controller::selected_controller(wrapper, index, config.player_index))
-                .filter(|controller| controller::connected(*controller) != 0)
-                .map(|controller| (Instant::now(), game::recording::ControllerState {
-                    buttons: trace(controller).held as u64,
-                    sticks: [(*controller).left_stick_x, (*controller).left_stick_y,
-                        (*controller).right_stick_x, (*controller).right_stick_y],
-                    triggers: [(*controller).left_trigger, (*controller).right_trigger],
-                }))
-        } else { None };
-        let fence = game::packet_fence().filter(|(_, _, captured)| captured.elapsed() < CONTROLLER_SAMPLE_LIFETIME)
-            .filter(|_| observations::battle_menu_ready_go() == Some(true))
-            .map(|(generation, revision, _)| (generation, revision));
         let _sample_lease = game::SampleLease::install(sample);
         let _capture_lease = game::queries::CaptureLease::acquire();
-        let _recording_lease = mapper::RecordingLease { sample, index, output, physical, fence };
         let poll = mapper::prepare_poll(wrapper, index, output, sample.is_some());
         original!()(mappings, index, output, wrapper, arg);
         poll.finish(output, index);
@@ -388,6 +380,7 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     if CONFIG.get().is_some_and(|config| !startup_systems(config).2) {
         MASTER_PULSE_REQUESTED.store(true, Ordering::Relaxed);
     }
+    game::recording_pulse(false);
     observe_master_presence(object);
     if first_fighter {
         println!("[kirby_assist] boot: presence observation returned");
@@ -406,23 +399,6 @@ unsafe fn observe_master_presence(object: *mut game::Object) {
     }
     static FIRST_PULSE: AtomicBool = AtomicBool::new(false);
     let first = !FIRST_PULSE.swap(true, Ordering::Relaxed);
-    if first {
-        println!("[kirby_assist] boot: presence recording queries begin");
-    }
-    if game::queries::recording_enabled() {
-        if observations::recording_result() == Some(true) {
-            if let Some(result) = observations::recording_match_result() {
-                game::recording_result(result);
-            }
-            game::recording_ended();
-        }
-        if let Some(active) = observations::recording_active() {
-            game::recording_phase(active);
-        }
-    }
-    if first {
-        println!("[kirby_assist] boot: presence recording queries returned; scene queries begin");
-    }
     let ready = observations::battle_menu_ready_go();
     settings_menu::observe_scene(ready, game::is_training_mode());
     if first {

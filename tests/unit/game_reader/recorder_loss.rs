@@ -172,8 +172,7 @@ fn contended_result_survives_idle_and_a_new_active_callback() {
         losses: std::array::from_fn(|_| LossSlot::new()), unlocated: AtomicU64::new(0) };
     let mut state = service.state.lock().unwrap();
     state.observe(sample(now, 7, 1), now);
-    service.signal(5);
-    service.signal(ENDED | IDLE);
+    service.signal(ENDED | IDLE | 5);
     service.signal(INTERRUPTED);
     service.signal(ACTIVE);
     service.apply_events(&mut state);
@@ -188,4 +187,45 @@ fn contended_result_survives_idle_and_a_new_active_callback() {
     let job = state.take_job(now + SAVE_GRACE * 2, false).unwrap();
     state.complete(job, Ok(()));
     assert_eq!(state.status().quality.unwrap().metrics.records, 1);
+}
+
+#[test]
+fn quality_report_detects_broken_record_framing() {
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(4096).unwrap(), now);
+    state.observe(sample(now, 7, 1), now);
+    state.ended(now);
+    let buffer = state.take_job(now + SAVE_GRACE * 2, false).unwrap();
+    let quality = state.status().quality.unwrap();
+    let report = quality_report(buffer.bytes(), quality);
+    assert!(report.contains("framing_valid=true"));
+    assert!(report.contains("missing_roster_observations=1"));
+    assert!(report.contains("observation_coverage_complete=false"));
+
+    let mut damaged = buffer.bytes().to_vec();
+    damaged[super::super::recording::HEADER_LEN..][..4].copy_from_slice(&1u32.to_le_bytes());
+    let report = quality_report(&damaged, quality);
+    assert!(report.contains("framing_valid=false"));
+}
+
+
+#[test]
+fn identity_only_fighters_count_as_incomplete_only_during_combat() {
+    use super::super::sampling::FighterSample;
+    use kirby_assist_core::fighters::native_states::status;
+
+    let now = Instant::now();
+    let mut state = State::new(Recording::new(4096).unwrap(), now);
+    let mut observation = sample(now, 1, 1);
+    for (slot, status) in [status::STANDBY, status::REBIRTH, status::WAIT].into_iter().enumerate() {
+        let id = (slot + 1) as u32;
+        observation.roster_ids[slot] = Some(id);
+        observation.fighters[slot] = Some(FighterSample::identity_only(id, 0, status));
+    }
+
+    state.observe(observation, now);
+    state.ended(now);
+    let quality = state.status().quality.unwrap();
+    assert_eq!(quality.metrics.missing_fighters, 0);
+    assert_eq!(quality.incomplete_fighters, 1);
 }

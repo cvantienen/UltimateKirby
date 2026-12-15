@@ -479,6 +479,8 @@ pub struct MenuSelection {
     pub modes_menu: bool,
     /// Selected Training category: ledge, buttons, reactions, assists, or fighter.
     pub training_category: u8,
+    pub battle_log_section: usize,
+    pub battle_log_scroll: u8,
     /// Category layout is explicitly active; legacy menu routes remain distinct.
     pub training_categories_active: bool,
     pub button_menu: bool,

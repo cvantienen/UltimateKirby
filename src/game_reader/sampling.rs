@@ -103,7 +103,44 @@ pub struct FighterSample {
     pub stocks: Option<u64>,
 }
 
+pub(super) fn is_lifecycle_status(value: i32) -> bool {
+    use kirby_assist_core::fighters::native_states::status;
+    matches!(value, status::DEAD | status::REBIRTH | status::STANDBY)
+        || (status::ENTRY..=status::LOSE).contains(&value)
+}
+
 impl FighterSample {
+    pub(super) fn has_combat_state(&self) -> bool {
+        self.situation >= 0 && !is_lifecycle_status(self.status)
+    }
+
+    pub(super) fn identity_only(id: u32, kind: i32, status: i32) -> Self {
+        Self {
+            id,
+            kind,
+            status,
+            previous_status: status,
+            situation: kirby_assist_core::fighters::native_states::situation::UNAVAILABLE,
+            team: 0,
+            motion: 0,
+            frame: 0.,
+            rate: 0.,
+            position: [0.; 2],
+            facing: 0.,
+            velocity: [0.; 2],
+            damage: 0.,
+            stopped: false,
+            damage_stop: false,
+            capture: false,
+            capture_links: [false; 2],
+            hitstop: None,
+            reaction: None,
+            shield_stun: None,
+            additional: AdditionalFighterFacts::default(),
+            stocks: None,
+        }
+    }
+
     pub fn transition(&self, term: i32) -> Option<bool> {
         OBSERVED_TRANSITIONS.iter().position(|observed| *observed == term)
             .map(|index| self.additional.transitions[index])

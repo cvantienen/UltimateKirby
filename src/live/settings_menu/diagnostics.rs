@@ -1,0 +1,208 @@
+//! Recorder dashboard drawn entirely from copied recorder status.
+use super::{begin_child, icon_label, palette, section, style, MenuIcon};
+use imgui_api::bindings::*;
+use std::ffi::{CStr, CString};
+
+struct LogMetric {
+    label: &'static CStr,
+    value: CString,
+    tint: ImVec4_c,
+}
+
+pub(super) struct LogReport {
+    headline: CString,
+    tint: ImVec4_c,
+    metrics: Vec<LogMetric>,
+    note: &'static CStr,
+}
+
+pub(super) unsafe fn draw_log_report(report: &LogReport, scale: f32) {
+    icon_label(&report.headline, MenuIcon::Save, scale, report.tint);
+    let available = igGetContentRegionAvail().x.max(1.0);
+    let gap = 7.0 * scale;
+    let line = igGetTextLineHeightWithSpacing();
+    let columns = if available >= line * 18.0 { 2 } else { 1 };
+    let width = (available - gap * (columns - 1) as f32) / columns as f32;
+    let height = line * 2.55 + 5.0 * scale;
+    for (index, metric) in report.metrics.iter().enumerate() {
+        if columns == 1 {
+            style::design::choice(
+                metric.label,
+                &metric.value,
+                None,
+                false,
+                false,
+                scale,
+                metric.tint,
+            );
+            continue;
+        }
+        if index % columns != 0 {
+            igSameLine(0.0, gap);
+        }
+        igPushID_Int(index as i32);
+        if begin_child(
+            c"##recording_metric",
+            ImVec2_c {
+                x: width,
+                y: height,
+            },
+            true,
+        ) {
+            style::design::surface(height, scale, metric.tint, false);
+            igIndent(7.0 * scale);
+            section(metric.label, palette::muted());
+            igPushFont(std::ptr::null_mut(), igGetTextLineHeight() * 1.18);
+            section(&metric.value, metric.tint);
+            igPopFont();
+            igUnindent(7.0 * scale);
+        }
+        igEndChild();
+        igPopID();
+    }
+    section(report.note, palette::muted());
+}
+
+pub(super) fn recording_report(section: usize) -> LogReport {
+    use crate::game_reader::recording::EndReason;
+    let status = crate::game_reader::recording_status();
+    let (headline, tint) = if let Some(error) = status.startup_error {
+        (error.to_owned(), palette::error())
+    } else if !status.enabled {
+        ("Recording disabled".to_owned(), palette::muted())
+    } else if let Some(error) = status.last_error {
+        (
+            format!("SD error {error:?} · Retry pending"),
+            palette::error(),
+        )
+    } else if let Some(error) = status.capture_error {
+        (error.to_owned(), palette::warning())
+    } else if status.waiting_for_idle {
+        ("Waiting for idle to save".to_owned(), palette::warning())
+    } else if status.pending {
+        ("Saving recording".to_owned(), palette::action())
+    } else if status.recording {
+        ("Recording match".to_owned(), palette::success())
+    } else if let Some(quality) = status.quality {
+        match quality.end_reason {
+            Some(EndReason::Ended) => ("Match ended".to_owned(), palette::success()),
+            Some(EndReason::Truncated) => ("Buffer full".to_owned(), palette::warning()),
+            Some(_) => ("Recording interrupted".to_owned(), palette::warning()),
+            None => ("Recorder ready".to_owned(), palette::success()),
+        }
+    } else {
+        ("Recorder ready".to_owned(), palette::success())
+    };
+
+    let mut metrics = Vec::with_capacity(6);
+    let mut add = |label, value: String, flagged| {
+        if let Ok(value) = CString::new(value) {
+            metrics.push(LogMetric {
+                label,
+                value,
+                tint: if flagged {
+                    palette::warning()
+                } else {
+                    palette::text()
+                },
+            });
+        }
+    };
+    let note = match section {
+        1 => {
+            if let Some(q) = status.quality {
+                let m = q.metrics;
+                add(c"Capture gaps", m.gaps.to_string(), m.gaps > 0);
+                add(
+                    c"Longest interval",
+                    format!("{:.1} ms", q.longest_interval_us as f64 / 1000.0),
+                    false,
+                );
+                add(
+                    c"Missing fighter samples",
+                    m.missing_fighters.to_string(),
+                    m.missing_fighters > 0,
+                );
+                add(
+                    c"Incomplete fighter states",
+                    q.incomplete_fighters.to_string(),
+                    q.incomplete_fighters > 0,
+                );
+                add(
+                    c"Unresolved roster entries",
+                    q.unresolved_roster_entries.to_string(),
+                    q.unresolved_roster_entries > 0,
+                );
+                add(
+                    c"Missing stage samples",
+                    q.missing_stage_observations.to_string(),
+                    q.missing_stage_observations > 0,
+                );
+            }
+            c"Coverage reflects the current or last retained match."
+        }
+        2 => {
+            if let Some(q) = status.quality {
+                let m = q.metrics;
+                add(
+                    c"Omitted captures",
+                    m.omitted_callbacks.to_string(),
+                    m.omitted_callbacks > 0,
+                );
+                add(
+                    c"Omitted controller packets",
+                    m.omitted_controllers.to_string(),
+                    m.omitted_controllers > 0,
+                );
+                add(
+                    c"Omitted queries",
+                    m.omitted_queries.to_string(),
+                    m.omitted_queries > 0,
+                );
+                add(
+                    c"Unavailable queries",
+                    m.omitted_unavailable_queries.to_string(),
+                    m.omitted_unavailable_queries > 0,
+                );
+                add(
+                    c"Stale or out-of-order",
+                    q.stale.saturating_add(q.out_of_order).to_string(),
+                    q.stale > 0 || q.out_of_order > 0,
+                );
+                add(
+                    c"Duplicate IDs / buffer drops",
+                    format!("{} / {}", q.duplicate_updates, m.dropped_on_full),
+                    q.duplicate_updates > 0 || m.dropped_on_full > 0,
+                );
+            }
+            c"These counters can overlap."
+        }
+        _ => {
+            let records = status.quality.map_or(status.records, |q| q.metrics.records);
+            add(c"Saved matches", status.saved.to_string(), false);
+            add(
+                c"Failed saves",
+                status.failed.to_string(),
+                status.failed > 0,
+            );
+            add(c"Retained observations", records.to_string(), false);
+            add(c"Samples observed", status.samples.to_string(), false);
+            add(
+                c"Skipped captures",
+                status.skipped.to_string(),
+                status.skipped > 0,
+            );
+            c"SD: /ultimate/kirby_assist/battle_logs/"
+        }
+    };
+    LogReport {
+        headline: CString::new(headline).unwrap_or_else(|_| c"Recorder status".to_owned()),
+        tint,
+        note: if metrics.is_empty() {
+            c"No match has been captured yet."
+        } else {
+            note
+        },
+        metrics,
+    }
+}

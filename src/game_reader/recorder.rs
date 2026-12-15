@@ -59,6 +59,10 @@ pub struct MatchQuality {
     pub duplicate_updates: u64,
     pub out_of_order: u64,
     pub incomplete_fighters: u64,
+    pub unresolved_roster_entries: u64,
+    pub missing_roster_observations: u64,
+    pub missing_stage_observations: u64,
+    pub fighter_callback_observations: u64,
     pub longest_interval_us: u64,
 }
 
@@ -99,10 +103,10 @@ impl State {
 
     #[cfg(test)]
     pub(super) fn observe(&mut self, sample: MatchSample, now: Instant) {
-        self.observe_objects(sample, now, &[]);
+        self.observe_objects(sample, now, &[], 0, true);
     }
 
-    pub(super) fn observe_objects(&mut self, sample: MatchSample, now: Instant, objects: &[super::sampling::ObjectSample]) {
+    pub(super) fn observe_objects(&mut self, sample: MatchSample, now: Instant, objects: &[super::sampling::ObjectSample], unresolved_entries: u64, from_mapper: bool) {
         if self.generation.is_some_and(|generation| generation != sample.generation) {
             self.end(now, EndReason::Interrupted);
         }
@@ -162,14 +166,30 @@ impl State {
                 self.skipped = self.skipped.saturating_add(1);
             }
             Ok(super::recording::AppendOutcome::Recorded) => {
+                if previous_update.is_none() && sample.local == super::recording::NO_LOCAL_FIGHTER && sample.update > 1 {
+                    let missed = sample.update - 1;
+                    buffer.note_omissions(missed);
+                    buffer.sample_loss(&sample, LossReason::UpdateDiscontinuity, missed, Some((1, missed)), false, 0, 0);
+                }
                 if let Some(q) = self.quality.as_mut() {
+                    if !from_mapper {
+                        q.fighter_callback_observations = q.fighter_callback_observations.saturating_add(1);
+                    }
+                    q.unresolved_roster_entries = q.unresolved_roster_entries.saturating_add(unresolved_entries);
+                    if sample.roster_ids.iter().all(Option::is_none) {
+                        q.missing_roster_observations = q.missing_roster_observations.saturating_add(1);
+                    }
+                    if sample.stage_id.is_none() {
+                        q.missing_stage_observations = q.missing_stage_observations.saturating_add(1);
+                    }
                     if let Some(last) = self.last_capture.replace(sample.captured) {
                         let interval = sample.captured.saturating_duration_since(last);
                         q.longest_interval_us = q.longest_interval_us.max(interval.as_micros().min(u64::MAX as u128) as u64);
                     }
                     for fighter in sample.fighters.iter().flatten() {
-                        if fighter.situation != kirby_assist_core::fighters::native_states::situation::UNAVAILABLE
-                            && (fighter.additional.battle.is_none() || fighter.additional.jumps.is_none()
+                        if !super::sampling::is_lifecycle_status(fighter.status)
+                            && (!fighter.has_combat_state() || fighter.additional.battle.is_none()
+                                || fighter.additional.jumps.is_none()
                                 || fighter.additional.shield.is_none() || fighter.additional.hit_status.is_none()
                                 || fighter.stocks.is_none())
                         {
@@ -334,7 +354,7 @@ impl State {
 pub fn phase(active: bool) {
     if !active { super::objects::clear(); }
     if let Some(service) = SERVICE.get() {
-        service.signal(if active { ACTIVE } else { IDLE });
+        service.publish_event(if active { ACTIVE } else { IDLE });
     }
 }
 
@@ -364,7 +384,7 @@ struct Service { lifecycle: AtomicU64, state: Mutex<State>, losses: [LossSlot; 8
 impl Service {
     // Keep terminal facts until a lock holder consumes them. A newer active
     // phase blocks saving immediately, even when an older end is still queued.
-    fn signal(&self, event: u64) {
+    fn publish_event(&self, event: u64) {
         if event == ACTIVE {
             self.lifecycle.fetch_or(ACTIVE, Ordering::AcqRel);
         } else {
@@ -372,7 +392,8 @@ impl Service {
             loop {
                 let next = if event & IDLE != 0 {
                     let grace = if old & ACTIVE != 0 { WAS_ACTIVE } else { 0 };
-                    (old & !ACTIVE) | event | grace
+                    let clear = if event & WINNERS != 0 { ACTIVE | WINNERS } else { ACTIVE };
+                    (old & !clear) | event | grace
                 } else if event & WINNERS != 0 {
                     // Each verified mask already includes ties. Never combine results.
                     (old & !WINNERS) | event
@@ -385,6 +406,11 @@ impl Service {
                 }
             }
         }
+    }
+
+    #[cfg(test)]
+    fn signal(&self, event: u64) {
+        self.publish_event(event);
         if let Ok(mut state) = self.state.try_lock() {
             self.apply_events(&mut state);
         }
@@ -537,17 +563,20 @@ pub fn install(enabled: bool, max_mib: u32) {
 
 pub(crate) fn enabled() -> bool { SERVICE.get().is_some() && STARTUP_FAILURE.load(Ordering::Relaxed) == 0 }
 
-pub fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample]) {
-    let Some(service) = SERVICE.get() else { return; };
+pub fn observe(sample: MatchSample, objects: &[super::sampling::ObjectSample], unresolved_entries: u64, from_mapper: bool) -> bool {
+    let Some(service) = SERVICE.get() else { return false; };
     service.lifecycle.fetch_or(ACTIVE, Ordering::AcqRel);
     let Ok(mut state) = service.state.try_lock() else {
         service.contend(&sample, 0, 0, 1);
-        return;
+        return false;
     };
     service.apply_events(&mut state);
     service.drain(&mut state);
-    state.observe_objects(sample, Instant::now(), objects);
+    state.observe_objects(sample, Instant::now(), objects, unresolved_entries, from_mapper);
     service.drain(&mut state);
+    state.buffer.as_ref().is_some_and(|buffer|
+        buffer.is_active() && buffer.generation() == Some(sample.generation)
+            && state.last_observed_update == Some(sample.update) && state.capture_error.is_none())
 }
 
 /// Attach only copied lease observations; contention is an explicit callback omission.
@@ -570,8 +599,8 @@ fn enrich_state(state: &mut State, sample: MatchSample, queries: &[super::record
     if buffer.generation() != Some(sample.generation) { return; }
     let mut combined = [None; 8];
     let mut len = 0;
-    let fence = super::coordinator::packet_fence().filter(|(generation, _, _)| *generation == sample.generation)
-        .map(|(generation, revision, _)| (generation, revision));
+    let fence = super::battle_capture::packet_fence()
+        .filter(|(generation, _)| *generation == sample.generation);
     if let Ok(mut packets) = LOCAL_PACKETS.try_lock() {
         reset_packets(&mut packets);
         let (packets, dropped) = packets.drain(fence, Instant::now());
@@ -623,17 +652,11 @@ fn enrich_state(state: &mut State, sample: MatchSample, queries: &[super::record
     }
 }
 
-pub fn end() {
-    if let Some(service) = SERVICE.get() { service.signal(INTERRUPTED); }
-}
-
-pub fn result(result: super::recording::MatchResult) {
-    if let Some(service) = SERVICE.get() { service.signal(u64::from(result.winners)); }
-}
-
-pub fn ended() {
+pub fn ended(result: Option<super::recording::MatchResult>) {
     super::objects::clear();
-    if let Some(service) = SERVICE.get() { service.signal(ENDED | IDLE); }
+    if let Some(service) = SERVICE.get() {
+        service.publish_event(ENDED | IDLE | result.map_or(0, |result| u64::from(result.winners)));
+    }
 }
 
 pub fn status() -> Status {
@@ -660,10 +683,10 @@ fn writer() {
             let now = Instant::now();
             service.drain(&mut state);
             state.timeout(now);
-            state.take_job(now, service.active())
+            state.take_job(now, service.active()).map(|buffer| (buffer, state.quality))
         };
-        let Some(buffer) = job else { continue; };
-        let outcome = save(buffer.bytes());
+        let Some((buffer, quality)) = job else { continue; };
+        let outcome = save(buffer.bytes(), quality);
         if let Ok(mut state) = service.state.lock() {
             state.complete(buffer, outcome);
         }
@@ -675,8 +698,81 @@ fn writer() {
 mod loss_tests;
 
 pub(super) enum SaveError { Active, Io(std::io::Error) }
-fn save(bytes: &[u8]) -> Result<(), SaveError> {
-    save_to(LOG_DIRECTORY, bytes, || SERVICE.get().is_none_or(Service::active))
+fn save(bytes: &[u8], quality: Option<MatchQuality>) -> Result<(), SaveError> {
+    let active = || SERVICE.get().is_none_or(Service::active);
+    if active() { return Err(SaveError::Active); }
+    let summary = quality.map(|quality| quality_report(bytes, quality));
+    save_files(LOG_DIRECTORY, bytes, summary.as_deref(), active,
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default())
+}
+
+fn quality_report(bytes: &[u8], quality: MatchQuality) -> String {
+    use std::fmt::Write;
+    let metrics = quality.metrics;
+    let mut records = bytes.get(super::recording::HEADER_LEN..).unwrap_or_default();
+    let header_u64 = |offset| bytes.get(offset..offset + 8)
+        .map(|field| u64::from_le_bytes(field.try_into().unwrap()));
+    let mut count = 0;
+    let mut previous = None;
+    while let Some(prefix) = records.get(..4) {
+        let length = u32::from_le_bytes(prefix.try_into().unwrap()) as usize;
+        if length < super::recording::RECORD_BASE_LEN || length > records.len() { break; }
+        let generation = u64::from_le_bytes(records[4..12].try_into().unwrap());
+        let update = u64::from_le_bytes(records[12..20].try_into().unwrap());
+        let elapsed = u64::from_le_bytes(records[20..28].try_into().unwrap());
+        if generation != quality.generation
+            || previous.is_some_and(|(last_update, last_elapsed)| update <= last_update || elapsed < last_elapsed)
+        {
+            break;
+        }
+        previous = Some((update, elapsed));
+        records = &records[length..];
+        count += 1;
+    }
+    let framing_valid = bytes.starts_with(&super::recording::MAGIC)
+        && bytes.get(8..10) == Some(super::recording::VERSION.to_le_bytes().as_slice())
+        && bytes.get(10..12) == Some((super::recording::HEADER_LEN as u16).to_le_bytes().as_slice())
+        && header_u64(32) == Some(quality.generation)
+        && header_u64(40) == Some(count) && header_u64(48) == Some(bytes.len() as u64)
+        && records.is_empty() && count == metrics.records && count > 0;
+    let authoritative_result = bytes.get(13).is_some_and(|flags| flags & (1 << 4) != 0);
+    let lossy_or_incomplete = bytes.get(13).is_none_or(|flags| flags & 0b0110_1100 != 0);
+    let loss_reasons = bytes.get(15).copied().unwrap_or_default();
+    let loss_domains = bytes.get(121).copied().unwrap_or_default();
+    let coverage_complete = framing_valid && !lossy_or_incomplete && loss_reasons == 0
+        && quality.end_reason == Some(EndReason::Ended)
+        && metrics.omitted_callbacks == 0 && metrics.gaps == 0 && metrics.dropped_on_full == 0
+        && metrics.missing_fighters == 0 && quality.unresolved_roster_entries == 0
+        && quality.missing_roster_observations == 0 && quality.missing_stage_observations == 0
+        && quality.incomplete_fighters == 0 && quality.stale == 0 && quality.duplicate_updates == 0
+        && quality.out_of_order == 0 && metrics.omitted_queries == 0 && metrics.omitted_controllers == 0
+        && metrics.omitted_unavailable_queries == 0;
+    let mut report = String::new();
+    let _ = writeln!(report, "generation={}\nend_reason={:?}\nauthoritative_result={}\nframing_valid={}\nobservation_coverage_complete={}\ndeterministic_replay=unverified\nsimulation_frame_clock=unavailable",
+        quality.generation, quality.end_reason, authoritative_result, framing_valid, coverage_complete);
+    let _ = writeln!(report, "loss_reason_mask={loss_reasons:#04x}\nloss_domain_mask={loss_domains:#04x}");
+    let counters = [
+        ("retained_observations", metrics.records),
+        ("fighter_callback_observations", quality.fighter_callback_observations),
+        ("omitted_observations", metrics.omitted_callbacks),
+        ("capture_gaps", metrics.gaps),
+        ("gap_microseconds", metrics.gap_microseconds),
+        ("longest_capture_interval_us", quality.longest_interval_us),
+        ("buffer_full_drops", metrics.dropped_on_full),
+        ("missing_fighter_samples", metrics.missing_fighters),
+        ("unresolved_roster_entries", quality.unresolved_roster_entries),
+        ("missing_roster_observations", quality.missing_roster_observations),
+        ("missing_stage_observations", quality.missing_stage_observations),
+        ("incomplete_fighter_states", quality.incomplete_fighters),
+        ("stale_observations", quality.stale),
+        ("duplicate_update_ids", quality.duplicate_updates),
+        ("out_of_order_observations", quality.out_of_order),
+        ("omitted_queries", metrics.omitted_queries),
+        ("unavailable_queries", metrics.omitted_unavailable_queries),
+        ("omitted_controller_packets", metrics.omitted_controllers),
+    ];
+    for (name, value) in counters { let _ = writeln!(report, "{name}={value}"); }
+    report
 }
 
 pub(super) fn filename(stamp: Duration, precise: bool) -> String {
@@ -703,6 +799,10 @@ pub(super) fn save_to(directory: &str, bytes: &[u8], active: impl Fn() -> bool) 
 }
 
 pub(super) fn save_to_at(directory: &str, bytes: &[u8], active: impl Fn() -> bool, stamp: Duration) -> Result<(), SaveError> {
+    save_files(directory, bytes, None, active, stamp)
+}
+
+fn save_files(directory: &str, bytes: &[u8], quality: Option<&str>, active: impl Fn() -> bool, stamp: Duration) -> Result<(), SaveError> {
     let idle = || if active() { Err(SaveError::Active) } else { Ok(()) };
     idle()?;
     fs::create_dir_all(directory).map_err(SaveError::Io)?;
@@ -744,7 +844,29 @@ pub(super) fn save_to_at(directory: &str, bytes: &[u8], active: impl Fn() -> boo
         }
         drop(verification);
         idle()?;
-        fs::rename(&temporary, &path).map_err(SaveError::Io)
+        if let Some(quality) = quality {
+            let report = format!("{path}.quality.txt");
+            let pending = format!("{report}.tmp");
+            let report_result = (|| {
+                let mut file = OpenOptions::new().write(true).create(true).create_new(true)
+                    .open(&pending).map_err(SaveError::Io)?;
+                file.set_len(quality.len() as u64).map_err(SaveError::Io)?;
+                file.write_all(quality.as_bytes()).map_err(SaveError::Io)?;
+                file.sync_all().map_err(SaveError::Io)?;
+                drop(file);
+                idle()?;
+                fs::rename(&pending, &report).map_err(SaveError::Io)?;
+                if let Err(error) = fs::rename(&temporary, &path) {
+                    if !active() { let _ = fs::remove_file(&report); }
+                    return Err(SaveError::Io(error));
+                }
+                Ok(())
+            })();
+            if report_result.is_err() && !active() { let _ = fs::remove_file(&pending); }
+            report_result
+        } else {
+            fs::rename(&temporary, &path).map_err(SaveError::Io)
+        }
     })();
     // Interrupted writes leave a .tmp file; do not perform cleanup I/O during a new match.
     if result.is_err() && !active() { let _ = fs::remove_file(&temporary); }
