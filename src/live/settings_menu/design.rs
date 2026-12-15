@@ -82,29 +82,49 @@ unsafe fn surface_width(height: f32, width: f32, scale: f32, tint: ImVec4_c, sel
 
 // The mapper owns controller edits. Native widgets consume copies of its cached
 // state inside NoInputs windows, never a second gamepad/mouse input path.
-pub(crate) unsafe fn toggle_height(label: &CStr, width: f32) -> f32 {
-    let state_width = igCalcTextSize(c"OFF".as_ptr(), std::ptr::null(), false, f32::MAX).x;
-    igCalcTextSize(
-        label.as_ptr(),
-        std::ptr::null(),
-        false,
-        (width - state_width - 12.0).max(1.0),
-    )
-    .y
-    .max(igGetTextLineHeight())
+unsafe fn switch_width() -> f32 {
+    igCalcTextSize(c"OFF".as_ptr(), std::ptr::null(), false, f32::MAX).x
+        + igGetTextLineHeight() * 1.55
 }
 
-pub(crate) unsafe fn toggle(label: &CStr, enabled: bool) {
+pub(crate) unsafe fn toggle_height(label: &CStr, width: f32) -> f32 {
+    let line = igGetTextLineHeight();
+    let space = width - switch_width() - line * 0.4;
+    let stacked = space < line * 4.0;
+    let label_width = if stacked { width } else { space };
+    let height = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, label_width.max(1.)).y;
+    height.max(line) + if stacked { igGetTextLineHeightWithSpacing() } else { 0. }
+}
+
+pub(crate) unsafe fn toggle(label: &CStr, enabled: bool, width: f32) {
     let x = igGetCursorPosX();
-    let width = igGetContentRegionAvail().x.max(1.0);
-    let state = if enabled { c"ON" } else { c"OFF" };
-    let state_width = igCalcTextSize(c"OFF".as_ptr(), std::ptr::null(), false, f32::MAX).x;
-    igPushTextWrapPos(x + (width - state_width - 12.0).max(1.0));
+    let line = igGetTextLineHeight();
+    let switch = switch_width();
+    let space = width - switch - line * 0.4;
+    let stacked = space < line * 4.0;
+    igPushTextWrapPos(x + if stacked { width } else { space }.max(1.));
     igTextUnformatted(label.as_ptr(), std::ptr::null());
     igPopTextWrapPos();
     let end = igGetCursorPosY();
-    igSameLine(x + (width - state_width).max(0.0), 0.0);
-    text(state, value_tint(Some(enabled), false));
+    if !stacked {
+        igSameLine(x + width - switch, 0.0);
+    }
+    let pos = igGetCursorScreenPos();
+    let tint = value_tint(Some(enabled), false);
+    let track = line * 1.25;
+    let draw = igGetWindowDrawList();
+    ImDrawList_AddRectFilled(draw,
+        ImVec2_c { x: pos.x, y: pos.y + line * 0.18 },
+        ImVec2_c { x: pos.x + track, y: pos.y + line * 0.82 },
+        igGetColorU32_Vec4(color(tint.x, tint.y, tint.z, 0.32)), line * 0.32, 0 as _);
+    let knob = pos.x + if enabled { track - line * 0.58 } else { line * 0.08 };
+    ImDrawList_AddRectFilled(draw,
+        ImVec2_c { x: knob, y: pos.y + line * 0.25 },
+        ImVec2_c { x: knob + line * 0.5, y: pos.y + line * 0.75 },
+        igGetColorU32_Vec4(tint), line * 0.25, 0 as _);
+    igDummy(ImVec2_c { x: track, y: line });
+    igSameLine(0., line * 0.3);
+    text(if enabled { c"ON" } else { c"OFF" }, tint);
     finish_cursor(end.max(igGetCursorPosY()));
 }
 
@@ -263,14 +283,14 @@ pub(crate) unsafe fn choice(
     let width = igGetContentRegionAvail().x.max(1.0);
     let start = igGetCursorPosY();
     let height = if enabled.is_some() {
-        toggle_height(label, width)
+        toggle_height(label, (width - 8.0 * scale).max(1.0))
     } else {
         choice_height(label, value, width, scale)
     };
     surface(height, scale, accent, selected);
     igIndent(4.0 * scale);
     if let Some(enabled) = enabled {
-        toggle(label, enabled);
+        toggle(label, enabled, (width - 8.0 * scale).max(1.0));
     } else {
         let width = (igGetContentRegionAvail().x - 4.0 * scale).max(1.0);
         let columns = layout::row_columns(width, igGetTextLineHeight(), 8.0 * scale);

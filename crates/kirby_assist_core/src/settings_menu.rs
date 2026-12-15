@@ -194,10 +194,19 @@ pub enum MenuRow {
     TiltTurnForward,
     TiltTurnUp,
     CounterAim,
+    HeldLedge,
+    AutoSpacing,
+    AutoCounter,
+    AutoParry,
+    ShieldBackup,
+    FastestPunish,
+    AutoGrab,
+    ComboAssist,
+    ManualAssist,
 }
 impl MenuRow {
     /// `ALL` is a configuration value used by the Smash runtime.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 43] = [
         Self::Neutral,
         Self::Jump,
         Self::Roll,
@@ -232,6 +241,15 @@ impl MenuRow {
         Self::TiltTurnForward,
         Self::TiltTurnUp,
         Self::CounterAim,
+        Self::HeldLedge,
+        Self::AutoSpacing,
+        Self::AutoCounter,
+        Self::AutoParry,
+        Self::ShieldBackup,
+        Self::FastestPunish,
+        Self::AutoGrab,
+        Self::ComboAssist,
+        Self::ManualAssist,
     ];
     /// Returns the selected recipe slot.
     pub fn slot(self) -> Option<PresetSlot> {
@@ -268,15 +286,24 @@ impl MenuRow {
             Self::DpadRight => "D-pad Right",
             Self::L3Sequence => "L3 button",
             Self::R3Sequence => "R3 button",
-            Self::RollRules => "Auto react",
+            Self::RollRules => "Auto react / roll read",
+            Self::HeldLedge => "Ledge trap (hold L)",
+            Self::AutoSpacing => "Spacing (hold L)",
+            Self::AutoCounter => "Counter bindings",
+            Self::AutoParry => "Parry (auto-shield)",
+            Self::ShieldBackup => "Shield backup",
+            Self::FastestPunish => "Fastest punish",
+            Self::ComboAssist => "Combo follow-ups",
+            Self::ManualAssist => "Manual tools",
             Self::FighterSettings => "Fighter settings",
             Self::AutoMash => "Auto-mash",
             Self::IdleCrouch => "Idle crouch",
             Self::TiltTurn => "Tilt face",
             Self::GrabDodge => "Dodge incoming grabs",
             Self::AutoTech => "Auto-tech",
-            Self::AutoLedge => "Ledge trap mode",
-            Self::OutOfShield => "Automatic grabs",
+            Self::AutoLedge => "Ledge trap (toggle)",
+            Self::OutOfShield => "Out of shield",
+            Self::AutoGrab => "Auto grab (shield)",
             Self::AutoReflect => "Auto-reflect",
             Self::AutoShield => "Auto-shield",
             Self::AutoWalk => "Auto Walk",
@@ -408,6 +435,15 @@ pub struct MenuSelection {
     /// Stable indices into five ledge lists and two manual-button lists.
     pub choices: [usize; PresetSlot::COUNT],
     pub roll_rules: bool,
+    pub held_ledge_disabled: bool,
+    pub spacing_disabled: bool,
+    pub counter_disabled: bool,
+    pub auto_parry: bool,
+    pub shield_backup: bool,
+    pub auto_grab_disabled: bool,
+    pub fastest_punish: bool,
+    pub combo_assist: bool,
+    pub manual_assist: bool,
     rule_binding_stamp: Option<u64>,
     pub y_fighter_kind: i32,
     pub revision: u64,
@@ -469,6 +505,7 @@ pub struct MenuSelection {
     pub auto_reflect: bool,
 
     pub auto_shield: bool,
+    pub reflect_unavailable: bool,
     previous: Option<u32>,
     // Menu-held directions must be released before becoming gameplay triggers.
     pad_quarantine: u32,
@@ -491,6 +528,10 @@ impl MenuSelection {
                 }
             }),
             roll_rules: true,
+            shield_backup: true,
+            fastest_punish: true,
+            combo_assist: true,
+            manual_assist: true,
             y_fighter_kind: crate::fighters::fighter_kinds::KIRBY,
             idle_crouch: true,
             tilt_turn: true,
@@ -506,8 +547,17 @@ impl MenuSelection {
     fn mode_flag(&mut self, row: MenuRow) -> Option<&mut bool> {
         Some(match row {
             MenuRow::RollRules => &mut self.roll_rules,
+            MenuRow::HeldLedge => &mut self.held_ledge_disabled,
+            MenuRow::AutoSpacing => &mut self.spacing_disabled,
+            MenuRow::AutoCounter => &mut self.counter_disabled,
+            MenuRow::AutoParry => &mut self.auto_parry,
+            MenuRow::ShieldBackup => &mut self.shield_backup,
+            MenuRow::AutoGrab => &mut self.auto_grab_disabled,
+            MenuRow::FastestPunish => &mut self.fastest_punish,
+            MenuRow::ComboAssist => &mut self.combo_assist,
+            MenuRow::ManualAssist => &mut self.manual_assist,
             MenuRow::AutoTech => &mut self.auto_tech,
-            MenuRow::AutoReflect => &mut self.auto_reflect,
+            MenuRow::AutoReflect if !self.reflect_unavailable => &mut self.auto_reflect,
             MenuRow::AutoShield => &mut self.auto_shield,
             MenuRow::AutoLedge => &mut self.auto_ledge,
             MenuRow::IdleCrouch => &mut self.idle_crouch,
@@ -559,6 +609,14 @@ impl MenuSelection {
             row => {
                 if let Some(flag) = self.mode_flag(row) {
                     *flag = !*flag;
+                    match row {
+                        MenuRow::HeldLedge | MenuRow::AutoSpacing => self.binding_roles_stamp = None,
+                        MenuRow::AutoCounter => {
+                            self.counter_toggled = false;
+                            self.binding_roles_stamp = None;
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
@@ -658,7 +716,8 @@ impl MenuSelection {
         } else {
             MAPPER_Y
         };
-        !self.cancel_pending
+        !self.held_ledge_disabled
+            && !self.cancel_pending
             && buttons & self.trigger_ready & MAPPER_L != 0
             && (!self.menu_navigation() || buttons & MAPPER_DPAD_BUTTONS == 0)
             && buttons & blocked == 0

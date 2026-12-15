@@ -198,7 +198,7 @@ impl Spacing {
         if self.tick == Some(tick) {
             let attack_owned = self.output.controller.owned & MAPPER_A != 0 && !self.output_retreat;
             let attack_ready = self.aim.is_some_and(|(id, situation, direction)| {
-                situation == c.situation
+                !c.stopped && situation == c.situation
                     && ready(c, direction)
                     && target.filter(valid_target).is_some_and(|enemy| {
                         enemy.id == id
@@ -235,6 +235,8 @@ impl Spacing {
         self.output_retreat = false;
         let Some(enemy) = target.filter(valid_target) else {
             self.aim = None;
+            self.retreating = false;
+            self.air_retreating = false;
             self.output = Output::default();
             return self.output;
         };
@@ -385,7 +387,8 @@ fn emergency_output(
 }
 
 fn attack_safe(_config: Config, _c: GameplayContext, enemy: Opponent) -> bool {
-    !matches!(enemy.status, status::GUARD_ON..=status::GUARD_DAMAGE
+    enemy.attack_active != Some(true)
+        && !matches!(enemy.status, status::GUARD_ON..=status::GUARD_DAMAGE
         | status::ESCAPE..=status::ESCAPE_AIR_SLIDE)
 }
 

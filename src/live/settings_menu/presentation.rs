@@ -216,7 +216,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
     let gap = 6.0 * scale;
     let [width, max_height] = view.appearance.panel_size(display.x, display.y);
     igPushFont(std::ptr::null_mut(), text_size);
-    let compact_controls = c"Hold L: D-pad adjust | R3 actions | ZL previous page | ZR next page | Minus close";
+    let compact_controls = c"Hold L: D-pad edit | R3 actions | ZL/ZR pages | Minus close";
     let footer = view.direct_controls.as_deref().unwrap_or(compact_controls);
     let content_width = (width - 8.0 * scale).max(1.0);
     let height = if view.battle_logs {
@@ -256,22 +256,17 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
         } else {
             view.values
                 .iter()
-                .map(|value| value_row_height(value, content_width, scale) + 2.0 * scale)
+                .map(|value| value_row_height(value, content_width, scale) + 3.0 * scale)
                 .sum()
         };
         let status = view.status.as_ref().map_or(0.0, |text| {
             measure_text(text, content_width).y + 4.0 * scale
         });
-        let sections = if view.training_category == 2 && view.mode == 0 {
-            2.0
-        } else {
-            0.0
-        };
         (rows
             + status
-            + igGetTextLineHeightWithSpacing() * (2.0 + sections)
+            + igGetTextLineHeightWithSpacing()
             + measure_text(footer, content_width).y
-            + 40.0 * scale)
+            + 30.0 * scale)
             .min(max_height)
     };
     for (slot, value) in [
@@ -335,7 +330,7 @@ unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, _scale: f32) {
 
 unsafe fn value_row_height(value: &view::SavedChoice, width: f32, scale: f32) -> f32 {
     if value.enabled.is_some() {
-        return style::design::toggle_height(&value.label, width);
+        return style::design::toggle_height(&value.label, (width - 8.0 * scale).max(1.0));
     }
     style::design::choice_height(&value.label, &value.value, width, scale)
 }
@@ -362,13 +357,43 @@ unsafe fn draw_card_contents(view: &Snapshot, display: ImVec2_c, scale: f32) {
         scale,
         accent(view),
     );
+    if view.training_category == 2 && view.mode == 0 && view.appearance.show_help {
+        use kirby_assist_core::settings_menu::MenuRow::*;
+        let hint = match view.row {
+            RollRules => c"R3 opens reaction rules",
+            OutOfShield => c"Enables shield punishes",
+            AutoGrab => c"Requires Out of shield and a target in front",
+            ShieldBackup => c"Uses the configured shield backup",
+            FastestPunish => c"Prefer faster Up-B during known recovery",
+            GrabDodge => c"Uses predicted grab contact",
+            AutoShield => c"Ledge defense has its own setting",
+            AutoParry => c"Requires Auto-shield. Manual guard stays held.",
+            AutoCounter => c"Uses the assigned counter binding",
+            AutoReflect => c"Requires verified projectile flags",
+            AutoLedge => c"Watch ledge without holding L",
+            HeldLedge | AutoSpacing => c"Use the L mode swap binding to select",
+            AutoTech => c"Waits for a predicted collision",
+            AutoDi => c"Steers launch near the end of hitstop",
+            AutoSdi => c"Flicks during early hitstop through 60%",
+            AutoMash => c"Stops when the capture ends",
+            ComboAssist => c"Allows configured fair and trip follow-ups",
+            ManualAssist => c"Enables movement and posture tools",
+            _ => c"",
+        };
+        let hint_width = measure_text(hint, f32::MAX).x;
+        let title_width = current.map_or(0., |title| measure_text(title, f32::MAX).x);
+        if hint_width > 0. && title_width + hint_width + 3. * igGetTextLineHeight() < header_width {
+            igSameLine(0., 10. * scale);
+            section(hint, palette::muted());
+        }
+    }
     igSeparator();
     let line = igGetTextLineHeightWithSpacing();
     let available = igGetContentRegionAvail();
     let footer = if let Some(controls) = &view.direct_controls {
         controls.as_c_str()
     } else {
-        c"Hold L: D-pad adjust | R3 actions | ZL previous page | ZR next page | Minus close"
+        c"Hold L: D-pad edit | R3 actions | ZL/ZR pages | Minus close"
     };
     let footer_height = measure_text(footer, available.x.max(1.0)).y;
     let status = view.status.as_ref();
@@ -617,7 +642,6 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             true,
         );
     if visible {
-        let mut previous_section = None;
         // Editors retain the focused option; navigation uses the available height.
         for value in view.values[start..end]
             .iter()
@@ -627,17 +651,6 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
                 && view.focus.is_none()
                 && !view.training_tab_focus
                 && view.mode == 0;
-            if view.training_category == 2 && view.mode == 0 {
-                let reaction = MenuSelection::REACTION_ROWS.contains(&value.row);
-                if previous_section != Some(reaction) {
-                    section(
-                        if reaction { c"REACTIONS" } else { c"ASSISTS" },
-                        accent(view),
-                    );
-                    igSeparator();
-                    previous_section = Some(reaction);
-                }
-            }
             let row_start = igGetCursorScreenPos().y;
             igPushID_Int(value.row as i32);
             style::design::choice(
@@ -789,7 +802,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, display: ImVec2_c, scale: f32) {
                     style::design::button(label, focused, scale, palette::action());
                 }
                 Some(view::PanelWidget::Toggle { label, enabled }) => {
-                    style::design::toggle(label, *enabled)
+                    style::design::toggle(label, *enabled, width)
                 }
                 Some(view::PanelWidget::Meter {
                     label,

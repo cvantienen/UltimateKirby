@@ -453,7 +453,12 @@ fn option_slot(status: i32) -> Option<PresetSlot> {
 /// (or just took, as its sticky previous status shows), or a drop from the hang.
 fn response_slot(enemy: Opponent, from_hang: bool) -> Option<PresetSlot> {
     // A fresh grab can still carry the previous visit's option status.
-    if is_hanging(enemy.status) {
+    use crate::fighters::native_states::status;
+    if is_hanging(enemy.status)
+        || matches!(enemy.status, status::DEAD | status::REBIRTH | status::CAPTURE_WAIT
+            | status::DAMAGE..=status::DAMAGE_FALL)
+        || enemy.vulnerable_in.is_some_and(|t| !t.is_finite() || t < 0.)
+    {
         return None;
     }
     option_slot(enemy.status)
@@ -646,6 +651,11 @@ impl LedgeTrap {
             self.target = None;
             return ControllerOutput::default();
         };
+        if self.target.is_some_and(|id| id != enemy.id) {
+            self.anchor = None;
+            self.inward = 0.;
+            self.target = None;
+        }
         let hang = is_hanging(enemy.status);
         let from_hang = self.target == Some(enemy.id) && is_hanging(self.last_status)
             || is_hanging(enemy.previous_status);

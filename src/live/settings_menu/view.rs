@@ -20,7 +20,12 @@ impl BattleHud {
     }
 
     pub(super) fn publish(&self, selection: &MenuSelection, player_index: u32) {
-        let mode = if selection.l_spacing_selected() { 2 } else { 1 };
+        let mode = match selection.l_spacing_selected() {
+            true if selection.spacing_disabled => 3,
+            false if selection.held_ledge_disabled => 3,
+            true => 2,
+            false => 1,
+        };
         self.0
             .store((u64::from(player_index) << 2) | mode, Ordering::Release);
     }
@@ -45,6 +50,7 @@ impl BattleHud {
         let (label, rgb) = match state & 3 {
             1 => (c"Ledge", (0.45, 0.80, 1.0)),
             2 => (c"Spacing", (1.0, 0.73, 0.42)),
+            3 => (c"L off", (0.70, 0.72, 0.76)),
             _ => return None,
         };
         Some(((state >> 2) as u32, label, rgb))
@@ -427,11 +433,20 @@ fn row_value(
     let toggle = match row {
         MenuRow::IdleCrouch if selection.y_fighter_kind == KIRBY => selection.idle_crouch,
         MenuRow::TiltTurn => selection.tilt_turn,
-        MenuRow::AutoReflect if !crate::game_reader::PROJECTILE_CAPABILITIES_AVAILABLE => {
+        MenuRow::AutoReflect if selection.reflect_unavailable || !crate::game_reader::PROJECTILE_CAPABILITIES_AVAILABLE => {
             return Some(("Unavailable".to_owned(), 0, 0));
         }
         MenuRow::AutoReflect => selection.auto_reflect,
         MenuRow::AutoShield => selection.auto_shield,
+        MenuRow::HeldLedge => !selection.held_ledge_disabled,
+        MenuRow::AutoSpacing => !selection.spacing_disabled,
+        MenuRow::AutoCounter => !selection.counter_disabled,
+        MenuRow::AutoParry => selection.auto_parry,
+        MenuRow::AutoGrab => !selection.auto_grab_disabled,
+        MenuRow::ShieldBackup => selection.shield_backup,
+        MenuRow::FastestPunish => selection.fastest_punish,
+        MenuRow::ComboAssist => selection.combo_assist,
+        MenuRow::ManualAssist => selection.manual_assist,
         row if MenuSelection::tuning_toggle_index(row).is_some() => selection.tuning_toggle(row)?,
         MenuRow::OutOfShield => selection.out_of_shield,
         MenuRow::GrabDodge => selection.grab_dodge,
@@ -479,6 +494,7 @@ fn build_values(
         let line = text_cache::copy_text(&format!("{}: {name}{position_label}", row.label()))?
             .ok_or("Invalid menu row text")?;
         let enabled = match name.as_str() {
+            _ if row.slot().is_some() => None,
             "ON" => Some(true),
             "OFF" => Some(false),
             _ => None,
@@ -752,6 +768,8 @@ pub(super) fn build(
     let direct_controls = Some({
         let controls = if selection.menu_action_cursor.is_some() {
             "Hold L: Up/Down action | Right activate | R3 close actions | ZL previous page | ZR next page | Minus close"
+        } else if selection.battle_logs_page() {
+            "Hold L: ZL previous page | ZR next page | Minus close"
         } else if selection.tuning_page {
             "Hold L: Up/Down setting | Left/Right value | R3 actions | ZL previous page | ZR next page | Minus close"
         } else if selection.recipe_editing {

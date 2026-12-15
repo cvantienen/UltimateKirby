@@ -62,17 +62,26 @@ impl MenuSelection {
         MenuRow::R3Sequence,
     ];
     /// All assistance switches live on their own page.
-    pub const TOGGLE_ROWS: [MenuRow; 17] = [
+    pub const TOGGLE_ROWS: [MenuRow; 26] = [
         MenuRow::RollRules,
         MenuRow::OutOfShield,
+        MenuRow::AutoGrab,
+        MenuRow::ShieldBackup,
+        MenuRow::FastestPunish,
         MenuRow::GrabDodge,
         MenuRow::AutoShield,
+        MenuRow::AutoParry,
+        MenuRow::AutoCounter,
         MenuRow::AutoReflect,
         MenuRow::AutoLedge,
+        MenuRow::HeldLedge,
+        MenuRow::AutoSpacing,
         MenuRow::AutoTech,
         MenuRow::AutoDi,
         MenuRow::AutoSdi,
         MenuRow::AutoMash,
+        MenuRow::ComboAssist,
+        MenuRow::ManualAssist,
         MenuRow::TiltTurn,
         MenuRow::IdleCrouch,
         MenuRow::AutoWalk,
@@ -82,7 +91,7 @@ impl MenuSelection {
         MenuRow::CounterAim,
     ];
     pub const REACTION_ROWS: [MenuRow; 0] = [];
-    pub const REACTION_ASSIST_ROWS: [MenuRow; 17] = Self::TOGGLE_ROWS;
+    pub const REACTION_ASSIST_ROWS: [MenuRow; 26] = Self::TOGGLE_ROWS;
     pub const TRAINING_CATEGORIES: [&'static str; 6] = [
         "Ledge",
         "Buttons",
@@ -129,17 +138,26 @@ impl MenuSelection {
     /// Numeric settings available on the final Training category.
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];
     /// `ASSIST_ROWS` is a configuration value used by the Smash runtime.
-    pub const ASSIST_ROWS: [MenuRow; 20] = [
+    pub const ASSIST_ROWS: [MenuRow; 29] = [
         MenuRow::RollRules,
         MenuRow::OutOfShield,
+        MenuRow::AutoGrab,
+        MenuRow::ShieldBackup,
+        MenuRow::FastestPunish,
         MenuRow::GrabDodge,
         MenuRow::AutoShield,
+        MenuRow::AutoParry,
+        MenuRow::AutoCounter,
         MenuRow::AutoReflect,
         MenuRow::AutoLedge,
+        MenuRow::HeldLedge,
+        MenuRow::AutoSpacing,
         MenuRow::AutoTech,
         MenuRow::AutoDi,
         MenuRow::AutoSdi,
         MenuRow::AutoMash,
+        MenuRow::ComboAssist,
+        MenuRow::ManualAssist,
         MenuRow::TiltTurn,
         MenuRow::IdleCrouch,
         MenuRow::AutoWalk,
@@ -304,7 +322,8 @@ impl MenuSelection {
                     Self::tuning_toggle_index(row).unwrap(),
                 )
             }
-            MenuRow::IdleCrouch => self.y_fighter_kind == crate::fighters::fighter_kinds::KIRBY,
+            MenuRow::AutoCounter => crate::fighters::auto_counter::supports(self.y_fighter_kind),
+            MenuRow::IdleCrouch | MenuRow::ComboAssist => self.y_fighter_kind == crate::fighters::fighter_kinds::KIRBY,
             MenuRow::TiltTurn => {
                 crate::config::button_bindings::Mode::TiltTurn.supports(self.y_fighter_kind)
             }

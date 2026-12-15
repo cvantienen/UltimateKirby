@@ -25,6 +25,7 @@ pub(super) struct MapperDeliveryFeedback {
     pub(super) auto_up_special: Option<(i64, u32, Owner)>,
     /// Whether the native mapper applied a tech action.
     pub(super) tech_applied: bool,
+    pub(super) auto_guard: bool,
 }
 
 /// Records a manual jump input for the given state and mapped inputs, updating the manual jump fence if applicable.
@@ -209,6 +210,7 @@ fn record_mapped_delivery(
             }
         }
     }
+    state.survival.mapped_auto_guard = guard && feedback.auto_guard;
     state.delivery.last_mapped_guard = guard;
     state.delivery.last_mapped_stick =
         Some([mapped.left_x as f32 / 127., mapped.left_y as f32 / 127.]);
@@ -267,6 +269,12 @@ pub(super) fn plan_delivery_feedback(
             kirby_assist_core::shared::native_input::MAPPER_B,
         );
     let tick = state.delivery.raw_tick;
+    // Passive defense has no committed owner. Attribute the mapped shield
+    // to the winning report only when the player supplied no guard alias.
+    feedback.auto_guard = winner == Some(Owner::Defense)
+        && selected.requested == MAPPER_ZR
+        && physical_held(config, modified, MAPPER_ZR)
+        && !physical_held(config, frame.physical, kirby_assist_core::shared::native_input::SEQUENCE_GUARD_INPUTS);
     feedback.reflector_tick = receipts.reflect.then_some(tick);
     let delivered = receipts.with_raw_delivery(r_delivered, b_delivered);
     feedback.reflect = delivered.reflect;

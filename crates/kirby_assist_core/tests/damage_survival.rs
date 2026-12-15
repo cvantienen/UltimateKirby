@@ -486,3 +486,28 @@ fn final_di_preserves_additive_releases_but_yields_to_owned_tech_preparation() {
         assert_eq!(ack, None);
     }
 }
+
+#[test]
+fn replay_escape_di_falls_back_to_survival_near_the_side_boundary() {
+    use kirby_assist_core::shared::survival::auto_di::Mode;
+    let flight = trajectory([225., 0.]);
+    let settings = Settings { enabled: true, mode: Mode::Escape, ..Default::default() };
+    let hit = Context { outward: 1., ..context([0., 3.], 1) };
+    let mut di = AutoDi::default();
+    let stick = di.sample_exclusive_with_trajectory(settings, hit, Some(flight)).unwrap();
+    assert!(flight.score(predicted_launch(hit.launch, stick)) >= flight.score(hit.launch));
+    assert_eq!(di.sample_exclusive_with_trajectory(settings, hit, Some(flight)), Some(stick));
+    assert_eq!(di.sample_exclusive_with_trajectory(settings, hit, None), None);
+}
+
+#[test]
+fn replay_sdi_waits_for_a_mapped_neutral_even_after_skipped_hitstop() {
+    let mut sdi = SdiState::default();
+    let geometry = Some(([0., 0.], bounds()));
+    for (remaining, previous, expected) in [
+        (14, 0., 1.), (13, 1., 0.), (9, 1., 0.), (9, 0., 0.), (8, 0., 1.),
+    ] {
+        let stick = sdi.sample_exclusive_with_previous(true, sdi_context(remaining), geometry, [previous, 0.]);
+        assert_eq!(stick, Some([expected, 0.]));
+    }
+}

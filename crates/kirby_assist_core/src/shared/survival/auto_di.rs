@@ -168,7 +168,13 @@ mod trajectory {
             return None;
         }
         if settings.mode == Mode::Escape {
-            return super::choose(settings, c);
+            let escape = super::choose(settings, c)?;
+            let projected = trajectory.score(predicted_launch(c.launch, escape.stick));
+            // Never select separation into a predicted KO or spend the last
+            // eight units of clearance when neutral has more room.
+            if projected >= trajectory.score(c.launch).min(1008.) && projected >= 1000. {
+                return Some(escape);
+            }
         }
         if !super::usable(settings, c.launch) {
             return None;

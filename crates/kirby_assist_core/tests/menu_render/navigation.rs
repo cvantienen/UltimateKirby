@@ -226,7 +226,7 @@ fn menu_font_scale_does_not_override_saved_dimensions() {
 fn compact_controls_keep_labels_and_values_without_stretched_sliders() {
     TRACE.with(|t| *t.borrow_mut() = Trace::default());
     unsafe {
-        style::design::toggle(c"Enable assistance", true);
+        style::design::toggle(c"Enable assistance", true, 300.);
         style::design::meter(c"Text size", c"16 px", 0.5, color(1.0, 1.0, 1.0, 1.0));
     }
     TRACE.with(|t| {
@@ -816,4 +816,22 @@ fn both_renderers_apply_saved_theme_and_full_panel_stays_on_screen() {
             }
         }
     }
+}
+
+#[test]
+fn parry_hint_shares_the_header_and_respects_help_visibility() {
+    let profiles = profiles();
+    let profile = profiles.profile(6).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.set_training_category(2);
+    menu.row = MenuRow::AutoParry;
+    menu.menu_hidden = false;
+    let heights = [false, true].map(|help| {
+        menu.appearance.show_help = help;
+        let snapshot = view::build(profile, &menu, false, 0).unwrap();
+        let text = draw(&snapshot, false);
+        assert_eq!(text.iter().any(|s| s.contains("Manual guard stays held")), help);
+        TRACE.with(|t| t.borrow().window_size[1])
+    });
+    assert_eq!(heights[0], heights[1]);
 }

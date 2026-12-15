@@ -291,6 +291,24 @@ impl SettingsMenu {
     ) -> Option<kirby_assist_core::shared::controller::action_owner::Owner> {
         self.scoped().and_then(MenuSelection::defensive_owner)
     }
+    pub fn auto_grab_enabled(&self) -> bool {
+        self.scoped().is_some_and(|s| !s.auto_grab_disabled)
+    }
+    pub fn fastest_punish(&self) -> bool {
+        self.scoped().is_some_and(|s| s.fastest_punish)
+    }
+    pub fn auto_parry(&self) -> bool {
+        self.scoped().is_some_and(|s| s.auto_parry && s.auto_shield)
+    }
+    pub fn tilt_assist_enabled(&self) -> bool {
+        self.current().is_none_or(|s| s.manual_assist && s.tilt_turn)
+    }
+    pub fn manual_assist(&self) -> bool {
+        self.current().is_none_or(|s| s.manual_assist)
+    }
+    pub fn combo_assist(&self) -> bool {
+        self.current().is_none_or(|s| s.combo_assist)
+    }
     pub fn counter_held(&self) -> bool {
         self.scoped().is_some_and(MenuSelection::counter_held)
     }
@@ -327,8 +345,8 @@ impl SettingsMenu {
             return (false, false);
         };
         (
-            kind == kirby_assist_core::fighters::fighter_kinds::KIRBY && s.idle_crouch,
-            s.tilt_turn && s.tuning.tilt_turn(kind).any(),
+            s.manual_assist && kind == kirby_assist_core::fighters::fighter_kinds::KIRBY && s.idle_crouch,
+            s.manual_assist && s.tilt_turn && s.tuning.tilt_turn(kind).any(),
         )
     }
     /// Schedules the quick menu to open on the next input update.
@@ -347,7 +365,7 @@ impl SettingsMenu {
         kind: i32,
     ) -> Option<kirby_assist_core::fighters::game_and_watch::Config> {
         let selection = self.for_fighter(kind)?.scoped()?;
-        if !selection.auto_reflect {
+        if selection.reflect_unavailable || !selection.auto_reflect {
             return None;
         }
         kirby_assist_core::fighters::game_and_watch::Config::for_fighter(kind, selection.tuning)
@@ -372,6 +390,9 @@ impl SettingsMenu {
     }
     /// Returns resolved rules only when they contain enabled menu controls.
     pub fn rule_config(&self) -> Option<&kirby_assist_core::policies::reaction_rules::Resolved> {
+        if !self.scoped()?.roll_rules {
+            return None;
+        }
         self.current_rules().filter(|r| r.has_simple_events())
     }
     /// Selects cached rules matching the current scoped recipe revision.
@@ -397,12 +418,12 @@ impl SettingsMenu {
     ) -> kirby_assist_core::policies::out_of_shield::AutomaticConfig<'_> {
         let rules = self.current_rules();
         kirby_assist_core::policies::out_of_shield::AutomaticConfig {
-            shield_grab: rules.and_then(|r| {
+            shield_grab: rules.filter(|_| self.auto_grab_enabled()).and_then(|r| {
                 r.automatic_sequence(
                     kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldGrab,
                 )
             }),
-            backup: rules.and_then(|r| {
+            backup: rules.filter(|_| self.scoped().is_some_and(|s| s.shield_backup)).and_then(|r| {
                 r.automatic_sequence(
                     kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup,
                 )
@@ -767,6 +788,10 @@ fn new_selection_from_library(
         if grab_default { 1.0 } else { 0.0 };
     s.grab_dodge = s.tuning.grab_dodge_default(grab_default);
     s.out_of_shield = s.tuning.oos_default();
+    #[cfg(not(test))]
+    {
+        s.reflect_unavailable = !crate::game_reader::PROJECTILE_CAPABILITIES_AVAILABLE;
+    }
     s.auto_reflect =
         s.tuning.0[kirby_assist_core::fighters::fighter_tuning::REFLECT_DEFAULT] == Some(1.);
     s.auto_tech = tech_default;

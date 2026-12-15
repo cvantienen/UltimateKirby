@@ -589,6 +589,9 @@ fn training_category_navigation_uses_visible_rows_and_horizontal_value_edits() {
     m.row = MenuRow::AutoShield;
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_DOWN, &p);
+    assert_eq!(m.row, MenuRow::AutoParry);
+    m.input(0, &p);
+    m.input(MAPPER_L | DPAD_DOWN, &p);
     assert_eq!(m.row, MenuRow::AutoLedge, "Kirby has no reflect option");
     assert!(!m.row_visible(MenuRow::AutoReflect));
     assert!(!m.row_visible(MenuRow::XSequence));
@@ -599,6 +602,11 @@ fn training_category_navigation_uses_visible_rows_and_horizontal_value_edits() {
     assert_eq!(m.auto_ledge, !enabled);
     m.input(0, &p);
     m.input(MAPPER_L | DPAD_DOWN, &p);
+    for expected in [MenuRow::HeldLedge, MenuRow::AutoSpacing] {
+        assert_eq!(m.row, expected);
+        m.input(0, &p);
+        m.input(MAPPER_L | DPAD_DOWN, &p);
+    }
     assert_eq!(m.row, MenuRow::AutoTech);
     m.set_training_category(2);
     assert!(m.row_visible(MenuRow::AutoTech));

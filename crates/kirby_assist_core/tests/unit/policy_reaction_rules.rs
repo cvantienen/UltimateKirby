@@ -458,3 +458,18 @@ fn resolved_keeps_one_recipe_per_automatic_event_and_candidate_metadata() {
     assert_eq!(rules.rules.len(), 6);
     assert!(validate_response(sequence("auto_roll:20:12", "walk:ledge:8:50%")).is_err());
 }
+
+#[test]
+fn replay_frozen_roll_cannot_extrapolate_stale_travel() {
+    let rules = resolved(sequence("auto_roll:20:12", "jab:1"));
+    let mut engine = Engine::default();
+    let mut t = target(3., 5.);
+    t.rate = 0.;
+    t.velocity_x = 0.5;
+    for _ in 0..3 {
+        assert_eq!(sample(&mut engine, &rules, context(1.), t).owned, 0);
+    }
+    t.rate = 1.;
+    t.velocity_x = 50.;
+    assert_eq!(sample(&mut engine, &rules, context(2.), t).owned, 0);
+}

@@ -339,6 +339,14 @@ impl Contact {
         {
             return false;
         }
+        // Roll motion ends at recovery. Never extrapolate that velocity
+        // past its observed deadline into an apparently punishable position.
+        if matches!(enemy.status, crate::fighters::native_states::ESCAPE_F
+            | crate::fighters::native_states::ESCAPE_B)
+            && enemy.actionable_in.is_some_and(|end| !end.is_finite() || end <= frames)
+        {
+            return false;
+        }
         let offset = [
             enemy.position[0] - own[0] + (enemy.velocity[0] - velocity[0]) * frames,
             enemy.position[1] - own[1] + (enemy.velocity[1] - velocity[1]) * frames,

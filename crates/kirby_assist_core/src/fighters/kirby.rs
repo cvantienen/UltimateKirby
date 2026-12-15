@@ -148,7 +148,10 @@ mod fair_followup {
                 && self
                     .last
                     .is_none_or(|last| !last.is_fair() || ctx.frame < last.frame);
-            if new_fair && !self.queued {
+            if new_fair && self.queued {
+                self.finish();
+            }
+            if new_fair {
                 self.spent = false;
                 self.down_held = false;
             }
@@ -226,6 +229,9 @@ mod fair_followup {
                 // Release A to avoid charge, but preserve the angle through
                 // startup until native forward-smash attack selection.
                 return hold([self.facing, UP_ANGLE]);
+            }
+            if landed && ctx.stopped {
+                return hold([0., 0.]);
             }
             if landed && !recognized {
                 if !native_progress {

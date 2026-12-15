@@ -1167,3 +1167,18 @@ fn same_tick_opening_loss_cancels_undelivered_attack_without_spending_press() {
         assert!(spacing.sample(2, true, config(), c, Some(target)).attack);
     }
 }
+
+#[test]
+fn replay_spacing_withdraws_attack_on_same_tick_threat_and_unsafe_ground() {
+    let mut spacing = Spacing::default();
+    let mut c = context(false);
+    let mut e = enemy(8., 0.).unwrap();
+    assert!(spacing.sample(1, true, config(), c, Some(e)).attack);
+    e.attack_active = Some(true);
+    c.safe_ground = [false; 2];
+    for tick in [1, 2, 2] {
+        let result = spacing.sample(tick, true, config(), c, Some(e));
+        assert!(!result.attack);
+        assert_eq!(result.controller.stick.unwrap_or_default()[0], 0.);
+    }
+}

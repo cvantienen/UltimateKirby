@@ -1795,3 +1795,13 @@ fn recovery_rearms_prior_attacker_history_without_bypassing_native_readiness() {
     c.stopped = true;
     assert_eq!(counter.sample(true, Some(config()), c, Some(t)), ControllerOutput::NONE);
 }
+
+#[test]
+fn replay_counter_cancels_unmapped_pulse_when_contact_moves_out_of_range() {
+    let mut policy = Counter::new();
+    let mut hit = threat(3);
+    assert_eq!(policy.sample(true, Some(config()), context(), Some(hit)).requested, MAPPER_B);
+    hit.in_frames = config().horizon() + 1.;
+    assert_eq!(policy.sample(true, Some(config()), context(), Some(hit)), ControllerOutput::NONE);
+    assert!(!policy.active());
+}

@@ -186,7 +186,7 @@ pub fn predict(
     reflectable: bool,
     absorbable: bool,
 ) -> Option<Threat> {
-    if !(reflectable || absorbable)
+    if !config.valid() || !(reflectable || absorbable)
         || !origin
             .iter()
             .chain(velocity.iter())
@@ -233,7 +233,11 @@ pub fn predict(
         velocity,
         config.horizon(),
     )?;
-    let center = (hit.start[0] + hit.end[0]) * 0.5 - origin[0];
+    let center = (hit.start[0] + hit.end[0]) * 0.5 - origin[0]
+        + (hit.velocity[0] - velocity[0]) * enter;
+    if !center.is_finite() {
+        return None;
+    }
     Some(Threat {
         id,
         generation: 0, // The native source adapter supplies the attack generation.

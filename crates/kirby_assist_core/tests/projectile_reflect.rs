@@ -579,3 +579,11 @@ fn runtime_missing_observation_retains_delivered_reflection_receipt_until_reset(
     runtime.reset();
     assert!(!runtime.policy().active());
 }
+
+#[test]
+fn replay_reflect_requires_capability_and_usable_hold_time() {
+    for (reflect, hold) in [(false, 8.), (true, 0.), (true, f32::NAN)] {
+        let cfg = Config { max_hold: hold, ..config() };
+        assert!(predict(cfg, [0.; 3], [0.; 2], 1., 8, hit(12., 4., -2., 0.), reflect, false).is_none());
+    }
+}

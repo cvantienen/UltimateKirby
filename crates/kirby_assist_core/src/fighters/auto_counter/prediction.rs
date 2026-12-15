@@ -50,6 +50,11 @@ pub fn predicted_attack(
         .filter(|window| frame < f32::from(window.first))
         .filter_map(|window| {
             let first = (f32::from(window.first) - frame) / rate;
+            // Catalog startup has no observed collision yet. Reserve the
+            // full early margin for measured hits, not a future root overlap.
+            if first > config.activation() + config.margin.min(1.) {
+                return None;
+            }
             let last = ((f32::from(window.last) + 1.0 - frame) / rate).min(config.horizon());
             root_contact(
                 config,

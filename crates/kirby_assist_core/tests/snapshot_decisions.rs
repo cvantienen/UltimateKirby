@@ -781,3 +781,60 @@ fn repeated_polls_do_not_advance_motion_or_revive_an_old_capture() {
     assert_eq!(poll(9, u64::MAX, 5., false), (true, Some(2)));
     assert_eq!(poll(9, 0, 6., false), (true, Some(3)));
 }
+
+#[test]
+fn replay_parry_requires_passive_guard_delivery_and_yields_to_manual_shield() {
+    use kirby_assist_core::fighters::native_states::{situation::GROUND, GUARD};
+    use kirby_assist_core::policies::autopilot_guard::IncomingAssessment;
+    use kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
+    use kirby_assist_core::manual_controls::DPAD_RIGHT;
+    use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_MINUS, MAPPER_ZR};
+    use kirby_assist_core::settings_menu::{MenuSelection, MenuRow};
+    let config = Config::default();
+    for (delivered, human) in [(false, false), (true, true), (true, false)] {
+        let (mut state, publication) = guard_state(&config);
+        state.combat.ledge_active = false;
+        let menu = state.presentation.settings_menu.as_mut().unwrap();
+        let mut tap = |buttons| {
+            for buttons in [buttons, 0] {
+                menu.input(settings_menu::MenuInput {
+                    available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
+                    fighter_kind: Some(6), buttons, physical: buttons, layout: config.control_layout,
+                    base: config.assist, mash_default: false, grab_default: false, tech_default: false,
+                    damage_defaults: [false; 2], training: true,
+                });
+            }
+        };
+        tap(MAPPER_MINUS);
+        tap(MAPPER_L | MAPPER_ZR);
+        tap(MAPPER_L | MAPPER_ZR);
+        for row in MenuSelection::TOGGLE_ROWS {
+            if matches!(row, MenuRow::AutoShield | MenuRow::AutoParry) {
+                tap(MAPPER_L | DPAD_RIGHT);
+            }
+            if row == MenuRow::AutoParry { break; }
+            tap(MAPPER_L | DPAD_DOWN);
+        }
+        tap(MAPPER_MINUS);
+        assert!(menu.auto_parry());
+        let mut step = snapshot(&config);
+        step.context.own.native.status = GUARD;
+        step.context.tech_obs.derived.assessment.status = GUARD;
+        step.context.tech_obs.derived.assessment.situation = GROUND;
+        step.facts.ledge.guard_context = Some(GameplayContext {
+            status: GUARD, situation: GROUND, motion_kind: 1, motion_frame: 4., motion_rate: 1.,
+            ..Default::default()
+        });
+        step.facts.ledge.guard_ready = true;
+        step.facts.ledge.guard_threat = true;
+        step.facts.ledge.guard_assessment = IncomingAssessment::ObservedGeometry {
+            source: Some(8), time: Some(1.), hit: true,
+        };
+        state.delivery.action_owner.observe_manual(if human { MAPPER_ZR } else { 0 }, [0.; 4]);
+        state.delivery.last_mapped_guard = true;
+        state.survival.autopilot_guarding = true;
+        state.survival.mapped_auto_guard = delivered;
+        decisions::evaluate(&mut state, &step, &publication, 11, Instant::now());
+        assert_eq!(state.survival.guard_output.requested == 0, delivered && !human);
+    }
+}

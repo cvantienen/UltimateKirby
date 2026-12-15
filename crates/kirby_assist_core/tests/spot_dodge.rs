@@ -1214,3 +1214,18 @@ fn runtime_held_defense_retains_request_but_full_preemption_clears_it() {
     runtime.reset();
     assert!(runtime.policy().is_none());
 }
+
+#[test]
+fn replay_recent_dodge_waits_for_imminent_grab() {
+    let mut dodge = SpotDodge::default();
+    let mut c = context(0.);
+    assert_eq!(dodge.sample(true, c, roster(target())).requested, MAPPER_ZR);
+    dodge.mapped_dodge(1, target().id);
+    c.status = ESCAPE;
+    dodge.sample(true, c, roster(target()));
+    dodge.cancel_response();
+    let mut t = Target { id: 3, ..target() };
+    assert_eq!(dodge.sample(true, context(1.), roster(t)).owned, 0);
+    t.frame = 5.;
+    assert_ne!(dodge.sample(true, context(2.), roster(t)).requested & MAPPER_ZR, 0);
+}

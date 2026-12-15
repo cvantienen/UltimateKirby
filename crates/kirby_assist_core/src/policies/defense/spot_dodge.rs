@@ -500,6 +500,7 @@ pub struct SpotDodge {
     mapped: u8,
     last_mapped: Option<i64>,
     dodge_delivered: bool,
+    recent_escape: f32,
     punish_clock: crate::policies::ledge_trap::NativeAttempt,
 }
 impl SpotDodge {
@@ -758,6 +759,16 @@ impl SpotDodge {
         if enabled && c.stopped && valid_ground_context(c) {
             return self.output;
         }
+        // A recent native dodge shortens speculative lookahead. Keep
+        // imminent grabs eligible, without assuming native invincibility.
+        if c.status == ESCAPE && self.dodge_delivered {
+            self.recent_escape = 12.;
+        }
+        let lookahead = if self.recent_escape > 0. && lookahead <= fighter_tuning::MAX_GRAB_DODGE_LOOKAHEAD_FRAMES {
+            lookahead.min(3.)
+        } else {
+            lookahead
+        };
         let old = self.tracks;
         // Still observe identity/progress for existing releases, but avoid
         // collision forecasts when this sample cannot request a dodge.
@@ -832,6 +843,7 @@ impl SpotDodge {
             self.cancel_pending();
             return self.output;
         }
+        self.recent_escape = (self.recent_escape - elapsed).max(0.);
         if !c.can_spot_dodge && !self.dodge_delivered {
             // Readiness applies to retries too. Keep this grab eligible when
             // native recovery temporarily prevents the unaccepted request.

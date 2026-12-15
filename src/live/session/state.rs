@@ -171,6 +171,7 @@ pub(super) struct SurvivalState {
     /// Whether automatic defense currently owns a guard hold.
     pub(super) autopilot_guarding: bool,
     pub(super) guard_output: ControllerOutput,
+    pub(super) mapped_auto_guard: bool,
     /// Persistent guard-hold scheduler for a defended threat.
     pub(super) guard_hold: Option<kirby_assist_core::policies::autopilot_guard::GuardHold>,
     /// Optional spot-dodge policy and target state.
@@ -219,6 +220,7 @@ impl SurvivalState {
     pub(super) fn clear_guard(&mut self) {
         self.autopilot_guarding = false;
         self.guard_output = ControllerOutput::NONE;
+        self.mapped_auto_guard = false;
         self.guard_hold = None;
     }
 }
@@ -433,6 +435,7 @@ impl State {
                 oos: kirby_assist_core::policies::out_of_shield::Runtime::new(),
                 autopilot_guarding: false,
                 guard_output: ControllerOutput::NONE,
+                mapped_auto_guard: false,
                 guard_hold: None,
                 spot_dodge: kirby_assist_core::policies::spot_dodge::Runtime::new(),
             },

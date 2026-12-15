@@ -13,13 +13,9 @@ use crate::fighters::native_states::{situation as situation_kind, status as stat
 /// Spend the existing ray budget in the last five damage-hitstop frames rather
 /// than waiting until the last two. Global stop/unknown timers remain excluded.
 pub fn late_damage_stop_prediction(remaining: u64, input_delay: f32) -> bool {
-    input_delay.is_finite()
+    (0.0..=crate::shared::survival::tech_input::MAX_INPUT_DELAY_FRAMES).contains(&input_delay)
         && remaining > 0
-        && remaining as f32
-            <= input_delay.clamp(
-                0.0,
-                crate::shared::survival::tech_input::MAX_INPUT_DELAY_FRAMES,
-            ) + 5.0
+        && remaining as f32 <= input_delay + 5.0
 }
 
 /// During victim hitstop the reserved new launch is more useful than frozen

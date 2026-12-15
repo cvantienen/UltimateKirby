@@ -372,6 +372,7 @@ pub struct GuardHold {
     /// Remaining native-frame shield tail after a threat ends.
     remaining: f32,
     ready: bool,
+    release_source: Option<u32>,
 }
 impl GuardHold {
     pub const fn new() -> Self {
@@ -380,8 +381,37 @@ impl GuardHold {
             previous_enemy: None,
             remaining: 0.,
             ready: false,
+            release_source: None,
         }
     }
+    /// Only withdraw our own mapped shield on a measured, approaching contact.
+    /// Duplicate observations keep the release until mapped guard goes low.
+    pub fn parry_release(
+        &mut self,
+        eligible: bool,
+        owned_guard: bool,
+        mapped_guard: bool,
+        incoming: IncomingAssessment,
+        delay: f32,
+    ) -> bool {
+        let pending = self.release_source.take();
+        let IncomingAssessment::ObservedGeometry {
+            source: Some(source), time: Some(time), hit: true,
+        } = incoming else { return false };
+        if !eligible || !(0.0..=8.0).contains(&delay)
+            || !time.is_finite() || time < 0.0 || time > delay + 1.0
+        {
+            return false;
+        }
+        let continuing = pending == Some(source);
+        if !continuing && (!owned_guard || !mapped_guard || time <= delay) {
+            return false;
+        }
+        self.remaining = 0.;
+        self.release_source = mapped_guard.then_some(source);
+        true
+    }
+
     /// Samples the default four-frame shield tail after an approaching threat.
     pub fn sample(&mut self, eligible: bool, threat: bool, c: GuardClock) -> bool {
         self.sample_with_duration(eligible, threat, c, HOLD_FRAMES)

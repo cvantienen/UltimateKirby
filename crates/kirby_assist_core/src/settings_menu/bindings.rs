@@ -36,12 +36,15 @@ impl MenuSelection {
     }
     /// The selected L mode runs only during a physical L hold in gameplay.
     pub fn auto_spacing_held(&self) -> bool {
-        self.l_spacing_selected && self.physical_hold_active(MAPPER_L) && !self.counter_held()
+        !self.spacing_disabled && self.l_spacing_selected && self.physical_hold_active(MAPPER_L) && !self.counter_held()
     }
     pub fn l_spacing_selected(&self) -> bool {
         self.l_spacing_selected
     }
     pub fn defensive_owner(&self) -> Option<crate::shared::controller::action_owner::Owner> {
+        if self.counter_disabled {
+            return None;
+        }
         if self.physical_hold_active(self.counter_sources)
             || self.latched_toggle_active(self.counter_toggle_sources, self.counter_toggled)
         {
@@ -314,7 +317,7 @@ impl MenuSelection {
         self.binding_sources = 0;
         self.single_jump_sources = 0;
         self.builtin_consumed = layout.binding_ownership(MAPPER_L);
-        if !self.l_spacing_selected {
+        if !self.l_spacing_selected && !self.held_ledge_disabled {
             self.ledge_assist_sources = MAPPER_L;
         }
         for slot in PresetSlot::BUTTONS {
@@ -324,10 +327,12 @@ impl MenuSelection {
             };
             let sources = match kind {
                 Some(Builtin::Normal) => continue,
+                Some(Builtin::LedgeAssist) if self.held_ledge_disabled => continue,
                 Some(Builtin::LedgeAssist) => &mut self.ledge_assist_sources,
                 Some(Builtin::TurboTeabag) => &mut self.turbo_sources,
                 Some(Builtin::LedgeTrump) => &mut self.trump_sources,
                 Some(Builtin::LModeSwap) => &mut self.l_swap_sources,
+                Some(Builtin::Counter | Builtin::CounterToggle) if self.counter_disabled => continue,
                 Some(Builtin::Counter) => &mut self.counter_sources,
                 Some(Builtin::CounterToggle) => &mut self.counter_toggle_sources,
                 None => {

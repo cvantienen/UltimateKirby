@@ -553,3 +553,13 @@ fn ness_can_execute_first_neutral_recipe_without_other_ledge_entries() {
             .enabled
     );
 }
+
+#[test]
+fn replay_sticky_ledge_option_cannot_follow_damage_or_respawn() {
+    use crate::fighters::native_states::status;
+    for status in [status::DAMAGE_FLY, status::DEAD, status::REBIRTH] {
+        let mut e = enemy(status, false);
+        e.previous_status = CLIFF_ESCAPE;
+        assert_eq!(response_slot(e, true), None);
+    }
+}

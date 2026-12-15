@@ -150,3 +150,17 @@ fn disabling_or_disallowing_followups_releases_state_and_inputs() {
     );
     assert!(trip_state.is_none());
 }
+
+#[test]
+fn replay_rewound_fair_does_not_inherit_an_old_hit() {
+    let mut fair = FairContext {
+        object: 1, kirby: true, status: status::ATTACK_AIR, motion: MOTION_ATTACK_AIR_F,
+        frame: 10., rate: 1., grounded: false, stopped: false, facing: 1., hit_now: true,
+    };
+    let mut state = None;
+    followups::fair(&mut state, true, true, fair, -1.);
+    fair.frame = 1.;
+    fair.hit_now = false;
+    assert_eq!(followups::fair(&mut state, true, true, fair, -1.).owned, 0);
+    assert!(!followups::fair_active(&state));
+}

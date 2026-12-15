@@ -489,7 +489,7 @@ impl TechInput {
         // advance a previous press's cooldown without an advancing clock.
         let native_safe = ctx.prepare_guard && eligible;
         let has_usable_clock = animation_known || hitstop_clock_known || native_safe;
-        if !ctx.input_delay.is_finite() || !has_usable_clock {
+        if !(0.0..=MAX_INPUT_DELAY_FRAMES).contains(&ctx.input_delay) || !has_usable_clock {
             self.reason = TechReason::UnknownTiming;
             // A missing/frozen native clock withholds input, but must not erase
             // a cooldown belonging to an already mapped shield press.

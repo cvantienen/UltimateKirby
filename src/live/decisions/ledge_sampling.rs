@@ -184,10 +184,19 @@ pub(super) fn sample_defensive_guard(
         .ledge
         .policy()
         .is_none_or(|trap| !trap.committed_input_pending());
+    let parry_enabled = !held && !p.policy.spacing_held
+        && state.presentation.settings_menu.as_ref().is_some_and(|menu| menu.auto_parry());
+    // A shield-only OOS tail must not compete with the same automatic
+    // guard. Never transfer a configured response or a delivery receipt.
+    let shared_guard = parry_enabled && guard_ready && guard_threat && passive_plan
+        && state.survival.oos.output().requested == MAPPER_ZR
+        && !state.survival.oos.policy().configured_committed()
+        && !state.survival.oos.policy().grab_delivery_pending()
+        && !state.survival.oos.policy().up_b_receipt_pending();
     let defense_eligible = state
         .delivery
         .action_owner
-        .allows_after_release(Owner::Defense, Owner::Ledge)
+        .allows_after_release(Owner::Defense, if shared_guard { Owner::OutOfShield } else { Owner::Ledge })
         && state
             .presentation
             .settings_menu
@@ -230,7 +239,31 @@ pub(super) fn sample_defensive_guard(
                 None
             },
         );
-    state.survival.autopilot_guarding = defensive_guard;
+    if shared_guard && defensive_guard {
+        state.survival.oos.clear_output();
+        state.delivery.action_owner.release(Owner::OutOfShield);
+    }
+    let parry_ready = parry_enabled && defensive_guard && !stopped
+        && context.status == kirby_assist_core::fighters::native_states::GUARD
+        && !context.shield_stun_frames.is_some_and(|frames| frames > 0)
+        && state.delivery.action_owner.physical_inputs().stationary_assist(context.status)
+        && !state.delivery.action_owner.physical_inputs().shield_held()
+        && !state.survival.oos.policy().configured_committed()
+        && !state.survival.oos.policy().grab_delivery_pending()
+        && !state.survival.oos.policy().up_b_receipt_pending()
+        && state.survival.oos.output().requested & !MAPPER_ZR == 0;
+    let owned = state.survival.autopilot_guarding && state.survival.mapped_auto_guard;
+    let release = state.survival.guard_hold.as_mut().is_some_and(|hold| {
+        hold.parry_release(
+            parry_ready, owned, state.delivery.last_mapped_guard,
+            c.ledge.guard_assessment, context.sequence_input_delay,
+        )
+    });
+    if release {
+        state.survival.oos.suspend_automatic();
+        state.survival.mapped_auto_guard = false;
+    }
+    state.survival.autopilot_guarding = defensive_guard && !release;
     state.survival.guard_output = if state.survival.autopilot_guarding {
         ControllerOutput {
             consume_trigger: true,

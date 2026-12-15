@@ -42,7 +42,11 @@ pub(super) fn sample_tech_and_mash(state: &mut State, p: &DecisionSnapshot) -> O
         .map_or(config.controls.auto_mash, |menu| {
             menu.auto_mash(config.controls.auto_mash)
         });
-    if let Some(policy_tick) = policy_tick {
+    if !clatter || !auto_mash || !config.controls.enabled {
+        if let Some(policy) = state.delivery.policy.as_mut() {
+            policy.reset();
+        }
+    } else if let Some(policy_tick) = policy_tick {
         state
             .delivery
             .policy

@@ -213,8 +213,8 @@ pub(super) fn snapshot_observation_policy(
             let spacing_defense = spacing_held
                 && state.session_route.fighter_kind == Some(fighter_kind)
                 && !state.combat.ledge_active;
-            let grabs_enabled = spacing_defense
-                || !automatic_suspended && menu.is_some_and(|menu| menu.out_of_shield_enabled());
+            let grabs_enabled = (spacing_defense || !automatic_suspended)
+                && menu.is_some_and(|menu| menu.out_of_shield_enabled());
             let event_mask = kirby_assist_core::policies::reaction_rules::AutomaticEvent::enabled_mask(
                 rules.is_some(),
                 grabs_enabled,
@@ -321,7 +321,8 @@ pub(super) fn snapshot_observation_policy(
                         menu.map_or((false, false), |menu| menu.posture_modes());
                     (
                         crouch,
-                        menu_turn || config.auto_turn_tilts_active && config.auto_turn_tilts.any(),
+                        menu_turn || config.auto_turn_tilts_active && config.auto_turn_tilts.any()
+                            && menu.is_none_or(|m| m.tilt_assist_enabled()),
                     )
                 } else {
                     (false, false)

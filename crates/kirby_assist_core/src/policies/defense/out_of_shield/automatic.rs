@@ -109,6 +109,7 @@ struct Sample<'a> {
     startup: Option<f32>,
     settings: AssistSettings,
     config: AutomaticConfig<'a>,
+    fastest: bool,
 }
 impl Sample<'_> {
     fn backup_timing(&self) -> Option<super::shield_up_b::Timing> {
@@ -130,6 +131,25 @@ impl OutOfShield {
         startup: Option<f32>,
         settings: AssistSettings,
         config: AutomaticConfig<'_>,
+    ) -> ControllerOutput {
+        self.sample_automatic_prioritized(
+            allowed, c, context, targets, follow, shielded, close, startup, settings, config, false,
+        )
+    }
+
+    pub fn sample_automatic_prioritized(
+        &mut self,
+        allowed: bool,
+        c: Context,
+        context: GameplayContext,
+        targets: [Option<crate::shared::observations::gameplay::ObservedOpponent>; 8],
+        follow: Option<Opponent>,
+        shielded: bool,
+        close: f32,
+        startup: Option<f32>,
+        settings: AssistSettings,
+        config: AutomaticConfig<'_>,
+        fastest: bool,
     ) -> ControllerOutput {
         self.bind_actor(c);
         if config.backup.is_none()
@@ -156,6 +176,7 @@ impl OutOfShield {
             startup,
             settings,
             config,
+            fastest,
         };
         self.revalidate_grab_wait(&f);
         // Delivered Up-B owns an input-free receipt, not a new shield tail.
@@ -231,7 +252,7 @@ impl OutOfShield {
         if !eligible || !holding {
             self.guard_tail_armed = false;
         }
-        if holding && self.immediate_tail_punish(f) {
+        if holding && !native_locked && self.immediate_tail_punish(f) {
             let mut punish = *f;
             punish.targets = f.targets.map(|target| target.filter(|e| {
                 e.actionable_in.is_some_and(|last| last.is_finite() && last > 0.)
@@ -348,6 +369,26 @@ impl OutOfShield {
                 return output;
             }
             fallback_ended = true;
+        }
+        // Prefer a faster direct special only for a verified recovery window.
+        // Preserve existing receipts and authored delays.
+        if f.fastest && !fallback_ended && !self.simple.active() && f.c.can_up_special
+            && Self::immediate_grab_recipe(f)
+            && f.config.backup.is_some_and(|s| s.start_delay == 0
+                && crate::policies::reaction_rules::starts_direct_up_b(s))
+            && Self::up_b_startup(f.c.kind).zip(f.startup).is_some_and(|(b, grab)| b < grab)
+        {
+            let mut fast = *f;
+            fast.c.can_grab = false;
+            let known = |t: f32| t.is_finite() && t > 0.;
+            fast.targets = f.targets.map(|t| t.filter(|e| e.actionable_in.is_some_and(known)));
+            fast.follow = f.follow.filter(|e| e.actionable_in.is_some_and(known));
+            if self.immediate_tail_punish(&fast) {
+                let output = self.sample_backup(&fast);
+                if output.owned != 0 || self.shield_up_b.active() {
+                    return output;
+                }
+            }
         }
         if let Some(output) = self.sample_grab(f, fallback_ended) {
             return output;

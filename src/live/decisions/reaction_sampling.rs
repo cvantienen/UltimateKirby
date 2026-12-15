@@ -128,7 +128,8 @@ pub(super) fn sample_fair(state: &mut State, p: &DecisionSnapshot, c: &Collected
     let fair_allowed = state.delivery.action_owner.allows(Owner::Fair);
     state.combat.fair_output = kirby_followups::fair(
         &mut state.combat.fair_followup,
-        kirby_followups::is_kirby(fighter_kind) && config.kirby_fair1_smash,
+        kirby_followups::is_kirby(fighter_kind) && config.kirby_fair1_smash
+            && state.presentation.settings_menu.as_ref().is_none_or(|m| m.combo_assist()),
         !automatic_suspended && !clatter && fair_allowed,
         fair_context,
         combo_velocity_y,
@@ -390,14 +391,20 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
             .reactions
             .policy()
             .is_some_and(|r| r.committed());
-    if let Some(context) = oos_context {
+    if let Some(mut context) = oos_context {
         let (lc, targets) = rule_observation
             .map(|(c, t, _)| (c, t))
             .unwrap_or((GameplayContext::default(), [None; 8]));
         let settings_menu = &state.presentation.settings_menu;
+        if settings_menu.as_ref().is_some_and(|m| !m.auto_grab_enabled()) {
+            context.can_grab = false;
+            if state.survival.oos.policy().automatic_grab_pending() {
+                state.survival.oos.suspend_automatic();
+            }
+        }
         let sequences = settings_menu.as_ref()
             .map_or(Default::default(), |m| m.automatic_sequences());
-        state.survival.oos.evaluate(|oos| oos.sample_automatic_configured(
+        state.survival.oos.evaluate(|oos| oos.sample_automatic_prioritized(
             oos_allowed,
             context,
             lc,
@@ -408,6 +415,7 @@ pub(super) fn sample_grab(state: &mut State, p: &DecisionSnapshot, c: &Collected
             Some(f32::from(config.assist.fighter.grab.shield_startup)),
             config.assist,
             sequences,
+            settings_menu.as_ref().is_some_and(|m| m.fastest_punish()),
         ));
     } else {
         state.survival.oos.reset();
@@ -497,7 +505,7 @@ pub(super) fn sample_trip(state: &mut State, p: &DecisionSnapshot, c: &Collected
     let trip_allowed = state.delivery.action_owner.allows(Owner::Trip);
     state.combat.trip_output = kirby_followups::trip(
         &mut state.combat.trip_followup,
-        trip_kirby,
+        trip_kirby && state.presentation.settings_menu.as_ref().is_none_or(|m| m.combo_assist()),
         !clatter && trip_allowed,
         trip_context,
     );

@@ -406,7 +406,11 @@ impl Engine {
                     kind, crate::fighters::native_states::status::CATCH,
                 ).map(|grab| f32::from(grab.first)), c, enemy,
             );
-            let rejected = if c.shield_threat {
+            // A frozen pose can still have a known recovery window. Do not
+            // extrapolate stale travel through that pose.
+            let rejected = if t.rate == 0. && t.velocity_x != 0. {
+                Some(Feedback::UnknownTiming)
+            } else if c.shield_threat {
                 Some(Feedback::IncomingThreat)
             } else if contact.startup.is_none() {
                 Some(Feedback::UnknownTiming)

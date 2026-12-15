@@ -69,10 +69,24 @@ pub(super) fn sample_mapper_posture(
         .settings_menu
         .as_ref()
         .map_or((false, false), |m| m.posture_modes());
-    let configured_turn = frame.config.auto_turn_tilts_active && frame.config.auto_turn_tilts.any();
+    let configured_turn = frame.config.auto_turn_tilts_active && frame.config.auto_turn_tilts.any()
+        && state.presentation.settings_menu.as_ref().is_none_or(|m| m.tilt_assist_enabled());
     let tilt_turn = configured_turn || menu_tilt_turn;
     let tilt_settings = if configured_turn {
-        frame.config.auto_turn_tilts
+        let mut turns = frame.config.auto_turn_tilts;
+        if let Some((menu, kind)) = state.presentation.settings_menu.as_ref()
+            .zip(state.session_route.fighter_kind)
+        {
+            use kirby_assist_core::fighters::fighter_tuning::{TILT_TURN_DOWN, TILT_TURN_FORWARD, TILT_TURN_UP};
+            let overrides = menu.fighter_tuning(kind);
+            for (index, flag) in [(TILT_TURN_DOWN, &mut turns.down),
+                (TILT_TURN_FORWARD, &mut turns.forward), (TILT_TURN_UP, &mut turns.up)] {
+                if let Some(value) = overrides.0[index] {
+                    *flag = value == 1.;
+                }
+            }
+        }
+        turns
     } else {
         state
             .session_route
@@ -386,14 +400,17 @@ pub(super) fn sample_tools(
         mash_stick,
         ..
     } = *gate;
-    let (turbo_output, mut pivot_stick) = sample_turbo_and_pivot(state, frame, gate);
+    let mut movement_gate = *gate;
+    movement_gate.manual_scope &= state.presentation.settings_menu.as_ref()
+        .is_none_or(|menu| menu.manual_assist());
+    let (turbo_output, mut pivot_stick) = sample_turbo_and_pivot(state, frame, &movement_gate);
     let turbo_stick = turbo_output.stick;
-    let manual_walk_stick = manual_auto_walk(state, frame, gate, turbo_output);
+    let manual_walk_stick = manual_auto_walk(state, frame, &movement_gate, turbo_output);
     if manual_walk_stick.is_some() {
         pivot_stick = None;
     }
     let manual_context = state.combat.manual_context;
-    let posture = sample_mapper_posture(state, frame, gate, manual_context);
+    let posture = sample_mapper_posture(state, frame, &movement_gate, manual_context);
     // Menu input is reserved during entry/respawn too.
     let menu_consumed = if state.presentation.menu_battle_active
         && state.presentation.menu_fighter_kind.is_some()

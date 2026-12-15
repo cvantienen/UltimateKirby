@@ -43,9 +43,13 @@ pub mod combat_assist {
                 return None;
             }
             let new_hit = is_new_hit(self.last, ctx.object, ctx.remaining);
-            if new_hit && stick_engaged(previous) {
+            let advancing = self.last != Some((ctx.object, ctx.remaining));
+            if advancing && stick_engaged(previous)
+                && (new_hit || self.output == Some([0.; 2]))
+            {
+                let last_delivered = self.last_flick;
                 self.sample_exclusive(enabled, ctx)?;
-                self.last_flick = None;
+                self.last_flick = if new_hit { None } else { last_delivered };
                 self.output = Some([0.; 2]);
                 return self.output;
             }
@@ -110,15 +114,9 @@ pub mod combat_assist {
                 || !ctx.damage_stop
                 || ctx.remaining <= LAUNCH_DI_FRAMES
                 || ctx.remaining > MAX_DAMAGE_STOP_DI_FRAMES
-                || !ctx.input_delay.is_finite()
-                || ctx.remaining as f32
-                    <= ctx
-                        .input_delay
-                        .clamp(
-                            0.0,
-                            crate::shared::survival::tech_input::MAX_INPUT_DELAY_FRAMES,
-                        )
-                        .ceil()
+                || !(0.0..=crate::shared::survival::tech_input::MAX_INPUT_DELAY_FRAMES)
+                    .contains(&ctx.input_delay)
+                || ctx.remaining as f32 <= ctx.input_delay.ceil()
                 || !physical.iter().all(|axis| axis.is_finite())
             {
                 *self = Self::default();

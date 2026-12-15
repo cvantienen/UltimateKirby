@@ -1112,3 +1112,28 @@ pub(super) fn select_menu_action(
 ) -> u32 {
     menu.dispatch_test_command(presets, label, allow_editing)
 }
+
+#[test]
+fn replay_assistance_switches_are_unique_reachable_and_reversible() {
+    use crate::fighters::fighter_kinds::{KIRBY, LUCINA, MR_GAME_AND_WATCH};
+    let presets = MenuPresets::EMPTY;
+    for kind in [KIRBY, LUCINA, MR_GAME_AND_WATCH] {
+        let mut m = MenuSelection::new(&presets);
+        m.y_fighter_kind = kind;
+        m.show();
+        m.set_training_category(2);
+        let visible: Vec<_> = m.display_rows().iter().copied().filter(|r| m.row_visible(*r)).collect();
+        for (i, row) in visible.iter().copied().enumerate() {
+            assert!(!visible[..i].contains(&row));
+            assert_eq!(m.row, row);
+            if let Some(before) = m.mode_flag(row).copied() {
+                tap_menu(&mut m, &presets, MAPPER_L | DPAD_RIGHT);
+                assert_eq!(m.mode_flag(row).copied(), Some(!before), "{row:?}");
+                tap_menu(&mut m, &presets, MAPPER_L | DPAD_LEFT);
+                assert_eq!(m.mode_flag(row).copied(), Some(before));
+            }
+            tap_menu(&mut m, &presets, MAPPER_L | DPAD_DOWN);
+        }
+        assert_eq!(m.row, visible[0]);
+    }
+}

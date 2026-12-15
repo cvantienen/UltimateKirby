@@ -300,3 +300,16 @@ fn lockout_is_synchronized_to_native_consumption_even_after_a_delayed_mapper_edg
     sample(&mut input, TechContext { frame: 3., ..c }, false);
     assert_eq!(input.cooldown_remaining(), 27.);
 }
+
+#[test]
+fn replay_invalid_delay_cancels_tech_without_erasing_a_mapped_lockout() {
+    let mut input = TechInput::default();
+    let mut c = context();
+    assert!(sample(&mut input, c, false).press);
+    input.mapped_press();
+    for delay in [f32::NAN, -1., 121.] {
+        c.input_delay = delay;
+        assert_eq!(sample(&mut input, c, false), TechOutput::default());
+        assert!(input.cooldown_remaining() > 0.);
+    }
+}

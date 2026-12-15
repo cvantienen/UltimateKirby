@@ -34,6 +34,9 @@ pub(super) fn target_valid(
         return false;
     }
     let startup = startup.map(|frames| frames + lc.input_delay);
+    if startup.is_some_and(|frames| frames > 120.) {
+        return false;
+    }
     if !lc.input_delay.is_finite() || !(0.0..=120.0).contains(&lc.input_delay) {
         return false;
     }
@@ -47,7 +50,7 @@ pub(super) fn target_valid(
         && {
             let relative = e.velocity[0] - lc.velocity[0];
             relative.is_finite()
-                && (relative.abs() <= 0.001
+                && (relative == 0.0
                     || startup
                         .filter(|f| f.is_finite() && *f > 0. && *f <= 120.)
                         .is_some_and(|frames| {
