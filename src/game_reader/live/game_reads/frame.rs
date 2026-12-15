@@ -52,6 +52,12 @@ pub(super) struct FrameReads {
     guard_threat: std::cell::Cell<Option<([u32; 13], kirby_assist_core::policies::autopilot_guard::IncomingAssessment)>>,
 }
 impl FrameReads {
+    /// A failed native team read uses u64::MAX and cannot establish hostility.
+    pub unsafe fn hostile_to(&self, object: *mut game::Object, own_team: u64) -> bool {
+        let team = self.team(object);
+        own_team != u64::MAX && team != u64::MAX && team != own_team
+    }
+
     /// Reuse the entire bounded attack scan only inside this observation.
     #[cfg(test)]
     pub fn guard_threat(

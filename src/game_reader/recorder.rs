@@ -2,7 +2,7 @@
 use super::{recording::{EndReason, Recording, LossObservation, LossReason, RecordingError}, sampling::MatchSample};
 use std::{
     fs::{self, OpenOptions}, io::{Read, Write},
-    sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Mutex, OnceLock},
+    sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex, OnceLock},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -52,6 +52,10 @@ fn loss_reason(error: &RecordingError, truncated: bool) -> LossReason {
 /// Update IDs count sampler observations. They are not simulation frame IDs.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct MatchQuality {
+    pub stage: Option<i32>,
+    pub duration: Duration,
+    pub used_bytes: usize,
+    pub capacity: usize,
     pub generation: u64,
     pub metrics: super::recording::RecordingMetrics,
     pub end_reason: Option<EndReason>,
@@ -78,6 +82,7 @@ pub(super) struct State {
     last_sample: Option<Instant>,
     inactive_since: Instant,
     phase_active: bool,
+    last_filename: Option<Arc<str>>,
     saved: u64,
     failed: u64,
     skipped: u64,
@@ -95,7 +100,7 @@ impl State {
             buffer: Some(buffer), last_observed_update: None,
             pending: false, generation: None, skipped_generation: None, writing: false,
             last_sample: None, inactive_since: now, phase_active: true,
-            saved: 0, failed: 0, skipped: 0, retry_after: None,
+            last_filename: None, saved: 0, failed: 0, skipped: 0, retry_after: None,
             last_error: None, last_os_error: None, samples: 0, capture_error: None,
             counted_contention: [None; 8],
         }
@@ -172,6 +177,7 @@ impl State {
                     buffer.sample_loss(&sample, LossReason::UpdateDiscontinuity, missed, Some((1, missed)), false, 0, 0);
                 }
                 if let Some(q) = self.quality.as_mut() {
+                    q.stage = sample.stage_id.or(q.stage);
                     if !from_mapper {
                         q.fighter_callback_observations = q.fighter_callback_observations.saturating_add(1);
                     }
@@ -332,6 +338,9 @@ impl State {
     fn match_quality(&self) -> Option<MatchQuality> {
         let mut quality = self.quality?;
         if let Some(buffer) = self.buffer.as_ref().filter(|b| b.generation() == Some(quality.generation)) {
+            quality.duration = buffer.captured_duration();
+            quality.used_bytes = buffer.bytes().len();
+            quality.capacity = buffer.payload_limit();
             quality.metrics = buffer.metrics();
             quality.end_reason = buffer.finish_reason();
         }
@@ -339,7 +348,7 @@ impl State {
     }
 
     pub(super) fn status(&self) -> Status {
-        Status { quality: self.match_quality(), enabled: self.buffer.is_some() || self.writing,
+        Status { last_filename: self.last_filename.clone(), busy: false, quality: self.match_quality(), enabled: self.buffer.is_some() || self.writing,
             recording: self.buffer.as_ref().is_some_and(|buffer| buffer.is_active()),
             pending: self.pending || self.writing, saved: self.saved,
             failed: self.failed, skipped: self.skipped,
@@ -519,8 +528,10 @@ impl Service {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct Status {
+    pub last_filename: Option<Arc<str>>,
+    pub busy: bool,
     pub quality: Option<MatchQuality>,
     pub enabled: bool,
     pub recording: bool,
@@ -667,7 +678,7 @@ pub fn status() -> Status {
     };
     if startup_error.is_some() { return Status { startup_error, ..Status::default() }; }
     let Some(service) = SERVICE.get() else { return Status::default(); };
-    let Ok(state) = service.state.try_lock() else { return Status { enabled: true, ..Status::default() }; };
+    let Ok(state) = service.state.try_lock() else { return Status { enabled: true, busy: true, ..Status::default() }; };
     let mut status = state.status();
     status.skipped = status.skipped.saturating_add(CONTENDED_SAMPLES.load(Ordering::Relaxed));
     status
@@ -688,6 +699,7 @@ fn writer() {
         let Some((buffer, quality)) = job else { continue; };
         let outcome = save(buffer.bytes(), quality);
         if let Ok(mut state) = service.state.lock() {
+            let outcome = outcome.map(|name| state.last_filename = Some(name));
             state.complete(buffer, outcome);
         }
     }
@@ -698,11 +710,11 @@ fn writer() {
 mod loss_tests;
 
 pub(super) enum SaveError { Active, Io(std::io::Error) }
-fn save(bytes: &[u8], quality: Option<MatchQuality>) -> Result<(), SaveError> {
+fn save(bytes: &[u8], quality: Option<MatchQuality>) -> Result<Arc<str>, SaveError> {
     let active = || SERVICE.get().is_none_or(Service::active);
     if active() { return Err(SaveError::Active); }
     let summary = quality.map(|quality| quality_report(bytes, quality));
-    save_files(LOG_DIRECTORY, bytes, summary.as_deref(), active,
+    save_files(LOG_DIRECTORY, bytes, quality, summary.as_deref(), active,
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default())
 }
 
@@ -799,25 +811,54 @@ pub(super) fn save_to(directory: &str, bytes: &[u8], active: impl Fn() -> bool) 
 }
 
 pub(super) fn save_to_at(directory: &str, bytes: &[u8], active: impl Fn() -> bool, stamp: Duration) -> Result<(), SaveError> {
-    save_files(directory, bytes, None, active, stamp)
+    save_files(directory, bytes, None, None, active, stamp).map(|_| ())
 }
 
-fn save_files(directory: &str, bytes: &[u8], quality: Option<&str>, active: impl Fn() -> bool, stamp: Duration) -> Result<(), SaveError> {
+pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQuality>, quality: Option<&str>, active: impl Fn() -> bool, stamp: Duration) -> Result<Arc<str>, SaveError> {
     let idle = || if active() { Err(SaveError::Active) } else { Ok(()) };
     idle()?;
     fs::create_dir_all(directory).map_err(SaveError::Io)?;
-    let mut path = format!("{directory}/{}", filename(stamp, false));
-    if std::path::Path::new(&path).try_exists().map_err(SaveError::Io)?
-        || std::path::Path::new(&format!("{path}.tmp")).try_exists().map_err(SaveError::Io)? {
-        path = format!("{directory}/{}", filename(stamp, true));
-    }
-    if std::path::Path::new(&path).try_exists().map_err(SaveError::Io)? {
-        return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "Battle recording filename already exists")));
-    }
-    let temporary = format!("{path}.tmp");
-    idle()?;
-    // Skyline does not let create_new imply create, unlike the host std library.
-    let mut file = OpenOptions::new().write(true).create(true).create_new(true).open(&temporary).map_err(SaveError::Io)?;
+    let descriptor = details.map(|q| {
+        let stage = q.stage.map_or_else(|| "unknown".to_owned(), |id| id.to_string());
+        let seconds = q.duration.as_secs();
+        let end = match q.end_reason {
+            Some(EndReason::Ended) => "ended",
+            Some(EndReason::Interrupted) => "interrupted",
+            Some(EndReason::Shutdown) => "shutdown",
+            Some(EndReason::Gap) => "gap",
+            Some(EndReason::Truncated) => "buffer-full",
+            None => "unfinished",
+        };
+        format!("_match-{}_stage-{stage}_{}m{:02}s_{end}", q.generation, seconds / 60, seconds % 60)
+    }).unwrap_or_default();
+    let mut attempt = 0u64;
+    let (path, temporary, mut file) = loop {
+        idle()?;
+        let date = filename(stamp, attempt > 0);
+        let stem = date.trim_end_matches(".bin");
+        let suffix = if attempt < 2 { String::new() } else { format!("_{attempt}") };
+        let path = format!("{directory}/{stem}{descriptor}{suffix}.bin");
+        let temporary = format!("{path}.tmp");
+        attempt += 1;
+        // Reserve this stem before checking its completed files. A concurrent
+        // writer can publish and release its reservation between attempts.
+        let file = match OpenOptions::new().write(true).create(true).create_new(true).open(&temporary) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(SaveError::Io(error)),
+        };
+        let mut occupied = false;
+        for candidate in [&path[..], &format!("{path}.quality.txt"), &format!("{path}.quality.txt.tmp")] {
+            if std::path::Path::new(candidate).try_exists().map_err(SaveError::Io)? {
+                occupied = true;
+                break;
+            }
+        }
+        if !occupied { break (path, temporary, file); }
+        drop(file);
+        idle()?;
+        fs::remove_file(temporary).map_err(SaveError::Io)?;
+    };
     let result = (|| {
         idle()?;
         // Skyline's filesystem rejects writes beyond EOF, unlike the host filesystem.
@@ -870,5 +911,5 @@ fn save_files(directory: &str, bytes: &[u8], quality: Option<&str>, active: impl
     })();
     // Interrupted writes leave a .tmp file; do not perform cleanup I/O during a new match.
     if result.is_err() && !active() { let _ = fs::remove_file(&temporary); }
-    result
+    result.map(|_| Arc::from(path.rsplit('/').next().unwrap_or(&path)))
 }

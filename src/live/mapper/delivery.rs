@@ -310,7 +310,7 @@ pub(super) fn flush_delivery(in_original_poll: bool) -> Option<DeliverySlot> {
             return;
         }
         if in_original_poll {
-            game::queries::controller(receipt.index, None, Some(mapped_state(receipt.mapped)), true);
+            game::queries::controller(receipt.index, None, Some(game::controller_capture::mapped_state(receipt.mapped)), true);
         }
         record_mapped_delivery(state, &receipt.mapped, receipt.feedback);
     })
@@ -341,55 +341,4 @@ pub(super) unsafe fn finish_mapper_overlay(
     });
     drop(slot);
     drop(flush_delivery(true));
-}
-
-fn mapped_state(mapped: MappedInputs) -> game::recording::ControllerState {
-    game::recording::ControllerState {
-        buttons: mapped.buttons as u64,
-        sticks: [
-            mapped.left_x as f32,
-            mapped.left_y as f32,
-            mapped.right_x as f32,
-            mapped.right_y as f32,
-        ],
-        triggers: [0.; 2],
-    }
-}
-
-/// Copies final mapper output after the native mapper has returned.
-pub(in crate::live) struct RecordingLease {
-    pub(in crate::live) index: i32,
-    pub(in crate::live) output: *const c_void,
-    pub(in crate::live) physical: Option<(Instant, game::recording::ControllerState)>,
-    pub(in crate::live) fence: Option<(u64, u64)>,
-}
-
-impl Drop for RecordingLease {
-    fn drop(&mut self) {
-        let Some(((captured, physical), fence)) = self.physical.zip(self.fence) else { return; };
-        if game::recording_packet_fence() != Some(fence)
-            || !physical.sticks.into_iter().chain(physical.triggers).all(f32::is_finite)
-        {
-            game::local_packet_dropped();
-            return;
-        }
-        let mapped = (!std::thread::panicking()
-            && !self.output.is_null()
-            && self.output.cast::<MappedInputs>().is_aligned())
-            .then(|| mapped_state(unsafe { controller::mapped_inputs(self.output) }));
-        game::local_packet(game::LocalPacket {
-            fence,
-            observation: game::recording::ControllerObservation {
-                detached: true,
-                mapped_captured: mapped.map(|_| Instant::now()),
-                index: self.index,
-                object: 0,
-                update: 0,
-                captured,
-                current: false,
-                physical: Some(physical),
-                mapped,
-            },
-        });
-    }
 }

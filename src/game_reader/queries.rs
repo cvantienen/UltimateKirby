@@ -152,6 +152,7 @@ pub(crate) unsafe fn capture_battle_facts(index: i32) {
     }
 }
 
+#[path = "queries/battle_details.rs"]
 mod battle_details;
 pub(crate) use battle_details::capture_recording_details;
 
@@ -702,6 +703,21 @@ bool_query!(cancel_enabled, CancelEnabled, false);
 bool_query!(is_link, IsLink, true, link_kind: i32);
 
 integer_query!(hit_status, TotalHitStatus, hit_status_index: i32);
+/// Paired whole-body and total status from the current fighter observation.
+pub(crate) unsafe fn target_vulnerability(object: *mut native::Object) -> Option<bool> {
+    let id = admitted_object(object)?;
+    let whole = cached::current()?.fighter(id, Instant::now())?.additional.hit_status?;
+    let total = hit_status(object, 0);
+    super::sampling::target_vulnerability(whole, total)
+}
+
+/// Fighter slot activity collected alongside the pose used for targeting.
+pub(crate) unsafe fn fighter_attack_active(object: *mut native::Object) -> Option<bool> {
+    let id = admitted_object(object)?;
+    let context = cached::current()?.fighter(id, Instant::now())?.additional.battle?;
+    Some(context.active_attacks != 0)
+}
+
 integer_query!(link_node_object_id, LinkNodeObjectId, link_kind: i32);
 integer_query!(team_owner_id, TeamOwnerId);
 

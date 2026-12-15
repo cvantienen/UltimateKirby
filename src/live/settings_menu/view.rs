@@ -305,7 +305,20 @@ pub(super) struct SavedChoice {
     pub(super) selected_option: usize,
 }
 impl Snapshot {
-    /// A centered, bounded option window shared by both renderers.
+    pub(super) fn control_legend(&self) -> &'static CStr {
+        if self.actions_open {
+            c"Hold L: Up/Down select · Right activate · R3 close actions"
+        } else if self.training_tab_focus {
+            c"Hold L: Up/Down choose page · R3 actions"
+        } else if self.battle_logs {
+            c"Hold L: Left/Right reports · Up/Down scroll · R3 actions"
+        } else if self.focus.is_some() {
+            c"Hold L: Up/Down select · Left/Right adjust · R3 actions"
+        } else {
+            c"Hold L: Up/Down select · Left/Right change · R3 actions"
+        }
+    }
+
     pub(super) fn row_window(&self) -> (usize, usize, usize) {
         let focus = self
             .values
@@ -825,7 +838,7 @@ pub(super) fn build(
         _ if selection.battle_logs_page() && !actions_open => format!("{} / {}",
             selection.battle_log_section + 1, MenuSelection::BATTLE_LOG_SECTIONS.len()),
         Some((i, n)) if i < n => format!("{} / {n}", i + 1),
-        _ => format!("Page {} / {}", training_category as usize + 1, categories.len()),
+        _ => format!("Page {} / {}", MenuSelection::page_position(training_category) + 1, categories.len()),
     };
     let position = CString::new(position).unwrap();
     Ok(Snapshot {

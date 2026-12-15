@@ -1,0 +1,8 @@
+delayed bug: broken MIR in DefId(0:1116 ~ kirby_assist[6783]::game_reader::battle_capture::pulse) ({closure@src/game_reader/battle_capture.rs:169:14: 169:23} { sample: move _267 }): &'?304 [std::option::Option<u32>; 16_usize] is not a subtype of &'?144 [std::option::Option<u32>; UnevaluatedConst { def: DefId(0:4139 ~ kirby_assist[6783]::game_reader::sampling::MatchSample::roster_ids::{constant#0}), args: [] }]: NoSolution
+disabled backtrace
+delayed bug: broken MIR in DefId(0:1116 ~ kirby_assist[6783]::game_reader::battle_capture::pulse) ({closure@src/game_reader/battle_capture.rs:169:14: 169:23} { sample: move _267 }): &'?305 [std::option::Option<game_reader::sampling::FighterSample>; 16_usize] is not a subtype of &'?145 [std::option::Option<game_reader::sampling::FighterSample>; UnevaluatedConst { def: DefId(0:4141 ~ kirby_assist[6783]::game_reader::sampling::MatchSample::fighters::{constant#0}), args: [] }]: NoSolution
+disabled backtrace
+
+
+rustc version: 1.95.0-nightly (a423f68a0 2026-02-13)
+platform: aarch64-apple-darwin

@@ -60,7 +60,7 @@ unsafe fn should_skip_attack_source(
     }
     // SAFETY: the caller guarantees a non-null pointer refers to a live object.
     // determine if the enemy should be skipped based on its ID and team
-    unsafe { game::battle_object_id(enemy) != id || reads.team(enemy) == team }
+    unsafe { game::battle_object_id(enemy) != id || !reads.hostile_to(enemy, team) }
 }
 
 /// Checks one object's active hitboxes, sharing the scan budget and own-depth cache.

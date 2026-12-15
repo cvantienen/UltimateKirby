@@ -223,6 +223,50 @@ fn spacing_observer_does_not_forecast_deadlines_through_unknown_stop_duration() 
 }
 
 #[test]
+fn native_recovery_clocks_override_animation_for_spacing_and_punish() {
+    let _fixture = observation_test();
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::policies::auto_spacing::{can_intercept, Config};
+    use kirby_assist_core::shared::observations::gameplay::GameplayContext;
+    let mut own = Actor::new(1);
+    let context = GameplayContext { gameplay: true, facing: 1., can_tilt: true,
+        can_down_tilt: true, can_control: true, safe_ground: [true; 2], ..Default::default() };
+    let config = Config { fighter_kind: kirby_assist_core::fighters::fighter_kinds::LUCINA,
+        ..Config::default() };
+    for state in [status::DAMAGE, status::DAMAGE_AIR, status::DAMAGE_FLY, status::DAMAGE_FALL, status::GUARD_DAMAGE] {
+        for (remaining, stopped, expected) in [
+            (2., false, Some(2.)), (60., false, Some(60.)),
+            (0., false, Some(0.)), (-1., false, None),
+            (121., false, None), (60., true, None),
+        ] {
+            let mut enemy = Box::new(Actor::new(2));
+            enemy.status = state;
+            enemy.position = [12., 0., 0.];
+            enemy.active = false;
+            enemy.reaction = remaining;
+            enemy.stopped = stopped;
+            SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+            let target = unsafe { observations::spacing_opponent(&source_reads(), own.object(), 1) }.unwrap();
+            assert_eq!(target.actionable_in, expected, "status {state}, reaction {remaining}, stop {stopped}");
+            assert_eq!(target.motion.unwrap().remaining, if stopped { None } else { Some(29.) });
+            if expected.is_none_or(|frames| frames <= 2.) || state == status::GUARD_DAMAGE {
+                assert!(!can_intercept(config, context, target));
+            } else {
+                assert!(can_intercept(config, context, target));
+            }
+        }
+    }
+    for remaining in [f32::NAN, f32::INFINITY] {
+        let mut enemy = Box::new(Actor::new(2));
+        enemy.status = status::DAMAGE;
+        enemy.reaction = remaining;
+        SOURCES.with(|sources| *sources.borrow_mut() = vec![enemy]);
+        let target = unsafe { observations::spacing_opponent(&source_reads(), own.object(), 1) }.unwrap();
+        assert_eq!(target.actionable_in, None);
+    }
+}
+
+#[test]
 fn spacing_observer_preserves_drift_but_not_frozen_or_invalid_velocity() {
     let _fixture = observation_test();
     let mut own = Actor::new(1);

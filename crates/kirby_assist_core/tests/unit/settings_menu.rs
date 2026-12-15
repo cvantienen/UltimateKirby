@@ -76,8 +76,6 @@ fn unified_pages_combine_reactions_and_assists_and_ignore_other_controls() {
     tap_menu(&mut menu, &presets, MAPPER_L | MAPPER_ZR);
     assert!(menu.appearance_page());
     tap_menu(&mut menu, &presets, MAPPER_L | MAPPER_ZR);
-    assert!(menu.battle_logs_page());
-    tap_menu(&mut menu, &presets, MAPPER_L | MAPPER_ZR);
     assert_eq!(menu.training_category, 0);
 }
 
@@ -133,7 +131,7 @@ fn page_triggers_cycle_top_level_pages_in_both_directions() {
             } else {
                 (count - step) % count
             };
-            assert_eq!(menu.training_category as usize, expected);
+            assert_eq!(menu.training_category, MenuSelection::PAGE_ORDER[expected]);
             assert_eq!(consumed & trigger, trigger);
             assert!(menu.menu_action_cursor.is_none());
             assert!(!menu.training_tab_focus);
@@ -196,7 +194,7 @@ fn r3_toggles_actions_and_right_confirms_without_changing_page() {
     tap_menu(&mut menu, &presets, MAPPER_L | MENU_STICK_CLICK);
     assert!(menu.menu_action_cursor.is_none());
     tap_menu(&mut menu, &presets, MAPPER_L | MENU_STICK_CLICK);
-    for _ in 0..3 {
+    for _ in 0..menu.menu_actions().iter().position(|a| *a == "Save fighter settings").unwrap() {
         tap_menu(&mut menu, &presets, MAPPER_L | DPAD_DOWN);
     }
     let consumed = tap_menu(&mut menu, &presets, MAPPER_L | DPAD_RIGHT);
@@ -1098,7 +1096,7 @@ fn category_focus_navigates_and_opens_fighter_settings() {
     menu.input(MAPPER_L, &p);
     menu.input(MAPPER_L | MAPPER_DPAD_DOWN, &p);
     assert_eq!(menu.training_category, 3);
-    assert_eq!(menu.recipe_panel(&p).focus, Some(3));
+    assert_eq!(menu.recipe_panel(&p).focus, Some(MenuSelection::page_position(3)));
     menu.input(MAPPER_L, &p);
     run_menu_action(&mut menu, &p, "Categories");
     assert!(menu.tuning_page && !menu.training_tab_focus);
@@ -1136,4 +1134,17 @@ fn replay_assistance_switches_are_unique_reachable_and_reversible() {
         }
         assert_eq!(m.row, visible[0]);
     }
+}
+
+#[test]
+fn assist_group_jump_focuses_the_section_without_toggling_its_first_option() {
+    let presets = MenuPresets::default();
+    let mut menu = MenuSelection::new(&presets);
+    menu.menu_hidden = false;
+    menu.set_training_category(2);
+    let before = menu.choices;
+    select_menu_action(&mut menu, &presets, "Jump to damage and escape", true);
+    assert_eq!(menu.row, MenuRow::AutoTech);
+    assert_eq!(menu.choices, before);
+    assert!(!menu.menu_actions().contains(&"Jump to damage and escape"));
 }

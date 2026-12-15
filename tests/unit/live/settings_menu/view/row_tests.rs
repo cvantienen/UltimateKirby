@@ -22,7 +22,7 @@ fn direct_menu_keeps_contextual_controls_and_appearance_actions() {
     selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     selection.menu_hidden = false;
     let snapshot = build(profile, &selection, false, 0).unwrap();
-    assert!(snapshot.direct_controls.as_ref().unwrap().to_str().unwrap().contains("R3"));
+    assert!(snapshot.control_legend().to_str().unwrap().contains("R3"));
     assert_eq!(snapshot.body.len(), MenuSelection::APPEARANCE_ROWS);
     assert!(matches!(snapshot.body_widgets[12], PanelWidget::Action { .. }));
     assert!(matches!(snapshot.body_widgets[13], PanelWidget::Action { .. }));
@@ -209,11 +209,10 @@ fn focused_pages_disclose_row_count_without_hiding_settings() {
     let count = snapshot.body.len();
     let focus = snapshot.focus.unwrap();
     assert!(count > 0);
-    assert!(snapshot.direct_controls.as_ref().unwrap().to_str().unwrap()
-        .ends_with(&format!("| {} / {}", focus + 1, count)));
+    assert!(snapshot.position.to_str().unwrap() == format!("{} / {}", focus + 1, count));
     assert_eq!(snapshot.body_widgets.len(), count);
     selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     let appearance = build(profile, &selection, false, 0).unwrap();
     assert_eq!(appearance.body.len(), MenuSelection::APPEARANCE_ROWS);
-    assert!(appearance.direct_controls.unwrap().to_str().unwrap().ends_with("/ 14"));
+    assert!(appearance.position.to_str().unwrap().ends_with("/ 14"));
 }

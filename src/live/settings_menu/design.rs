@@ -57,11 +57,17 @@ unsafe fn surface_width(height: f32, width: f32, scale: f32, tint: ImVec4_c, sel
             tint.x,
             tint.y,
             tint.z,
-            if selected { 0.30 } else { 0.065 },
+            if selected { 0.22 } else { 0.035 },
         )),
-        4.0 * scale,
+        2.0 * scale,
         0 as _,
     );
+    // A consistent baseline separates consecutive controls at every text size.
+    ImDrawList_AddRectFilled(draw,
+        ImVec2_c { x: p.x, y: p.y + height - scale },
+        ImVec2_c { x: p.x + width, y: p.y + height },
+        igGetColorU32_Vec4(color(tint.x, tint.y, tint.z, if selected { 0.65 } else { 0.18 })),
+        0.0, 0 as _);
     if selected {
         ImDrawList_AddRectFilled(
             draw,

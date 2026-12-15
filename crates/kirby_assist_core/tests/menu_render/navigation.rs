@@ -80,8 +80,8 @@ fn battle_logs_render_in_the_menu_workspace_without_a_separate_window() {
         assert_eq!(trace.begins, 1);
         assert_eq!(trace.begins, trace.ends);
         assert!(trace.text.iter().any(|text| text == "Battle logs"));
-        assert!(trace.text.iter().any(|text| text.starts_with("Saved: ")));
-        assert!(trace.text.iter().any(|text| text.starts_with("Records: ")));
+        assert!(trace.text.iter().any(|text| text == "Saved matches"));
+        assert!(trace.text.iter().any(|text| text == "Retained observations"));
         assert_eq!(
             (trace.colors, trace.vars, trace.fonts, trace.wraps),
             (0, 0, 0, 0)
@@ -160,7 +160,7 @@ fn menu_spacing_tracks_text_and_center_workspace_has_no_background() {
                 .unwrap();
             assert_ne!(flags & bindings::ImGuiWindowFlags_NoBackground, 0);
             let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
-            assert!(workspace.height > t.window_size[1] * 0.65);
+            assert!(workspace.height > t.window_size[1] * 0.65, "scale {ui_scale}: workspace {} / {}", workspace.height, t.window_size[1]);
         });
     }
 }

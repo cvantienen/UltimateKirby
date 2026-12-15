@@ -11,6 +11,7 @@ mod local_packets;
 mod objects {
     pub(crate) fn clear() {}
 }
+mod battle_capture { pub(crate) fn packet_fence() -> Option<(u64, u64)> { None } }
 mod coordinator {
     pub(crate) fn packet_fence() -> Option<(u64, u64, std::time::Instant)> { None }
 }
@@ -358,7 +359,8 @@ fn filename_collision_preserves_saved_recording_and_uses_timestamp_precision() {
     let path = directory.to_str().unwrap();
     recorder::save_to_at(path, b"first", || false, stamp).map_err(|_| "first save").unwrap();
     recorder::save_to_at(path, b"second", || false, stamp).map_err(|_| "second save").unwrap();
-    assert!(matches!(recorder::save_to_at(path, b"third", || false, stamp), Err(SaveError::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists));
+    recorder::save_to_at(path, b"third", || false, stamp).map_err(|_| "third save").unwrap();
+    assert_eq!(std::fs::read(directory.join(recorder::filename(stamp, true).replace(".bin", "_2.bin"))).unwrap(), b"third");
     assert_eq!(std::fs::read(directory.join(recorder::filename(stamp, false))).unwrap(), b"first");
     assert_eq!(std::fs::read(directory.join(recorder::filename(stamp, true))).unwrap(), b"second");
     std::fs::remove_dir_all(directory).unwrap();
@@ -517,4 +519,71 @@ fn quality_tracks_observation_timing_without_inventing_simulation_frames() {
     assert_eq!(quality.duplicate_updates, 1);
     assert_eq!(quality.stale, 1);
     assert_eq!(quality.longest_interval_us, 8000);
+}
+
+#[test]
+fn retained_capture_names_the_binary_and_quality_report_together() {
+    let now = Instant::now();
+    let mut state = state(now, 4096);
+    let mut observation = sample(now, 12, 1);
+    observation.stage_id = Some(42);
+    state.phase(true, now);
+    state.observe(observation, now);
+    state.ended(now);
+    let buffer = state.take_job(now + Duration::from_secs(1), false).unwrap();
+    let quality = state.status().quality.unwrap();
+    assert_eq!(quality.stage, Some(42));
+    assert_eq!(quality.used_bytes, buffer.bytes().len());
+    assert_eq!(quality.capacity, 4096);
+    let directory = std::env::temp_dir().join(format!("kirby-descriptive-save-{}", std::process::id()));
+    let name = recorder::save_files(directory.to_str().unwrap(), buffer.bytes(), Some(quality),
+        Some("verified"), || false, Duration::ZERO).map_err(|_| "save failed").unwrap();
+    assert_eq!(&*name, "battle_1970-01-01_00-00-00_UTC_match-12_stage-42_0m00s_ended.bin");
+    assert_eq!(std::fs::read(directory.join(&*name)).unwrap(), buffer.bytes());
+    assert_eq!(std::fs::read_to_string(directory.join(format!("{name}.quality.txt"))).unwrap(), "verified");
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[path = "../../../src/game_reader/controller.rs"]
+mod controller;
+#[path = "../../../src/game_reader/controller_capture.rs"]
+mod controller_capture;
+use local_packets::Packet as LocalPacket;
+thread_local! {
+    static CAPTURE_GENERATION: std::cell::Cell<Option<(u64, u64)>> = const { std::cell::Cell::new(None) };
+    static PACKET: std::cell::Cell<Option<LocalPacket>> = const { std::cell::Cell::new(None) };
+    static LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+fn recording_pulse(from_mapper: bool) { assert!(from_mapper); }
+fn recording_packet_fence() -> Option<(u64, u64)> { CAPTURE_GENERATION.get() }
+fn local_packet(packet: LocalPacket) { PACKET.set(Some(packet)); }
+fn local_packet_dropped() { LOST.set(true); }
+
+#[test]
+fn standalone_recorder_copies_both_sides_of_mapping_and_rejects_changed_generation() {
+    // The pinned controller prefix contains only integers, floats and byte arrays.
+    let mut pad: controller::Controller = unsafe { std::mem::zeroed() };
+    pad.connected = 1;
+    pad.current_buttons = 3;
+    pad.left_stick_y = -0.75;
+    let mut wrapper: [*mut controller::Controller; 3] = [std::ptr::null_mut(), std::ptr::null_mut(), &mut pad];
+    let wrapper = wrapper.as_mut_ptr().cast();
+    let mut mapped = controller::MappedInputs { buttons: 0, left_x: 0, left_y: 0, right_x: 0, right_y: 0 };
+    let output = std::ptr::addr_of_mut!(mapped).cast();
+    CAPTURE_GENERATION.set(Some((7, 0)));
+    let capture = unsafe { controller_capture::begin(wrapper, 0, output) };
+    mapped.buttons = 8;
+    drop(capture);
+    let packet = PACKET.take().unwrap();
+    assert_eq!(packet.fence, (7, 0));
+    let observation = packet.observation;
+    assert!(observation.detached);
+    assert_eq!(observation.physical.unwrap().sticks[1], -0.75);
+    assert_eq!(observation.physical.unwrap().buttons, 3);
+    assert_eq!(observation.mapped.unwrap().buttons, u64::from(mapped.buttons));
+    assert_eq!(pad.current_buttons, 3);
+    let capture = unsafe { controller_capture::begin(wrapper, 0, output) };
+    CAPTURE_GENERATION.set(Some((8, 0)));
+    drop(capture);
+    assert!(PACKET.take().is_none() && LOST.get());
 }

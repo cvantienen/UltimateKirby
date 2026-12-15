@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Projectile identities observed since the last clear.
 static SOURCES: Sources = Sources::new();
 /// Gate indicating whether attack callbacks should record projectile sources.
+static ASSIST_TRACKING_ALLOWED: AtomicBool = AtomicBool::new(false);
 static TRACKING: AtomicBool = AtomicBool::new(false);
 
 /// Publishes whether the attack callback should record projectile IDs.
@@ -43,7 +44,8 @@ unsafe fn remember_attack(lua_state: u64) {
     original!()(lua_state);
     let record = game::queries::recording_enabled()
         && super::observations::recording_active() == Some(true);
-    let track = TRACKING.load(Ordering::Relaxed) && super::feature_activity_allowed();
+    let track = TRACKING.load(Ordering::Relaxed) && ASSIST_TRACKING_ALLOWED.load(Ordering::Acquire)
+        && super::feature_activity_allowed();
     if !record && !track {
         return;
     }
@@ -64,7 +66,8 @@ unsafe fn remember_attack(lua_state: u64) {
 }
 
 /// Installs the hook that observes native attack-command callbacks.
-pub(super) unsafe fn install() {
+pub(super) unsafe fn install(assist: bool) {
+    ASSIST_TRACKING_ALLOWED.store(assist, Ordering::Release);
     skyline::install_hook!(remember_attack);
 }
 

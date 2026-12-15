@@ -806,8 +806,10 @@ fn replay_parry_requires_passive_guard_delivery_and_yields_to_manual_shield() {
             }
         };
         tap(MAPPER_MINUS);
-        tap(MAPPER_L | MAPPER_ZR);
-        tap(MAPPER_L | MAPPER_ZR);
+        // Pages cycle Ledge -> Buttons -> Fighter -> Assistance.
+        for _ in 0..3 {
+            tap(MAPPER_L | MAPPER_ZR);
+        }
         for row in MenuSelection::TOGGLE_ROWS {
             if matches!(row, MenuRow::AutoShield | MenuRow::AutoParry) {
                 tap(MAPPER_L | DPAD_RIGHT);

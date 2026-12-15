@@ -304,17 +304,7 @@ unsafe fn map_controls(
         original!()(mappings, index, output, wrapper, arg);
         return;
     }
-    game::recording_pulse(true);
-    let fence = game::recording_packet_fence();
-    let physical = fence.and_then(|_| controller::local_controller(wrapper, index))
-        .filter(|controller| controller::connected(*controller) != 0)
-        .map(|controller| (Instant::now(), game::recording::ControllerState {
-            buttons: trace(controller).held as u64,
-            sticks: [(*controller).left_stick_x, (*controller).left_stick_y,
-                (*controller).right_stick_x, (*controller).right_stick_y],
-            triggers: [(*controller).left_trigger, (*controller).right_trigger],
-        }));
-    let _recording_lease = mapper::RecordingLease { index, output, physical, fence };
+    let _capture = game::controller_capture::begin(wrapper, index, output);
     if passive_execution() {
         static FIRST_CALL: AtomicBool = AtomicBool::new(false);
         let first = !FIRST_CALL.swap(true, Ordering::Relaxed);
@@ -421,17 +411,19 @@ unsafe fn install_mapper_if_ready() {
         println!("[kirby_assist] startup: live mapper installation begin");
         skyline::install_hook!(map_controls);
         println!("[kirby_assist] startup: live mapper installation returned");
-        if CONFIG.get().is_some_and(|config| startup_systems(config).4)
-            && (!passive_execution() || cfg!(feature = "diagnostic"))
-        {
-            install_attack_tracking();
+        if let Some(config) = CONFIG.get() {
+            let (_, _, _, recorder, tracking) = startup_systems(config);
+            let assist = tracking && (!passive_execution() || cfg!(feature = "diagnostic"));
+            if assist || recorder && config.battle_log_enabled {
+                install_attack_tracking(assist);
+            }
         }
     }
 }
-unsafe fn install_attack_tracking() {
+unsafe fn install_attack_tracking(assist: bool) {
     static INSTALLED: AtomicBool = AtomicBool::new(false);
     if !INSTALLED.swap(true, Ordering::AcqRel) {
-        attack_sources::install();
+        attack_sources::install(assist);
         println!("[kirby_assist] startup: ATTACK hook installation returned");
     }
 }
@@ -544,7 +536,7 @@ fn diagnose_passive_hook_on_nro(info: &skyline::nro::NroInfo<'_>) {
     }
     let attack_tracking = attack_tracking && (live || cfg!(feature = "diagnostic"));
     if attack_tracking && !battle_ready {
-        unsafe { install_attack_tracking(); }
+        unsafe { install_attack_tracking(true); }
     }
     install_selected_systems(menu, master_switch, recording);
     println!("[kirby_assist] startup flags: assistance={live} menu={menu} master_switch={master_switch} recording={recording} attack_tracking={attack_tracking}");

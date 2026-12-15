@@ -42,8 +42,12 @@ macro_rules! observation_status_reads {
         actor(o).hit_now
     }
     pub unsafe fn work_int(o: *mut Object, key: i32) -> i32 {
-        assert_eq!(key, kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID);
-        actor(o).attacker_entry
+        use kirby_assist_core::fighters::native_states::work_ids as w;
+        match key {
+            w::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID => actor(o).attacker_entry,
+            w::FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME => actor(o).reaction as i32,
+            _ => panic!("unexpected native work integer {key:#x}"),
+        }
     }
     };
 }
@@ -201,6 +205,12 @@ mod attack_sources {
 
 macro_rules! observation_sample_reads {
     () => {
+    pub unsafe fn target_vulnerability(object: *mut Object) -> Option<bool> {
+        super::sampling::target_vulnerability(actor(object).whole_status, hit_status(object, 0))
+    }
+    pub unsafe fn fighter_attack_active(object: *mut Object) -> Option<bool> {
+        Some(actor(object).active)
+    }
     pub fn current() -> Option<super::sampling::MatchSample> {
         super::CURRENT_SAMPLE
             .with(|sample| sample.get())

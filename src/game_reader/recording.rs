@@ -802,6 +802,9 @@ impl RecordingBuffer {
     pub fn allocated_capacity(&self) -> usize {
         self.bytes.capacity()
     }
+    pub fn captured_duration(&self) -> Duration {
+        Duration::from_micros(self.last_elapsed)
+    }
     pub fn payload_limit(&self) -> usize {
         self.payload_limit
     }

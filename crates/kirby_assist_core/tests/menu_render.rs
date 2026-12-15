@@ -17,6 +17,7 @@ mod sampling;
 #[path = "../../../src/game_reader/local_packets.rs"]
 mod local_packets;
 mod objects { pub(crate) fn clear() {} }
+mod battle_capture { pub(crate) fn packet_fence() -> Option<(u64, u64)> { None } }
 mod coordinator {
     pub(crate) fn packet_fence() -> Option<(u64, u64, std::time::Instant)> { None }
 }
@@ -128,6 +129,8 @@ fn color(x: f32, y: f32, z: f32, w: f32) -> bindings::ImVec4_c {
 }
 include!("menu_render/bindings.rs");
 mod full {
+    mod diagnostics { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/live/settings_menu/diagnostics.rs")); }
+    use diagnostics::{draw_log_report, recording_report, LogReport};
     use super::*;
     use bindings::*;
     use std::sync::Mutex;
@@ -148,6 +151,7 @@ mod full {
         igPopTextWrapPos();
     }
     include!("../../../src/live/settings_menu/presentation.rs");
+    pub fn page_controls() -> &'static CStr { PAGE_CONTROLS }
     pub unsafe fn detail(detail: &view::Detail) {
         igBegin(
             c"##detail_test".as_ptr(),

@@ -448,13 +448,17 @@ fn assistance_page_keeps_toggles_separate_and_renders_compact_controls() {
     unsafe {
         full::render(&snapshot, 1280.0, 720.0);
     }
+    TRACE.with(|t| {
+        assert!(t.borrow().column_widths.iter().any(|(table, column, width)|
+            table == "##assist_group" && *column == 1 && *width > 0.0));
+    });
     let text = TRACE.with(|t| t.borrow().text.clone());
     assert!(!text.iter().any(|line| line == "REACTIONS"));
     assert!(text.iter().any(|line| line.contains("Auto Walk")));
-    let controls = snapshot.direct_controls.as_ref().unwrap().to_str().unwrap();
-    assert!(controls.contains("Hold L: D-pad"));
+    let controls = snapshot.control_legend().to_str().unwrap();
+    assert!(controls.contains("Hold L: Up/Down"));
     assert!(controls.contains("R3 actions"));
-    assert!(controls.contains("ZR next page"));
+    assert!(text.iter().any(|line| line.contains("ZL/ZR: change page")));
 }
 
 #[test]
@@ -784,7 +788,7 @@ fn overflowing_static_context_is_disclosed_without_shrinking_or_claiming_scroll_
             assert!(t
                 .text
                 .iter()
-                .any(|text| text == snapshot.direct_controls.as_ref().unwrap().to_str().unwrap()));
+                .any(|text| text == snapshot.control_legend().to_str().unwrap()));
             assert!(!t.finished.iter().any(|r| r.name == "##reference"));
             let workspace = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
             assert!(workspace.y <= workspace.height + 4.0);

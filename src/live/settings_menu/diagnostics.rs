@@ -1,7 +1,7 @@
-//! Recorder dashboard drawn entirely from copied recorder status.
+// Recorder dashboard drawn entirely from copied recorder status.
 use super::{begin_child, icon_label, palette, section, style, MenuIcon};
 use imgui_api::bindings::*;
-use std::ffi::{CStr, CString};
+use std::{cell::RefCell, ffi::{CStr, CString}, rc::Rc, time::{Duration, Instant}};
 
 struct LogMetric {
     label: &'static CStr,
@@ -14,6 +14,11 @@ pub(super) struct LogReport {
     tint: ImVec4_c,
     metrics: Vec<LogMetric>,
     note: &'static CStr,
+    filename: Option<CString>,
+}
+
+impl LogReport {
+    pub(super) fn metric_count(&self) -> usize { self.metrics.len() }
 }
 
 pub(super) unsafe fn draw_log_report(report: &LogReport, scale: f32) {
@@ -61,13 +66,36 @@ pub(super) unsafe fn draw_log_report(report: &LogReport, scale: f32) {
         igPopID();
     }
     section(report.note, palette::muted());
+    if let Some(name) = &report.filename {
+        section(c"Last saved file", palette::muted());
+        section(name, palette::text());
+    }
 }
 
-pub(super) fn recording_report(section: usize) -> LogReport {
+pub(super) fn recording_report(section: usize) -> Rc<LogReport> {
+    thread_local! {
+        static REPORT: RefCell<Option<(usize, Instant, Rc<LogReport>)>> = const { RefCell::new(None) };
+    }
+    REPORT.with(|slot| {
+        let mut cached = slot.borrow_mut();
+        if let Some((page, updated, report)) = cached.as_ref() {
+            if *page == section && updated.elapsed() < Duration::from_millis(250) {
+                return Rc::clone(report);
+            }
+        }
+        let report = Rc::new(build_report(section));
+        *cached = Some((section, Instant::now(), Rc::clone(&report)));
+        report
+    })
+}
+
+fn build_report(section: usize) -> LogReport {
     use crate::game_reader::recording::EndReason;
     let status = crate::game_reader::recording_status();
     let (headline, tint) = if let Some(error) = status.startup_error {
         (error.to_owned(), palette::error())
+    } else if status.busy {
+        ("Reading recorder status".to_owned(), palette::muted())
     } else if !status.enabled {
         ("Recording disabled".to_owned(), palette::muted())
     } else if let Some(error) = status.last_error {
@@ -109,6 +137,7 @@ pub(super) fn recording_report(section: usize) -> LogReport {
         }
     };
     let note = match section {
+        _ if status.busy => c"Waiting for the current capture to finish.",
         1 => {
             if let Some(q) = status.quality {
                 let m = q.metrics;
@@ -177,6 +206,19 @@ pub(super) fn recording_report(section: usize) -> LogReport {
             }
             c"These counters can overlap."
         }
+        3 => {
+            if let Some(q) = status.quality {
+                let seconds = q.duration.as_secs();
+                add(c"Match", q.generation.to_string(), false);
+                add(c"Stage ID", q.stage.map_or_else(|| "Unknown".into(), |id| id.to_string()), false);
+                add(c"Captured time", format!("{}m {:02}s", seconds / 60, seconds % 60), false);
+                add(c"RAM used", format!("{:.2} MiB", q.used_bytes as f64 / 1_048_576.0), false);
+                add(c"RAM limit", format!("{} MiB", q.capacity / 1_048_576), false);
+                let percent = q.used_bytes.saturating_mul(100).checked_div(q.capacity).unwrap_or(0);
+                add(c"Buffer used", format!("{percent}%"), percent >= 90);
+            }
+            c"The binary recording and its quality report share a filename."
+        }
         _ => {
             let records = status.quality.map_or(status.records, |q| q.metrics.records);
             add(c"Saved matches", status.saved.to_string(), false);
@@ -196,9 +238,10 @@ pub(super) fn recording_report(section: usize) -> LogReport {
         }
     };
     LogReport {
+        filename: (section == 0).then(|| status.last_filename.as_deref().and_then(|s| CString::new(s).ok())).flatten(),
         headline: CString::new(headline).unwrap_or_else(|_| c"Recorder status".to_owned()),
         tint,
-        note: if metrics.is_empty() {
+        note: if metrics.is_empty() && !status.busy {
             c"No match has been captured yet."
         } else {
             note

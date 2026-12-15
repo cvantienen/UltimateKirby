@@ -131,7 +131,7 @@ pub(super) unsafe fn observe(
             scan_incomplete = true;
             continue;
         }
-        if reads.team(object) == team || reads.is_stop(object) {
+        if !reads.hostile_to(object, team) || reads.is_stop(object) {
             continue;
         }
         let speed = [reads.speed_x(object), reads.speed_y(object)];

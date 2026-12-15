@@ -18,6 +18,7 @@ thread_local! {
 struct Actor {
     header: u64,
     id: u32,
+    whole_status: i32,
     status: i32,
     situation: i32,
     kind: i32,
@@ -52,6 +53,7 @@ impl Actor {
         geometry.situation =
             kirby_assist_core::fighters::native_states::situation::ATTACK_GROUND_MASK;
         Self {
+            whole_status: 0,
             header: 0,
             id,
             status: kirby_assist_core::fighters::native_states::status::WAIT,

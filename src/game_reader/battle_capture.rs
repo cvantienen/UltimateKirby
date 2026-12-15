@@ -166,9 +166,10 @@ pub(crate) unsafe fn pulse(from_mapper: bool) {
         .iter()
         .flatten()
         .find(|fighter| fighter.has_combat_state())
-        .map(|fighter| MatchSample {
-            local: fighter.id,
-            ..sample
+        .map(|fighter| {
+            let mut anchored = sample;
+            anchored.local = fighter.id;
+            anchored
         });
     let _recording = super::queries::RecordingCapture::enter();
     let _sample = super::cached::SampleLease::install(anchored);

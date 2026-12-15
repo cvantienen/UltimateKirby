@@ -229,6 +229,9 @@ mod frame {
             read();
             (*o).team
         }
+        pub unsafe fn hostile_to(&self, o: *mut game_reader::Object, team: u64) -> bool {
+            self.team(o) != team
+        }
     }
 }
 mod observations {

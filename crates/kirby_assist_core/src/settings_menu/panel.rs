@@ -42,19 +42,16 @@ impl MenuSelection {
     }
 
     fn recipe_panel_contents(&self, presets: &MenuPresets) -> RecipePanel {
-        if self.battle_logs_page() {
-            return RecipePanel::default();
-        }
         if self.training_tab_focus {
             return RecipePanel {
-                body: Self::TRAINING_CATEGORIES
-                    .iter()
-                    .map(|label| (*label).into())
+                body: Self::PAGE_ORDER.into_iter()
+                    .map(|page| Self::TRAINING_CATEGORIES[page as usize].into())
                     .collect(),
-                focus: Some(self.training_category as usize),
+                focus: Some(Self::page_position(self.training_category)),
                 ..Default::default()
             };
         }
+        if self.battle_logs_page() { return RecipePanel::default(); }
         if self.appearance_page() {
             return self.appearance_panel();
         }

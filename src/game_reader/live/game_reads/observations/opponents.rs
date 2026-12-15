@@ -14,7 +14,7 @@ unsafe fn roster_opponent(
         return None;
     }
     let enemy = game::module_accessor(id);
-    if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
+    if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || !reads.hostile_to(enemy, team) {
         return None;
     }
     Some(enemy)
@@ -70,7 +70,7 @@ unsafe fn opponent_predictions(
     enemy: *mut game::Object,
     status: i32,
     situation: i32,
-    vulnerable: bool,
+    vulnerability: Option<bool>,
 ) -> kirby_assist_core::shared::observations::gameplay::OpponentPredictions {
     let kind = reads.motion_kind(enemy);
     let frame = reads.motion_frame(enemy);
@@ -82,8 +82,27 @@ unsafe fn opponent_predictions(
             frame, reads.motion_end_frame(enemy), cancel, rate,
         ),
     });
-    let actionable_in = if reads.is_stop(enemy) {
+    let stopped = reads.is_stop(enemy);
+    let motion = motion.map(|mut timing| {
+        if stopped { timing.remaining = None; }
+        timing
+    });
+    let native_recovery = if (kirby_assist_core::fighters::native_states::status::DAMAGE
+        ..=kirby_assist_core::fighters::native_states::status::DAMAGE_FALL).contains(&status)
+    {
+        Some(game::work_float(enemy,
+            kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME))
+    } else if status == kirby_assist_core::fighters::native_states::status::GUARD_DAMAGE {
+        Some(game::work_int(enemy,
+            kirby_assist_core::fighters::native_states::work_ids::FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME) as f32)
+    } else {
         None
+    };
+    let actionable_in = if stopped {
+        None
+    } else if let Some(remaining) = native_recovery {
+        // Reaction and shieldstun clocks are independent of animation duration.
+        (remaining.is_finite() && (0.0..=120.0).contains(&remaining)).then_some(remaining)
     } else if game::cancel_enabled(enemy)
         || kirby_assist_core::fighters::native_states::jump_or_fall(status)
         || kirby_assist_core::policies::reaction_rules::automatic_start_status(status)
@@ -98,7 +117,7 @@ unsafe fn opponent_predictions(
     kirby_assist_core::shared::observations::gameplay::OpponentPredictions {
         motion,
         actionable_in,
-        vulnerable_in: if vulnerable { Some(0.0) } else if motion.is_some() {
+        vulnerable_in: if vulnerability == Some(true) { Some(0.0) } else if vulnerability == Some(false) && !stopped && motion.is_some() {
             frames_until(frame, game::normal_hit_frame(enemy, kind, false), rate)
         } else { None },
         air_physics: (situation == kirby_assist_core::fighters::native_states::situation::AIR)
@@ -153,24 +172,17 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
         {
             continue;
         }
-        let vulnerable = game::hit_status(enemy, 0) == 0;
+        let vulnerability = game::target_vulnerability(enemy);
+        let vulnerable = vulnerability == Some(true);
         let stopped = reads.is_stop(enemy);
-        let mut predictions = opponent_predictions(reads, enemy, status, situation, vulnerable);
-        if stopped {
-            // A frozen animation cannot supply a game-time deadline without stop duration.
-            predictions.vulnerable_in = vulnerable.then_some(0.0);
-            predictions.actionable_in = None;
-            if let Some(motion) = predictions.motion.as_mut() {
-                motion.remaining = None;
-            }
-        }
+        let predictions = opponent_predictions(reads, enemy, status, situation, vulnerability);
         let target = Opponent {
             id,
             status,
             situation,
             vulnerable,
             previous_status: reads.previous_status(enemy, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX),
-            attack_active: Some((0..8).any(|slot| game::attack_active(enemy, slot, false))),
+            attack_active: game::fighter_attack_active(enemy),
             position: [reads.pos_x(enemy), reads.pos_y(enemy)],
             velocity: if stopped {
                 [0.; 2]
@@ -280,7 +292,7 @@ pub(in super::super) unsafe fn combat_targets(
             };
             opposing_count += 1;
             sole_opponent_direction = direction;
-            if game_entry_id(id) == attacker_entry {
+            if (0..8).contains(&attacker_entry) && game_entry_id(id) == attacker_entry {
                 attacker_found = true;
                 attacker_direction.observe(direction);
                 outward = attacker_direction.direction().unwrap_or(0.0);
@@ -297,7 +309,7 @@ pub(in super::super) unsafe fn combat_targets(
                     grounded: reads.situation_kind(enemy) == kirby_assist_core::fighters::native_states::situation::GROUND,
                     // Victim-side last-attacker evidence corroborates HIT, but is not
                     // an exact collision recipient. Core also requires a fresh trip.
-                    hit_confirmed: trip_hit && own_entry >= 0 && game::work_int(enemy,
+                    hit_confirmed: trip_hit && (0..8).contains(&own_entry) && game::work_int(enemy,
                         kirby_assist_core::fighters::native_states::work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID) == own_entry,
                 });
             }
@@ -410,7 +422,7 @@ pub(in super::super) unsafe fn rule_targets(
                     && facing.abs() >= 0.5
                     && (shield_fallback || (position[0] - from[0]) * facing > 0.)
                     && within_observation_range(from, position, range)
-            }) && game::hit_status(e, 0) == 0
+            }) && game::target_vulnerability(e) == Some(true)
                 && !(event
                     && (kirby_assist_core::fighters::native_states::status::CLIFF_CATCH_MOVE
                         ..=kirby_assist_core::fighters::native_states::status::CLIFF_JUMP3)
@@ -427,7 +439,7 @@ pub(in super::super) unsafe fn rule_targets(
             remaining: None,
         };
         let predictions = if eligible_grab {
-            opponent_predictions(reads, e, status, situation, true)
+            opponent_predictions(reads, e, status, situation, Some(true))
         } else {
             kirby_assist_core::shared::observations::gameplay::OpponentPredictions {
                 motion: Some(motion), ..Default::default()
@@ -488,7 +500,7 @@ unsafe fn rule_follow(
         return None;
     }
     let e = game::module_accessor(id);
-    if !game::object_pointer_aligned(e) || game::battle_object_id(e) != id || reads.team(e) == reads.team(own) {
+    if !game::object_pointer_aligned(e) || game::battle_object_id(e) != id || !reads.hostile_to(e, reads.team(own)) {
         return None;
     }
     let status = reads.status_kind(e);
@@ -505,7 +517,8 @@ unsafe fn rule_follow(
         return None;
     }
     let situation = reads.situation_kind(e);
-    let vulnerable = game::hit_status(e, 0) == 0;
+    let vulnerability = game::target_vulnerability(e);
+    let vulnerable = vulnerability == Some(true);
     Some(Opponent {
         id,
         status,
@@ -514,7 +527,7 @@ unsafe fn rule_follow(
         position: [reads.pos_x(e), reads.pos_y(e)],
         velocity: if reads.is_stop(e) { [0.; 2] } else { [reads.speed_x(e), reads.speed_y(e)] },
         ..Default::default()
-    }.with_predictions(opponent_predictions(reads, e, status, situation, vulnerable)))
+    }.with_predictions(opponent_predictions(reads, e, status, situation, vulnerability)))
 }
 
 // Prefer the tracked opponent through its get-up; selection uses the existing
@@ -562,7 +575,7 @@ pub(in super::super) unsafe fn tracked_ledge_clock(reads: &super::super::frame::
         vulnerable: (kirby_assist_core::policies::ledge_trap::CLIFF_CATCH_MOVE
             ..=kirby_assist_core::policies::ledge_trap::CLIFF_WAIT)
             .contains(&status)
-            && game::hit_status(object, 0) == 0,
+            && game::target_vulnerability(object) == Some(true),
         position: [reads.pos_x(object), reads.pos_y(object)],
         ..Opponent::default()
     }.with_predictions(kirby_assist_core::shared::observations::gameplay::OpponentPredictions {
@@ -606,7 +619,7 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
             continue;
         }
         let enemy = game::module_accessor(id);
-        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
+        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || !reads.hostile_to(enemy, team) {
             continue;
         }
         let status = reads.status_kind(enemy);
@@ -622,7 +635,8 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
         if !preview && !on_ledge && !recent_option && tracked != Some(id) {
             continue;
         }
-        let vulnerable = game::hit_status(enemy, 0) == 0;
+        let vulnerability = game::target_vulnerability(enemy);
+        let vulnerable = vulnerability == Some(true);
         let cliff_position = observed_cliff_position(reads, enemy, status);
         let frame = reads.motion_frame(enemy);
         let rate = reads.motion_rate(enemy);
@@ -642,22 +656,23 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
         } else {
             0.0
         };
+        let stopped = reads.is_stop(enemy);
         let motion =
             (frame.is_finite() && frame >= 0.0 && kind != 0 && rate.is_finite() && rate > 0.0)
                 .then(|| MotionTiming {
                     kind,
                     frame,
                     rate,
-                    remaining: kirby_assist_core::shared::observations::gameplay::recovery_frames(
+                    remaining: (!stopped).then(|| kirby_assist_core::shared::observations::gameplay::recovery_frames(
                         frame,
                         reads.motion_end_frame(enemy),
                         cancel,
                         rate,
-                    ),
+                    )).flatten(),
                 });
         // None means unknown, not "vulnerable immediately". Divide animation
         // time by its native rate in frames_until before comparing attack startup.
-        let vulnerable_in = if !vulnerable
+        let vulnerable_in = if !stopped && vulnerability == Some(false)
             && motion.is_some()
             && (kirby_assist_core::fighters::native_states::status::CLIFF_ATTACK
                 ..=kirby_assist_core::fighters::native_states::status::CLIFF_JUMP3)
@@ -686,9 +701,9 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
             situation: reads.situation_kind(enemy),
             position: [reads.pos_x(enemy), reads.pos_y(enemy)],
             vulnerable,
-            velocity: [reads.speed_x(enemy), reads.speed_y(enemy)],
+            velocity: if stopped { [0.; 2] } else { [reads.speed_x(enemy), reads.speed_y(enemy)] },
             cliff_position,
-            attack_active: Some((0..8).any(|index| game::attack_active(enemy, index, false))),
+            attack_active: game::fighter_attack_active(enemy),
             ..Opponent::default()
         }.with_predictions(kirby_assist_core::shared::observations::gameplay::OpponentPredictions {
             vulnerable_in,
@@ -703,7 +718,7 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
             } else {
                 None
             },
-            actionable_in: if status == kirby_assist_core::fighters::native_states::status::CLIFF_JUMP3
+            actionable_in: if stopped { None } else if status == kirby_assist_core::fighters::native_states::status::CLIFF_JUMP3
                 && cancel.is_finite()
                 && cancel > 0.0
             {

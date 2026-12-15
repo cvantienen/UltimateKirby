@@ -80,7 +80,7 @@ pub(super) unsafe fn attacker_poses(
             continue;
         }
         let enemy = game::module_accessor(id);
-        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || reads.team(enemy) == team {
+        if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id || !reads.hostile_to(enemy, team) {
             continue;
         }
         let pose = (id, reads.status_kind(enemy), reads.motion_kind(enemy), reads.motion_frame(enemy));
@@ -195,7 +195,7 @@ pub(super) unsafe fn observe(
         if !game::object_pointer_aligned(enemy) || game::battle_object_id(enemy) != id {
             continue;
         }
-        if reads.team(enemy) == team {
+        if !reads.hostile_to(enemy, team) {
             continue;
         }
         let enemy_motion = reads.motion_kind(enemy);
@@ -262,7 +262,7 @@ pub(super) unsafe fn observe(
         if !game::object_pointer_aligned(projectile) || game::battle_object_id(projectile) != source.id {
             continue;
         }
-        if reads.team(projectile) == team {
+        if !reads.hostile_to(projectile, team) {
             continue;
         }
         if !super::hitboxes::projectile_source(reads, projectile, source.id) {

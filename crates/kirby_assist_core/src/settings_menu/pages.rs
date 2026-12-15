@@ -100,8 +100,20 @@ impl MenuSelection {
         "Appearance",
         "Battle logs",
     ];
+    // Page IDs are also used by saved menu state. Navigation has its own order.
+    pub const PAGE_ORDER: [u8; 6] = [0, 1, 5, 2, 3, 4];
+
+    pub fn page_position(category: u8) -> usize {
+        Self::PAGE_ORDER.iter().position(|&page| page == category).unwrap_or(0)
+    }
+
+    pub(super) fn adjacent_page(category: u8, forward: bool) -> u8 {
+        Self::PAGE_ORDER[cycle(Self::page_position(category), Self::PAGE_ORDER.len(), forward)]
+    }
+
     pub const BATTLE_LOG_CATEGORY: u8 = 5;
-    pub const BATTLE_LOG_SECTIONS: [&'static str; 3] = ["Overview", "Capture quality", "Recording losses"];
+    pub const BATTLE_LOG_SCROLL_STEPS: u8 = 8;
+    pub const BATTLE_LOG_SECTIONS: [&'static str; 4] = ["Overview", "Capture quality", "Recording losses", "Match and buffer"];
 
     pub fn battle_logs_page(&self) -> bool {
         self.training_categories_active && self.training_category == Self::BATTLE_LOG_CATEGORY
@@ -130,11 +142,7 @@ impl MenuSelection {
         } else {
             0
         };
-        self.set_training_category(cycle(
-            category as usize,
-            Self::TRAINING_CATEGORIES.len(),
-            forward,
-        ) as u8);
+        self.set_training_category(Self::adjacent_page(category, forward));
     }
     /// Numeric settings available on the final Training category.
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];

@@ -103,7 +103,7 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
             snapshot.categories.len(),
             MenuSelection::TRAINING_CATEGORIES.len()
         );
-        let controls = snapshot.direct_controls.as_ref().unwrap().to_str().unwrap();
+        let controls = snapshot.control_legend().to_str().unwrap();
         assert!(controls.contains("Hold L") && controls.contains("R3"));
         assert!(!controls.contains("R3 edit") && !controls.contains("A manage"));
     }
@@ -168,13 +168,10 @@ fn training_help_is_present_once_without_losing_controls() {
         .header
         .iter()
         .any(|line| line.to_str().unwrap().starts_with("Help:")));
-    assert!(snapshot
-        .direct_controls
-        .as_ref()
-        .unwrap()
+    assert!(full::page_controls()
         .to_str()
         .unwrap()
-        .contains("Minus close"));
+        .contains("Minus: close"));
     assert_eq!(
         snapshot.categories.len(),
         MenuSelection::TRAINING_CATEGORIES.len()

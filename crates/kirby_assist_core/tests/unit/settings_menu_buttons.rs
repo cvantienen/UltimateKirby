@@ -69,11 +69,12 @@ fn face_shortcuts_are_inert_and_actions_save_without_face_buttons() {
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK, &p);
     assert_eq!(m.menu_action_cursor, Some(0));
-    for _ in 0..3 {
+    let save = m.menu_actions().iter().position(|a| *a == "Save appearance").unwrap();
+    for _ in 0..save {
         m.input(MAPPER_L, &p);
         m.input(MAPPER_L | DPAD_DOWN, &p);
     }
-    assert_eq!(m.recipe_panel(&p).focus, Some(3));
+    assert_eq!(m.recipe_panel(&p).focus, Some(save));
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | DPAD_RIGHT, &p);
     assert!(m.appearance_save_requested);

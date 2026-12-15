@@ -1,6 +1,10 @@
 //! Bounded baseline snapshots and sampling accounting, independent of assistance.
 use std::time::{Duration, Instant};
 
+pub(crate) fn target_vulnerability(whole: i32, total: u64) -> Option<bool> {
+    ((0..=3).contains(&whole) && total <= 3).then_some(whole == 0 && total == 0)
+}
+
 pub const CAPACITY: usize = 16;
 pub const FRESHNESS: Duration = Duration::from_millis(35);
 

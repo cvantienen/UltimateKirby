@@ -9,9 +9,27 @@ const PAGE_ACTIONS: [&str; MenuSelection::TRAINING_CATEGORIES.len()] = [
     "Go to Battle logs",
 ];
 
+const ASSIST_GROUPS: [(&str, MenuRow); 6] = [
+    ("Jump to shield punishes", MenuRow::OutOfShield),
+    ("Jump to defense", MenuRow::GrabDodge),
+    ("Jump to ledge and spacing", MenuRow::AutoLedge),
+    ("Jump to damage and escape", MenuRow::AutoTech),
+    ("Jump to follow-ups", MenuRow::ComboAssist),
+    ("Jump to movement", MenuRow::TiltTurn),
+];
+
 impl MenuSelection {
+    fn assist_group_jumps(&self) -> impl Iterator<Item = (&'static str, MenuRow)> + '_ {
+        let browsing = self.training_categories_active && self.training_category == 2
+            && !self.training_tab_focus && !self.recipe_editing && !self.mode_rule_list && !self.managing();
+        ASSIST_GROUPS.into_iter().filter(move |&(_, row)| browsing && row != self.row && self.row_visible(row))
+    }
+
     pub fn menu_actions(&self) -> Vec<&'static str> {
-        let mut actions = vec!["Return to page", "Back"];
+        let mut actions = vec!["Return to page"];
+        if self.managing() || self.recipe_editing || self.mode_rule_list {
+            actions.push("Back");
+        }
         if self.battle_logs_page() {
             self.append_page_actions(&mut actions);
             return actions;
@@ -63,14 +81,15 @@ impl MenuSelection {
         {
             actions.push("Change focused field");
         }
+        actions.extend(self.assist_group_jumps().map(|(label, _)| label));
         self.append_page_actions(&mut actions);
         actions
     }
 
     fn append_page_actions(&self, actions: &mut Vec<&'static str>) {
-        actions.extend(PAGE_ACTIONS.iter().copied().enumerate()
-            .filter(|(index, _)| *index != self.training_category as usize)
-            .map(|(_, label)| label));
+        actions.extend(Self::PAGE_ORDER.into_iter()
+            .filter(|&page| page != self.training_category)
+            .map(|page| PAGE_ACTIONS[page as usize]));
     }
 
     pub(super) fn page_cycle_input(&mut self, s: &Sample) -> Option<u32> {
@@ -116,7 +135,7 @@ impl MenuSelection {
         if !s.editing || !s.navigation || s.toggled {
             return None;
         }
-        if self.battle_logs_page() {
+        if self.battle_logs_page() && !self.training_tab_focus {
             let vertical = matches!(s.pad, DPAD_UP | DPAD_DOWN);
             let horizontal = matches!(s.pad, DPAD_LEFT | DPAD_RIGHT);
             let repeat = self.hold.step(if vertical { s.pad } else { 0 });
@@ -131,7 +150,7 @@ impl MenuSelection {
             } else if vertical && (s.pad_pressed() || repeat) {
                 let previous = self.battle_log_scroll;
                 self.battle_log_scroll = if s.pad == DPAD_DOWN {
-                    previous.saturating_add(1).min(8)
+                    previous.saturating_add(1).min(Self::BATTLE_LOG_SCROLL_STEPS)
                 } else {
                     previous.saturating_sub(1)
                 };
@@ -157,11 +176,7 @@ impl MenuSelection {
             let vertical = s.pad == DPAD_UP || s.pad == DPAD_DOWN;
             let repeat = self.hold.step(if vertical { s.pad } else { 0 });
             if vertical && (s.pad_pressed() || repeat) {
-                self.training_category = cycle(
-                    self.training_category as usize,
-                    Self::TRAINING_CATEGORIES.len(),
-                    s.pad == DPAD_DOWN,
-                ) as u8;
+                self.training_category = Self::adjacent_page(self.training_category, s.pad == DPAD_DOWN);
                 self.content_changed();
             } else if select {
                 self.set_training_category(self.training_category);
@@ -301,6 +316,13 @@ impl MenuSelection {
     pub(super) fn activate_menu_action(&mut self, presets: &MenuPresets, s: &Sample, action: &str) {
         if let Some(category) = PAGE_ACTIONS.iter().position(|candidate| *candidate == action) {
             self.set_training_category(category as u8);
+            return;
+        }
+        let group = self.assist_group_jumps().find(|(label, _)| *label == action);
+        if let Some((_, row)) = group {
+            self.row = row;
+            self.hold.reset();
+            self.content_changed();
             return;
         }
         let mut command = *s;

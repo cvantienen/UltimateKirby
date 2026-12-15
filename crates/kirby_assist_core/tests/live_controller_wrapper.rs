@@ -42,17 +42,17 @@ fn leased_mapper_exits_capture_final_output_without_resampling_physical_packets(
     let live = include_str!("../../../src/live.rs");
     let map = live.split("unsafe fn map_controls(").nth(1).unwrap()
         .split("// Exported ControlModule symbol").next().unwrap();
-    let delivery = include_str!("../../../src/live/mapper/delivery.rs");
-    let lease = delivery.split("impl Drop for RecordingLease").nth(1).unwrap();
-    assert!(map.find("game::sample_mapper").unwrap() < map.find("controller::selected_controller").unwrap());
-    assert!(map.find("coordinator_capture_current").unwrap() < map.find("controller::selected_controller").unwrap());
-    let active = map.split("let _recording_lease").nth(1).unwrap();
+    let capture = include_str!("../../../src/game_reader/controller_capture.rs");
+    let lease = capture.split("impl Drop for RecordingLease").nth(1).unwrap();
+    assert!(map.find("controller_capture::begin").unwrap() < map.find("passive_execution()").unwrap());
+    assert!(map.find("controller_capture::begin").unwrap() < map.find("game::sample_mapper").unwrap());
+    let active = map.split("let sample = game::sample_mapper").nth(1).unwrap();
     assert_eq!(active.matches("original!()").count(), 1);
     assert!(active.find("mapper::prepare_poll").unwrap() < active.find("original!()").unwrap());
     assert!(active.find("original!()").unwrap() < active.find("poll.finish").unwrap());
     assert!(lease.find("is_aligned()").unwrap() < lease.find("controller::mapped_inputs").unwrap());
-    assert!(lease.find("queries::recording_enabled()").unwrap() < lease.find("controller::mapped_inputs").unwrap());
-    assert!(lease.find("queries::final_mapped").unwrap() < lease.find("queries::finish").unwrap());
+    assert!(lease.find("recording_packet_fence()").unwrap() < lease.find("controller::mapped_inputs").unwrap());
+    assert!(lease.find("controller::mapped_inputs").unwrap() < lease.find("super::local_packet(").unwrap());
     assert_eq!(lease.matches("controller::mapped_inputs").count(), 1);
     assert!(!lease.contains("controller_from_wrapper"));
     assert!(!lease.contains("trace("));

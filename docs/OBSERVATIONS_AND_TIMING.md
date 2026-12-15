@@ -153,6 +153,11 @@ native catch geometry, and whole-body hit status supplies no hurtbox dimensions.
 
 Shared recovery-punish timing now requires known protection and actionability
 deadlines and identifiable attack startup. It does not certify collision reach.
+Opponent damage states use the native remaining reaction clock, and shield damage
+uses the native remaining shieldstun count, instead of substituting animation end
+or cancel frames. Invalid, negative, or over-120-frame readings remain unknown;
+hitstop does not produce an actionability deadline. These are read-only inputs to
+spacing and punish forecasts, not writes to damage, shieldstun, motion, or physics.
 The live reader still supplies zero additional input delay; authored sequence
 compensation is separate. Mapper polls and pose-change counters are not measured
 input-to-native-start latency and must not be used as calibration samples.

@@ -106,6 +106,9 @@ pub mod bindings {
     pub unsafe fn igGetCursorPosY() -> f32 {
         TRACE.with(|t| t.borrow().regions.last().map_or(0.0, |r| r.y))
     }
+    pub unsafe fn igGetScrollMaxY() -> f32 {
+        TRACE.with(|t| t.borrow().regions.last().map_or(0.0, |r| (r.content_max_y - r.height).max(0.0)))
+    }
     pub unsafe fn igGetScrollY() -> f32 {
         TRACE.with(|t| t.borrow().regions.last().map_or(0.0, |r| r.scroll))
     }

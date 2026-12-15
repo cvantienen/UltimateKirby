@@ -17,7 +17,6 @@ mod physical_menu;
 mod proposals;
 
 use admission::pass_monitor_chord;
-pub(super) use delivery::RecordingLease;
 use delivery::{finish_mapper_overlay, flush_delivery, plan_delivery_feedback, MapperDeliveryFeedback};
 use manual_tools::*;
 use overlay::*;
