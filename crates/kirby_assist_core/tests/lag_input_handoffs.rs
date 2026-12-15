@@ -285,7 +285,7 @@ fn up_b_tracking_protection_requires_a_delivered_packet_or_native_confirmation()
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
         vulnerable_in: Some(0.),
-        actionable_in: None,
+        actionable_in: Some(120.),
     });
     let mut engine = Engine::default();
     engine.sample_simple(true, &rules, settings(), c(0.), targets, Some(enemy(0.)));
@@ -352,12 +352,8 @@ fn native_grab_receipt_expires_only_after_actual_progress_or_scope_loss() {
     assert!(!h.pending());
 }
 #[test]
-fn explicit_rule_control_is_not_treated_as_a_manual_jump() {
-    let p = presets("[bowser.roll.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:toggle_x\nactions=jab:4\n");
-    let mut m = MenuSelection::new(&p);
-    button(&mut m, &p, 0, ControlLayout::Default);
-    button(&mut m, &p, MAPPER_X, ControlLayout::Default);
-    assert_eq!(m.manual_native_actions(&p), 0);
+fn retired_rule_control_is_rejected_instead_of_reserving_manual_jump() {
+    assert!(Catalog::parse("[bowser.roll.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:toggle_x\nactions=jab:4\n").is_err());
 }
 #[test]
 fn duplicate_receipts_cannot_spend_the_four_packet_grab_budget() {

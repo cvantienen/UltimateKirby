@@ -372,12 +372,7 @@ impl SettingsMenu {
     }
     /// Returns resolved rules only when they contain enabled menu controls.
     pub fn rule_config(&self) -> Option<&kirby_assist_core::policies::reaction_rules::Resolved> {
-        self.current_rules().filter(|r| {
-            r.has_simple_events()
-                && r.enabled_controls
-                    & kirby_assist_core::policies::reaction_rules::Control::Menu.bit()
-                    != 0
-        })
+        self.current_rules().filter(|r| r.has_simple_events())
     }
     /// Selects cached rules matching the current scoped recipe revision.
     fn current_rules(&self) -> Option<&kirby_assist_core::policies::reaction_rules::Resolved> {
@@ -749,7 +744,6 @@ fn new_selection_from_library(
 ) -> Option<MenuSelection> {
     let mut s = MenuSelection::new(&profile.menu_options);
 
-    s.simplified_reactions = true;
     if let Some(saved) = saved {
         let library = match saved.try_lock() {
             Ok(library) => library,

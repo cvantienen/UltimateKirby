@@ -6,7 +6,6 @@ use kirby_assist_core::policies::ledge_trap::InputTimeline;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Resolved;
-use kirby_assist_core::policies::reaction_rules::Trigger;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn context(status: i32, frame: f32) -> GameplayContext {
@@ -290,30 +289,16 @@ fn shared_response_and_movement_cannot_feed_directions_into_shield() {
         "drift:opponent:1:4",
         "cstick:0:-1:4",
     ] {
-        let mut s = sequence(action);
-        s.reaction =
-            kirby_assist_core::policies::reaction_rules::Rule::parse("shield_hit:grounded:0:30:12:any:1")
-                .unwrap();
-        let mut rules = Resolved::default();
-        rules
-            .add(Candidate {
-                slot: 0,
-                index: 0,
-                sequence: s,
-            })
-            .unwrap();
+        let s = sequence(action);
         let enemy = Opponent {
             id: 2,
             position: [10., 0.],
             ..Default::default()
         };
         let mut r = Response::new();
-        assert!(r.start(
-            &rules,
-            Trigger::ShieldHit,
-            context(kirby_assist_core::fighters::native_states::GUARD, 0.),
-            enemy
-        ));
+        assert!(r.start_sequence(s,
+            GameplayContext { can_act: true,
+                ..context(kirby_assist_core::fighters::native_states::GUARD, 0.) }, enemy));
         for (status, frame) in [
             (kirby_assist_core::fighters::native_states::GUARD, 0.),
             (kirby_assist_core::fighters::native_states::GUARD_OFF, 1.),

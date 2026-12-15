@@ -225,12 +225,14 @@ approach. R3 edits; Actions offers Manage focused rule / Add rule; B returns. Re
 maximum X and height, not legacy priorities/state/side/toggle fields.
 See [current rule setup](REACTION_RULES.md#configure-in-training).
 
-### Reaction activation groups
+### Reaction mode admission
 
-Simple events use their assist's ON/OFF control. Retained long-form toggle-group
-metadata is dormant model/grammar, not live button reservation or priority
-arbitration. Ordinary ledge/button editors do not expose reaction tagging.
+Simple events use their assist's ON/OFF control. Reaction toggle groups and
+rich state/side/minimum-range/priority controls are removed; old long-form
+reactions and SpotPunish bindings are rejected without automatic conversion.
+Ordinary ledge/button editors do not expose reaction tagging.
 Template copying preserves destination reaction/activation/identity.
+Explicit recipe checks and condition branches remain available.
 
 ## Fighter settings in Training
 

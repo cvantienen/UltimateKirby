@@ -223,16 +223,13 @@ fn a_committed_grab_and_roll_reaction_cannot_take_over_each_other() {
     }
 }
 #[test]
-fn approach_range_is_visible_and_remains_parseable_for_existing_files() {
-    use kirby_assist_core::fighters::fighter_tuning::Tuning;
-    use kirby_assist_core::fighters::fighter_tuning::AUTO_GRAB_CLOSE;
-    use kirby_assist_core::fighters::fighter_tuning::AUTO_GRAB_FAR;
-    let mut t = Tuning::default();
-    t.set("auto_grab_close_range", "22").unwrap();
-    t.set("auto_grab_dash_range", "80").unwrap();
+fn retired_approach_range_is_rejected_and_shield_range_remains_active() {
+    use kirby_assist_core::fighters::fighter_tuning::{Tuning, AUTO_GRAB_CLOSE};
+    let mut tuning = Tuning::default();
+    tuning.set("auto_grab_close_range", "22").unwrap();
+    assert!(tuning.set("auto_grab_dash_range", "80").is_err());
     assert!(Tuning::visible(15, AUTO_GRAB_CLOSE));
-    assert!(Tuning::visible(15, AUTO_GRAB_FAR));
-    assert_eq!(t.auto_grab_range(15, 18.), 22.);
+    assert_eq!(tuning.auto_grab_range(15, 18.), 22.);
 }
 
 #[test]

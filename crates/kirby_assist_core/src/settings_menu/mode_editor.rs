@@ -1,22 +1,17 @@
-//! Separate Training assist rule lists; legacy saved identities remain stable.
+//! Training automatic event lists and their editable response recipes.
 use super::*;
 use crate::policies::reaction_rules::Rule;
-use crate::policies::reaction_rules::SelfState;
 use crate::policies::reaction_rules::Trigger;
 impl MenuSelection {
     pub(super) fn mode_trigger(row: MenuRow) -> Option<Trigger> {
         match row {
-            MenuRow::SpotPunish => Some(Trigger::SpotDodge),
-            MenuRow::RollRules => Some(Trigger::Roll),
-            MenuRow::GrabDodge => Some(Trigger::GrabDodged),
-            MenuRow::OutOfShield => Some(Trigger::ShieldHit),
+            MenuRow::RollRules => Some(Trigger::AutoRoll),
+            MenuRow::GrabDodge => Some(Trigger::AutoGrabDodged),
+            MenuRow::OutOfShield => Some(Trigger::AutoShieldGrab),
             _ => None,
         }
     }
     pub(super) fn auto_mode_events(&self, row: MenuRow) -> Option<&'static [Trigger]> {
-        if !self.simplified_reactions {
-            return None;
-        }
         match row {
             MenuRow::RollRules => Some(&Trigger::AUTO_EVENTS),
             MenuRow::GrabDodge => Some(&[Trigger::AutoGrabDodged]),
@@ -41,10 +36,7 @@ impl MenuSelection {
         row: MenuRow,
     ) -> Vec<(u8, PresetSlot, usize)> {
         let events = self.auto_mode_events(row);
-        let Some(trigger) = events
-            .and_then(|events| events.first().copied())
-            .or_else(|| Self::mode_trigger(row))
-        else {
+        let Some(events) = events else {
             return vec![];
         };
         let mut result = Vec::new();
@@ -54,17 +46,9 @@ impl MenuSelection {
                     continue;
                 };
                 let r = sequence.reaction;
-                if r.active()
-                    && events.map_or(r.trigger.family() == trigger.family(), |events| {
-                        events.contains(&r.trigger)
-                    })
-                {
-                    let order = if events.is_some() {
-                        r.trigger.simple().unwrap_or(7)
-                    } else {
-                        usize::from(r.priority)
-                    };
-                    result.push((order, (r.priority, slot, index)));
+                if r.active() && events.contains(&r.trigger) {
+                    let order = r.trigger.simple().unwrap_or(7);
+                    result.push((order, (0, slot, index)));
                 }
             }
         }
@@ -142,8 +126,7 @@ impl MenuSelection {
             return;
         }
         let slot = match trigger {
-            Trigger::ShieldHit | Trigger::SpotDodge => PresetSlot::Attack,
-            Trigger::LedgeRegrab => PresetSlot::Drop,
+            Trigger::AutoShieldGrab | Trigger::AutoShieldBackup => PresetSlot::Attack,
             _ => PresetSlot::Roll,
         };
         let next = self.choice_end(presets, slot);
@@ -158,11 +141,7 @@ impl MenuSelection {
             (slot as usize, next),
             catalog::Draft {
                 id,
-                name: if trigger.simple().is_some() {
-                    format!("{} sequence", trigger.auto_name())
-                } else {
-                    format!("{} rule", row.label())
-                },
+                name: format!("{} sequence", trigger.auto_name()),
                 sequence,
                 new: true,
                 dirty: true,
@@ -179,7 +158,6 @@ impl MenuSelection {
         let mut sequence = editor::RecipeEditor::custom();
         sequence.reaction = Rule {
             trigger,
-            state: SelfState::Grounded,
             ..Rule::default()
         };
         if trigger.simple().is_some() {
@@ -244,42 +222,25 @@ impl MenuSelection {
             return RecipePanel::default();
         };
         let entries = self.mode_entries(presets, *row);
-        let simple = self.auto_mode_events(*row).is_some();
         let mut panel = RecipePanel {
             header: vec![
                 format!("{} / SEQUENCES", row.label()),
-                if simple {
-                    "One recipe per event. Commit once; no rule priorities.".into()
-                } else {
-                    "Priority 1 first; first matching rule runs".into()
-                },
+                "One recipe per event. Commit once; no rule priorities.".into(),
             ],
             ..Default::default()
         };
-        for (priority, slot, index) in &entries {
+        for (_, slot, index) in &entries {
             let choice = self.choice(presets, *slot, *index).unwrap();
             let r = self
                 .recipe_snapshot(presets, *slot, *index)
                 .unwrap()
                 .reaction;
-            if simple {
-                panel.body.push(format!(
-                    "{} | {} | Max X {} | Max Y {}",
-                    choice.name,
-                    r.trigger.token(),
-                    r.max,
-                    r.height
-                ));
-                continue;
-            }
             panel.body.push(format!(
-                "P{priority}  {} | {} | X {}-{} | Y {} | {}",
+                "{} | {} | Max X {} | Max Y {}",
                 choice.name,
                 r.trigger.token(),
-                r.min,
                 r.max,
-                r.height,
-                r.side.token()
+                r.height
             ));
         }
         if let Some(events) = self.auto_mode_events(*row) {
@@ -295,12 +256,11 @@ impl MenuSelection {
             panel.body.push("+ Add rule".into());
         }
         panel.source_owned = true;
-        let can_add = !simple
-            || self.auto_mode_events(*row).is_some_and(|events| {
-                !self
-                    .missing_auto_events(presets, events, &entries)
-                    .is_empty()
-            });
+        let can_add = self.auto_mode_events(*row).is_some_and(|events| {
+            !self
+                .missing_auto_events(presets, events, &entries)
+                .is_empty()
+        });
         panel.rows = panel
             .body
             .iter()
@@ -323,11 +283,7 @@ impl MenuSelection {
         panel
             .footer
             .push("A/R3: edit | X: add | Y: manage | B/L3: back".into());
-        panel.footer.push(if simple {
-            "Roll/spot/air: Auto react toggle; grabs/backup: Automatic grabs; grab-dodge follow-up: Grab avoidance".into()
-        } else {
-            "Rules run from this assist's ON/OFF setting; separate from ledge choices".into()
-        });
+        panel.footer.push("Roll/spot/air: Auto react toggle; grabs/backup: Automatic grabs; grab-dodge follow-up: Grab avoidance".into());
         if let Some(status) = &self.save_status {
             panel.footer.push(status.clone());
         }

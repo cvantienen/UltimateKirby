@@ -314,12 +314,12 @@ fn assist_rows_preserve_navigation_and_defaults() {
     assert_eq!(menu.row, MenuRow::AutoMash);
     assert!(menu.row_visible(MenuRow::GrabDodge));
     assert!(menu.grab_dodge && menu.out_of_shield);
-    assert!(menu.spot_punish && !menu.auto_tech);
+    assert!(!menu.auto_tech);
     menu.input_with_editing(0, presets, false);
 }
 
 #[test]
-fn spot_punish_starts_on_and_is_reachable_and_toggleable() {
+fn out_of_shield_starts_on_and_is_reachable_and_toggleable() {
     let profiles = file_profiles();
     let presets = &profiles.profile(6).unwrap().menu_options;
     let mut menu = MenuSelection::new(presets);
@@ -327,16 +327,16 @@ fn spot_punish_starts_on_and_is_reachable_and_toggleable() {
     menu.row = MenuRow::RollRules;
     menu.input(0, presets);
     menu.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, presets);
-    assert_eq!(menu.row, MenuRow::SpotPunish);
-    assert!(menu.spot_punish);
+    assert_eq!(menu.row, MenuRow::OutOfShield);
+    assert!(menu.out_of_shield);
     menu.input(0, presets);
     menu.input(MAPPER_L | MENU_STICK_CLICK | DPAD_LEFT, presets);
-    assert!(!menu.spot_punish);
+    assert!(!menu.out_of_shield);
     menu.input(0, presets);
     run_menu_action(&mut menu, presets, "Open rule list");
     assert!(menu.mode_rule_list);
     menu.cancel_actions();
-    assert!(!menu.spot_punish);
+    assert!(!menu.out_of_shield);
 }
 
 #[test]
@@ -1058,14 +1058,12 @@ fn custom_roll_toggle_never_reactivates_a_retired_fixed_roll_helper() {
         let presets = &profiles.profile(kind).unwrap().menu_options;
         let mut menu = MenuSelection::new(presets);
         menu.y_fighter_kind = kind;
-        assert!(!menu.row_visible(MenuRow::RollRead));
         menu.show_modes();
         menu.row = MenuRow::RollRules;
         menu.input(0, presets);
         menu.input(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, presets);
         assert!(!menu.roll_rules);
         menu.begin_match();
-        assert!(!menu.row_visible(MenuRow::RollRead));
     }
 }
 

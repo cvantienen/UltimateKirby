@@ -149,7 +149,7 @@ for observation/delivery limits and [Fighter settings](FIGHTER_SETTINGS.md) for 
 
 The live unified group has **six** event tokens: `auto_roll`, `auto_spot_dodge`,
 `auto_air_dodge`, `auto_shield_grab`, `auto_grab_dodged`, `auto_shield_backup`.
-Use `reaction = EVENT:MAX_X:MAX_Y`; each limit is 0–100 world units. There is
+Use `reaction = "EVENT:MAX_X:MAX_Y"`; each limit is 0–100 world units. There is
 one recipe per event per fighter. `auto_grab` is retired and rejected. The fixed
 shielded-grab path is separate from the six-event recipe catalog; current live
 automatic grabs do not begin an unshielded approach.
@@ -166,9 +166,9 @@ This is a valid starter, not a statement about supplied file values. Replace an
 existing event instead of duplicating it. The range step cancels immediately
 when its current target is too far/unavailable; it does not guarantee a hit.
 Enable the appropriate mode separately. Ordinary ledge Roll means an opponent's
-ledge roll; `auto_roll` means an onstage dodge event. Legacy priority metadata
-still parses but does not order the live unified event group.
-See [current versus legacy reactions](REACTION_RULES.md).
+ledge roll; `auto_roll` means an onstage dodge event. Old trigger tokens and
+long-form reaction metadata are rejected without automatic conversion.
+See [current reactions and retired files](REACTION_RULES.md).
 
 ## Button bindings and built-in actions
 
@@ -691,16 +691,22 @@ There are at most 64 templates, within the existing file/section limits. The uni
 
 ## Reaction metadata
 
-Current live recipes use `reaction = EVENT:MAX_X:MAX_Y` for one of the six
+The Rule schema has only trigger, maximum range and height. It also accepts
+`off:MAX_X:MAX_Y` as disabled (bare `off` is invalid); saving a disabled recipe
+omits `reaction`. Automatic-event editors keep their trigger fixed and expose
+maximum range and height, with no RollRead/SpotPunish or reaction-toggle rows.
+
+Current live recipes use `reaction = "EVENT:MAX_X:MAX_Y"` for one of the six
 simple events above. The maximum horizontal/vertical separation checks admit a
 response; its actions determine the input tape. Active reaction entries are
 routed away from ordinary ledge/button selectors and cannot be saved as manual
 startup defaults. An event is not enabled just because a recipe was saved.
 
-Seven/eight-field `TRIGGER:STATE:MIN:MAX:HEIGHT:SIDE:PRIORITY[:CONTROL]`
-metadata is retained for legacy core/editor consumers, not the unified live
-Auto react group. `ledge_regrab` is inert. `auto_grab` is not an accepted token.
-See [reaction rules](REACTION_RULES.md) before migrating an old file.
+Old trigger tokens, seven/eight-field metadata (including long forms of
+`auto_*`) and SpotPunish bindings are rejected. There are no reaction
+minimum-range/state/side/priority/toggle controls and no automatic conversion.
+Explicit recipe checks and condition branches remain supported.
+See [reaction rules](REACTION_RULES.md) before reauthoring an old file.
 
 ## Per-fighter ledge policy overrides
 
@@ -825,9 +831,9 @@ checks do not establish resolution of a hardware save crash.
 `ground_only = true` ends remaining or held recipe inputs when your fighter is
 airborne. It defaults false and is retained by editor saves. Assist editors expose
 it as **Stop if airborne**. This does not alter jumps, gravity or recovery; it
-only stops simulated inputs. A My state: grounded reaction still filters only
-startup unless this flag is enabled. Use the current build before installing a
-file containing this property.
+only stops simulated inputs. Starting admission and explicit recipe checks do
+not replace this playback safety flag. Use the current build before installing
+a file containing this property.
 
 ### Combined controller input
 

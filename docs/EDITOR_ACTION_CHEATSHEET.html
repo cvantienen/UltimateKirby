@@ -590,8 +590,9 @@ actions = &quot;face:opponent, wait:2, down_tilt:4&quot;
 <h2>Automatic reaction settings</h2>
 <p>These are recipe properties below the action list, not extra move choices.
 The live simple Auto react editor exposes only maximum X distance and maximum
-height difference for its fixed event. Seven/eight-field settings belong to the
-retained legacy builder; they do not prioritize current simple Auto react events.
+height difference for its fixed event. Old trigger tokens and seven/eight-field
+reactions are rejected, including long forms of the six <code>auto_*</code> events.
+There are no reaction minimum-range/state/side/priority/toggle controls.
 See <a href="REACTION_RULES.md">reaction rules</a>.</p>
 <table>
 <thead>
@@ -611,15 +612,9 @@ See <a href="REACTION_RULES.md">reaction rules</a>.</p>
 </tr>
 <tr>
 <td>Stop if airborne</td>
-<td>Optional saved safety flag; defaults false. The legacy editor exposes it, but the current simple Auto react editor does not offer this field. This is distinct from grounded admission.</td>
+<td>Optional saved playback safety flag; defaults false. This is distinct from starting admission and is not a rich reaction-state selector.</td>
 <td><code>ground_only = true</code></td>
-<td><code>ground_only = true</code> followed by <code>actions = "check:self_grounded:0, up_b:3"</code></td>
-</tr>
-<tr>
-<td>Auto reaction / My state / Min-max X distance / Height / Enemy side / Priority</td>
-<td>Retained legacy Assist editor fields, not current unified event arbitration. Do not use these to add a live simple response. Ledge-regrab punishment is inert.</td>
-<td><code>reaction = "TRIGGER:STATE:MIN:MAX:HEIGHT:SIDE:PRIORITY"</code></td>
-<td><code>reaction = "roll_cross_vulnerable:grounded:0:14:10:any:1"</code></td>
+<td><code>ground_only = true</code><br><code>actions = "check:self_grounded:0, up_b:3"</code></td>
 </tr>
 </tbody>
 </table>

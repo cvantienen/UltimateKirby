@@ -171,7 +171,7 @@ ignore or automatic migration. Edit old files explicitly before restart:
 | --- | --- |
 | Shared `ledge_trap_range`, `ledge_trap_vertical_range`, `ledge_follow_range`, `ledge_follow_vertical_range`, `ledge_distance_agnostic`, `ledge_manual_spacing`, `ledge_walk_strength`, `ledge_auto_position`, `ledge_move_strength` | Remove; use Auto Walk for held-mode manual caps and explicit recipe positioning/ranges |
 | Fighter `walk_strength`, `horizontal_range`, `vertical_range`, `follow_range`, `follow_vertical_range`, `move_strength`, `manual_spacing`, `auto_position`, `use_range_limits`, `counter_default`, `auto_grab_dash_range` | Remove; use current Auto Walk/recipe settings and Counter binding, not an automatic migration |
-| Recipe `auto_tilt` and seven saved punish/roll tuning keys | Remove; preserve explicit inputs and older long-form reaction metadata separately |
+| Recipe `auto_tilt` and seven saved punish/roll tuning keys | Remove; preserve useful explicit inputs in supported recipes; long-form reactions are rejected |
 | `npad_id` | Use `player_index` (physical controller 0–7) |
 | `auto_turn_tilit_active` | Use `auto_turn_tilts_active` |
 | `tech_debug`, `ledge_throw_outward`, old cadence/combo/duck/turbo/ledge-selector keys | Remove; no same-name compatibility or guaranteed replacement |
@@ -184,9 +184,13 @@ ignore or automatic migration. Edit old files explicitly before restart:
 | Old Up mode-swap assignment | Resolve conflicting saved slots explicitly; no automatic Up→R3 rewrite |
 
 `mode`/`activation` remains bounded compatibility grammar, not current generic
-button-to-mode admission; preserve useful actions in supported recipes. Retained
-long-form reaction fields and seven punish/roll estimates are separate dormant
-model contracts, not rejected names or a second live response controller.
+button-to-mode admission; preserve useful actions in supported recipes.
+Reaction grammar is strictly `EVENT:MAX_X:MAX_Y` for the six supported `auto_*`
+events, plus disabled `off:MAX_X:MAX_Y` (not bare `off`). Disabled recipes
+omit `reaction` on save. Old trigger tokens, seven/eight-field reactions and SpotPunish bindings
+are rejected. The Rule schema has only trigger, maximum range and height fields;
+there are no rich reaction settings, RollRead/SpotPunish rows or reaction-toggle
+controls. Enable the relevant assist family separately.
 
 ## 5. Which guide covers each mode?
 
@@ -197,7 +201,7 @@ model contracts, not rejected names or a second live response controller.
 | Auto-mash | Shared preference and current mode; takeover affects physical inputs | [Analog mash](ANALOG_MASH.md) |
 | DI / SDI | Shared preferences and fighter startup overrides | [DI/SDI](DI_SDI.md) |
 | Idle crouch / Tilt face | Supported posture mode and fighter directional settings | [Input recipes](INPUT_RECIPES.md) |
-| Simple roll/spot/air-dodge reactions | Auto react and saved simple event recipes; rich priority policies are dormant | [Reaction rules](REACTION_RULES.md) and feature guides |
+| Simple roll/spot/air-dodge reactions | Auto react and saved short-form event recipes; rich reaction grammar is rejected | [Reaction rules](REACTION_RULES.md) and feature guides |
 | Grab dodge + punish | Startup/current switch, incoming-grab estimates and optional after-dodge recipe | [Grab dodge](GRAB_DODGE.md) |
 | Out of shield | Startup/current switch and supported saved shield responses | [Out of shield](OUT_OF_SHIELD.md) |
 | Auto-Spacing & Attack | L mode swap + hold L; tune engagement/retreat settings | [Auto-spacing](AUTO_SPACING.md) |

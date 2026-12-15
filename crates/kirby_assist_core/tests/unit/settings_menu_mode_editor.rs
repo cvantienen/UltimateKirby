@@ -108,101 +108,8 @@ fn leaving_rule_editor_for_categories_restores_bindings_and_releases_rule_contex
 }
 
 #[test]
-fn rule_list_repeats_and_page_jumps_stop_at_bounds_without_editing() {
-    let source = (0..8).map(|i| format!("[bowser.roll.r{i}]\nstart_delay=0\nreaction=roll:grounded:0:20:18:any:1\nactions=grab:4\n")).collect::<String>();
-    let catalog = crate::sequence_config::Catalog::parse(&source).unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&catalog).unwrap();
-    let p = profiles.profile(15).unwrap().menu_options;
-    let mut m = MenuSelection::new(&p);
-    m.show_modes();
-    m.open_mode_list(&p, MenuRow::RollRules);
-    tap(&mut m, &p, MAPPER_ZR);
-    assert_eq!(m.mode_rule_cursor, 8);
-    tap(&mut m, &p, MAPPER_ZR);
-    assert_eq!(m.mode_rule_cursor, 8);
-    tap(&mut m, &p, MAPPER_ZL);
-    assert_eq!(m.mode_rule_cursor, 0);
-    tap(&mut m, &p, DPAD_DOWN);
-    assert_eq!(m.mode_rule_cursor, 1);
-    for _ in 0..24 {
-        m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &p);
-    }
-    assert_eq!(m.mode_rule_cursor, 2);
-    assert!(!m.recipe_editing && !m.managing() && !m.save_requested);
-    assert_eq!(m.mode_entries(&p, MenuRow::RollRules).len(), 8);
-}
-#[test]
-fn spot_punish_opens_its_own_list_and_saved_rule_remains_separate() {
-    let p = MenuPresets::default();
-    let mut m = MenuSelection::new(&p);
-    m.show_modes();
-    m.row = MenuRow::SpotPunish;
-    tap(&mut m, &p, MENU_STICK_CLICK);
-    assert!(m.mode_rule_list);
-    tap(&mut m, &p, MAPPER_X);
-    let slot = m.row.slot().unwrap();
-    let i = m.choices[slot as usize];
-    assert_eq!(
-        m.recipe_snapshot(&p, slot, i).unwrap().reaction.trigger,
-        Trigger::SpotDodge
-    );
-    assert!(!m.visible_choices(&p, slot).contains(&i));
-    let e = m.editor.as_mut().unwrap();
-    let key = (slot as usize, i);
-    e.navigate(key, true);
-    assert!(e.adjust(key, true));
-    tap(&mut m, &p, MAPPER_Y);
-    assert!(m.save_requested);
-    let c = m.choice(&p, slot, i).unwrap();
-    let seq = m.recipe_snapshot(&p, slot, i).unwrap();
-    let saved = crate::sequence_config::persist::update_named(
-        "",
-        15,
-        slot,
-        c.id,
-        seq,
-        true,
-        Some("Spot hop"),
-    )
-    .unwrap();
-    let parsed = crate::sequence_config::Catalog::parse(&saved).unwrap();
-    assert_eq!(
-        parsed.entries()[0].sequence.reaction.trigger,
-        Trigger::SpotDodge
-    );
-    assert_eq!(m.resolve_reactions(&p).unwrap().len, 1);
-    assert!(!m.recipe_panel(&p).header.join(" ").contains("roster avg"));
-}
-#[test]
-fn each_assist_has_its_own_budget_and_legacy_storage_does_not_select_it_for_ledge() {
-    let mut source = String::new();
-    for trigger in ["roll", "shield_hit", "grab_dodged"] {
-        for i in 0..8 {
-            source.push_str(&format!("[bowser.roll.{trigger}_{i}]\nstart_delay=0\nreaction={trigger}:grounded:0:20:18:any:1\nactions=up_b:4\n"));
-        }
-    }
-    let catalog = crate::sequence_config::Catalog::parse(&source).unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&catalog).unwrap();
-    let p = profiles.profile(15).unwrap().menu_options;
-    let mut m = MenuSelection::new(&p);
-    assert_eq!(m.resolve_reactions(&p).unwrap().len, 24);
-    assert!(m.settings(&p, AssistSettings::default()).sequence_overrides[2].is_none());
-    for row in [MenuRow::RollRules, MenuRow::OutOfShield, MenuRow::GrabDodge] {
-        m.open_mode_list(&p, row);
-        assert_eq!(m.mode_entries(&p, row).len(), 8);
-        m.add_mode_rule(&p, row);
-        assert!(m.save_status.as_ref().unwrap().contains("Eight rules"));
-        m.restore_mode_choices();
-    }
-    source.push_str("[bowser.roll.too_many]\nstart_delay=0\nreaction=shield_hit:grounded:0:20:18:any:1\nactions=up_b:4\n");
-    let bad = crate::sequence_config::Catalog::parse(&source).unwrap();
-    assert!(bad.validate(&profiles).is_err());
-}
-#[test]
 fn rules_are_separate_sorted_and_idle_list_does_not_rebuild() {
-    let source="[bowser.roll.manual]\nstart_delay=0\ndefault=true\nactions=grab:4\n[bowser.attack.oos]\nstart_delay=0\nreaction=shield_hit:grounded:0:12:18:any:1\nactions=up_b:4\n[bowser.drop.regrab]\nstart_delay=0\nreaction=ledge_regrab:grounded:0:18:30:any:1\nactions=down_smash:4\n[bowser.roll.late]\nstart_delay=0\nreaction=roll:grounded:0:20:18:any:4\nactions=grab:4\n[bowser.attack.first]\nstart_delay=0\nreaction=roll_cross:grounded:0:12:18:any:1\nactions=up_b:4\n";
+    let source="[bowser.roll.manual]\nstart_delay=0\ndefault=true\nactions=grab:4\n[bowser.attack.oos]\nstart_delay=0\nreaction=auto_shield_grab:12:18\nactions=up_b:4\n[bowser.drop.regrab]\nstart_delay=0\nreaction=auto_shield_backup:18:30\nactions=down_smash:4\n[bowser.roll.late]\nstart_delay=0\nreaction=auto_spot_dodge:20:18\nactions=grab:4\n[bowser.attack.first]\nstart_delay=0\nreaction=auto_roll:12:18\nactions=up_b:4\n";
     let catalog = crate::sequence_config::Catalog::parse(source).unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
@@ -222,8 +129,8 @@ fn rules_are_separate_sorted_and_idle_list_does_not_rebuild() {
     m.row = MenuRow::RollRules;
     tap(&mut m, &p, MENU_L3);
     let panel = m.recipe_panel(&p);
-    assert!(panel.body[0].starts_with("P1"));
-    assert!(panel.body[1].starts_with("P4"));
+    assert!(panel.body[0].contains("auto_roll"));
+    assert!(panel.body[1].contains("auto_spot_dodge"));
     let revision = m.revision;
     for _ in 0..60 {
         m.input(0, &p);
@@ -263,13 +170,9 @@ fn new_oos_rule_and_duplicate_keep_their_family_and_never_enter_ledge_choices() 
             .unwrap()
             .reaction
             .trigger,
-        Trigger::ShieldHit
+        Trigger::AutoShieldGrab
     );
     assert!(!m.visible_choices(&p, PresetSlot::Attack).contains(&i));
-    let key = (PresetSlot::Attack as usize, i);
-    let e = m.editor.as_mut().unwrap();
-    e.navigate(key, true);
-    assert!(e.adjust(key, true));
     assert!(m
         .recipe_snapshot(&p, PresetSlot::Attack, i)
         .unwrap()
@@ -284,7 +187,7 @@ fn new_oos_rule_and_duplicate_keep_their_family_and_never_enter_ledge_choices() 
 }
 #[test]
 fn r3_edits_menu_responses_cycles_them_and_restores_manual_choices() {
-    let text="[bowser.roll.manual]\nstart_delay=0\ndefault=true\nactions=grab:4\n[bowser.roll.first]\nstart_delay=0\nreaction=roll:grounded:0:20:18:any:1\nactions=down_smash:4\n[bowser.attack.second]\nstart_delay=0\nreaction=roll_cross:grounded:0:20:18:any:2\nactions=up_b:4\n";
+    let text="[bowser.roll.manual]\nstart_delay=0\ndefault=true\nactions=grab:4\n[bowser.roll.first]\nstart_delay=0\nreaction=auto_roll:20:18\nactions=down_smash:4\n[bowser.attack.second]\nstart_delay=0\nreaction=auto_spot_dodge:20:18\nactions=up_b:4\n";
     let mut profiles = FighterProfiles::default();
     profiles
         .add_sequence_choices(&crate::sequence_config::Catalog::parse(text).unwrap())
@@ -325,7 +228,7 @@ fn empty_mode_creates_tagged_draft_and_minus_preserves_manual_defaults() {
     let slot = m.row.slot().unwrap();
     let c = m.choice(&p, slot, m.choices[slot as usize]).unwrap();
     assert!(c.allow_new);
-    assert_eq!(c.sequence.reaction.trigger, Trigger::ShieldHit);
+    assert_eq!(c.sequence.reaction.trigger, Trigger::AutoShieldGrab);
     tap(&mut m, &p, MAPPER_MINUS);
     assert!(m.menu_hidden);
     assert_ne!(
@@ -339,17 +242,15 @@ fn empty_mode_creates_tagged_draft_and_minus_preserves_manual_defaults() {
     );
 }
 #[test]
-fn vulnerable_and_any_variants_share_the_right_menu_and_save_roundtrip() {
-    let source="[bowser.attack.oos]\nstart_delay=0\nreaction=shield_hit_vulnerable:grounded:0:22:12:front:1\nactions=input:r:0:0:4\n[bowser.attack.spot]\nstart_delay=0\nreaction=spot_dodge_any:grounded:0:30:12:any:2\nactions=up_b:4\n";
+fn shield_events_share_the_right_menu_and_save_roundtrip() {
+    let source="[bowser.attack.oos]\nstart_delay=0\nreaction=auto_shield_grab:22:12\nactions=input:r:0:0:4\n[bowser.attack.spot]\nstart_delay=0\nreaction=auto_shield_backup:30:12\nactions=up_b:4\n";
     let c = Catalog::parse(source).unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&c).unwrap();
     let p = profiles.profile(15).unwrap().menu_options;
     let m = MenuSelection::new(&p);
-    for row in [MenuRow::OutOfShield, MenuRow::SpotPunish] {
-        assert_eq!(m.mode_entries(&p, row).len(), 1);
-    }
-    assert_eq!(m.mode_entries(&p, MenuRow::RollRules).len(), 0);
+    assert_eq!(m.mode_entries(&p, MenuRow::OutOfShield).len(), 2);
+    assert_eq!(m.mode_entries(&p, MenuRow::RollRules).len(), 2);
     for e in c.entries() {
         let saved = persist::update(source, 15, e.slot, &e.choice, e.sequence, false).unwrap();
         let round = Catalog::parse(&saved).unwrap();
@@ -389,7 +290,7 @@ fn all_auto_recipes_share_a_list_and_replace_duplicate_grab_tuning_rows() {
     profiles.add_sequence_choices(&c).unwrap();
     let p = profiles.profile(15).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
-    m.simplified_reactions = true;
+
     m.y_fighter_kind = 15;
     m.show_modes();
     m.input(0, &p);
@@ -424,7 +325,7 @@ fn add_missing_auto_event_stays_inactive_until_actions_are_configured() {
     let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     let p = profiles.profile(15).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
-    m.simplified_reactions = true;
+
     m.y_fighter_kind = 15;
     m.open_mode_list(&p, MenuRow::RollRules);
     m.auto_add_event = 4;
@@ -440,10 +341,8 @@ fn add_missing_auto_event_stays_inactive_until_actions_are_configured() {
     assert!(m.recipe_editing && !m.mode_rule_list);
 }
 #[test]
-fn native_simple_menu_keeps_legacy_events_and_opens_configured_grab_lists() {
-    let mut text =
-        "[bowser.roll.old]\nstart_delay=0\nreaction=roll:grounded:0:80:30:any:1\nactions=grab:4\n"
-            .to_owned();
+fn automatic_menu_opens_configured_grab_lists() {
+    let mut text = String::new();
     for event in ["auto_roll", "auto_spot_dodge", "auto_air_dodge"] {
         text.push_str(&format!(
             "[bowser.roll.{event}]\nstart_delay=0\nreaction={event}:80:30\nactions=up_b:4\n"
@@ -454,12 +353,11 @@ fn native_simple_menu_keeps_legacy_events_and_opens_configured_grab_lists() {
     profiles.add_sequence_choices(&catalog).unwrap();
     let p = profiles.profile(15).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
-    m.simplified_reactions = true;
+
     m.y_fighter_kind = 15;
     m.show_modes();
     m.input(0, &p);
     assert_eq!(m.resolve_reactions(&p).unwrap().len, 3);
-    assert!(!m.row_visible(MenuRow::SpotPunish));
     m.row = MenuRow::RollRules;
     open_rules(&mut m, &p);
     assert!(m.mode_rule_list);
@@ -486,7 +384,7 @@ fn new_non_grab_events_start_blank_for_bowser_yoshi_and_wario() {
         let p = profiles.profile(kind).unwrap().menu_options;
         for event in 0..6 {
             let mut m = MenuSelection::new(&p);
-            m.simplified_reactions = true;
+
             m.y_fighter_kind = kind;
             m.tuning_values[1] = profiles.profile(kind).unwrap().grab.grab.standing_range;
             m.open_mode_list(&p, MenuRow::RollRules);
@@ -528,7 +426,7 @@ fn new_rule_keeps_sparse_draft_indices_and_skips_deleted_id_collisions() {
     m.catalog_mut().drafts.insert(
         (slot as usize, next - 1),
         catalog::Draft {
-            id: format!("assist_shield_hit_{next}"),
+            id: format!("assist_auto_shield_grab_{next}"),
             deleted: true,
             ..Default::default()
         },
@@ -542,7 +440,7 @@ fn new_rule_keeps_sparse_draft_indices_and_skips_deleted_id_collisions() {
     assert_eq!(m.choices[slot as usize], next);
     assert_eq!(
         m.draft(slot, next).unwrap().id,
-        format!("assist_shield_hit_{}", next + 1)
+        format!("assist_auto_shield_grab_{}", next + 1)
     );
     assert_eq!(m.mode_entries(&p, MenuRow::OutOfShield).len(), 1);
 }

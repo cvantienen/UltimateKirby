@@ -178,7 +178,7 @@ pub(super) fn starts_up_b(sequence: &Sequence) -> bool {
 impl Engine {
     /// Observes the simple events.
     pub(super) fn observe_simple_events(&mut self, targets: &[Option<Target>; 8]) {
-        self.observe_events(targets, None, |t| event(t.status).is_some());
+        self.observe_events(targets, |t| event(t.status).is_some());
     }
 
     fn simple_candidate<'a>(

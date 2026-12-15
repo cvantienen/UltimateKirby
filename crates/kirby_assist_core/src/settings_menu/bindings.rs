@@ -76,11 +76,9 @@ impl MenuSelection {
     pub fn manual_native_actions(&self, p: &MenuPresets) -> u32 {
         let mut actions = self
             .native_buttons(self.binding_layout.policy_buttons(self.binding_physical))
-            & !self.rule_button_mask
             & (MAPPER_A | MAPPER_B | MAPPER_R | SEQUENCE_JUMP_BUTTONS);
         if self.binding_layout == ControlLayout::Default
             && self.binding_physical & MAPPER_X != 0
-            && self.rule_button_mask & MAPPER_X == 0
             && self.selected_builtin(p, PresetSlot::X) == Some(Some(Builtin::Normal))
         {
             actions |= MAPPER_X;
@@ -126,15 +124,14 @@ impl MenuSelection {
     pub(super) fn process_bindings(
         &mut self,
         p: &MenuPresets,
-        buttons: u32,
-        pressed: u32,
+        _buttons: u32,
+        _pressed: u32,
         available: bool,
         quarantined: u32,
     ) -> u32 {
         let physical = self.binding_physical;
         let exclusive = MAPPER_X | MAPPER_Y | MAPPER_DPAD_BUTTONS | self.binding_sources;
         self.release_recipe_hold_if_interrupted(physical, exclusive);
-        self.activate_rule_toggles_on_clean_press(buttons, pressed, available, quarantined);
         self.activate_builtin_toggles_on_physical_press(available, quarantined);
         self.refresh_native_bindings(p);
         let sequences =
@@ -143,7 +140,7 @@ impl MenuSelection {
             self.binding_ready &= !(physical & BUTTON_MASK);
             return self.builtin_consumed;
         }
-        self.rule_button_mask | sequences | self.builtin_consumed
+        sequences | self.builtin_consumed
     }
     pub(super) fn activate_builtin_toggles_on_physical_press(
         &mut self,
@@ -188,40 +185,6 @@ impl MenuSelection {
             self.counter_toggled = !self.counter_toggled;
         }
     }
-    /// Explicitly assigned rule buttons toggle their reaction group on a clean press.
-    pub(super) fn activate_rule_toggles_on_clean_press(
-        &mut self,
-        buttons: u32,
-        pressed: u32,
-        available: bool,
-        quarantined: u32,
-    ) {
-        if self.rule_button_mask == 0 {
-            return;
-        }
-        let armed = available
-            && !self.binding_starts_blocked
-            && buttons & (MAPPER_L | MAPPER_MINUS | MAPPER_PLUS) == 0
-            && (buttons & BUTTON_MASK).count_ones() == 1;
-        if !armed {
-            return;
-        }
-        for control in crate::policies::reaction_rules::Control::ALL
-            .into_iter()
-            .skip(1)
-        {
-            let button = control.button();
-            if self.rule_button_mask & button != 0
-                && self.trigger_ready & button != 0
-                && quarantined & button == 0
-                && pressed & button != 0
-            {
-                self.changed();
-                self.rule_toggles ^= control.bit();
-                self.button_latch |= button;
-            }
-        }
-    }
     /// Own every button bound to a literal recipe and start the one pressed
     /// cleanly. Returns the owned logical buttons.
     pub(super) fn activate_recipes_on_clean_physical_press(
@@ -250,9 +213,6 @@ impl MenuSelection {
             if self.binding_safety_jump && self.single_jump_sources & button != 0 {
                 bound |= layout.binding_ownership(button);
                 continue; // Safety routes this literal one-frame jump as input, not a tape.
-            }
-            if self.rule_button_mask & button != 0 {
-                continue;
             }
             // Identity-only checks: never copy/format a full recipe per poll.
             if !matches!(self.selected_builtin(p, slot), Some(None)) {
@@ -304,10 +264,6 @@ impl MenuSelection {
         self.refresh_native_bindings(p);
         if self.binding_starts_blocked {
             self.binding_ready &= !physical;
-            // trigger_ready also owns the LOGICAL L destination. Clearing it
-            // from physical held keys cancels L's own committed ledge sequence.
-            // Only legacy rule-button starts use this extra rearm mask.
-            self.trigger_ready &= !(layout.binding_ownership(physical) & self.rule_button_mask);
             let continuing_hop = if self.binding_safety_jump {
                 self.single_jump_sources
             } else {
@@ -339,7 +295,6 @@ impl MenuSelection {
             layout,
             self.choices,
             self.recipe_revision,
-            self.rule_button_mask,
             self.binding_safety_jump,
         );
         if self.binding_roles_stamp == Some(stamp) {
@@ -364,9 +319,6 @@ impl MenuSelection {
         }
         for slot in PresetSlot::BUTTONS {
             let button = slot.button();
-            if self.rule_button_mask & button != 0 {
-                continue;
-            }
             let Some(kind) = self.selected_builtin(p, slot) else {
                 continue;
             };
@@ -411,7 +363,6 @@ impl MenuSelection {
         if self.binding_layout == ControlLayout::Brother {
             result |= self.binding_physical & MAPPER_B;
         }
-        result |= buttons & self.rule_button_mask;
         let reserved = if self.menu_navigation() {
             MENU_STICK_CLICK | MENU_L3 | MAPPER_DPAD_BUTTONS
         } else {

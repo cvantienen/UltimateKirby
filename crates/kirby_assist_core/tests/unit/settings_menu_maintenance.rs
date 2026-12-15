@@ -175,7 +175,7 @@ fn leaving_training_restores_manual_choices_and_closes_assist_editor_tools() {
     let p = configured();
     for tools in [false, true] {
         let mut m = MenuSelection::new(&p);
-        m.simplified_reactions = true;
+
         m.y_fighter_kind = 15;
         let original = m.choices;
         m.show_modes();
@@ -227,7 +227,7 @@ fn training_assist_sequence_lists_back_returns_to_the_same_modes_row() {
     let p = configured();
     for row in [MenuRow::OutOfShield, MenuRow::GrabDodge] {
         let mut m = MenuSelection::new(&p);
-        m.simplified_reactions = true;
+
         m.y_fighter_kind = 15;
         m.show_modes();
         m.row = row;
@@ -251,7 +251,7 @@ fn menu_production_pages_navigate_all_registered_fighters_without_editor_or_reti
         checked += 1;
         let p = &profile.menu_options;
         let mut m = MenuSelection::new(p);
-        m.simplified_reactions = true;
+
         m.y_fighter_kind = kind;
         m.input_with_editing(0, p, false);
         m.input_with_editing(MAPPER_MINUS, p, false);
@@ -268,9 +268,6 @@ fn menu_production_pages_navigate_all_registered_fighters_without_editor_or_reti
                 .filter(|r| m.row_visible(*r))
                 .collect();
             assert!(!visible.is_empty());
-            for row in [MenuRow::RollRead, MenuRow::SpotPunish] {
-                assert!(!m.row_visible(row));
-            }
             let mut visited = std::collections::BTreeSet::new();
             for _ in 0..visible.len() {
                 assert!(visible.contains(&m.row));
@@ -294,7 +291,7 @@ fn menu_production_pages_navigate_all_registered_fighters_without_editor_or_reti
 fn leaving_training_rule_list_does_not_allocate_an_editor_or_leave_hidden_rule_rows() {
     let p = configured();
     let mut m = MenuSelection::new(&p);
-    m.simplified_reactions = true;
+
     m.y_fighter_kind = 15;
     m.show_modes();
     tap(&mut m, &p, MENU_STICK_CLICK);
@@ -525,26 +522,6 @@ fn training_page_links_open_with_confirm_without_changing_recipes() {
     assert!(!m.button_menu && m.quick_menu);
     assert_eq!(m.choices, choices);
     assert!(m.editor.is_none());
-}
-
-#[test]
-fn invalid_draft_does_not_reserve_a_gameplay_toggle_from_its_saved_rule() {
-    use crate::policies::reaction_rules::Control;
-    use crate::policies::reaction_rules::Trigger;
-    use crate::sequence_config::Action;
-    let p = configured();
-    let mut m = MenuSelection::new(&p);
-    let key = (PresetSlot::Roll as usize, 1);
-    let mut draft = m.choice(&p, PresetSlot::Roll, 1).unwrap().sequence;
-    draft.reaction.trigger = Trigger::Roll;
-    draft.reaction.control = Control::ToggleDown;
-    draft.actions[0] = Action::IfFacingOpponent { away: false };
-    draft.len = 1;
-    m.editor
-        .get_or_insert_with(Default::default)
-        .ensure(key, draft);
-    m.refresh_rule_bindings(&p, 0);
-    assert_eq!(m.rule_button_mask & DPAD_DOWN, 0);
 }
 
 #[test]

@@ -7,8 +7,6 @@ use crate::policies::move_input::finite_positions;
 use crate::policies::move_input::UpBFlow;
 use crate::policies::move_input::UpBVerdict;
 use crate::policies::reaction_rules::automatic_plan;
-use crate::policies::reaction_rules::Resolved;
-use crate::policies::reaction_rules::Trigger;
 use crate::sequence_config::Sequence;
 use crate::config::settings::AssistSettings;
 
@@ -218,23 +216,6 @@ impl Response {
         self.configured = true;
         true
     }
-    pub fn start(
-        &mut self,
-        rules: &Resolved,
-        trigger: Trigger,
-        c: GameplayContext,
-        enemy: Opponent,
-    ) -> bool {
-        let Some(sequence) = select(rules, trigger, c, enemy) else {
-            return false;
-        };
-        self.cancel();
-        let mut plan = InputTimeline::new(sequence, enemy);
-        plan.guard_automatic_ground_actions();
-        self.plan = Some(plan);
-        self.target = Some(enemy.id);
-        true
-    }
     /// The locked target stays usable: same actor, measurable and either an
     /// ordinary target or, for an existing tape, a ledge-invulnerable one.
     fn follows(&self, e: Opponent, c: GameplayContext) -> bool {
@@ -320,33 +301,4 @@ impl Response {
         }
         output
     }
-}
-
-/// Shared event/range selection; recipes are copied only when an event matches.
-pub fn select(
-    rules: &Resolved,
-    trigger: Trigger,
-    c: GameplayContext,
-    enemy: Opponent,
-) -> Option<Sequence> {
-    if !trigger.defensive() || c.stopped || !c.gameplay
-        // Retained text token is inert for compatibility with older files.
-        || trigger == Trigger::LedgeRegrab
-        || !finite_positions(c.position, enemy.position)
-        || !c.facing.is_finite() || c.facing.abs() < 0.5
-    {
-        return None;
-    }
-    rules.rules.iter().flatten().find_map(|candidate| {
-        let r = candidate.sequence.reaction;
-        if !r.trigger.event_matches(trigger)
-            || r.trigger.needs_vulnerable() && !enemy.vulnerable
-            || r.rejects(c, enemy.position).is_some()
-        {
-            return None;
-        }
-        let mut sequence = candidate.sequence;
-        sequence.while_held = false;
-        Some(sequence)
-    })
 }

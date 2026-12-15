@@ -205,13 +205,8 @@ pub(super) fn fields(r: &Recipe) -> Vec<Field> {
         out.push(Field::WhileHeld);
     }
     if reaction.active() {
-        if reaction.trigger.simple().is_some() {
-            out.extend([3, 4].map(Field::Reaction));
-        } else {
-            out.extend((0..8).map(Field::Reaction));
-        }
-    }
-    if reaction.trigger.simple().is_none() && (reaction.active() || r.sequence.ground_only) {
+        out.extend([1, 2].map(Field::Reaction));
+    } else if r.sequence.ground_only {
         out.push(Field::GroundOnly);
     }
     out.push(Field::Slots);
@@ -248,13 +243,8 @@ pub(super) fn field_slot(f: Field) -> Option<usize> {
 fn field_help(field: Field) -> &'static str {
     match field {
         Field::Reaction(0) => "Choose the observed event that starts this recipe. Missing observations cannot trigger it.",
-        Field::Reaction(1) => "Choose when your fighter may react: grounded, airborne, or either. This never changes fighter state.",
-        Field::Reaction(2) => "Minimum horizontal separation in world units. Increase to exclude nearby opponents; decrease to allow closer targets.",
-        Field::Reaction(3) => "Maximum horizontal separation in world units. Increase to allow farther targets; decrease to require closer ones. It does not extend hitboxes.",
-        Field::Reaction(4) => "Maximum vertical separation in world units. Increase to allow larger height differences; decrease to require similar heights.",
-        Field::Reaction(5) => "Choose the opponent side allowed to trigger this recipe. This filters targets; it does not turn your fighter.",
-        Field::Reaction(6) => "Lower numbers are checked first when several rules match. Raising the number gives other rules the first chance.",
-        Field::Reaction(_) => "Choose which menu switch or assigned button enables this reaction. A reaction button replaces its normal game input.",
+        Field::Reaction(1) => "Maximum horizontal separation in world units. Increase to allow farther targets; decrease to require closer ones. It does not extend hitboxes.",
+        Field::Reaction(_) => "Maximum vertical separation in world units.",
         Field::WhileHeld => "Run once starts one playback per press. Loop repeats only while the assigned button stays held; release stops it.",
         Field::GroundOnly => "ON stops this recipe when you become airborne. OFF allows air playback; it does not guarantee the move is available.",
         Field::Start => "Wait this many frames after recognition before starting. Increase for a later response; decrease for an earlier one. Move startup is separate.",
@@ -453,7 +443,7 @@ fn field_widget(r: &Recipe, field: Field, text: &str) -> super::super::PanelWidg
         | Field::TapButtons(_)
         | Field::Direction(_)
         | Field::ShieldHold(_)
-        | Field::Reaction(1 | 5) => PanelWidget::Choice { label, value },
+        | Field::Reaction(0) => PanelWidget::Choice { label, value },
         Field::Kind(_) => PanelWidget::Action {
             label: text.trim().to_owned(),
         },
@@ -696,7 +686,7 @@ pub(super) fn recipe_panel(
     }
     let simple_event = r.sequence.reaction.trigger.simple().is_some();
     for f in rest {
-        if simple_event && f == Field::Reaction(3) {
+        if simple_event && f == Field::Reaction(1) {
             // The trigger of a simple event is fixed, so it is shown but never focused.
             let text = field_value(r, Field::Reaction(0));
             let widget = field_widget(r, Field::Reaction(0), &text);

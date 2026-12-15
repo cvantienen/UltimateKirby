@@ -247,15 +247,7 @@ fn adjust_slots(recipe: &mut Recipe, up: bool) {
 /// Checks whether adjust field.
 pub(super) fn adjust_field(recipe: &mut Recipe, field: Field, up: bool, onstage: bool) -> bool {
     match field {
-        Field::Reaction(0) => {
-            let trigger = recipe.sequence.reaction.trigger;
-            let options = trigger.events();
-            let index = options
-                .iter()
-                .position(|value| *value == trigger)
-                .unwrap_or(0);
-            recipe.sequence.reaction.trigger = options[cycle(index, options.len(), up)];
-        }
+        Field::Reaction(0) => return false,
         Field::Reaction(index) => recipe.sequence.reaction.adjust(index, up),
         Field::WhileHeld => recipe.sequence.while_held = !recipe.sequence.while_held,
         Field::GroundOnly => recipe.sequence.ground_only = !recipe.sequence.ground_only,

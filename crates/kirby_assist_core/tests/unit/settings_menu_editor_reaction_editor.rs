@@ -1,53 +1,24 @@
 use super::*;
 use crate::fighters::fighter_profiles::presets::PresetSlot;
 use crate::settings_menu::MenuSelection;
-/// Regression test for `assist_editor_tunes_roll_conditions_without_moving_rule_to_manual_choices`.
 #[test]
-fn assist_editor_tunes_roll_conditions_without_moving_rule_to_manual_choices() {
+fn assist_editor_tunes_distance_without_changing_event_or_actions() {
     let source = crate::sequence_config::Catalog::parse(
-        "[yoshi.roll.test]\nstart_delay=2\nreaction=roll:any:0:20:18:any:1\nactions=face:opponent,grab\n",
-    )
-    .unwrap()
-    .entries()[0]
-        .sequence;
+        "[yoshi.roll.test]\nstart_delay=2\nreaction=auto_roll:20:18\nactions=face:opponent,grab\n",
+    ).unwrap().entries()[0].sequence;
     let key = (2, 0);
     let mut e = RecipeEditor::default();
     e.ensure(key, source);
-    e.cursor = fields(e.recipes.get(&key).unwrap())
-        .iter()
-        .position(|f| matches!(f, Field::Reaction(0)))
-        .unwrap();
+    let fs = fields(e.recipes.get(&key).unwrap());
+    assert!(!fs.contains(&Field::Reaction(0)));
+    assert!(!fs.contains(&Field::Reaction(3)));
+    e.cursor = fs.iter().position(|f| *f == Field::Reaction(1)).unwrap();
     assert!(e.adjust(key, true));
-    assert_eq!(
-        e.compiled(key).unwrap().reaction.trigger,
-        crate::policies::reaction_rules::Trigger::Crossed
-    );
-    e.cursor = fields(e.recipes.get(&key).unwrap())
-        .iter()
-        .position(|f| matches!(f, Field::Reaction(1)))
-        .unwrap();
-    e.adjust(key, true);
     let compiled = e.compiled(key).unwrap();
-    assert_eq!(
-        compiled.reaction.state,
-        crate::policies::reaction_rules::SelfState::Grounded
-    );
+    assert_eq!(compiled.reaction.trigger, source.reaction.trigger);
+    assert_eq!(compiled.reaction.max, 21.);
     assert_eq!(compiled.actions(), source.actions());
     assert_eq!(compiled.start_delay, 2);
-    assert!(e
-        .panel(key, true)
-        .into_lines()
-        .iter()
-        .any(|l| l.contains("Auto reaction: roll")));
-    e.cursor = fields(e.recipes.get(&key).unwrap())
-        .iter()
-        .position(|f| matches!(f, Field::Reaction(0)))
-        .unwrap();
-    e.adjust(key, false);
-    assert_eq!(
-        e.compiled(key).unwrap().reaction.trigger,
-        crate::policies::reaction_rules::Trigger::Roll
-    );
 }
 /// Regression test for `facing_block_editor_preserves_marker_names_and_roundtrip`.
 #[test]
@@ -145,7 +116,7 @@ fn imported_opponent_input_keeps_target_axes_and_duration_editable() {
 /// Regression test for `assist_ground_only_switch_preserves_other_recipe_fields`.
 #[test]
 fn assist_ground_only_switch_preserves_other_recipe_fields() {
-    let source=crate::sequence_config::Catalog::parse("[bowser.roll.test]\nstart_delay=0\nreaction=roll_vulnerable:grounded:0:24:10:any:1\nactions=up_b:3\n").unwrap().entries()[0].sequence;
+    let source=crate::sequence_config::Catalog::parse("[bowser.roll.test]\nstart_delay=0\nground_only=true\nactions=up_b:3\n").unwrap().entries()[0].sequence;
     let key = (0, 0);
     let mut editor = RecipeEditor::default();
     editor.ensure(key, source);
@@ -156,12 +127,10 @@ fn assist_ground_only_switch_preserves_other_recipe_fields() {
 
     assert!(editor.adjust(key, true));
     let compiled = editor.compiled(key).unwrap();
-    assert!(compiled.ground_only);
+    assert!(!compiled.ground_only);
     assert_eq!(compiled.actions(), source.actions());
     assert_eq!(compiled.reaction, source.reaction);
-    assert!(editor.lines(key).join(" ").contains("Stop if airborne: ON"));
-    assert!(editor.adjust(key, false));
-    assert!(!editor.compiled(key).unwrap().ground_only);
+    assert!(editor.lines(key).join(" ").contains("Stop if airborne: OFF"));
 }
 
 /// Regression test for `both_controller_sticks_and_references_are_editable_and_keep_saved_payload`.

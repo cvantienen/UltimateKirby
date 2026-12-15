@@ -199,12 +199,11 @@ fn idle_gameplay_reuses_button_roles_and_configuration_changes_refresh_them() {
         m.input_with_editing(0, &p, false);
     }
     assert_eq!(m.binding_roles_rebuilds, first);
-    for change in 0..5 {
+    for change in 0..4 {
         match change {
             0 => m.choices[PresetSlot::X as usize] += 1,
             1 => m.recipe_revision += 1,
-            2 => m.rule_button_mask = MAPPER_Y,
-            3 => m.binding_layout = crate::shared::native_input::ControlLayout::Brother,
+            2 => m.binding_layout = crate::shared::native_input::ControlLayout::Brother,
             _ => m.binding_safety_jump = true,
         }
         m.refresh_native_bindings(&p);
@@ -459,84 +458,6 @@ fn yoshi_oos_is_only_an_on_off_mode() {
         p.list(PresetSlot::DpadUp).selected,
         PresetSlot::DpadUp.default_index(p.list(PresetSlot::DpadUp).options.len())
     );
-}
-
-#[test]
-fn reaction_buttons_toggle_once_and_never_start_their_manual_recipe() {
-    use crate::policies::reaction_rules::Control;
-    for control in Control::ALL.into_iter().skip(1) {
-        let text = format!(
-            "[yoshi.roll.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:{}\nactions=jab:4\n",
-            control.token()
-        );
-        let (p, mut m) = setup(&text, 5);
-        m.input(0, &p);
-        assert_eq!(m.rule_toggles, 0);
-        let consumed = m.input(control.button(), &p);
-        assert_ne!(consumed & control.button(), 0);
-        assert_eq!(m.rule_toggles, control.bit());
-        assert!(m.roll_rules);
-        assert!(m.preview_slot.is_none());
-        for _ in 0..12 {
-            m.input(control.button(), &p);
-            assert_eq!(m.rule_toggles, control.bit());
-        }
-        m.input(0, &p);
-        m.input(control.button(), &p);
-        assert_eq!(m.rule_toggles, 0);
-    }
-}
-
-#[test]
-fn reaction_toggle_requires_release_and_menu_navigation_cannot_activate_it() {
-    use crate::policies::reaction_rules::Control;
-    let (p,mut m)=setup("[yoshi.roll.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:toggle_up\nactions=jab:4\n",5);
-    m.input(DPAD_UP, &p);
-    m.input(DPAD_UP, &p);
-    assert_eq!(m.rule_toggles, 0);
-    m.input(0, &p);
-    m.input(DPAD_UP, &p);
-    assert_eq!(m.rule_toggles, Control::ToggleUp.bit());
-    m.input(0, &p);
-    m.input(MAPPER_MINUS, &p);
-    assert!(!m.menu_hidden);
-    tap(&mut m, &p, MAPPER_L | DPAD_UP);
-    assert_eq!(m.rule_toggles, Control::ToggleUp.bit());
-    tap(&mut m, &p, MAPPER_MINUS);
-    tap(&mut m, &p, DPAD_UP);
-    assert_eq!(m.rule_toggles, 0);
-}
-
-#[test]
-fn shared_toggle_groups_do_not_double_toggle_and_other_buttons_still_run_sequences() {
-    use crate::policies::reaction_rules::Control;
-    use crate::shared::native_input::*;
-    let (p,mut m)=setup("[yoshi.roll.a]\nstart_delay=0\nreaction=roll:any:0:10:12:any:1:toggle_x\nactions=jab:4\n[yoshi.roll.b]\nstart_delay=0\nreaction=roll:any:10:20:12:any:2:toggle_x\nactions=down_smash:4\n[yoshi.y.manual]\nstart_delay=0\ndefault=true\nactions=nair:4\n",5);
-    tap(&mut m, &p, MAPPER_X);
-    assert_eq!(m.rule_toggles, Control::ToggleX.bit());
-    assert!(m.preview_slot.is_none());
-    tap(&mut m, &p, MAPPER_Y);
-    assert_eq!(m.preview_slot, Some(PresetSlot::Y));
-    assert_eq!(m.rule_toggles, Control::ToggleX.bit());
-    let (_, fresh) = setup("", 5);
-    assert_eq!(fresh.rule_toggles, 0);
-}
-
-#[test]
-fn removing_a_reaction_binding_clears_its_toggle_and_restores_normal_x_passthrough() {
-    use crate::policies::reaction_rules::Control;
-    use crate::shared::native_input::MAPPER_X;
-    let (p,mut m)=setup("[yoshi.roll.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:toggle_x\nactions=jab:4\n",5);
-    tap(&mut m, &p, MAPPER_X);
-    assert_eq!(m.rule_toggles, Control::ToggleX.bit());
-    // Reload an empty saved catalog as a fresh profile edit: the active binding
-    // disappears and X returns to its normal physical-button behavior.
-    m.load_saved_recipes(&p, &Catalog::default(), 5);
-    assert_ne!(m.input(MAPPER_X, &p) & MAPPER_X, 0);
-    assert_eq!(m.rule_toggles, 0);
-    assert_eq!(m.rule_button_mask, 0);
-    m.input(0, &p);
-    assert_eq!(m.input(MAPPER_X, &p) & MAPPER_X, 0);
 }
 
 #[test]

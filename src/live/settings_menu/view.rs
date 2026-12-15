@@ -407,11 +407,6 @@ fn slot_value(
                 )
             },
         );
-    let name = if slot.is_button() && selection.rule_button_mask & slot.button() != 0 {
-        format!("Toggle rules · saved: {name}")
-    } else {
-        name
-    };
     (name, index, count)
 }
 
@@ -436,7 +431,6 @@ fn row_value(
         MenuRow::AutoShield => selection.auto_shield,
         row if MenuSelection::tuning_toggle_index(row).is_some() => selection.tuning_toggle(row)?,
         MenuRow::OutOfShield => selection.out_of_shield,
-        MenuRow::SpotPunish => selection.spot_punish,
         MenuRow::GrabDodge => selection.grab_dodge,
         MenuRow::AutoTech => selection.auto_tech,
         MenuRow::AutoDi => selection.damage_sticks()[0],
@@ -712,7 +706,7 @@ pub(super) fn build(
                 && !text.starts_with('+')
             {
                 // Rule names can contain the same delimiters as chrome: peel only the known suffix.
-                let count = if selection.simplified_reactions { 4 } else { 5 };
+                let count = 4;
                 let mut fields: Vec<&str> = text.rsplitn(count, " | ").collect();
                 fields.reverse();
                 fields

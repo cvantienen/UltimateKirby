@@ -3,14 +3,14 @@ use kirby_assist_core::fighters::fighter_tuning::Tuning;
 use kirby_assist_core::sequence_config::layout;
 use kirby_assist_core::sequence_config::persist;
 use kirby_assist_core::sequence_config::Catalog;
-const SOURCE: &str = "[universal.settings]\nenabled = true\nledge_walk_strength = 0.35\n[kirby.neutral.first]\nname = Original\nstart_delay = 0\nactions = grab:4\n[yoshi.neutral.first]\nstart_delay = 0\nactions = grab:4\n";
+const SOURCE: &str = "[universal.settings]\nenabled = true\nauto_walk_ledge_percent = 35\n[kirby.neutral.first]\nname = Original\nstart_delay = 0\nactions = grab:4\n[yoshi.neutral.first]\nstart_delay = 0\nactions = grab:4\n";
 #[test]
 fn master_validates_settings_and_rejects_errors() {
     assert!(Catalog::parse(SOURCE)
         .unwrap()
         .universal
         .unwrap()
-        .contains("ledge_walk_strength"));
+        .contains("auto_walk_ledge_percent"));
     assert!(Catalog::parse(&SOURCE.replace("enabled = true", "enabled = invalid")).is_err());
     assert!(
         Catalog::parse(&SOURCE.replace("enabled = true", "enabled = true\nenabled = false"))
@@ -49,7 +49,7 @@ fn saves_create_rename_settings_delete_in_fighter_group() {
 
 #[test]
 fn default_save_cannot_replace_ledge_defaults_with_an_assist_rule() {
-    let source=format!("{SOURCE}[kirby.neutral.oos]\nstart_delay=0\nreaction=shield_hit:grounded:0:12:18:any:1\nactions=up_b:4\n");
+    let source=format!("{SOURCE}[kirby.neutral.oos]\nstart_delay=0\nreaction=auto_shield_backup:12:18\nactions=up_b:4\n");
     assert!(persist::set_default(&source, 6, PresetSlot::Neutral, "oos").is_err());
     let saved = persist::set_default(&source, 6, PresetSlot::Neutral, "first").unwrap();
     let catalog = Catalog::parse(&saved).unwrap();

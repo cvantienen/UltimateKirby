@@ -261,7 +261,7 @@ pub fn update(
                     key,
                     "while_held"
                         | "ground_only"
-                            | "tilt_turn"
+                        | "tilt_turn"
                         | "reaction"
                         | "actions"
                         | "start_delay"
@@ -311,7 +311,11 @@ pub fn update(
     super::layout::for_save(source, output)
 }
 
-pub(super) fn recipe_properties(kind: i32, slot: PresetSlot, sequence: &Sequence) -> Result<String, String> {
+pub(super) fn recipe_properties(
+    kind: i32,
+    slot: PresetSlot,
+    sequence: &Sequence,
+) -> Result<String, String> {
     let invalid_binding_recipe = !slot.is_button()
         || sequence.len != 0
         || sequence.start_delay != 0
@@ -377,7 +381,10 @@ pub fn set_default(
         .find(|e| e.fighter_kind == kind && e.slot == slot && e.choice == choice)
         .ok_or("Save a recipe before selecting its startup default")?;
     if target.sequence.reaction.active() {
-        return Err("Assist rules use their mode ON/OFF control and priority, not a ledge/button startup default".into());
+        return Err(
+            "Auto reactions use their mode ON/OFF setting, not a ledge/button startup default"
+                .into(),
+        );
     }
     let fighter = &target.fighter;
     let row: Vec<_> = catalog
@@ -554,7 +561,6 @@ pub fn delete(
 #[path = "../../tests/unit/sequence_persist.rs"]
 mod tests;
 
-
 #[cfg(test)]
 #[path = "../../tests/unit/sequence_unchanged_save.rs"]
 mod unchanged_save_tests;
@@ -569,7 +575,9 @@ pub fn update_tuning(
     let profiles = FighterProfiles::default();
     let name = profiles.profile(kind).ok_or("Unknown fighter")?.name;
     let catalog = Catalog::parse(source)?;
-    if catalog.tuning.get(&kind) == Some(&tuning) { return Ok(source.to_owned()); }
+    if catalog.tuning.get(&kind) == Some(&tuning) {
+        return Ok(source.to_owned());
+    }
     let mut result = String::with_capacity(source.len() + 512);
     let mut skip = false;
     for raw in source.split_inclusive('\n') {

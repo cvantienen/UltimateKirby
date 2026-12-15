@@ -86,8 +86,5 @@ impl RuleCache {
                 }
             };
         }
-        if let Some(rules) = self.rules.as_mut() {
-            rules.set_enabled_controls(selection.reaction_enabled_controls());
-        }
     }
 }

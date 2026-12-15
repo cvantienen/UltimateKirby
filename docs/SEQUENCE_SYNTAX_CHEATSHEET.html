@@ -8,8 +8,8 @@ Square brackets in syntax rows mean optional suffixes, not action characters;
 actual section headers do use brackets. Colons divide parameters, commas divide
 actions, <code>+</code> forms one simultaneous chord. Actions execute in order. Ordinary
 property order is independent in TOML. Save UTF-8 TOML; quote string-valued
-properties (<code>name</code>, <code>actions</code>, <code>reaction</code>, <code>builtin</code>, <code>mode</code>, <code>activation</code>,
-<code>auto_tilt</code>). Numbers and booleans stay unquoted. <code>#</code> starts comments outside
+properties (<code>name</code>, <code>actions</code>, <code>reaction</code>, <code>builtin</code>, <code>mode</code>, <code>activation</code>).
+Removed <code>auto_tilt</code> is rejected. Numbers and booleans stay unquoted. <code>#</code> starts comments outside
 strings, but the runtime rejects <code>#</code> and newlines inside string values.</p>
 <p><a href="SEQUENCE_FILES.md#your-first-edit-without-learning-rust">First edit</a>. Installed
 values can differ from the supplied snapshot and Rust defaults. Absent shared
@@ -117,7 +117,11 @@ frame of Grab</strong>. It does not hold Grab for four frames. Use <code>press:r
 </tbody>
 </table>
 <p>Use lowercase canonical spelling and <code>true</code> / <code>false</code>. IDs use letters, digits
-and underscores, up to 48 characters. Keep each fighter file owned by its named fighter. No runtime include/import syntax exists; files remain independently owned.</p>
+and underscores, up to 48 characters. Keep each fighter file owned by its named fighter. The central file accepts only
+<code>[settings]</code>, <code>[menu]</code> and <code>[template.id]</code>; fighter sections belong only in their
+fighter file. No runtime include/import syntax exists; files remain independently owned.
+Old <code>config.toml</code>, <code>config.txt</code>, <code>menu.json</code> and <code>[universal.settings]</code> are unsupported;
+there is no read fallback or automatic migration.</p>
 <p><strong>SLOT values:</strong> <code>neutral</code>, <code>jump</code>, <code>roll</code>, <code>attack</code>, <code>drop</code>, <code>x</code>, <code>y</code>,
 <code>dpad_up</code>, <code>dpad_down</code>, <code>dpad_left</code>, <code>dpad_right</code>, <code>l3</code>, <code>r3</code>.
 Aliases: <code>neutral_getup</code>, <code>jump_getup</code>, <code>roll_getup</code>, <code>getup_attack</code>, <code>ledge_drop</code>,
@@ -185,13 +189,8 @@ actions = &quot;shield:4, grab:fighter_range_instant&quot;
 <td>Supported held-button playback; Auto-react responses are one committed execution</td>
 </tr>
 <tr>
-<td><code>auto_tilt</code></td>
-<td>Legacy recipe compatibility key; ignored for tilt-turn behavior</td>
-<td>Move tilt directions to <code>[fighter.settings]</code> instead of a ledge response</td>
-</tr>
-<tr>
 <td><code>reaction</code></td>
-<td>Short or long form below; omit for no automatic trigger</td>
+<td>Only <code>EVENT:MAX_X:MAX_Y</code> for the six automatic events below or <code>off</code>; omit for a manual recipe</td>
 <td>Observation trigger and distance limits</td>
 </tr>
 <tr>
@@ -768,59 +767,18 @@ implicitly inherited. A missing shield backup means no backup attack.
 Ledge-trap activation disables ordinary automatic punishes. Safety, native
 readiness, target validity and the single committed-input owner still apply.
 Raw recipe inputs retain their native character/move restrictions.</p>
-<h2>Legacy reaction grammar: accepted does not mean active</h2>
-<p>The current unified in-game controller uses the six <code>auto_*</code> events above.
-Older priority-rule tokens below remain parseable for compatibility and older
-core consumers; they are <strong>not executed by the unified Auto-react list</strong>.
-Do not use them to add a new current automatic punish.</p>
-<pre><code class="language-ini">[yoshi.attack.legacy_example]
-start_delay = 0
-reaction = &quot;shield_hit:grounded:0:23:10:front:1&quot;
-actions = &quot;press:r:4&quot;
-</code></pre>
-<table>
-<thead>
-<tr>
-<th>Format / field</th>
-<th>Meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>TRIGGER:STATE:MIN_X:MAX_X:MAX_Y:SIDE:PRIORITY[:CONTROL]</code></td>
-<td>Seven or eight colon-separated fields</td>
-</tr>
-<tr>
-<td><code>STATE</code></td>
-<td><code>any</code>, <code>grounded</code>, <code>airborne</code>, <code>standing</code>, <code>walking</code>, <code>running</code>, <code>shielding</code></td>
-</tr>
-<tr>
-<td><code>MIN_X</code>, <code>MAX_X</code>, <code>MAX_Y</code></td>
-<td>0 ≤ MIN_X ≤ MAX_X ≤ 100; MAX_Y 0–100</td>
-</tr>
-<tr>
-<td><code>SIDE</code></td>
-<td><code>any</code>, <code>front</code>, <code>behind</code></td>
-</tr>
-<tr>
-<td><code>PRIORITY</code></td>
-<td>Integer 1–8; lower first in legacy consumers</td>
-</tr>
-<tr>
-<td><code>CONTROL</code></td>
-<td><code>menu</code>, <code>toggle_x</code>, <code>toggle_y</code>, <code>toggle_up</code>, <code>toggle_down</code>, <code>toggle_left</code>, <code>toggle_right</code></td>
-</tr>
-</tbody>
-</table>
-<p>All retained TRIGGER tokens: <code>off</code>, <code>roll</code>, <code>roll_cross</code>, <code>roll_vulnerable</code>,
-<code>roll_cross_vulnerable</code>, <code>shield_hit</code>, <code>shield_hit_vulnerable</code>, <code>grab_dodged</code>,
-<code>grab_dodged_vulnerable</code>, <code>ledge_regrab</code>, <code>spot_dodge</code>, <code>spot_dodge_any</code>.
-<code>ledge_regrab</code> is inert compatibility syntax. To omit a trigger, omit <code>reaction</code>;
-bare <code>reaction = "off"</code> is <strong>not valid</strong>. Its full compatibility form is
-<code>reaction = "off:grounded:0:0:0:any:1"</code>.
-The six automatic events also parse in the long format, but normalize to their
-short semantics: grounded admission, zero minimum, either side, Menu control and
-priority 1. Extra legacy fields do not customize those automatic events.</p>
+<h2>Retired reaction syntax</h2>
+<p>Reaction grammar is always <code>EVENT:MAX_X:MAX_Y</code>: the six <code>auto_*</code> events above
+and <code>off</code> are supported. <code>off:30:12</code> parses as disabled; bare <code>off</code> is rejected.
+Old trigger tokens, seven/eight-field reactions (including long forms of
+<code>auto_*</code>) and SpotPunish bindings are rejected. Omit <code>reaction</code> for a manual
+recipe. Saving a disabled recipe omits <code>reaction</code>. The automatic-event editor
+keeps its event fixed and edits maximum range and height; it has no
+RollRead/SpotPunish rows or reaction-toggle controls.</p>
+<p>There are no reaction minimum-range, own-state, enemy-side, numeric-priority or
+toggle controls. Old files are not automatically converted. Reauthor meaningful
+actions, checks and explicit condition branches in a supported recipe; old
+crossing/vulnerability semantics have no lossless automatic conversion.</p>
 <h2>Generic Training templates and built-in button roles</h2>
 <pre><code class="language-ini">[template.quick_shield]
 name = &quot;Four-frame shield&quot;
@@ -863,6 +821,11 @@ reserved schema positions. Remove them explicitly; tune current recipes through
 grab_dodge_default = true
 out_of_shield_default = true
 </code></pre>
+<p>The table is cross-checked against the parser by <code>sequence_syntax_reference</code>.
+For defaults, prerequisites and interpretation, use the canonical
+<a href="FIGHTER_SETTINGS.md#tuning-schema-and-accepted-keys">fighter reference</a>.
+Auto Walk has one startup toggle and separate 0–100 manual movement caps.
+Attacks and authored recipes bypass it.</p>
 <table>
 <thead>
 <tr>
@@ -873,344 +836,269 @@ out_of_shield_default = true
 </thead>
 <tbody>
 <tr>
-<td><code>walk_strength</code></td>
-<td>0.1–0.5</td>
-<td>Walking stick %</td>
+<td><code>auto_walk_default</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Auto Walk at startup; all fighters</td>
+</tr>
+<tr>
+<td><code>auto_walk_ledge_percent</code></td>
+<td>0–100</td>
+<td>Auto Walk: ledge stick cap %; all fighters</td>
+</tr>
+<tr>
+<td><code>auto_walk_spacing_percent</code></td>
+<td>0–100</td>
+<td>Auto Walk: spacing stick cap %; all fighters</td>
 </tr>
 <tr>
 <td><code>grab_range</code></td>
 <td>1–60</td>
-<td>Grab reach estimate</td>
-</tr>
-<tr>
-<td><code>horizontal_range</code></td>
-<td>1–150</td>
-<td>Ledge acquire X</td>
-</tr>
-<tr>
-<td><code>vertical_range</code></td>
-<td>1–150</td>
-<td>Ledge acquire Y</td>
-</tr>
-<tr>
-<td><code>follow_range</code></td>
-<td>1–150</td>
-<td>Ledge follow X</td>
-</tr>
-<tr>
-<td><code>follow_vertical_range</code></td>
-<td>1–150</td>
-<td>Ledge follow Y</td>
+<td>Grab reach estimate; all fighters</td>
 </tr>
 <tr>
 <td><code>stand_distance</code></td>
 <td>1–150</td>
-<td>Ledge stand distance</td>
-</tr>
-<tr>
-<td><code>move_strength</code></td>
-<td>0.1–1</td>
-<td>Auto-position stick %</td>
-</tr>
-<tr>
-<td><code>manual_spacing</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Manual walking cap</td>
-</tr>
-<tr>
-<td><code>auto_position</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Auto ledge stance</td>
-</tr>
-<tr>
-<td><code>use_range_limits</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Use acquire/follow limits</td>
+<td>Auto Walk: ledge stop distance; all fighters</td>
 </tr>
 <tr>
 <td><code>grab_dodge_default</code></td>
 <td><code>true</code> / <code>false</code></td>
-<td>Grab avoidance at startup</td>
+<td>Grab avoidance at startup; all fighters</td>
 </tr>
 <tr>
 <td><code>out_of_shield_default</code></td>
 <td><code>true</code> / <code>false</code></td>
-<td>Automatic grabs at startup</td>
+<td>Automatic grabs at startup; all fighters</td>
 </tr>
 <tr>
 <td><code>grab_dodge_lookahead</code></td>
 <td>1–8</td>
-<td>Grab dodge forecast frames</td>
+<td>Grab dodge forecast frames; all fighters</td>
 </tr>
 <tr>
 <td><code>shield_warning_x</code></td>
 <td>0–100</td>
-<td>Shield: warning X</td>
+<td>Shield: warning X; all fighters</td>
 </tr>
 <tr>
 <td><code>shield_warning_y</code></td>
 <td>0–100</td>
-<td>Shield: warning Y</td>
+<td>Shield: warning Y; all fighters</td>
 </tr>
 <tr>
 <td><code>shield_body_half_width</code></td>
 <td>0–40</td>
-<td>Shield: body half-width</td>
+<td>Shield: body half-width; all fighters</td>
 </tr>
 <tr>
 <td><code>shield_body_height</code></td>
 <td>0–60</td>
-<td>Shield: body height</td>
+<td>Shield: body height; all fighters</td>
 </tr>
 <tr>
 <td><code>shield_body_half_depth</code></td>
 <td>0–40</td>
-<td>Shield: body half-depth</td>
+<td>Shield: body half-depth; all fighters</td>
 </tr>
 <tr>
 <td><code>shield_forecast</code></td>
 <td>0–10</td>
-<td>Shield: forecast frames</td>
+<td>Shield: forecast frames; all fighters</td>
 </tr>
 <tr>
 <td><code>shield_hold</code></td>
 <td>0–20</td>
-<td>Shield: release-tail frames</td>
+<td>Shield: release-tail frames; all fighters</td>
 </tr>
 <tr>
 <td><code>grab_dodge_padding</code></td>
 <td>0–30</td>
-<td>Grab dodge: body padding</td>
+<td>Grab dodge: body padding; all fighters</td>
 </tr>
 <tr>
 <td><code>grab_dodge_height</code></td>
 <td>0–60</td>
-<td>Grab dodge: height tolerance</td>
+<td>Grab dodge: height tolerance; all fighters</td>
 </tr>
 <tr>
 <td><code>tech_half_width</code></td>
 <td>0–30</td>
-<td>Tech probes: half-width</td>
+<td>Tech probes: half-width; all fighters</td>
 </tr>
 <tr>
 <td><code>tech_floor_origin</code></td>
 <td>0–40</td>
-<td>Tech probes: floor origin Y</td>
+<td>Tech probes: floor origin Y; all fighters</td>
 </tr>
 <tr>
 <td><code>tech_wall_low</code></td>
 <td>0–40</td>
-<td>Tech probes: low wall Y</td>
+<td>Tech probes: low wall Y; all fighters</td>
 </tr>
 <tr>
 <td><code>tech_wall_mid</code></td>
 <td>0–40</td>
-<td>Tech probes: middle wall Y</td>
+<td>Tech probes: middle wall Y; all fighters</td>
 </tr>
 <tr>
 <td><code>tech_wall_high</code></td>
 <td>0–60</td>
-<td>Tech probes: high wall Y</td>
+<td>Tech probes: high wall Y; all fighters</td>
 </tr>
 <tr>
 <td><code>tech_ceiling_origin</code></td>
 <td>0–60</td>
-<td>Tech probes: ceiling origin Y</td>
+<td>Tech probes: ceiling origin Y; all fighters</td>
 </tr>
 <tr>
 <td><code>tech_floor_padding</code></td>
 <td>0–15</td>
-<td>Tech probes: floor extra reach</td>
+<td>Tech probes: floor extra reach; all fighters</td>
 </tr>
 <tr>
 <td><code>tech_ceiling_padding</code></td>
 <td>0–15</td>
-<td>Tech probes: ceiling extra reach</td>
-</tr>
-<tr>
-<td><code>punish_down_reach</code></td>
-<td>0–100</td>
-<td>Legacy punish: down-smash reach — rejected saved key; reserved schema only</td>
-</tr>
-<tr>
-<td><code>punish_forward_reach</code></td>
-<td>0–100</td>
-<td>Legacy punish: forward-smash reach — rejected saved key; reserved schema only</td>
-</tr>
-<tr>
-<td><code>punish_height</code></td>
-<td>0–60</td>
-<td>Legacy punish: height tolerance — rejected saved key; reserved schema only</td>
-</tr>
-<tr>
-<td><code>roll_smash_height</code></td>
-<td>0–60</td>
-<td>Legacy roll: smash height — rejected saved key; reserved schema only</td>
-</tr>
-<tr>
-<td><code>roll_smash_watch</code></td>
-<td>0–150</td>
-<td>Legacy roll: smash watch distance — rejected saved key; reserved schema only</td>
-</tr>
-<tr>
-<td><code>roll_grab_height</code></td>
-<td>0–60</td>
-<td>Legacy roll: grab height — rejected saved key; reserved schema only</td>
-</tr>
-<tr>
-<td><code>roll_grab_watch</code></td>
-<td>0–150</td>
-<td>Legacy roll: grab watch distance — rejected saved key; reserved schema only</td>
+<td>Tech probes: ceiling extra reach; all fighters</td>
 </tr>
 <tr>
 <td><code>crouch_range</code></td>
 <td>0–150</td>
-<td>Kirby crouch: proximity X — Kirby only</td>
+<td>Kirby crouch: proximity X; Kirby only</td>
 </tr>
 <tr>
 <td><code>crouch_height</code></td>
 <td>0–100</td>
-<td>Kirby crouch: proximity Y — Kirby only</td>
+<td>Kirby crouch: proximity Y; Kirby only</td>
 </tr>
 <tr>
 <td><code>shield_scan_x</code></td>
 <td>1–300</td>
-<td>Shield: scan X cutoff</td>
+<td>Shield: scan X cutoff; all fighters</td>
 </tr>
 <tr>
 <td><code>shield_scan_y</code></td>
 <td>1–300</td>
-<td>Shield: scan Y cutoff</td>
+<td>Shield: scan Y cutoff; all fighters</td>
 </tr>
 <tr>
 <td><code>auto_grab_close_range</code></td>
 <td>0–150</td>
-<td>Active fixed-grab close-range estimate while shielding; 0 disables this range</td>
-</tr>
-<tr>
-<td><code>auto_grab_dash_range</code></td>
-<td>0–150</td>
-<td>Retained range used by fixed-grab core consumers; resolved far range is at least close. Current live shield-only admission does not start an unshielded chase</td>
+<td>Automatic grab: shielded range; all fighters</td>
 </tr>
 <tr>
 <td><code>reflect_default</code></td>
 <td><code>true</code> / <code>false</code></td>
-<td>Auto-reflect at startup — explicit reflector configuration; currently Game &amp; Watch only</td>
+<td>Auto-reflect at startup; Game &amp; Watch only</td>
 </tr>
 <tr>
 <td><code>reflect_startup</code></td>
 <td>6–30</td>
-<td>Reflect/absorb startup in frames; Game &amp; Watch's native minimum is 6</td>
+<td>Reflect: startup frames; Game &amp; Watch only</td>
 </tr>
 <tr>
 <td><code>reflect_margin</code></td>
 <td>0–8</td>
-<td>Early activation allowance before predicted projectile contact</td>
+<td>Reflect: early margin; Game &amp; Watch only</td>
 </tr>
 <tr>
 <td><code>reflect_max_hold</code></td>
 <td>6–120</td>
-<td>Pre-delivery attempt budget; not a confirmed bucket hold</td>
+<td>Reflect: maximum hold frames; Game &amp; Watch only</td>
 </tr>
 <tr>
 <td><code>reflect_half_width</code></td>
 <td>1–30</td>
-<td>Estimated body half-width used by projectile contact prediction</td>
+<td>Reflect: body half-width; Game &amp; Watch only</td>
 </tr>
 <tr>
 <td><code>reflect_height</code></td>
 <td>1–60</td>
-<td>Estimated body height above the root used by prediction</td>
+<td>Reflect: body height; Game &amp; Watch only</td>
 </tr>
 <tr>
 <td><code>reflect_half_depth</code></td>
 <td>1–30</td>
-<td>Estimated depth allowance used by prediction</td>
+<td>Reflect: body half-depth; Game &amp; Watch only</td>
 </tr>
 <tr>
 <td><code>tilt_turn_down</code></td>
 <td><code>true</code> / <code>false</code></td>
-<td>Aim down tilts; defaults ON for Kirby/Yoshi/Lucina, OFF for others</td>
+<td>Tilt face: down; all fighters</td>
 </tr>
 <tr>
 <td><code>tilt_turn_forward</code></td>
 <td><code>true</code> / <code>false</code></td>
-<td>Aim side C-stick tilts; requires Tilt Attack mapping; defaults OFF</td>
+<td>Tilt face: forward; all fighters</td>
 </tr>
 <tr>
 <td><code>tilt_turn_up</code></td>
 <td><code>true</code> / <code>false</code></td>
-<td>Aim up C-stick tilts; requires Tilt Attack mapping; defaults OFF</td>
-</tr>
-<tr>
-<td><code>counter_default</code></td>
-<td><code>true</code> / <code>false</code></td>
-<td>Auto-counter at startup; currently Lucina only</td>
+<td>Tilt face: up; all fighters</td>
 </tr>
 <tr>
 <td><code>counter_startup</code></td>
 <td>1–30</td>
-<td>Counter startup estimate in frames</td>
+<td>Counter: startup frames; Lucina only</td>
 </tr>
 <tr>
 <td><code>counter_margin</code></td>
 <td>0–10</td>
-<td>Early activation margin in frames</td>
+<td>Counter: early margin; Lucina only</td>
 </tr>
 <tr>
 <td><code>counter_half_width</code></td>
 <td>1–30</td>
-<td>Body half-width for melee prediction</td>
+<td>Counter: body half-width; Lucina only</td>
 </tr>
 <tr>
 <td><code>counter_height</code></td>
 <td>1–60</td>
-<td>Body height for melee prediction</td>
+<td>Counter: body height; Lucina only</td>
 </tr>
 <tr>
 <td><code>counter_half_depth</code></td>
 <td>1–30</td>
-<td>Body half-depth for melee prediction</td>
+<td>Counter: body half-depth; Lucina only</td>
 </tr>
 <tr>
 <td><code>counter_aim_after_activation</code></td>
 <td><code>true</code> / <code>false</code></td>
-<td>While Lucina's counter is held and active, aim controller input toward the validated target; does not change native facing or status</td>
+<td>Counter: aim after activation; Lucina only</td>
 </tr>
 <tr>
 <td><code>auto_spacing_minimum_distance</code></td>
 <td>0–150</td>
-<td>Current root-distance retreat threshold</td>
+<td>Spacing: retreat below this gap; all fighters</td>
 </tr>
 <tr>
 <td><code>auto_di_default</code></td>
 <td><code>true</code> / <code>false</code></td>
-<td>Auto-DI at startup</td>
+<td>Auto DI (experimental); all fighters</td>
 </tr>
 <tr>
 <td><code>auto_sdi_default</code></td>
 <td><code>true</code> / <code>false</code></td>
-<td>Auto-SDI at startup</td>
-</tr>
-<tr>
-<td><code>auto_spacing_engagement_range</code></td>
-<td>0–150</td>
-<td>Current horizontal root-distance engagement gate</td>
+<td>Auto SDI (experimental); all fighters</td>
 </tr>
 <tr>
 <td><code>auto_spacing_engagement_height</code></td>
 <td>0–100</td>
-<td>Current vertical root-distance engagement gate; no retired move-timing projection</td>
+<td>Spacing: attack engagement height</td>
+</tr>
+<tr>
+<td><code>auto_spacing_engagement_range</code></td>
+<td>0–150</td>
+<td>Spacing: attack horizontal gap; all fighters</td>
 </tr>
 <tr>
 <td><code>auto_spacing_ground_retreat_stick</code></td>
 <td>0–1</td>
-<td>Automatic ground retreat stick strength; 0 emits neutral retreat input without disabling spacing ownership</td>
+<td>Spacing: max ground retreat stick %; all fighters</td>
 </tr>
 <tr>
 <td><code>auto_spacing_air_retreat_stick</code></td>
 <td>0–1</td>
-<td>Automatic air retreat stick strength; 0 emits neutral retreat input without disabling spacing ownership</td>
+<td>Spacing: max air retreat stick %; all fighters</td>
 </tr>
 </tbody>
 </table>
@@ -1301,28 +1189,16 @@ auto_tech = true
 <td>Comma-separated <code>down</code>, <code>forward</code>, <code>up</code> (or <code>none</code>); selects active tilt directions</td>
 </tr>
 <tr>
-<td><code>ledge_trap</code>, <code>ledge_drop_defense</code>, <code>ledge_distance_agnostic</code>, <code>ledge_manual_spacing</code>, <code>ledge_auto_position</code></td>
+<td><code>ledge_trap</code>, <code>ledge_drop_defense</code>, <code>auto_walk</code></td>
 <td><code>true</code> / <code>false</code></td>
 </tr>
 <tr>
-<td><code>ledge_trap_range</code>, <code>ledge_trap_vertical_range</code></td>
-<td>Finite 1–20</td>
-</tr>
-<tr>
-<td><code>ledge_follow_range</code>, <code>ledge_follow_vertical_range</code></td>
-<td>Finite 1–100</td>
-</tr>
-<tr>
-<td><code>ledge_walk_strength</code></td>
-<td>Finite 0.1–0.45</td>
+<td><code>auto_walk_ledge_percent</code>, <code>auto_walk_spacing_percent</code></td>
+<td>Finite 0–100; manual movement caps in the corresponding held mode</td>
 </tr>
 <tr>
 <td><code>ledge_stand_distance</code></td>
 <td>Finite 2–15</td>
-</tr>
-<tr>
-<td><code>ledge_move_strength</code></td>
-<td>Finite 0.1–1</td>
 </tr>
 <tr>
 <td><code>ledge_grab_button</code></td>
@@ -1339,13 +1215,8 @@ old mash cadence, combo, duck, D-pad/turbo switches, compiled ledge timing/range
 selectors, <code>ledge_throw_outward</code>, <code>tech_debug</code> and the misspelled
 <code>auto_turn_tilit_active</code>. Use the canonical <code>auto_turn_tilts_active</code> key.
 The exact <a href="SETTINGS_REFERENCE.md#retired-saved-names-require-migration">migration list</a>
-separates retired saved names from retained dormant model metadata. Unknown
+lists rejected saved names; it does not preserve rich reaction grammar. Unknown
 keys also fail. <code>config.txt</code> is not read; absent shared settings use Rust defaults.</p>
-<p>The central <code>configs.toml</code> accepts only <code>[settings]</code>,
-<code>[menu]</code> and <code>[template.id]</code>; fighter sections remain in
-<code>fighters/&lt;name&gt;.toml</code>. Old <code>config.toml</code>,
-<code>config.txt</code>, <code>menu.json</code> and <code>[universal.settings]</code>
-are unsupported; no read fallback or automatic migration exists.</p>
 <h2>Menu appearance settings</h2>
 <p><code>[menu]</code> shares <code>configs.toml</code> with <code>[settings]</code> and templates. Omitted fields
 use Rust defaults. Menu saves update only this table, preserve settings/templates

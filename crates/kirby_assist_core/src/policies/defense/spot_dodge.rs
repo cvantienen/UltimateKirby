@@ -584,52 +584,6 @@ impl SpotDodge {
     pub fn walking(&self) -> bool {
         self.response.walking()
     }
-    pub fn punish_configured(
-        &mut self,
-        enabled: bool,
-        can_act: bool,
-        rules: Option<&crate::policies::reaction_rules::Resolved>,
-        settings: crate::config::settings::AssistSettings,
-        context: crate::shared::observations::gameplay::GameplayContext,
-        follow: Option<crate::shared::observations::gameplay::Opponent>,
-    ) -> ControllerOutput {
-        if !enabled || rules.is_none() {
-            self.response.cancel();
-            self.punish_target = None;
-            return ControllerOutput::default();
-        }
-        // The dodge and its configured punish share one native action owner.
-        // A new dodge preempts an older punish; do not advance a hidden plan
-        // that could later resume with stale attack/hold/C-stick output.
-        if self.target.is_some() {
-            self.cancel_response();
-            return ControllerOutput::default();
-        }
-        if self.response.target().is_none() && self.punish_target.is_some() {
-            if context.situation != crate::fighters::native_states::situation::GROUND
-                || matches!(
-                    context.status,
-                    crate::fighters::native_states::THROW
-                        ..=crate::fighters::native_states::status::DAMAGE_FALL
-                            | crate::fighters::native_states::status::DEAD
-                            | crate::fighters::native_states::status::REBIRTH
-                )
-            {
-                self.punish_target = None;
-            } else if can_act && !context.stopped {
-                if let Some(enemy) = follow.filter(|e| Some(e.id) == self.punish_target) {
-                    self.response.start(
-                        rules.unwrap(),
-                        crate::policies::reaction_rules::Trigger::GrabDodged,
-                        context,
-                        enemy,
-                    );
-                }
-                self.punish_target = None;
-            }
-        }
-        self.response.sample(enabled, settings, context, follow)
-    }
     /// One delivered Down+Guard packet, then neutral while awaiting native
     /// ESCAPE. Delivery is not a successful dodge or authorization to punish.
     pub fn mapped_dodge(&mut self, tick: i64, target: u32) {

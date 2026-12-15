@@ -1051,7 +1051,7 @@ fn selected_editor_field_explains_units_adjustment_and_game_limits() {
     let range = recipe_panel(
         &recipe,
         &fields(&recipe),
-        Some(Field::Reaction(3)),
+        Some(Field::Reaction(1)),
         false,
         None,
     )

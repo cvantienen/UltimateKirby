@@ -6,10 +6,12 @@ assists. Automation is input-only; delivery is not native startup or a hit.
 
 ## Current simple events
 
-Use `reaction = EVENT:MAX_X:MAX_Y`, with each bound 0–100 world units.
+Use `reaction = "EVENT:MAX_X:MAX_Y"`, with each bound 0–100 world units.
 X/Y are absolute horizontal/vertical fighter-root separation, not diagonal
 range, stage height or hitbox reach. Each fighter has at most one recipe per
 simple event; missing recipes are not implicitly borrowed from other fighters.
+The disabled schema form is `off:MAX_X:MAX_Y`, not bare `off`. Disabled
+recipes omit `reaction` when saved; Off is not a seventh automatic response.
 
 Automatic offensive recipes require identifiable startup, known vulnerability
 and actionability deadlines, and projected contact inside the configured X/Y
@@ -36,8 +38,12 @@ range settings, not a seventh event or unshielded dash-grab chase.
 Open the relevant mode's Training list with L + R3; L + ZR opens Actions
 for Add/Manage, and L + Y saves. See [menu commands](LEDGE_MENU.md). Edit a current
 event or add a missing one, then edit actions, delays and maximum X/Y limits.
-The simple editor does not expose legacy priority/minimum-range/side/crossing
-fields. Preview is explicit; Save is explicit, not autosave. Outside Training,
+The Rule schema has only trigger, maximum range and height fields; it supports
+Off and the six events listed above. The automatic-event editor keeps its event
+fixed and edits maximum range and height. It has no RollRead/SpotPunish
+rows, reaction-toggle controls or legacy priority/minimum-range/side/crossing
+fields. Enable the relevant assist family separately; saving a rule does not
+toggle that family. Preview is explicit; Save is explicit, not autosave. Outside Training,
 editing/testing/saving is unavailable. Saved text and current session selection
 have different lifecycles. [Sequence files](SEQUENCE_FILES.md) is canonical for
 headers, actions, controller names, validation and save safety.
@@ -103,19 +109,16 @@ admission has its own exceptions. [Mode rules](MODE_RULES.md) is authoritative
 for priorities, safety and lifecycle fences. Ordinary physical intent does not
 cancel every owned tape; explicit until-manual actions do hand back.
 
-## Legacy migration
+## Retired files
 
-Rich long-form roll/cross/vulnerability, spot-dodge and
-confirmed-shield-hit metadata is not a second live unified workflow. Retained
-parser/model/editor structures cannot activate absent production policies. See
-[legacy grammar](REACTION_RULE_CHEATSHEET.md),
-and [Auto defense](LEGACY_FEATURES.md#universal-auto-defense).
-
-`auto_grab` is rejected; retained `ledge_regrab` is inert. Old helper bindings
-and retired saved names require explicit migration in
-[Settings reference](SETTINGS_REFERENCE.md). Preserve meaningful actions/checks
-manually; converting to a simple event does not preserve legacy vulnerability
-or crossing semantics automatically.
+Old trigger tokens, rich long-form reactions (including long forms of `auto_*`)
+and SpotPunish bindings are rejected. Only the six short-form events above are
+supported; there are no minimum-range, state, side, priority or reaction-toggle
+controls. Old files are not automatically converted. Reauthor meaningful actions
+and explicit recipe condition branches manually; a simple event does not
+preserve old crossing or vulnerability semantics.
+See [reaction reference](REACTION_RULE_CHEATSHEET.md) and
+[retired saved names](SETTINGS_REFERENCE.md#retired-saved-names-require-migration).
 
 Source: `policies/reaction_rules.rs` and its `automatic_watch.rs` child;
 `Runtime` owns policy/output lifecycle. Public module remains

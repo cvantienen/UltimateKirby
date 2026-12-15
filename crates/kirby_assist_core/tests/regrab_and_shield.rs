@@ -10,7 +10,6 @@ use kirby_assist_core::policies::ledge_trap::CLIFF_CLIMB;
 use kirby_assist_core::policies::ledge_trap::CLIFF_WAIT;
 use kirby_assist_core::manual_controls::ManualTakeover;
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::reaction_rules::Candidate;
 use kirby_assist_core::policies::reaction_rules::Resolved;
 use kirby_assist_core::sequence_config::persist;
 use kirby_assist_core::sequence_config::Action;
@@ -137,7 +136,7 @@ fn sample(
     t.sample_with_visits(v, settings(), n, ctx(n as f32), Some(e))
 }
 #[test]
-fn quick_regrab_interrupts_long_drop_shield_and_keeps_next_getup_available() {
+fn quick_regrab_does_not_restart_or_interrupt_committed_drop_shield() {
     let mut t = LedgeTrap::default();
     let mut v = LedgeVisits::default();
     sample(&mut t, &mut v, 0, enemy(CLIFF_WAIT), None);
@@ -145,24 +144,16 @@ fn quick_regrab_interrupts_long_drop_shield_and_keeps_next_getup_available() {
     assert!(t.file_timeline_active());
     assert_eq!(
         sample(&mut t, &mut v, 2, enemy(CLIFF_CATCH_MOVE), None).requested,
-        0
+        MAPPER_ZR
     );
     assert_eq!(v.visit_epoch(), 2);
     assert_eq!(
         sample(&mut t, &mut v, 3, enemy(CLIFF_CLIMB), None).requested,
-        MAPPER_A
+        MAPPER_ZR
     );
 }
 fn rules() -> Resolved {
-    let seq=Catalog::parse("[bowser.drop.regrab]\nstart_delay=0\nreaction=ledge_regrab:grounded:0:18:30:any:1\nactions=down_smash:4\n").unwrap().entries()[0].sequence;
-    let mut r = Resolved::default();
-    r.add(Candidate {
-        slot: 4,
-        index: 0,
-        sequence: seq,
-    })
-    .unwrap();
-    r
+    Resolved::default()
 }
 
 #[test]
@@ -185,7 +176,7 @@ fn landing_between_visits_is_not_a_regrab_and_new_syntax_round_trips() {
     );
     assert_eq!(
         sample(&mut t, &mut v, 3, enemy(CLIFF_WAIT), Some(&r)).requested,
-        0
+        MAPPER_ZR
     );
     assert_eq!(v.visit_epoch(), 2);
     let s = sequence("shield_until_manual");

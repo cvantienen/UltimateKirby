@@ -18904,24 +18904,6 @@ spatial_timeout = 60
 actions = drift:away_from_opponent:1:1, facing_input:b:1:0:1, drift:opponent:1:1
 name = B-Reverse
 
-[yoshi.attack.auto_oos_grab]
-name = AUTO OOS Front grab
-start_delay = 0
-timeout = 120
-spatial_timeout = 60
-default = false
-reaction = shield_hit:grounded:0:23:19:front:1
-actions = input:r:0:0:4
-
-[yoshi.attack.auto_oos_nair]
-name = AUTO OOS Nair
-start_delay = 0
-timeout = 120
-spatial_timeout = 60
-default = false
-reaction = shield_hit:grounded:0:25:20:any:2
-actions = short_hop_nair:4, drift:opponent:1:20
-
 [yoshi.roll.auto_shield_grab]
 name = Automatic grab (shielded)
 start_delay = 0

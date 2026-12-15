@@ -1,8 +1,5 @@
 //! Keep the copy/paste sheet tied to the real parser, not handwritten mocks.
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::policies::reaction_rules::Control;
-use kirby_assist_core::policies::reaction_rules::SelfState;
-use kirby_assist_core::policies::reaction_rules::Side;
 use kirby_assist_core::policies::reaction_rules::Trigger;
 use kirby_assist_core::sequence_config::Catalog;
 
@@ -135,15 +132,7 @@ fn every_reaction_token_state_side_and_control_has_a_reference_entry() {
             trigger.token()
         );
     }
-    for state in SelfState::ALL {
-        assert!(has_word(state.token()));
-    }
-    for side in Side::ALL {
-        assert!(has_word(side.token()));
-    }
-    for control in Control::ALL {
-        assert!(has_word(control.token()));
-    }
+
 }
 
 #[test]

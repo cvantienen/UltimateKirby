@@ -2,8 +2,6 @@
 use crate::config::settings::AssistSettings;
 use crate::policies::ledge_trap::InputTimeline;
 use crate::shared::observations::gameplay::ObservedOpponent as Target;
-use crate::fighters::native_states::ESCAPE_B;
-use crate::fighters::native_states::ESCAPE_F;
 use crate::sequence_config::Action;
 use crate::sequence_config::Sequence;
 use crate::shared::observations::gameplay::ControllerOutput;
@@ -216,11 +214,11 @@ pub(crate) fn retain_missing<T: Tracked>(
 pub const MAX_RULES_PER_MODE: usize = 8;
 /// Sets the upper bound for rules.
 /// Holds the MAX RULES value.
-pub const MAX_RULES: usize = MAX_RULES_PER_MODE * 7;
+pub const MAX_RULES: usize = 6;
 
 #[path = "reaction_rules/schema.rs"]
 mod schema;
-pub use schema::{AutomaticEvent, Control, Rule, SelfState, Side, Trigger};
+pub use schema::{AutomaticEvent, Rule, Trigger};
 
 /// Validates the response.
 pub fn validate_response(s: Sequence) -> Result<(), String> {
@@ -248,12 +246,9 @@ pub struct Candidate {
 pub struct Resolved {
     pub rules: Vec<Option<Candidate>>,
     pub len: usize,
-    pub controls: u8,
-    pub enabled_controls: u8,
-    defense_mask: u32,
-    simple: Option<Box<[Option<Sequence>; 7]>>,
+    simple: Option<Box<[Option<Sequence>; 6]>>,
     simple_starts: [Option<SimpleStart>; 3],
-    automatic_ground: [Option<(f32, f32)>; 7],
+    automatic_ground: [Option<(f32, f32)>; 6],
     automatic_up_special: u8,
 }
 impl Default for Resolved {
@@ -262,12 +257,9 @@ impl Default for Resolved {
         Self {
             rules: Vec::new(),
             len: 0,
-            controls: 0,
-            enabled_controls: Control::Menu.bit(),
-            defense_mask: 0,
             simple: None,
             simple_starts: [None; 3],
-            automatic_ground: [None; 7],
+            automatic_ground: [None; 6],
             automatic_up_special: 0,
         }
     }
@@ -288,41 +280,14 @@ impl Resolved {
     pub fn has_simple_events(&self) -> bool {
         (0..3).any(|i| self.simple_sequence(i).is_some())
     }
-    /// Checks whether defense.
-    pub fn has_defense(&self, trigger: Trigger) -> bool {
-        let alias = match trigger {
-            Trigger::ShieldHit => 1 << Trigger::ShieldHitVulnerable as u8,
-            Trigger::GrabDodged => 1 << Trigger::GrabDodgedVulnerable as u8,
-            Trigger::SpotDodge => 1 << Trigger::SpotDodgeAny as u8,
-            _ => 0,
-        };
-        self.defense_mask & ((1 << trigger as u8) | alias) != 0
-    }
-    /// Sets the enabled controls.
-    pub fn set_enabled_controls(&mut self, controls: u8) {
-        self.enabled_controls = controls;
-    }
     pub fn add(&mut self, c: Candidate) -> Result<(), String> {
         if !c.sequence.reaction.active() {
             return Ok(());
         }
         validate_response(c.sequence)?;
-        if self.len == MAX_RULES
-            || self
-                .rules
-                .iter()
-                .flatten()
-                .filter(|r| {
-                    r.sequence.reaction.trigger.family() == c.sequence.reaction.trigger.family()
-                })
-                .count()
-                >= MAX_RULES_PER_MODE
-        {
-            return Err("At most 8 rules per assist mode per fighter".into());
-        }
         if let Some(event) = AutomaticEvent::from_trigger(c.sequence.reaction.trigger) {
             let index = event.index();
-            let simple = self.simple.get_or_insert_with(|| Box::new([None; 7]));
+            let simple = self.simple.get_or_insert_with(|| Box::new([None; 6]));
             if simple[index].is_some() {
                 return Err(
                     "Auto-react supports one sequence per event; edit the existing event sequence"
@@ -349,14 +314,8 @@ impl Resolved {
         self.rules
             .try_reserve(1)
             .map_err(|_| "Not enough memory for assist rules")?;
-        if c.sequence.reaction.trigger.defensive() {
-            self.defense_mask |= 1 << c.sequence.reaction.trigger as u8;
-        } else {
-            self.controls |= c.sequence.reaction.control.bit();
-        }
         self.rules.push(Some(c));
         self.len += 1;
-        self.rules[..self.len].sort_by_key(|x| x.unwrap().sequence.reaction.priority);
         Ok(())
     }
 }
@@ -427,8 +386,6 @@ struct Track {
     motion: u64,
     /// current native animation frame.
     frame: f32,
-    dx: f32,
-    crossed: bool,
     used: bool,
 }
 impl Track {
@@ -527,8 +484,6 @@ pub struct Engine {
     /// selected opponent/projectile target.
     target: Option<u32>,
     pub feedback: Feedback,
-    pub last_priority: Option<u8>,
-    active_control: Option<Control>,
     up_b: crate::policies::move_input::UpBFlow,
 }
 impl Engine {
@@ -588,7 +543,6 @@ impl Engine {
     pub fn cancel(&mut self) {
         self.plan = None;
         self.target = None;
-        self.active_control = None;
         self.up_b.disarm();
         self.feedback = Feedback::Cancelled;
     }
@@ -599,11 +553,9 @@ impl Engine {
     }
     /// Rebuild the per-slot event memory from this poll. A consumed event whose
     /// actor is missing stays consumed until a different status is observed.
-    /// `origin_x` additionally follows each target's side and roll crossing.
     fn observe_events(
         &mut self,
         targets: &[Option<Target>; 8],
-        origin_x: Option<f32>,
         tracked: impl Fn(&Target) -> bool,
     ) {
         let old = self.tracks;
@@ -617,18 +569,11 @@ impl Engine {
                     && t.position.iter().all(|v| v.is_finite())
             })?;
             let prev = old.iter().flatten().find(|p| p.continues(&t));
-            let dx = origin_x.map_or(0., |x| t.position[0] - x);
             Some(Track {
                 id: t.id,
                 status: t.status,
                 motion: t.motion,
                 frame: t.frame,
-                dx: if dx.abs() > 0.001 {
-                    dx
-                } else {
-                    prev.map_or(dx, |p| p.dx)
-                },
-                crossed: origin_x.is_some() && prev.is_some_and(|p| p.crossed || p.dx * dx < 0.),
                 used: prev.is_some_and(|p| p.used),
             })
         });
@@ -639,143 +584,9 @@ impl Engine {
             |p| p.used,
         );
     }
-    /// Updates the toggle state from the current button sample and match state.
-    pub fn sample(
-        &mut self,
-        allowed: bool,
-        rules: &Resolved,
-        settings: AssistSettings,
-        mut c: GameplayContext,
-        targets: [Option<Target>; 8],
-        mut follow: Option<Opponent>,
-    ) -> ControllerOutput {
-        self.observe_events(&targets, Some(c.position[0]), |t| {
-            matches!(
-                t.status,
-                ESCAPE_F
-                    | ESCAPE_B
-                    | crate::fighters::native_states::status::PASSIVE_FB
-                    | crate::fighters::native_states::status::DOWN_STAND_FB
-            ) && t.rate > 0.
-        });
-        if !allowed
-            || self
-                .active_control
-                .is_some_and(|control| rules.enabled_controls & control.bit() == 0)
-            || !c.gameplay
-            || !c.position.iter().all(|v| v.is_finite())
-            || !c.facing.is_finite()
-            || c.facing.abs() < 0.5
-        {
-            self.cancel();
-            return ControllerOutput::default();
-        }
-        if self.plan.is_none() && !c.stopped {
-            self.start_matching_roll(rules, settings.fighter_kind, c, &targets, &mut follow);
-        }
-        c.held = true;
-        let Some(plan) = self.plan.as_mut() else {
-            return ControllerOutput::default();
-        };
-        if !plan.inputs_only() && follow.filter(|e| Some(e.id) == self.target).is_none() {
-            self.cancel();
-            self.feedback = Feedback::MissingTarget;
-            return ControllerOutput::default();
-        }
-        let out = plan.sample(settings, c, follow, None, 0.);
-        if plan.finished() {
-            self.feedback = if plan.completion_reason() == Some("completed") {
-                Feedback::Finished
-            } else {
-                Feedback::Cancelled
-            };
-            self.plan = None;
-            self.target = None;
-            self.active_control = None;
-        }
-        out
-    }
-    /// Commit the first priority-ordered rule that matches an unconsumed roll.
-    fn start_matching_roll(
-        &mut self,
-        rules: &Resolved,
-        kind: i32,
-        c: GameplayContext,
-        targets: &[Option<Target>; 8],
-        follow: &mut Option<Opponent>,
-    ) {
-        self.feedback = Feedback::Watching;
-        for candidate in rules.rules.iter().flatten() {
-            let r = candidate.sequence.reaction;
-            if !matches!(
-                r.trigger,
-                Trigger::Roll | Trigger::Crossed | Trigger::Vulnerable | Trigger::CrossVulnerable
-            ) || rules.enabled_controls & r.control.bit() == 0
-            {
-                continue;
-            }
-            for (i, t) in targets.iter().enumerate() {
-                let (Some(t), Some(track)) = (t, self.tracks[i]) else {
-                    continue;
-                };
-                if track.used {
-                    continue;
-                }
-                if let Some(rejected) = r.rejects(c, t.position) {
-                    self.feedback = rejected;
-                    continue;
-                }
-                if matches!(r.trigger, Trigger::Crossed | Trigger::CrossVulnerable)
-                    && !track.crossed
-                {
-                    self.feedback = Feedback::Crossing;
-                    continue;
-                }
-                if matches!(r.trigger, Trigger::Vulnerable | Trigger::CrossVulnerable)
-                    && !t.vulnerable_now()
-                {
-                    self.feedback = Feedback::Invulnerable;
-                    continue;
-                }
-                let enemy = t.opponent(
-                    crate::fighters::native_states::situation::GROUND,
-                    t.actionable_in,
-                );
-                let mut seq = candidate.sequence;
-                seq.while_held = false;
-                let fresh = follow.filter(|e| e.id == enemy.id).unwrap_or(enemy);
-                let contact = crate::policies::opening::Contact::reaction_recipe(
-                    &seq, kind, crate::fighters::fighter_data::ordinary_grab(
-                        kind, crate::fighters::native_states::status::CATCH,
-                    ).map(|grab| f32::from(grab.first)), c, fresh,
-                );
-                if crate::policies::opening::Contact::offensive(&seq)
-                    && (c.shield_threat || !contact.within_opening(fresh, c.input_delay, 0., false)
-                        || !contact.projected_range(c.position, c.velocity, fresh,
-                            r.max, r.height, c.input_delay)) {
-                    continue;
-                }
-                *follow = Some(fresh);
-                self.plan = Some(InputTimeline::new(seq, enemy));
-                self.target = Some(t.id);
-                self.tracks[i].as_mut().unwrap().used = true;
-                self.feedback = Feedback::Matched(r.priority);
-                self.last_priority = Some(r.priority);
-                self.active_control = Some(r.control);
-                return;
-            }
-        }
-    }
+
 }
 
 #[cfg(test)]
 #[path = "../../tests/unit/policy_reaction_rules.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "../../tests/unit/policy_reaction_combined_trigger.rs"]
-mod combined_trigger_test;
-
-#[cfg(test)]
-#[path = "../../tests/unit/policy_reaction_activation.rs"]
-mod activation_tests;

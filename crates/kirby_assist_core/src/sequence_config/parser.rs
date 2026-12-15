@@ -585,8 +585,11 @@ impl Catalog {
                     Body::Universal => true,
                 };
                 if !known {
-                    if matches!(parser.body, Body::Tuning(_)) && !value.is_table() && !value.is_array()
-                        || matches!(key.as_str(), "auto_tilt" | "auto_tilts" | "tilt_turn") {
+                    if matches!(parser.body, Body::Tuning(_))
+                        && !value.is_table()
+                        && !value.is_array()
+                        || matches!(key.as_str(), "auto_tilt" | "auto_tilts" | "tilt_turn")
+                    {
                         return Err(format!("{header}.{key}: unknown property"));
                     }
                     continue;
@@ -626,7 +629,6 @@ impl Catalog {
         // temporary row Vec for every section, repeatedly during a single save.
         let mut rows = BTreeMap::<(i32, usize), (usize, usize)>::new();
         let mut simple_events = std::collections::BTreeSet::new();
-        let mut rule_counts = BTreeMap::<(i32, usize), usize>::new();
         for entry in &self.entries {
             validate_facing_blocks(entry.sequence.actions())?;
             crate::policies::reaction_rules::validate_response(entry.sequence)?;
@@ -639,18 +641,6 @@ impl Catalog {
                 }
             }
 
-            if reaction.active() {
-                let count = rule_counts
-                    .entry((entry.fighter_kind, reaction.trigger.family()))
-                    .or_default();
-                *count += 1;
-                if *count > crate::policies::reaction_rules::MAX_RULES_PER_MODE {
-                    return Err(format!(
-                        "{} exceeds 8 rules in one assist mode",
-                        entry.fighter
-                    ));
-                }
-            }
             let (choice_count, default_count) = rows
                 .entry((entry.fighter_kind, entry.slot as usize))
                 .or_default();

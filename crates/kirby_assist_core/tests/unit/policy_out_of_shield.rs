@@ -479,7 +479,7 @@ fn copied_targets_reject_punishes_after_known_actionable_deadlines() {
 }
 
 fn configured_recipe(actions: &str, delay: u16) -> crate::sequence_config::Sequence {
-    let text = format!("[lucina.x.response]\nstart_delay={delay}\ndefault=false\nreaction=shield_hit:any:0:10:10:any:1\nactions={actions}\n");
+    let text = format!("[lucina.x.response]\nstart_delay={delay}\ndefault=false\nreaction=auto_shield_grab:10:10\nactions={actions}\n");
     crate::sequence_config::Catalog::parse(&text).unwrap().entries()[0].sequence
 }
 

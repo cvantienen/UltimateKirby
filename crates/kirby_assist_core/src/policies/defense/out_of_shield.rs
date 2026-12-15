@@ -254,7 +254,6 @@ pub struct OutOfShield {
     kind: Option<i32>,
     /// selected opponent/projectile target.
     target: Option<u32>,
-    guarded: bool,
     response: crate::policies::defense_response::Response,
     simple: simple::Grab,
     shield_up_b: shield_up_b::ShieldUpB,
@@ -276,7 +275,6 @@ impl OutOfShield {
             object: None,
             kind: None,
             target: None,
-            guarded: false,
             response: crate::policies::defense_response::Response::new(),
             simple: simple::Grab::new(),
             shield_up_b: shield_up_b::ShieldUpB::new(),
@@ -481,78 +479,7 @@ impl OutOfShield {
             || self.configured_response && !self.configured_backup
                 && self.configured_grab_wait && !self.grab_delivery_pending())
     }
-    /// Samples the configured.
-    pub fn sample_configured(
-        &mut self,
-        enabled: bool,
-        rules: Option<&crate::policies::reaction_rules::Resolved>,
-        settings: crate::config::settings::AssistSettings,
-        c: Context,
-        context: crate::shared::observations::gameplay::GameplayContext,
-        target: Option<Target>,
-        follow: Option<crate::shared::observations::gameplay::Opponent>,
-    ) -> ControllerOutput {
-        self.simple.cancel();
-        self.shield_up_b.cancel();
-        if !enabled || rules.is_none() {
-            self.cancel_pending();
-            self.guarded = c.status == crate::fighters::native_states::GUARD_DAMAGE;
-            return ControllerOutput::default();
-        }
-        self.bind_actor(c);
-        if let Some(previous_attacker) = self.response.target() {
-            let renewed_hit = c.status == crate::fighters::native_states::GUARD_DAMAGE
-                && (!self.guarded
-                    || c.stopped
-                    || !c.shield_ready
-                    || target.is_some_and(|t| t.id != previous_attacker));
-            if renewed_hit {
-                // A new block invalidates the old response's timing/attacker.
-                // Re-arm from this contact; never buffer an old Up-B through
-                // renewed shieldstun and replay it against a different attacker.
-                self.cancel_pending();
-                self.guarded = false;
-            } else {
-                self.guarded = c.status == crate::fighters::native_states::GUARD_DAMAGE;
-                return self.response.sample(enabled, settings, context, follow);
-            }
-        }
-        let hit = c.status == crate::fighters::native_states::GUARD_DAMAGE;
-        if hit
-            && (!self.guarded || target.is_some_and(|t| self.target.is_some_and(|id| id != t.id)))
-        {
-            self.target = target.map(|t| t.id);
-        }
-        self.guarded = hit;
-        if !c.grounded
-            || !matches!(
-                c.status,
-                crate::fighters::native_states::GUARD_ON..=crate::fighters::native_states::GUARD_DAMAGE
-            )
-        {
-            self.cancel_pending();
-            return ControllerOutput::default();
-        }
-        let Some(t) = target.filter(|t| Some(t.id) == self.target) else {
-            self.target = None;
-            return ControllerOutput::default();
-        };
-        if c.stopped || !c.shield_ready {
-            return ControllerOutput::default();
-        }
-        // One response per confirmed contact. No waiting in shield for a later
-        // range/recovery window, and no hard-coded fighter move or startup.
-        self.target = None;
-        if let Some(enemy) = follow.filter(|e| e.id == t.id) {
-            self.response.start(
-                rules.unwrap(),
-                crate::policies::reaction_rules::Trigger::ShieldHit,
-                context,
-                enemy,
-            );
-        }
-        self.response.sample(enabled, settings, context, follow)
-    }
+
 }
 
 #[cfg(test)]

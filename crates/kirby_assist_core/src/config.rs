@@ -26,8 +26,6 @@ pub mod button_bindings {
         IdleCrouch,
         /// `TiltTurn` option in the `Mode` Smash policy state.
         TiltTurn,
-        /// `SpotPunish` option in the `Mode` Smash policy state.
-        SpotPunish,
         /// `OutOfShield` option in the `Mode` Smash policy state.
         OutOfShield,
     }
@@ -39,18 +37,16 @@ pub mod button_bindings {
                 Self::AutoMash => ("auto_mash", "Auto-mash"),
                 Self::IdleCrouch => ("idle_crouch", "Idle crouch"),
                 Self::TiltTurn => ("tilt_turn", "Tilt face"),
-                Self::SpotPunish => ("spot_punish", "Spot punish"),
                 Self::OutOfShield => ("out_of_shield", "Out of shield"),
             }
         }
         /// `ALL` is a configuration value used by the Smash runtime.
-        pub const ALL: [Self; 7] = [
+        pub const ALL: [Self; 6] = [
             Self::LedgeTrap,
             Self::AutoTech,
             Self::AutoMash,
             Self::IdleCrouch,
             Self::TiltTurn,
-            Self::SpotPunish,
             Self::OutOfShield,
         ];
         /// Tests whether the requested bit is set in the value.
@@ -130,8 +126,6 @@ pub mod button_bindings {
                 "Toggle: Idle crouch",
                 "Hold: Tilt face",
                 "Toggle: Tilt face",
-                "Hold: Spot punish",
-                "Toggle: Spot punish",
                 "Hold: Out of shield",
                 "Toggle: Out of shield",
             ];
@@ -151,8 +145,6 @@ pub mod button_bindings {
                 "__mode_idle_crouch_toggle",
                 "__mode_tilt_turn_hold",
                 "__mode_tilt_turn_toggle",
-                "__mode_spot_punish_hold",
-                "__mode_spot_punish_toggle",
                 "__mode_out_of_shield_hold",
                 "__mode_out_of_shield_toggle",
             ];
@@ -179,12 +171,36 @@ pub mod button_bindings {
         fn identity(self) -> (&'static str, &'static str, &'static str) {
             match self {
                 Self::Normal => ("normal", "Default", "__normal_button"),
-                Self::LedgeAssist => ("ledge_assist", "Built-in: Ledge assist / walk", "__builtin_ledge_assist"),
-                Self::TurboTeabag => ("turbo_teabag", "Built-in: Turbo t-bag", "__builtin_turbo_teabag"),
-                Self::LedgeTrump => ("ledge_trump", "Built-in: Ledge trump", "__builtin_ledge_trump"),
-                Self::Counter => ("counter_hold", "Built-in: Auto-counter (hold)", "__builtin_counter_hold"),
-                Self::CounterToggle => ("counter_toggle", "Built-in: Counter (toggle)", "__builtin_counter_toggle"),
-                Self::LModeSwap => ("l_mode_swap", "Built-in: L mode swap (ledge / spacing)", "__builtin_l_mode_swap"),
+                Self::LedgeAssist => (
+                    "ledge_assist",
+                    "Built-in: Ledge assist / walk",
+                    "__builtin_ledge_assist",
+                ),
+                Self::TurboTeabag => (
+                    "turbo_teabag",
+                    "Built-in: Turbo t-bag",
+                    "__builtin_turbo_teabag",
+                ),
+                Self::LedgeTrump => (
+                    "ledge_trump",
+                    "Built-in: Ledge trump",
+                    "__builtin_ledge_trump",
+                ),
+                Self::Counter => (
+                    "counter_hold",
+                    "Built-in: Auto-counter (hold)",
+                    "__builtin_counter_hold",
+                ),
+                Self::CounterToggle => (
+                    "counter_toggle",
+                    "Built-in: Counter (toggle)",
+                    "__builtin_counter_toggle",
+                ),
+                Self::LModeSwap => (
+                    "l_mode_swap",
+                    "Built-in: L mode swap (ledge / spacing)",
+                    "__builtin_l_mode_swap",
+                ),
             }
         }
         /// Supported native helpers, including non-menu assignable helpers.
@@ -227,7 +243,7 @@ pub mod button_bindings {
                 _ => Self::Normal,
             }
         }
-            pub fn template_offset(self) -> usize {
+        pub fn template_offset(self) -> usize {
             match self {
                 Self::Normal => 0,
                 Self::LedgeAssist => 2,
@@ -242,18 +258,16 @@ pub mod button_bindings {
         pub fn visible_template_offset(self) -> Option<usize> {
             match self {
                 Self::Normal => Some(0),
-                Self::LedgeTrump => {
-                    Some(crate::fighters::fighter_profiles::presets::PresetSlot::B_REVERSE_OFFSET + 1)
-                }
-                Self::LModeSwap => {
-                    Some(crate::fighters::fighter_profiles::presets::PresetSlot::B_REVERSE_OFFSET + 2)
-                }
-                Self::Counter => {
-                    Some(crate::fighters::fighter_profiles::presets::PresetSlot::B_REVERSE_OFFSET + 3)
-                }
-                Self::LedgeAssist
-                | Self::TurboTeabag
-                | Self::CounterToggle => None,
+                Self::LedgeTrump => Some(
+                    crate::fighters::fighter_profiles::presets::PresetSlot::B_REVERSE_OFFSET + 1,
+                ),
+                Self::LModeSwap => Some(
+                    crate::fighters::fighter_profiles::presets::PresetSlot::B_REVERSE_OFFSET + 2,
+                ),
+                Self::Counter => Some(
+                    crate::fighters::fighter_profiles::presets::PresetSlot::B_REVERSE_OFFSET + 3,
+                ),
+                Self::LedgeAssist | Self::TurboTeabag | Self::CounterToggle => None,
             }
         }
     }
@@ -270,7 +284,8 @@ pub mod settings {
         pub fighter_kind: i32,
         /// Indices into the fighter's startup-resolved menu lists. None preserves direct
         /// core/legacy callers that supply settings without using the battle menu.
-        pub response_choices: [Option<usize>; crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
+        pub response_choices:
+            [Option<usize>; crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
         /// Startup-parsed recipes for the five selected compiled or file-added IDs.
         /// Fixed-size copies keep text/file work out of live callbacks.
         pub sequence_overrides: [Option<crate::sequence_config::Sequence>;
@@ -301,8 +316,10 @@ pub mod settings {
         fn default() -> Self {
             Self {
                 fighter_kind: crate::fighters::fighter_kinds::KIRBY,
-                response_choices: [None; crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
-                sequence_overrides: [None; crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
+                response_choices: [None;
+                    crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
+                sequence_overrides: [None;
+                    crate::fighters::fighter_profiles::presets::PresetSlot::COUNT],
                 fighter: FighterGrabData::from_kind(crate::fighters::fighter_kinds::KIRBY),
                 enabled: false,
                 drop_defense: true,

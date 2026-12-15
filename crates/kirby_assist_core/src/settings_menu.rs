@@ -153,16 +153,12 @@ pub enum MenuRow {
     DpadLeft,
     /// `DpadRight` option in the `MenuRow` Smash policy state.
     DpadRight,
-    /// `RollRead` option in the `MenuRow` Smash policy state.
-    RollRead,
     /// `AutoMash` option in the `MenuRow` Smash policy state.
     AutoMash,
     /// `IdleCrouch` option in the `MenuRow` Smash policy state.
     IdleCrouch,
     /// `TiltTurn` option in the `MenuRow` Smash policy state.
     TiltTurn,
-    /// `SpotPunish` option in the `MenuRow` Smash policy state.
-    SpotPunish,
     /// `GrabDodge` option in the `MenuRow` Smash policy state.
     GrabDodge,
     /// `AutoTech` option in the `MenuRow` Smash policy state.
@@ -201,7 +197,7 @@ pub enum MenuRow {
 }
 impl MenuRow {
     /// `ALL` is a configuration value used by the Smash runtime.
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 34] = [
         Self::Neutral,
         Self::Jump,
         Self::Roll,
@@ -213,11 +209,9 @@ impl MenuRow {
         Self::DpadDown,
         Self::DpadLeft,
         Self::DpadRight,
-        Self::RollRead,
         Self::AutoMash,
         Self::IdleCrouch,
         Self::TiltTurn,
-        Self::SpotPunish,
         Self::GrabDodge,
         Self::AutoTech,
         Self::AutoLedge,
@@ -274,13 +268,11 @@ impl MenuRow {
             Self::DpadRight => "D-pad Right",
             Self::L3Sequence => "L3 button",
             Self::R3Sequence => "R3 button",
-            Self::RollRead => "Legacy roll read",
             Self::RollRules => "Auto react",
             Self::FighterSettings => "Fighter settings",
             Self::AutoMash => "Auto-mash",
             Self::IdleCrouch => "Idle crouch",
             Self::TiltTurn => "Tilt face",
-            Self::SpotPunish => "Spot punish",
             Self::GrabDodge => "Dodge incoming grabs",
             Self::AutoTech => "Auto-tech",
             Self::AutoLedge => "Ledge trap mode",
@@ -397,7 +389,7 @@ pub struct MenuSelection {
     binding_ready: u32,
     binding_starts_blocked: bool,
     binding_safety_jump: bool,
-    binding_roles_stamp: Option<(ControlLayout, [usize; PresetSlot::COUNT], u64, u32, bool)>,
+    binding_roles_stamp: Option<(ControlLayout, [usize; PresetSlot::COUNT], u64, bool)>,
     #[cfg(test)]
     binding_roles_rebuilds: usize,
     single_jump_sources: u32,
@@ -416,10 +408,6 @@ pub struct MenuSelection {
     /// Stable indices into five ledge lists and two manual-button lists.
     pub choices: [usize; PresetSlot::COUNT],
     pub roll_rules: bool,
-    /// Native runtime uses the simplified event controller; legacy readers stay loadable.
-    pub simplified_reactions: bool,
-    pub rule_toggles: u8,
-    pub rule_button_mask: u32,
     rule_binding_stamp: Option<u64>,
     pub y_fighter_kind: i32,
     pub revision: u64,
@@ -476,7 +464,6 @@ pub struct MenuSelection {
     pub toggle_mash: bool,
     pub idle_crouch: bool,
     pub tilt_turn: bool,
-    pub spot_punish: bool,
     pub grab_dodge: bool,
     pub auto_tech: bool,
     pub auto_reflect: bool,
@@ -507,7 +494,6 @@ impl MenuSelection {
             y_fighter_kind: crate::fighters::fighter_kinds::KIRBY,
             idle_crouch: true,
             tilt_turn: true,
-            spot_punish: true,
             auto_tech: false,
             grab_dodge: true,
             out_of_shield: true,
@@ -527,7 +513,6 @@ impl MenuSelection {
             MenuRow::IdleCrouch => &mut self.idle_crouch,
             MenuRow::TiltTurn => &mut self.tilt_turn,
             MenuRow::OutOfShield => &mut self.out_of_shield,
-            MenuRow::SpotPunish => &mut self.spot_punish,
             MenuRow::GrabDodge => &mut self.grab_dodge,
             _ => return None,
         })

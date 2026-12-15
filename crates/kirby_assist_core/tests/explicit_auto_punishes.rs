@@ -83,8 +83,7 @@ fn generic_templates_never_become_roll_dodge_or_grab_followups_and_fighter_grab_
             let Some(p) = profiles.profile(kind) else {
                 continue;
             };
-            let mut m = MenuSelection::new(&p.menu_options);
-            m.simplified_reactions = true;
+            let m = MenuSelection::new(&p.menu_options);
             let rules = m.resolve_reactions(&p.menu_options).unwrap();
             for event in AutomaticEvent::ALL {
                 let event = event.index();
@@ -210,8 +209,7 @@ fn yoshi_and_lucina_keep_saved_grab_limits_and_only_their_explicit_backup_metada
     profiles.add_sequence_choices(&file).unwrap();
     for kind in [5, 22] {
         let p = profiles.profile(kind).unwrap();
-        let mut m = MenuSelection::new(&p.menu_options);
-        m.simplified_reactions = true;
+        let m = MenuSelection::new(&p.menu_options);
         let r = m.resolve_reactions(&p.menu_options).unwrap();
         let config = AutomaticConfig {
             shield_grab: r.automatic_sequence(AutomaticEvent::ShieldGrab),

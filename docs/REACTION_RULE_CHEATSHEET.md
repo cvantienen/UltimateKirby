@@ -1,10 +1,10 @@
 # Reaction-rule cheat sheet
 
 The current Auto-react controller uses six `auto_*:MAX_X:MAX_Y` events.
-`auto_grab` is rejected; `ledge_regrab` is inert.
+All old trigger tokens and long-form reactions are rejected.
 [Complete syntax](SEQUENCE_SYNTAX_CHEATSHEET.md) · [Searchable HTML](REACTION_RULE_CHEATSHEET.html).
 
-Long-form metadata below is retained grammar/model reference, not live controls.
+Only the short form is supported; there is no legacy reaction builder.
 Universal `Defense` has no production caller.
 [Setup](REACTION_RULES.md) · [Editor actions](EDITOR_ACTION_CHEATSHEET.md)
 
@@ -22,7 +22,7 @@ Universal `Defense` has no production caller.
 Each event has at most one saved sequence per fighter. X/Y are maximum absolute
 root-position separations, 0–100 world units. No minimum distance, numeric
 priority, own-state selector, enemy-side selector or button-toggle control is
-offered in the simple editor. Those legacy fields are not current live arbitration.
+supported in reaction syntax or offered in the editor.
 Native grounded/readiness gates still apply. A check inside the selected tape
 can cancel it but does not choose a different response for that consumed event.
 
@@ -48,18 +48,13 @@ This valid example requests Grab only if its in-tape checks pass. Native input
 acceptance and reach still decide the outcome. It does not turn the mode ON.
 Do not add it alongside another `auto_roll` for the same fighter.
 
-## Dormant long-form metadata
+## Retired syntax
 
-The retained grammar is `TRIGGER:STATE:MIN_X:MAX_X:MAX_Y:SIDE:PRIORITY[:CONTROL]`.
-It describes portable model conditions, not the live simple event editor.
-Rich roll crossing/vulnerability, confirmed-shield-hit and legacy grab-dodge
-conditions do not establish a second live response path. Universal
-`defense_response::Defense` has no production caller.
-
-Do not use old Menu/toggle-group and eight-priority-rule instructions to configure
-current Auto react. A retained parser token can be dormant; a known retired saved
-name is rejected. These are different contracts. `ledge_regrab` metadata is
-inert, and `auto_grab` is rejected. For active shield defense see
+Old trigger tokens, seven/eight-field reactions (including long forms of
+`auto_*`) and SpotPunish bindings are rejected. There is no automatic conversion.
+Reaction minimum-range, own-state, side, numeric-priority and toggle controls
+are not supported. Explicit checks and condition branches inside an authored
+recipe remain available. For active shield defense see
 [ledge guard](LEDGE_TRAP.md#held-l-defensive-shield) and [OOS](OUT_OF_SHIELD.md).
 
 ## Migrate and verify

@@ -430,8 +430,7 @@ fn grab_backup_and_grab_dodge_floor_requirements_are_independent_of_auto_react()
             "run:opponent:4,a:1",
             "chase_if_far:4:1:3,a:1",
         ] {
-            let mut rules = rules(&[(event, actions)]);
-            rules.set_enabled_controls(0);
+            let rules = rules(&[(event, actions)]);
             assert_eq!(rules.automatic_ground_watch(0), None);
             assert!(!rules.automatic_needs_up_special(0x7f));
             assert_eq!(

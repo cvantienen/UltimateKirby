@@ -90,7 +90,7 @@ actions = "shield:4, grab:fighter_range_instant"
 | `spatial_timeout` | Integer 1–3600; 60 | Timeout for supported spatial/range steps |
 | `ground_only` | `true` / `false`; false | Stop when airborne; automatic direct Up-B has its existing tracking exception |
 | `while_held` | `true` / `false`; false | Supported held-button playback; Auto-react responses are one committed execution |
-| `reaction` | Short or long form below; omit for no automatic trigger | Observation trigger and distance limits |
+| `reaction` | Only `EVENT:MAX_X:MAX_Y` for the six automatic events below or `off`; omit for a manual recipe | Observation trigger and distance limits |
 | `builtin` | See built-in roles below | Select a native input helper on a button row; no actions, active reaction, loop, ground-only flag or nonzero delay |
 | `mode`, `activation` | Compatibility-only; see final section | Not a current way to bind automatic helpers to gameplay buttons |
 
@@ -296,38 +296,20 @@ Ledge-trap activation disables ordinary automatic punishes. Safety, native
 readiness, target validity and the single committed-input owner still apply.
 Raw recipe inputs retain their native character/move restrictions.
 
-## Legacy reaction grammar: accepted does not mean active
+## Retired reaction syntax
 
-The current unified in-game controller uses the six `auto_*` events above.
-Older priority-rule tokens below remain parseable for compatibility and older
-core consumers; they are **not executed by the unified Auto-react list**.
-Do not use them to add a new current automatic punish.
+Reaction grammar is always `EVENT:MAX_X:MAX_Y`: the six `auto_*` events above
+and `off` are supported. `off:30:12` parses as disabled; bare `off` is rejected.
+Old trigger tokens, seven/eight-field reactions (including long forms of
+`auto_*`) and SpotPunish bindings are rejected. Omit `reaction` for a manual
+recipe. Saving a disabled recipe omits `reaction`. The automatic-event editor
+keeps its event fixed and edits maximum range and height; it has no
+RollRead/SpotPunish rows or reaction-toggle controls.
 
-```ini
-[yoshi.attack.legacy_example]
-start_delay = 0
-reaction = "shield_hit:grounded:0:23:10:front:1"
-actions = "press:r:4"
-```
-
-| Format / field | Meaning |
-| --- | --- |
-| `TRIGGER:STATE:MIN_X:MAX_X:MAX_Y:SIDE:PRIORITY[:CONTROL]` | Seven or eight colon-separated fields |
-| `STATE` | `any`, `grounded`, `airborne`, `standing`, `walking`, `running`, `shielding` |
-| `MIN_X`, `MAX_X`, `MAX_Y` | 0 ≤ MIN_X ≤ MAX_X ≤ 100; MAX_Y 0–100 |
-| `SIDE` | `any`, `front`, `behind` |
-| `PRIORITY` | Integer 1–8; lower first in legacy consumers |
-| `CONTROL` | `menu`, `toggle_x`, `toggle_y`, `toggle_up`, `toggle_down`, `toggle_left`, `toggle_right` |
-
-All retained TRIGGER tokens: `off`, `roll`, `roll_cross`, `roll_vulnerable`,
-`roll_cross_vulnerable`, `shield_hit`, `shield_hit_vulnerable`, `grab_dodged`,
-`grab_dodged_vulnerable`, `ledge_regrab`, `spot_dodge`, `spot_dodge_any`.
-`ledge_regrab` is inert compatibility syntax. To omit a trigger, omit `reaction`;
-bare `reaction = "off"` is **not valid**. Its full compatibility form is
-`reaction = "off:grounded:0:0:0:any:1"`.
-The six automatic events also parse in the long format, but normalize to their
-short semantics: grounded admission, zero minimum, either side, Menu control and
-priority 1. Extra legacy fields do not customize those automatic events.
+There are no reaction minimum-range, own-state, enemy-side, numeric-priority or
+toggle controls. Old files are not automatically converted. Reauthor meaningful
+actions, checks and explicit condition branches in a supported recipe; old
+crossing/vulnerability semantics have no lossless automatic conversion.
 
 ## Generic Training templates and built-in button roles
 
@@ -496,7 +478,7 @@ old mash cadence, combo, duck, D-pad/turbo switches, compiled ledge timing/range
 selectors, `ledge_throw_outward`, `tech_debug` and the misspelled
 `auto_turn_tilit_active`. Use the canonical `auto_turn_tilts_active` key.
 The exact [migration list](SETTINGS_REFERENCE.md#retired-saved-names-require-migration)
-separates retired saved names from retained dormant model metadata. Unknown
+lists rejected saved names; it does not preserve rich reaction grammar. Unknown
 keys also fail. `config.txt` is not read; absent shared settings use Rust defaults.
 
 ## Menu appearance settings

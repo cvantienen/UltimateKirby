@@ -19,7 +19,7 @@ fn config(
     Catalog::parse(&format!(
         "[bowser.roll.test]\nstart_delay=0\nground_only={ground}\n{}actions={actions}\n",
         if reaction {
-            "reaction=roll_vulnerable:grounded:0:24:10:any:1\n"
+            "reaction=auto_roll:24:10\n"
         } else {
             ""
         }
@@ -193,7 +193,7 @@ fn suppressed_held_shield_requires_a_real_release_and_does_not_gain_a_fresh_edge
 }
 #[test]
 fn ground_only_saves_roundtrip_without_duplicate_flags() {
-    let source="[bowser.roll.test]\nstart_delay=0\nactions=up_b:3\nreaction=roll_vulnerable:grounded:0:24:10:any:1\n";
+    let source="[bowser.roll.test]\nstart_delay=0\nactions=up_b:3\nreaction=auto_roll:24:10\n";
     let entry = Catalog::parse(source).unwrap().entries()[0].clone();
     let mut s = entry.sequence;
     s.ground_only = true;

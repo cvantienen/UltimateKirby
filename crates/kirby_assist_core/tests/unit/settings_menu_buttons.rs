@@ -764,7 +764,7 @@ fn reload_button_selection_matches_cold_start_first_regular_policy() {
         let token = button_slot_token(slot);
         let source = format!("[kirby.{token}.old]\nstart_delay=0\ndefault=true\nactions=b:4\n");
         let p = presets(&source);
-        let reaction = format!("[kirby.{token}.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:menu\nactions=jab:4\n");
+        let reaction = format!("[kirby.{token}.rule]\nstart_delay=0\nreaction=auto_roll:20:12\nactions=jab:4\n");
         let fallback = crate::config::button_bindings::Builtin::default_for(slot).choice_id();
         for (text, expected) in [
             (String::new(), fallback),

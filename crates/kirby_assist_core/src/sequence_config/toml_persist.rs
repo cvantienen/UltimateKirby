@@ -207,7 +207,10 @@ pub fn set_default(
         .find(|entry| entry.fighter_kind == kind && entry.slot == slot && entry.choice == choice)
         .ok_or("Save a recipe before selecting its startup default")?;
     if target.sequence.reaction.active() {
-        return Err("Assist rules use their mode ON/OFF control and priority, not a ledge/button startup default".into());
+        return Err(
+            "Auto reactions use their mode ON/OFF setting, not a ledge/button startup default"
+                .into(),
+        );
     }
     let paths = catalog
         .entries()
@@ -283,7 +286,9 @@ pub fn update_tuning(
     tuning: crate::fighters::fighter_tuning::Tuning,
 ) -> Result<String, String> {
     let catalog = validate(source)?;
-    if catalog.tuning.get(&kind) == Some(&tuning) { return Ok(source.to_owned()); }
+    if catalog.tuning.get(&kind) == Some(&tuning) {
+        return Ok(source.to_owned());
+    }
     drop(catalog);
     let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     let fighter = profiles.profile(kind).ok_or("Unknown fighter")?.name;

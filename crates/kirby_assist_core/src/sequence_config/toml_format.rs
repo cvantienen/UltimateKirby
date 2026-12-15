@@ -5,9 +5,10 @@ use toml::Value;
 pub mod persist;
 
 pub(super) fn string_property(key: &str) -> bool {
-    matches!(key,
-        "name" | "label" | "actions" | "reaction" | "mode" | "builtin"
-            | "activation")
+    matches!(
+        key,
+        "name" | "label" | "actions" | "reaction" | "mode" | "builtin" | "activation"
+    )
 }
 
 fn name_property(key: &str) -> bool {
@@ -27,7 +28,10 @@ fn sections(source: &str) -> Result<Vec<(String, toml::Table)>, String> {
         path: &mut Vec<String>,
         output: &mut Vec<(String, toml::Table)>,
     ) -> Result<(), String> {
-        if path.len() == 3 || path.len() == 2 && (path[0] == "template" || path[1].eq_ignore_ascii_case("settings")) {
+        if path.len() == 3
+            || path.len() == 2
+                && (path[0] == "template" || path[1].eq_ignore_ascii_case("settings"))
+        {
             if path.len() != 2 && path.len() != 3 {
                 return Err("Expected settings, template, or fighter.slot.id table".into());
             }
@@ -95,8 +99,7 @@ pub fn toml_to_legacy(source: &str) -> Result<String, String> {
                 return Err(format!("Invalid property {key:?}"));
             }
             let key = key.to_ascii_lowercase();
-            if string_property(&key) && !value.is_str()
-            {
+            if string_property(&key) && !value.is_str() {
                 return Err(format!("{header}.{key}: expected a TOML string"));
             }
             let text = match value {
@@ -227,7 +230,8 @@ pub mod layout {
     //! Bounded, save-time presentation only. Never used by input/frame processing.
     use super::super::MAX_FILE_BYTES;
     /// `BORDER` is a configuration value used by the Smash runtime.
-    const BORDER: &str = "# ========================================================================";
+    const BORDER: &str =
+        "# ========================================================================";
 
     /// Builds a catalog suitable for persistence from the current catalog state.
     pub fn for_save(source: &str, updated: String) -> Result<String, String> {
@@ -280,7 +284,9 @@ pub mod layout {
         let mut fighters = Vec::new();
         for (header, _) in &sections {
             let fighter = header.split('.').next().unwrap_or("");
-            if fighter != "universal" && fighter != "template" && !fighters.iter().any(|f| f == fighter)
+            if fighter != "universal"
+                && fighter != "template"
+                && !fighters.iter().any(|f| f == fighter)
             {
                 fighters.push(fighter.to_owned());
             }
@@ -359,15 +365,8 @@ pub mod layout {
             (key.trim() == "reaction").then(|| value.trim().split(':').next().unwrap_or(""))
         })?;
         match token {
-            "roll" | "roll_cross" | "roll_vulnerable" | "roll_cross_vulnerable" => {
-                Some((0, "ROLL REACTIONS"))
-            }
-            "shield_hit" | "shield_hit_vulnerable" => Some((1, "OUT OF SHIELD")),
-            "grab_dodged" | "grab_dodged_vulnerable" => Some((2, "GRAB DODGE + PUNISH")),
-            "ledge_regrab" => Some((3, "VULNERABLE LEDGE / REGRAB")),
             "auto_roll" | "auto_spot_dodge" | "auto_air_dodge" | "auto_shield_grab"
             | "auto_grab_dodged" | "auto_shield_backup" => Some((6, "AUTO REACT")),
-            "spot_dodge" | "spot_dodge_any" => Some((4, "SPOT DODGE PUNISH")),
             _ => None,
         }
     }

@@ -45,7 +45,11 @@ Large responsibilities have local children instead of expanding the entry files:
   schema; Kirby separates Fair and trip follow-ups; native status tables separate
   specials and Final Smash constants.
 - Ledge trapping separates attempt state, identity and timeline action helpers;
-  reaction rules separate their schema; spot-dodge policy owns its roll reader.
+  reaction rules use only six automatic events with short `EVENT:MAX_X:MAX_Y`
+  syntax. Old trigger tokens, long-form reactions and SpotPunish bindings are
+  rejected without automatic conversion; rich reaction controls are removed.
+  Explicit recipe checks/condition branches and shared native readiness,
+  receipts, input ownership and manual handoff remain separate contracts.
 - Sequence configuration separates layout and library operations. The portable
   menu separates appearance, bindings, catalog, choices, editor/input, mode editor,
   pages and panel construction.

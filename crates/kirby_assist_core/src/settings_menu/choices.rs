@@ -125,23 +125,14 @@ fn b_reverse_sequence() -> Sequence {
 /// What the catalog needs from every reaction rule, accumulated in one scan.
 #[derive(Default)]
 struct RuleScan {
-    simplified: bool,
     has_reactions: bool,
     shield_grab: bool,
-    buttons: u32,
-    controls: u8,
 }
 impl RuleScan {
     fn add(&mut self, rule: crate::policies::reaction_rules::Rule) {
-        if self.simplified && rule.trigger.simple().is_none() {
-            return;
-        }
-        self.shield_grab |= rule.trigger == crate::policies::reaction_rules::Trigger::AutoShieldGrab;
+        self.shield_grab |=
+            rule.trigger == crate::policies::reaction_rules::Trigger::AutoShieldGrab;
         self.has_reactions |= rule.active();
-        if rule.active() && !rule.trigger.defensive() {
-            self.buttons |= rule.control.button();
-            self.controls |= rule.control.bit();
-        }
     }
 }
 impl MenuSelection {
@@ -247,9 +238,6 @@ impl MenuSelection {
                 {
                     continue;
                 }
-                if self.simplified_reactions && sequence.reaction.trigger.simple().is_none() {
-                    continue;
-                }
                 result.add(crate::policies::reaction_rules::Candidate {
                     slot: slot as usize,
                     index,
@@ -260,11 +248,8 @@ impl MenuSelection {
         Ok(result)
     }
     /// One bounded profile scan on creation/recipe revisions, never idle polls.
-    pub(super) fn refresh_rule_bindings(&mut self, presets: &MenuPresets, held: u32) {
-        let mut scan = RuleScan {
-            simplified: self.simplified_reactions,
-            ..RuleScan::default()
-        };
+    pub(super) fn refresh_rule_bindings(&mut self, presets: &MenuPresets, _held: u32) {
+        let mut scan = RuleScan::default();
         if self.catalog.is_none() && self.editor.is_none() {
             // Normal startup path: borrow only small rule metadata. No choice
             // Vec, strings, full timeline copies or catalog rebuilding.
@@ -285,22 +270,6 @@ impl MenuSelection {
         }
         self.has_reactions = scan.has_reactions;
         self.auto_grab_configured = u8::from(scan.shield_grab);
-        let newly_reserved = scan.buttons & !self.rule_button_mask;
-        self.trigger_ready &= !newly_reserved;
-        self.button_latch |= held & newly_reserved;
-        self.rule_button_mask = scan.buttons;
-        self.rule_toggles &= scan.controls;
-    }
-    pub fn reaction_enabled_controls(&self) -> u8 {
-        if self.tuning_page {
-            return 0;
-        }
-        self.rule_toggles
-            | if self.roll_rules {
-                crate::policies::reaction_rules::Control::Menu.bit()
-            } else {
-                0
-            }
     }
     pub(super) fn draft(&self, slot: PresetSlot, index: usize) -> Option<&catalog::Draft> {
         self.catalog.as_ref()?.drafts.get(&(slot as usize, index))
@@ -358,7 +327,8 @@ impl MenuSelection {
         slot: PresetSlot,
         index: usize,
     ) -> Option<Builtin> {
-        self.source(presets, slot, index).and_then(|source| source.builtin())
+        self.source(presets, slot, index)
+            .and_then(|source| source.builtin())
     }
 
     pub fn choice<'a>(
@@ -400,7 +370,8 @@ impl MenuSelection {
             return None;
         }
         let slot = self.row.slot()?;
-        self.choice_labels(presets, slot, self.choices[slot as usize]).map(|(_, name)| name)
+        self.choice_labels(presets, slot, self.choices[slot as usize])
+            .map(|(_, name)| name)
     }
 
     pub fn managing(&self) -> bool {
@@ -550,9 +521,13 @@ impl MenuSelection {
         slot: PresetSlot,
     ) -> Vec<(usize, &'a str)> {
         let visible = self.displayed_choices(presets, slot);
-        visible.into_iter().filter_map(|index| {
-            self.choice_labels(presets, slot, index).map(|(_, name)| (index, name))
-        }).collect()
+        visible
+            .into_iter()
+            .filter_map(|index| {
+                self.choice_labels(presets, slot, index)
+                    .map(|(_, name)| (index, name))
+            })
+            .collect()
     }
 
     pub fn choice_position(&self, presets: &MenuPresets, slot: PresetSlot) -> (usize, usize) {
@@ -581,7 +556,11 @@ impl MenuSelection {
         forward: bool,
     ) -> usize {
         let visible = self.quick_choices(presets, slot);
-        let missing_index = if forward { visible.len().saturating_sub(1) } else { 0 };
+        let missing_index = if forward {
+            visible.len().saturating_sub(1)
+        } else {
+            0
+        };
         Self::cycle_visible_choices(
             &visible,
             self.choices[slot as usize],
@@ -795,8 +774,10 @@ impl MenuSelection {
         match event {
             catalog::Event::None => {}
             catalog::Event::MakeDefault if self.mode_editor_origin.is_some() => {
-                self.save_status =
-                    Some("Assist rules use priority; turn the mode ON in Assist modes".into());
+                self.save_status = Some(
+                    "Auto reactions use one recipe per event; turn the mode ON in Assist modes"
+                        .into(),
+                );
                 self.catalog_mut().close();
             }
             catalog::Event::MakeDefault => {
@@ -835,7 +816,9 @@ impl MenuSelection {
             if self.auto_mode_events(*row).is_some() {
                 return Some("One recipe per event. Use + Add missing event; use Copy recipe inside the editor for templates".into());
             }
-            if self.mode_entries(presets, *row).len() >= crate::policies::reaction_rules::MAX_RULES_PER_MODE {
+            if self.mode_entries(presets, *row).len()
+                >= crate::policies::reaction_rules::MAX_RULES_PER_MODE
+            {
                 return Some("Eight rules in this assist; delete one before adding another".into());
             }
         }
@@ -912,7 +895,6 @@ impl MenuSelection {
         if let Some((row, _)) = self.mode_editor_origin.as_ref().filter(|_| !copy) {
             sequence.reaction = crate::policies::reaction_rules::Rule {
                 trigger: Self::mode_trigger(*row).unwrap(),
-                state: crate::policies::reaction_rules::SelfState::Grounded,
                 ..Default::default()
             };
         }

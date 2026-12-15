@@ -24,7 +24,7 @@ fn copying_inputs_keeps_destination_reaction_conditions() {
     source.len = 1;
     source.actions[0] = PRESETS[3].1;
     source.reaction =
-        crate::policies::reaction_rules::Rule::parse("roll:any:0:20:12:any:1").unwrap();
+        crate::policies::reaction_rules::Rule::parse("auto_roll:20:12").unwrap();
     let mut target = source;
     target.actions[0] = PRESETS[16].1;
     target.reaction = crate::policies::reaction_rules::Rule::default();

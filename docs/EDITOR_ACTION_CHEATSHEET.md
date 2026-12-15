@@ -167,15 +167,15 @@ Built from the actual editor presets and checked against the Rust parser/seriali
 
 These are recipe properties below the action list, not extra move choices.
 The live simple Auto react editor exposes only maximum X distance and maximum
-height difference for its fixed event. Seven/eight-field settings belong to the
-retained legacy builder; they do not prioritize current simple Auto react events.
+height difference for its fixed event. Old trigger tokens and seven/eight-field
+reactions are rejected, including long forms of the six `auto_*` events.
+There are no reaction minimum-range/state/side/priority/toggle controls.
 See [reaction rules](REACTION_RULES.md).
 
 | Menu name | Description | File syntax | File example |
 | --- | --- | --- | --- |
 | Max X distance / Max height difference | Current simple Auto react recipe's two admission limits, 0–100 world units. Event is selected when adding the recipe; ordinary manual editors do not expose reaction tagging. | `reaction = "EVENT:MAX_X:MAX_Y"` | `reaction = "auto_roll:30:12"` |
-| Stop if airborne | Optional saved safety flag; defaults false. The legacy editor exposes it, but the current simple Auto react editor does not offer this field. This is distinct from grounded admission. | `ground_only = true` | `ground_only = true` followed by `actions = "check:self_grounded:0, up_b:3"` |
-| Auto reaction / My state / Min-max X distance / Height / Enemy side / Priority | Retained legacy Assist editor fields, not current unified event arbitration. Do not use these to add a live simple response. Ledge-regrab punishment is inert. | `reaction = "TRIGGER:STATE:MIN:MAX:HEIGHT:SIDE:PRIORITY"` | `reaction = "roll_cross_vulnerable:grounded:0:14:10:any:1"` |
+| Stop if airborne | Optional saved playback safety flag; defaults false. This is distinct from starting admission and is not a rich reaction-state selector. | `ground_only = true` | `ground_only = true`<br>`actions = "check:self_grounded:0, up_b:3"` |
 
 Use movement **Direction → Toward saved ledge / Away from saved ledge** for
 explicit anchor-only movement. `walk:away_from_ledge:4:50%` moves four world units

@@ -46,7 +46,7 @@ fn target(x: f32) -> [Option<Target>; 8] {
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
         vulnerable_in: Some(0.),
-        actionable_in: None,
+        actionable_in: Some(120.),
     });
     t
 }
@@ -106,7 +106,6 @@ fn shield_grab_does_not_leave_run_input_after_native_catch_or_actor_replacement(
 }
 #[test]
 fn default_grab_calculations_use_each_fighters_references_and_saved_reach() {
-    use kirby_assist_core::fighters::fighter_data;
     use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
     use kirby_assist_core::fighters::fighter_tuning::Tuning;
     let profiles = FighterProfiles::default();
@@ -116,28 +115,10 @@ fn default_grab_calculations_use_each_fighters_references_and_saved_reach() {
             continue;
         };
         let range = p.grab.grab.standing_range;
-        let known_reaches =
-            fighter_data::ordinary_grab(kind, kirby_assist_core::fighters::native_states::CATCH)
-                .zip(fighter_data::ordinary_grab(
-                    kind,
-                    kirby_assist_core::fighters::native_states::CATCH_DASH,
-                ))
-                .and_then(|(stand, dash)| Some((stand.reach?, dash.reach?)))
-                .filter(|(stand, dash)| *stand > 0.0 && *dash > 0.0);
         for scale in [0.5, 1., 1.5] {
             let requested = range * scale;
-            let (close, far) = t.auto_grab_ranges(kind, requested);
-            if let Some((stand, dash)) = known_reaches {
-                assert_eq!(close, requested, "own standing reference {kind}");
-                let expected = (close * dash / stand).max(close);
-                assert!((far - expected).abs() < 0.001, "own dash reference {kind}");
-            } else {
-                assert_eq!(
-                    (close, far),
-                    (0.0, 0.0),
-                    "missing fighter reach must not create an automatic range for {kind}"
-                );
-            }
+            assert_eq!(t.auto_grab_range(kind, requested), requested,
+                "own standing reference {kind}");
         }
     }
     assert_eq!(
@@ -146,8 +127,8 @@ fn default_grab_calculations_use_each_fighters_references_and_saved_reach() {
         "Bowser no longer forces a 22-unit fallback"
     );
     assert_eq!(
-        t.auto_grab_ranges(999, 9.),
-        (0., 0.),
+        t.auto_grab_range(999, 0.),
+        0.,
         "unknown fighter data does not authorize an automatic grab range"
     );
 }

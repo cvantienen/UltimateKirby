@@ -243,10 +243,9 @@ fn match_choice_switches_match_actual_timeline_and_require_fresh_dpad_edges() {
 }
 #[test]
 fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
-    fn flags(m: &MenuSelection) -> [bool; 6] {
+    fn flags(m: &MenuSelection) -> [bool; 5] {
         [
             m.roll_rules,
-            m.spot_punish,
             m.out_of_shield,
             m.grab_dodge,
             m.auto_ledge,
@@ -255,7 +254,6 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
     }
     let rows = [
         MenuRow::RollRules,
-        MenuRow::SpotPunish,
         MenuRow::OutOfShield,
         MenuRow::GrabDodge,
         MenuRow::AutoLedge,
