@@ -75,7 +75,7 @@ fn targets(status: i32, x: f32, y: f32) -> [Option<Target>; 8] {
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
         vulnerable_in: Some(0.),
-        actionable_in: None,
+        actionable_in: Some(120.),
     });
     out
 }
@@ -85,6 +85,8 @@ fn opponent(status: i32, x: f32, y: f32, frame: f32) -> Opponent {
         status,
         position: [x, y],
         vulnerable: true,
+        vulnerable_in: Some(0.),
+        actionable_in: Some(120.),
         motion: Some(MotionTiming {
             kind: 2,
             frame,
@@ -812,7 +814,7 @@ fn shield_tail_allows_known_immediate_punish_but_not_unknown_or_late_contact() {
 }
 
 #[test]
-fn missing_guard_clocks_hold_conservatively_then_release_with_bounded_wait() {
+fn missing_guard_clocks_release_when_native_shieldstun_ends() {
     use kirby_assist_core::fighters::native_states::status;
     let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
     let mut tool = OutOfShield::new();
@@ -825,7 +827,7 @@ fn missing_guard_clocks_hold_conservatively_then_release_with_bounded_wait() {
     for poll in 1..=24 {
         let out = tool.sample_automatic_configured(true, c, lc(c), [None; 8], None, true,
             20., Some(6.), settings(kind), config);
-        assert_eq!(out.requested & MAPPER_ZR != 0, poll < 24);
+        assert_eq!(out.requested & MAPPER_ZR, 0, "poll {poll}");
     }
 }
 

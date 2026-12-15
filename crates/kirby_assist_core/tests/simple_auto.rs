@@ -33,8 +33,8 @@ fn t(status: i32, x: f32, n: f32) -> Target {
         position: [x, 0.],
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
-        vulnerable_in: Some(999.),
-        actionable_in: None,
+        vulnerable_in: Some(0.),
+        actionable_in: Some(120.),
     }
 }
 fn follow(t: Target) -> Opponent {
@@ -42,6 +42,9 @@ fn follow(t: Target) -> Opponent {
         id: t.id,
         status: t.status,
         position: t.position,
+        vulnerable: t.vulnerable_now(),
+        vulnerable_in: t.vulnerable_in,
+        actionable_in: t.actionable_in,
         motion: Some(MotionTiming {
             kind: t.motion,
             frame: t.frame,
@@ -87,14 +90,17 @@ fn sample(
     e.sample_simple(
         allowed,
         r,
-        AssistSettings::default(),
+        AssistSettings {
+            fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+            ..Default::default()
+        },
         own,
         ts,
         Some(follow(target)),
     )
 }
 #[test]
-fn any_dodge_starts_near_up_b_without_vulnerability_or_facing_priority_checks() {
+fn any_dodge_with_known_opening_starts_near_up_b_without_facing_priority_checks() {
     let r = rules();
     for status in [
         kirby_assist_core::fighters::native_states::ESCAPE,
@@ -276,7 +282,7 @@ fn frozen_enemy_animation_does_not_delay_observed_dodge_response() {
         e.sample_simple(
             true,
             &r,
-            AssistSettings::default(),
+            AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() },
             c(0.),
             ts,
             Some(follow(target))
@@ -408,7 +414,7 @@ fn committed_authored_response_keeps_its_target_through_ledge_wait() {
     let out = engine.sample_simple(
         true,
         &r,
-        AssistSettings::default(),
+        AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() },
         c(1.),
         [None; 8],
         Some(hanging),
@@ -568,7 +574,7 @@ fn exact_event_ranges_and_heights_have_no_far_approach() {
             let out = engine.sample_simple(
                 true,
                 &r,
-                AssistSettings::default(),
+                AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() },
                 c(0.),
                 targets,
                 Some(follow(target)),
@@ -1024,7 +1030,7 @@ fn instant_roll_grab_cancels_outside_reach_and_never_queues_the_same_roll() {
             sequence: catalog.entries()[0].sequence,
         })
         .unwrap();
-    let settings = AssistSettings::default();
+    let settings = AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() };
     let reach = settings.fighter.grab.standing_range;
     let mut engine = Engine::default();
     let out = sample(

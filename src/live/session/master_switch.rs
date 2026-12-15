@@ -43,7 +43,8 @@ pub(super) fn install() {
                 }
             }
         });
-    if result.is_err() {
-        runtime::set_runtime_enabled(false);
+    if let Err(error) = result {
+        println!("[kirby_assist] master switch: input worker failed: {error}");
+        RUNTIME_ENABLED.store(false, Ordering::Release);
     }
 }

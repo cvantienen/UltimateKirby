@@ -79,6 +79,34 @@ create isolated execution, new locks or universal delivery semantics.
 The native plugin uses separate observation/mapper callbacks and shared retained
 state; portable policy evaluation is not a generic callback coordinator.
 
+Startup loads the embedded fighter catalog, grab references, central settings and
+fighter recipes on the joined 2 MiB configuration worker. The native loader only
+publishes the resulting configuration/catalog handles, resolves the mapper
+signature and fighter-manager symbol, and registers the `common` load callback.
+That callback installs the command hook and selected recorder/menu/master systems.
+The first validated fighter command callback installs the mapper and optional
+attack-source tracking. Command-hook first-entry and trampoline-return messages
+are emitted in Standard as well as Diagnostic builds; registration completion is
+not evidence that either hook has successfully run. One-shot HID begin/completion
+and first-menu-draw messages distinguish worker SDK entry from rendering and
+command-hook entry without per-frame logging.
+
+The independent HID readers use the GameCube style bit `0x40`, require the native
+connected flag, and allow a disconnected player-one NPad to fall back to handheld
+input. Other players never inherit that handheld route. Master/menu worker start
+failures are logged; a failed master worker leaves assistance disabled. The
+selected-controller standalone mapper still refreshes the match lock while the
+runtime is disabled, including when input assistance is disabled in configuration;
+this prevents an expired fighter-presence lease from permitting mid-match
+reactivation. A master status notice starts its display lifetime only when an ImGui context and valid
+display dimensions are available.
+
+Host tests do not certify a console boot. The menu depends on a separate matching
+shared ImGui host; rebuilding this plugin does not update that host or resolve its
+GPU-resource lifetime/synchronization concerns. A boot stop after startup flags
+requires console isolation with the same other plugins, the exact build/game
+version, and subsequent hook-entry or fault evidence before assigning a cause.
+
 Never feed assisted output back as next physical input. Propose `ControllerOutput`
 and submit an admissible `shared::controller::action_owner::Intent`; matching
 mapper delivery and native startup are different evidence. New work needs
@@ -186,7 +214,7 @@ suites live in `tests/menu_render/` under the original integration-test target.
 Keeping the existing targets avoids combining unrelated native stub/static state.
 Example validation tests also live in `tests/unit/`, included by their example.
 The native menu keeps pure layout, glyph normalization and text-cache helpers in
-`src/live/settings_menu/{layout,presentation_cache,text_cache}.rs` at the repository root;
+`src/live/settings_menu/{design,presentation_cache}.rs` at the repository root;
 portable harnesses exercise these without installing native hooks.
 
 Compatibility APIs are not proof of executable features: reserved

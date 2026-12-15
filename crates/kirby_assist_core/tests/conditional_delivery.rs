@@ -71,15 +71,23 @@ fn react(
         frame: 10.,
         rate: 1.,
         position: [10., 0.],
-        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
+        situation: if matches!(status, kirby_assist_core::fighters::native_states::ESCAPE_AIR
+            | kirby_assist_core::fighters::native_states::ESCAPE_AIR_SLIDE) {
+            kirby_assist_core::fighters::native_states::situation::AIR
+        } else {
+            kirby_assist_core::fighters::native_states::situation::GROUND
+        },
         velocity_x: 0.,
-        vulnerable_in: None,
-        actionable_in: None,
+        vulnerable_in: Some(0.),
+        actionable_in: Some(120.),
     });
     Engine::default().sample_simple(
         true,
         rules,
-        AssistSettings::default(),
+        AssistSettings {
+            fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+            ..Default::default()
+        },
         GameplayContext {
             status: own_status,
             ..context()
@@ -154,6 +162,21 @@ fn satisfied_face_and_approach_keep_direct_out_of_shield_up_b_immediate() {
     assert_eq!(out.requested, 0);
     assert_eq!(out.stick, Some([0.; 2]));
 }
+#[test]
+fn automatic_setup_requires_currently_satisfied_goals_and_known_contact() {
+    for actions in [
+        "face:backward,up_b:4",
+        "check:enemy_outside:20:0,up_b:4",
+        "walk_to_opponent:50%:20:5,up_b:4",
+        "wait:1,face:opponent,up_b:4",
+    ] {
+        let out = react(&rules("auto_roll", actions),
+            kirby_assist_core::fighters::native_states::ESCAPE_F,
+            kirby_assist_core::fighters::native_states::GUARD);
+        assert_eq!(out.owned, 0, "{actions}");
+    }
+}
+
 #[test]
 fn copied_conditions_refresh_during_a_duplicate_own_animation_sample() {
     let c = context();

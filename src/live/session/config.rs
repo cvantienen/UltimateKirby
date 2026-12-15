@@ -53,6 +53,10 @@ pub(super) fn load_config() -> Result<LoadedConfig, String> {
 /// and runtime-profile preparation on the loader worker.
 #[inline(never)]
 fn load_on_worker() -> Result<LoadedConfig, String> {
+    kirby_assist_core::fighters::fighter_data::initialize()
+        .map_err(|error| format!("fighter catalog: {error}"))?;
+    kirby_assist_core::fighters::fighter_data::prepare_grab_references()
+        .map_err(|error| format!("grab references: {error}"))?;
     super::settings_menu::recover_saved_file()?;
     let (config, sequences) = load_catalog()?;
     if let Ok(mut state) = super::STATE.lock() {

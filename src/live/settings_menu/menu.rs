@@ -295,6 +295,10 @@ unsafe fn display_size() -> Option<ImVec2_c> {
 }
 /// Draws the cached menu without querying fighter state or waiting on shared locks.
 unsafe extern "C" fn draw() {
+    static FIRST_DRAW: AtomicBool = AtomicBool::new(false);
+    if !FIRST_DRAW.swap(true, Ordering::Relaxed) {
+        println!("[kirby_assist] menu: first draw callback");
+    }
     let now = Instant::now();
     // Fighter callbacks disappear during death/respawn. Battle presentation is
     // instead ended by the mapper's connected-controller + scene lifecycle;
@@ -307,7 +311,14 @@ unsafe extern "C" fn draw() {
 
     // Profile/editor cleanup and save completion run on the existing mapper
     // callback. Rendering never applies edits or destroys the fighter roster.
-    let toast = current_master_status(now);
+    let toast_display = if MASTER_TOAST_PENDING.load(Ordering::Acquire)
+        || MASTER_TOAST_REQUEST.load(Ordering::Acquire) != 0
+    {
+        display_size()
+    } else {
+        None
+    };
+    let toast = toast_display.and_then(|_| current_master_status(now));
     // There is no dependable character-select-only scene signal in this menu UI
     // callback. Show confirmation only after the chord instead of leaving a
     // label across unrelated menus and single-player screens.
@@ -327,7 +338,7 @@ unsafe extern "C" fn draw() {
             return;
         }
     }
-    let Some(display) = display_size() else {
+    let Some(display) = toast_display.or_else(|| display_size()) else {
         return;
     };
     let scale = (display.y / 720.0).clamp(0.65, 3.0);
@@ -364,7 +375,7 @@ pub(super) fn install() {
     unsafe { resolve_context_getter(); }
     println!("[kirby_assist] menu: registered setup/draw; late-context fallback={}", CONTEXT_GETTER.load(Ordering::Acquire) != 0);
     imgui_api::imgui_smash_add_on_draw_frame(draw as *const std::ffi::c_void);
-    let _ = std::thread::Builder::new()
+    let worker = std::thread::Builder::new()
         .name("kirby-menu-input".into())
         .stack_size(2 * 1024 * 1024)
         .spawn(|| {
@@ -377,4 +388,7 @@ pub(super) fn install() {
                 }
             }
         });
+    if let Err(error) = worker {
+        println!("[kirby_assist] menu: input worker failed: {error}");
+    }
 }

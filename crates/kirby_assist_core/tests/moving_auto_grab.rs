@@ -59,7 +59,7 @@ fn targets(x: f32) -> [Option<Target>; 8] {
             situation: kirby_assist_core::fighters::native_states::situation::GROUND,
             velocity_x: 0.,
             vulnerable_in: Some(0.),
-            actionable_in: None,
+            actionable_in: Some(120.),
         }),
         None,
         None,
@@ -125,7 +125,10 @@ fn ground_up_b_admission_keeps_tracking_after_native_takeoff_without_starting_ne
         let mut e = Engine::default();
         let mut ts = targets(20.);
         ts[0].as_mut().unwrap().status = kirby_assist_core::fighters::native_states::ESCAPE_F;
-        let out = e.sample_simple(true, &rules, AssistSettings::default(), lc(start), ts, None);
+        let out = e.sample_simple(true, &rules, AssistSettings {
+            fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+            ..Default::default()
+        }, lc(start), ts, None);
         assert_ne!(out.requested & MAPPER_B, 0, "grounded status {start:#x}");
         for frame in 1..=5 {
             let own = GameplayContext {

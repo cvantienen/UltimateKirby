@@ -43,6 +43,8 @@ pub fn vulnerable_opponent(frame: f32, status: i32) -> Opponent {
         status,
         position: [10., 0.],
         vulnerable: true,
+        vulnerable_in: Some(0.),
+        actionable_in: Some(120.),
         motion: Some(MotionTiming {
             kind: 2,
             frame,
@@ -70,7 +72,7 @@ pub fn stationary_targets(status: i32) -> [Option<Target>; 8] {
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
         vulnerable_in: Some(0.),
-        actionable_in: None,
+        actionable_in: Some(120.),
     });
     out
 }

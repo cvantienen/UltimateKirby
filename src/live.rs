@@ -520,12 +520,19 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     }
     {
         let callback_guard = controller::CallbackGuard::acquire(&COMMAND_CALLBACK);
+        static FIRST_CALL: AtomicBool = AtomicBool::new(false);
+        let first = !FIRST_CALL.swap(true, Ordering::Relaxed);
+        if first {
+            println!("[kirby_assist] command hook: first invocation; calling original");
+        }
         let flags = original!()(object, category);
+        if first {
+            println!("[kirby_assist] command hook: first original call completed");
+        }
         if callback_guard.is_none()
             || MAPPING_CALLBACK.load(Ordering::Acquire)
             || category != 0
-            || object.is_null()
-            || !object.is_aligned()
+            || !game::object_pointer_aligned(object)
         {
             return flags;
         }
@@ -612,10 +619,6 @@ fn publish_startup_config(config: Box<Config>) {
 
 fn initialize_configuration() -> Result<(), String> {
     #[cfg(feature = "diagnostic")]
-    println!("[kirby_assist] DIAGNOSTIC config: catalog initialization begin");
-    kirby_assist_core::fighters::fighter_data::initialize()
-        .map_err(|error| format!("fighter catalog: {error}"))?;
-    #[cfg(feature = "diagnostic")]
     println!("[kirby_assist] DIAGNOSTIC config: configuration worker begin");
     let (config, profiles, sequences) = load_config()?;
     #[cfg(feature = "diagnostic")]
@@ -624,8 +627,6 @@ fn initialize_configuration() -> Result<(), String> {
     CONFIG.get().ok_or_else(|| "Configuration publication failed".to_owned())?;
     let _ = PROFILES.set(profiles);
     let _ = SEQUENCES.set(Mutex::new(sequences));
-    kirby_assist_core::fighters::fighter_data::prepare_grab_references()
-        .map_err(|error| format!("grab references: {error}"))?;
     #[cfg(feature = "diagnostic")]
     println!("[kirby_assist] DIAGNOSTIC config: initialization completed");
     Ok(())
@@ -690,7 +691,7 @@ fn diagnose_passive_hook_on_nro(info: &skyline::nro::NroInfo<'_>) {
     }
     println!("[kirby_assist] DIAGNOSTIC hook: common loaded; command hook installation begin");
     skyline::install_hook!(observe_commands);
-    println!("[kirby_assist] DIAGNOSTIC hook: installation completed after common; passive original-call only");
+    println!("[kirby_assist] startup: command hook installed after common; selecting system gates");
     {
         if let Some(config) = CONFIG.get() {
             let (live, menu, master_switch, recording, attack_tracking) = startup_systems(config);

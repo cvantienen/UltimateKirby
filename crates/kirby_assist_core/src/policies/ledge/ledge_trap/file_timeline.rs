@@ -79,6 +79,21 @@ struct Frame {
     /// Native frames the current action has been running.
     elapsed: f32,
 }
+pub(crate) fn satisfied_setup(action: Action, ctx: GameplayContext, enemy: Opponent) -> bool {
+    match action {
+        Action::Face(d) => helpers::facing_satisfied(ctx, helpers::direction(d, ctx, enemy, None, 0.)),
+        Action::Check { condition, value, .. } => helpers::condition_met(condition, ctx, Some(enemy), value),
+        Action::Chase { gap, .. } | Action::Approach { gap, .. } =>
+            (enemy.position[0] - ctx.position[0]).abs() <= gap,
+        Action::Walk { direction, units, min_gap, .. } => {
+            let dir = helpers::direction(direction, ctx, enemy, None, 0.);
+            dir == 0. || units <= 0.
+                || min_gap.is_some_and(|gap| (enemy.position[0] - ctx.position[0]) * dir <= gap)
+        }
+        _ => false,
+    }
+}
+
 impl Frame {
     fn grounded(&self) -> bool {
         self.ctx.situation == situation::GROUND

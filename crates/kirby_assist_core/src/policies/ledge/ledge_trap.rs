@@ -167,6 +167,7 @@ pub(crate) use attempt::NativeAttempt;
 #[path = "ledge_trap/file_timeline.rs"]
 mod file_timeline;
 pub use file_timeline::Timeline as InputTimeline;
+pub(crate) use file_timeline::satisfied_setup;
 mod visits {
     //! Match-owned ledge memory, independent of temporary input owners and L releases.
     //! Only already-observed opponents are inspected; no roster/geometry queries.

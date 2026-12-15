@@ -54,20 +54,21 @@ pub(super) unsafe fn prepare_standalone_menu(
     wrapper: *mut c_void,
     index: i32,
 ) -> Option<ControllerRestore> {
-    if !RUNTIME_ENABLED.load(Ordering::Acquire) {
-        return None;
-    }
     let config = CONFIG.get().map(Box::as_ref)?;
     let controller = selected_controller(wrapper, index, config.player_index)?;
     if controller::connected(controller) == 0 {
         return None;
     }
-    settings_menu::poll_maintenance();
-    settings_menu::observe_menu_controller(Instant::now());
     let menu_ready_go = observations::battle_menu_ready_go();
-    let physical = trace(controller);
     let training = game::is_training_mode();
     settings_menu::observe_scene(menu_ready_go, training);
+    refresh_master_match_lock(menu_ready_go);
+    if !RUNTIME_ENABLED.load(Ordering::Acquire) {
+        return None;
+    }
+    settings_menu::poll_maintenance();
+    settings_menu::observe_menu_controller(Instant::now());
+    let physical = trace(controller);
     let consumed = {
         let Ok(mut state) = STATE.try_lock() else {
             return super::controller::consume_menu_input(

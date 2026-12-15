@@ -63,8 +63,11 @@ fn spacing_attack_yields_to_delivered_grab_dodge_then_resumes_retreat_without_do
     let mut spacing = Spacing::default();
     let own = GameplayContext { gameplay: true, situation: situation::AIR, status: status::FALL,
         facing: 1., can_air_attack: true, can_control: true, ..Default::default() };
-    let enemy = Some(Opponent { id: 2, position: [10., 0.], ..Default::default() });
-    let attack = spacing.sample(1, true, Config::default(), own, enemy);
+    let enemy = Some(Opponent { id: 2, position: [10., 0.], vulnerable: true,
+        vulnerable_in: Some(0.), actionable_in: Some(120.), ..Default::default() });
+    let config = Config { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        ..Default::default() };
+    let attack = spacing.sample(1, true, config, own, enemy);
     assert!(attack.attack);
     assert_eq!(attack.controller.requested, MAPPER_A);
     assert_eq!(attack.controller.stick, Some([0., 0.]));
@@ -84,7 +87,7 @@ fn spacing_attack_yields_to_delivered_grab_dodge_then_resumes_retreat_without_do
     assert!(!dodge.punish_pending());
     ownership.release(Owner::GrabDodge);
     assert_eq!(ownership.select(true, &[intent(Owner::Spacing)]), Some(Owner::Spacing));
-    let resumed = spacing.sample(4, true, Config::default(), GameplayContext {
+    let resumed = spacing.sample(4, true, config, GameplayContext {
         situation: situation::GROUND, status: status::WAIT, can_tilt: true,
         safe_ground: [true; 2], ..own }, enemy);
     assert!(!resumed.attack);

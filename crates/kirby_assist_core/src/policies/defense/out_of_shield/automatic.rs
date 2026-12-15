@@ -356,8 +356,8 @@ impl OutOfShield {
     }
 
     fn recipe_sample<'a>(f: &Sample<'a>, sequence: &Sequence, range: f32, height: f32) -> Sample<'a> {
-        let contact = super::Contact::recipe(sequence, f.c.kind, f.startup, f.context.sequence_input_delay);
-        let valid = |e| contact.valid(f.c, f.context, e, range, height, 0., false);
+        let valid = |e| super::Contact::reaction_recipe(sequence, f.c.kind, f.startup, f.context, e)
+            .valid(f.c, f.context, e, range, height, 0., false);
         let mut filtered = *f;
         filtered.targets = f.targets.map(|target| target.filter(|e| {
             valid(super::locked_enemy(Some(e.id), f.follow, &f.targets).unwrap_or_else(|| super::copied_target(e)))
@@ -382,7 +382,10 @@ impl OutOfShield {
             f.targets,
             f.follow,
             f.limits.reach(f.shielded, f.config.shield_grab.map(|s| {
-                super::Contact::recipe(s, f.c.kind, f.startup, f.context.sequence_input_delay).horizon().min((120. - f.context.input_delay).max(0.001))
+                nearest_enemy(f.c.position[0], &f.targets, f.follow, |_| true)
+                    .map(|e| super::Contact::reaction_recipe(s, f.c.kind, f.startup, f.context, e))
+                    .unwrap_or_else(|| super::Contact::recipe(s, f.c.kind, f.startup, f.context.sequence_input_delay))
+                    .horizon().min((120. - f.context.input_delay).max(0.001))
             }).or(f.startup)),
         )
     }
@@ -572,7 +575,7 @@ impl OutOfShield {
             self.cancel_pending();
             return ControllerOutput::default();
         };
-        let contact = super::Contact::recipe(&sequence, f.c.kind, f.startup, f.context.sequence_input_delay);
+        let contact = super::Contact::reaction_recipe(&sequence, f.c.kind, f.startup, f.context, enemy);
         let (range, height) = if backup { (f.limits.backup, f.limits.backup_height) }
             else { (f.limits.close, f.limits.shield_height) };
         if !contact.valid(f.c, f.context, enemy, range, height, 0., false) {

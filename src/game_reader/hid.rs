@@ -6,9 +6,27 @@ const NPAD_STYLE_HANDHELD: u32 = 0x2;
 const NPAD_STYLE_JOY_DUAL: u32 = 0x4;
 const NPAD_STYLE_JOY_LEFT: u32 = 0x8;
 const NPAD_STYLE_JOY_RIGHT: u32 = 0x10;
-const NPAD_STYLE_GAMECUBE: u32 = 0x20;
+const NPAD_STYLE_GAMECUBE: u32 = 0x40;
+const NPAD_CONNECTED: u32 = 0x1;
 
 pub(crate) unsafe fn selected_hid_buttons(player: u32) -> Option<u64> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static FIRST_SAMPLE: AtomicBool = AtomicBool::new(false);
+    let first = !FIRST_SAMPLE.swap(true, Ordering::Relaxed);
+    if first {
+        println!("[kirby_assist] HID: first sample begin");
+    }
+    let buttons = read_selected_hid_buttons(player);
+    if first {
+        println!(
+            "[kirby_assist] HID: first sample completed; connected={}",
+            buttons.is_some()
+        );
+    }
+    buttons
+}
+
+unsafe fn read_selected_hid_buttons(player: u32) -> Option<u64> {
     let ids = [
         player,
         if player == 0 {
@@ -25,7 +43,10 @@ pub(crate) unsafe fn selected_hid_buttons(player: u32) -> Option<u64> {
         if style & NPAD_STYLE_GAMECUBE != 0 {
             let mut state = nnsdk::nn::hid::NpadGcState::default();
             nnsdk::nn::hid::GetNpadGcState(&mut state, &id);
-            return Some(state.Buttons);
+            if state.Flags & NPAD_CONNECTED != 0 {
+                return Some(state.Buttons);
+            }
+            continue;
         }
         let mut state = nnsdk::nn::hid::NpadHandheldState::default();
         if style & NPAD_STYLE_FULL_KEY != 0 {
@@ -41,7 +62,9 @@ pub(crate) unsafe fn selected_hid_buttons(player: u32) -> Option<u64> {
         } else {
             continue;
         }
-        return Some(state.Buttons);
+        if state.Flags & NPAD_CONNECTED != 0 {
+            return Some(state.Buttons);
+        }
     }
     None
 }

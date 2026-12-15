@@ -1058,7 +1058,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     selection.show();
     selection.row = MenuRow::FighterSettings;
     selection.tuning_page = true;
-    selection.tuning.set("walk_strength", "0.4").unwrap();
+    selection.tuning.set("auto_walk_ledge_percent", "40").unwrap();
     let mut menu = SettingsMenu {
         kind: Some(15),
         selections: [(15, selection)].into(),

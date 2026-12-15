@@ -22,6 +22,8 @@ fn full_deployment_catalog_loads_on_the_temporary_config_worker_stack() {
     std::thread::Builder::new()
         .stack_size(2 * 1024 * 1024)
         .spawn(|| {
+            kirby_assist_core::fighters::fighter_data::initialize().unwrap();
+            kirby_assist_core::fighters::fighter_data::prepare_grab_references().unwrap();
             let catalog = Catalog::parse(include_str!(
                 "fixtures/legacy_sequences.txt"
             ))

@@ -70,6 +70,8 @@ fn native_entrypoints_preserve_callback_exclusion() {
         .split("unsafe fn observe_master_presence(").next().unwrap();
     assert!(commands.find("CallbackGuard::acquire(&COMMAND_CALLBACK)").unwrap()
         < commands.find("original!()").unwrap());
+    assert_eq!(commands.matches("game::object_pointer_aligned(object)").count(), 3);
+    assert!(!commands.contains("object.is_aligned()"));
     assert!(commands.find("MAPPING_CALLBACK.load(Ordering::Acquire)").unwrap()
         < commands.find("observe_master_presence(").unwrap());
     assert!(commands.find("game::module_accessor(id) == object").unwrap()
@@ -78,6 +80,16 @@ fn native_entrypoints_preserve_callback_exclusion() {
     let entry = observe.split("pub(super) unsafe fn observe_fighter(").nth(1).unwrap();
     assert!(entry.find("FighterObservationGuard::acquire()").unwrap()
         < entry.find("admit_fighter_observation(").unwrap());
+}
+
+#[test]
+fn master_toast_waits_for_a_usable_native_display_before_starting_expiry() {
+    let menu = include_str!("../../../src/live/settings_menu/menu.rs");
+    let draw = menu.split("unsafe extern \"C\" fn draw()").nth(1).unwrap()
+        .split("include!(\"presentation.rs\")").next().unwrap();
+    assert!(draw.find("display_size()").unwrap()
+        < draw.find("current_master_status(now)").unwrap());
+    assert!(draw.contains("toast_display.and_then(|_| current_master_status(now))"));
 }
 
 #[test]
@@ -100,6 +112,12 @@ fn native_scene_publication_and_contended_sampling_fail_closed() {
     let admission = include_str!("../../../src/live/mapper/admission.rs");
     let publish = admission.find("settings_menu::observe_scene(ready, game::is_training_mode())").unwrap();
     assert!(publish < admission.find("!RUNTIME_ENABLED.load").unwrap());
+    let standalone = admission.split("pub(super) unsafe fn prepare_standalone_menu(").nth(1).unwrap()
+        .split("pub(super) unsafe fn enter_training_passthrough(").next().unwrap();
+    assert!(standalone.find("refresh_master_match_lock(menu_ready_go)").unwrap()
+        < standalone.find("!RUNTIME_ENABLED.load").unwrap());
+    assert!(standalone.find("!RUNTIME_ENABLED.load").unwrap()
+        < standalone.find("STATE.try_lock()").unwrap());
     let live = include_str!("../../../src/live.rs");
     let presence = live.split("unsafe fn observe_master_presence(").nth(1).unwrap()
         .split("unsafe fn install_mapper_if_ready(").next().unwrap();

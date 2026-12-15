@@ -82,13 +82,16 @@ fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_
             position: e.position,
             situation: kirby_assist_core::fighters::native_states::situation::GROUND,
             velocity_x: 0.,
-            vulnerable_in: None,
-            actionable_in: None,
+            vulnerable_in: Some(0.),
+            actionable_in: Some(120.),
         });
         let out = engine.sample_simple(
             true,
             &rules,
-            AssistSettings::default(),
+            AssistSettings {
+                fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+                ..Default::default()
+            },
             context(
                 frame,
                 if frame == 0. {
@@ -310,7 +313,7 @@ fn grounded_damage_interrupts_a_fixed_automatic_grab() {
             vulnerable_in: Some(0.),
             situation: kirby_assist_core::fighters::native_states::situation::GROUND,
             velocity_x: 0.,
-            actionable_in: None,
+            actionable_in: Some(120.),
         });
         assert_eq!(
             assist

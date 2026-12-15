@@ -147,7 +147,7 @@ fn first_recipe_and_tuning_save_create_a_missing_catalog() {
         let mut j = job();
         j.allow_new = true;
         let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
-        tuning.set("walk_strength", "0.28").unwrap();
+        tuning.set("auto_walk_ledge_percent", "28").unwrap();
         let (catalog, changed) = if tuning_only {
             write_tuning_paths(j.kind, tuning, &path, &temp, &backup)
         } else {
@@ -688,7 +688,7 @@ fn fighter_settings_share_verified_save_and_preserve_all_recipes() {
     fs::write(&path, SOURCE).unwrap();
     let job = job();
     let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
-    tuning.set("walk_strength", "0.28").unwrap();
+    tuning.set("auto_walk_ledge_percent", "28").unwrap();
     tuning.set("grab_range", "14").unwrap();
     tuning.set("auto_di_default", "false").unwrap();
     tuning.set("auto_sdi_default", "true").unwrap();
@@ -1019,7 +1019,7 @@ fn split_fighter_edit_copy_delete_and_tuning_fit_save_worker_stack() {
         copied.delete = true;
         assert!(write_paths(&copied, &path, &temp, &backup).unwrap().find(copied.kind, copied.slot, "copied").is_none());
         let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
-        tuning.set("walk_strength", "0.4").unwrap();
+        tuning.set("auto_walk_ledge_percent", "40").unwrap();
         let (saved, _) = write_tuning_paths(selected.kind, tuning, &path, &temp, &backup).unwrap();
         assert_eq!(saved.tuning[&selected.kind], tuning);
         assert_eq!(saved.find(selected.kind, PresetSlot::X, "other"), other);

@@ -62,6 +62,9 @@ fn enemy(frame: u32) -> Opponent {
         } else {
             kirby_assist_core::fighters::native_states::status::CLIFF_WAIT
         },
+        vulnerable: true,
+        vulnerable_in: Some(0.),
+        actionable_in: Some(120.),
         position: [
             if frame < 12 { -10. } else { 80. },
             100. * f32::from(frame > 12),
@@ -134,8 +137,8 @@ fn target(e: Opponent) -> [Option<kirby_assist_core::shared::observations::gamep
         position: e.position,
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
         velocity_x: 0.,
-        vulnerable_in: None,
-        actionable_in: None,
+        vulnerable_in: e.vulnerable_in,
+        actionable_in: e.actionable_in,
     });
     ts
 }
