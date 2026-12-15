@@ -107,7 +107,7 @@ fn all_sequence_packets_mask_manual_buttons_axes_aliases_and_triggers_through_ne
                 assert_eq!(frame.buttons.pressed & !frame.buttons.held, 0);
                 assert_eq!(frame.buttons.released & frame.buttons.held, 0);
                 assert_eq!(
-                    native_input::owned_trigger_axes([1.; 2], frame.clear_autorepeat),
+                    native_input::owned_trigger_axes([1.; 2], frame.owned_buttons),
                     [0.; 2]
                 );
                 assert!(kirby_assist_core::policies::move_input::blocks_physical_c_stick(
@@ -121,7 +121,7 @@ fn all_sequence_packets_mask_manual_buttons_axes_aliases_and_triggers_through_ne
             );
             assert_eq!(frame.stick, [-1., 1.]);
             assert_eq!(
-                native_input::owned_trigger_axes([1.; 2], frame.clear_autorepeat),
+                native_input::owned_trigger_axes([1.; 2], frame.owned_buttons),
                 [1.; 2]
             );
         }

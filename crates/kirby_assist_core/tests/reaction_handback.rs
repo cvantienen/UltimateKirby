@@ -289,7 +289,7 @@ fn exclusive_tape_masks_all_physical_gameplay_buttons_through_wait_and_drift() {
             let b = run(&mut clean, ButtonTrace::default(), [0.; 2]);
             assert_eq!(a.buttons, b.buttons, "frame {frame}");
             assert_eq!(a.stick, b.stick);
-            assert_eq!(a.clear_autorepeat & buttons, buttons);
+            assert_eq!(a.owned_buttons & buttons, buttons);
             assert_eq!(out.owned & MAPPER_MENU, 0);
         }
         assert!(!tape.finished());

@@ -42,6 +42,7 @@ pub(super) struct FighterObservation {
 /// Represents a publication of an observation, including the session ticket, index, tick timestamp, and setup sequence.
 /// Freshness fence carried from observation setup through state publication.
 pub(super) struct ObservationPublication {
+    pub(super) snapshot: kirby_assist_core::shared::observations::observation::SnapshotId,
     /// Session-generation ticket associated with the observation.
     pub(super) session_ticket: SessionTicket,
     /// Controller index associated with the observation.

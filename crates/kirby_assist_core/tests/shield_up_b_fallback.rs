@@ -1,3 +1,7 @@
+use kirby_assist_core as core_api;
+#[path = "unit/mapper_model.rs"]
+mod mapper_model;
+use mapper_model::{mapped_sequence_cstick, mapped_automatic_actions};
 use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
 use kirby_assist_core::shared::controller::action_owner::Intent;
 use kirby_assist_core::shared::controller::action_owner::Owner;

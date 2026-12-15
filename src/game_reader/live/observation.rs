@@ -314,6 +314,10 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     else {
         return;
     };
+    let Some(baseline) = game::current().filter(|sample| sample.local == object_id) else {
+        return;
+    };
+    let identity = baseline.identity();
     // Only an accepted local observation needs profile/menu resolution and
     // policy setup. Duplicate command hooks still refresh human routing and
     // presence above, including the existing roster-discovery exception.
@@ -334,6 +338,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
     // A first Down input can need facing before any other assist discovered
     // opponents. Seed once here; ordinary refreshes stay on the existing path.
     let publication = ObservationPublication {
+        snapshot: identity,
         session_ticket,
         index,
         tick,
@@ -398,11 +403,15 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
         known_statuses: reads.known_statuses(),
         guard_clock: reads.known_guard_clock(object_id),
     };
-    let Some(baseline) = game::current() else { return; };
+    if game::current().is_none_or(|sample| sample.identity() != identity) {
+        return;
+    }
+    let completed = Instant::now();
     let snapshot = decisions::BattleSnapshot {
         provenance: decisions::SnapshotProvenance {
+            id: identity,
             baseline_captured: baseline.captured,
-            completed: Instant::now(),
+            completed,
             input_tick: tick,
             observation_sequence,
         },
@@ -416,6 +425,7 @@ pub(super) unsafe fn observe_fighter(object: *mut game::Object, discover_roster:
             &snapshot,
             &publication,
             observation_sequence,
+            completed,
         );
     }
 }

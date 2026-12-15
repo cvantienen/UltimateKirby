@@ -1,4 +1,8 @@
 //! Physical binding routing and persistence, independent of native game calls.
+use kirby_assist_core as core_api;
+#[path = "unit/mapper_model.rs"]
+mod mapper_model;
+use mapper_model::{sequence_taunt_reservation, suppress_reserved_taunts};
 use kirby_assist_core::config::button_bindings::Builtin;
 use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
@@ -692,8 +696,6 @@ fn simulated_sequences_use_default_button_meanings_without_running_custom_bindin
 
 #[test]
 fn explicit_sequence_dpad_is_not_suppressed_as_a_custom_physical_binding() {
-    use kirby_assist_core::manual_controls::sequence_taunt_reservation;
-    use kirby_assist_core::manual_controls::suppress_reserved_taunts;
     use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
     for (dpad, mapped) in [(1, 0x400), (4, 0x1000), (2, 0x6000), (8, 0x6000)] {
         assert_eq!(suppress_reserved_taunts(mapped, 0xf), 0);

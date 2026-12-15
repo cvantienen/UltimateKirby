@@ -1,3 +1,7 @@
+use crate as core_api;
+#[path = "mapper_model.rs"]
+mod mapper_model;
+use mapper_model::{suppress_reserved_taunts};
 // Existing regression cases for `manual_controls`. Kept outside the runtime code.
 use super::*;
 
@@ -18,7 +22,7 @@ fn stick_only_override_works_without_dpad_or_button_ownership_and_restores_input
     assert_eq!(frame.stick, [1.0, 0.0]);
     assert_eq!(frame.buttons.held & LEFT_STICK_DIRECTIONS, 1 << 21);
     assert_eq!(frame.buttons.held & MAPPER_A, MAPPER_A);
-    assert_ne!(frame.clear_autorepeat & LEFT_STICK_DIRECTIONS, 0);
+    assert_ne!(frame.owned_buttons & LEFT_STICK_DIRECTIONS, 0);
     let restored = overlay.apply_controls(human, physical, TurboOutput::default(), 0, 0, 0);
     assert_eq!(restored.stick, physical);
     assert_eq!(restored.buttons.held, human.held);
@@ -61,7 +65,7 @@ fn invalid_assist_stick_releases_direction_history_but_preserves_button_delivery
         assert_eq!(frame.buttons.pressed & MAPPER_A, MAPPER_A);
         assert_eq!(frame.buttons.released & LEFT_STICK_DIRECTIONS, 1 << 21);
         assert_eq!(
-            frame.clear_autorepeat & LEFT_STICK_DIRECTIONS,
+            frame.owned_buttons & LEFT_STICK_DIRECTIONS,
             LEFT_STICK_DIRECTIONS
         );
         let released = overlay.apply(
@@ -73,7 +77,7 @@ fn invalid_assist_stick_releases_direction_history_but_preserves_button_delivery
         );
         assert_eq!(released.stick, physical);
         assert_eq!(released.buttons.released & MAPPER_A, MAPPER_A);
-        assert_eq!(released.clear_autorepeat, 0);
+        assert_eq!(released.owned_buttons, 0);
     }
 }
 
@@ -425,7 +429,7 @@ fn walk_cap_clears_full_stick_direction_bits_and_returns_physical_input_on_exit(
         assert_eq!(frame.stick, [direction * 0.35, 0.0]);
         assert_eq!(frame.buttons.held & LEFT_STICK_DIRECTIONS, 0);
         assert_eq!(frame.buttons.held & MAPPER_A, MAPPER_A);
-        assert_ne!(frame.clear_autorepeat & LEFT_STICK_DIRECTIONS, 0);
+        assert_ne!(frame.owned_buttons & LEFT_STICK_DIRECTIONS, 0);
         let restored = overlay.apply_controls(human, physical, TurboOutput::default(), 0, 0, 0);
         assert_eq!(restored.stick, physical);
         assert_eq!(restored.buttons.held, human.held);

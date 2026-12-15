@@ -1,3 +1,4 @@
+
 # Project Instructions
 
 ## Project Scope
@@ -32,6 +33,22 @@
 - Avoid reviewing unrelated modules or explaining existing code unless necessary.
 - Run only the smallest relevant checks. dont ever build, workspace-wide tests, and repeated checks unless requested or necessary.
 - Do not perform additional cleanup or improvements outside the requested task.
+- 
+## Deterministic Execution and Performance Requirements
+- All automation must generate physically representable controller reports using standard buttons and analog stick coordinates.
+- Never directly modify mapped gameplay commands, fighter status, animation timing, physics, hitboxes, damage, transition availability or game mechanics.
+- Treat mapped input and resulting fighter actions as read-only feedback.
+- Never assume one controller callback equals one simulation frame.
+- Maintain separate simulation, motion, hitstop and input-delivery clocks.
+- Never discard legitimate human input because automation failed, state was unavailable or an observation became stale.
+- Target normal processing below 250 microseconds and 99th percentile processing below 750 microseconds, subject to hardware measurement.
+- Avoid steady-state heap allocations, blocking synchronization and synchronous filesystem operations during combat processing.
+- Every automated action must have explicit eligibility, expiration, cancellation and delivery-confirmation conditions.
+- Unknown or incomplete observations must result in conservative behavior.
+- Validate combat behavior through deterministic offline replay before live deployment.
+- Flag any implementation requiring executable modification or unsupported native writes before proceeding.
+- Preserve native gameplay rules and restrict development and validation to offline or authorized training environments.
+
 
 ## Completion
 - Briefly summarize changes, checks performed, and any remaining issues.

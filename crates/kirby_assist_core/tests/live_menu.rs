@@ -33,6 +33,9 @@ macro_rules! owned_menu_tests {
 
 #[path = "../../../src/live/settings_menu.rs"]
 mod live_menu;
+mod game_reader {
+    pub const PROJECTILE_CAPABILITIES_AVAILABLE: bool = false;
+}
 #[path = "../../../src/live/settings_menu/view.rs"]
 mod menu_view;
 

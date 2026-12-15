@@ -1,4 +1,8 @@
 //! Ledge watch, defensive-only shield and acknowledged tech clocks share one owner.
+use kirby_assist_core as core_api;
+#[path = "unit/mapper_model.rs"]
+mod mapper_model;
+use mapper_model::{mapped_guard};
 use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
 use kirby_assist_core::shared::controller::action_owner::Intent;
 use kirby_assist_core::shared::controller::action_owner::Owner;
@@ -9,7 +13,6 @@ use kirby_assist_core::policies::autopilot_guard::GuardHold;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::settings_menu::MenuSelection;
-use kirby_assist_core::shared::survival::tech_input::mapped_guard;
 use kirby_assist_core::shared::survival::tech_input::TechContext;
 use kirby_assist_core::shared::survival::tech_input::TechInput;
 use kirby_assist_core::shared::survival::tech_prediction::tech_gate_with_floor;

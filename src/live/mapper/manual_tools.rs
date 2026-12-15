@@ -309,11 +309,12 @@ pub(super) fn sample_turbo_and_pivot(
     // Read the trigger from PHYSICAL buttons, then consume
     // its taunt bits. Releasing returns the fresh physical
     // stick immediately, rather than forcing neutral.
-    let tick = state
-        .delivery
-        .policy_tick
-        .unwrap_or(state.delivery.raw_tick);
-    let can_move = fresh && state.delivery.policy_tick.is_some() && state.combat.turbo_ready;
+    let Some(tick) = state.delivery.policy_tick else {
+        state.combat.turbo = None;
+        state.combat.dash_pivot = None;
+        return (TurboOutput::default(), None);
+    };
+    let can_move = fresh && state.combat.turbo_ready;
     // The selected button binding alone activates Turbo t-bag.
     // L3 is not remapped to the L ledge-assist role.
     let turbo_held = policy_buttons & TURBO_TRIGGER != 0;
@@ -342,7 +343,6 @@ pub(super) fn sample_turbo_and_pivot(
     let pivot_context = state.combat.manual_context.filter(|_| {
         fresh
             && manual_scope
-            && state.delivery.policy_tick.is_some()
             && turbo_stick.is_none()
             && physical.held & !kirby_assist_core::manual_controls::LEFT_STICK_DIRECTIONS == 0
             && physical_right_stick
@@ -374,7 +374,6 @@ pub(super) fn sample_tools(
     state: &mut State,
     frame: &OverlayFrame,
     gate: &PollGate,
-    prep: &mut MapperPreparation,
 ) -> ToolSamples {
     let OverlayFrame {
         config,
@@ -407,9 +406,6 @@ pub(super) fn sample_tools(
     } else {
         0
     };
-    prep.reserved_dpad |=
-        menu_consumed & kirby_assist_core::shared::native_input::MAPPER_DPAD_BUTTONS;
-
     let damage = sample_damage_sticks(
         state,
         config,

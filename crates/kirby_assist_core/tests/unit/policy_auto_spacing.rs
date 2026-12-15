@@ -1,3 +1,7 @@
+use crate as core_api;
+#[path = "mapper_model.rs"]
+mod mapper_model;
+use mapper_model::{mapped_spacing_input};
 use super::*;
 use crate::fighters::native_states::status;
 
@@ -690,7 +694,6 @@ fn retreat_respects_ground_support_and_control() {
 
 #[test]
 fn spacing_packet_preserves_direction_and_does_not_shorten_manual_jump() {
-    use crate::shared::native_input::mapped_spacing_input;
     use crate::shared::native_input::MAPPED_ATTACK_HOLD_BITS;
     use crate::shared::native_input::MAPPED_JUMP;
     let (buttons, left, right) = mapped_spacing_input(0, true, [-1., 0.], [0.; 2]);
@@ -950,7 +953,7 @@ fn selected_cstick_direction_survives_native_spacing_packet() {
     for airborne in [false, true] {
         let c = context(airborne);
         let output = Spacing::default().sample(1, true, config(), c, enemy(-18., 0.));
-        let (buttons, left, right) = crate::shared::native_input::mapped_spacing_input(
+        let (buttons, left, right) = mapped_spacing_input(
             0, output.attack, output.controller.stick.unwrap(), output.right_stick);
         assert_ne!(buttons & crate::shared::native_input::MAPPED_ATTACK_HOLD_BITS, 0);
         assert_eq!(left, [-0.5, 0.]);
@@ -1004,10 +1007,10 @@ fn spacing_stays_put_out_of_range_even_with_ground_support() {
 #[test]
 fn directional_spacing_packets_never_fall_back_to_neutral_attack_axes() {
     for direction in [[1., 0.], [-1., 0.], [0., 1.], [0., -1.]] {
-        let (_, left, right) = crate::shared::native_input::mapped_spacing_input(0, true, [0.; 2], direction);
+        let (_, left, right) = mapped_spacing_input(0, true, [0.; 2], direction);
         assert_eq!(left, [direction[0] * 0.5, direction[1] * 0.5]);
         assert_eq!(right, direction);
-        let (_, release_left, release_right) = crate::shared::native_input::mapped_spacing_input(0, false, [-1., 0.], [0.; 2]);
+        let (_, release_left, release_right) = mapped_spacing_input(0, false, [-1., 0.], [0.; 2]);
         assert_eq!(release_left, [-1., 0.]);
         assert_eq!(release_right, [0.; 2]);
     }

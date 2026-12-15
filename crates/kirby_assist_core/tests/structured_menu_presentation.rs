@@ -17,6 +17,9 @@ macro_rules! owned_menu_tests {
     ($suite:ident; $($items:item)*) => {};
 }
 
+mod game_reader {
+    pub const PROJECTILE_CAPABILITIES_AVAILABLE: bool = false;
+}
 #[path = "../../../src/live/settings_menu/view.rs"]
 mod view;
 use view::PanelWidget;

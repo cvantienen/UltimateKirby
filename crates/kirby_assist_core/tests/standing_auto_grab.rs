@@ -603,6 +603,11 @@ fn close_roll_up_b_is_chosen_before_new_grab_in_front_across_or_behind_shield() 
                     ts,
                     None,
                 );
+                if !vulnerable {
+                    // Reaction admission requires a known opening.
+                    assert_eq!(reaction.owned, 0);
+                    continue;
+                }
                 assert_ne!(reaction.requested & MAPPER_B, 0, "own={own:#x} x={x}");
                 let fallback = grab.sample_standing_grab(
                     reaction.owned == 0,
@@ -689,7 +694,7 @@ fn a_failed_pending_grab_releases_for_a_same_observation_roll_fallback() {
     let out = engine.sample_simple(
         owner.allows(Owner::RollRead),
         &rules,
-        AssistSettings::default(),
+        AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() },
         context,
         rolled,
         None,
@@ -919,7 +924,7 @@ fn usable_up_b_wins_over_an_uncommitted_grab_proposal_without_mixed_input() {
             assert!(grab.target().is_none());
             assert!(owner.allows(Owner::RollRead));
             let out =
-                engine.sample_simple(true, &rules, AssistSettings::default(), context, ts, None);
+                engine.sample_simple(true, &rules, AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() }, context, ts, None);
             assert_ne!(
                 out.requested & MAPPER_B,
                 0,
@@ -952,7 +957,7 @@ fn usable_up_b_wins_over_an_uncommitted_grab_proposal_without_mixed_input() {
                 MAPPER_R,
                 SEQUENCE_BUTTONS,
             );
-            let mapped = overlay.apply_reaction_controls(
+            let mapped = overlay.apply_controls(
                 ButtonTrace::default(),
                 [0.; 2],
                 TurboOutput {
@@ -962,7 +967,6 @@ fn usable_up_b_wins_over_an_uncommitted_grab_proposal_without_mixed_input() {
                 0,
                 out.requested,
                 out.owned,
-                true,
             );
             assert_eq!(
                 mapped.buttons.held & MAPPER_R,

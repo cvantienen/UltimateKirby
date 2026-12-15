@@ -1,4 +1,8 @@
 //! Actual ledge recipe, delayed native Grab, and tech/mapper handoff regressions.
+use kirby_assist_core as core_api;
+#[path = "unit/mapper_model.rs"]
+mod mapper_model;
+use mapper_model::{mapped_automatic_actions, mapped_guard};
 use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
 use kirby_assist_core::shared::controller::action_owner::Intent;
 use kirby_assist_core::shared::controller::action_owner::Owner;
@@ -17,7 +21,6 @@ use kirby_assist_core::sequence_config::Action;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::sequence_config::RangeCheck;
 use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::shared::survival::tech_input::mapped_guard;
 use kirby_assist_core::shared::survival::tech_input::TechContext;
 use kirby_assist_core::shared::survival::tech_input::TechInput;
 use kirby_assist_core::shared::survival::tech_input::TechOutput;
@@ -357,39 +360,17 @@ fn a_tech_preempts_committed_automatic_modes_and_keeps_mapped_guard_override_ava
     }
 }
 #[test]
-fn fresh_tech_rearms_raw_guard_after_an_automatic_mode_filtered_its_native_guard() {
+fn guard_needs_a_release_before_a_second_press() {
     for layout in [ControlLayout::Default, ControlLayout::Brother] {
         let guard = layout.physical_buttons(MAPPER_ZR);
         let mut overlay = ManualOverlay::default();
-        let physical = ButtonTrace::default();
-        let still = overlay.apply_reaction_controls(
-            physical,
-            [0.; 2],
-            TurboOutput { stick: None },
-            0,
-            guard,
-            guard,
-            false,
-        );
-        assert_ne!(still.buttons.pressed & guard, 0);
-        // Raw Guard stayed held; an automatic post-filter removed native Guard.
-        let mut tech = TechInput::default();
-        assert!(tech.sample(true, true, 40, tc(0., false)).press);
-        overlay.rearm_tech_guard(guard, physical);
-        let fresh = overlay.apply_reaction_controls(
-            physical,
-            [0.; 2],
-            TurboOutput { stick: None },
-            0,
-            guard,
-            guard,
-            false,
-        );
-        assert_ne!(
-            fresh.buttons.pressed & guard,
-            0,
-            "new tech must not inherit the old raw hold"
-        );
+        let mut poll = |requested| overlay.apply_controls(
+            ButtonTrace::default(), [0.; 2], TurboOutput::default(), 0, requested, guard,
+        ).buttons;
+        assert_eq!(poll(guard).pressed, guard);
+        assert_eq!(poll(guard).pressed, 0);
+        assert_eq!(poll(0).released, guard);
+        assert_eq!(poll(guard).pressed, guard);
     }
 }
 

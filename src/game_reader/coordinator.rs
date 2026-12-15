@@ -8,6 +8,8 @@ use std::{sync::{atomic::{AtomicU64, Ordering}, Mutex}, time::Instant};
 
 static SAMPLER: Mutex<Sampler> = Mutex::new(Sampler::new());
 static REVISION: AtomicU64 = AtomicU64::new(0);
+// A revocation can race a sampler lock. Retain the revision of the actual capture.
+static PUBLISHED_REVISION: AtomicU64 = AtomicU64::new(0);
 
 pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Option<MatchSample> {
     let config = CONFIG.get()?;
@@ -31,21 +33,6 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         invalidate();
         return None;
     }
-    let recent = SAMPLER.try_lock().ok()?.recent(Instant::now());
-    if let Some(sample) = recent {
-        if observations::valid_local_route(sample.local, index)
-            && local_in_play(sample.local)
-            && sample.fighter(sample.local, Instant::now()).is_some_and(|fighter| {
-                !matches!(fighter.status,
-                    kirby_assist_core::fighters::native_states::status::DEAD
-                        | kirby_assist_core::fighters::native_states::status::REBIRTH)
-            })
-        {
-            return Some(sample);
-        }
-        suspend();
-        return None;
-    }
     let Some(ids) = observations::fighter_ids() else {
         suspend();
         return None;
@@ -65,8 +52,11 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
     let mut collected = [None; CAPACITY];
     let profile = super::capture_profile::INDEPENDENT;
     let mut source = NativeSource::with_surfaces(profile.surfaces || recording_enabled);
-    for (slot, id) in ids.into_iter().enumerate() {
-        let Some(id) = id else { continue };
+    // Read the selected fighter first so an invalid local route avoids an opponent scan.
+    let slots = (0..CAPACITY).filter(|&slot| ids[slot] == Some(local))
+        .chain((0..CAPACITY).filter(|&slot| ids[slot] != Some(local)));
+    for slot in slots {
+        let Some(id) = ids[slot] else { continue };
         if controller::connected(controller) == 0
             || observations::battle_menu_ready_go() != Some(true)
         {
@@ -80,6 +70,12 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
                 }
                 fighter
             });
+            if id == local && !recording_enabled && !config.battle_log_enabled
+                && !collected[slot].is_some_and(in_play)
+            {
+                suspend();
+                return None;
+            }
         }
     }
     struct CopiedSource([Option<FighterSample>; CAPACITY]);
@@ -108,6 +104,7 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
         sampler.invalidate();
         return None;
     }
+    PUBLISHED_REVISION.store(revision, Ordering::Release);
     drop(sampler);
     if controller::connected(controller) == 0
         || observations::battle_menu_ready_go() != Some(true)
@@ -138,27 +135,16 @@ pub unsafe fn sample_mapper(wrapper: *mut std::ffi::c_void, index: i32) -> Optio
             super::recorder::observe(sample, &objects[..count]);
         }
     }
-    let admitted = sample.filter(|sample| sample.fighter(local, Instant::now()).is_some_and(|fighter| {
-        !matches!(fighter.status, kirby_assist_core::fighters::native_states::status::DEAD
-            | kirby_assist_core::fighters::native_states::status::REBIRTH)
-    }));
+    if REVISION.load(Ordering::Acquire) != revision { return None; }
+    let admitted = sample.filter(|sample| sample.fighter(local, Instant::now()).is_some_and(in_play));
     if admitted.is_none() { suspend(); }
     admitted
 }
 
-unsafe fn local_in_play(id: u32) -> bool {
+fn in_play(fighter: FighterSample) -> bool {
     use kirby_assist_core::fighters::native_states::status;
-    let game = super::native::module_accessor(id);
-    if !super::native::is_active(id) || !super::native::object_pointer_aligned(game)
-        || super::native::battle_object_id(game) != id {
-        return false;
-    }
-    let current = super::native::status_kind(game);
-    !matches!(current, status::DEAD | status::REBIRTH | status::STANDBY)
-        && !(status::ENTRY..=status::LOSE).contains(&current)
-        && super::native::is_active(id)
-        && super::native::module_accessor(id) == game
-        && super::native::battle_object_id(game) == id
+    !matches!(fighter.status, status::DEAD | status::REBIRTH | status::STANDBY)
+        && !(status::ENTRY..=status::LOSE).contains(&fighter.status)
 }
 
 fn record_stocks(fighter: &mut FighterSample, read: impl FnOnce() -> Option<u64>) {
@@ -192,7 +178,8 @@ pub(crate) fn packet_fence() -> Option<(u64, u64, Instant)> {
     let revision = REVISION.load(Ordering::Acquire);
     let sampler = SAMPLER.try_lock().ok()?;
     let latest = sampler.latest?;
-    (REVISION.load(Ordering::Acquire) == revision)
+    (PUBLISHED_REVISION.load(Ordering::Acquire) == revision
+        && REVISION.load(Ordering::Acquire) == revision)
         .then_some((sampler.generation(), revision, latest.captured))
 }
 
@@ -214,13 +201,16 @@ pub fn invalidate() {
 }
 
 pub fn latest() -> Option<MatchSample> {
-    let sample = SAMPLER.try_lock().ok()?.latest?;
+    let sampler = SAMPLER.try_lock().ok()?;
+    let revision = PUBLISHED_REVISION.load(Ordering::Acquire);
+    if REVISION.load(Ordering::Acquire) != revision { return None; }
+    let sample = sampler.latest?;
     let fighter = sample.fighter(sample.local, Instant::now())?;
     if matches!(fighter.status, kirby_assist_core::fighters::native_states::status::DEAD
         | kirby_assist_core::fighters::native_states::status::REBIRTH) {
         return None;
     }
-    Some(sample)
+    (REVISION.load(Ordering::Acquire) == revision).then_some(sample)
 }
 
 pub fn metrics() -> super::sampling::Metrics {

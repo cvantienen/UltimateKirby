@@ -16,7 +16,7 @@ struct Wrapper {
 }
 
 #[test]
-fn held_mode_pipeline_preserves_safety_and_reserves_failed_overlay_inputs() {
+fn held_mode_pipeline_preserves_safety_and_passes_failed_overlay_inputs() {
     let modes = include_str!("../../../src/live/mapper/physical_menu.rs");
     let apply = modes.split("pub(super) fn apply_menu_modes(").nth(1).unwrap();
     for reset in ["state.survival.tech_input = None", "state.survival.tech_output =",
@@ -28,10 +28,13 @@ fn held_mode_pipeline_preserves_safety_and_reserves_failed_overlay_inputs() {
     assert!(lifecycle.contains("if !modes.retain_suspended_out_of_shield()"));
     let admission = include_str!("../../../src/live/mapper/admission.rs");
     assert!(admission.contains("fallback_menu_buttons("));
-    assert!(admission.contains("let Ok(mut state) = STATE.try_lock() else"));
-    let live = include_str!("../../../src/live.rs");
-    let fallback = live.split("if preparation.restore.is_none() {").nth(1).unwrap();
-    assert!(fallback.find("mapper::prepare_standalone_menu").unwrap() < fallback.find("original!()").unwrap());
+    assert!(admission.contains("let mut state = STATE.try_lock().ok()?;"));
+    let mapper = include_str!("../../../src/live/mapper.rs");
+    let fallback = mapper.split("if prep.restore.is_none() {").nth(1).unwrap();
+    assert!(fallback.trim_start().starts_with("return Poll::Pass;"));
+    let gate = mapper.find("if !gate.fresh || !gate.manual_scope").unwrap();
+    assert!(gate < mapper.find("let mut samples = sample_tools(").unwrap());
+    assert!(admission.contains("battle_active && passive_execution()"));
 }
 
 #[test]
@@ -39,17 +42,20 @@ fn leased_mapper_exits_capture_final_output_without_resampling_physical_packets(
     let live = include_str!("../../../src/live.rs");
     let map = live.split("unsafe fn map_controls(").nth(1).unwrap()
         .split("// Exported ControlModule symbol").next().unwrap();
-    let lease = map.split("impl Drop for RecordingLease").nth(1).unwrap()
-        .split("let _recording_lease").next().unwrap();
+    let delivery = include_str!("../../../src/live/mapper/delivery.rs");
+    let lease = delivery.split("impl Drop for RecordingLease").nth(1).unwrap();
     assert!(map.find("game::sample_mapper").unwrap() < map.find("controller::selected_controller").unwrap());
     assert!(map.find("coordinator_capture_current").unwrap() < map.find("controller::selected_controller").unwrap());
-    assert!(lease.find("game::local_packet").unwrap() < lease.find("if let Some(sample)").unwrap());
+    let active = map.split("let _recording_lease").nth(1).unwrap();
+    assert_eq!(active.matches("original!()").count(), 1);
+    assert!(active.find("mapper::prepare_poll").unwrap() < active.find("original!()").unwrap());
+    assert!(active.find("original!()").unwrap() < active.find("poll.finish").unwrap());
     assert!(lease.find("is_aligned()").unwrap() < lease.find("controller::mapped_inputs").unwrap());
     assert!(lease.find("queries::recording_enabled()").unwrap() < lease.find("controller::mapped_inputs").unwrap());
     assert!(lease.find("queries::final_mapped").unwrap() < lease.find("queries::finish").unwrap());
+    assert_eq!(lease.matches("controller::mapped_inputs").count(), 1);
     assert!(!lease.contains("controller_from_wrapper"));
     assert!(!lease.contains("trace("));
-    assert_eq!(map.matches("mapper::restore_passthrough(saved, index)").count(), 7);
     let mapper = include_str!("../../../src/live/mapper.rs");
     let restore = mapper.split("pub(super) unsafe fn restore_passthrough(").nth(1).unwrap()
         .split("unsafe fn compose_overlay").next().unwrap();
@@ -70,11 +76,11 @@ fn native_entrypoints_preserve_callback_exclusion() {
         .split("unsafe fn observe_master_presence(").next().unwrap();
     assert!(commands.find("CallbackGuard::acquire(&COMMAND_CALLBACK)").unwrap()
         < commands.find("original!()").unwrap());
-    assert_eq!(commands.matches("game::object_pointer_aligned(object)").count(), 3);
+    assert_eq!(commands.matches("game::object_pointer_aligned(object)").count(), 1);
     assert!(!commands.contains("object.is_aligned()"));
     assert!(commands.find("MAPPING_CALLBACK.load(Ordering::Acquire)").unwrap()
         < commands.find("observe_master_presence(").unwrap());
-    assert!(commands.find("game::module_accessor(id) == object").unwrap()
+    assert!(commands.find("game::module_accessor(id) != object").unwrap()
         < commands.find("observe_master_presence(").unwrap());
     let observe = include_str!("../../../src/game_reader/live/observation.rs");
     let entry = observe.split("pub(super) unsafe fn observe_fighter(").nth(1).unwrap();
@@ -98,12 +104,10 @@ fn hid_worker_does_not_read_native_scene_or_fighter_memory() {
     assert!(!worker.contains("observations::"));
     assert!(!worker.contains("game::module_accessor"));
     assert!(!worker.contains("game::status_kind"));
-    let live = include_str!("../../../src/live.rs");
-    let mapper = live.split("unsafe fn map_controls(").nth(1).unwrap()
-        .split("unsafe fn observe_commands(").next().unwrap();
-    assert!(mapper.find("mapper::admit_mapper_callback").unwrap()
+    let mapper = include_str!("../../../src/live/mapper.rs");
+    assert!(mapper.find("admission::admit_mapper_callback").unwrap()
         < mapper.find("feature_activity_allowed()").unwrap());
-    assert!(!mapper.split("mapper::admit_mapper_callback").next().unwrap()
+    assert!(!mapper.split("admission::admit_mapper_callback").next().unwrap()
         .contains("!RUNTIME_ENABLED.load"));
 }
 
@@ -130,31 +134,46 @@ fn native_scene_publication_and_contended_sampling_fail_closed() {
     let sampling = prepare.find("if !update_mapper_menu_and_input(").unwrap();
     let passthrough = prepare[sampling..].find("return Some(prep);").unwrap() + sampling;
     assert!(sampling < passthrough && passthrough < prepare.find("refresh_selected_fighter(index)").unwrap());
-    let map = live.split("unsafe fn map_controls(").nth(1).unwrap()
-        .split("unsafe fn observe_commands(").next().unwrap();
+    let map = mapper.split("unsafe fn prepare_poll(").nth(1).unwrap();
     let handoff = map.find("training::finish_passthrough(training_test_mode)").unwrap();
     let blocked = map[handoff..].find("if TRAINING_PASSTHROUGH.load(Ordering::Acquire)").unwrap() + handoff;
-    assert!(blocked < map.find("mapper::prepare_mapper_overlay(").unwrap());
+    assert!(blocked < map.find("prepare_mapper_overlay(").unwrap());
 }
 
 #[test]
-fn native_mapped_adapter_applies_owned_packet_without_changing_axis_layout() {
+fn raw_overlay_only_changes_controller_reports_and_restores_them() {
     use kirby_assist_core::shared::native_input::*;
-    let mut mapped = controller::MappedInputs {
-        buttons: MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL | MAPPED_GUARD_HOLD,
-        left_x: 127,
-        left_y: -127,
-        right_x: -99,
-        right_y: 88,
-    };
-    controller::apply_output_adjustments(&mut mapped, &MapperOutputAdjustments {
-        left_stick: Some([-0.5, 0.25]),
-        right_stick: Some([0.; 2]),
-        literal_request: Some(MAPPER_R),
-        ..Default::default()
-    });
-    assert_eq!(mapped.buttons, MAPPED_CATCH | MAPPED_GUARD | MAPPED_GUARD_HOLD);
-    assert_eq!([mapped.left_x, mapped.left_y, mapped.right_x, mapped.right_y], [-63, 31, 0, 0]);
+    let mut native: controller::Controller = unsafe { std::mem::zeroed() };
+    native.autorepeat = [3, 4, 5];
+    native.npad = 2;
+    native.current_buttons = MAPPER_A | MAPPER_L;
+    native.just_down = native.current_buttons;
+    native.left_trigger = 0.6;
+    unsafe {
+        let saved = controller::consume_menu_input(&mut native, MAPPER_L).unwrap();
+        assert_eq!(native.current_buttons, MAPPER_A);
+        assert_eq!(native.just_down, MAPPER_A);
+        assert_eq!(native.left_trigger, 0.);
+        assert_eq!(native.autorepeat, [3, 4, 5]);
+        saved.apply(ButtonTrace {
+            held: MAPPER_A | MAPPER_DPAD_UP | MAPPER_DPAD_DOWN | (1 << 31),
+            previous: MAPPER_A | MAPPER_DPAD_LEFT | MAPPER_DPAD_RIGHT,
+            pressed: u32::MAX,
+            released: u32::MAX,
+        }, [-2., 0.4], [0., 2.], 0);
+        assert_eq!(native.current_buttons, MAPPER_A);
+        assert_eq!(native.previous_buttons, MAPPER_A);
+        assert_eq!(native.just_down | native.just_release, 0);
+        assert_eq!(native.left_trigger, 0.6);
+        assert_eq!([native.left_stick_x, native.left_stick_y], [-1., 0.4]);
+        assert_eq!([native.right_stick_x, native.right_stick_y], [0., 1.]);
+        saved.restore();
+    }
+    assert_eq!(native.current_buttons, MAPPER_A | MAPPER_L);
+    assert_eq!(native.just_down, native.current_buttons);
+    assert_eq!(native.left_trigger, 0.6);
+    assert_eq!(native.autorepeat, [3, 4, 5]);
+    assert_eq!(native.npad, 2);
 }
 
 #[test]
@@ -288,7 +307,6 @@ fn restores_all_overlaid_controller_fields_without_touching_other_fields() {
         physical,
         stick: [0.25, -0.5],
         right_stick: [-0.75, 1.0],
-        autorepeat: 16,
         triggers: [0.3, 0.6],
     };
     unsafe {
@@ -307,6 +325,47 @@ fn restores_all_overlaid_controller_fields_without_touching_other_fields() {
         [controller.left_trigger, controller.right_trigger],
         [0.3, 0.6]
     );
-    assert_eq!(controller.autorepeat, [16, 42, 43]);
+    assert_eq!(controller.autorepeat, [99, 42, 43]);
     assert_eq!(controller.npad, 7);
+}
+
+#[test]
+fn report_writes_stay_in_bounds_and_invalid_sticks_preserve_all_bytes() {
+    use controller::Controller;
+    use kirby_assist_core::shared::native_input::*;
+    use std::mem::{offset_of, size_of};
+    #[repr(align(16))]
+    struct Buffer([u8; size_of::<Controller>() + 32]);
+    let mut bytes = Buffer([0x35; size_of::<Controller>() + 32]);
+    let controller = unsafe { bytes.0.as_mut_ptr().add(16).cast::<Controller>() };
+    let original = bytes.0;
+    let allowed = [
+        offset_of!(Controller, current_buttons), offset_of!(Controller, previous_buttons),
+        offset_of!(Controller, just_down), offset_of!(Controller, just_release),
+        offset_of!(Controller, left_stick_x), offset_of!(Controller, left_stick_y),
+        offset_of!(Controller, right_stick_x), offset_of!(Controller, right_stick_y),
+        offset_of!(Controller, left_trigger), offset_of!(Controller, right_trigger),
+    ];
+    unsafe {
+        let saved = controller::consume_menu_input(controller, MAPPER_L | MAPPER_R).unwrap();
+        let report = ButtonTrace { held: MAPPER_A, previous: MAPPER_B, pressed: 0, released: 0 };
+        assert!(saved.apply(report, [-1., 0.5], [0.25, 1.], MAPPER_L | MAPPER_R));
+        for (i, byte) in bytes.0.iter().enumerate() {
+            if !allowed.iter().any(|&offset| (16 + offset..20 + offset).contains(&i)) {
+                assert_eq!(*byte, original[i], "unexpected write at {i}");
+            }
+        }
+        saved.restore();
+        assert_eq!(bytes.0, original);
+        let saved = controller::ControllerRestore {
+            controller, physical: controller::trace(controller),
+            stick: controller::left_stick(controller), right_stick: controller::right_stick(controller),
+            triggers: controller::triggers(controller),
+        };
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(!saved.apply(report, [bad, 0.], [0.; 2], MAPPER_L));
+            assert!(!saved.apply(report, [0.; 2], [0., bad], MAPPER_R));
+            assert_eq!(bytes.0, original);
+        }
+    }
 }

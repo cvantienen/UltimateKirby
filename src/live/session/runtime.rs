@@ -75,7 +75,23 @@ pub(super) fn reset_state(state: &mut State, retain_battle_presentation: bool) {
     }
 }
 
-/// Validates the packet again after native mapping, before any output mutation.
+/// Retain the queued receipt on contention. The next mapper poll retries before
+/// advancing any input or policy state. The lock is held only by that callback.
+pub(super) fn drain_delivery<'a, T>(
+    pending: &'a std::sync::Mutex<Option<T>>,
+    state: &std::sync::Mutex<State>,
+    apply: impl FnOnce(&mut State, T),
+) -> Option<std::sync::MutexGuard<'a, Option<T>>> {
+    let mut slot = pending.try_lock().ok()?;
+    if slot.is_some() {
+        let mut state = state.try_lock().ok()?;
+        apply(&mut state, slot.take()?);
+    }
+    // Reserve the empty slot before any physical report is overlaid.
+    Some(slot)
+}
+
+/// Accept feedback only for the session and observation that submitted the report.
 pub(super) fn mapper_output_current(
     state: &State,
     index: i32,

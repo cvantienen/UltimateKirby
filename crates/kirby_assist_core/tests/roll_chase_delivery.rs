@@ -39,7 +39,7 @@ fn timeline() -> InputTimeline {
     )
 }
 #[test]
-fn reaction_chase_gets_a_fresh_full_stick_flick_despite_a_previously_held_direction() {
+fn reaction_chase_preserves_a_held_direction_without_a_phantom_flick() {
     for (x, bit) in [(1., 1 << 21), (-1., 1 << 23)] {
         let physical = ButtonTrace {
             held: bit,
@@ -52,17 +52,16 @@ fn reaction_chase_gets_a_fresh_full_stick_flick_despite_a_previously_held_direct
             stick: Some([x, 0.]),
             ..Default::default()
         };
-        let first = overlay.apply_reaction_controls(
+        let first = overlay.apply_controls(
             physical,
             [x, 0.],
             command,
             0,
             0,
             SEQUENCE_BUTTONS,
-            true,
         );
-        assert_eq!(first.buttons.pressed & bit, bit);
-        assert_eq!(first.buttons.previous & bit, 0);
+        assert_eq!(first.buttons.pressed & bit, 0);
+        assert_eq!(first.buttons.previous & bit, bit);
         assert_eq!(first.stick, [x, 0.]);
         assert_eq!(
             first.buttons.held & GAMEPLAY_BUTTONS,
@@ -70,14 +69,13 @@ fn reaction_chase_gets_a_fresh_full_stick_flick_despite_a_previously_held_direct
             "no invented jump/guard/attack"
         );
         for _ in 0..8 {
-            let next = overlay.apply_reaction_controls(
+            let next = overlay.apply_controls(
                 physical,
                 [x, 0.],
                 command,
                 0,
                 0,
                 SEQUENCE_BUTTONS,
-                true,
             );
             assert_eq!(
                 next.buttons.pressed & bit,
@@ -96,10 +94,10 @@ fn partial_drift_and_non_reaction_grab_or_ledge_paths_keep_their_existing_histor
         previous: bit,
         ..Default::default()
     };
-    for (reaction, strength, buttons) in [(true, 0.5, 0), (false, 1., 0), (false, 0., MAPPER_R)] {
+    for (strength, buttons) in [(0.5, 0), (1., 0), (0., MAPPER_R)] {
         let mut overlay = ManualOverlay::default();
         overlay.apply_controls(physical, [1., 0.], TurboOutput::default(), 0, 0, 0);
-        let out = overlay.apply_reaction_controls(
+        let out = overlay.apply_controls(
             physical,
             [1., 0.],
             TurboOutput {
@@ -109,7 +107,6 @@ fn partial_drift_and_non_reaction_grab_or_ledge_paths_keep_their_existing_histor
             0,
             buttons,
             SEQUENCE_BUTTONS,
-            reaction,
         );
         assert_eq!(out.buttons.pressed & bit, 0);
         if buttons != 0 {
@@ -175,7 +172,7 @@ fn neutral_shield_release_still_suppresses_human_directions_before_chase_starts(
         None,
         0.,
     );
-    let out = overlay.apply_reaction_controls(
+    let out = overlay.apply_controls(
         physical,
         [1., -1.],
         TurboOutput {
@@ -185,7 +182,6 @@ fn neutral_shield_release_still_suppresses_human_directions_before_chase_starts(
         0,
         waiting.requested,
         waiting.owned,
-        true,
     );
     assert_eq!(out.stick, [0.; 2]);
     assert_eq!(
@@ -199,7 +195,7 @@ fn neutral_shield_release_still_suppresses_human_directions_before_chase_starts(
         None,
         0.,
     );
-    let out = overlay.apply_reaction_controls(
+    let out = overlay.apply_controls(
         physical,
         [1., -1.],
         TurboOutput {
@@ -209,7 +205,6 @@ fn neutral_shield_release_still_suppresses_human_directions_before_chase_starts(
         0,
         chase.requested,
         chase.owned,
-        true,
     );
     assert_eq!(out.stick, [1., 0.]);
     assert_eq!(out.buttons.pressed & (1 << 21), 1 << 21);

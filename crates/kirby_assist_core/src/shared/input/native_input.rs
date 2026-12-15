@@ -10,7 +10,6 @@
 use crate::live_input::{HID_A, HID_B, HID_L, HID_R, HID_X, HID_Y, HID_ZL, HID_ZR};
 use crate::shared::controller::action_owner::Owner;
 use crate::shared::observations::gameplay::ControllerOutput;
-use crate::shared::survival::tech_input::{self, TechOutput};
 
 // MappedInputs::buttons is a different word from ControlModule button IDs.
 // Pinned HDR ext.rs a8f98eace1c6a7b45c88cb3f0ac1ef05426624dc, Buttons.
@@ -38,8 +37,6 @@ pub const MAPPED_TAUNT_SIDES: u32 = 0x6000;
 pub const MAPPED_ATTACK_RAW: u32 = 0x200;
 /// `MAPPED_ATTACK_HOLD_BITS` is a configuration value used by the Smash runtime.
 pub const MAPPED_ATTACK_HOLD_BITS: u32 = MAPPED_ATTACK | MAPPED_ATTACK_RAW;
-/// `MAPPED_CSTICK_BUTTON` is a configuration value used by the Smash runtime.
-const MAPPED_CSTICK_BUTTON: u32 = 0x80;
 /// `NPAD_ID_HANDHELD` from libnx's `hid.h`.
 pub const HANDHELD_NPAD_ID: u32 = 0x20;
 
@@ -192,36 +189,6 @@ pub fn sequence_flick_consumption(owned: u32, walking: bool) -> u32 {
     )
 }
 
-/// Raw source buttons/axes were already masked before native mapping. Preserve
-/// its action result: e.g. Grab can contain Guard/Attack flags and ZL is Jump in
-/// the canonical recipe layout. Only suppress an unrequested physical C-stick.
-pub fn mapped_sequence_cstick(buttons: u32, right: [f32; 2]) -> u32 {
-    if right.map(mapped_stick_axis) == [0; 2] {
-        buttons & !MAPPED_CSTICK_BUTTON
-    } else {
-        buttons
-    }
-}
-
-/// Fixed automatic and authored sequence tapes own all raw sources. Remove
-/// unrequested jump/shield output that can turn a dash/Up-B into a jump/roll.
-/// An explicit sequence jump request must also survive native mapper history as
-/// a mapped jump edge; otherwise a one-frame recipe pulse can be lost entirely.
-pub fn mapped_automatic_actions(buttons: u32, requested: u32) -> u32 {
-    let mut result = buttons;
-    if requested & SEQUENCE_JUMP_BUTTONS != 0 {
-        // The selected tape's short-hop metadata is applied separately. Native
-        // paired-button/history flags must not shorten an explicit full hop.
-        result = (result & !MAPPED_JUMP_MINI) | MAPPED_JUMP;
-    } else {
-        result &= !(MAPPED_JUMP | MAPPED_JUMP_MINI);
-    }
-    if requested & SEQUENCE_GUARD_INPUTS == 0 {
-        result &= !(MAPPED_GUARD | MAPPED_GUARD_HOLD);
-    }
-    result
-}
-
 /// A fully owned input tape supplies its own buttons exclusively. Native safety
 /// must win owner selection, rather than being mixed into another owner's tape.
 pub fn selected_requests(owned: u32, selected: u32, other: u32) -> u32 {
@@ -276,12 +243,6 @@ pub fn mapped_stick_axis(axis: f32) -> i8 {
     } else {
         0
     }
-}
-
-/// Reject stale automation without erasing the player's physical movement.
-/// Action buttons remain suppressed because the native mapper saw stale input.
-pub fn stale_overlay_sticks(left: [f32; 2], right: [f32; 2]) -> ([i8; 2], [i8; 2]) {
-    (left.map(mapped_stick_axis), right.map(mapped_stick_axis))
 }
 
 /// Select the largest signed-byte stick value strictly below native dash entry.
@@ -399,6 +360,26 @@ impl ControlLayout {
     }
 }
 
+/// Spacing must yield to a physical jump before the game maps the buttons.
+/// Align both sticks for a directional attack, retaining movement on release.
+pub fn spacing_controls(
+    layout: ControlLayout,
+    held: u32,
+    requested: u32,
+    left: [f32; 2],
+    right: [f32; 2],
+) -> (u32, [f32; 2], [f32; 2]) {
+    let jumping = held & layout.physical_buttons(SEQUENCE_JUMP_BUTTONS) != 0;
+    let directional = right.iter().all(|v| v.is_finite()) && right.iter().any(|v| v.abs() > 0.5);
+    if jumping {
+        (requested & !MAPPER_A, left, [0.; 2])
+    } else if directional {
+        (requested | MAPPER_A, right.map(|axis| axis * 0.5), right)
+    } else {
+        (requested, left, [0.; 2])
+    }
+}
+
 /// Battle fallback still reserves built-in assist keys without a fighter proposal.
 pub fn fallback_menu_buttons(
     layout: ControlLayout,
@@ -411,18 +392,6 @@ pub fn fallback_menu_buttons(
     } else {
         consumed & !builtin
     })
-}
-
-/// Mapped action bits, distinct from the physical MAPPER_* button positions.
-/// Pinned HDR dynamic/src/ext.rs Buttons: Jump=0x4, JumpMini=0x40.
-/// Annotate an existing mapped jump only when its owner requested a short hop;
-/// never manufacture a jump, attack, or shield input.
-pub fn mapped_short_hop(buttons: u32, requested: bool) -> u32 {
-    if requested && buttons & MAPPED_JUMP != 0 {
-        buttons | MAPPED_JUMP_MINI
-    } else {
-        buttons
-    }
 }
 
 /// Bind the configured physical controller to its current game mapper slot.
@@ -469,96 +438,6 @@ pub fn menu_mapper_buttons(hid: u64) -> u32 {
         | bits_if(hid & (1 << 13) != 0, MAPPER_DPAD_UP)
         | bits_if(hid & (1 << 14) != 0, MAPPER_DPAD_RIGHT)
         | bits_if(hid & (1 << 15) != 0, MAPPER_DPAD_DOWN)
-}
-
-/// Preserve an explicitly requested A input after native mapper/history
-/// filtering. Pinned HDR dynamic/src/ext.rs Buttons: Attack=1, AttackRaw=0x200.
-/// This is a held input word, not command flags or repeated trigger edges.
-/// No ownership/input request means the original mapper output is untouched.
-pub fn mapped_attack_hold(buttons: u32, requested: bool) -> u32 {
-    if requested {
-        buttons | MAPPED_ATTACK_HOLD_BITS
-    } else {
-        buttons
-    }
-}
-
-/// Spacing owns attacks but deliberately preserves the player's mapped jump.
-/// C-stick attacks retain their direction source independently of retreat drift.
-pub fn mapped_spacing_attack(buttons: u32, attack: bool, cstick: bool) -> u32 {
-    let clean = buttons
-        & !(MAPPED_ATTACK_HOLD_BITS
-            | MAPPED_CSTICK_BUTTON
-            | MAPPED_SPECIAL
-            | MAPPED_GUARD
-            | MAPPED_GUARD_HOLD
-            | MAPPED_CATCH);
-    mapped_attack_hold(clean, attack) | bits_if(attack && cstick, MAPPED_CSTICK_BUTTON)
-}
-
-/// Final spacing packet, applied after movement caps and native mapping.
-/// Preserve the selected C-stick independently of walking and native flick filtering.
-/// `left` and `right` must be the selected spacing packet, not physical axes.
-pub fn mapped_spacing_input(
-    buttons: u32,
-    attack: bool,
-    left: [f32; 2],
-    right: [f32; 2],
-) -> (u32, [f32; 2], [f32; 2]) {
-    // Do not turn a physical jump into the engine's jump+attack short-hop macro.
-    let attack = attack && buttons & (MAPPED_JUMP | MAPPED_JUMP_MINI) == 0;
-    let cstick =
-        attack && right.iter().all(|v| v.is_finite()) && right.iter().any(|v| v.abs() > 0.5);
-    // Native AttackRaw also reads the main-stick axis. Keep it aligned with
-    // the C-stick so mapper filtering cannot turn a directional attack into jab/nair.
-    let left = if cstick {
-        [right[0] * 0.5, right[1] * 0.5]
-    } else {
-        left
-    };
-    (
-        mapped_spacing_attack(buttons, attack, cstick),
-        left,
-        if cstick { right } else { [0.; 2] },
-    )
-}
-
-/// Clear stale shield history only after the caller verifies no guard request remains.
-pub fn mapped_guard_release(buttons: u32) -> u32 {
-    buttons & !(MAPPED_GUARD | MAPPED_GUARD_HOLD)
-}
-
-/// Final literal controller actions, after raw-source/history filtering. The
-/// caller supplies only selected, owned buttons still present in its raw packet.
-/// These are held input bits; no command flags, move/state writes or new edges.
-pub fn mapped_literal_buttons(buttons: u32, requested: u32) -> u32 {
-    let mut mapped = buttons;
-    // A fully owned packet must not inherit unrelated native mapped actions
-    // from a held physical button or the mapper's preceding history.
-    if requested & MAPPER_A == 0 {
-        mapped &= !MAPPED_ATTACK_HOLD_BITS;
-    }
-    if requested & MAPPER_B == 0 {
-        mapped &= !MAPPED_SPECIAL;
-    }
-    // Fully owned neutral/attack frames release the preceding shield too.
-    // Otherwise mapper hold history can outlive the raw ZR release and prevent
-    // the next authored move from leaving shield.
-    if requested & SEQUENCE_GUARD_INPUTS == 0 {
-        mapped &= !(MAPPED_GUARD | MAPPED_GUARD_HOLD);
-    }
-    // A grounded sequence Grab needs the native Catch+Guard combination. Catch
-    // alone can be left as a post-map bit and the game will continue into jab;
-    // shield-grab sequences already carry Guard through their ZR request.
-    let catch =
-        requested & MAPPER_R != 0 || requested & (MAPPER_A | MAPPER_ZR) == (MAPPER_A | MAPPER_ZR);
-    if !catch {
-        mapped &= !MAPPED_CATCH;
-    }
-    mapped_attack_hold(mapped, requested & MAPPER_A != 0)
-        | bits_if(requested & MAPPER_B != 0, MAPPED_SPECIAL)
-        | bits_if(requested & MAPPER_R != 0, MAPPED_CATCH | MAPPED_GUARD)
-        | bits_if(requested & MAPPER_ZR != 0, MAPPED_GUARD)
 }
 
 /// Receipt requirements resolved only for the winning proposal.
@@ -626,59 +505,6 @@ impl ProposalMetadata {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub struct MapperOutputAdjustments {
-    pub left_stick: Option<[f32; 2]>,
-    pub right_stick: Option<[f32; 2]>,
-    pub automatic_request: Option<u32>,
-    pub short_hop: bool,
-    pub attack_hold: bool,
-    pub literal_request: Option<u32>,
-    pub spacing_attack: Option<(bool, [f32; 2], [f32; 2])>,
-    pub release_guard: bool,
-    pub tech_output: Option<TechOutput>,
-}
-
-impl MapperOutputAdjustments {
-    /// Composes corrections to already-mapped controller input. Order matters:
-    /// literal ownership filters history before tech/spacing, and guard release is last.
-    pub fn apply(
-        &self,
-        mut buttons: u32,
-        mut left: [i8; 2],
-        mut right: [i8; 2],
-    ) -> (u32, [i8; 2], [i8; 2]) {
-        if let Some(stick) = self.left_stick {
-            left = stick.map(mapped_stick_axis);
-        }
-        if let Some(stick) = self.right_stick {
-            buttons = mapped_sequence_cstick(buttons, stick);
-            right = stick.map(mapped_stick_axis);
-        }
-        if let Some(requested) = self.automatic_request {
-            buttons = mapped_automatic_actions(buttons, requested);
-        }
-        buttons = mapped_short_hop(buttons, self.short_hop);
-        buttons = mapped_attack_hold(buttons, self.attack_hold);
-        if let Some(requested) = self.literal_request {
-            buttons = mapped_literal_buttons(buttons, requested);
-        }
-        if let Some(tech) = self.tech_output {
-            buttons = tech_input::mapped_guard(buttons, tech);
-        }
-        if let Some((attack, selected_left, selected_right)) = self.spacing_attack {
-            let packet = mapped_spacing_input(buttons, attack, selected_left, selected_right);
-            buttons = packet.0;
-            left = packet.1.map(mapped_stick_axis);
-            right = packet.2.map(mapped_stick_axis);
-        }
-        if self.release_guard {
-            buttons = mapped_guard_release(buttons);
-        }
-        (buttons, left, right)
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 // All four words describe one view of the same input. `pressed` is an edge
 // (off -> on), whereas `held` stays on for as long as a button remains pressed.
@@ -698,14 +524,6 @@ pub struct MapperButtonOverlay {
     last_affected: u32,
 }
 impl MapperButtonOverlay {
-    /// A newly started reaction owns its first horizontal flick independently
-    /// of the human's earlier held direction. Re-arm only those requested bits;
-    /// preserve the remaining history, including guard release and safety.
-    pub fn rearm_requested(&mut self, mask: u32, previous: u32) {
-        if mask != 0 {
-            self.last_output = Some(self.last_output.unwrap_or(previous) & !mask);
-        }
-    }
     /// Restores the state to its initial configuration.
     pub fn reset(&mut self) {
         *self = Self::default();

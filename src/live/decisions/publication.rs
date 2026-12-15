@@ -13,6 +13,7 @@ pub(super) fn publish_observation(
     c: &Collected,
     publication: &ObservationPublication,
     observation_sequence: u64,
+    now: Instant,
 ) {
     let DecisionSnapshot { object_id, .. } = *p;
     let tick = publication.tick;
@@ -25,19 +26,28 @@ pub(super) fn publish_observation(
     {
         return;
     }
+    // Capture counters wrap. A newer delivery poll cannot revive an older
+    // observation, including one from a previous sampler generation.
     if state.delivery.evaluated_tick == Some(tick)
-        && state.session_route.observed_object == Some(object_id)
+        || state.delivery.evaluated_snapshot.is_some_and(|last| {
+            let next = publication.snapshot;
+            let delta = if next.generation == last.generation {
+                next.update.wrapping_sub(last.update)
+            } else {
+                next.generation.wrapping_sub(last.generation)
+            };
+            delta == 0 || delta > i64::MAX as u64
+        })
     {
         return;
     }
     observe_grab_handoff_clock(state, p, c);
     observe_known_statuses(state, p);
-    let now = Instant::now();
     if !state.delivery.raw_connected
         || state
             .delivery
             .raw_seen
-            .is_none_or(|seen| now.duration_since(seen) >= CONTROLLER_SAMPLE_LIFETIME)
+            .is_none_or(|seen| now.checked_duration_since(seen).is_none_or(|age| age >= CONTROLLER_SAMPLE_LIFETIME))
         || state.delivery.raw_buttons & MAPPER_PLUS != 0
     {
         state.cancel();
@@ -69,6 +79,7 @@ pub(super) fn publish_observation(
             .as_ref()
             .and_then(RawAutoControls::mash_stick)
     };
+    state.delivery.evaluated_snapshot = Some(publication.snapshot);
     state.delivery.request_seen = Some(now);
 }
 

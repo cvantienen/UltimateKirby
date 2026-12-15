@@ -27,16 +27,6 @@ pub(super) struct MapperDeliveryFeedback {
     pub(super) tech_applied: bool,
 }
 
-/// Applies the specified output adjustments to the mapper output, modifying stick input, automatic requests, and other control flags.
-/// Mutates only the native mapped-output structure using the staged adjustments.
-/// # Safety
-/// `output` must point to a writable `MappedInputs` value using the pinned layout.
-pub(super) unsafe fn apply_mapper_output_adjustments(
-    output: *mut c_void,
-    adjustments: &MapperOutputAdjustments,
-) {
-    controller::apply_output_adjustments(&mut *output.cast::<MappedInputs>(), adjustments);
-}
 /// Records a manual jump input for the given state and mapped inputs, updating the manual jump fence if applicable.
 /// Samples the manual-jump fence only after a manual jump is present in mapped output.
 pub(super) fn record_mapped_manual_jump(
@@ -84,10 +74,13 @@ pub(super) fn record_mapped_reflector(
     let delivered = reflect
         && mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_SPECIAL != 0
         && mapped.left_y < -63;
-    if state.combat.reflector.acknowledge(state.delivery.raw_tick, delivered, reflector_tick) {
+    if state
+        .combat
+        .reflector
+        .acknowledge(state.delivery.raw_tick, delivered, reflector_tick)
+    {
         state.delivery.action_owner.release(Owner::Reflect);
     }
-
 }
 /// Records mapped grab inputs for the given state and mapped inputs, handling automatic grabs and grab handoff events.
 pub(super) fn record_mapped_grabs(
@@ -97,7 +90,10 @@ pub(super) fn record_mapped_grabs(
     grab_handoff: Option<(i64, Option<Owner>, bool, bool)>,
 ) {
     if let Some((tick, target)) = auto_grab {
-        state.survival.oos.acknowledge_mapped_grab(tick, target, mapped.buttons);
+        state
+            .survival
+            .oos
+            .acknowledge_mapped_grab(tick, target, mapped.buttons);
     }
     if let Some((tick, owner, grab, eligible)) = grab_handoff {
         state.combat.grab_handoff.mapped(
@@ -119,7 +115,9 @@ pub(super) fn record_mapped_dodges(
     state.survival.spot_dodge.acknowledge_dodge(
         state.delivery.raw_tick,
         kirby_assist_core::shared::native_input::mapped_spot_dodge_delivered(
-            mapped.buttons, mapped.left_x, mapped.left_y,
+            mapped.buttons,
+            mapped.left_x,
+            mapped.left_y,
         ),
         punish_grab,
         auto_dodge,
@@ -137,80 +135,71 @@ pub(super) fn record_mapped_up_special(
     };
     // Rejected packets spend delivery attempts but cannot arm a delayed
     // receipt. Confirmation requires final Special + Up.
-    let delivered =
-        kirby_assist_core::shared::native_input::mapped_up_special_delivered(mapped.buttons, mapped.left_y);
+    let delivered = kirby_assist_core::shared::native_input::mapped_up_special_delivered(
+        mapped.buttons,
+        mapped.left_y,
+    );
     match owner {
         Owner::OutOfShield => {
-            state.survival.oos.acknowledge_up_special(tick, target, delivered);
+            state
+                .survival
+                .oos
+                .acknowledge_up_special(tick, target, delivered);
         }
         Owner::RollRead => {
-            state.combat.reactions.acknowledge_up_special(tick, target, delivered);
+            state
+                .combat
+                .reactions
+                .acknowledge_up_special(tick, target, delivered);
         }
         Owner::OptionRead => {
-            state.survival.spot_dodge.acknowledge_up_special(tick, target, delivered);
+            state
+                .survival
+                .spot_dodge
+                .acknowledge_up_special(tick, target, delivered);
         }
         _ => {}
     }
 }
 
-pub(super) unsafe fn record_mapped_delivery(
-    output: *mut c_void,
-    index: i32,
-    session_ticket: SessionTicket,
-    publication: Option<(u64, i64, u32)>,
+fn record_mapped_delivery(
+    state: &mut State,
+    mapped: &MappedInputs,
     feedback: MapperDeliveryFeedback,
 ) {
-    let mapped = controller::mapped_inputs(output);
     let guard = mapped.buttons
         & (kirby_assist_core::shared::native_input::MAPPED_GUARD
             | kirby_assist_core::shared::native_input::MAPPED_GUARD_HOLD)
         != 0;
-    let Ok(mut state) = STATE.try_lock() else {
-        return;
-    };
-    // The post-map output check released STATE before reaching this recorder.
-    // A newer observation must not receive an older packet's delivery receipt.
-    if !runtime::mapper_output_current(&state, index, session_ticket, publication) {
-        return;
-    }
-    game::queries::controller(index, None, Some(game::recording::ControllerState {
-        buttons: mapped.buttons as u64,
-        sticks: [mapped.left_x as f32, mapped.left_y as f32, mapped.right_x as f32, mapped.right_y as f32],
-        triggers: [0.0; 2],
-    }), true);
 
     if let Some(tick) = feedback.spacing_tick {
         state.combat.spacing.acknowledge(tick, mapped.buttons);
     }
-    record_mapped_manual_jump(&mut state, &mapped, feedback.manual_jump);
-    record_mapped_reflector(
-        &mut state,
-        &mapped,
-        feedback.reflect,
-        feedback.reflector_tick,
-    );
+    record_mapped_manual_jump(state, mapped, feedback.manual_jump);
+    record_mapped_reflector(state, mapped, feedback.reflect, feedback.reflector_tick);
     let counter_owns_poll = state.delivery.action_owner.current_owner() == Some(Owner::Counter);
     let tick = state.delivery.raw_tick;
     let special = mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_SPECIAL != 0;
-    if state.combat.counter.acknowledge(tick, feedback.counter, special, mapped.left_y < -63, counter_owns_poll) {
+    if state.combat.counter.acknowledge(
+        tick,
+        feedback.counter,
+        special,
+        mapped.left_y < -63,
+        counter_owns_poll,
+    ) {
         state.delivery.action_owner.release(Owner::Counter);
     }
-    record_mapped_grabs(
-        &mut state,
-        &mapped,
-        feedback.auto_grab,
-        feedback.grab_handoff,
-    );
+    record_mapped_grabs(state, mapped, feedback.auto_grab, feedback.grab_handoff);
     let delivery_tick = state.delivery.raw_tick;
     state.survival.oos.delivery_tick(delivery_tick);
     state.combat.reactions.delivery_tick(delivery_tick);
     record_mapped_dodges(
-        &mut state,
-        &mapped,
+        state,
+        mapped,
         feedback.dodge_punish_grab,
         feedback.auto_dodge,
     );
-    record_mapped_up_special(&mut state, &mapped, feedback.auto_up_special);
+    record_mapped_up_special(state, mapped, feedback.auto_up_special);
     if guard && !state.delivery.last_mapped_guard {
         if let Some(tech) = state.survival.tech_input.as_mut() {
             if feedback.tech_applied {
@@ -237,7 +226,10 @@ pub(super) fn plan_delivery_feedback(
 ) -> ButtonTrace {
     let OverlayFrame { config, .. } = *frame;
     let Arbitration {
-        winner, selected, receipts, ..
+        winner,
+        selected,
+        receipts,
+        ..
     } = *arbitration;
     let configured_c_stick = samples.posture.configured_c_stick;
     let feedback = &mut prep.feedback;
@@ -263,9 +255,17 @@ pub(super) fn plan_delivery_feedback(
         manual.buttons
     };
     let r_delivered = selected.requested & kirby_assist_core::shared::native_input::MAPPER_R != 0
-        && physical_held(config, modified, kirby_assist_core::shared::native_input::MAPPER_R);
+        && physical_held(
+            config,
+            modified,
+            kirby_assist_core::shared::native_input::MAPPER_R,
+        );
     let b_delivered = selected.requested & kirby_assist_core::shared::native_input::MAPPER_B != 0
-        && physical_held(config, modified, kirby_assist_core::shared::native_input::MAPPER_B);
+        && physical_held(
+            config,
+            modified,
+            kirby_assist_core::shared::native_input::MAPPER_B,
+        );
     let tick = state.delivery.raw_tick;
     feedback.reflector_tick = receipts.reflect.then_some(tick);
     let delivered = receipts.with_raw_delivery(r_delivered, b_delivered);
@@ -275,73 +275,134 @@ pub(super) fn plan_delivery_feedback(
     feedback.auto_grab = delivered.grab_target.map(|target| (tick, target));
     feedback.dodge_punish_grab = delivered.dodge_punish_target.map(|target| (tick, target));
     feedback.auto_dodge = delivered.dodge_target.map(|target| (tick, target));
-    feedback.auto_up_special = delivered.up_special.map(|(target, owner)| (tick, target, owner));
+    feedback.auto_up_special = delivered
+        .up_special
+        .map(|(target, owner)| (tick, target, owner));
     modified
 }
-/// Finalizes the mapper overlay for the given output and preparation state, applying adjustments and recording delivery feedback.
+pub(in crate::live) struct DeliveryReceipt {
+    index: i32,
+    ticket: SessionTicket,
+    publication: Option<(u64, i64, u32)>,
+    snapshot: Option<kirby_assist_core::shared::observations::observation::SnapshotId>,
+    mapped: MappedInputs,
+    feedback: MapperDeliveryFeedback,
+}
+
+// Only the serialized mapper callback produces and drains receipts.
+static PENDING: std::sync::Mutex<Option<DeliveryReceipt>> = std::sync::Mutex::new(None);
+
+pub(super) type DeliverySlot = std::sync::MutexGuard<'static, Option<DeliveryReceipt>>;
+
+pub(super) fn flush_delivery(in_original_poll: bool) -> Option<DeliverySlot> {
+    runtime::drain_delivery(&PENDING, &STATE, |state, receipt| {
+        if !runtime::mapper_output_current(state, receipt.index, receipt.ticket, receipt.publication)
+            || state.delivery.evaluated_snapshot != receipt.snapshot
+        {
+            return;
+        }
+        if in_original_poll {
+            game::queries::controller(receipt.index, None, Some(mapped_state(receipt.mapped)), true);
+        }
+        record_mapped_delivery(state, &receipt.mapped, receipt.feedback);
+    })
+}
+
+/// Restore physical memory before submitting a read-only copy for acknowledgment.
 pub(super) unsafe fn finish_mapper_overlay(
-    output: *mut c_void,
+    output: *const c_void,
     index: i32,
     session_ticket: SessionTicket,
     preparation: MapperPreparation,
+    mut slot: DeliverySlot,
 ) {
+    let Some(saved) = preparation.restore else {
+        return;
+    };
+    saved.restore();
     if output.is_null() || !output.cast::<MappedInputs>().is_aligned() {
-        if let Some(saved) = preparation.restore {
-            saved.restore();
-        }
         return;
     }
-    let state_guard = STATE.try_lock().ok();
-    let current = state_guard.as_ref().is_some_and(|state| {
-        runtime::mapper_output_current(state, index, session_ticket, preparation.publication)
+    *slot = Some(DeliveryReceipt {
+        index,
+        ticket: session_ticket,
+        publication: preparation.publication,
+        snapshot: preparation.snapshot,
+        mapped: controller::mapped_inputs(output),
+        feedback: preparation.feedback,
     });
-    if !current {
-        if let Some(saved) = preparation.restore {
-            let (left, right) = kirby_assist_core::shared::native_input::stale_overlay_sticks(
-                saved.stick,
-                saved.right_stick,
-            );
-            let physical = game::recording::ControllerState {
-                buttons: saved.physical.held as u64,
-                sticks: [saved.stick[0], saved.stick[1], saved.right_stick[0], saved.right_stick[1]],
-                triggers: saved.triggers,
-            };
-            saved.restore();
-            game::queries::controller(index, Some(physical), if output.is_null() { None } else {
-                Some(game::recording::ControllerState {
-                    buttons: 0, sticks: [left[0] as f32, left[1] as f32, right[0] as f32, right[1] as f32],
-                    triggers: [0.0; 2],
-                })
-            }, false);
-            // Reject stale action buttons, but preserve physical walking/drift.
-            // Remapping would process native history twice in one poll.
-            if !output.is_null() {
-                let mapped = output.cast::<MappedInputs>();
-                (*mapped).buttons = 0;
-                [(*mapped).left_x, (*mapped).left_y] = left;
-                [(*mapped).right_x, (*mapped).right_y] = right;
+    drop(slot);
+    drop(flush_delivery(true));
+}
+
+fn mapped_state(mapped: MappedInputs) -> game::recording::ControllerState {
+    game::recording::ControllerState {
+        buttons: mapped.buttons as u64,
+        sticks: [
+            mapped.left_x as f32,
+            mapped.left_y as f32,
+            mapped.right_x as f32,
+            mapped.right_y as f32,
+        ],
+        triggers: [0.; 2],
+    }
+}
+
+/// Lives inside the sample and capture leases until the original mapper returns.
+pub(in crate::live) struct RecordingLease {
+    pub(in crate::live) sample: Option<game::sampling::MatchSample>,
+    pub(in crate::live) index: i32,
+    pub(in crate::live) output: *const c_void,
+    pub(in crate::live) physical: Option<(Instant, game::recording::ControllerState)>,
+    pub(in crate::live) fence: Option<(u64, u64)>,
+}
+
+impl Drop for RecordingLease {
+    fn drop(&mut self) {
+        if game::queries::recording_enabled() {
+            let local = self
+                .physical
+                .zip(self.fence)
+                .filter(|((_, physical), fence)| {
+                    let current = game::packet_fence()
+                        .map(|(generation, revision, _)| (generation, revision));
+                    let valid = current == Some(*fence)
+                        && physical
+                            .sticks
+                            .into_iter()
+                            .chain(physical.triggers)
+                            .all(f32::is_finite);
+                    if !valid {
+                        game::local_packet_dropped();
+                    }
+                    valid
+                });
+            let mapped = ((local.is_some() || self.sample.is_some())
+                && !self.output.is_null()
+                && self.output.cast::<MappedInputs>().is_aligned())
+            .then(|| mapped_state(unsafe { controller::mapped_inputs(self.output) }));
+            if let Some(((captured, physical), fence)) = local {
+                game::local_packet(game::LocalPacket {
+                    fence,
+                    observation: game::recording::ControllerObservation {
+                        detached: true,
+                        mapped_captured: mapped.map(|_| Instant::now()),
+                        index: self.index,
+                        object: 0,
+                        update: 0,
+                        captured,
+                        current: false,
+                        physical: Some(physical),
+                        mapped,
+                    },
+                });
+            }
+            if let (Some(_), Some(mapped)) = (self.sample, mapped) {
+                game::queries::final_mapped(self.index, mapped);
             }
         }
-        return;
-    }
-    let MapperPreparation {
-        publication,
-        restore,
-        adjustments,
-        feedback,
-        reserved_dpad,
-    } = preparation;
-    if restore.is_some() && !output.is_null() {
-        apply_mapper_output_adjustments(output, &adjustments);
-    }
-    if reserved_dpad != 0 && !output.is_null() {
-        controller::suppress_mapped_taunts(output, reserved_dpad);
-    }
-    drop(state_guard);
-    if restore.is_some() && !output.is_null() {
-        record_mapped_delivery(output, index, session_ticket, publication, feedback);
-    }
-    if let Some(saved) = restore {
-        saved.restore();
+        if let Some(sample) = self.sample {
+            game::queries::finish(sample);
+        }
     }
 }

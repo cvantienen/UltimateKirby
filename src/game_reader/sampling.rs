@@ -122,6 +122,14 @@ pub struct MatchSample {
 }
 
 impl MatchSample {
+    pub fn identity(&self) -> kirby_assist_core::shared::observations::observation::SnapshotId {
+        kirby_assist_core::shared::observations::observation::SnapshotId {
+            generation: self.generation,
+            update: self.update,
+            local: self.local,
+        }
+    }
+
     pub fn roster(&self, now: Instant) -> Option<[Option<u32>; CAPACITY]> {
         if now.checked_duration_since(self.captured)? > FRESHNESS {
             return None;
@@ -173,13 +181,6 @@ impl Sampler {
 
     pub fn generation(&self) -> u64 {
         self.generation
-    }
-
-    /// Reuse a fresh baseline between full scans; mapper polls are not game frames.
-    pub fn recent(&self, now: Instant) -> Option<MatchSample> {
-        let sample = self.latest?;
-        let age = now.checked_duration_since(sample.captured)?;
-        (age < Duration::from_nanos(16_666_667)).then_some(sample)
     }
 
     pub fn suspend(&mut self) {

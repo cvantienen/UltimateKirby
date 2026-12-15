@@ -219,21 +219,6 @@ impl TechOutput {
         }
     }
 }
-/// Final simulated controller Guard, after the original mapper's binding and
-/// flick filtering. Only the selected native-eligible safety request calls this.
-pub fn mapped_guard(buttons: u32, output: TechOutput) -> u32 {
-    use crate::shared::native_input::{MAPPED_CATCH, MAPPED_GUARD, MAPPED_GUARD_HOLD};
-    let buttons = if output.owns_guard {
-        buttons & !(MAPPED_GUARD | MAPPED_GUARD_HOLD | MAPPED_CATCH)
-    } else {
-        buttons
-    };
-    if output.press {
-        buttons | MAPPED_GUARD
-    } else {
-        buttons
-    }
-}
 /// Runtime Smash data carried by `TechInput`.
 /// Copied decision evidence; compare this instead of per-frame clocks for diagnostics.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

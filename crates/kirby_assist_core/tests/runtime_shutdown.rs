@@ -381,35 +381,20 @@ fn cancelled_respawn_observation_leaves_physical_input_unmodified() {
 }
 
 #[test]
-fn post_map_wiring_checks_before_mutations_and_restores_rejected_packets() {
+fn post_map_feedback_only_reads_game_output_and_restores_before_contention() {
     let source = include_str!("../../../src/live/mapper/delivery.rs");
-    let finish = source
-        .split("pub(super) unsafe fn finish_mapper_overlay(")
-        .nth(1)
-        .unwrap();
-    let fence = finish.find("runtime::mapper_output_current").unwrap();
-    let rejection = finish.find("if !current {").unwrap();
-    let restore = finish[rejection..].find("saved.restore();").unwrap() + rejection;
-    let exit = finish[rejection..].find("return;").unwrap() + rejection;
-    let apply = finish
-        .find("apply_mapper_output_adjustments(output")
-        .unwrap();
-    let taunts = finish.find("controller::suppress_mapped_taunts").unwrap();
-    let unlock = finish.find("drop(state_guard);").unwrap();
-    assert!(fence < rejection && rejection < restore && restore < exit && exit < apply);
-    assert!(apply < unlock && taunts < unlock);
-    assert!(finish[unlock..].contains("saved.restore();"));
-    let delivery = source
-        .split("unsafe fn record_mapped_delivery(")
-        .nth(1)
-        .unwrap();
-    let delivery = delivery.split("///").next().unwrap();
-    let recheck = delivery.find("runtime::mapper_output_current").unwrap();
-    assert!(delivery.find("STATE.try_lock()").unwrap() < recheck);
-    assert!(recheck < delivery.find("spacing.acknowledge(tick, mapped.buttons)").unwrap());
-    assert!(delivery.contains("publication: Option<(u64, i64, u32)>"));
-    assert!(finish.contains("record_mapped_delivery("));
-    assert!(finish.contains("publication") && finish.contains("feedback"));
+    let finish = source.split("unsafe fn finish_mapper_overlay(").nth(1).unwrap();
+    assert!(finish.contains("output: *const c_void"));
+    let restore = finish.find("saved.restore();").unwrap();
+    let queue = finish.find("*slot = Some(DeliveryReceipt").unwrap();
+    let drain = finish.find("flush_delivery(true)").unwrap();
+    assert!(restore < queue && queue < drain);
+    let flush = source.split("fn flush_delivery(").nth(1).unwrap();
+    assert!(flush.find("runtime::mapper_output_current").unwrap()
+        < flush.find("record_mapped_delivery(").unwrap());
+    assert!(!source.contains("*mut c_void"));
+    assert!(!source.contains("cast_mut("));
+    assert!(source.contains("spacing.acknowledge(tick, mapped.buttons)"));
 }
 
 #[test]
@@ -435,7 +420,7 @@ fn grouped_callback_state_preserves_session_discovery_and_cancellation_fences() 
     state.session_route.observation_sequence = 90;
     state.delivery.raw_tick = 12;
     state.delivery.raw_buttons = 3;
-    state.delivery.last_output_buttons = 4;
+    state.delivery.manual_overlay = Some(Default::default());
     state.presentation.menu_fighter_kind = Some(15);
     state.presentation.menu_battle_active = true;
     state.combat.counter.evaluate(|_| ControllerOutput {
@@ -452,7 +437,7 @@ fn grouped_callback_state_preserves_session_discovery_and_cancellation_fences() 
     assert!(state.session_route.session.accepts(ticket));
     assert_eq!(state.delivery.raw_tick, 12);
     assert_eq!(state.delivery.raw_buttons, 3);
-    assert_eq!(state.delivery.last_output_buttons, 0);
+    assert!(state.delivery.manual_overlay.is_none());
     assert_eq!(state.presentation.menu_fighter_kind, Some(15));
     assert!(state.presentation.menu_battle_active);
     assert!(state.update_match(false).is_none());
@@ -752,4 +737,38 @@ fn guard_clear_preserves_other_survival_state() {
     assert_eq!(state.survival.guard_output, ControllerOutput::NONE);
     assert!(state.survival.guard_hold.is_none());
     assert!(state.survival.tech_input.is_some());
+}
+
+#[test]
+fn contended_delivery_is_applied_once_after_the_lock_is_released() {
+    let _guard = SERIAL.lock().unwrap();
+    let ticket = seed();
+    let pending = Mutex::new(Some((90, 12, 7)));
+    let mut guard = STATE.lock().unwrap();
+    guard.session_route.observed_object = Some(7);
+    guard.delivery.raw_tick = 12;
+    for _ in 0..4096 {
+        assert!(runtime::drain_delivery(&pending, &STATE, |_, _| panic!("busy")).is_none());
+    }
+    assert_eq!(*pending.lock().unwrap(), Some((90, 12, 7)));
+    drop(guard);
+    let mut applied = 0;
+    let mut slot = runtime::drain_delivery(&pending, &STATE, |state, packet| {
+        assert!(runtime::mapper_output_current(state, 0, ticket, Some(packet)));
+        applied += 1;
+    }).unwrap();
+    assert!(slot.is_none());
+    assert!(runtime::drain_delivery(&pending, &STATE, |_, _| panic!("busy slot")).is_none());
+    *slot = Some((90, 12, 7));
+    drop(slot);
+    STATE.lock().unwrap().delivery.raw_tick += 1;
+    for _ in 0..4096 {
+        let slot = runtime::drain_delivery(&pending, &STATE, |state, packet| {
+            if runtime::mapper_output_current(state, 0, ticket, Some(packet)) {
+                applied += 1;
+            }
+        }).unwrap();
+        assert!(slot.is_none());
+    }
+    assert_eq!(applied, 1);
 }

@@ -1,4 +1,8 @@
 //! Authored Up-B sequences control follow-through without fighter-specific tracking.
+use kirby_assist_core as core_api;
+#[path = "unit/mapper_model.rs"]
+mod mapper_model;
+use mapper_model::{mapped_sequence_cstick};
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::manual_controls::ManualTakeover;
 use kirby_assist_core::policies::defense_response::Response;

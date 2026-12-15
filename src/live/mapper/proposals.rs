@@ -351,15 +351,15 @@ pub(super) fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
     let fresh = kirby_assist_core::shared::observations::observation::input_update_current(
         state.delivery.evaluated_tick,
         state.delivery.raw_tick,
-    ) && state
+    ) && state.delivery.evaluated_snapshot.is_some_and(|id| {
+        game::current().is_some_and(|sample| sample.identity() == id)
+    }) && state
         .delivery
         .request_seen
-        .is_some_and(|seen| now.duration_since(seen) < REQUEST_LIFETIME);
+        .is_some_and(|seen| now.checked_duration_since(seen).is_some_and(|age| age < REQUEST_LIFETIME));
     let manual_scope = local_route_current(state, index)
         && state.session_route.associated_object == state.session_route.observed_object
         && physical.held & MAPPER_PLUS == 0;
-    // Expired requests become neutral. The overlay still
-    // knows the previous assisted output, allowing a release.
     let native_grab = state.combat.manual_context.is_some_and(|c| {
         kirby_assist_core::shared::controller::action_owner::native_grab_active(c.status)
     });
@@ -470,10 +470,9 @@ pub(super) fn arbitrate_owner(
         selected = ControllerOutput::default();
         metadata = Default::default();
     }
-    prep.adjustments.short_hop = selected.native_short_hop;
-    let mut mapped_tech_output = None;
+    let mut selected_tech = None;
     if winner == Some(Owner::Safety) {
-        (selected, mapped_tech_output) =
+        (selected, selected_tech) =
             kirby_assist_core::shared::controller::action_owner::safety_output_with_deadline(
                 state.survival.tech_output,
                 mash_stick,
@@ -491,7 +490,7 @@ pub(super) fn arbitrate_owner(
         state.delivery.action_owner.current_owner() == winner && winner.is_some(),
         selected,
     );
-    let tech_takeover = winner == Some(Owner::Safety) && mapped_tech_output.is_some();
+    let tech_takeover = winner == Some(Owner::Safety) && selected_tech.is_some();
     let mash_takeover = winner == Some(Owner::Safety) && mash_stick.is_some();
     prep.feedback.grab_handoff = Some((
         state.delivery.raw_tick,
@@ -503,8 +502,7 @@ pub(super) fn arbitrate_owner(
             && handoff_situation == kirby_assist_core::fighters::native_states::situation::GROUND
             && !kirby_assist_core::policies::ledge_trap::sequence_interrupted(handoff_status),
     ));
-    prep.adjustments.tech_output = mapped_tech_output;
-    let tech_press = mapped_tech_output.is_some_and(|t| t.press);
+    let tech_press = selected_tech.is_some_and(|t| t.press);
     prep.feedback.tech_applied = tech_press;
     Arbitration {
         winner,

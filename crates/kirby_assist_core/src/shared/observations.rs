@@ -114,6 +114,14 @@ pub mod observation {
     //! separate floor cache only reuses an identical query inside this observation.
     use std::cell::Cell;
 
+    /// Identity of one copied battle capture, independent of controller polls and motion.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SnapshotId {
+        pub generation: u64,
+        pub update: u64,
+        pub local: u32,
+    }
+
     /// Input proposals belong to exactly one selected-controller update. Wall-clock
     /// freshness is only a secondary timeout; it cannot make an old packet current.
     pub fn input_update_current(evaluated: Option<i64>, current: i64) -> bool {

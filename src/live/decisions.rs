@@ -52,6 +52,7 @@ use survival_sampling::*;
 
 #[derive(Clone, Copy)]
 pub(super) struct SnapshotProvenance {
+    pub(super) id: kirby_assist_core::shared::observations::observation::SnapshotId,
     pub(super) baseline_captured: Instant,
     pub(super) completed: Instant,
     pub(super) input_tick: i64,
@@ -70,9 +71,11 @@ pub(super) fn evaluate(
     snapshot: &BattleSnapshot,
     publication: &ObservationPublication,
     observation_sequence: u64,
+    now: Instant,
 ) {
-    let now = Instant::now();
-    if snapshot.provenance.input_tick != publication.tick
+    if snapshot.provenance.id != publication.snapshot
+        || snapshot.provenance.id.local != snapshot.context.object_id
+        || snapshot.provenance.input_tick != publication.tick
         || snapshot.provenance.observation_sequence != observation_sequence
         || snapshot.provenance.completed < snapshot.provenance.baseline_captured
         || now.checked_duration_since(snapshot.provenance.baseline_captured)
@@ -87,5 +90,6 @@ pub(super) fn evaluate(
         &snapshot.facts,
         publication,
         observation_sequence,
+        now,
     );
 }

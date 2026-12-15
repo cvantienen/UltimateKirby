@@ -1,5 +1,7 @@
-use kirby_assist_core::shared::native_input::mapped_automatic_actions;
-use kirby_assist_core::shared::native_input::mapped_short_hop;
+use kirby_assist_core as core_api;
+#[path = "unit/mapper_model.rs"]
+mod mapper_model;
+use mapper_model::{mapped_automatic_actions, mapped_short_hop, mapped_literal_buttons};
 use kirby_assist_core::shared::native_input::MAPPER_R;
 use kirby_assist_core::shared::native_input::MAPPER_X;
 use kirby_assist_core::shared::native_input::MAPPED_ATTACK;
@@ -104,7 +106,7 @@ fn consumed_vertical_stick_directions_stay_out_of_raw_mapper_history() {
 fn explicit_grab_clears_stale_attack_bits() {
     let stale = MAPPED_ATTACK | MAPPED_ATTACK_RAW;
     assert_eq!(
-        kirby_assist_core::shared::native_input::mapped_literal_buttons(stale, MAPPER_R),
+        mapped_literal_buttons(stale, MAPPER_R),
         MAPPED_CATCH | kirby_assist_core::shared::native_input::MAPPED_GUARD
     );
 }

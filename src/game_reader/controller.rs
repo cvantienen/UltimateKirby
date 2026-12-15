@@ -34,20 +34,6 @@ impl Drop for CallbackGuard<'_> {
     }
 }
 
-pub(crate) fn apply_output_adjustments(
-    mapped: &mut MappedInputs,
-    adjustments: &kirby_assist_core::shared::native_input::MapperOutputAdjustments,
-) {
-    let (buttons, left, right) = adjustments.apply(
-        mapped.buttons,
-        [mapped.left_x, mapped.left_y],
-        [mapped.right_x, mapped.right_y],
-    );
-    mapped.buttons = buttons;
-    [mapped.left_x, mapped.left_y] = left;
-    [mapped.right_x, mapped.right_y] = right;
-}
-
 /// Byte offset of the controller pointer inside the mapper wrapper.
 const CONTROLLER_POINTER_OFFSET_BYTES: usize = 0x10;
 /// Size of the opaque native gyro/repeat prefix.
@@ -211,13 +197,19 @@ pub(crate) unsafe fn selected_controller(
 /// # Safety
 /// The callback must supply a readable wrapper for the pinned mapper ABI.
 pub(crate) unsafe fn local_controller(wrapper: *mut c_void, index: i32) -> Option<*mut Controller> {
-    if wrapper.is_null() || !wrapper.cast::<*mut Controller>().is_aligned()
-        || !(0..MAPPER_SLOT_COUNT).contains(&index) { return None; }
+    if wrapper.is_null()
+        || !wrapper.cast::<*mut Controller>().is_aligned()
+        || !(0..MAPPER_SLOT_COUNT).contains(&index)
+    {
+        return None;
+    }
     let controller = controller_from_wrapper(wrapper);
-    if controller.is_null() || !controller.is_aligned() { return None; }
+    if controller.is_null() || !controller.is_aligned() {
+        return None;
+    }
     let npad = (*controller).npad;
-    ((0..8).contains(&npad)
-        || npad == kirby_assist_core::shared::native_input::HANDHELD_NPAD_ID).then_some(controller)
+    ((0..8).contains(&npad) || npad == kirby_assist_core::shared::native_input::HANDHELD_NPAD_ID)
+        .then_some(controller)
 }
 
 /// Stores the state of a controller for later restoration, including button traces, stick positions, and trigger values.
@@ -231,27 +223,86 @@ pub(crate) struct ControllerRestore {
     pub(crate) stick: [f32; 2],
     /// Copied right-stick X/Y values.
     pub(crate) right_stick: [f32; 2],
-    /// First auto-repeat history word changed by the overlay.
-    pub(crate) autorepeat: u32,
     /// Copied left/right analog trigger values.
     pub(crate) triggers: [f32; 2],
 }
 
 impl ControllerRestore {
-    /// Restores the controller to the previously saved state.
-    /// Writes the owned snapshot back to each overlaid native input field.
-    /// # Safety
-    /// The controller pointer must still refer to the same live native controller.
-    pub(crate) unsafe fn restore(self) {
+    /// Apply a raw report to the live controller captured for this poll.
+    /// Unknown native bits stay physical and trigger axes can only be released.
+    pub(crate) unsafe fn apply(
+        &self,
+        mut buttons: ButtonTrace,
+        left: [f32; 2],
+        right: [f32; 2],
+        suppressed: u32,
+    ) -> bool {
+        use kirby_assist_core::shared::native_input::*;
+        if !left.into_iter().chain(right).all(f32::is_finite) {
+            return false;
+        }
+        const REPORT: u32 = GAMEPLAY_BUTTONS | MAPPER_MENU | MAPPER_LEFT_STICK_DIRECTIONS;
+        let merge = |physical, proposed| (physical & !REPORT) | (proposed & REPORT);
+        buttons.held = merge(self.physical.held, buttons.held);
+        buttons.previous = merge(self.physical.previous, buttons.previous);
+        for pair in [
+            MAPPER_DPAD_LEFT | MAPPER_DPAD_RIGHT,
+            MAPPER_DPAD_UP | MAPPER_DPAD_DOWN,
+        ] {
+            if buttons.held & pair == pair && self.physical.held & pair != pair {
+                buttons.held = (buttons.held & !pair) | (self.physical.held & pair);
+            }
+            if buttons.previous & pair == pair && self.physical.previous & pair != pair {
+                buttons.previous = (buttons.previous & !pair) | (self.physical.previous & pair);
+            }
+        }
+        // Derive changed edges from the report. Preserve untouched native history.
+        let changed = (buttons.held ^ self.physical.held)
+            | (buttons.previous ^ self.physical.previous)
+            | ((buttons.pressed ^ self.physical.pressed)
+                | (buttons.released ^ self.physical.released))
+                & REPORT;
+        buttons.pressed =
+            (self.physical.pressed & !changed) | (buttons.held & !buttons.previous & changed);
+        buttons.released =
+            (self.physical.released & !changed) | (buttons.previous & !buttons.held & changed);
+        let axis = |v: f32| v.clamp(-1., 1.);
+        self.write(
+            buttons,
+            if left == self.stick {
+                left
+            } else {
+                left.map(axis)
+            },
+            if right == self.right_stick {
+                right
+            } else {
+                right.map(axis)
+            },
+            owned_trigger_axes(self.triggers, suppressed),
+        );
+        true
+    }
+
+    unsafe fn write(
+        &self,
+        buttons: ButtonTrace,
+        left: [f32; 2],
+        right: [f32; 2],
+        triggers: [f32; 2],
+    ) {
         let controller = self.controller;
-        write_trace(controller, self.physical);
-        (*controller).left_stick_x = self.stick[0];
-        (*controller).left_stick_y = self.stick[1];
-        (*controller).right_stick_x = self.right_stick[0];
-        (*controller).right_stick_y = self.right_stick[1];
-        (*controller).autorepeat[0] = self.autorepeat;
-        (*controller).left_trigger = self.triggers[0];
-        (*controller).right_trigger = self.triggers[1];
+        (*controller).current_buttons = buttons.held;
+        (*controller).previous_buttons = buttons.previous;
+        (*controller).just_down = buttons.pressed;
+        (*controller).just_release = buttons.released;
+        [(*controller).left_stick_x, (*controller).left_stick_y] = left;
+        [(*controller).right_stick_x, (*controller).right_stick_y] = right;
+        [(*controller).left_trigger, (*controller).right_trigger] = triggers;
+    }
+
+    pub(crate) unsafe fn restore(self) {
+        self.write(self.physical, self.stick, self.right_stick, self.triggers);
     }
 }
 
@@ -268,24 +319,18 @@ pub(crate) unsafe fn consume_menu_input(
         physical,
         stick: [(*controller).left_stick_x, (*controller).left_stick_y],
         right_stick: [(*controller).right_stick_x, (*controller).right_stick_y],
-        autorepeat: (*controller).autorepeat[0],
         triggers: [(*controller).left_trigger, (*controller).right_trigger],
     };
-    write_trace(
-        controller,
-        ButtonTrace {
-            held: physical.held & !consumed,
-            previous: physical.previous & !consumed,
-            pressed: physical.pressed & !consumed,
-            released: physical.released & !consumed,
-        },
-    );
-    (*controller).autorepeat[0] &= !consumed;
-    Some(saved)
+    let buttons = ButtonTrace {
+        held: physical.held & !consumed,
+        previous: physical.previous & !consumed,
+        pressed: physical.pressed & !consumed,
+        released: physical.released & !consumed,
+    };
+    saved.apply(buttons, saved.stick, saved.right_stick, consumed).then_some(saved)
 }
 
-/// Pinned MappedInputs result (common/input.rs). The post-map filter clears
-/// reserved taunts which may otherwise survive native repeat/history handling.
+/// Read-only copy of the native mapper result.
 #[repr(C)]
 /// Native mapper result layout copied from the pinned input ABI.
 #[derive(Clone, Copy)]
@@ -318,18 +363,6 @@ pub(crate) unsafe fn trace(controller: *const Controller) -> ButtonTrace {
         released: (*controller).just_release,
     }
 }
-/// Writes a complete, consistent button history; changing only held would leave
-/// new-press/release queries inconsistent with what the mapper sees.
-/// Writes all four related button masks from one trace.
-/// # Safety
-/// `controller` must point to a writable controller with the pinned layout.
-pub(crate) unsafe fn write_trace(controller: *mut Controller, buttons: ButtonTrace) {
-    (*controller).current_buttons = buttons.held;
-    (*controller).previous_buttons = buttons.previous;
-    (*controller).just_down = buttons.pressed;
-    (*controller).just_release = buttons.released;
-}
-
 /// Reads the native connection byte without changing its interpretation.
 /// # Safety
 /// `controller` must be a live, aligned native controller.
@@ -358,33 +391,9 @@ pub(crate) unsafe fn triggers(controller: *mut Controller) -> [f32; 2] {
     [(*controller).left_trigger, (*controller).right_trigger]
 }
 
-/// Reads the first native auto-repeat word used by the existing overlay.
-/// # Safety
-/// `controller` must be a live, aligned native controller.
-pub(crate) unsafe fn autorepeat(controller: *mut Controller) -> u32 {
-    (*controller).autorepeat[0]
-}
-
 /// Copies the current native mapper result without retaining a native borrow.
 /// # Safety
 /// `output` must point to a readable, aligned native mapper result during the copy.
 pub(crate) unsafe fn mapped_inputs(output: *const c_void) -> MappedInputs {
     *output.cast::<MappedInputs>()
-}
-
-/// Preserves the existing native auto-repeat read-modify-write operation.
-/// # Safety
-/// `controller` must be a live, aligned native controller.
-pub(crate) unsafe fn clear_autorepeat(controller: *mut Controller, mask: u32) {
-    (*controller).autorepeat[0] &= !mask;
-}
-
-/// Preserves the existing post-map reserved-taunt read-modify-write operation.
-/// # Safety
-/// `output` must be a live, aligned native mapper result.
-pub(crate) unsafe fn suppress_mapped_taunts(output: *mut c_void, reserved: u32) {
-    let mapped = output.cast::<MappedInputs>();
-    (*mapped).buttons = kirby_assist_core::manual_controls::suppress_reserved_taunts(
-        (*mapped).buttons, reserved,
-    );
 }

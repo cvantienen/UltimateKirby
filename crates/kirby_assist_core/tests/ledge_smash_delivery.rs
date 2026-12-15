@@ -1,4 +1,8 @@
 //! Literal ledge attack packets and passive guard expiry under a static pose.
+use kirby_assist_core as core_api;
+#[path = "unit/mapper_model.rs"]
+mod mapper_model;
+use mapper_model::{mapped_literal_buttons};
 use kirby_assist_core::policies::autopilot_guard::GuardClock;
 use kirby_assist_core::policies::autopilot_guard::GuardHold;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;

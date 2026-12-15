@@ -203,7 +203,12 @@ pub(crate) type CounterObservation = (
     Option<kirby_assist_core::fighters::auto_counter::Threat>,
 );
 
+use kirby_assist_core::shared::observations::observation::SnapshotId;
+
+const BASELINE: SnapshotId = SnapshotId { generation: 1, update: 1, local: 7 };
+
 pub(crate) struct ObservationPublication {
+    pub(crate) snapshot: SnapshotId,
     pub(crate) session_ticket: SessionTicket,
     pub(crate) index: i32,
     pub(crate) tick: i64,
@@ -243,6 +248,7 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
     };
     decisions::BattleSnapshot {
         provenance: decisions::SnapshotProvenance {
+            id: BASELINE,
             baseline_captured: Instant::now(), completed: Instant::now(),
             input_tick: 5, observation_sequence: 11,
         },
@@ -385,6 +391,7 @@ fn ready_state() -> (State, ObservationPublication) {
     (
         state,
         ObservationPublication {
+            snapshot: BASELINE,
             session_ticket: ticket,
             index: 0,
             tick: 5,
@@ -414,7 +421,7 @@ fn spacing_observation_gap_preserves_delivered_attack_and_release_history() {
         id: 8, position: [10., 0.], vulnerable: true, vulnerable_in: Some(0.),
         actionable_in: Some(60.), attack_active: Some(false), ..Default::default()
     })));
-    decisions::evaluate(&mut state, &captured, &publication, 11);
+    decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
     assert!(state.combat.spacing.output().attack);
     state.combat.spacing.acknowledge(5, MAPPED_ATTACK);
     // A temporarily missing observation must clear proposals, not delivered history.
@@ -423,18 +430,22 @@ fn spacing_observation_gap_preserves_delivered_attack_and_release_history() {
     state.delivery.raw_tick = 6;
     publication.tick = 6;
     captured.provenance.input_tick = 6;
-    decisions::evaluate(&mut state, &captured, &publication, 11);
+    publication.snapshot.update += 1;
+    captured.provenance.id = publication.snapshot;
+    decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
     assert_eq!(state.combat.spacing.output(), Default::default());
     state.survival.oos.clear_output();
     state.delivery.evaluated_tick = None;
     state.delivery.raw_tick = 7;
     publication.tick = 7;
     captured.provenance.input_tick = 7;
+    publication.snapshot.update += 1;
+    captured.provenance.id = publication.snapshot;
     captured.facts.spacing_observation = Some((context, Some(Opponent {
         id: 8, position: [10., 0.], vulnerable: true, vulnerable_in: Some(0.),
         actionable_in: Some(60.), attack_active: Some(false), ..Default::default()
     })));
-    decisions::evaluate(&mut state, &captured, &publication, 11);
+    decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
     assert!(!state.combat.spacing.output().attack);
     assert_eq!(state.combat.spacing.output().controller.stick, Some([-1., 0.]));
 }
@@ -442,16 +453,18 @@ fn spacing_observation_gap_preserves_delivered_attack_and_release_history() {
 #[test]
 fn provenance_rejects_aged_future_or_mismatched_capture_before_policy_work() {
     let config = Config::default();
-    for case in 0..4 {
+    for case in 0..6 {
         let (mut state, publication) = ready_state();
         let mut captured = snapshot(&config);
         match case {
             0 => captured.provenance.baseline_captured = Instant::now() - Duration::from_millis(36),
             1 => captured.provenance.completed = Instant::now() + Duration::from_secs(1),
             2 => captured.provenance.input_tick += 1,
-            _ => captured.provenance.observation_sequence += 1,
+            3 => captured.provenance.observation_sequence += 1,
+            4 => captured.provenance.id.update += 1,
+            _ => captured.provenance.id.generation += 1,
         }
-        decisions::evaluate(&mut state, &captured, &publication, 11);
+        decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
         assert!(state.delivery.evaluated_tick.is_none());
         assert!(state.delivery.request_seen.is_none());
     }
@@ -485,13 +498,16 @@ fn incoming_grab_request_respects_tech_and_committed_owners_and_retains_hitstop(
                 owner: Owner::OptionRead, present: true, committed: true,
             }]);
         }
-        decisions::evaluate(&mut state, &captured, &publication, 11);
+        decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
         assert_eq!(state.survival.spot_dodge.output().requested, if blocked == 0 { MAPPER_ZR } else { 0 });
         if blocked == 0 {
             captured.facts.spot_observation = Some((Context { stopped: true, can_spot_dodge: false, ..own }, targets));
             state.delivery.raw_tick += 1;
             publication.tick = state.delivery.raw_tick;
-            decisions::evaluate(&mut state, &captured, &publication, 11);
+            captured.provenance.input_tick = publication.tick;
+            publication.snapshot.update += 1;
+            captured.provenance.id = publication.snapshot;
+            decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
             assert_eq!(state.survival.spot_dodge.output().requested, MAPPER_ZR);
         }
     }
@@ -502,7 +518,7 @@ fn copied_snapshot_publishes_once_and_replays_identically_in_another_state() {
     let config = Config::default();
     let snapshot = snapshot(&config);
     let (mut state, publication) = ready_state();
-    decisions::evaluate(&mut state, &snapshot, &publication, 11);
+    decisions::evaluate(&mut state, &snapshot, &publication, 11, Instant::now());
     assert_eq!(state.delivery.evaluated_tick, Some(5));
     assert_eq!(state.session_route.observed_object, Some(7));
     assert_eq!(
@@ -514,7 +530,7 @@ fn copied_snapshot_publishes_once_and_replays_identically_in_another_state() {
     assert_eq!(state.combat.manual_context.unwrap().frame, 4.);
     let seen = state.delivery.request_seen.unwrap();
     state.combat.posture_target = Some(99.);
-    decisions::evaluate(&mut state, &snapshot, &publication, 11);
+    decisions::evaluate(&mut state, &snapshot, &publication, 11, Instant::now());
     assert_eq!(
         state.combat.posture_target,
         Some(99.),
@@ -522,22 +538,14 @@ fn copied_snapshot_publishes_once_and_replays_identically_in_another_state() {
     );
     assert_eq!(state.delivery.request_seen, Some(seen));
     let (mut replay, fence) = ready_state();
-    decisions::evaluate(&mut replay, &snapshot, &fence, 11);
+    decisions::evaluate(&mut replay, &snapshot, &fence, 11, Instant::now());
     assert_eq!(replay.survival.sdi_context, state.survival.sdi_context);
     assert_eq!(replay.delivery.policy_tick, state.delivery.policy_tick);
     assert_eq!(replay.combat.posture_target, Some(-1.));
 }
 
-#[test]
-fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
-    use kirby_assist_core::fighters::native_states::{situation::GROUND, status::ATTACK, GUARD};
-    use kirby_assist_core::policies::autopilot_guard::GuardClock;
-    let config = Config {
-        autopilot_shield: true,
-        ..Config::default()
-    };
-    let mut snapshot = snapshot(&config);
-    let (mut state, mut publication) = ready_state();
+fn guard_state(config: &Config) -> (State, ObservationPublication) {
+    let (mut state, publication) = ready_state();
     PROFILES.get_or_init(FighterProfiles::default);
     state
         .presentation
@@ -561,6 +569,19 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
             training: false,
         });
     state.combat.ledge_active = true;
+    (state, publication)
+}
+
+#[test]
+fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
+    use kirby_assist_core::fighters::native_states::{situation::GROUND, status::ATTACK, GUARD};
+    use kirby_assist_core::policies::autopilot_guard::GuardClock;
+    let config = Config {
+        autopilot_shield: true,
+        ..Config::default()
+    };
+    let mut snapshot = snapshot(&config);
+    let (mut state, mut publication) = guard_state(&config);
     snapshot.context.own.native.status = GUARD;
     snapshot.context.tech_obs.derived.assessment.status = GUARD;
     snapshot.context.tech_obs.derived.assessment.situation = GROUND;
@@ -584,7 +605,7 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
             stopped: false,
         },
     ));
-    decisions::evaluate(&mut state, &snapshot, &publication, 11);
+    decisions::evaluate(&mut state, &snapshot, &publication, 11, Instant::now());
     assert!(state.survival.autopilot_guarding);
     assert_ne!(state.survival.guard_output.requested, 0);
     snapshot.facts.ledge.guard_threat = false;
@@ -592,7 +613,9 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
     publication.tick += 1;
     state.delivery.raw_tick = publication.tick;
     snapshot.provenance.input_tick = publication.tick;
-    decisions::evaluate(&mut state, &snapshot, &publication, 11);
+    publication.snapshot.update += 1;
+    snapshot.provenance.id = publication.snapshot;
+    decisions::evaluate(&mut state, &snapshot, &publication, 11, Instant::now());
     assert!(
         state.survival.autopilot_guarding,
         "one copied native frame preserves the shield tail"
@@ -601,7 +624,9 @@ fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
     publication.tick += 1;
     state.delivery.raw_tick = publication.tick;
     snapshot.provenance.input_tick = publication.tick;
-    decisions::evaluate(&mut state, &snapshot, &publication, 11);
+    publication.snapshot.update += 1;
+    snapshot.provenance.id = publication.snapshot;
+    decisions::evaluate(&mut state, &snapshot, &publication, 11, Instant::now());
     assert!(
         !state.survival.autopilot_guarding,
         "opponent progress expires the tail without own motion progress"
@@ -626,7 +651,7 @@ fn stale_capture_fences_do_not_publish_or_advance_policy_state() {
             }
         }
         state.combat.posture_target = Some(99.);
-        decisions::evaluate(&mut state, &snapshot, &publication, 11);
+        decisions::evaluate(&mut state, &snapshot, &publication, 11, Instant::now());
         assert_eq!(state.combat.posture_target, Some(99.), "fence case {stale}");
         assert!(
             state.delivery.evaluated_tick.is_none(),
@@ -651,11 +676,108 @@ fn expired_or_disconnected_physical_sample_cancels_before_snapshot_sampling() {
                 Some(Instant::now() - CONTROLLER_SAMPLE_LIFETIME - Duration::from_millis(1));
         }
         state.combat.posture_target = Some(99.);
-        decisions::evaluate(&mut state, &snapshot, &publication, 11);
+        decisions::evaluate(&mut state, &snapshot, &publication, 11, Instant::now());
         assert!(state.combat.posture_target.is_none());
         assert!(state.delivery.evaluated_tick.is_none());
         assert!(state.survival.sdi_context.is_none());
         assert!(state.delivery.animation_clock.is_none());
         assert!(state.delivery.request_seen.is_none());
     }
+}
+
+#[test]
+fn replay_produces_the_same_guard_reports_across_duplicate_polls_and_hitstop() {
+    use kirby_assist_core::fighters::native_states::{situation::GROUND, status::ATTACK, GUARD};
+    use kirby_assist_core::policies::autopilot_guard::GuardClock;
+    use kirby_assist_core::manual_controls::TurboOutput;
+    use kirby_assist_core::shared::native_input::ButtonTrace;
+
+    let config = Config { autopilot_shield: true, ..Config::default() };
+    let origin = Instant::now();
+    let mut captured = snapshot(&config);
+    captured.context.own.native.status = GUARD;
+    captured.context.tech_obs.derived.assessment.status = GUARD;
+    captured.context.tech_obs.derived.assessment.situation = GROUND;
+    captured.facts.ledge.guard_context = Some(GameplayContext {
+        status: GUARD, situation: GROUND, motion_kind: 1, motion_frame: 4., motion_rate: 1.,
+        ..Default::default()
+    });
+    captured.facts.ledge.guard_ready = true;
+    let tape = [
+        (0, 1, 1., false, true),
+        (1, 1, 1., false, true), // Same snapshot and a different input poll.
+        (2, 2, 1., true, false),  // Hitstop holds the opponent's clock.
+        (3, 3, 7., false, false),
+    ];
+    let replay = || {
+        let (mut state, mut publication) = guard_state(&config);
+        let mut overlay = ManualOverlay::default();
+        tape.map(|(ms, update, frame, stopped, threat)| {
+            let now = origin + Duration::from_millis(ms);
+            publication.tick = 5 + ms as i64;
+            publication.snapshot.update = update;
+            state.delivery.raw_tick = publication.tick;
+            state.delivery.raw_seen = Some(now);
+            let mut step = captured;
+            step.provenance.id = publication.snapshot;
+            step.provenance.input_tick = publication.tick;
+            step.provenance.baseline_captured = if update == 1 { origin } else { now };
+            step.provenance.completed = now;
+            step.facts.ledge.guard_threat = threat;
+            step.context.guard_clock = Some((8, GuardClock {
+                status: ATTACK, motion: 2, frame, rate: 1., stopped,
+            }));
+            decisions::evaluate(&mut state, &step, &publication, 11, now);
+            let requested = if state.delivery.evaluated_tick == Some(publication.tick) {
+                state.survival.guard_output
+            } else {
+                ControllerOutput::NONE
+            };
+            overlay.apply_controls(
+                ButtonTrace::default(), [0.; 2], TurboOutput { stick: requested.stick },
+                0, requested.requested, requested.owned,
+            ).buttons
+        })
+    };
+    let reports = replay();
+    assert_eq!(reports, replay());
+    assert_ne!(reports[0].pressed, 0);
+    assert_eq!(reports[1].pressed, 0);
+    assert_eq!(reports[3].held, 0);
+}
+
+#[test]
+fn repeated_polls_do_not_advance_motion_or_revive_an_old_capture() {
+    let config = Config::default();
+    let (mut state, mut publication) = ready_state();
+    let mut step = snapshot(&config);
+    let origin = Instant::now();
+    let mut poll = |generation, update, frame, stopped| {
+        publication.tick += 1;
+        let now = origin + Duration::from_micros(publication.tick as u64);
+        publication.snapshot.generation = generation;
+        publication.snapshot.update = update;
+        step.provenance.id = publication.snapshot;
+        step.provenance.input_tick = publication.tick;
+        step.provenance.baseline_captured = now;
+        step.provenance.completed = now;
+        step.context.own.native.motion_frame = frame;
+        step.context.own.native.stopped = stopped;
+        state.delivery.raw_tick = publication.tick;
+        state.delivery.raw_seen = Some(now);
+        decisions::evaluate(&mut state, &step, &publication, 11, now);
+        (state.delivery.evaluated_tick == Some(publication.tick), state.delivery.policy_tick)
+    };
+    let initial = poll(8, 1, 4., false);
+    assert_eq!(initial, (true, Some(1)));
+    for update in 2..=512 {
+        assert_eq!(poll(8, update, 4., false), initial);
+    }
+    assert_eq!(poll(8, 511, 5., false), (false, Some(1)));
+    assert_eq!(poll(7, 513, 5., false), (false, Some(1)));
+    assert_eq!(poll(8, 513, 4., true), (true, None));
+    assert_eq!(poll(8, 514, 4., false), initial);
+    assert_eq!(poll(8, 515, 5., false), (true, Some(2)));
+    assert_eq!(poll(9, u64::MAX, 5., false), (true, Some(2)));
+    assert_eq!(poll(9, 0, 6., false), (true, Some(3)));
 }

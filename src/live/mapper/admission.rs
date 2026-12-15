@@ -70,16 +70,8 @@ pub(super) unsafe fn prepare_standalone_menu(
     settings_menu::observe_menu_controller(Instant::now());
     let physical = trace(controller);
     let consumed = {
-        let Ok(mut state) = STATE.try_lock() else {
-            return super::controller::consume_menu_input(
-                controller,
-                if menu_ready_go == Some(true) {
-                    config.control_layout.physical_buttons(MAPPER_L)
-                } else {
-                    0
-                },
-            );
-        };
+        // No menu ownership was established on contention. Preserve every input.
+        let mut state = STATE.try_lock().ok()?;
         if !RUNTIME_ENABLED.load(Ordering::Acquire) {
             return None;
         }
@@ -128,7 +120,7 @@ pub(super) unsafe fn prepare_standalone_menu(
         menu.display_battle(battle_active);
         kirby_assist_core::shared::native_input::fallback_menu_buttons(
             config.control_layout,
-            battle_active,
+            battle_active && passive_execution(),
             menu_consumed,
             menu.builtin_consumed,
         )

@@ -19,8 +19,6 @@ pub(super) struct OverlayFrame {
     pub(super) physical_stick: [f32; 2],
     /// Physical right-stick axes copied before mutation.
     pub(super) physical_right_stick: [f32; 2],
-    /// Physical autorepeat bitfield copied before mutation.
-    pub(super) physical_autorepeat: u32,
     /// Physical trigger axes copied before mutation.
     pub(super) physical_triggers: [f32; 2],
 }
@@ -227,7 +225,7 @@ pub(super) fn run_settings_menu(
     // L remains an assist trigger; Up remains available to bindings
     // diagonals. Menu-consumed sides/Down never reach tools.
     // Preserve Y for the first native-readiness check;
-    // the later overlay still consumes its mapped action.
+    // the overlay consumes the corresponding physical button before mapping.
     let (policy_buttons, helper_consumed) = match state.presentation.settings_menu.as_ref() {
         Some(menu) => {
             menu.display_battle(state.presentation.menu_battle_active);
@@ -352,7 +350,6 @@ pub(super) unsafe fn sample_physical_controller(
         },
         physical_stick: controller::left_stick(controller),
         physical_right_stick: controller::right_stick(controller),
-        physical_autorepeat: controller::autorepeat(controller),
         physical_triggers: controller::triggers(controller),
     };
     game::queries::controller(index, Some(game::recording::ControllerState {

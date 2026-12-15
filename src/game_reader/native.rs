@@ -161,6 +161,9 @@ pub struct AttackGeometry {
     /// Native direct-attack capability byte.
     pub direct: u8,
 }
+/// No verified flag source for the current native attack layout.
+pub const PROJECTILE_CAPABILITIES_AVAILABLE: bool = false;
+
 /// The verified prefix does not contain reflection/absorption capabilities.
 /// Its zero-filled tail must never be treated as observed capability flags.
 pub fn attack_capabilities(_data: &AttackGeometry) -> Option<(bool, bool)> {

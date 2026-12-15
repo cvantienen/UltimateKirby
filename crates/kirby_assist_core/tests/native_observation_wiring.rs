@@ -26,6 +26,7 @@ mod game_reader {
     observation_sample_reads!();
     pub use super::native_abi::*;
     // Synthetic fixture capabilities are known; production ABI tails remain unknown.
+    pub const PROJECTILE_CAPABILITIES_AVAILABLE: bool = true;
     pub fn attack_capabilities(data: &AttackGeometry) -> Option<(bool, bool)> {
         (data.reflectable <= 1 && data.absorbable <= 1)
             .then_some((data.reflectable != 0, data.absorbable != 0))

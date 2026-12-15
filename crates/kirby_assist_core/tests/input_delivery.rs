@@ -1,4 +1,8 @@
 //! Final controller delivery regressions shared by ledge/button/Auto react tapes.
+use kirby_assist_core as core_api;
+#[path = "unit/mapper_model.rs"]
+mod mapper_model;
+use mapper_model::{mapped_sequence_cstick, mapped_automatic_actions, mapped_spacing_attack, mapped_spacing_input, mapped_guard_release, mapped_literal_buttons};
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::manual_controls::ManualOverlay;
 use kirby_assist_core::manual_controls::TurboOutput;
@@ -32,109 +36,21 @@ fn battle_fallback_reserves_l_in_both_layouts_without_eating_normal_actions() {
 }
 
 #[test]
-fn spacing_attack_and_release_remove_stale_special_without_removing_jump() {
-    for attack in [false, true] {
-        let adjustment = MapperOutputAdjustments {
-            spacing_attack: Some((attack, [0.; 2], [0.; 2])),
-            ..Default::default()
-        };
-        assert_eq!(
-            adjustment
-                .apply(MAPPED_SPECIAL | MAPPED_JUMP, [0; 2], [0; 2])
-                .0,
-            MAPPED_JUMP
-        );
+fn raw_attack_tap_preserves_manual_jump_and_releases_without_rewriting_history() {
+    for layout in [ControlLayout::Default, ControlLayout::Brother] {
+        let jump = layout.physical_buttons(MAPPER_X);
+        let attack = layout.physical_buttons(MAPPER_A);
+        let human = ButtonTrace { held: jump, previous: jump, ..Default::default() };
+        let mut overlay = ManualOverlay::default();
+        let mut poll = |requested| overlay.apply_controls(
+            human, [0.; 2], TurboOutput::default(), 0, requested, attack,
+        ).buttons;
+        let first = poll(attack);
+        assert_eq!((first.held, first.pressed), (jump | attack, attack));
+        assert_eq!(poll(attack).pressed, 0);
+        let last = poll(0);
+        assert_eq!((last.held, last.released), (jump, attack));
     }
-    assert_eq!(
-        MapperOutputAdjustments::default()
-            .apply(MAPPED_SPECIAL, [0; 2], [0; 2])
-            .0,
-        MAPPED_SPECIAL
-    );
-}
-
-#[test]
-fn spacing_never_adds_an_attack_to_either_mapped_jump_flag() {
-    let cstick = mapped_spacing_attack(0, true, true) & !MAPPED_ATTACK_HOLD_BITS;
-    for jump in [
-        MAPPED_JUMP,
-        MAPPED_JUMP_MINI,
-        MAPPED_JUMP | MAPPED_JUMP_MINI,
-    ] {
-        let adjustment = MapperOutputAdjustments {
-            spacing_attack: Some((true, [1., 0.], [1., 0.])),
-            ..Default::default()
-        };
-        let (buttons, left, right) =
-            adjustment.apply(jump | MAPPED_ATTACK_HOLD_BITS | cstick, [0; 2], [0; 2]);
-        assert_eq!(buttons, jump);
-        assert_eq!(left, [127, 0]);
-        assert_eq!(right, [0; 2]);
-    }
-}
-
-#[test]
-fn neutral_serialized_cstick_clears_its_mapped_attack_flag() {
-    let cstick = mapped_spacing_attack(0, true, true) & !MAPPED_ATTACK_HOLD_BITS;
-    for stick in [[f32::NAN, f32::INFINITY], [0.001, -0.001], [0., 0.]] {
-        let adjustment = MapperOutputAdjustments {
-            right_stick: Some(stick),
-            ..Default::default()
-        };
-        let (buttons, left, right) = adjustment.apply(cstick | MAPPED_JUMP, [12, -34], [127; 2]);
-        assert_eq!(buttons, MAPPED_JUMP);
-        assert_eq!(left, [12, -34]);
-        assert_eq!(right, [0; 2]);
-    }
-    let adjustment = MapperOutputAdjustments {
-        right_stick: Some([f32::NAN, 1.]),
-        ..Default::default()
-    };
-    assert_eq!(
-        adjustment.apply(cstick, [0; 2], [0; 2]),
-        (cstick, [0; 2], [0, 127])
-    );
-}
-
-#[test]
-fn composed_mapper_corrections_preserve_sequence_jump_grab_and_release_order() {
-    let stale = MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL | MAPPED_GUARD_HOLD | MAPPED_CATCH;
-    let grab = MapperOutputAdjustments {
-        left_stick: Some([0.25, -0.5]),
-        right_stick: Some([0.; 2]),
-        attack_hold: true,
-        literal_request: Some(MAPPER_R),
-        ..Default::default()
-    };
-    assert_eq!(
-        grab.apply(stale, [127; 2], [127; 2]),
-        (
-            MAPPED_CATCH | MAPPED_GUARD | MAPPED_GUARD_HOLD,
-            [31, -63],
-            [0; 2]
-        )
-    );
-    let jump = MapperOutputAdjustments {
-        automatic_request: Some(MAPPER_X),
-        short_hop: true,
-        literal_request: Some(MAPPER_X),
-        ..Default::default()
-    };
-    let (buttons, left, right) = jump.apply(stale, [12, -34], [-56, 78]);
-    assert_eq!(buttons, MAPPED_JUMP | MAPPED_JUMP_MINI);
-    assert_eq!((left, right), ([12, -34], [-56, 78]));
-    let release = MapperOutputAdjustments {
-        literal_request: Some(0),
-        tech_output: Some(
-            kirby_assist_core::shared::survival::tech_input::TechOutput {
-                press: true,
-                owns_guard: true,
-            },
-        ),
-        release_guard: true,
-        ..Default::default()
-    };
-    assert_eq!(release.apply(stale, [0; 2], [0; 2]).0, 0);
 }
 
 #[test]
@@ -252,27 +168,6 @@ fn selected_proposal_metadata_preserves_freshness_and_grounded_grab_precedence()
 }
 
 #[test]
-fn composed_spacing_correction_overrides_history_and_keeps_manual_jump() {
-    let spacing = MapperOutputAdjustments {
-        left_stick: Some([1.; 2]),
-        right_stick: Some([0., -1.]),
-        attack_hold: true,
-        literal_request: Some(MAPPER_A | MAPPER_B | MAPPER_ZR),
-        spacing_attack: Some((true, [-0.5, 0.], [1., 0.])),
-        ..Default::default()
-    };
-    let stale = MAPPED_SPECIAL | MAPPED_GUARD_HOLD | MAPPED_CATCH;
-    assert_eq!(
-        spacing.apply(stale, [127; 2], [-127; 2]),
-        (MAPPED_ATTACK_HOLD_BITS | 0x80, [63, 0], [127, 0])
-    );
-    assert_eq!(
-        spacing.apply(stale | MAPPED_JUMP, [127; 2], [-127; 2]),
-        (MAPPED_JUMP, [-63, 0], [0; 2])
-    );
-}
-
-#[test]
 fn spacing_delivery_retreats_outside_attack_range_and_preserves_manual_jump_and_special() {
     use kirby_assist_core::fighters::native_states::situation;
     use kirby_assist_core::fighters::native_states::status;
@@ -316,7 +211,7 @@ fn spacing_delivery_retreats_outside_attack_range_and_preserves_manual_jump_and_
                                 ..Default::default()
                             }),
                         );
-                        let raw = overlay.apply_reaction_controls(
+                        let raw = overlay.apply_controls(
                             ButtonTrace {
                                 held: layout.physical_buttons(MAPPER_X | MAPPER_B),
                                 ..Default::default()
@@ -328,7 +223,6 @@ fn spacing_delivery_retreats_outside_attack_range_and_preserves_manual_jump_and_
                             MAPPER_LEFT_STICK_HORIZONTAL,
                             layout.physical_buttons(out.controller.requested),
                             layout.physical_owned_buttons(out.controller.owned),
-                            true,
                         );
                         assert!(!out.attack);
                         let selected = [-if direction[0] < 0. { -1. } else { 1. }, 0.];
@@ -399,7 +293,7 @@ fn spacing_retreat_delivers_exact_percentage_and_allows_full_stick_dash() {
                         ..Default::default()
                     }),
                 );
-                let raw = ManualOverlay::default().apply_reaction_controls(
+                let raw = ManualOverlay::default().apply_controls(
                     ButtonTrace::default(),
                     [side, 0.],
                     TurboOutput {
@@ -408,7 +302,6 @@ fn spacing_retreat_delivers_exact_percentage_and_allows_full_stick_dash() {
                     sequence_flick_consumption(out.controller.owned, false),
                     out.controller.requested,
                     out.controller.owned,
-                    true,
                 );
                 assert!(!out.attack);
                 assert_eq!(raw.stick, [-side * strength, 0.]);
@@ -469,14 +362,13 @@ fn counter_literal_delivery_survives_raw_mapping_loss_in_both_layouts() {
             }),
         );
         assert_eq!(out.requested, MAPPER_B);
-        let raw = ManualOverlay::default().apply_reaction_controls(
+        let raw = ManualOverlay::default().apply_controls(
             ButtonTrace::default(),
             [1., 0.],
             TurboOutput { stick: out.stick },
             0,
             layout.physical_buttons(out.requested),
             layout.physical_owned_buttons(out.owned),
-            true,
         );
         assert_eq!(raw.stick, [0., -1.]);
         let mapped = mapped_literal_buttons(MAPPED_ATTACK | MAPPED_GUARD, out.requested);
@@ -492,7 +384,7 @@ fn spacing_manual_walk_keeps_buttons_and_direction_but_removes_dash_flicks() {
     let cap = 0.49;
     for side in [-1., 1.] {
         let physical = MAPPER_A | MAPPER_X | MAPPER_LEFT_STICK_HORIZONTAL;
-        let raw = ManualOverlay::default().apply_reaction_controls(
+        let raw = ManualOverlay::default().apply_controls(
             ButtonTrace {
                 held: physical,
                 previous: physical,
@@ -509,7 +401,6 @@ fn spacing_manual_walk_keeps_buttons_and_direction_but_removes_dash_flicks() {
             MAPPER_LEFT_STICK_HORIZONTAL,
             0,
             0,
-            true,
         );
         assert_eq!(raw.stick, [side * cap, 0.]);
         assert_eq!(raw.buttons.held & MAPPER_LEFT_STICK_HORIZONTAL, 0);
@@ -526,7 +417,7 @@ fn partial_spacing_walk_suppresses_generated_direction_flicks() {
     let owned = MAPPER_LEFT_STICK_DIRECTIONS;
     for side in [-1.0, 1.0] {
         let mut overlay = ManualOverlay::default();
-        let raw = overlay.apply_reaction_controls(
+        let raw = overlay.apply_controls(
             ButtonTrace {
                 held: MAPPER_A | MAPPER_LEFT_STICK_HORIZONTAL,
                 ..Default::default()
@@ -538,7 +429,6 @@ fn partial_spacing_walk_suppresses_generated_direction_flicks() {
             sequence_flick_consumption(owned, true),
             0,
             owned,
-            true,
         );
         assert_eq!(raw.stick, [side * 0.6, 0.0]);
         assert_eq!(raw.buttons.held & MAPPER_LEFT_STICK_HORIZONTAL, 0);
@@ -658,7 +548,7 @@ fn counter_down_special_and_retry_release_survive_held_physical_inputs() {
             policy.poll_receipt(2);
             continue;
         }
-        let raw = overlay.apply_reaction_controls(
+        let raw = overlay.apply_controls(
             ButtonTrace {
                 held: GAMEPLAY_BUTTONS | LEFT_STICK_DIRECTIONS,
                 previous: GAMEPLAY_BUTTONS | LEFT_STICK_DIRECTIONS,
@@ -672,7 +562,6 @@ fn counter_down_special_and_retry_release_survive_held_physical_inputs() {
             sequence_flick_consumption(selected.owned, false),
             selected.requested,
             selected.owned,
-            true,
         );
         assert_eq!(raw.buttons.held & (GAMEPLAY_BUTTONS & !MAPPER_B), 0);
         if step == 2 {
@@ -843,7 +732,7 @@ fn trigger_click_aliases_and_axes_cannot_leak_through_full_or_partial_takeovers(
         assert_eq!(raw.buttons.held & GAMEPLAY_BUTTONS, 0);
         assert_eq!(raw.buttons.pressed & GAMEPLAY_BUTTONS, 0);
         assert_eq!(
-            owned_trigger_axes([0.9, 0.8], raw.clear_autorepeat),
+            owned_trigger_axes([0.9, 0.8], raw.owned_buttons),
             [0., 0.]
         );
     }
@@ -860,7 +749,7 @@ fn trigger_click_aliases_and_axes_cannot_leak_through_full_or_partial_takeovers(
     );
     assert_eq!(raw.buttons.held, MAPPER_R | MAPPER_DIGITAL_R);
     assert_eq!(
-        owned_trigger_axes([0.9, 0.8], raw.clear_autorepeat),
+        owned_trigger_axes([0.9, 0.8], raw.owned_buttons),
         [0., 0.8]
     );
     assert_eq!(owned_trigger_axes([0.9, 0.8], 0), [0.9, 0.8]);

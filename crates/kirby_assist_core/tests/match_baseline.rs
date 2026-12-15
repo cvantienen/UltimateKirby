@@ -543,9 +543,9 @@ fn new_updates_refresh_values_and_loading_or_disconnect_revokes_the_snapshot() {
     let wrapper = (&mut controller as *mut live::controller::Controller).cast();
     let first = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
     WORLD.with(|w| w.borrow_mut()[1].damage = 35.0);
-    std::thread::sleep(Duration::from_millis(17));
     let next = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
-    assert!(next.update > first.update);
+    assert_ne!(next.identity(), first.identity());
+    assert_eq!(next.identity().generation, first.identity().generation);
     assert_eq!(next.fighter(2, Instant::now()).unwrap().damage, 35.0);
     assert!(next
         .fighter(2, next.captured + Duration::from_millis(36))
@@ -602,7 +602,7 @@ fn production_hook_samples_before_assistance_gates_and_does_not_resample_from_co
     assert!(
         mapper.find("game::sample_mapper(wrapper, index)").unwrap()
             < mapper
-                .find("mapper::admit_mapper_callback(wrapper, index)")
+                .find("mapper::prepare_poll(wrapper, index")
                 .unwrap()
     );
     assert!(mapper.contains("game::SampleLease::install(sample)"));
@@ -613,10 +613,8 @@ fn production_hook_samples_before_assistance_gates_and_does_not_resample_from_co
         .split("unsafe fn observe_master_presence(")
         .next()
         .unwrap();
-    assert!(
-        commands.find("install_mapper_if_ready();").unwrap()
-            < commands.find("if !RUNTIME_ENABLED").unwrap()
-    );
+    assert_eq!(commands.matches("install_mapper_if_ready();").count(), 1);
+    assert!(!commands.contains("RUNTIME_ENABLED"));
     assert!(!commands.contains("observation::observe_fighter"));
 }
 
@@ -1185,16 +1183,15 @@ fn coordinator_capture_survives_unavailable_recording_storage() {
     });
     assert!(unsafe { game_reader::coordinator::capture_current(&sample, 0) });
     assert_eq!(RECORDED_SAMPLES.with(|samples| samples.get()), 0);
-    let before = READS.with(|reads| reads.borrow().len());
     {
         let _lease = game_reader::cached::SampleLease::install(Some(sample));
-        let reused = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
-        assert_eq!(reused.update, sample.update);
+        let fresh = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+        assert_ne!(fresh.identity(), sample.identity());
+        assert_eq!(game_reader::cached::current().unwrap().identity(), sample.identity());
+        assert!(!unsafe { game_reader::coordinator::capture_current(&sample, 0) });
     }
-    READS.with(|reads| assert_eq!(&reads.borrow()[before..], &["status_kind"]));
     assert!(sample.fighter(1, sample.captured + Duration::from_millis(36)).is_none());
     CAPTURE_ENABLED.with(|enabled| enabled.set(true));
-    std::thread::sleep(Duration::from_millis(36));
     let next = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
     assert_eq!(next.generation, sample.generation);
     assert!(next.update > sample.update);
@@ -1235,12 +1232,10 @@ fn object_capture_requires_demand_and_keeps_remembered_identities_without_storag
     assert_eq!(game_reader::objects::latest(&sample).unwrap().iter().flatten()
         .map(|object| object.id).collect::<Vec<_>>(), [id]);
     assert_eq!(RECORDED_SAMPLES.with(|samples| samples.get()), 0);
-    READS.with(|reads| reads.borrow_mut().clear());
-    assert_eq!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap().update, sample.update);
-    READS.with(|reads| assert_eq!(&*reads.borrow(), &["status_kind"]));
-    let mut different = sample;
-    different.update += 1;
-    assert!(game_reader::objects::latest(&different).is_none());
+    let fresh = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();
+    assert_ne!(fresh.identity(), sample.identity());
+    assert!(game_reader::objects::latest(&sample).is_none());
+    assert!(game_reader::objects::latest(&fresh).unwrap().iter().all(Option::is_none));
     game_reader::objects::while_snapshot_locked(|| {
         game_reader::objects::clear();
         assert!(game_reader::objects::latest(&sample).is_none());
@@ -1356,9 +1351,10 @@ fn local_death_and_rebirth_reject_samples_but_respawn_reacquires_same_match() {
 }
 
 #[test]
-fn recent_capture_rejects_out_of_play_local_without_combat_recapture() {
+fn consecutive_capture_rejects_out_of_play_local_without_opponent_reads() {
     use kirby_assist_core::fighters::native_states::status;
     let _guard = TEST_LOCK.lock().unwrap();
+    CAPTURE_ENABLED.with(|enabled| enabled.set(false));
     for status in [status::DEAD, status::REBIRTH, status::STANDBY, status::ENTRY, status::LOSE] {
         reset();
         let mut controller = live::controller::Controller { connected: 1 };
@@ -1367,7 +1363,11 @@ fn recent_capture_rejects_out_of_play_local_without_combat_recapture() {
         WORLD.with(|world| world.borrow_mut()[0].status = status);
         READS.with(|reads| reads.borrow_mut().clear());
         assert!(unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.is_none());
-        READS.with(|reads| assert_eq!(&*reads.borrow(), &["status_kind"]));
+        READS.with(|reads| {
+            let reads = reads.borrow();
+            assert_eq!(reads.iter().filter(|&&read| read == "status_kind").count(), 1);
+            assert!(!reads.contains(&"damage_percent"));
+        });
         assert!(game_reader::coordinator::packet_fence().is_none());
         WORLD.with(|world| world.borrow_mut()[0].status = 0);
         let next = unsafe { game_reader::coordinator::sample_mapper(wrapper, 0) }.unwrap();

@@ -20,7 +20,7 @@ fn physical_axis_edges_keep_movement_and_action_epochs_distinct() {
 }
 
 #[test]
-fn committed_auto_flick_rearms_against_held_manual_direction() {
+fn committed_auto_flick_respects_held_manual_direction() {
     let right = 1 << 21;
     let held = ButtonTrace {
         held: right | crate::shared::native_input::MAPPER_A,
@@ -32,31 +32,30 @@ fn committed_auto_flick_rearms_against_held_manual_direction() {
         stick: Some([1., 0.]),
         ..Default::default()
     };
-    let frame = overlay.apply_reaction_controls(
+    let frame = overlay.apply_controls(
         held,
         [1., 0.],
         output,
         0,
         0,
         crate::shared::native_input::GAMEPLAY_BUTTONS,
-        true,
     );
     assert_eq!(
         frame.buttons.held & crate::shared::native_input::MAPPER_A,
         0
     );
-    assert_ne!(frame.buttons.pressed & right, 0);
+    assert_eq!(frame.buttons.pressed & right, 0);
 }
 
 #[test]
-fn committed_reaction_rearms_held_manual_special_without_leaking_attack() {
+fn committed_reaction_preserves_held_manual_special_without_leaking_attack() {
     let held = ButtonTrace {
         held: crate::shared::native_input::MAPPER_A | crate::shared::native_input::MAPPER_B,
         previous: crate::shared::native_input::MAPPER_A | crate::shared::native_input::MAPPER_B,
         ..Default::default()
     };
     let mut overlay = ManualOverlay::default();
-    let frame = overlay.apply_reaction_controls(
+    let frame = overlay.apply_controls(
         held,
         [0., 0.],
         TurboOutput {
@@ -65,7 +64,6 @@ fn committed_reaction_rearms_held_manual_special_without_leaking_attack() {
         0,
         crate::shared::native_input::MAPPER_B,
         crate::policies::ledge_trap::SEQUENCE_BUTTONS,
-        true,
     );
     assert_eq!(
         frame.buttons.held & crate::shared::native_input::MAPPER_A,
@@ -73,10 +71,10 @@ fn committed_reaction_rearms_held_manual_special_without_leaking_attack() {
     );
     assert_eq!(
         frame.buttons.pressed & crate::shared::native_input::MAPPER_B,
-        crate::shared::native_input::MAPPER_B
+        0
     );
     assert_eq!(
         frame.buttons.previous & crate::shared::native_input::MAPPER_B,
-        0
+        crate::shared::native_input::MAPPER_B
     );
 }

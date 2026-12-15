@@ -1,9 +1,12 @@
+use kirby_assist_core as core_api;
+#[path = "unit/mapper_model.rs"]
+mod mapper_model;
+use mapper_model::{mapped_guard};
 use kirby_assist_core::shared::controller::action_owner::exclusive_output;
 use kirby_assist_core::shared::controller::action_owner::safety_output_with_deadline;
 use kirby_assist_core::shared::controller::action_owner::Owner;
 use kirby_assist_core::shared::native_input::MAPPED_GUARD;
 use kirby_assist_core::shared::native_input::MAPPER_ZR;
-use kirby_assist_core::shared::survival::tech_input::mapped_guard;
 use kirby_assist_core::shared::survival::tech_input::TechContext;
 use kirby_assist_core::shared::survival::tech_input::TechInput;
 use kirby_assist_core::shared::survival::tech_input::TechOutput;

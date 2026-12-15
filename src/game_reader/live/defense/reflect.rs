@@ -24,6 +24,9 @@ pub(super) unsafe fn observe(
     allowed: bool,
 ) -> Option<(Config, Context, Option<Threat>)> {
     let config = config.filter(|_| allowed && policy::supports(kind))?;
+    if !game::PROJECTILE_CAPABILITIES_AVAILABLE {
+        return None;
+    }
     let sources = super::attack_sources::projectiles();
     if tracked.is_none() && sources.iter().all(Option::is_none) {
         return None;

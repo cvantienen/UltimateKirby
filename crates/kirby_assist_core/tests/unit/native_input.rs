@@ -1,22 +1,10 @@
 //! Existing regression cases for `native_input`. Kept outside the runtime code.
+use crate as core_api;
+#[path = "mapper_model.rs"]
+mod mapper_model;
+use mapper_model::{mapped_automatic_actions, mapped_attack_hold, mapped_literal_buttons};
 use super::controller_route::*;
 use super::*;
-
-#[test]
-fn stale_overlay_preserves_physical_walking_and_airborne_drift() {
-    assert_eq!(
-        stale_overlay_sticks([-1.0, 0.0], [0.0, 0.0]),
-        ([-127, 0], [0, 0])
-    );
-    assert_eq!(
-        stale_overlay_sticks([0.5, -0.5], [0.0, 1.0]),
-        ([63, -63], [0, 127])
-    );
-    assert_eq!(
-        stale_overlay_sticks([0.0, 0.0], [0.0, 0.0]),
-        ([0, 0], [0, 0])
-    );
-}
 
 #[test]
 fn scene_menu_hid_conversion_preserves_navigation_without_changing_assist_conversion() {
@@ -291,4 +279,17 @@ fn full_gameplay_ownership_covers_unused_raw_buttons_in_both_layouts() {
         ControlLayout::Brother.physical_owned_buttons(MAPPER_ZR),
         MAPPER_ZL
     );
+}
+
+#[test]
+fn spacing_respects_raw_jumps_and_aligns_directional_attacks() {
+    for layout in [ControlLayout::Default, ControlLayout::Brother] {
+        for jump in [MAPPER_X, MAPPER_Y, MAPPER_ZL] {
+            let held = layout.physical_buttons(jump);
+            assert_eq!(spacing_controls(layout, held, MAPPER_A, [-1., 0.], [0., 1.]),
+                (0, [-1., 0.], [0.; 2]));
+        }
+        assert_eq!(spacing_controls(layout, 0, MAPPER_A, [0.; 2], [0., 1.]),
+            (MAPPER_A, [0., 0.5], [0., 1.]));
+    }
 }

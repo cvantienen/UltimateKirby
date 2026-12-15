@@ -1,5 +1,9 @@
 //! Compile the production read-only adapter and its real ABI prefix on the host.
 #![allow(dead_code, unexpected_cfgs)]
+use kirby_assist_core as core_api;
+#[path = "unit/mapper_model.rs"]
+mod mapper_model;
+use mapper_model::{mapped_literal_buttons};
 use std::cell::{Cell, RefCell};
 #[path = "../../../src/game_reader/native.rs"]
 mod abi;
@@ -23,6 +27,7 @@ mod game_reader {
     }
     pub use super::abi::{AttackGeometry, Vector3};
     // Synthetic fixture capabilities are known; production ABI tails remain unknown.
+    pub const PROJECTILE_CAPABILITIES_AVAILABLE: bool = true;
     pub fn attack_capabilities(data: &AttackGeometry) -> Option<(bool, bool)> {
         (data.reflectable <= 1 && data.absorbable <= 1)
             .then_some((data.reflectable != 0, data.absorbable != 0))
@@ -671,7 +676,6 @@ fn counter_contact_respects_delay_approach_and_defender_situation() {
 #[test]
 fn live_contact_delivers_down_b_without_root_distance_or_catalog_admission() {
     use kirby_assist_core::fighters::auto_counter::Counter;
-    use kirby_assist_core::shared::native_input::mapped_literal_buttons;
     use kirby_assist_core::shared::native_input::MAPPED_SPECIAL;
     use kirby_assist_core::shared::native_input::MAPPER_B;
     for distant_root in [false, true] {

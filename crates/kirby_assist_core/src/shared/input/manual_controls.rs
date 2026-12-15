@@ -9,7 +9,7 @@
 //! names several buttons at once; `owned` includes intentional releases.
 use crate::fighters::native_states::{situation, status};
 use crate::shared::native_input::{
-    ButtonTrace, MapperButtonOverlay, MAPPER_LEFT_STICK_DOWN, MAPPER_LEFT_STICK_HORIZONTAL,
+    ButtonTrace, MapperButtonOverlay, MAPPER_LEFT_STICK_DOWN,
     MAPPER_LEFT_STICK_LEFT, MAPPER_LEFT_STICK_RIGHT, MAPPER_LEFT_STICK_UP,
 };
 
@@ -480,22 +480,15 @@ impl TurboState {
 pub struct ManualFrame {
     pub buttons: ButtonTrace,
     pub stick: [f32; 2],
-    pub clear_autorepeat: u32,
+    pub owned_buttons: u32,
 }
 /// Runtime Smash data carried by `ManualOverlay`.
 #[derive(Default)]
 pub struct ManualOverlay {
     buttons: MapperButtonOverlay,
     had_stick_override: bool,
-    reaction_owned: bool,
 }
 impl ManualOverlay {
-    /// Native Guard can have been removed after raw mapping by an earlier mode.
-    /// A scheduler-confirmed new tech edge must not inherit that raw held bit.
-    pub fn rearm_tech_guard(&mut self, mask: u32, human: ButtonTrace) {
-        self.buttons.rearm_requested(mask, human.previous);
-    }
-
     /// Applies the supplied configuration or action.
     pub fn apply(
         &mut self,
@@ -517,35 +510,11 @@ impl ManualOverlay {
         requested_buttons: u32,
         owned_buttons: u32,
     ) -> ManualFrame {
-        self.apply_reaction_controls(
-            human,
-            physical_stick,
-            output,
-            extra_consumed,
-            requested_buttons,
-            owned_buttons,
-            false,
-        )
-    }
-    /// Exclusive automatic owners rearm their first horizontal flick when
-    /// taking over an already held manual direction.
-    pub fn apply_reaction_controls(
-        &mut self,
-        human: ButtonTrace,
-        physical_stick: [f32; 2],
-        output: TurboOutput,
-        extra_consumed: u32,
-        requested_buttons: u32,
-        owned_buttons: u32,
-        reaction_owned: bool,
-    ) -> ManualFrame {
         // Invalid proposals relinquish stick ownership, including its prior
         // direction history, without dropping an independent button request.
         let output = TurboOutput {
             stick: output.stick.filter(|s| s.iter().all(|v| v.is_finite())),
         };
-        let entering_reaction = reaction_owned && !self.reaction_owned;
-        self.reaction_owned = reaction_owned;
         if output.stick.is_none()
             && extra_consumed == 0
             && owned_buttons == 0
@@ -554,7 +523,7 @@ impl ManualOverlay {
             // One final history update releases any synthetic attack/shield
             // before returning ownership to fresh physical input.
             let buttons = self.buttons.apply_raw(human, 0, 0);
-            let clear_autorepeat = if self.had_stick_override {
+            let owned_buttons = if self.had_stick_override {
                 LEFT_STICK_DIRECTIONS
             } else {
                 0
@@ -563,7 +532,7 @@ impl ManualOverlay {
             return ManualFrame {
                 buttons,
                 stick: physical_stick,
-                clear_autorepeat,
+                owned_buttons,
             };
         }
         // The physical trigger was read before this call. Remove the D-pad
@@ -592,26 +561,13 @@ impl ManualOverlay {
                 }
             }
         }
-        let clear_autorepeat = owned
+        let affected = owned
             | if self.had_stick_override {
                 LEFT_STICK_DIRECTIONS
             } else {
                 0
             };
         self.had_stick_override = output.stick.is_some();
-        if entering_reaction {
-            // A held physical button must not swallow the first automatic
-            // press when an exclusive reaction takes over this mapper poll.
-            self.buttons
-                .rearm_requested(requested_buttons & owned_buttons, human.previous);
-            if output
-                .stick
-                .is_some_and(|s| s[0].abs() >= 0.95 && s[1].abs() <= 0.3)
-            {
-                self.buttons
-                    .rearm_requested(requested & MAPPER_LEFT_STICK_HORIZONTAL, human.previous);
-            }
-        }
         ManualFrame {
             // Menu controls can share buttons with a configured recipe. Physical
             // menu presses were filtered above; retain explicitly owned macro
@@ -621,7 +577,7 @@ impl ManualOverlay {
                 consumed & !owned_buttons,
             ),
             stick: output.stick.unwrap_or(physical_stick),
-            clear_autorepeat,
+            owned_buttons: affected,
         }
     }
 }
@@ -635,38 +591,6 @@ fn remove_consumed(trace: ButtonTrace, mask: u32) -> ButtonTrace {
         pressed: trace.pressed & !mask,
         released: trace.released & !mask,
     }
-}
-
-/// Filter the mapper RESULT as well as raw inputs. Native mapping can retain
-/// repeat/history state beyond the four raw words. Only reserved taunts are
-/// removed; this neither adds attack commands nor changes unrelated buttons.
-// These masks belong to the mapped ACTION format, not raw D-pad bit positions.
-// A new trigger must handle both raw consumption and this final mapped filter
-// if native taunt repeat/history can survive the raw overlay.
-/// Physical bindings reserve taunts, but an explicit owned sequence request
-/// must retain its ordinary D-pad meaning. Side-taunt filtering is a pair.
-pub fn sequence_taunt_reservation(consumed: u32, requested: u32, owned: u32) -> u32 {
-    let intentional = requested & owned & crate::shared::native_input::MAPPER_DPAD_BUTTONS;
-    let sides = if intentional & DPAD_SIDES != 0 {
-        DPAD_SIDES
-    } else {
-        0
-    };
-    consumed & !(intentional | sides)
-}
-/// Determines whether reserved taunt inputs must be suppressed.
-/// Checks whether the reserved taunt buttons should be ignored.
-pub fn suppress_reserved_taunts(mapped_buttons: u32, consumed: u32) -> u32 {
-    use crate::shared::native_input::{
-        bits_if, MAPPED_TAUNT_DOWN, MAPPED_TAUNT_SIDES, MAPPED_TAUNT_UP,
-    };
-    mapped_buttons
-        & !(bits_if(consumed & DPAD_SIDES != 0, MAPPED_TAUNT_SIDES)
-            | bits_if(
-                consumed & crate::policies::ledge_trap::DPAD_DOWN != 0,
-                MAPPED_TAUNT_DOWN,
-            )
-            | bits_if(consumed & DPAD_UP != 0, MAPPED_TAUNT_UP))
 }
 
 #[cfg(test)]

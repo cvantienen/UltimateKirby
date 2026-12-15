@@ -68,7 +68,7 @@ pub(super) struct DeliveryState {
     pub(super) last_mapped_guard: bool,
     /// Last mapped left-stick vector for continuity checks.
     pub(super) last_mapped_stick: Option<[f32; 2]>,
-    /// Mapper tick associated with the latest policy evaluation.
+    /// Observed animation-progress tick for mash policy.
     pub(super) policy_tick: Option<i64>,
     /// Tracks exclusive action ownership and priority arbitration.
     pub(super) action_owner: ActionOwnership,
@@ -81,10 +81,7 @@ pub(super) struct DeliveryState {
     // mash state or issue an extra tech phase.
     /// Mapper tick already evaluated by policies.
     pub(super) evaluated_tick: Option<i64>,
-    // Last game-visible buttons, distinct from the restored physical memory.
-    // This tells the tech pulser whether it must release ZR before re-pressing.
-    /// Last mapped button bitfield observed by the game.
-    pub(super) last_output_buttons: u32,
+    pub(super) evaluated_snapshot: Option<kirby_assist_core::shared::observations::observation::SnapshotId>,
     /// Optional manual button overlay applied during mapping.
     pub(super) manual_overlay: Option<ManualOverlay>,
 }
@@ -388,7 +385,7 @@ impl State {
                 mash_stick: None,
                 request_seen: None,
                 evaluated_tick: None,
-                last_output_buttons: 0,
+                evaluated_snapshot: None,
                 manual_overlay: None,
             },
             combat: CombatState {
@@ -556,6 +553,7 @@ impl State {
         self.session_route.observed_object = None;
         self.session_route.fighter_kind = None;
         self.delivery.evaluated_tick = None;
+        self.delivery.evaluated_snapshot = None;
         self.session_route.observation_setup.clear();
         self.delivery.policy = None;
         self.delivery.animation_clock = None;
@@ -578,7 +576,6 @@ impl State {
         self.combat.ledge_walk_ready = false;
         self.combat.ledge_walk_motion = None;
         self.combat.ledge_active = false;
-        self.delivery.last_output_buttons = 0;
     }
 }
 

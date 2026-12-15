@@ -427,6 +427,9 @@ fn row_value(
     let toggle = match row {
         MenuRow::IdleCrouch if selection.y_fighter_kind == KIRBY => selection.idle_crouch,
         MenuRow::TiltTurn => selection.tilt_turn,
+        MenuRow::AutoReflect if !crate::game_reader::PROJECTILE_CAPABILITIES_AVAILABLE => {
+            return Some(("Unavailable".to_owned(), 0, 0));
+        }
         MenuRow::AutoReflect => selection.auto_reflect,
         MenuRow::AutoShield => selection.auto_shield,
         row if MenuSelection::tuning_toggle_index(row).is_some() => selection.tuning_toggle(row)?,

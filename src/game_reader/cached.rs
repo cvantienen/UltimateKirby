@@ -69,8 +69,11 @@ pub fn counts() -> [ReadCount; 20] {
 }
 
 pub fn complete() -> bool {
-    MISSING.with(|m| !m.get())
-        && current().is_some_and(|s| s.fighter(s.local, Instant::now()).is_some())
+    MISSING.with(|m| !m.get()) && SAMPLE.with(|slot| {
+        slot.borrow().as_ref().is_some_and(|sample| {
+            sample.fighter(sample.local, Instant::now()).is_some()
+        })
+    })
 }
 
 pub(super) fn unavailable() {
